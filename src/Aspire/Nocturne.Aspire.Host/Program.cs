@@ -296,6 +296,15 @@ class Program
                 "Allowed frame ancestors",
                 "Space-separated origins allowed to embed the signed-in app in an iframe, e.g. https://ha.example.com:8123 for a Home Assistant dashboard. Leave empty to forbid it; share links can always be embedded.");
 
+        // Aggregate page counts (docs/operations/page-counts.md). One value for both containers, so
+        // the API never counts what the web app does not send, and the web app never sends what the
+        // API would ignore.
+        var pageCountsEnabled = builder.AddParameter("page-counts-enabled", "false", secret: false)
+            .WithPublishMetadata(
+                "Count page views",
+                "true to count how often each page of the app is opened per day, summed across all sites, with nothing about who opened it. Off by default; update your privacy policy before turning it on.",
+                defaultValue: "false");
+
         // Chat platform credentials. All optional — a deployment that only
         // uses Discord shouldn't need to supply Telegram/Slack/WhatsApp
         // values. Empty-string defaults let AppHost start cleanly; the
@@ -396,7 +405,8 @@ class Program
                 // serving more of that overload, for ~10 ms more at the median under steady load.
                 .WithEnvironment("DOTNET_gcServer", "0")
                 .WithEnvironment("DOTNET_GCConserveMemory", "5")
-                .PublishAsDockerComposeService((_, _) => { })
+                .PublishAsDockerComposeService((_, service) =>
+                    service.StopGracePeriod = ApplicationConstants.Shutdown.ContainerStopGracePeriod)
                 .WithRemoteImageName("ghcr.io/nightscout/nocturne/nocturne-api")
                 .WithRemoteImageTag("latest")
                 .WithPublishImageMetadata(
@@ -406,6 +416,7 @@ class Program
 
         var apiEnvironment = (IResourceBuilder<IResourceWithEnvironment>)api;
         apiEnvironment.WithEnvironment(ServiceNames.ConfigKeys.InstanceKey, instanceKey);
+        apiEnvironment.WithEnvironment("Telemetry__PageCounts__Enabled", pageCountsEnabled);
 
         // Operator-supplied OTLP export (publish mode only — run mode uses
         // Aspire's auto-injected dashboard endpoint). Empty endpoint = disabled.
@@ -460,6 +471,21 @@ class Program
             postgresServer.WithDeleteTenantCommand(api);
         }
 
+        // Local base domain. An explicitly configured LocalDev:Domain (user-secret)
+        // keeps its dedicated behavior: mkcert required, gateway on port 443, bare
+        // domain in URLs. When unset, run mode falls back to nocturne.localhost on
+        // the normal gateway port: browsers resolve *.localhost subdomains to
+        // loopback without DNS or hosts-file setup, and the resulting WebAuthn
+        // rp.id "nocturne.localhost" is valid on tenant subdomains — unlike
+        // "localhost" itself, which browsers reject as a public suffix. That makes
+        // tenant subdomains and passkey login work on a clean checkout.
+        var customDomain = builder.Configuration["LocalDev:Domain"];
+        var hasExplicitDomain = !string.IsNullOrEmpty(customDomain);
+        if (!hasExplicitDomain && builder.ExecutionContext.IsRunMode)
+        {
+            customDomain = "nocturne.localhost";
+        }
+
         // ------------------------------------------------------------------
         // Demo data service (optional)
         // ------------------------------------------------------------------
@@ -474,7 +500,11 @@ class Program
                 api,
                 managedDatabase,
                 instanceKey,
-                options => { }
+                options =>
+                {
+                    if (!string.IsNullOrEmpty(customDomain))
+                        options.DemoHost = $"demo.{customDomain}";
+                }
             );
         }
 
@@ -498,6 +528,7 @@ class Program
                 .WithEnvironment("DISCORD_CLIENT_SECRET", discordClientSecret)
                 .WithEnvironment("BASE_DOMAIN", baseDomain)
                 .WithEnvironment("ALLOWED_FRAME_ANCESTORS", allowedFrameAncestors)
+                .WithEnvironment("PUBLIC_PAGE_COUNTS_ENABLED", pageCountsEnabled)
                 // NOTE: BOT_LINK_HMAC_SECRET is not injected — oauth-state.ts
                 // reuses INSTANCE_KEY (already wired above) to sign the
                 // Discord OAuth2 state parameter. See src/Web/packages/app/
@@ -645,21 +676,6 @@ class Program
         if (builder.ExecutionContext.IsRunMode || !enableCaddy)
         {
             gateway.WithExternalHttpEndpoints();
-        }
-
-        // Local base domain. An explicitly configured LocalDev:Domain (user-secret)
-        // keeps its dedicated behavior: mkcert required, gateway on port 443, bare
-        // domain in URLs. When unset, run mode falls back to nocturne.localhost on
-        // the normal gateway port: browsers resolve *.localhost subdomains to
-        // loopback without DNS or hosts-file setup, and the resulting WebAuthn
-        // rp.id "nocturne.localhost" is valid on tenant subdomains — unlike
-        // "localhost" itself, which browsers reject as a public suffix. That makes
-        // tenant subdomains and passkey login work on a clean checkout.
-        var customDomain = builder.Configuration["LocalDev:Domain"];
-        var hasExplicitDomain = !string.IsNullOrEmpty(customDomain);
-        if (!hasExplicitDomain && builder.ExecutionContext.IsRunMode)
-        {
-            customDomain = "nocturne.localhost";
         }
 
         if (builder.ExecutionContext.IsRunMode)

@@ -7,12 +7,12 @@ namespace Nocturne.API.Models.Requests.V4;
 /// The injection is identified by the route-level ID parameter.
 /// </summary>
 /// <seealso cref="Nocturne.API.Controllers.V4.Treatments.BasalInjectionController"/>
-public class UpdateBasalInjectionRequest
+public class UpdateBasalInjectionRequest : IV4RecordHeader
 {
     /// <summary>
     /// When the basal insulin was injected. Cannot be more than 5 minutes in the future.
     /// </summary>
-    public required DateTimeOffset Timestamp { get; set; }
+    public DateTimeOffset Timestamp { get; set; }
 
     /// <summary>
     /// UTC offset in minutes at the time of the event, for local-time display.

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { formatNumber } from "#lib/utils/formatting.js";
-  import type { ConnectorDataSummary } from "#lib/api/generated/nocturne-api-client.js";
+  import { dataTypeCount } from "#lib/utils/data-type-labels.svelte.js";
+  import type { ConnectorDataSummary } from "@nocturne/api-client";
   import { deleteConfiguration } from "#lib/api/generated/configurations.generated.remote.js";
   import { deleteConnectorData } from "#lib/api/generated/services.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
@@ -15,7 +16,8 @@
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import { Separator } from "#lib/components/ui/separator/index.js";
   import { DangerZoneDialog } from "#lib/components/ui/danger-zone-dialog/index.js";
-  import { canManageConnectors } from "#lib/authorization/connector-management.js";
+  import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
+  import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
   import { page } from "$app/state";
   import AlertCircle from "@lucide/svelte/icons/circle-alert";
   import CheckCircle from "@lucide/svelte/icons/circle-check-big";
@@ -43,36 +45,17 @@
   }: Props = $props();
 
   const canManage = $derived(
-    canManageConnectors(
+    canChangeTenantSettings(
       page.data.effectivePermissions,
       page.data.refusedAsDemoSubject
     )
   );
-
-  const recordCountLabels: Record<string, string> = {
-    Glucose: "glucose readings",
-    ManualBG: "manual BG readings",
-    Calibrations: "calibrations",
-    Boluses: "boluses",
-    CarbIntake: "carb intakes",
-    BGChecks: "BG checks",
-    BolusCalculations: "bolus calculations",
-    Notes: "notes",
-    DeviceEvents: "device events",
-    StateSpans: "state spans",
-    DeviceStatus: "device status records",
-    TempBasals: "temp basals",
-    BasalInjections: "basal injections",
-    HeartRate: "heart rate readings",
-    Steps: "step counts",
-    BodyWeight: "body weights",
-    Sleep: "sleep sessions",
-    Profiles: "profile records",
-  };
-
-  function formatCountLabel(key: string): string {
-    return recordCountLabels[key] ?? key;
-  }
+  const canSetUp = $derived(
+    canSetUpConnectors(
+      page.data.effectivePermissions,
+      page.data.refusedAsDemoSubject
+    )
+  );
 
   let showDeleteConfigDialog = $state(false);
   let deleteConfigResult = $state<{
@@ -130,7 +113,7 @@
   }
 </script>
 
-{#if canManage && (hasExistingConfig || hasData)}
+{#if canSetUp && (hasExistingConfig || hasData)}
   <Separator class="my-6" />
 
   <Card variant="destructive">
@@ -178,6 +161,15 @@
             <p class="text-sm text-muted-foreground">
               Permanently delete all data synced by this connector.
             </p>
+            {#if !canManage}
+              <p
+                id="connector-delete-data-reason"
+                class="text-sm text-muted-foreground"
+                data-testid="connector-delete-data-reason"
+              >
+                Only members who can manage this site's settings can delete synced data.
+              </p>
+            {/if}
             {#if dataSummary}
               <div
                 class="flex items-center gap-4 mt-2 text-xs text-muted-foreground flex-wrap"
@@ -185,8 +177,7 @@
                 {#each Object.entries(dataSummary.recordCounts ?? {}) as [key, count], i (key)}
                   <span class="flex items-center gap-1">
                     {#if i === 0}<Database class="h-3 w-3" />{/if}
-                    {formatNumber(count)}
-                    {formatCountLabel(key)}
+                    {dataTypeCount(key, count)}
                   </span>
                 {/each}
               </div>
@@ -195,7 +186,8 @@
           <Button
             class="shrink-0"
             variant="destructive"
-            disabled={!hasData}
+            disabled={!hasData || !canManage}
+            aria-describedby={canManage ? undefined : "connector-delete-data-reason"}
             onclick={() => {
               deleteDataResult = null;
               allowReimport = false;
@@ -289,7 +281,7 @@
           <p class="text-sm font-medium mb-2">Data to be deleted:</p>
           <ul class="text-sm text-muted-foreground space-y-1">
             {#each Object.entries(dataSummary.recordCounts ?? {}) as [key, count] (key)}
-              <li>{formatNumber(count)} {formatCountLabel(key)}</li>
+              <li>{dataTypeCount(key, count)}</li>
             {/each}
           </ul>
           <p class="text-sm font-medium mt-2">
@@ -315,7 +307,7 @@
               class="text-sm text-success mt-2 space-y-1"
             >
               {#each Object.entries(deleteDataResult.deletedCounts ?? {}) as [key, count] (key)}
-                <li>{formatNumber(count)} {formatCountLabel(key)}</li>
+                <li>{dataTypeCount(key, count)}</li>
               {/each}
             </ul>
             <p

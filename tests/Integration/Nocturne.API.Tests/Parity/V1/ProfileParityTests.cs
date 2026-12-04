@@ -123,6 +123,32 @@ public class ProfileParityTests : ParityTestBase
         await AssertGetParityAsync("/api/v1/profile/current");
     }
 
+    /// <summary>
+    /// Nightscout stores a profile as uploaded (<c>lib/server/profile.js</c> <c>create</c> inserts the
+    /// body) and serves it back as stored, so a store uploaded without <c>dia</c> reads back without it.
+    /// </summary>
+    [Fact]
+    public async Task GetProfileCurrent_UploadedWithoutDia_ReadsBackWithoutIt()
+    {
+        var profile = TestDataFactory.CreateProfile();
+        var body = JsonSerializer.SerializeToNode(new
+        {
+            defaultProfile = profile.DefaultProfile,
+            startDate = profile.StartDate,
+            mills = profile.Mills,
+            units = profile.Units,
+            store = profile.Store,
+        }, NightscoutSeedOptions)!;
+        foreach (var (_, store) in body["store"]!.AsObject())
+            store!.AsObject().Remove("dia");
+
+        (await NightscoutClient.PostAsJsonAsync("/api/v1/profile", body)).EnsureSuccessStatusCode();
+        (await NocturneClient.PostAsJsonAsync("/api/v1/profile", body)).EnsureSuccessStatusCode();
+
+        await AssertGetParityAsync("/api/v1/profile/current");
+        await AssertGetParityAsync("/api/v1/profile");
+    }
+
     #endregion
 
     #region POST /api/v1/profile

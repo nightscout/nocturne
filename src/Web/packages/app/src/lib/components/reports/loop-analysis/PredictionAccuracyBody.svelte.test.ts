@@ -160,7 +160,7 @@ describe("PredictionAccuracyBody", () => {
 
     await expect.element(slider("UAM")).toBeVisible();
     expect(slider("IOB").elements()).toHaveLength(0);
-    await expect.element(page.getByText(/These curves are hidden:\s+IOB, Zero temp, COB\./)).toBeVisible();
+    await expect.element(page.getByText(/These curves are hidden:\s+IOB, Zero temp, and COB\./)).toBeVisible();
     await expect.element(page.getByText(/your access does not\s+include treatments/)).toBeVisible();
     expect(page.getByText("After a correction").elements()).toHaveLength(0);
     expect(page.getByText("Interrupted", { exact: true }).elements()).toHaveLength(0);
@@ -201,7 +201,7 @@ describe("PredictionAccuracyBody", () => {
   it("says a clamped viewer sees only the last 24 hours", async () => {
     render(PredictionAccuracyBody, { props: { response: predictionResponse({ historyClamped: true }) } });
 
-    await expect.element(page.getByText(/This page uses only the last 24 hours/)).toBeVisible();
+    await expect.element(page.getByText(/This page uses only the data from the last 24 hours/)).toBeVisible();
     await expect.element(page.getByText(/adds the most recent predictions when their readings arrive/)).toBeVisible();
   });
 

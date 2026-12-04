@@ -10,8 +10,9 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 /// <summary>
 /// Builds a <see cref="TherapyTimeline"/> by cutting the requested window wherever the stored profile
 /// read, the profile activation, or a version of the profile's settings or schedules changes, and
-/// eagerly resolving DIA, schedules, timezone, and CCP per segment. Within a segment they are constant,
-/// so per-tick chart-data evaluation reduces to in-memory schedule lookup via <see cref="TherapySnapshot"/>.
+/// eagerly resolving DIA, the sensitivity and carb ratio schedules, timezone, and CCP per segment.
+/// Within a segment they are constant, so per-tick chart-data evaluation reduces to in-memory schedule
+/// lookup via <see cref="TherapySnapshot"/>.
 /// </summary>
 internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
 {
@@ -20,7 +21,6 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
     private readonly ITherapySettingsRepository _therapySettingsRepo;
     private readonly ISensitivityScheduleRepository _sensitivityRepo;
     private readonly ICarbRatioScheduleRepository _carbRatioRepo;
-    private readonly IBasalScheduleRepository _basalRepo;
     private readonly ProfileVersionCache _versions;
     private readonly ILogger<TherapyTimelineResolver> _logger;
 
@@ -30,7 +30,6 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
         ITherapySettingsRepository therapySettingsRepo,
         ISensitivityScheduleRepository sensitivityRepo,
         ICarbRatioScheduleRepository carbRatioRepo,
-        IBasalScheduleRepository basalRepo,
         ProfileVersionCache versions,
         ILogger<TherapyTimelineResolver> logger
     )
@@ -40,7 +39,6 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
         _therapySettingsRepo = therapySettingsRepo;
         _sensitivityRepo = sensitivityRepo;
         _carbRatioRepo = carbRatioRepo;
-        _basalRepo = basalRepo;
         _versions = versions;
         _logger = logger;
     }
@@ -114,7 +112,7 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
 
     /// <summary>
     /// The times inside (<paramref name="fromMills"/>, <paramref name="toMills"/>) a version of
-    /// <paramref name="profileName"/>'s settings or schedules takes effect, in order.
+    /// <paramref name="profileName"/>'s settings, sensitivity or carb ratio takes effect, in order.
     /// </summary>
     private async Task<List<long>> VersionChangesAsync(
         string profileName, long fromMills, long toMills, CancellationToken ct)
@@ -125,7 +123,6 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
             .. CutsOf(await _versions.GetVersionsAsync(_therapySettingsRepo, profileName, ct)),
             .. CutsOf(await _versions.GetVersionsAsync(_sensitivityRepo, profileName, ct)),
             .. CutsOf(await _versions.GetVersionsAsync(_carbRatioRepo, profileName, ct)),
-            .. CutsOf(await _versions.GetVersionsAsync(_basalRepo, profileName, ct)),
         ];
 
         IEnumerable<long> CutsOf<TRecord>(TRecord[] versions) where TRecord : class, IV4Record =>
@@ -163,8 +160,7 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
                 ccpPercentage: null,
                 ccpTimeshiftMs: 0,
                 sensitivityEntries: null,
-                carbRatioEntries: null,
-                basalEntries: null
+                carbRatioEntries: null
             );
         }
 
@@ -191,14 +187,12 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
                 ccpPercentage: ccp?.Percentage,
                 ccpTimeshiftMs: ccp?.TimeshiftMs ?? 0,
                 sensitivityEntries: schedules.Sensitivity,
-                carbRatioEntries: schedules.CarbRatio,
-                basalEntries: schedules.Basal
+                carbRatioEntries: schedules.CarbRatio
             );
         }
 
         var sens = await _versions.GetActiveAtAsync(_sensitivityRepo, profileName, anchorDt, ct);
         var carbRatio = await _versions.GetActiveAtAsync(_carbRatioRepo, profileName, anchorDt, ct);
-        var basal = await _versions.GetActiveAtAsync(_basalRepo, profileName, anchorDt, ct);
 
         return new TherapySnapshot(
             dia: dia,
@@ -207,8 +201,7 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
             ccpPercentage: ccp?.Percentage,
             ccpTimeshiftMs: ccp?.TimeshiftMs ?? 0,
             sensitivityEntries: sens?.Entries,
-            carbRatioEntries: carbRatio?.Entries,
-            basalEntries: basal?.Entries
+            carbRatioEntries: carbRatio?.Entries
         );
     }
 

@@ -19,12 +19,12 @@ env:
 
 jobs:
   # A missing registry secret skips that target instead of failing the release run. Untagged runs
-  # publish nothing, so they still build every target.
+  # publish nothing, so they still build every target. Targets that publish through trusted
+  # publishing (C#, TypeScript, Python, Rust) hold no secret and are not checked here.
   secrets:
     runs-on: ubuntu-latest
     permissions: {}
     outputs:
-      typescript: ${{ steps.check.outputs.typescript }}
       kotlin: ${{ steps.check.outputs.kotlin }}
       java: ${{ steps.check.outputs.java }}
       swift: ${{ steps.check.outputs.swift }}
@@ -32,7 +32,6 @@ jobs:
       - name: Check registry secrets
         id: check
         env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           MAVEN_SIGNING_KEY: ${{ secrets.MAVEN_SIGNING_KEY }}
           MAVEN_SIGNING_PASSWORD: ${{ secrets.MAVEN_SIGNING_PASSWORD }}
           MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
@@ -52,7 +51,6 @@ jobs:
             echo "$target=$ready" >> "$GITHUB_OUTPUT"
           }
 
-          check typescript NPM_TOKEN
           check kotlin MAVEN_SIGNING_KEY MAVEN_SIGNING_PASSWORD MAVEN_USERNAME MAVEN_PASSWORD
           check java MAVEN_SIGNING_KEY MAVEN_SIGNING_PASSWORD MAVEN_USERNAME MAVEN_PASSWORD
           check swift SWIFT_SDK_DEPLOY_KEY
@@ -116,7 +114,7 @@ jobs:
           fi
 
       - name: Filter spec to SDK endpoints (V4 + OAuth)
-        run: node sdk/filter-v4-spec.js src/Web/packages/app/src/lib/api/generated/openapi.json sdk/openapi-v4.json
+        run: node sdk/filter-v4-spec.js src/Web/packages/api-client/src/openapi.json sdk/openapi-v4.json
 
       - name: Upload V4 OpenAPI spec
         uses: actions/upload-artifact@v6
@@ -179,9 +177,10 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: dotnet nuget push nupkg/*.nupkg --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
 
+  # npm trusted publishing: the package's trusted publisher names this repository and this
+  # workflow, with no environment, so the job must not declare one. Provenance comes with it.
   publish-typescript:
-    needs: [generate-spec, secrets]
-    if: needs.secrets.outputs.typescript == 'true' || !startsWith(github.ref, 'refs/tags/v')
+    needs: generate-spec
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -196,6 +195,9 @@ jobs:
           name: openapi-v4-spec
           path: sdk/
 
+      - name: Authenticate with the bearer scheme only
+        run: node sdk/typescript/bearer-only.js sdk/openapi-v4.json
+
       - name: Generate TypeScript SDK
         uses: docker://openapitools/openapi-generator-cli:v7.21.0
         with:
@@ -209,12 +211,22 @@ jobs:
       - name: Fix file permissions
         run: sudo chown -R "$USER:$USER" sdk/typescript/out
 
+      - name: Add the license text
+        run: cp sdk/LICENSE sdk/typescript/out/LICENSE
+
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
-          node-version: "24"
+          node-version: ${{ env.NODE_VERSION }}
           check-latest: true
-          registry-url: "https://registry.npmjs.org"
+
+      # Trusted publishing needs npm 11.5.1 or later.
+      - name: Ensure npm supports trusted publishing
+        run: |
+          if ! printf '%s\n' 11.5.1 "$(npm --version)" | sort -V -C; then
+            npm install -g npm@^11.5.1
+          fi
+          npm --version
 
       - name: Build
         working-directory: sdk/typescript/out
@@ -222,12 +234,21 @@ jobs:
           npm install
           npm run build
 
+      # A dry run makes the same OIDC token exchange as a publish, so a branch run shows whether npm's
+      # trusted publisher accepts this workflow before a tag depends on it. npm logs the exchange
+      # only at verbose level.
+      - name: Check npm trusted publishing
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        working-directory: sdk/typescript/out
+        run: |
+          npm publish --dry-run --access public --tag dev --loglevel verbose > "$RUNNER_TEMP/npm-publish.log" 2>&1 || true
+          grep -E "oidc|ERR!|npm error" "$RUNNER_TEMP/npm-publish.log" || true
+          grep -q "oidc Successfully retrieved and set token" "$RUNNER_TEMP/npm-publish.log"
+
       - name: Publish to npm
         if: startsWith(github.ref, 'refs/tags/v')
         working-directory: sdk/typescript/out
-        run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --access public --loglevel verbose
 
   publish-kotlin:
     needs: [generate-spec, secrets]
@@ -282,7 +303,8 @@ jobs:
 
       - name: Build and publish to local
         working-directory: sdk/kotlin/out
-        run: ./gradlew build publishToMavenLocal
+        # The generated sources outgrew the default Gradle and Kotlin daemon heaps.
+        run: ./gradlew build publishToMavenLocal -Dorg.gradle.jvmargs=-Xmx4g -Pkotlin.daemon.jvmargs=-Xmx4g
         env:
           SIGNING_KEY: ${{ secrets.MAVEN_SIGNING_KEY }}
           SIGNING_PASSWORD: ${{ secrets.MAVEN_SIGNING_PASSWORD }}
@@ -377,6 +399,7 @@ jobs:
           cp -r sdk/swift/out/Package.swift /tmp/nocturne-swift/
           cp -r sdk/swift/out/Sources /tmp/nocturne-swift/
           cp -r sdk/swift/out/README.md /tmp/nocturne-swift/
+          cp sdk/LICENSE /tmp/nocturne-swift/LICENSE
 
           # Commit and tag
           cd /tmp/nocturne-swift
@@ -440,6 +463,9 @@ jobs:
 
       - name: Fix package name
         run: sed -i 's/^name = "nocturne_sdk"/name = "nocturne-py"/' sdk/python/out/pyproject.toml
+
+      - name: Add the license text
+        run: cp sdk/LICENSE sdk/python/out/LICENSE
 
       - name: Setup Python
         uses: actions/setup-python@v6
@@ -599,9 +625,8 @@ jobs:
 
       - name: Fix crate metadata
         run: |
-          sed -i 's/^license = .*/license = "AGPL-3.0-only"/' sdk/rust/out/Cargo.toml
           sed -i 's/^authors = .*/authors = ["Nightscout Foundation"]/' sdk/rust/out/Cargo.toml
-          sed -i '/^license = /a repository = "https://github.com/nightscout/nocturne"' sdk/rust/out/Cargo.toml
+          cp sdk/LICENSE sdk/rust/out/LICENSE
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable

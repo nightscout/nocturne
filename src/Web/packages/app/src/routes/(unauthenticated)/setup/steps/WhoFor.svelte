@@ -85,11 +85,7 @@
                 : 'border-border'}"
             ></span>
 
-            <span
-              class="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10"
-            >
-              <option.icon class="h-6 w-6 text-primary" />
-            </span>
+            <option.icon class="size-6 text-primary" aria-hidden="true" />
 
             <span class="font-brand text-xl font-normal leading-snug text-foreground">
               {option.title}
@@ -107,7 +103,7 @@
   {#if asksName}
     <div class="w-full max-w-md">
       <FormField
-        label="What's their name?"
+        label="What is their name?"
         id="patient-name"
         labelVariant="muted"
         description="Setup will say things like “Sam's glucose”. It is saved as their preferred name, and you can change it later in Settings."

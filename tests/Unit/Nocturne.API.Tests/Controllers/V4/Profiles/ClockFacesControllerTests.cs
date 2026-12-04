@@ -1,17 +1,25 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Npgsql;
+using Nocturne.API.Services.Platform;
+using Nocturne.API.Tests.Services.Platform;
+using Nocturne.Core.Contracts.Auth;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Profiles;
 using Nocturne.API.Extensions;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Profiles;
@@ -22,16 +30,35 @@ public class ClockFacesControllerTests
     private readonly Mock<IClockFaceService> _clockFaceServiceMock = new();
     private readonly Mock<ISensorGlucoseRepository> _sensorGlucoseRepositoryMock = new();
     private readonly Mock<ILogger<ClockFacesController>> _loggerMock = new();
+    private readonly Mock<ITenantMemberService> _members = new();
+    private readonly Guid _owner = Guid.NewGuid();
+    private readonly Guid _tenant = Guid.NewGuid();
+
+    public ClockFacesControllerTests() => OwnerHolds(Scope.GlucoseRead);
+
+    private void OwnerHolds(params string[] permissions)
+    {
+        var access = new TenantMemberAccess(new HashSet<string>(permissions), false, null);
+        _members.Setup(m => m.GetMembershipFactsAsync(_owner, _tenant, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TenantMembershipFacts(Guid.NewGuid(), access, access, null));
+    }
 
     private ClockFacesController CreateController(AuthContext? auth = null)
     {
         var controller = new ClockFacesController(
             _clockFaceServiceMock.Object,
             _sensorGlucoseRepositoryMock.Object,
+            _members.Object,
+            SettableTenantAccessor.Resolved(_tenant),
             _loggerMock.Object);
 
-        var httpContext = new DefaultHttpContext();
-        httpContext.SetAuthContext(auth ?? new AuthContext { IsAuthenticated = true, SubjectId = Guid.NewGuid() });
+        var httpContext = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection()
+                .AddSingleton(Mock.Of<ICategoryReadContext>()).BuildServiceProvider(),
+        };
+        httpContext.SetAuthContext(auth ?? new AuthContext { IsAuthenticated = true, SubjectId = _owner });
+        httpContext.SetGrantedScopes(new HashSet<string> { Scope.SharingManage, Scope.GlucoseRead });
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = httpContext
@@ -108,12 +135,33 @@ public class ClockFacesControllerTests
     {
         var id = Guid.NewGuid();
         _clockFaceServiceMock
+            .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ClockFace { Id = id, UserId = _owner.ToString() });
+        _clockFaceServiceMock
             .Setup(s => s.UpdateAsync(id, It.IsAny<string>(), It.IsAny<UpdateClockFaceRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ClockFace { Id = id });
 
         var result = await CreateController().Update(id, new UpdateClockFaceRequest { Name = "Kitchen" });
 
         result.Result.Should().BeOfType<OkObjectResult>();
+    }
+
+    [Fact]
+    public async Task Update_OfAnotherMembersFace_IsNotFound_BeforeItsPartsAreJudged()
+    {
+        var id = Guid.NewGuid();
+        _clockFaceServiceMock
+            .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ClockFace { Id = id, UserId = Guid.NewGuid().ToString(), Config = new ClockFaceConfig() });
+
+        // The caller lacks treatments.read: judging the parts first would answer 403 and tell them
+        // the face has no IOB yet.
+        var result = await CreateController().Update(id, new UpdateClockFaceRequest
+        {
+            Config = new ClockFaceConfig { Rows = [new ClockRow { Elements = [new ClockElement { Type = "iob" }] }] },
+        });
+
+        result.Result.Should().BeOfType<NotFoundResult>();
     }
 
     [Fact]
@@ -182,7 +230,7 @@ public class ClockFacesControllerTests
         };
 
         Gate(action, guest, Scope.NormalizeGuest(Scope.AllowedGuestScopes))
-            .Should().BeOfType<ForbidResult>();
+            .Should().BeOfType<ScopeForbiddenResult>();
     }
 
     [Theory]
@@ -212,7 +260,7 @@ public class ClockFacesControllerTests
         var caretaker = new AuthContext { IsAuthenticated = true, AuthType = AuthType.SessionCookie, SubjectId = Guid.NewGuid() };
 
         Gate(action, caretaker, Scope.NormalizeMemberPermissions(RoleSeeds.Permissions[RoleSeeds.Caretaker]))
-            .Should().BeOfType<ForbidResult>();
+            .Should().BeOfType<ScopeForbiddenResult>();
     }
 
     [Fact]
@@ -257,7 +305,7 @@ public class ClockFacesControllerTests
 
         var result = await CreateController().GetGlucose(id);
 
-        result.Result.Should().BeOfType<NotFoundResult>();
+        result.Result.ShouldBeFaceNotFound();
 
         // The clock UUID is the capability: with no valid clock, no glucose is ever read.
         _sensorGlucoseRepositoryMock.Verify(
@@ -274,7 +322,7 @@ public class ClockFacesControllerTests
         var id = Guid.NewGuid();
         _clockFaceServiceMock
             .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ClockFace { Id = id, Config = new ClockFaceConfig() });
+            .ReturnsAsync(new ClockFace { Id = id, UserId = _owner.ToString(), Config = new ClockFaceConfig() });
 
         var newest = new SensorGlucose
         {
@@ -320,7 +368,7 @@ public class ClockFacesControllerTests
         var id = Guid.NewGuid();
         _clockFaceServiceMock
             .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ClockFace { Id = id, Config = new ClockFaceConfig() });
+            .ReturnsAsync(new ClockFace { Id = id, UserId = _owner.ToString(), Config = new ClockFaceConfig() });
         _sensorGlucoseRepositoryMock
             .Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
@@ -336,5 +384,173 @@ public class ClockFacesControllerTests
                 2, 0, true,
                 It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    public static TheoryData<string, string[]> OwnersWhoMayNotGiveGlucose => new()
+    {
+        { "an owner whose glucose access is gone", [Scope.TreatmentsRead] },
+        { "an owner who left", [] },
+    };
+
+    [Theory]
+    [MemberData(nameof(OwnersWhoMayNotGiveGlucose))]
+    public async Task GetGlucose_ReadsNothing_WhenTheOwnerMayNotGiveGlucose(string _, string[] ownerPermissions)
+    {
+        var id = Guid.NewGuid();
+        var owner = ownerPermissions.Length == 0 ? Guid.NewGuid() : _owner;
+        OwnerHolds(ownerPermissions);
+        _clockFaceServiceMock
+            .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ClockFace { Id = id, UserId = owner.ToString(), Config = new ClockFaceConfig() });
+
+        var result = await CreateController().GetGlucose(id);
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeAssignableTo<ClockGlucoseDto[]>().Which.Should().BeEmpty();
+        _sensorGlucoseRepositoryMock.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task GetGlucose_ReadsNothing_WhenTheOwnerReadsGlucoseOnlyThroughATeam()
+    {
+        var id = Guid.NewGuid();
+        var sum = new TenantMemberAccess(new HashSet<string> { Scope.GlucoseRead }, false, null);
+        _members.Setup(m => m.GetMembershipFactsAsync(_owner, _tenant, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TenantMembershipFacts(Guid.NewGuid(), sum, null, null));
+        _clockFaceServiceMock
+            .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ClockFace { Id = id, UserId = _owner.ToString(), Config = new ClockFaceConfig() });
+
+        var result = await CreateController().GetGlucose(id);
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeAssignableTo<ClockGlucoseDto[]>().Which.Should().BeEmpty();
+        _sensorGlucoseRepositoryMock.VerifyNoOtherCalls();
+    }
+
+    private Guid AFaceWithNoReadings()
+    {
+        var id = Guid.NewGuid();
+        _clockFaceServiceMock
+            .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ClockFace { Id = id, UserId = _owner.ToString(), Config = new ClockFaceConfig() });
+        _sensorGlucoseRepositoryMock
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<SensorGlucose>());
+        return id;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetGlucose_RecordsAHeartbeatWithThePagesVisibility(bool visible)
+    {
+        var id = AFaceWithNoReadings();
+
+        var result = await CreateController().GetGlucose(id, visible);
+
+        result.Result.Should().BeOfType<OkObjectResult>();
+        _clockFaceServiceMock.Verify(s => s.RecordHeartbeatAsync(It.Is<ClockFace>(f => f.Id == id), visible, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetGlucose_RecordsNoHeartbeat_WhenTheCallerSendsNoVisibility()
+    {
+        var id = AFaceWithNoReadings();
+
+        await CreateController().GetGlucose(id);
+
+        _clockFaceServiceMock.Verify(
+            s => s.RecordHeartbeatAsync(It.IsAny<ClockFace>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetById_AnswersTheCodedNotFound_ForAClockThatDoesNotExist()
+    {
+        var id = Guid.NewGuid();
+        _clockFaceServiceMock
+            .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ClockFace?)null);
+
+        (await CreateController().GetById(id)).Result.ShouldBeFaceNotFound();
+    }
+
+    [Fact]
+    public async Task GetGlucose_RecordsNoHeartbeat_ForAClockThatDoesNotExist()
+    {
+        var id = Guid.NewGuid();
+        _clockFaceServiceMock
+            .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ClockFace?)null);
+
+        var result = await CreateController().GetGlucose(id, visible: true);
+
+        result.Result.ShouldBeFaceNotFound();
+        _clockFaceServiceMock.Verify(
+            s => s.RecordHeartbeatAsync(It.IsAny<ClockFace>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetGlucose_RecordsAHeartbeat_WhenTheOwnerMayNotGiveGlucose()
+    {
+        var id = Guid.NewGuid();
+        OwnerHolds(Scope.TreatmentsRead);
+        _clockFaceServiceMock
+            .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ClockFace { Id = id, UserId = _owner.ToString(), Config = new ClockFaceConfig() });
+
+        var result = await CreateController().GetGlucose(id, visible: true);
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeAssignableTo<ClockGlucoseDto[]>().Which.Should().BeEmpty();
+        _clockFaceServiceMock.Verify(s => s.RecordHeartbeatAsync(It.Is<ClockFace>(f => f.Id == id), true, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    public static TheoryData<Exception> HeartbeatFailures => new()
+    {
+        new NpgsqlException("refused"),
+    };
+
+    [Theory]
+    [MemberData(nameof(HeartbeatFailures))]
+    public async Task GetGlucose_ServesTheReadings_WhenTheHeartbeatFails(Exception failure)
+    {
+        var id = AFaceWithNoReadings();
+        var heartbeats = new ClockFaceService(
+            new ClockFaceServiceTests.FailingContexts(failure),
+            Mock.Of<ISubjectRepository>(), TimeProvider.System, Mock.Of<ILogger<ClockFaceService>>());
+        _clockFaceServiceMock
+            .Setup(s => s.RecordHeartbeatAsync(It.IsAny<ClockFace>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Returns((ClockFace face, bool visible, CancellationToken ct) => heartbeats.RecordHeartbeatAsync(face, visible, ct));
+
+        var result = await CreateController().GetGlucose(id, visible: true);
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeAssignableTo<ClockGlucoseDto[]>().Which.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task List_ReturnsEachFacesScreenStatus()
+    {
+        var seenAt = new DateTime(2026, 11, 22, 9, 0, 0, DateTimeKind.Utc);
+        var face = new ClockFaceListItem
+        {
+            Id = Guid.NewGuid(),
+            Name = "Bedside",
+            Screen = new ClockScreenStatus { State = ClockScreenState.Away, LastSeenAt = seenAt },
+        };
+        _clockFaceServiceMock
+            .Setup(s => s.GetByUserAsync(_owner.ToString(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([face]);
+
+        var result = await CreateController().List();
+
+        var listed = result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeAssignableTo<ClockFaceListItem[]>().Which.Should().ContainSingle().Subject;
+        listed.Screen.State.Should().Be(ClockScreenState.Away);
+        listed.Screen.LastSeenAt.Should().Be(seenAt);
     }
 }

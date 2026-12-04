@@ -1,10 +1,13 @@
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Controllers.V4.Monitoring;
+using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Tests.Services.Alerts.Webhooks;
 using Nocturne.Core.Contracts.Alerts;
@@ -14,7 +17,6 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Monitoring;
@@ -139,8 +141,8 @@ public class AlertRulesControllerWebhookSecretTests
         var result = await controller.CreateRule(
             Rule(Channel(new string('あ', 100))), CancellationToken.None);
 
-        var bad = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject;
-        JsonSerializer.Serialize(bad.Value).Should().Contain("\"message\"").And.Contain("bytes");
+        var bad = result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        bad.Detail.Should().Contain("bytes");
     }
 
     [Fact]
@@ -211,18 +213,19 @@ public class AlertRulesControllerWebhookSecretTests
 
         var controller = new AlertRulesController(
             new TestNocturneDbContextFactory(ctx),
-            new TenantMembershipRepository(new TestNocturneDbContextFactory(ctx)),
+            new TenantMembershipRepository(new TestNocturneDbContextFactory(ctx), AccountLinkRoutes.Off),
+            new SubjectRepository(new TestNocturneDbContextFactory(ctx), AccountLinkRoutes.Off),
             new AlertRepository(new TestNocturneDbContextFactory(ctx)),
-            new AlertRuleRepository(new TestNocturneDbContextFactory(ctx)),
-            MockTenantAccessor.Create(ctx.TenantId).Object,
+            new AlertRuleRepository(new TestNocturneDbContextFactory(ctx), TimeProvider.System),
+            SettableTenantAccessor.Resolved(ctx.TenantId),
             Mock.Of<IAlertReferenceService>(),
             Mock.Of<IAlertDeliveryService>(),
             Mock.Of<IRuleScopeClassifier>(),
             new NoConditionIssues(),
             encryption,
-            new AlertRuleRearm(new AlertRuleEvaluationGate()),
-            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>()),
-            Mock.Of<ILogger<AlertRulesController>>());
+            Rearms.Unannounced(),
+            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
+            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
 
         return (controller, ctx, encryption);
     }

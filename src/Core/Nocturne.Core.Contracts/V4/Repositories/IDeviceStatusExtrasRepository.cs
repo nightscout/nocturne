@@ -7,8 +7,8 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// Repository for <see cref="DeviceStatusExtras"/> records containing uncaptured devicestatus sub-objects.
 /// </summary>
 /// <remarks>
-/// Alpha-phase diagnostic data. Records are created during devicestatus decomposition
-/// and can be queried or deleted by their correlation ID.
+/// Records are created during devicestatus decomposition and can be queried or deleted by their
+/// correlation ID. No write announces itself: no alert or cache reads its writes.
 /// </remarks>
 public interface IDeviceStatusExtrasRepository : IBulkCreateRepository<DeviceStatusExtras>
 {
@@ -23,6 +23,12 @@ public interface IDeviceStatusExtrasRepository : IBulkCreateRepository<DeviceSta
     /// <see cref="IV4Repository{T}.GetByGuidRangeAsync"/> resolves a 24-hex ObjectId.
     /// </summary>
     Task<DeviceStatusExtras?> GetByGuidRangeAsync(Guid low, Guid high, CancellationToken ct = default);
+
+    /// <summary>
+    /// The deleted extras whose id is <paramref name="id"/>, or falls within the range a 24-hex ObjectId
+    /// names, as <see cref="GetByIdAsync"/> and <see cref="GetByGuidRangeAsync"/> resolve them.
+    /// </summary>
+    Task<IReadOnlyList<Models.StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default);
 
     /// <summary>Retrieve <see cref="DeviceStatusExtras"/> records matching any of the given correlation IDs.</summary>
     /// <param name="correlationIds">Correlation IDs to match.</param>

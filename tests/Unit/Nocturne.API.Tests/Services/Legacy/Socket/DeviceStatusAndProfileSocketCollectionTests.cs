@@ -1,0 +1,200 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Nocturne.API.Services.Legacy.Socket;
+using Nocturne.Core.Contracts;
+using Nocturne.Core.Contracts.DeviceStatuses;
+using Nocturne.Core.Contracts.Profiles;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.Queries;
+
+namespace Nocturne.API.Tests.Services.Legacy.Socket;
+
+/// <summary>Upstream v15.0.9's <c>devicestatus</c> and <c>profile</c> <c>dbAdd</c> dedup.</summary>
+[Trait("Category", "Unit")]
+public class DeviceStatusAndProfileSocketCollectionTests
+{
+    private const string At = "2026-12-03T04:00:00.000Z";
+    private const string StoredId = "5f0c00000000000000000001";
+
+    private static JsonObject Doc(string json) => JsonNode.Parse(json)!.AsObject();
+
+    private static DeviceStatus Status(string createdAt, string? nsClientId = null) => new()
+    {
+        Id = StoredId,
+        CreatedAt = createdAt,
+        Device = "openaps://phone",
+        ExtensionData = nsClientId is null
+            ? null
+            : new() { ["NSCLIENT_ID"] = JsonSerializer.SerializeToElement(nsClientId) },
+    };
+
+    private static (DeviceStatusSocketCollection Collection, Mock<IDeviceStatusService> Service, List<DeviceStatus> Created)
+        DeviceStatuses(params DeviceStatus[] atTheTime)
+    {
+        var service = new Mock<IDeviceStatusService>();
+        var created = new List<DeviceStatus>();
+        service
+            .Setup(s => s.GetDeviceStatusesAsync(
+                It.IsAny<FindQuery>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>(),
+                It.IsAny<bool>(), It.IsAny<ReadSortField>()))
+            .ReturnsAsync(atTheTime);
+        service
+            .Setup(s => s.CreateDeviceStatusesAsync(
+                It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<string?>(), It.IsAny<WriteOrigin>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<DeviceStatus> sent, string? _, WriteOrigin _, CancellationToken _) =>
+            {
+                created.AddRange(sent);
+                return new BulkWrite<DeviceStatus>(sent, 0);
+            });
+        return (new DeviceStatusSocketCollection(service.Object), service, created);
+    }
+
+    [Fact]
+    public async Task A_status_with_an_NSCLIENT_ID_matches_the_stored_one_with_it()
+    {
+        var (collection, _, created) = DeviceStatuses(Status(At, nsClientId: "other"), Status(At, nsClientId: "n1"));
+
+        var answer = await collection.AddAsync(
+            Doc($$"""{"created_at":"{{At}}","device":"openaps://phone","NSCLIENT_ID":"n1"}"""), CancellationToken.None);
+
+        answer.Should().ContainSingle().Which.Should().Match<LegacySocketStored>(stored =>
+            !stored.Written && stored.Document["NSCLIENT_ID"]!.GetValue<string>() == "n1");
+        created.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_status_with_an_NSCLIENT_ID_no_stored_one_has_is_stored_with_it()
+    {
+        var (collection, _, created) = DeviceStatuses(Status(At, nsClientId: "other"));
+
+        var answer = await collection.AddAsync(
+            Doc($$"""{"created_at":"{{At}}","device":"openaps://phone","NSCLIENT_ID":"n1"}"""), CancellationToken.None);
+
+        answer.Should().ContainSingle().Which.Document["NSCLIENT_ID"]!.GetValue<string>().Should().Be("n1");
+        created.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_status_without_an_NSCLIENT_ID_matches_the_one_stored_at_its_created_at()
+    {
+        var (collection, _, created) = DeviceStatuses(Status("2026-12-03T04:00:00Z"));
+
+        var answer = await collection.AddAsync(Doc($$"""{"created_at":"{{At}}","device":"x"}"""), CancellationToken.None);
+
+        answer.Should().ContainSingle().Which.Written.Should().BeFalse();
+        created.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_status_is_compared_only_with_those_stored_at_its_created_at()
+    {
+        var (collection, service, _) = DeviceStatuses();
+
+        await collection.AddAsync(Doc($$"""{"created_at":"{{At}}","device":"x"}"""), CancellationToken.None);
+
+        service.Verify(s => s.GetDeviceStatusesAsync(
+            It.IsAny<FindQuery>(),
+            1000, 0, It.IsAny<CancellationToken>(), false, It.IsAny<ReadSortField>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_status_without_an_NSCLIENT_ID_does_not_match_one_stored_at_another_time()
+    {
+        var (collection, _, created) = DeviceStatuses(Status("2026-12-03T04:00:01.000Z"));
+
+        await collection.AddAsync(Doc($$"""{"created_at":"{{At}}","device":"x"}"""), CancellationToken.None);
+
+        created.Should().ContainSingle().Which.Device.Should().Be("x");
+    }
+
+    private static Profile Profile(string id, string startDate, string? nsClientId = null) => new()
+    {
+        Id = id,
+        StartDate = startDate,
+        NsClientId = nsClientId is null ? null : JsonSerializer.SerializeToElement(nsClientId),
+    };
+
+    private static (ProfileSocketCollection Collection, Mock<IProfileWriteService> Writes) Profiles(params Profile[] stored)
+    {
+        var projection = new Mock<IProfileProjectionService>();
+        projection
+            .Setup(p => p.GetProfilesAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored);
+        var writes = new Mock<IProfileWriteService>();
+        writes
+            .Setup(w => w.UpdateProfileAsync(It.IsAny<string>(), It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, Profile replaced, CancellationToken _) => replaced);
+        writes
+            .Setup(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Profile> sent, CancellationToken _) => new BulkWrite<Profile>(sent.ToList(), 0));
+        return (new ProfileSocketCollection(projection.Object, writes.Object), writes);
+    }
+
+    [Fact]
+    public async Task A_profile_with_the_NSCLIENT_ID_of_a_stored_one_replaces_it_in_place()
+    {
+        var (collection, writes) = Profiles(
+            Profile("5f0c00000000000000000003", "2026-01-01T00:00:00.000Z"),
+            Profile(StoredId, "2025-01-01T00:00:00.000Z", nsClientId: "n1"));
+
+        var answer = await collection.AddAsync(
+            Doc("""{"startDate":"2026-12-03T00:00:00.000Z","defaultProfile":"Default","NSCLIENT_ID":"n1"}"""),
+            CancellationToken.None);
+
+        writes.Verify(w => w.UpdateProfileAsync(
+            StoredId, It.Is<Profile>(p => p.Id == StoredId), It.IsAny<CancellationToken>()), Times.Once);
+        writes.Verify(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()), Times.Never);
+        answer.Should().ContainSingle().Which.Should().Match<LegacySocketStored>(stored =>
+            stored.Written && stored.Document["_id"]!.GetValue<string>() == StoredId);
+    }
+
+    [Fact]
+    public async Task A_profile_without_an_NSCLIENT_ID_replaces_the_one_with_its_startDate()
+    {
+        var (collection, writes) = Profiles(Profile(StoredId, "2026-12-03T00:00:00.000Z"));
+
+        await collection.AddAsync(
+            Doc("""{"startDate":"2026-12-03T00:00:00.000Z","defaultProfile":"Default"}"""), CancellationToken.None);
+
+        writes.Verify(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_profile_that_matches_none_is_stored_with_its_NSCLIENT_ID()
+    {
+        var (collection, writes) = Profiles(Profile(StoredId, "2026-12-03T00:00:00.000Z", nsClientId: "other"));
+
+        var answer = await collection.AddAsync(
+            Doc("""{"startDate":"2026-12-03T00:00:00.000Z","defaultProfile":"Default","NSCLIENT_ID":"n1"}"""),
+            CancellationToken.None);
+
+        writes.Verify(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()), Times.Once);
+        answer.Should().ContainSingle().Which.Document["NSCLIENT_ID"]!.GetValue<string>().Should().Be("n1");
+    }
+
+    [Fact]
+    public async Task A_profile_with_an_NSCLIENT_ID_and_no_startDate_replaces_the_stored_one_with_it()
+    {
+        var (collection, writes) = Profiles(Profile(StoredId, "2025-01-01T00:00:00.000Z", nsClientId: "n1"));
+
+        await collection.AddAsync(Doc("""{"defaultProfile":"Default","NSCLIENT_ID":"n1"}"""), CancellationToken.None);
+
+        writes.Verify(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_profile_without_an_NSCLIENT_ID_replaces_only_the_one_with_its_startDate()
+    {
+        var (collection, writes) = Profiles(
+            Profile("5f0c00000000000000000003", "2025-01-01T00:00:00.000Z"),
+            Profile(StoredId, "2026-12-03T00:00:00.000Z"));
+
+        await collection.AddAsync(
+            Doc("""{"startDate":"2026-12-03T00:00:00.000Z","defaultProfile":"Default"}"""), CancellationToken.None);
+
+        writes.Verify(w => w.UpdateProfileAsync(It.IsAny<string>(), It.IsAny<Profile>(), It.IsAny<CancellationToken>()), Times.Once);
+        writes.Verify(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+}

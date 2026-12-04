@@ -1,0 +1,63 @@
+using System.Text.Json;
+
+namespace Nocturne.Core.Models;
+
+/// <summary>
+/// The top-level profile fields caregiver apps read to send remote commands and edit profiles, which
+/// Trio, and Loop with therapy profiles, upload outside <see cref="Profile.LoopSettings"/>: <see cref="Profile.DeviceToken"/>,
+/// <see cref="Profile.BundleIdentifier"/>, <see cref="Profile.TeamId"/>, <see cref="Profile.ExpirationDate"/>,
+/// <see cref="Profile.OverridePresets"/>, <see cref="Profile.RemoteCommands"/>,
+/// <see cref="Profile.ProfileEditLimits"/>, <see cref="Profile.ScheduledSwitches"/>,
+/// <see cref="Profile.ScheduledSwitchesFingerprint"/> and <see cref="Profile.ProfileFingerprints"/>, and
+/// NSClient's <see cref="Profile.NsClientId"/>. They are kept in the additional properties of each therapy
+/// settings row the document is stored as.
+/// </summary>
+public static class ProfileUploaderFields
+{
+    public const string DeviceTokenKey = "deviceToken";
+    public const string BundleIdentifierKey = "bundleIdentifier";
+    public const string TeamIdKey = "teamID";
+    public const string ExpirationDateKey = "expirationDate";
+    public const string OverridePresetsKey = "overridePresets";
+    public const string RemoteCommandsKey = "remoteCommands";
+    public const string ProfileEditLimitsKey = "profileEditLimits";
+    public const string ScheduledSwitchesKey = "scheduledSwitches";
+    public const string ScheduledSwitchesFingerprintKey = "scheduledSwitchesFingerprint";
+    public const string ProfileFingerprintsKey = "profileFingerprints";
+    public const string NsClientIdKey = "NSCLIENT_ID";
+
+    /// <summary><paramref name="record"/> with each of these fields <paramref name="profile"/> sent added.</summary>
+    public static Dictionary<string, object?>? Keep(Dictionary<string, object?>? record, Profile profile)
+    {
+        record = KeptField.Add(record, DeviceTokenKey, profile.DeviceToken);
+        record = KeptField.Add(record, BundleIdentifierKey, profile.BundleIdentifier);
+        record = KeptField.Add(record, TeamIdKey, profile.TeamId);
+        record = KeptField.Add(record, ExpirationDateKey, profile.ExpirationDate);
+        record = KeptField.Add(record, OverridePresetsKey, profile.OverridePresets);
+        record = KeptField.Add(record, RemoteCommandsKey, profile.RemoteCommands);
+        record = KeptField.Add(record, ProfileEditLimitsKey, profile.ProfileEditLimits);
+        record = KeptField.Add(record, ScheduledSwitchesKey, profile.ScheduledSwitches);
+        record = KeptField.Add(record, ScheduledSwitchesFingerprintKey, profile.ScheduledSwitchesFingerprint);
+        record = KeptField.Add(record, ProfileFingerprintsKey, profile.ProfileFingerprints);
+        return KeptField.Add(record, NsClientIdKey, profile.NsClientId);
+    }
+
+    /// <summary>Serves on <paramref name="profile"/> what <see cref="Keep"/> kept.</summary>
+    public static void Restore(Profile profile, IReadOnlyDictionary<string, object?>? record)
+    {
+        profile.DeviceToken = KeptField.String(record, DeviceTokenKey);
+        profile.BundleIdentifier = KeptField.String(record, BundleIdentifierKey);
+        profile.TeamId = KeptField.String(record, TeamIdKey);
+        profile.ExpirationDate = Json(record, ExpirationDateKey);
+        profile.OverridePresets = Json(record, OverridePresetsKey);
+        profile.RemoteCommands = Json(record, RemoteCommandsKey);
+        profile.ProfileEditLimits = Json(record, ProfileEditLimitsKey);
+        profile.ScheduledSwitches = Json(record, ScheduledSwitchesKey);
+        profile.ScheduledSwitchesFingerprint = KeptField.String(record, ScheduledSwitchesFingerprintKey);
+        profile.ProfileFingerprints = Json(record, ProfileFingerprintsKey);
+        profile.NsClientId = Json(record, NsClientIdKey);
+    }
+
+    private static JsonElement? Json(IReadOnlyDictionary<string, object?>? record, string key) =>
+        KeptField.Json(KeptField.Value(record, key));
+}

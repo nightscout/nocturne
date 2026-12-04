@@ -3,6 +3,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.Core.Contracts.Health;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using OpenApi.Remote.Attributes;
@@ -39,7 +40,7 @@ public class StepCountController(IStepCountService stepCountService)
         stepCountService.GetStepCountByIdAsync(id, ct);
 
     protected override Task<IEnumerable<StepCount>> WriteManyAsync(IReadOnlyList<StepCount> models, CancellationToken ct) =>
-        stepCountService.CreateStepCountsAsync(models, ct);
+        stepCountService.CreateStepCountsAsync(models, WriteOrigin.Live, ct);
 
     protected override Task<StepCount?> WriteAsync(string id, StepCount model, CancellationToken ct) =>
         stepCountService.UpdateStepCountAsync(id, model, ct);

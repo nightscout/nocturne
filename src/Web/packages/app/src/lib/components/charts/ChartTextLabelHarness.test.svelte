@@ -1,16 +1,16 @@
 <script lang="ts">
+  import { appChartContext } from "#lib/components/dashboard/glucose-chart/app-chart-context.svelte.js";
+  import { glucoseChartLabels } from "#lib/components/dashboard/glucose-chart/chart-labels.svelte.js";
   import { Chart, Svg } from "layerchart";
   import { scaleTime } from "d3-scale";
-  import BasalRateTrack from "./BasalRateTrack.svelte";
-  import IobCobTrack from "#lib/components/dashboard/glucose-chart/tracks/IobCobTrack.svelte";
-  import PredictionVisualizations from "#lib/components/dashboard/PredictionVisualizations.svelte";
-  import { partialEngine, setGlucoseChartContext } from "#lib/components/dashboard/glucose-chart/chart-context.svelte.js";
-  import { computeTrackLayout } from "#lib/components/dashboard/glucose-chart/engine/track-layout.js";
-  import type { GlucoseChartContext } from "#lib/components/dashboard/glucose-chart/chart-context.svelte.js";
+  import { IobCobTrack } from "@nocturne/charts";
+  import { PredictionVisualizations } from "@nocturne/charts";
+  import { partialView, setGlucoseChartContext } from "@nocturne/charts";
+  import { computeTrackLayout } from "@nocturne/charts/core";
   import type { PredictionData } from "#lib/api/predictions.remote.js";
 
   interface Props {
-    track: "basalRate" | "iobCob" | "predictions";
+    track: "iobCob" | "predictions";
     width?: number;
     height?: number;
     predictionError?: string | null;
@@ -40,7 +40,7 @@
     value: 1 + (i % 3) * 0.5,
   }));
 
-  const engineStub = partialEngine({
+  const engineStub = partialView({
     get iobData() {
       return series;
     },
@@ -63,25 +63,21 @@
       1,
       { basal: true, iob: true, cob: true },
       { pumpMode: false, override: false, profile: false, activity: false },
+      0
     ),
   );
 
-  const ctx: GlucoseChartContext = {
-    get engine() {
+  const ctx = appChartContext({
+    get view() {
       return engineStub;
     },
     get layout() {
       return layout;
     },
-  };
+  });
   setGlucoseChartContext(ctx);
 
   const xDomain = $derived<[Date, Date]>([at(0), at(5)]);
-
-  const basalTrackContext = {
-    xScale: (d: Date) => (d.getTime() - baseTime) / stepMs,
-    yScale: (v: number) => v,
-  };
 </script>
 
 <div class="h-(--harness-h) w-(--harness-w)" style:--harness-w="{width}px" style:--harness-h="{height}px" data-testid="harness-root">
@@ -95,17 +91,7 @@
     padding={{ left: 0, right: 0, top: 0, bottom: 0 }}
   >
     <Svg>
-      {#if track === "basalRate"}
-        <BasalRateTrack
-          {maxBasalRate}
-          trackHeight={80}
-          trackTop={20}
-          chartHeight={height}
-          {glucoseYMax}
-          context={basalTrackContext}
-          showAxis={false}
-        />
-      {:else if track === "iobCob"}
+      {#if track === "iobCob"}
         <IobCobTrack />
       {:else}
         <PredictionVisualizations
@@ -118,6 +104,7 @@
           glucoseTrackTop={20}
           chartXDomain={{ from: at(0), to: at(5) }}
           glucoseData={series.map((d) => ({ time: d.time, sgv: 120 }))}
+          labels={glucoseChartLabels()}
         />
       {/if}
     </Svg>

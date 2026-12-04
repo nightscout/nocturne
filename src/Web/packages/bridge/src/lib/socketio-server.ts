@@ -4,6 +4,7 @@ import logger from './logger.js';
 import type { ClientInfo, AlarmData, AlarmEvent, ServerStats } from '../types.js';
 import {
   verifyHandshakeTicket,
+  verifyOverviewTicket,
   isHandshakeTicketShaped,
   normalizeHandshakeHost,
   REALTIME_ADMISSION_PATH,
@@ -12,7 +13,7 @@ import {
   type RealtimeGrant,
 } from './handshake-ticket.js';
 import { isRecord, stringField, type Payload } from './payload.js';
-import { LegacyDeltaBuffer, legacyFamilies, type LegacyFamily } from './legacy-delta.js';
+import { LegacyDeltaBuffer, legacyFamilies, ddataDocuments, type LegacyFamily } from './legacy-delta.js';
 
 /** What a socket carries from its handshake to its handlers. */
 interface BridgeSocketData {
@@ -41,17 +42,62 @@ interface BridgeSocketData {
   categories?: string[];
   /** Whether the socket was admitted through the classic `authorize` exchange. */
   legacy?: boolean;
+  /** What a classic socket's `authorize` acks, from its latest admission. */
+  classic?: ClassicPermissions;
   /** Whether the socket has been sent `connected` (see {@link SocketIOServer.announceConnected}). */
   connectedAnnounced?: boolean;
   /** Whether an `/alarm` socket's credential may silence the tenant's alarms. */
   mayAck?: boolean;
+  /** Who an `/alarm` socket's acks are relayed for, from its latest admission. */
+  ackSubscriber?: AlarmAckSubscriber;
   /** How the socket proves its admission again; absent until it is admitted. */
   readmission?: Readmission;
   /** The pending re-check of the socket's admission. */
   readmissionTimer?: ReturnType<typeof setTimeout>;
   /** Until when a browser that could not produce a fresh ticket keeps its admission. */
   ticketGraceUntil?: number;
+  /** The tenants whose overview rooms an `/overview` socket's ticket names. */
+  overviewTenantIds?: string[];
+  /** The subject an `/overview` socket was admitted for; a fresh ticket for another is refused. */
+  overviewSubjectId?: string;
 }
+
+/**
+ * A client's own credential, as it presented it. The bridge replays it against the API so the API
+ * applies its own policy to the client; the bridge's instance key never stands in for it, which would
+ * authenticate any caller as a service.
+ */
+interface ClientCredential {
+  apiSecret?: string;
+  token?: string;
+  accessToken?: string;
+}
+
+/**
+ * The permissions upstream's `authorize` acks, which AAPS reads before it writes: `read` to load
+ * data, `write` and `write_treatment` to upload. The API decides them from the socket's own
+ * credential, and the seam that takes the socket's writes decides them again from that credential.
+ */
+interface ClassicPermissions {
+  read: boolean;
+  write: boolean;
+  write_treatment: boolean;
+}
+
+/** The permissions in an API admission, failing closed: anything absent or malformed is not granted. */
+function classicPermissions(admission: unknown): ClassicPermissions {
+  return {
+    read: isRecord(admission) && admission.read === true,
+    write: isRecord(admission) && admission.write === true,
+    write_treatment: isRecord(admission) && admission.writeTreatment === true,
+  };
+}
+
+/** What `authorize` acks to a browser socket, whose ticket carries no classic permissions. */
+const TICKET_PERMISSIONS: ClassicPermissions = { read: true, write: false, write_treatment: false };
+
+/** An API admission: the rooms it grants and the permissions a classic socket is acked. */
+type Admission = RealtimeGrant & { classic: ClassicPermissions };
 
 /**
  * How an admitted socket proves its admission again, so a credential that is
@@ -61,6 +107,7 @@ interface BridgeSocketData {
  */
 type Readmission =
   | { kind: 'ticket' }
+  | { kind: 'overview' }
   | { kind: 'credential'; apiSecret?: string; token?: string }
   | { kind: 'storage'; accessToken: string; collections: string[]; unanswered: string[] }
   | { kind: 'alarm'; accessToken: string };
@@ -90,6 +137,57 @@ export const SHARE_REALTIME_UNSUPPORTED = 'share_realtime_unsupported';
 /** A probe the API did not answer: unreachable, timed out, or failing itself. */
 const UNANSWERED = 'unanswered';
 type Unanswered = typeof UNANSWERED;
+
+/** How far back `loadRetro` reads device status, the window upstream's data loader holds. */
+export const RETRO_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** The count `loadRetro` asks for: the most a legacy read returns, since upstream returns every device status in its window. */
+const RETRO_DEVICESTATUS_COUNT = 10_000;
+
+/** The writes a classic socket sends, which the API's seam at {@link LEGACY_SOCKET_PATH} answers. */
+export const LEGACY_WRITE_EVENTS = ['dbAdd', 'dbUpdate', 'dbUpdateUnset', 'dbRemove'] as const;
+type LegacyWriteEvent = (typeof LEGACY_WRITE_EVENTS)[number];
+
+const LEGACY_SOCKET_PATH = '/api/v4/legacy-socket';
+
+/** How long a classic socket's write may take at the API before its ack says it failed. */
+const LEGACY_WRITE_TIMEOUT_MS = 30_000;
+
+/** What upstream acks a write it could not process: no stored documents, or its error result. */
+const UNPROCESSED_WRITE: Record<LegacyWriteEvent, unknown> = {
+  dbAdd: [],
+  dbUpdate: { result: 'Unable to process update' },
+  dbUpdateUnset: { result: 'Unable to process update' },
+  dbRemove: { result: 'Unable to process removal' },
+};
+
+type Ack = (result: unknown) => void;
+
+function isAck(callback: unknown): callback is Ack {
+  return typeof callback === 'function';
+}
+
+/** The client's ack, when its last argument is one: Socket.IO passes on whatever a client sent there. */
+function ackOf(callback: unknown): Ack | undefined {
+  return isAck(callback) ? callback : undefined;
+}
+
+/**
+ * The credential a classic socket's reads and writes carry: the one its `authorize` presented, or
+ * none, so a socket that has not authorized, and a ticket socket whose browser credential the
+ * bridge does not hold, acts as an anonymous caller.
+ */
+function classicCredential(socket: BridgeSocket): ClientCredential {
+  const { readmission } = socket.data;
+  return readmission?.kind === 'credential' ? { apiSecret: readmission.apiSecret, token: readmission.token } : {};
+}
+
+/** The API's status as upstream's socket sends it, without the `authorized` block its REST status adds for a token. */
+function socketStatus(status: Payload): Payload {
+  const sent = { ...status };
+  delete sent.authorized;
+  return sent;
+}
 
 /**
  * Whether a probe's status is the API's answer about the credential. A 5xx,
@@ -158,8 +256,6 @@ type BridgeSocket = Socket<DefaultEventsMap, DefaultEventsMap, DefaultEventsMap,
  * The collection names the Nightscout v3 `/storage` namespace lets a client
  * subscribe to. Upstream spells the food collection `food`; AndroidAPS sends
  * `foods`, so both are accepted and each socket is answered in its own spelling.
- * Not all of them are broadcast by the API today (`settings` has no realtime
- * path) but the client is allowed to ask for any of them.
  */
 const KNOWN_STORAGE_COLLECTIONS = [
   'devicestatus',
@@ -209,6 +305,40 @@ function storageRoom(tenantSlug: string, clientCollection: string): string {
   return `storage:${tenantSlug}:${clientCollection}`;
 }
 
+/**
+ * The storage collections whose changes the cross-tenant overview reads: readings, the treatments
+ * and profiles its insulin and carbs on board come from, and device state. A change to any other
+ * (AAPS control `settings`) pings no follower.
+ */
+const OVERVIEW_COLLECTIONS = new Set([
+  'entries', 'glucose', 'treatments', 'care', 'profiles', 'therapy', 'devicestatus', 'device',
+]);
+
+/** Whether a relayed storage event changes something the cross-tenant overview shows. */
+export function overviewReads(event: Payload): boolean {
+  const collection = stringField(event, 'colName') ?? stringField(event, 'collection');
+  return collection !== undefined && OVERVIEW_COLLECTIONS.has(collection);
+}
+
+/** Room an `/overview` socket joins for a tenant it follows. */
+function overviewRoom(tenantId: string): string {
+  return `overview:${tenantId}`;
+}
+
+/**
+ * Who the bridge relays an `/alarm` subscriber's ack for: the member and the
+ * grant its credential's admission named. Neither, for a credential that names
+ * no member and no app, which the API records as a Nightscout client.
+ */
+export interface AlarmAckSubscriber {
+  subjectId?: string;
+  grantId?: string;
+}
+
+function ackSubscriberOf(grant: RealtimeGrant): AlarmAckSubscriber {
+  return { subjectId: grant.subjectId, grantId: grant.grantId };
+}
+
 /** Room a `/alarm` socket joins for a tenant. */
 function alarmRoom(tenantSlug: string): string {
   return `alarm:${tenantSlug}`;
@@ -220,6 +350,8 @@ function alarmRoom(tenantSlug: string): string {
  * (`food` and `foods` → `/api/v3/food`), so this is used to probe per-collection
  * read authorization: a token that can read `/api/v3/entries` is authorized for
  * the `entries` room, but not necessarily for `treatments` or `settings`.
+ * `settings` probes the search, so its room needs the API's `settings.admin`: each
+ * event carries a whole settings document, AAPS pairing secrets included.
  */
 const COLLECTION_READ_ENDPOINT: Record<string, string> = {
   entries: '/api/v3/entries',
@@ -318,6 +450,7 @@ class SocketIOServer {
    *  start() attaches them to the same httpServer as the default namespace. */
   private storageNsp: BridgeNamespace | null = null;
   private alarmNsp: BridgeNamespace | null = null;
+  private overviewNsp: BridgeNamespace | null = null;
   /** The relay each tenant's storage events are reaching the bridge through. */
   private readonly relays = new Map<string, object>();
   private readonly legacyDeltas = new LegacyDeltaBuffer((tenantSlug, family, delta) => {
@@ -364,6 +497,7 @@ class SocketIOServer {
         this.setupEventHandlers();
         this.setupStorageNamespace();
         this.setupAlarmNamespace();
+        this.setupOverviewNamespace();
 
         logger.info('Socket.IO server attached to HTTP server');
         resolve();
@@ -492,9 +626,19 @@ class SocketIOServer {
 
       // Classic Nightscout authorization: legacy clients connect first and then
       // send their credentials in an `authorize` message.
-      socket.on('authorize', (payload: unknown, callback?: (result: unknown) => void) => {
-        void this.handleAuthorize(socket, payload, callback);
+      socket.on('authorize', (payload: unknown, callback?: unknown) => {
+        void this.handleAuthorize(socket, payload, ackOf(callback));
       });
+
+      socket.on('loadRetro', (_opts: unknown, callback?: unknown) => {
+        void this.handleLoadRetro(socket, ackOf(callback));
+      });
+
+      for (const event of LEGACY_WRITE_EVENTS) {
+        socket.on(event, (message: unknown, callback?: unknown) => {
+          void this.handleLegacyWrite(socket, event, message, ackOf(callback));
+        });
+      }
 
       // Handle client disconnection
       socket.on('disconnect', (reason: string) => {
@@ -563,12 +707,12 @@ class SocketIOServer {
    *  the fresh admission grants, and closes it when nothing is granted; then
    *  schedules the next re-check. Exposed for unit testing. */
   async readmit(socket: BridgeSocket): Promise<void> {
-    const { readmission, tenantSlug } = socket.data;
-    if (!socket.connected || !readmission || !tenantSlug) return;
+    const { readmission } = socket.data;
+    if (!socket.connected || !readmission) return;
 
     let nextMs: number | null;
     try {
-      nextMs = await this.readmitOnce(socket, tenantSlug, readmission);
+      nextMs = await this.readmitOnce(socket, readmission);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       logger.warn(`Re-checking ${socket.id} failed: ${reason}`);
@@ -578,30 +722,15 @@ class SocketIOServer {
   }
 
   /** One re-check; resolves to the delay before the next, or null once the socket is closed. */
-  private async readmitOnce(
-    socket: BridgeSocket,
-    tenantSlug: string,
-    readmission: Readmission,
-  ): Promise<number | null> {
+  private async readmitOnce(socket: BridgeSocket, readmission: Readmission): Promise<number | null> {
+    if (readmission.kind === 'overview') return this.readmitOverview(socket);
+    const { tenantSlug } = socket.data;
+    if (!tenantSlug) return null;
+
     switch (readmission.kind) {
       case 'ticket': {
         const answer = await this.requestFreshTicket(socket, tenantSlug);
-        if (answer === 'retry') {
-          // A browser that could not reach its ticket endpoint, or a bundle that
-          // predates the request and never answers, keeps its admission for one
-          // more ticket lifetime: a transient outage does not drop every
-          // dashboard, and a socket's admission is still never older than two
-          // ticket lifetimes.
-          socket.data.ticketGraceUntil ??= Date.now() + HANDSHAKE_TICKET_LIFETIME_MS;
-          if (Date.now() < socket.data.ticketGraceUntil) return TICKET_RETRY_MS;
-        }
-        if (answer === 'retry' || answer === 'refused') {
-          // Closing the transport sends the browser back through its handshake,
-          // whose ticket fetch asks the API afresh and ends a denied session.
-          logger.info(`Client ${socket.id} gave no fresh ticket; closing its transport`);
-          socket.conn.close();
-          return null;
-        }
+        if (answer === 'retry' || answer === 'refused') return this.withoutFreshTicket(socket, answer);
         socket.data.ticketGraceUntil = undefined;
         this.regrant(socket, tenantSlug, answer);
         if (!this.holdsTenantNow(tenantSlug, answer.t)) {
@@ -620,6 +749,7 @@ class SocketIOServer {
           return null;
         }
         this.regrant(socket, tenantSlug, admission);
+        socket.data.classic = admission.classic;
         if (socket.data.connectedAnnounced && legacyFamilies(socket.data.categories ?? []).length === 0) {
           logger.info(`Client ${socket.id} no longer receives deltas for tenant ${tenantSlug}; closing its transport`);
           this.disconnectSocket(socket);
@@ -657,17 +787,35 @@ class SocketIOServer {
           return null;
         }
         socket.data.mayAck = admission.mayAck;
+        socket.data.ackSubscriber = ackSubscriberOf(admission);
         return ADMISSION_RECHECK_INTERVAL_MS;
       }
     }
   }
 
-  /** Asks a browser socket for a fresh handshake ticket. Resolves to the
-   *  ticket once it verifies for the host the socket arrived on and the tenant
-   *  `tenantSlug` serves; `refused` for a denial or a ticket that does not
-   *  verify; `retry` when the browser gave no ticket and no denial, or no answer
-   *  at all. */
-  private async requestFreshTicket(socket: BridgeSocket, tenantSlug: string) {
+  /** What a ticket socket whose browser gave no fresh ticket does next: the delay before it is
+   *  asked again, or null once its transport is closed. */
+  private withoutFreshTicket(socket: BridgeSocket, answer: 'retry' | 'refused'): number | null {
+    if (answer === 'retry') {
+      // A browser that could not reach its ticket endpoint, or a bundle that
+      // predates the request and never answers, keeps its admission for one
+      // more ticket lifetime: a transient outage does not drop every
+      // dashboard, and a socket's admission is still never older than two
+      // ticket lifetimes.
+      socket.data.ticketGraceUntil ??= Date.now() + HANDSHAKE_TICKET_LIFETIME_MS;
+      if (Date.now() < socket.data.ticketGraceUntil) return TICKET_RETRY_MS;
+    }
+    // Closing the transport sends the browser back through its handshake,
+    // whose ticket fetch asks the API afresh and ends a denied session.
+    logger.info(`Client ${socket.id} gave no fresh ticket; closing its transport`);
+    socket.conn.close();
+    return null;
+  }
+
+  /** Asks a browser socket for a fresh handshake ticket. Resolves to its token,
+   *  `refused` for a denial, or `retry` when the browser gave no ticket and no
+   *  denial, or no answer at all. */
+  private async askForTicket(socket: BridgeSocket): Promise<{ token: string } | 'retry' | 'refused'> {
     let reply: unknown;
     try {
       reply = await socket.timeout(TICKET_REFRESH_TIMEOUT_MS).emitWithAck('realtime_ticket');
@@ -676,10 +824,25 @@ class SocketIOServer {
     }
     const token = stringField(reply, 'token');
     if (!token) return isRecord(reply) && reply.denied === true ? 'refused' : 'retry';
+    return { token };
+  }
 
+  /** Whether a ticket's host is the host the socket arrived on. */
+  private arrivedOn(socket: BridgeSocket, ticketHost: string): boolean {
     const host = pickHandshakeHost(socket.handshake.headers);
-    const ticket = verifyHandshakeTicket(this.signingSecret, token);
-    if (!ticket || !host || ticket.h !== normalizeHandshakeHost(host)) return 'refused';
+    return !!host && ticketHost === normalizeHandshakeHost(host);
+  }
+
+  /** Asks a browser socket for a fresh handshake ticket. Resolves to the
+   *  ticket once it verifies for the host the socket arrived on and the tenant
+   *  `tenantSlug` serves; otherwise as {@link askForTicket}, with a ticket that
+   *  does not verify `refused`. */
+  private async requestFreshTicket(socket: BridgeSocket, tenantSlug: string) {
+    const answer = await this.askForTicket(socket);
+    if (answer === 'retry' || answer === 'refused') return answer;
+
+    const ticket = verifyHandshakeTicket(this.signingSecret, answer.token);
+    if (!ticket || !this.arrivedOn(socket, ticket.h)) return 'refused';
     return (await this.isCurrentTenant(tenantSlug, ticket.t)) ? ticket : 'refused';
   }
 
@@ -700,21 +863,24 @@ class SocketIOServer {
    *
    *  The probe carries the client's credential and nothing else — never the
    *  bridge's instance key, which would authenticate any anonymous caller as a
-   *  service and hand them another tenant's data. */
+   *  service and hand them another tenant's data.
+   *
+   *  The ack carries the permissions the API admission gives the credential, and the full
+   *  `dataUpdate` is sent only when they include `read`, as upstream sends it. A refused
+   *  credential is disconnected with no ack, as upstream disconnects on a failed resolve. */
   async handleAuthorize(
     socket: BridgeSocket,
     payload: unknown,
-    callback?: (result: unknown) => void,
+    callback?: Ack,
   ): Promise<void> {
     const deny = (reason: string) => {
       logger.warn(`Authorize failed for ${socket.id}: ${reason}`);
-      callback?.({ read: false, write: false, write_treatment: false });
       socket.disconnect(true);
     };
 
-    // Already authorized by a valid handshake ticket — nothing more to do.
+    // Already authorized, by a handshake ticket or an earlier `authorize`: nothing more to do.
     if (socket.data.tenantSlug) {
-      callback?.({ read: true, write: false, write_treatment: false });
+      callback?.(socket.data.classic ?? TICKET_PERMISSIONS);
       return;
     }
 
@@ -734,13 +900,153 @@ class SocketIOServer {
 
     this.setGrant(socket, tenantSlug, admission);
     socket.data.legacy = true;
+    socket.data.classic = admission.classic;
     socket.data.handshakeToken = undefined;
     this.joinTenantRoom(socket);
     socket.data.readmission = { kind: 'credential', ...credential };
     this.scheduleReadmission(socket, ADMISSION_RECHECK_INTERVAL_MS);
     logger.info(`Client ${socket.id} authorized via legacy credentials for tenant: ${tenantSlug}`);
     this.announceConnected(socket);
-    callback?.({ read: true, write: false, write_treatment: false });
+    if (admission.classic.read) {
+      await this.sendFullDataUpdate(socket, tenantSlug, credential, isRecord(payload) && Boolean(payload.status));
+    }
+    callback?.(admission.classic);
+  }
+
+  /**
+   * Sends a classic socket that has just authorized the full, non-delta `dataUpdate` upstream sends
+   * then: its `dataWithRecentStatuses`, which the API serves as `/api/v2/ddata`, with `status` when
+   * the client asked for it. Read with the socket's own credential, so the API's read policy and
+   * history clamp apply. Nothing is sent when the API does not serve it, as upstream sends nothing
+   * before its first load; a status it cannot read is left out.
+   */
+  private async sendFullDataUpdate(
+    socket: BridgeSocket,
+    tenantSlug: string,
+    credential: ClientCredential,
+    withStatus: boolean,
+  ): Promise<void> {
+    const data = await this.readAsClient(tenantSlug, credential, '/api/v2/ddata');
+    if (!isRecord(data)) return;
+    if (withStatus) {
+      const status = await this.readAsClient(tenantSlug, credential, '/api/v1/status');
+      if (isRecord(status)) data.status = socketStatus(status);
+    }
+    if (socket.connected) socket.emit('dataUpdate', data);
+  }
+
+  /**
+   * Handles the classic `loadRetro` request: acks `{ result: 'success' }` and sends the socket a
+   * `retroUpdate` carrying the last {@link RETRO_WINDOW_MS} of device status, oldest first, or acks
+   * `{ result: 'Not permitted' }` when its credential may not read device status. A socket that has
+   * not authorized reads as an anonymous caller, as upstream resolves its default permissions; so does a
+   * ticket socket, since the bridge holds no credential of a browser's to replay. The
+   * read uses the socket's own credential, so the API's history clamp narrows it. When the API gives
+   * no answer the `retroUpdate` carries no device status, as upstream's does before its first load.
+   * Exposed for unit testing.
+   */
+  async handleLoadRetro(socket: BridgeSocket, callback?: Ack): Promise<void> {
+    const tenantSlug = socket.data.tenantSlug ?? socket.data.pendingTenantSlug;
+    const credential = classicCredential(socket);
+
+    const devicestatus = tenantSlug && this.apiBaseUrl
+      ? await this.readAsClient(tenantSlug, credential, '/api/v1/devicestatus', {
+          'find[created_at][$gte]': new Date(Date.now() - RETRO_WINDOW_MS).toISOString(),
+          count: String(RETRO_DEVICESTATUS_COUNT),
+        })
+      : null;
+    if (devicestatus === null) {
+      logger.debug(`loadRetro from ${socket.id} not permitted`);
+      callback?.({ result: 'Not permitted' });
+      return;
+    }
+
+    callback?.({ result: 'success' });
+    socket.emit(
+      'retroUpdate',
+      Array.isArray(devicestatus) ? { devicestatus: ddataDocuments('devicestatus', devicestatus) } : {},
+    );
+  }
+
+  /**
+   * Handles a classic socket's `dbAdd`, `dbUpdate`, `dbUpdateUnset` or `dbRemove`: forwards the
+   * message to the API's seam, which checks and applies it as upstream does, and acks the seam's
+   * answer. The write carries the socket's own credential and nothing else (see
+   * {@link classicCredential}), so it can do no more than that credential can. A socket that has
+   * not authorized is forwarded too, since upstream answers a malformed message before it asks; the
+   * seam refuses it the write. When the API gives no answer the ack is the one upstream sends for a
+   * write it could not process. Exposed for unit testing.
+   */
+  async handleLegacyWrite(socket: BridgeSocket, event: LegacyWriteEvent, message: unknown, callback?: Ack): Promise<void> {
+    const tenantSlug = socket.data.tenantSlug ?? socket.data.pendingTenantSlug;
+    let answer: unknown = UNPROCESSED_WRITE[event];
+    if (tenantSlug && this.apiBaseUrl) {
+      try {
+        const response = await this.fetchAsClient(tenantSlug, classicCredential(socket), LEGACY_SOCKET_PATH, {}, {
+          body: { event, message: message ?? null, authorized: socket.data.tenantSlug !== undefined },
+          timeoutMs: LEGACY_WRITE_TIMEOUT_MS,
+        });
+        if (response.ok) answer = await response.json();
+        else logger.warn(`Classic ${event} from ${socket.id} was answered ${response.status}`);
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        logger.warn(`Classic ${event} from ${socket.id} failed: ${reason}`);
+      }
+    }
+    callback?.(answer);
+  }
+
+  /**
+   * Reads `path` from the API as the client, scoped to the connection's tenant. Resolves to the
+   * parsed body, null when the API refused the credential, or `unanswered` when it gave no answer.
+   */
+  private async readAsClient(
+    tenantSlug: string,
+    credential: ClientCredential,
+    path: string,
+    query: Record<string, string> = {},
+  ): Promise<unknown> {
+    try {
+      const response = await this.fetchAsClient(tenantSlug, credential, path, query);
+      if (!response.ok) return isAnswer(response.status) ? null : UNANSWERED;
+      return await response.json();
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      logger.warn(`Reading ${path} as a client failed: ${reason}`);
+      return UNANSWERED;
+    }
+  }
+
+  /**
+   * A request of the API as the client: `path` on the connection's own tenant (X-Forwarded-Host),
+   * carrying the client's credential and nothing else (see {@link ClientCredential}). A GET, or a
+   * POST of `body` as JSON.
+   */
+  private fetchAsClient(
+    tenantSlug: string,
+    credential: ClientCredential,
+    path: string,
+    query: Record<string, string> = {},
+    { body, timeoutMs = 5000 }: { body?: unknown; timeoutMs?: number } = {},
+  ): Promise<Response> {
+    const url = new URL(`${this.apiBaseUrl}${path}`);
+    for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
+    if (credential.token) url.searchParams.set('token', credential.token);
+
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'X-Forwarded-Host': `${tenantSlug}.${this.baseDomain}`,
+      // The API's response cache runs before auth and keys on the internal
+      // Host, so a cached authenticated 200 could otherwise answer an
+      // unauthenticated read.
+      'Cache-Control': 'no-cache, no-store',
+    };
+    if (credential.apiSecret) headers['api-secret'] = credential.apiSecret;
+    if (credential.accessToken) headers['Authorization'] = `Bearer ${credential.accessToken}`;
+
+    if (body === undefined) return fetch(url, { method: 'GET', headers, signal: AbortSignal.timeout(timeoutMs) });
+    headers['Content-Type'] = 'application/json';
+    return fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
   }
 
   /**
@@ -754,6 +1060,8 @@ class SocketIOServer {
   private announceConnected(socket: BridgeSocket): void {
     const { tenantSlug, legacy, connectedAnnounced, categories = [] } = socket.data;
     if (!legacy || connectedAnnounced || !tenantSlug) return;
+    // NIGHTSCOUT-COMPAT: Nightscout sends `connected` on every successful authorize, since its
+    // deltas always flow. Here they may not, and a client told otherwise stops refreshing.
     if (!this.relays.has(tenantSlug) || legacyFamilies(categories).length === 0) return;
 
     socket.data.connectedAnnounced = true;
@@ -788,40 +1096,17 @@ class SocketIOServer {
    *  instance key would authenticate any anonymous caller as a service. */
   private async probeRealtimeAdmission(
     tenantSlug: string,
-    credential: { apiSecret?: string; token?: string; accessToken?: string },
-  ): Promise<RealtimeGrant | null | Unanswered> {
+    credential: ClientCredential,
+  ): Promise<Admission | null | Unanswered> {
     if (!this.apiBaseUrl) {
       logger.warn('Realtime admission probe has no API base URL configured');
       return null;
     }
 
-    try {
-      const url = new URL(`${this.apiBaseUrl}${REALTIME_ADMISSION_PATH}`);
-      if (credential.token) url.searchParams.set('token', credential.token);
-
-      const headers: Record<string, string> = {
-        'X-Forwarded-Host': `${tenantSlug}.${this.baseDomain}`,
-        // The API's response cache runs before auth and keys on the internal
-        // Host, so a cached authenticated 200 could otherwise authorize an
-        // unauthenticated probe.
-        'Cache-Control': 'no-cache, no-store',
-      };
-      if (credential.apiSecret) headers['api-secret'] = credential.apiSecret;
-      if (credential.accessToken) headers['Authorization'] = `Bearer ${credential.accessToken}`;
-
-      const probe = await fetch(url, {
-        method: 'GET',
-        headers,
-        signal: AbortSignal.timeout(5000),
-      });
-
-      if (!probe.ok) return isAnswer(probe.status) ? null : UNANSWERED;
-      return readRealtimeGrant(await probe.json());
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      logger.warn(`Realtime admission probe failed: ${reason}`);
-      return UNANSWERED;
-    }
+    const admission = await this.readAsClient(tenantSlug, credential, REALTIME_ADMISSION_PATH);
+    return admission === null || admission === UNANSWERED
+      ? admission
+      : { ...readRealtimeGrant(admission), classic: classicPermissions(admission) };
   }
 
   /** Return the Socket.IO emit target for a tenant room.
@@ -878,6 +1163,16 @@ class SocketIOServer {
 
   broadcastNotification(notification: unknown, tenantSlug?: string): void {
     this.broadcastToBothNamespaces('notification', notification, tenantSlug);
+  }
+
+  /** Pings the `/overview` sockets that follow `tenantId` that its data changed. The ping names the
+   *  tenant and nothing else, so a socket can only learn to read the overview again. A follower is
+   *  pinged for a relayed `dataUpdate`, a storage event of a collection {@link overviewReads}, a
+   *  tracker or tracker definition change, and an alarm raised or cleared, including one its own
+   *  access does not read: it learns that the tenant changed, never what. */
+  broadcastOverviewUpdate(tenantId?: string): void {
+    if (!this.overviewNsp || !tenantId) return;
+    this.overviewNsp.to(overviewRoom(tenantId)).emit('overviewUpdate', { tenantId });
   }
 
   /** Emit an event to a tenant's `/alarm` subscribers alone, as the API's
@@ -1012,6 +1307,10 @@ class SocketIOServer {
    *  tenant created since it last read the tenant list. */
   onTenantAdmitted: (tenantSlug: string) => void = () => {};
 
+  /** Called with the tenants of every `/overview` ticket admitted, so the bridge can open a relay
+   *  for a tenant created since it last read the tenant list and ping its followers. */
+  onOverviewAdmitted: (tenantIds: string[]) => void = () => {};
+
   /** Whether `tenantId` is the tenant `tenantSlug` names now. Refuses every ticket until it is wired
    *  to the bridge's tenant list. */
   isCurrentTenant: (tenantSlug: string, tenantId: string) => Promise<boolean> = async () => false;
@@ -1091,22 +1390,9 @@ class SocketIOServer {
       return false;
     }
     try {
-      const url = new URL(`${this.apiBaseUrl}${endpointPath}`);
       // v3 reads any parameter but its own (`limit`, `sort`, ...) as a field filter, which the
       // API matches over up to the tenant's whole history.
-      url.searchParams.set('limit', '1');
-      const probe = await fetch(url, {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'X-Forwarded-Host': `${tenantSlug}.${this.baseDomain}`,
-          // The API's response cache runs before auth and keys on the internal
-          // Host, so a cached authenticated 200 could authorize an
-          // unauthenticated probe.
-          'Cache-Control': 'no-cache, no-store',
-        },
-        signal: AbortSignal.timeout(5000),
-      });
+      const probe = await this.fetchAsClient(tenantSlug, { accessToken }, endpointPath, { limit: '1' });
       return probe.ok || (isAnswer(probe.status) ? false : UNANSWERED);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
@@ -1161,8 +1447,8 @@ class SocketIOServer {
     this.storageNsp.on('connection', (socket: BridgeSocket) => {
       logger.info(`v3 /storage client connected: ${socket.id}`);
 
-      socket.on('subscribe', async (payload: unknown, ack?: (result: unknown) => void) => {
-        await this.handleStorageSubscribe(socket, payload, ack);
+      socket.on('subscribe', async (payload: unknown, ack?: unknown) => {
+        await this.handleStorageSubscribe(socket, payload, ackOf(ack));
       });
 
       socket.on('disconnect', (reason: string) => {
@@ -1257,7 +1543,13 @@ class SocketIOServer {
    * SignalR client, which the server doesn't hold a reference to. Callers (the
    * bridge setup) can override it to wire up the forward.
    */
-  onAlarmAck: (tenantSlug: string, level: number, group: string, silenceTime: number) => void =
+  onAlarmAck: (
+    tenantSlug: string,
+    level: number,
+    group: string,
+    silenceTime: number,
+    subscriber: AlarmAckSubscriber,
+  ) => void =
     (tenantSlug, level, group, silenceTime) => {
       logger.info(
         `/alarm ack received (tenant ${tenantSlug}): level=${level} group=${group} silence=${silenceTime}ms (not forwarded)`,
@@ -1289,8 +1581,8 @@ class SocketIOServer {
     this.alarmNsp.on('connection', (socket: BridgeSocket) => {
       logger.info(`v3 /alarm client connected: ${socket.id}`);
 
-      socket.on('subscribe', async (payload: unknown, ack?: (result: unknown) => void) => {
-        await this.handleAlarmSubscribe(socket, payload, ack);
+      socket.on('subscribe', async (payload: unknown, ack?: unknown) => {
+        await this.handleAlarmSubscribe(socket, payload, ackOf(ack));
       });
 
       // Positional ack: AAPS emits ("ack", level, group, silenceTime) — three
@@ -1309,7 +1601,9 @@ class SocketIOServer {
   /**
    * Handle a v3 `/alarm` `ack`. The bridge forwards it on its own AlarmHub
    * connection, which the API always lets ack, so the subscriber's own right to
-   * silence the tenant's alarms is checked here. Exposed for unit testing.
+   * silence the tenant's alarms is checked here, and the subscriber is named
+   * with the ack so the alarm's timeline records it rather than the bridge.
+   * Exposed for unit testing.
    */
   handleAlarmAck(socket: BridgeSocket, level: unknown, group: unknown, silenceTime: unknown): void {
     const tenantSlug = socket.data.tenantSlug;
@@ -1323,6 +1617,7 @@ class SocketIOServer {
       typeof level === 'number' ? level : Number(level) || 0,
       typeof group === 'string' ? group : String(group ?? ''),
       typeof silenceTime === 'number' ? silenceTime : Number(silenceTime) || 0,
+      socket.data.ackSubscriber ?? {},
     );
   }
 
@@ -1367,6 +1662,7 @@ class SocketIOServer {
     socket.data.tenantSlug = tenantSlug;
     socket.data.pendingTenantSlug = undefined;
     socket.data.mayAck = admitted.mayAck;
+    socket.data.ackSubscriber = ackSubscriberOf(admitted);
     this.onTenantAdmitted(tenantSlug);
     socket.data.readmission = { kind: 'alarm', accessToken };
     this.scheduleReadmission(socket, ADMISSION_RECHECK_INTERVAL_MS);
@@ -1384,6 +1680,72 @@ class SocketIOServer {
     } catch (error) {
       logger.error(`Failed to replay the sounding alarm to /alarm client ${socket.id}:`, error);
     }
+  }
+
+  /**
+   * The cross-tenant overview namespace. A browser holding the People page connects to
+   * `<origin>/overview` with an overview ticket (see handshake-ticket.ts) and hears only
+   * `overviewUpdate` for the tenants the ticket names. It is not bound to a tenant, so it serves
+   * the apex whatever tenant the apex resolves to, and no message from the socket is handled.
+   */
+  private setupOverviewNamespace(): void {
+    if (!this.io) return;
+    this.overviewNsp = this.io.of('/overview');
+
+    this.useHandshake(this.overviewNsp, (socket, next) => this.authorizeOverviewHandshake(socket, next));
+
+    this.overviewNsp.on('connection', (socket: BridgeSocket) => {
+      this.joinOverviewRooms(socket, socket.data.overviewTenantIds ?? []);
+      socket.on('disconnect', () => {
+        clearTimeout(socket.data.readmissionTimer);
+      });
+    });
+  }
+
+  /** Admits an `/overview` handshake that presents an overview ticket for the host it arrived on.
+   *  Exposed for unit testing. */
+  authorizeOverviewHandshake(socket: BridgeSocket, next: (err?: Error) => void): void {
+    const ticket = verifyOverviewTicket(this.signingSecret, stringField(socket.handshake.auth, 'token'));
+    if (!ticket || !this.arrivedOn(socket, ticket.h)) {
+      logger.warn(`Rejecting /overview connection ${socket.id}: no valid overview ticket for its host`);
+      return next(new Error('unauthorized'));
+    }
+    socket.data.overviewTenantIds = ticket.tenantIds;
+    socket.data.overviewSubjectId = ticket.subjectId;
+    socket.data.readmission = { kind: 'overview' };
+    this.onOverviewAdmitted(ticket.tenantIds);
+    this.scheduleReadmission(socket, ticket.exp - Date.now());
+    next();
+  }
+
+  /**
+   * Moves an `/overview` socket onto the rooms of the tenants its latest ticket names, leaving any
+   * it no longer names. A follower whose access is removed keeps its room until its ticket lapses
+   * and the fresh one drops it, up to one ticket lifetime: the ping names only the tenant, and the
+   * overview read it prompts checks access again.
+   */
+  private joinOverviewRooms(socket: BridgeSocket, tenantIds: string[]): void {
+    const after = new Set(tenantIds.map(overviewRoom));
+    for (const room of [...socket.rooms]) {
+      if (room !== socket.id && !after.has(room)) socket.leave(room);
+    }
+    for (const room of after) socket.join(room);
+    socket.data.overviewTenantIds = tenantIds;
+  }
+
+  /** One re-check of an `/overview` socket: its fresh ticket's tenants replace its rooms. */
+  private async readmitOverview(socket: BridgeSocket): Promise<number | null> {
+    const answer = await this.askForTicket(socket);
+    if (answer === 'retry' || answer === 'refused') return this.withoutFreshTicket(socket, answer);
+
+    const ticket = verifyOverviewTicket(this.signingSecret, answer.token);
+    if (!ticket || !this.arrivedOn(socket, ticket.h) || ticket.subjectId !== socket.data.overviewSubjectId) {
+      return this.withoutFreshTicket(socket, 'refused');
+    }
+    socket.data.ticketGraceUntil = undefined;
+    this.joinOverviewRooms(socket, ticket.tenantIds);
+    this.onOverviewAdmitted(ticket.tenantIds);
+    return ticket.exp - Date.now();
   }
 
   async stop(): Promise<void> {

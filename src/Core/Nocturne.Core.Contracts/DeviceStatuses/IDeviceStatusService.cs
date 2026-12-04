@@ -75,6 +75,23 @@ public interface IDeviceStatusService
         IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Writes a batch of statuses generated as seeded sample history, none of them stored yet, as a backfill
+    /// that announces nothing: each is decomposed as <see cref="ImportDeviceStatusesAsync"/> decomposes it and
+    /// its rows inserted with one bulk create a table, with no lookup of a stored record to update. The APS
+    /// snapshots are stamped closed-loop as an import stamps them, but the
+    /// <see cref="StateSpanCategory.PumpMode"/> spans are left unfolded: once every batch is in, the caller
+    /// replays the returned pump snapshots oldest first (<see cref="ReplayPumpModesAsync"/>), so batches written
+    /// out of time order fold as uploads in order would. Uploads and imports do not use it.
+    /// </summary>
+    /// <param name="source">The data source to stamp on the stored snapshots, or <c>null</c>.</param>
+    /// <returns>The time and id of each pump snapshot written.</returns>
+    /// <exception cref="ArgumentException">
+    /// A status carries an override or was sent with <c>isValid: false</c>, which settle against stored records.
+    /// </exception>
+    Task<IReadOnlyList<(DateTime At, Guid Id)>> ImportSeededDeviceStatusesAsync(
+        IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Replaces the stored status <paramref name="id"/> names with <paramref name="status"/>, as a
     /// legacy v3 PUT replaces the whole document: a section it omits is removed.
     /// </summary>
@@ -82,9 +99,63 @@ public interface IDeviceStatusService
     Task<DeviceStatus?> ReplaceDeviceStatusAsync(
         string id, DeviceStatus status, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The earliest of <paramref name="from"/> and the dates of the stored pump snapshots that opened a
+    /// <see cref="StateSpanCategory.PumpMode"/> span starting from <paramref name="from"/> through
+    /// <paramref name="through"/>: where the snapshots the pump-mode fold read for those spans start.
+    /// </summary>
+    Task<DateTime> PumpSuspensionWindowStartAsync(
+        DateTime from, DateTime through, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The stored pump snapshots dated from <paramref name="from"/> on, those dated ahead of now included,
+    /// as <see cref="IPumpSnapshotRepository.GetArrivalsAsync"/> pages them.
+    /// </summary>
+    Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
+        DateTime from, DateTime? storedAfter, int count, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Folds the stored pump snapshots <paramref name="snapshotIds"/> names into the
+    /// <see cref="StateSpanCategory.PumpMode"/> spans again as one upload, as their decomposition folded
+    /// them, each against a prior stored by the time the upload was, and writes what changed.
+    /// </summary>
+    /// <returns>
+    /// The keys of the spans the fold opened, each with when the record that opened it arrived
+    /// (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.CarryPumpModeSpansAsync"/>).
+    /// </returns>
+    Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
+        IReadOnlyCollection<Guid> snapshotIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The stored pump snapshots dated from <paramref name="from"/> on and stored after
+    /// <paramref name="storedAfter"/> and by <paramref name="storedThrough"/> that
+    /// <see cref="ReplayPumpModesAsync"/> may open or end a span for. It writes nothing for the others.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> GetPumpModeTransitionsAsync(
+        DateTime from, DateTime? storedAfter, DateTime storedThrough, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The date of the first pump snapshot from the CareLink connector whose pump clock is stored as CareLink
+    /// sends it, the pump's wall clock without the pump's offset, with that offset; null when none is.
+    /// </summary>
+    Task<(DateTime At, TimeSpan Offset)?> FindFirstMisdatedCareLinkClockAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Writes the pump clock and pump IOB time of each misdated snapshot among the first <paramref name="count"/>
+    /// pump snapshots from the CareLink connector with a pump clock and a row id after <paramref name="afterId"/>,
+    /// by row id, as the connector writes them now: the instant they name, in the pump's offset.
+    /// </summary>
+    /// <returns>The row id of the last snapshot read, null when there were fewer than <paramref name="count"/>,
+    /// and how many were written.</returns>
+    Task<(Guid? LastId, int Written)> CorrectCareLinkClocksAsync(
+        Guid afterId, int count, CancellationToken cancellationToken = default);
+
     /// <summary>Deletes the stored status <paramref name="id"/> names.</summary>
     /// <returns>Whether a status was deleted.</returns>
     Task<bool> DeleteDeviceStatusAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>The deleted snapshots and extras <paramref name="id"/> names, under any key a read by id resolves.</summary>
+    Task<IReadOnlyList<StoredTombstone>> GetDeviceStatusTombstonesAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Deletes the statuses <paramref name="find"/> matches, at most

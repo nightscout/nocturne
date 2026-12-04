@@ -2,7 +2,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Helpers;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
@@ -13,15 +12,14 @@ using Nocturne.Infrastructure.Data.Services;
 namespace Nocturne.API.Services.Profiles;
 
 /// <summary>
-/// Persists per-tenant UI settings as JSON blobs in the settings table, one row per
-/// <see cref="UISettingsSections"/> entry plus one row for the alarm configuration.
+/// Persists a tenant's UI settings in its <see cref="UISettingsEntity"/> row, one JSON column per
+/// <see cref="UISettingsSections"/> entry plus one for the alarm configuration.
 /// </summary>
 /// <remarks>
-/// Every value has exactly one owning row. The aggregate <see cref="UISettingsConfiguration"/> is
-/// assembled on read from the section rows rather than stored, and the alarm configuration lives
-/// only under <c>ui:settings:notifications:alarms</c> — the notifications row is written without its
+/// Every value has exactly one owning column. The alarm configuration lives only in
+/// <see cref="UISettingsEntity.AlarmConfiguration"/>: the notifications column is written without its
 /// <see cref="NotificationSettings.AlarmConfiguration"/> so no second copy can go stale.
-/// Anything a read serves but no tenant owns gets no row at all, per
+/// Anything a read serves but no tenant owns is not stored at all, per
 /// <see cref="UISettingsSection.OmittedProperties"/>, so a client that sends it back cannot persist
 /// it.
 /// </remarks>
@@ -29,15 +27,23 @@ namespace Nocturne.API.Services.Profiles;
 public class UISettingsService : IUISettingsService
 {
     private readonly INocturneDbContextFactory _contexts;
-    private readonly TimeProvider _time;
     private readonly ILogger<UISettingsService> _logger;
 
-    private const string SettingsKeyPrefix = SettingsKeys.UiSettingsPrefix;
-    private const string AlarmConfigurationKey = "ui:settings:notifications:alarms";
-    private const string AlarmConfigurationNotes = "xDrip+-style alarm profiles configuration";
+    /// <summary>First key of the advisory lock that serialises writes of one tenant's UI settings.</summary>
+    private const int UISettingsLockClass = 0x5549_5350;
 
-    /// <summary>First key of the advisory lock that serialises writes of one settings row.</summary>
-    private const int SettingsRowLockClass = 0x5549_5350;
+    private sealed record Column(Func<UISettingsEntity, string?> Get, Action<UISettingsEntity, string?> Set);
+
+    /// <summary>The column owning each section of <see cref="UISettingsSections.All"/>, by section name.</summary>
+    private static readonly IReadOnlyDictionary<string, Column> SectionColumns = new Dictionary<string, Column>
+    {
+        ["devices"] = new(r => r.Devices, (r, v) => r.Devices = v),
+        ["algorithm"] = new(r => r.Algorithm, (r, v) => r.Algorithm = v),
+        [UISettingsSections.Features] = new(r => r.Features, (r, v) => r.Features = v),
+        [UISettingsSections.Notifications] = new(r => r.Notifications, (r, v) => r.Notifications = v),
+        ["services"] = new(r => r.Services, (r, v) => r.Services = v),
+        [UISettingsSections.DataQuality] = new(r => r.DataQuality, (r, v) => r.DataQuality = v),
+    };
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -47,11 +53,9 @@ public class UISettingsService : IUISettingsService
 
     public UISettingsService(
         INocturneDbContextFactory contexts,
-        TimeProvider timeProvider,
         ILogger<UISettingsService> logger)
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
-        _time = timeProvider;
         _logger = logger;
     }
 
@@ -63,12 +67,12 @@ public class UISettingsService : IUISettingsService
         await using var db = await _contexts.CreateAsync(cancellationToken);
         try
         {
-            var stored = await ReadAllAsync(db, cancellationToken);
+            var stored = await ReadRowAsync(db, cancellationToken);
             var settings = new UISettingsConfiguration();
 
             foreach (var section in UISettingsSections.All)
             {
-                var value = Deserialize(Value(stored, GetSectionKey(section.Name)), section.Type);
+                var value = Deserialize(stored == null ? null : SectionColumns[section.Name].Get(stored), section.Type);
 
                 if (value != null)
                 {
@@ -76,11 +80,7 @@ public class UISettingsService : IUISettingsService
                 }
             }
 
-            var notifications = settings.Notifications ??= new NotificationSettings();
-            notifications.AlarmConfiguration =
-                Deserialize(Value(stored, AlarmConfigurationKey), typeof(UserAlarmConfiguration))
-                    as UserAlarmConfiguration
-                ?? notifications.AlarmConfiguration;
+            (settings.Notifications ??= new NotificationSettings()).AlarmConfiguration = AlarmConfigurationOf(stored);
 
             settings.Features.Widgets = WidgetCatalog.MainSectionsOf(settings.Features.Widgets);
 
@@ -102,16 +102,23 @@ public class UISettingsService : IUISettingsService
         await using var db = await _contexts.CreateAsync(cancellationToken);
         try
         {
-            foreach (var section in UISettingsSections.All)
-            {
-                var value = section.Get(settings);
-                if (value != null)
+            await db.ExecuteInTransactionAsync(
+                async token =>
                 {
-                    await WriteSectionAsync(db, section.Name, value, cancellationToken);
-                }
-            }
+                    var row = await LockedRowAsync(db, token);
+                    foreach (var section in UISettingsSections.All)
+                    {
+                        var value = section.Get(settings);
+                        if (value != null)
+                        {
+                            WriteSection(row, section.Name, value);
+                        }
+                    }
 
-            await db.SaveChangesAsync(cancellationToken);
+                    await db.SaveChangesAsync(token);
+                },
+                cancellationToken
+            );
             _logger.LogInformation("UI settings saved successfully");
 
             return settings;
@@ -130,23 +137,17 @@ public class UISettingsService : IUISettingsService
     )
         where T : class
     {
-        var key = GetSectionKey(sectionName);
-
         try
         {
-            if (key == AlarmConfigurationKey)
+            if (IsAlarmConfigurationName(sectionName))
             {
                 return await GetAlarmConfigurationAsync(cancellationToken) as T;
             }
 
-            if (UISettingsSections.Find(sectionName) is { } section)
-            {
-                return await GetSettingsAsync(cancellationToken) is { } settings
-                    ? section.Get(settings) as T
-                    : null;
-            }
-
-            return await ReadAsync(key, typeof(T), cancellationToken) as T;
+            return UISettingsSections.Find(sectionName) is { } section
+                && await GetSettingsAsync(cancellationToken) is { } settings
+                ? section.Get(settings) as T
+                : null;
         }
         catch (Exception ex)
         {
@@ -166,32 +167,24 @@ public class UISettingsService : IUISettingsService
         var section = PatchableSection<T>(sectionName, patch);
         EnsureFits(section, patch);
 
-        var key = GetSectionKey(section.Name);
         await using var db = await _contexts.CreateAsync(cancellationToken);
         try
         {
             var patched = await db.ExecuteInTransactionAsync<object>(
                 async token =>
                 {
-                    await LockRowAsync(db, key, token);
-                    if (section.Type == typeof(NotificationSettings))
-                    {
-                        await LockRowAsync(db, AlarmConfigurationKey, token);
-                    }
+                    var row = await LockedRowAsync(db, token);
 
-                    var stored = await ReadValueAsync(db, key, token);
+                    var stored = SectionColumns[section.Name].Get(row);
                     var current = stored == null ? null : JsonNode.Parse(stored);
                     if (section.Type == typeof(NotificationSettings))
                     {
-                        current = WithAlarmConfiguration(
-                            current,
-                            await ReadValueAsync(db, AlarmConfigurationKey, token)
-                        );
+                        current = WithAlarmConfiguration(current, row.AlarmConfiguration);
                     }
 
                     var value = ApplyPatch(section, current, patch);
 
-                    await WriteSectionAsync(db, section.Name, value, token);
+                    WriteSection(row, section.Name, value);
                     await db.SaveChangesAsync(token);
 
                     return value;
@@ -273,18 +266,18 @@ public class UISettingsService : IUISettingsService
     }
 
     /// <summary>
-    /// The notifications row with the alarm configuration its own row holds, which a patch of the
-    /// notifications section merges into.
+    /// The notifications section with the alarm configuration its own column holds, which a patch of
+    /// the notifications section merges into.
     /// </summary>
-    private static JsonNode? WithAlarmConfiguration(JsonNode? notifications, string? alarmRow)
+    private static JsonNode? WithAlarmConfiguration(JsonNode? notifications, string? alarmConfiguration)
     {
-        if (alarmRow == null)
+        if (alarmConfiguration == null)
         {
             return notifications;
         }
 
         var node = notifications as JsonObject ?? new JsonObject();
-        node["alarmConfiguration"] = JsonNode.Parse(alarmRow);
+        node["alarmConfiguration"] = JsonNode.Parse(alarmConfiguration);
         return node;
     }
 
@@ -309,7 +302,7 @@ public class UISettingsService : IUISettingsService
         try
         {
             await using var db = await _contexts.CreateAsync(cancellationToken);
-            return await ReadAlarmConfigurationAsync(db, cancellationToken);
+            return AlarmConfigurationOf(await ReadRowAsync(db, cancellationToken));
         }
         catch (Exception ex)
         {
@@ -385,8 +378,8 @@ public class UISettingsService : IUISettingsService
 
     /// <summary>
     /// Reads the alarm configuration, applies <paramref name="change"/> and writes the result, with
-    /// the alarm row locked from the read to the commit, so concurrent changes and patches of the
-    /// notifications section apply one after another.
+    /// the tenant's UI settings locked from the read to the commit, so concurrent changes and patches
+    /// of the notifications section apply one after another.
     /// </summary>
     /// <param name="change">The configuration to write, or null to write nothing.</param>
     /// <param name="cancellationToken">Cancellation token</param>
@@ -402,21 +395,15 @@ public class UISettingsService : IUISettingsService
             return await db.ExecuteInTransactionAsync(
                 async token =>
                 {
-                    await LockRowAsync(db, AlarmConfigurationKey, token);
+                    var row = await LockedRowAsync(db, token);
 
-                    var changed = change(await ReadAlarmConfigurationAsync(db, token));
+                    var changed = change(AlarmConfigurationOf(row));
                     if (changed == null)
                     {
                         return null;
                     }
 
-                    await UpsertAsync(
-                        db,
-                        AlarmConfigurationKey,
-                        JsonSerializer.Serialize(changed, JsonOptions),
-                        AlarmConfigurationNotes,
-                        token
-                    );
+                    row.AlarmConfiguration = JsonSerializer.Serialize(changed, JsonOptions);
                     await db.SaveChangesAsync(token);
 
                     return changed;
@@ -432,60 +419,38 @@ public class UISettingsService : IUISettingsService
     }
 
     /// <summary>
-    /// Serialises transactions on one settings row. An advisory lock, not a row lock, because a row
-    /// nobody has saved yet has nothing to lock.
+    /// The tenant's row, tracked, after taking the lock that serialises its writes; a new row when the
+    /// tenant has none. An advisory lock, not a row lock, because a row nobody has saved yet has
+    /// nothing to lock.
     /// </summary>
-    private static Task LockRowAsync(
-        NocturneDbContext db,
-        string key,
-        CancellationToken cancellationToken
-    )
+    private static async Task<UISettingsEntity> LockedRowAsync(NocturneDbContext db, CancellationToken cancellationToken)
     {
-        return db.LockForTransactionAsync(
-            SettingsRowLockClass,
-            $"{db.TenantId}|{key}",
-            cancellationToken
-        );
-    }
+        await db.LockForTransactionAsync(UISettingsLockClass, db.TenantId, cancellationToken);
 
-    /// <summary>
-    /// The alarm row, else the copy an earlier layout left in the notifications row, else an empty
-    /// configuration. A row carrying an explicit JSON null binds over the property initialiser, so
-    /// a read that succeeded can still find nothing; null is reserved for a failed read.
-    /// </summary>
-    private async Task<UserAlarmConfiguration> ReadAlarmConfigurationAsync(
-        NocturneDbContext db,
-        CancellationToken cancellationToken
-    )
-    {
-        var stored =
-            Deserialize(
-                await ReadValueAsync(db, AlarmConfigurationKey, cancellationToken),
-                typeof(UserAlarmConfiguration)
-            ) as UserAlarmConfiguration;
-
-        if (stored == null
-            && Deserialize(
-                await ReadValueAsync(db, GetSectionKey(UISettingsSections.Notifications), cancellationToken),
-                typeof(NotificationSettings)
-            ) is NotificationSettings notifications)
+        var row = await db.UISettings.FirstOrDefaultAsync(cancellationToken);
+        if (row == null)
         {
-            stored = notifications.AlarmConfiguration;
+            row = new UISettingsEntity { TenantId = db.TenantId };
+            db.UISettings.Add(row);
         }
 
-        return stored ?? new UserAlarmConfiguration();
+        return row;
+    }
+
+    private static Task<UISettingsEntity?> ReadRowAsync(NocturneDbContext db, CancellationToken cancellationToken)
+    {
+        return db.UISettings.AsNoTracking().FirstOrDefaultAsync(cancellationToken);
     }
 
     /// <summary>
-    /// The row key owning <paramref name="sectionName"/>. Lowercasing here is what makes
-    /// <c>ui:settings:dataquality</c> the key of the <c>dataQuality</c> section; every read and write
-    /// derives its key from this one function, so the two never disagree.
+    /// The stored alarm configuration, else an empty one. A column carrying an explicit JSON null
+    /// binds over the property initialiser, so a read that succeeded can still find nothing; null is
+    /// reserved for a failed read.
     /// </summary>
-    private static string GetSectionKey(string sectionName)
+    private static UserAlarmConfiguration AlarmConfigurationOf(UISettingsEntity? row)
     {
-        return IsAlarmConfigurationName(sectionName)
-            ? AlarmConfigurationKey
-            : SettingsKeyPrefix + sectionName.ToLowerInvariant();
+        return Deserialize(row?.AlarmConfiguration, typeof(UserAlarmConfiguration)) as UserAlarmConfiguration
+            ?? new UserAlarmConfiguration();
     }
 
     private static bool IsAlarmConfigurationName(string sectionName)
@@ -493,86 +458,29 @@ public class UISettingsService : IUISettingsService
         return sectionName.ToLowerInvariant() is "alarms" or "alarmconfiguration";
     }
 
-    private async Task<object?> ReadAsync(string key, Type type, CancellationToken cancellationToken)
-    {
-        await using var db = await _contexts.CreateAsync(cancellationToken);
-        return Deserialize(await ReadValueAsync(db, key, cancellationToken), type);
-    }
-
     private static object? Deserialize(string? value, Type type)
     {
         return value == null ? null : JsonSerializer.Deserialize(value, type, JsonOptions);
     }
 
-    private static string? Value(IReadOnlyDictionary<string, string> stored, string key)
-    {
-        return stored.TryGetValue(key, out var value) ? value : null;
-    }
-
     /// <summary>
-    /// Every stored UI settings row in one query, so assembling the aggregate does not cost a
-    /// round trip per section.
-    /// </summary>
-    private async Task<IReadOnlyDictionary<string, string>> ReadAllAsync(
-        NocturneDbContext db,
-        CancellationToken cancellationToken
-    )
-    {
-        var rows = await db
-            .Settings.Where(s => s.IsActive && s.Key.StartsWith(SettingsKeyPrefix))
-            .Select(s => new { s.Key, s.Value })
-            .ToListAsync(cancellationToken);
-
-        return rows.Where(r => r.Value != null)
-            .GroupBy(r => r.Key)
-            .ToDictionary(g => g.Key, g => g.First().Value!);
-    }
-
-    private async Task<string?> ReadValueAsync(NocturneDbContext db, string key, CancellationToken cancellationToken)
-    {
-        var entity = await db.Settings.FirstOrDefaultAsync(
-            s => s.Key == key && s.IsActive,
-            cancellationToken
-        );
-
-        return entity?.Value;
-    }
-
-    /// <summary>
-    /// Stages the row owning <paramref name="sectionSettings"/>, minus whatever the section's
+    /// Sets the column owning <paramref name="sectionSettings"/>, minus whatever the section's
     /// <see cref="UISettingsSection.OmittedProperties"/> keeps off it. The notifications section
-    /// splits in two, so its alarm configuration is additionally staged to the row that owns it.
+    /// splits in two, so its alarm configuration is additionally set on the column that owns it.
     /// </summary>
-    private async Task WriteSectionAsync(
-        NocturneDbContext db,
-        string sectionName,
-        object sectionSettings,
-        CancellationToken cancellationToken
-    )
+    private static void WriteSection(UISettingsEntity row, string sectionName, object sectionSettings)
     {
         if (sectionSettings is NotificationSettings notifications)
         {
-            await UpsertAsync(
-                db,
-                AlarmConfigurationKey,
-                JsonSerializer.Serialize(notifications.AlarmConfiguration, JsonOptions),
-                AlarmConfigurationNotes,
-                cancellationToken
-            );
+            row.AlarmConfiguration = JsonSerializer.Serialize(notifications.AlarmConfiguration, JsonOptions);
         }
 
-        await UpsertAsync(
-            db,
-            GetSectionKey(sectionName),
-            SerializeForRow(sectionName, sectionSettings),
-            $"UI settings section: {sectionName}",
-            cancellationToken
-        );
+        SectionColumns[sectionName].Set(row, SerializeForRow(sectionName, sectionSettings));
     }
 
     /// <summary>
-    /// The JSON a section's row stores: the section as serialized, less the properties no row of
-    /// this section carries.
+    /// The JSON a section's column stores: the section as serialized, less the properties no column
+    /// of this section carries.
     /// </summary>
     private static string SerializeForRow(string sectionName, object sectionSettings)
     {
@@ -591,46 +499,5 @@ public class UISettingsService : IUISettingsService
         }
 
         return node.ToJsonString();
-    }
-
-    private async Task UpsertAsync(
-        NocturneDbContext db,
-        string key,
-        string value,
-        string notes,
-        CancellationToken cancellationToken
-    )
-    {
-        var now = _time.GetUtcNow();
-
-        var entity = await db.Settings.FirstOrDefaultAsync(
-            s => s.Key == key,
-            cancellationToken
-        );
-
-        if (entity == null)
-        {
-            db.Settings.Add(
-                new SettingsEntity
-                {
-                    Id = Guid.CreateVersion7(),
-                    Key = key,
-                    Value = value,
-                    Mills = now.ToUnixTimeMilliseconds(),
-                    SrvCreated = now,
-                    SrvModified = now,
-                    IsActive = true,
-                    Notes = notes,
-                    App = "nocturne-api",
-                }
-            );
-            return;
-        }
-
-        entity.Value = value;
-        entity.SrvModified = now;
-        entity.Mills = now.ToUnixTimeMilliseconds();
-        // Reads filter on IsActive, so a deactivated row would swallow the write.
-        entity.IsActive = true;
     }
 }

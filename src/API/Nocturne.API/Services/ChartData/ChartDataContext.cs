@@ -2,7 +2,6 @@ using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
-using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.API.Services.ChartData;
 
@@ -51,8 +50,8 @@ public sealed record ChartDataContext
     /// <summary>Glucose threshold values derived from the active profile.</summary>
     public ChartThresholdsDto Thresholds { get; init; } = new();
 
-    /// <summary>Default scheduled basal rate from the active profile (U/hr).</summary>
-    public double DefaultBasalRate { get; init; } = 1.0;
+    /// <summary>The scheduled basal rate from the active profile (U/hr), or null where no schedule is in force.</summary>
+    public double? DefaultBasalRate { get; init; }
 
     // === Raw fetched data (set by DataFetchStage) ===
 
@@ -70,6 +69,9 @@ public sealed record ChartDataContext
     public IReadOnlyList<BGCheck> BgCheckList { get; init; } = [];
     public IReadOnlyList<DeviceEvent> DeviceEventList { get; init; } = [];
     public IReadOnlyList<TempBasal> TempBasalList { get; init; } = [];
+
+    /// <summary>The pump suspensions over the time <see cref="TempBasalList"/> was read over.</summary>
+    public PumpSuspensions Suspensions { get; init; } = PumpSuspensions.None;
 
     /// <summary>
     /// Temp basals as delivered that overlap the display window (StartTime..EndTime), which every
@@ -101,8 +103,8 @@ public sealed record ChartDataContext
     public IReadOnlyList<ScaleFactorInterval> Overrides { get; init; } = [];
 
     public IReadOnlyList<SystemEvent> SystemEvents { get; init; } = [];
-    public IReadOnlyList<TrackerDefinitionEntity> TrackerDefinitions { get; init; } = [];
-    public IReadOnlyList<TrackerInstanceEntity> TrackerInstances { get; init; } = [];
+    public IReadOnlyList<TrackerDefinition> Trackers { get; init; } = [];
+    public IReadOnlyList<TrackerInstance> RunningTrackers { get; init; } = [];
     public IReadOnlyList<HeartRate> HeartRateList { get; init; } = [];
     public IReadOnlyList<StepCount> StepCountList { get; init; } = [];
     public IReadOnlyList<SleepSession> SleepSessions { get; init; } = [];
@@ -137,6 +139,7 @@ public sealed record ChartDataContext
     /// <summary>The stretches of the window each profile activation applies over.</summary>
     public IReadOnlyList<ResolvedProfileSegment> ProfileSegments { get; init; } = [];
     public List<ChartStateSpanDto> OverrideSpans { get; init; } = [];
+    public List<ChartTemporaryTargetDto> TemporaryTargetSpans { get; init; } = [];
     public List<ChartStateSpanDto> ActivitySpans { get; init; } = [];
     public List<ChartStateSpanDto> TempBasalSpans { get; init; } = [];
     public List<BasalDeliverySpanDto> BasalDeliverySpans { get; init; } = [];

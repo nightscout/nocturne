@@ -28,15 +28,15 @@ public class StaleRuleDecisionSeamTests
         Id = RuleId,
         Name = "low",
         ConditionType = AlertConditionType.Threshold,
-        ConditionParams = """{"direction":"below","value":70}""",
-        ConfirmationReadings = 1,
+        ConditionParams = """{"schema_version":2,"operator":"<","value":70}""",
         AutoResolveEnabled = true,
-        AutoResolveParams = """{"type":"threshold","threshold":{"direction":"below","value":90}}""",
+        AutoResolveParams = """{"schema_version":2,"type":"threshold","threshold":{"operator":"<","value":90}}""",
     };
 
     private static AlertRuleSnapshot Snapshot(AlertRule rule) => new(
         rule.Id, EngineTestHarness.TenantId, rule.Name, rule.ConditionType, rule.ConditionParams,
-        AlertRuleSeverity.Warning, "{}", 0, rule.AutoResolveEnabled, rule.AutoResolveParams);
+        AlertRuleSeverity.Warning, "{}", 0, rule.AutoResolveEnabled, rule.AutoResolveParams,
+        EnabledAt: rule.EnabledAt);
 
     private static SensorContext Glucose(decimal value) => new()
     {
@@ -47,7 +47,7 @@ public class StaleRuleDecisionSeamTests
     };
 
     private static void EditAutoResolve(AlertRule rule) =>
-        rule.AutoResolveParams = """{"type":"threshold","threshold":{"direction":"below","value":50}}""";
+        rule.AutoResolveParams = """{"schema_version":2,"type":"threshold","threshold":{"operator":"<","value":50}}""";
 
     private sealed record Fixture(
         IAlertEvaluationEngine Engine, InMemoryTrackerRepository Store, Guid ExcursionId);
@@ -58,7 +58,7 @@ public class StaleRuleDecisionSeamTests
         var time = new ManualTimeProvider();
         time.SetUtcNow(T0);
         var store = new InMemoryTrackerRepository([rule]);
-        var excursion = await store.CreateExcursionAsync(RuleId, T0.AddMinutes(-5));
+        var excursion = await store.CreateExcursionAsync(RuleId, T0.AddMinutes(-5), null, null);
         await store.UpsertTrackerStateAsync(new AlertTrackerState
         {
             AlertRuleId = RuleId,
@@ -82,6 +82,32 @@ public class StaleRuleDecisionSeamTests
         var rule = Rule();
         var preEdit = Snapshot(rule);
         var fixture = await BuildAsync(rule, EditAutoResolve);
+
+        var evaluation = await fixture.Engine.EvaluateRuleAsync(
+            preEdit, Glucose(60), AlertEngineOptions.Default, CancellationToken.None);
+
+        evaluation.AutoResolved.Should().BeFalse();
+        await ShouldStayActiveAsync(fixture);
+    }
+
+    /// <summary>
+    /// What an unknown root means and how old a reading may be are part of what a decision is made
+    /// against, so a decision taken before either changed is dropped.
+    /// </summary>
+    [NativeTheory]
+    [InlineData("on_unknown")]
+    [InlineData("glucose freshness")]
+    public async Task A_pre_edit_evaluation_of_a_changed_reading_of_unknown_sets_no_hold(string field)
+    {
+        var rule = Rule();
+        var preEdit = Snapshot(rule);
+        var fixture = await BuildAsync(rule, r =>
+        {
+            if (field == "on_unknown")
+                r.OnUnknown = AlertRuleOnUnknown.NotMet;
+            else
+                r.GlucoseFreshnessMinutes = 30;
+        });
 
         var evaluation = await fixture.Engine.EvaluateRuleAsync(
             preEdit, Glucose(60), AlertEngineOptions.Default, CancellationToken.None);
@@ -116,6 +142,21 @@ public class StaleRuleDecisionSeamTests
         await ShouldStayActiveAsync(fixture);
     }
 
+    /// <summary>A rule turned off and on again is a new enablement, which a decision made before it does not hold.</summary>
+    [NativeFact]
+    public async Task A_close_before_a_re_enable_is_dropped()
+    {
+        var rule = Rule();
+        rule.EnabledAt = T0.AddHours(-1);
+        var preEdit = Snapshot(rule);
+        var fixture = await BuildAsync(rule, r => r.EnabledAt = T0);
+
+        var resolved = await fixture.Engine.EvaluateAutoResolveAsync(preEdit, Glucose(60), CancellationToken.None);
+
+        resolved.Type.Should().Be(ExcursionTransitionType.None);
+        await ShouldStayActiveAsync(fixture);
+    }
+
     [NativeFact]
     public async Task An_evaluation_of_the_current_rule_sets_the_hold()
     {
@@ -126,7 +167,7 @@ public class StaleRuleDecisionSeamTests
             Snapshot(rule), Glucose(60), AlertEngineOptions.Default, CancellationToken.None);
 
         evaluation.AutoResolveTransition.Should().Be(new ExcursionTransition(
-            ExcursionTransitionType.ExcursionClosed, fixture.ExcursionId, ExcursionCloseReason.AutoResolve));
+            ExcursionTransitionType.ExcursionClosed, fixture.ExcursionId, ExcursionCloseReason.AutoResolve, T0));
         var state = await fixture.Store.GetTrackerStateAsync(RuleId);
         state.Should().BeEquivalentTo(new { State = "idle", ActiveExcursionId = (Guid?)null, AwaitingRearm = true });
     }
@@ -139,7 +180,7 @@ public class StaleRuleDecisionSeamTests
     public async Task A_decision_on_a_row_edited_after_the_snapshot_is_written()
     {
         var rule = Rule();
-        rule.AutoResolveParams = """{"type":"threshold","threshold":{"direction":"below","value":50}}""";
+        rule.AutoResolveParams = """{"schema_version":2,"type":"threshold","threshold":{"operator":"<","value":50}}""";
         var preEdit = Snapshot(rule);
         var fixture = await BuildAsync(rule, _ => { });
         rule.AutoResolveParams = Rule().AutoResolveParams;
@@ -148,7 +189,7 @@ public class StaleRuleDecisionSeamTests
             preEdit, Glucose(60), AlertEngineOptions.Default, CancellationToken.None);
 
         evaluation.AutoResolveTransition.Should().Be(new ExcursionTransition(
-            ExcursionTransitionType.ExcursionClosed, fixture.ExcursionId, ExcursionCloseReason.AutoResolve));
+            ExcursionTransitionType.ExcursionClosed, fixture.ExcursionId, ExcursionCloseReason.AutoResolve, T0));
         var state = await fixture.Store.GetTrackerStateAsync(RuleId);
         state.Should().BeEquivalentTo(new { State = "idle", ActiveExcursionId = (Guid?)null, AwaitingRearm = true });
     }
@@ -167,6 +208,49 @@ public class StaleRuleDecisionSeamTests
 
         evaluation.AutoResolveTransition.Should().BeNull();
         await ShouldStayActiveAsync(fixture);
+    }
+
+    private static AlertRule SignalLoss() => new()
+    {
+        Id = RuleId,
+        Name = "loss",
+        ConditionType = AlertConditionType.SignalLoss,
+        ConditionParams = """{"schema_version":2,"timeout_minutes":15}""",
+    };
+
+    /// <summary>A reading five minutes before the evaluation, so signal loss is ten minutes off.</summary>
+    private static SensorContext RecentReading() => Glucose(120) with
+    {
+        LatestTimestamp = T0.AddMinutes(-5),
+        LastReadingAt = T0.AddMinutes(-5),
+    };
+
+    [NativeFact]
+    public async Task A_pre_edit_evaluation_records_no_next_change()
+    {
+        var rule = SignalLoss();
+        var preEdit = Snapshot(rule);
+        var fixture = await BuildAsync(rule, r => r.ConditionParams = """{"schema_version":2,"timeout_minutes":30}""");
+
+        await fixture.Engine.EvaluateRuleAsync(preEdit, RecentReading(), AlertEngineOptions.Default, CancellationToken.None);
+
+        var state = await fixture.Store.GetTrackerStateAsync(RuleId);
+        state.Should().BeEquivalentTo(new { State = "active", NextChangeKnown = false, NextChangeAt = (DateTime?)null });
+    }
+
+    /// <summary>The open excursion enters a window of no minutes, which closes at the next tick.</summary>
+    [NativeFact]
+    public async Task An_evaluation_of_the_current_rule_records_its_next_change()
+    {
+        var rule = SignalLoss();
+        var fixture = await BuildAsync(rule, _ => { });
+
+        var evaluation = await fixture.Engine.EvaluateRuleAsync(
+            Snapshot(rule), RecentReading(), AlertEngineOptions.Default, CancellationToken.None);
+
+        evaluation.NextChangeAt.Should().Be(T0.AddTicks(1));
+        var state = await fixture.Store.GetTrackerStateAsync(RuleId);
+        state.Should().BeEquivalentTo(new { State = "hysteresis", NextChangeKnown = true, NextChangeAt = (DateTime?)T0.AddTicks(1) });
     }
 
     [Theory]
@@ -188,7 +272,7 @@ public class StaleRuleDecisionSeamTests
     public async Task A_tree_with_a_repeated_key_opens()
     {
         var rule = Rule();
-        rule.ConditionParams = """{"direction":"below","value":50,"value":70}""";
+        rule.ConditionParams = """{"schema_version":2,"operator":"<","value":50,"value":70}""";
         rule.AutoResolveEnabled = false;
         var time = new ManualTimeProvider();
         time.SetUtcNow(T0);
@@ -236,8 +320,10 @@ public class StaleRuleDecisionSeamTests
         public Task<AlertRule?> GetRuleAsync(Guid alertRuleId, CancellationToken ct = default) =>
             inner.GetRuleAsync(alertRuleId, ct);
 
-        public Task<AlertExcursion> CreateExcursionAsync(Guid alertRuleId, DateTime startedAt, CancellationToken ct = default) =>
-            inner.CreateExcursionAsync(alertRuleId, startedAt, ct);
+        public Task<AlertExcursion> CreateExcursionAsync(
+            Guid alertRuleId, DateTime startedAt, DateTime? silencedAt, DateTime? renotifyFrom,
+        CancellationToken ct = default) =>
+            inner.CreateExcursionAsync(alertRuleId, startedAt, silencedAt, renotifyFrom, ct);
 
         public Task<AlertExcursion?> GetExcursionAsync(Guid excursionId, CancellationToken ct = default) =>
             inner.GetExcursionAsync(excursionId, ct);
@@ -248,7 +334,7 @@ public class StaleRuleDecisionSeamTests
         public Task SetHysteresisStartedAsync(Guid excursionId, DateTime hysteresisStartedAt, CancellationToken ct = default) =>
             inner.SetHysteresisStartedAsync(excursionId, hysteresisStartedAt, ct);
 
-        public Task ClearHysteresisAsync(Guid excursionId, CancellationToken ct = default) =>
-            inner.ClearHysteresisAsync(excursionId, ct);
+        public Task ClearHysteresisAsync(Guid excursionId, DateTime? renotifyFrom, CancellationToken ct = default) =>
+            inner.ClearHysteresisAsync(excursionId, renotifyFrom, ct);
     }
 }

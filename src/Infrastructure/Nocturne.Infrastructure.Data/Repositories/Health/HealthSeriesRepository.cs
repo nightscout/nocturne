@@ -72,6 +72,31 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
     }
 
     /// <inheritdoc />
+    public async Task<bool> AnyObservedInAsync(DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        await using var lease = await OpenAsync(ct);
+        return await ObservedIn(Set(lease.Context).AsNoTracking(), from, to).AnyAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<int> CountObservedInAsync(DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        await using var lease = await OpenAsync(ct);
+        return await ObservedIn(Set(lease.Context).AsNoTracking(), from, to).CountAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<TModel>> GetObservedInNewestFirstAsync(
+        DateTime from, DateTime to, int count, CancellationToken ct = default)
+    {
+        await using var lease = await OpenAsync(ct);
+        var entities = await NewestFirst(ObservedIn(Set(lease.Context).AsNoTracking(), from, to))
+            .Take(count)
+            .ToListAsync(ct);
+        return entities.Select(ToDomain).ToList();
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<TModel>> UpsertAsync(IReadOnlyCollection<TModel> records, CancellationToken ct = default)
     {
         await using var lease = await OpenAsync(ct);
@@ -85,9 +110,27 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
             .Select(group => group.Last().entity)
             .ToList();
 
+        var hidden = new HashSet<TEntity>(ReferenceEqualityComparer.Instance);
         var bySyncKey = await Set(db).IncludingDeleted().GoverningRowsBySyncKeyAsync(entities, ct);
+        if (db.HistoryClamped)
+        {
+            var missed = entities.Where(e => e.SyncKey() is { } key && !bySyncKey.ContainsKey(key)).ToList();
+            if (missed.Count > 0)
+            {
+                var held = await db.WriteWithHistoryClampLiftedAsync(
+                    token => Set(db).IncludingDeleted().GoverningRowsBySyncKeyAsync(missed, token), ct);
+                foreach (var (key, row) in held)
+                {
+                    if (bySyncKey.ContainsKey(key))
+                        continue;
+                    bySyncKey[key] = row;
+                    hidden.Add(row);
+                }
+            }
+        }
 
-        var stored = new List<TEntity>(entities.Count);
+        var blocked = await db.GetStoredSyncKeyBlocksAsync(entities, ct);
+        var stored = new List<(TEntity Row, TEntity Sent)>(entities.Count);
         var unmatched = new List<TEntity>();
         foreach (var entity in entities)
         {
@@ -96,11 +139,14 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
                 if (existing.DeletedAt == null)
                 {
                     Apply(existing, ToDomain(entity));
-                    stored.Add(existing);
+                    stored.Add((existing, entity));
                 }
 
                 continue;
             }
+
+            if (entity.SyncKey() is { } heldKey && blocked.Contains(heldKey))
+                continue;
 
             unmatched.Add(entity);
         }
@@ -114,14 +160,30 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
             : await Set(db).IncludingDeleted()
                 .Where(e => unmatchedIds.Contains(e.Id))
                 .ToDictionaryAsync(e => e.Id, ct);
+        var missedIds = unmatchedIds.Where(id => !byId.ContainsKey(id)).ToList();
+        if (db.HistoryClamped && missedIds.Count > 0)
+        {
+            var held = await db.WriteWithHistoryClampLiftedAsync(
+                token => Set(db).IncludingDeleted().Where(e => missedIds.Contains(e.Id)).ToListAsync(token), ct);
+            foreach (var row in held)
+            {
+                byId[row.Id] = row;
+                hidden.Add(row);
+            }
+        }
 
+        var blockedIds = await db.HeldKeysAsync<TEntity>(
+            RecreationBlockKind.Id, unmatched.Where(e => !byId.ContainsKey(e.Id)).Select(e => e.Id.ToString()), ct);
         var toInsert = new List<TEntity>();
         foreach (var entity in unmatched)
         {
+            if (blockedIds.Contains(entity.Id.ToString()))
+                continue;
+
             if (!byId.TryGetValue(entity.Id, out var existing))
             {
                 toInsert.Add(entity);
-                stored.Add(entity);
+                stored.Add((entity, entity));
                 continue;
             }
 
@@ -130,15 +192,42 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
 
             Apply(existing, ToDomain(entity));
             existing.DeletedAt = null;
-            stored.Add(existing);
+            stored.Add((existing, entity));
         }
 
-        if (toInsert.Count > 0)
-            await Set(db).AddRangeAsync(toInsert, ct);
-        await db.SaveChangesAsync(ct);
+        if (toInsert.Count > 0 && ArrayInsertScope.IsOpen)
+        {
+            // One transaction, as the single save it replaces: the array insert sends a statement a chunk.
+            await db.ExecuteInTransactionAsync(
+                async token =>
+                {
+                    await db.InsertByArraysAsync(toInsert, token);
+                    await db.SaveChangesAsync(token);
+                    return toInsert;
+                },
+                (inserted, token) => db.AnyLandedAsync(inserted, token),
+                ct: ct);
+        }
+        else
+        {
+            if (toInsert.Count > 0)
+                await Set(db).AddRangeAsync(toInsert, ct);
+            if (hidden.Count == 0)
+                await db.SaveChangesAsync(ct);
+            else
+                await db.WriteWithHistoryClampLiftedAsync(async token => await db.SaveChangesAsync(token), ct);
+        }
 
-        return stored.Select(ToDomain).ToList();
+        return stored.Select(s => hidden.Contains(s.Row) ? AnswerHiddenRow(ToDomain(s.Row), ToDomain(s.Sent)) : ToDomain(s.Row)).ToList();
     }
+
+    /// <summary>
+    /// What an upsert answers for a row a history-clamped writer cannot see, which the writer's record overwrote:
+    /// <paramref name="stored"/> with every field the record left to the stored row taken from <paramref name="sent"/>.
+    /// The row is found by the sync key or the id the unique indexes hold over the whole tenant, so an insert
+    /// beside it would fail with 23505. A series whose record overwrites everything its answer carries needs no override.
+    /// </summary>
+    protected virtual TModel AnswerHiddenRow(TModel stored, TModel sent) => stored;
 
     /// <inheritdoc />
     public async Task<TModel?> UpdateAsync(string id, TModel record, CancellationToken ct = default)

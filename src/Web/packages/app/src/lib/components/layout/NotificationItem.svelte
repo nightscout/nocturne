@@ -1,15 +1,18 @@
 <script lang="ts">
   import { page } from "$app/state";
+  import { resolve } from "$app/paths";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { cn } from "#lib/utils/index.js";
   import { relativeAge } from "#lib/utils/formatting.js";
   import {
+    InAppNotificationType,
     type InAppNotificationDto,
     NotificationUrgency,
-  } from "#lib/api/generated/nocturne-api-client.js";
+  } from "@nocturne/api-client";
   import { resolveNotificationIcon } from "#lib/utils/notification-icons.js";
   import { resolveNotificationLabel } from "#lib/utils/notification-labels.js";
+  import { channelNoticeSubtitle } from "#lib/components/alerts/channelState.svelte.js";
   import InstallTiming from "#lib/components/notifications/InstallTiming.svelte";
   import InstanceKeyChanged from "#lib/components/notifications/InstanceKeyChanged.svelte";
 
@@ -23,7 +26,7 @@
   // An alert's ack action mutes it for this member only unless they hold
   // alerts.readwrite, so it is labelled for what the server will do.
   const mutesOnly = $derived(
-    notification.type === "alert.firing" &&
+    notification.type === InAppNotificationType.AlertFiring &&
       !satisfiesScope(page.data.effectivePermissions ?? [], "alerts.readwrite")
   );
 
@@ -63,7 +66,31 @@
   const Icon = $derived(resolveNotificationIcon(notification.icon, notification.category));
   const urgencyClasses = $derived(getUrgencyClasses(notification.urgency));
   const isRead = $derived(notification.readAt != null);
+  const channelNotice = $derived(notification.type === InAppNotificationType.AlertChannelNotSending);
+  const noticeRuleId = $derived(notification.metadata?.["alertRuleId"]?.toString());
+  const subtitle = $derived(
+    (channelNotice ? channelNoticeSubtitle(notification.metadata) : null) ??
+      resolveNotificationLabel(notification.subtitle)
+  );
   const releaseVersion = $derived(notification.metadata?.["Version"]?.toString());
+  const renamedFrom = $derived(notification.metadata?.["oldName"]?.toString());
+  const renamedTo = $derived(notification.metadata?.["newName"]?.toString());
+  const staffWaiting = $derived(notification.type === InAppNotificationType.TeamStaffWaiting);
+  const staffJoined = $derived(notification.type === InAppNotificationType.TeamStaffJoined);
+  const staffTeam = $derived(notification.metadata?.["team"]?.toString());
+  const staffTeamId = $derived(notification.metadata?.["teamId"]?.toString());
+  const staffCount = $derived(Number(notification.metadata?.["count"]) || 0);
+  // A notice from outside Nocturne: its title and body are the sender's own plain text, shown
+  // as written, under the sender's name.
+  const external = $derived(
+    notification.type === InAppNotificationType.ExternalOperator || notification.type === InAppNotificationType.ExternalApp
+  );
+  const senderName = $derived(notification.metadata?.["senderName"]?.toString());
+  const linkUrl = $derived.by(() => {
+    const url = notification.metadata?.["linkUrl"]?.toString();
+    return url?.startsWith("https://") ? url : undefined;
+  });
+  const linkLabel = $derived(notification.metadata?.["linkLabel"]?.toString());
 </script>
 
 <div
@@ -85,10 +112,14 @@
   <div class="flex-1 min-w-0">
     <div class="flex items-center justify-between gap-2">
       <span class={cn("text-sm truncate", isRead ? "font-normal" : "font-semibold")}>
-        {#if notification.type === "system.update_available" && releaseVersion}
+        {#if external}
+          {notification.title}
+        {:else if notification.type === InAppNotificationType.SystemUpdateAvailable && releaseVersion}
           Nocturne {releaseVersion} is available
-        {:else if notification.type === "system.release_installed" && releaseVersion}
+        {:else if notification.type === InAppNotificationType.SystemReleaseInstalled && releaseVersion}
           Nocturne is now on version {releaseVersion}
+        {:else if notification.type === InAppNotificationType.TeamRenamed && renamedFrom && renamedTo}
+          The team {renamedFrom} is now named {renamedTo}.
         {:else}
           {resolveNotificationLabel(notification.title) || "Notification"}
         {/if}
@@ -97,7 +128,20 @@
         {relativeAge(notification.createdAt)}
       </span>
     </div>
-    {#if notification.type === "system.update_available"}
+    {#if external}
+      {#if senderName}
+        <p class="text-xs mt-0.5 opacity-75">
+          {#if notification.type === InAppNotificationType.ExternalApp}
+            From {senderName} · connected app
+          {:else}
+            From {senderName}
+          {/if}
+        </p>
+      {/if}
+      {#if notification.subtitle}
+        <p class="text-xs mt-0.5 whitespace-pre-line break-words">{notification.subtitle}</p>
+      {/if}
+    {:else if notification.type === InAppNotificationType.SystemUpdateAvailable}
       <p class="text-xs mt-0.5 opacity-75">
         <InstallTiming
           mode={notification.metadata?.["AutoUpdateMode"]?.toString()}
@@ -105,21 +149,73 @@
           checkIntervalSeconds={Number(notification.metadata?.["CheckIntervalSeconds"]) || null}
         />
       </p>
-    {:else if notification.type === "system.release_installed"}
+    {:else if notification.type === InAppNotificationType.SystemReleaseInstalled}
       <p class="text-xs mt-0.5 opacity-75">See what changed in this version.</p>
-    {:else if notification.type === "system.instance_key_changed" || notification.type === "system.instance_key_changed_platform"}
+    {:else if notification.type === InAppNotificationType.SystemInstanceKeyChanged || notification.type === InAppNotificationType.SystemInstanceKeyChangedPlatform}
       <div class="text-xs mt-0.5 opacity-75 space-y-0.5">
         <InstanceKeyChanged
           metadata={notification.metadata}
-          platform={notification.type === "system.instance_key_changed_platform"}
+          platform={notification.type === InAppNotificationType.SystemInstanceKeyChangedPlatform}
         />
       </div>
+    {:else if staffWaiting && staffTeam && staffCount === 1}
+      <p class="text-xs mt-0.5 opacity-75">
+        1 staff member of the team {staffTeam} is waiting for your approval. They cannot see this site's data until an owner approves them.
+      </p>
+    {:else if staffWaiting && staffTeam && staffCount > 1}
+      <p class="text-xs mt-0.5 opacity-75">
+        {staffCount} staff members of the team {staffTeam} are waiting for your approval. They cannot see this site's data until an owner approves them.
+      </p>
+    {:else if staffJoined && staffTeam}
+      <p class="text-xs mt-0.5 opacity-75">
+        The team {staffTeam} has new staff who can now see this site's data.
+      </p>
     {:else if notification.subtitle}
       <p class="text-xs mt-0.5 opacity-75">
-        {resolveNotificationLabel(notification.subtitle)}
+        {subtitle}
       </p>
     {/if}
-    {#if notification.actions && notification.actions.length > 0}
+    {#if (staffWaiting || staffJoined) && staffTeamId}
+      <Button
+        variant="outline"
+        size="sm"
+        class="mt-2"
+        href={resolve(`settings/members?team=${staffTeamId}`)}
+        onclick={() => onAction?.("open_team")}
+      >
+        Open the team
+      </Button>
+    {/if}
+    {#if channelNotice && noticeRuleId}
+      <Button
+        variant="outline"
+        size="sm"
+        class="mt-2"
+        href={resolve(`alerts/${noticeRuleId}`)}
+        onclick={() => onAction?.("open_rule")}
+      >
+        Edit this alert
+      </Button>
+    {/if}
+    {#if external}
+      <div class="flex items-center gap-2 mt-2 flex-wrap">
+        {#if linkUrl && linkLabel}
+          <Button
+            variant="default"
+            size="sm"
+            href={linkUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onclick={() => onAction?.("navigate")}
+          >
+            {linkLabel}
+          </Button>
+        {/if}
+        <Button variant="outline" size="sm" onclick={() => onAction?.("dismiss")}>
+          Dismiss
+        </Button>
+      </div>
+    {:else if notification.actions && notification.actions.length > 0}
       <div class="flex items-center gap-2 mt-2 flex-wrap">
         {#each notification.actions as action (action.actionId)}
           <Button

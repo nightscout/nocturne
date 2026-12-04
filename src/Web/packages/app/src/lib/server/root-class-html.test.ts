@@ -32,6 +32,20 @@ const anonymous = {
   isAuthenticated: false,
   isGuestSession: false,
 } as unknown as App.Locals;
+const shareOf = (tenantPresentation?: object) =>
+  ({
+    isShareHost: true,
+    isAuthenticated: false,
+    isGuestSession: false,
+    tenantPresentation,
+  }) as unknown as App.Locals;
+const guestOf = (tenantPresentation: object) =>
+  ({
+    isShareHost: false,
+    isAuthenticated: true,
+    isGuestSession: true,
+    tenantPresentation,
+  }) as unknown as App.Locals;
 const render = (value: string | undefined) =>
   renderRootClasses(PAGE, cookiesOf(value), anonymous);
 
@@ -109,12 +123,13 @@ describe("range palette class", () => {
   });
 
   it("ignores the viewer's cookie on a share host", () => {
-    const share = {
-      isShareHost: true,
-      isAuthenticated: false,
-      isGuestSession: false,
-    } as unknown as App.Locals;
-    expect(html({ glucoseRangePalette: "clarity" }, share)).toBe(PAGE);
+    expect(html({ glucoseRangePalette: "clarity" }, shareOf())).toBe(PAGE);
+  });
+
+  it("draws a share with its owner's palette", () => {
+    expect(
+      html(undefined, shareOf({ glucoseRangePalette: "clarity" }))
+    ).toContain("range-palette-clarity");
   });
 
   it.each([
@@ -124,5 +139,83 @@ describe("range palette class", () => {
     ["no cookie", undefined],
   ])("adds no class for %s", (_, cookie) => {
     expect(html(cookie)).toBe(PAGE);
+  });
+});
+
+describe("colour theme class", () => {
+  const html = (cookie: object | undefined, locals = anonymous) =>
+    renderRootClasses(
+      PAGE,
+      cookiesOf(cookie && prefsCookie(cookie)),
+      locals
+    );
+
+  it.each([
+    ["trio", "trio-theme"],
+    ["aaps", "aaps-theme"],
+    ["nightscout", "nightscout-theme"],
+  ])("adds the %s theme's class from the device cookie", (colorTheme, className) => {
+    expect(html({ colorTheme })).toBe(
+      `<!doctype html><html lang="en" class="dark ${className}"><head></head><body></body></html>`
+    );
+  });
+
+  it("adds the classic theme's class", () => {
+    expect(html({ colorTheme: "classic" })).toContain(
+      '<html lang="en" class="dark classic-theme">'
+    );
+  });
+
+  it("adds no class for the default theme", () => {
+    expect(html({ colorTheme: "nocturne" })).toBe(PAGE);
+  });
+
+  it.each([
+    ["no theme", { colorScheme: "dark" }],
+    ["an unknown theme", { colorTheme: "sepia" }],
+    ["no cookie", undefined],
+  ])("adds no class for %s", (_, cookie) => {
+    expect(html(cookie)).toBe(PAGE);
+  });
+
+  it("keeps it beside a light scheme and the range palette", () => {
+    expect(
+      html({
+        colorTheme: "trio",
+        colorScheme: "light",
+        glucoseRangePalette: "clarity",
+      })
+    ).toContain('<html lang="en" class="trio-theme range-palette-clarity">');
+  });
+
+  it("adds it from the member's saved preference, which wins over the cookie", () => {
+    expect(
+      html({ colorTheme: "trio" }, member({ colorTheme: "aaps" }))
+    ).toContain('class="dark aaps-theme"');
+    expect(
+      html({ colorTheme: "trio" }, member({ colorTheme: "nocturne" }))
+    ).toBe(PAGE);
+  });
+
+  it("ignores the viewer's cookie on a share host", () => {
+    expect(html({ colorTheme: "trio" }, shareOf())).toBe(PAGE);
+  });
+
+  it("draws a share with its owner's theme", () => {
+    expect(
+      html({ colorTheme: "aaps" }, shareOf({ colorTheme: "trio" }))
+    ).toContain('class="dark trio-theme"');
+  });
+
+  it("draws a guest with the tenant's theme where the guest has chosen none", () => {
+    expect(html(undefined, guestOf({ colorTheme: "trio" }))).toContain(
+      'class="dark trio-theme"'
+    );
+  });
+
+  it("keeps a guest's own theme over the tenant's", () => {
+    expect(
+      html({ colorTheme: "aaps" }, guestOf({ colorTheme: "trio" }))
+    ).toContain('class="dark aaps-theme"');
   });
 });

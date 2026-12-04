@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.Alerts.Corpus;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Tests.Services.Alerts.Engines;
@@ -30,33 +31,20 @@ namespace Nocturne.API.Tests.Services.Alerts;
 public class StaleRuleDecisionPostgresTests(StaleRuleDecisionPostgresTests.Database database)
     : IClassFixture<StaleRuleDecisionPostgresTests.Database>
 {
-    private const string Body = """{"direction":"below","value":70}""";
-    private const string EditedBody = """{"direction":"below","value":60}""";
-    private const string Resolve = """{"type":"threshold","threshold":{"direction":"below","value":90}}""";
-    private const string SustainedBody = """{"minutes":10,"child":{"type":"threshold","threshold":{"direction":"below","value":70}}}""";
-    private const string EditedSustainedBody = """{"minutes":15,"child":{"type":"threshold","threshold":{"direction":"below","value":70}}}""";
-    private const string SustainedResolve = """{"type":"sustained","sustained":{"minutes":5,"child":{"type":"threshold","threshold":{"direction":"above","value":90}}}}""";
-    private const string EditedSustainedResolve = """{"type":"sustained","sustained":{"minutes":6,"child":{"type":"threshold","threshold":{"direction":"above","value":90}}}}""";
-    private const string SustainedSnooze = """{"snooze":{"smartSnooze":true,"conditions":[{"type":"sustained","sustained":{"minutes":5,"child":{"type":"threshold","threshold":{"direction":"above","value":90}}}}]}}""";
-    private const string SustainedSnoozeConditions = """[{"type":"sustained","sustained":{"minutes":5,"child":{"type":"threshold","threshold":{"direction":"above","value":90}}}}]""";
-    private const string LongerSustainedSnooze = """{"snooze":{"smartSnooze":true,"conditions":[{"type":"sustained","sustained":{"minutes":6,"child":{"type":"threshold","threshold":{"direction":"above","value":90}}}}]}}""";
-    private const string ReorderedSnooze = """{"snooze":{"smartSnooze":true,"conditions":[{"type":"threshold","threshold":{"direction":"above","value":90}},{"type":"sustained","sustained":{"minutes":5,"child":{"type":"threshold","threshold":{"direction":"above","value":90}}}}]}}""";
+    private const string Body = """{"schema_version":2,"operator":"<","value":70}""";
+    private const string EditedBody = """{"schema_version":2,"operator":"<","value":60}""";
+    private const string Resolve = """{"schema_version":2,"type":"threshold","threshold":{"operator":"<","value":90}}""";
+    private const string SustainedBody = """{"schema_version":2,"minutes":10,"child":{"type":"threshold","threshold":{"operator":"<","value":70}}}""";
+    private const string EditedSustainedBody = """{"schema_version":2,"minutes":15,"child":{"type":"threshold","threshold":{"operator":"<","value":70}}}""";
+    private const string SustainedResolve = """{"schema_version":2,"type":"sustained","sustained":{"minutes":5,"child":{"type":"threshold","threshold":{"operator":">","value":90}}}}""";
+    private const string EditedSustainedResolve = """{"schema_version":2,"type":"sustained","sustained":{"minutes":6,"child":{"type":"threshold","threshold":{"operator":">","value":90}}}}""";
+    private const string SustainedSnooze = """{"snooze":{"smartSnooze":true,"conditions":[{"schema_version":2,"type":"sustained","sustained":{"minutes":5,"child":{"type":"threshold","threshold":{"operator":">","value":90}}}}]}}""";
+    private const string SustainedSnoozeConditions = """[{"schema_version":2,"type":"sustained","sustained":{"minutes":5,"child":{"type":"threshold","threshold":{"operator":">","value":90}}}}]""";
+    private const string LongerSustainedSnooze = """{"snooze":{"smartSnooze":true,"conditions":[{"schema_version":2,"type":"sustained","sustained":{"minutes":6,"child":{"type":"threshold","threshold":{"operator":">","value":90}}}}]}}""";
+    private const string ReorderedSnooze = """{"snooze":{"smartSnooze":true,"conditions":[{"schema_version":2,"type":"threshold","threshold":{"operator":">","value":90}},{"schema_version":2,"type":"sustained","sustained":{"minutes":5,"child":{"type":"threshold","threshold":{"operator":">","value":90}}}}]}}""";
     private static readonly DateTimeOffset Now = new(2026, 1, 5, 12, 0, 0, TimeSpan.Zero);
 
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var database = await SharedPostgres.CreateMigratedDatabaseAsync("stale_rule_decision");
-            AppConnectionString = database.AppConnectionString;
-            MigratorConnectionString = database.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("stale_rule_decision");
 
     /// <summary>Runs <paramref name="edit"/> once, before the first transition lock is taken.</summary>
     private sealed class EditBeforeLockRepository(NocturneDbContext context, Func<Task> edit)
@@ -73,10 +61,7 @@ public class StaleRuleDecisionPostgresTests(StaleRuleDecisionPostgresTests.Datab
     }
 
     private NocturneDbContext Context(Guid tenant) =>
-        new(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(database.AppConnectionString)
-            .AddInterceptors(new TenantConnectionInterceptor())
-            .Options) { TenantId = tenant };
+        TestContexts.Context(database.AppConnectionString, tenant);
 
     private async Task<(Guid Tenant, AlertRuleSnapshot Rule, Guid? ExcursionId)> SeedAsync(
         bool active,
@@ -89,14 +74,7 @@ public class StaleRuleDecisionPostgresTests(StaleRuleDecisionPostgresTests.Datab
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
         {
             await conn.OpenAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                VALUES (@id, @slug, 'stale-rule-test', true, now(), now())
-                """;
-            cmd.Parameters.Add(new NpgsqlParameter("@id", tenant));
-            cmd.Parameters.Add(new NpgsqlParameter("@slug", $"stale-{tenant:N}"));
-            await cmd.ExecuteNonQueryAsync();
+            await conn.SeedTenantAsync(tenant, $"stale-{tenant:N}", "stale-rule-test");
         }
 
         var rule = Guid.CreateVersion7();
@@ -152,7 +130,7 @@ public class StaleRuleDecisionPostgresTests(StaleRuleDecisionPostgresTests.Datab
         var stored = await unit.Context.AlertRules.SingleAsync(r => r.Id == rule);
         (edit ?? (r => r.ConditionParams = EditedBody))(stored);
         stored.UpdatedAt = DateTime.UtcNow;
-        await new AlertRuleRearm(new AlertRuleEvaluationGate())
+        await Rearms.Unannounced()
             .SaveAndClearAsync(unit, rule, CancellationToken.None);
     };
 
@@ -163,7 +141,7 @@ public class StaleRuleDecisionPostgresTests(StaleRuleDecisionPostgresTests.Datab
         var stored = await unit.Context.AlertRules.SingleAsync(r => r.Id == rule);
         stored.ClientConfiguration = clientConfiguration;
         stored.UpdatedAt = DateTime.UtcNow;
-        await new AlertRuleRearm(new AlertRuleEvaluationGate())
+        await Rearms.Unannounced()
             .SaveAndPruneAsync(unit, rule, CancellationToken.None);
     };
 
@@ -240,7 +218,7 @@ public class StaleRuleDecisionPostgresTests(StaleRuleDecisionPostgresTests.Datab
             .ForceCloseAsync(rule, ExcursionCloseReason.AutoResolve, CancellationToken.None);
 
         transition.Should().Be(new ExcursionTransition(
-            ExcursionTransitionType.ExcursionClosed, excursionId, ExcursionCloseReason.AutoResolve));
+            ExcursionTransitionType.ExcursionClosed, excursionId, ExcursionCloseReason.AutoResolve, Now.UtcDateTime));
         (await StoredAsync(tenant)).Should().Be(("idle", (Guid?)null, true, 0));
     }
 
@@ -254,7 +232,7 @@ public class StaleRuleDecisionPostgresTests(StaleRuleDecisionPostgresTests.Datab
             .ForceCloseAsync(rule.Id, ExcursionCloseReason.Manual, CancellationToken.None);
 
         transition.Should().Be(new ExcursionTransition(
-            ExcursionTransitionType.ExcursionClosed, excursionId, ExcursionCloseReason.Manual));
+            ExcursionTransitionType.ExcursionClosed, excursionId, ExcursionCloseReason.Manual, Now.UtcDateTime));
         (await StoredAsync(tenant)).Should().Be(("idle", (Guid?)null, false, 0));
     }
 
@@ -284,6 +262,22 @@ public class StaleRuleDecisionPostgresTests(StaleRuleDecisionPostgresTests.Datab
 
         (await TimersAsync(tenant)).Should().Equal(new Dictionary<string, DateTime> { ["sustained"] = Now.UtcDateTime });
         (await StoredAsync(tenant)).Should().Be(("idle", (Guid?)null, false, 0));
+    }
+
+    [NativeFact]
+    public async Task A_false_child_s_not_true_instant_is_stored_where_the_timers_table_never_holds_it()
+    {
+        var (tenant, rule, _) = await SeedAsync(active: false, AlertConditionType.Sustained, SustainedBody);
+        await using var db = Context(tenant);
+
+        await Engine(new EditBeforeLockRepository(db, () => Task.CompletedTask))
+            .EvaluateRuleAsync(rule, Glucose(120), AlertEngineOptions.Default, CancellationToken.None);
+
+        (await TimersAsync(tenant)).Should().BeEmpty("the timers table holds only runs");
+        await using var read = Context(tenant);
+        (await read.AlertConditionNotTrue.AsNoTracking()
+                .ToDictionaryAsync(t => t.ConditionPath, t => t.NotTrueAt))
+            .Should().Equal(new Dictionary<string, DateTime> { ["sustained"] = Now.UtcDateTime });
     }
 
     [NativeFact]

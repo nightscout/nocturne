@@ -25,9 +25,7 @@ public class TimerContinuityTests
         Name = "sustained low",
         ConditionType = AlertConditionType.Sustained,
         ConditionParams =
-            """{"minutes":10,"child":{"type":"threshold","threshold":{"direction":"below","value":70}}}""",
-        ConfirmationReadings = 1,
-        HysteresisMinutes = 0,
+            """{"schema_version":2,"minutes":10,"child":{"type":"threshold","threshold":{"operator":"<","value":70}}}""",
     };
 
     private static AlertRuleSnapshot ToSnapshot(AlertRule rule) => new(
@@ -66,7 +64,7 @@ public class TimerContinuityTests
         var done = await after.EvaluateRuleAsync(snapshot, LowGlucoseContext(T0.AddMinutes(10)), AlertEngineOptions.Default, CancellationToken.None);
         done.ConditionMet.Should().BeTrue("10 sustained minutes elapsed since the stored first-true");
         done.Transition.Type.Should().Be(ExcursionTransitionType.ExcursionOpened);
-        (await trackerRepo.Timers.GetAllForRuleAsync(RuleId, CancellationToken.None))
+        (await trackerRepo.Timers.GetAllForRuleAsync(RuleId, CancellationToken.None)).FirstTrue
             .Should().Contain("sustained", T0, "the first-true instant the first instance recorded must survive untouched");
     }
 
@@ -74,7 +72,7 @@ public class TimerContinuityTests
     public async Task Snooze_timers_thread_through_their_own_path_root()
     {
         const string conditions =
-            """[{"type":"sustained","sustained":{"minutes":10,"child":{"type":"threshold","threshold":{"direction":"below","value":70}}}}]""";
+            """[{"schema_version":2,"type":"sustained","sustained":{"minutes":10,"child":{"type":"threshold","threshold":{"operator":"<","value":70}}}}]""";
         var rule = BuildSustainedRule();
         rule.ClientConfiguration = $$$"""{"snooze":{"smartSnooze":true,"conditions":{{{conditions}}}}}""";
         var time = new ManualTimeProvider();
@@ -85,7 +83,7 @@ public class TimerContinuityTests
         time.SetUtcNow(T0);
         var first = await rust.EvaluateSnoozeAsync(RuleId, list, LowGlucoseContext(T0), CancellationToken.None);
         first.Should().BeFalse("the window starts on the first true tick");
-        (await trackerRepo.Timers.GetAllForRuleAsync(RuleId, CancellationToken.None))
+        (await trackerRepo.Timers.GetAllForRuleAsync(RuleId, CancellationToken.None)).FirstTrue
             .Should().Equal(new Dictionary<string, DateTime> { ["snooze[0].sustained"] = T0 },
                 "snooze timers key under their own path root, not the rule body");
 

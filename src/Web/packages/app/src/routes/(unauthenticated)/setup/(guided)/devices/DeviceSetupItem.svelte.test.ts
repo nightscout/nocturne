@@ -126,7 +126,7 @@ describe("DeviceSetupItem", () => {
     render(DeviceSetupItem);
 
     await expect
-      .element(page.getByText("We looked at what's connected and think Sam uses these. Is that right?"))
+      .element(page.getByText("We looked at what is connected and think Sam uses these. Is that right?"))
       .toBeVisible();
     const cgm = page.getByTestId("device-slot-cgm");
     await expect.element(cgm.getByText("Dexcom G7", { exact: true }).first()).toBeVisible();
@@ -144,7 +144,7 @@ describe("DeviceSetupItem", () => {
     remote.setup = guessed();
     render(DeviceSetupItem);
 
-    await page.getByTestId("device-slot-pump").getByRole("button", { name: "That's right" }).click();
+    await page.getByTestId("device-slot-pump").getByRole("button", { name: "Yes, this one" }).click();
 
     await vi.waitFor(() =>
       expect(remote.confirmSetupDevice).toHaveBeenCalledWith({
@@ -304,6 +304,42 @@ describe("DeviceSetupItem", () => {
 
     await expect
       .element(page.getByText("My CGM: no rated wear time. The tracker uses a typical wear time of 10 days."))
+      .toBeVisible();
+  });
+
+  it("reads one day as a day in a typical wear time and beside hours", async () => {
+    remote.setup = guessed({
+      trackers: [
+        {
+          kind: TrackerOfferKind.Sensor,
+          deviceName: "My CGM",
+          wearDays: 1,
+          wearHours: 0,
+          wearTimeIsTypical: true,
+          state: TrackerOfferState.Off,
+        },
+        {
+          kind: TrackerOfferKind.Reservoir,
+          deviceName: "t:slim X2",
+          wearDays: 1,
+          wearHours: 12,
+          state: TrackerOfferState.Off,
+        },
+      ],
+    });
+    render(DeviceSetupItem);
+
+    await expect
+      .element(
+        page.getByText(
+          "My CGM: no rated wear time. The tracker uses a typical wear time of 1 day."
+        )
+      )
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByText("t:slim X2: typically worn for 1 day and 12 hours")
+      )
       .toBeVisible();
   });
 });

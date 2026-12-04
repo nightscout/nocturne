@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Extensions;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Constants;
@@ -94,7 +95,7 @@ public class PebbleController : ControllerBase
             "Pebble endpoint requested with units: {Units}, count: {Count} from {RemoteIpAddress}",
             units,
             count,
-            HttpContext?.Connection?.RemoteIpAddress?.ToString() ?? "unknown"
+            HttpContext?.GetClientAddress() ?? "unknown"
         );
 
         try
@@ -138,6 +139,7 @@ public class PebbleController : ControllerBase
                     );
 
                     bg.Battery = battery;
+                    // NIGHTSCOUT-COMPAT: an unknown IOB is left out; see <see cref="IobResult.Iob"/>.
                     bg.Iob = iobCob?.Iob.Display;
                     bg.Cob = iobCob?.Cob?.Display;
                 }
@@ -298,8 +300,9 @@ public class PebbleBg
     public string? Battery { get; set; }
 
     /// <summary>
-    /// Insulin on board (formatted string)
+    /// Insulin on board (formatted string); left out while it is unknown
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Iob { get; set; }
 
     /// <summary>
@@ -313,8 +316,9 @@ public class PebbleBg
     public double? Bwpo { get; set; }
 
     /// <summary>
-    /// Carbs on board
+    /// Carbs on board; left out while it is unknown
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? Cob { get; set; }
 }
 

@@ -4,7 +4,7 @@
   import Play from "@lucide/svelte/icons/play";
   import Pause from "@lucide/svelte/icons/pause";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
-  import { AlertReplayEventKind, type AlertRuleSeverity } from "#lib/api/generated/nocturne-api-client.js";
+  import { AlertReplayEventKind, type AlertRuleSeverity } from "@nocturne/api-client";
   import { severityVar } from "./severity";
   import { formatDateTimeCompact } from "#lib/utils/formatting.js";
 
@@ -150,7 +150,8 @@
     {#each tickList as tick, i (`${tick.ruleId ?? "x"}:${tick.tMs}:${i}`)}
       {@const dimmed = tick.xPct > playPct}
       {@const isResolved = tick.kind === AlertReplayEventKind.AutoResolved}
-      {@const isSuppressed = tick.kind === AlertReplayEventKind.SuppressedByDnd}
+      {@const isSuppressed =
+        tick.kind === AlertReplayEventKind.SuppressedByDnd || tick.kind === AlertReplayEventKind.Superseded}
       {@const isHighlighted = highlightRuleId !== undefined && tick.ruleId === highlightRuleId}
       <line
         data-testid="event-tick"

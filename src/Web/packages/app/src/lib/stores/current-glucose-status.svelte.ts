@@ -3,8 +3,8 @@ import { getSummary } from "#lib/api/generated/summaries.generated.remote.js";
 import type {
   GlucoseStatus,
   V4BasalInjectionStatus,
-} from "#lib/api/generated/nocturne-api-client.js";
-import { STALE_THRESHOLD_MS } from "#lib/constants/staleness.js";
+} from "@nocturne/api-client";
+import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
 
 /** Longest a superseded reading stays on screen while the summary catches up. */
 export const PAIR_HOLD_MS = 5000;
@@ -73,6 +73,15 @@ export function calculatedIob(): number | undefined {
 }
 
 /**
+ * Whether the server has no IOB because no insulin action time is set, as of
+ * the summary's last refresh. Callers still check the treatments scope before
+ * showing it.
+ */
+export function noInsulinActionTime(): boolean {
+  return getSummary().current?.noInsulinActionTime === true;
+}
+
+/**
  * The COB the server calculated from treatments, as of the summary's last refresh (once per
  * new reading). Undefined when the server has no COB to report (a failed calculation or
  * redacted), so a 0 here is a real zero. Callers still check the treatments
@@ -95,6 +104,12 @@ export function calculatedBasalInjection(): V4BasalInjectionStatus | undefined {
 export interface DisplayedGlucose {
   readonly mills: number | undefined;
   readonly currentBG: number;
+  /**
+   * The reading's value in mg/dL. Null when there is no reading, or when the newest reading has
+   * no value (stored as 0, as a legacy `sgv` entry without one is), so a surface shows
+   * no reading rather than a reading of 0.
+   */
+  readonly value: number | null;
   readonly bgDelta: number | null;
   readonly direction: string;
   readonly status: GlucoseStatus | undefined;
@@ -120,7 +135,7 @@ interface GlucoseSource {
 export function displayedGlucose(
   store: GlucoseSource | null | undefined
 ): DisplayedGlucose {
-  let lastPaired = $state.raw<Omit<DisplayedGlucose, "status"> & {
+  let lastPaired = $state.raw<Omit<DisplayedGlucose, "status" | "value"> & {
     mills: number;
     status: GlucoseStatus;
   }>();
@@ -205,6 +220,10 @@ export function displayedGlucose(
     },
     get currentBG() {
       return held()?.currentBG ?? store?.currentBG ?? 0;
+    },
+    get value() {
+      const mgdl = this.currentBG;
+      return mgdl > 0 ? mgdl : null;
     },
     get bgDelta() {
       const pair = held();

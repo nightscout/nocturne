@@ -69,4 +69,18 @@ public class ScopeDelegationTests
         Scope.ValidateDelegation([Scope.HealthRead], everyAtom)
             .Should().BeNull("the caller holds every atom the alias widens to");
     }
+
+    [Fact]
+    public void DelegableWithin_OffersExactlyTheRequestableScopesValidateDelegationAllows()
+    {
+        Scope.DelegableWithin([Scope.GlucoseReadWrite, Scope.ConnectorsRead])
+            .Should().BeEquivalentTo([Scope.GlucoseRead, Scope.GlucoseReadWrite, Scope.ConnectorsRead]);
+    }
+
+    [Fact]
+    public void DelegableWithin_OffersAnAliasOnlyWhenEveryAtomItWidensToIsHeld()
+    {
+        Scope.DelegableWithin(Scope.HealthReadExpansion).Should().Contain(Scope.HealthRead)
+            .And.NotContain(Scope.HealthReadWrite);
+    }
 }

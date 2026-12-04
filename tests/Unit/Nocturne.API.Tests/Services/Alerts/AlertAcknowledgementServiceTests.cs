@@ -14,7 +14,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
-using Nocturne.Tests.Shared.Mocks;
+using Nocturne.Infrastructure.Data.Services;
 using Npgsql;
 using Xunit;
 
@@ -26,7 +26,7 @@ public class AlertAcknowledgementServiceTests
     private readonly string _databaseName = $"acknowledgement_tests_{Guid.NewGuid()}";
     private readonly InMemoryDatabaseRoot _databaseRoot = new();
     private readonly DbContextOptions<NocturneDbContext> _options;
-    private readonly TestDbContextFactory _factory;
+    private readonly INocturneDbContextFactory _factory;
     private readonly Mock<ISignalRBroadcastService> _broadcast = new();
     private readonly Mock<IEngineAlarmRelay> _alarmRelay = new();
     private readonly Mock<ITenantMemberService> _members = new();
@@ -44,17 +44,18 @@ public class AlertAcknowledgementServiceTests
         {
             db.Database.EnsureCreated();
         }
-        _factory = new TestDbContextFactory(_options) { TenantOverride = _tenantId };
+        _factory = TestDbContextFactory.ForOptions(_options, _tenantId);
 
-        var tenantAccessor = MockTenantAccessor.Create(_tenantId);
+        var tenantAccessor = SettableTenantAccessor.Resolved(_tenantId);
 
-        _tenantAccessor = tenantAccessor.Object;
+        _tenantAccessor = tenantAccessor;
 
         _service = new AlertAcknowledgementService(
             _factory,
             _broadcast.Object,
             _members.Object,
             _alarmRelay.Object,
+            Lifecycles.Engine(),
             NullLogger<AlertAcknowledgementService>.Instance,
             TimeProvider.System);
     }
@@ -216,7 +217,7 @@ public class AlertAcknowledgementServiceTests
     {
         _members
             .Setup(m => m.GetMemberAccessAsync(subjectId, _tenantId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TenantMemberAccess(membership.ToHashSet(), LimitTo24Hours: false));
+            .ReturnsAsync(new TenantMemberAccess(membership.ToHashSet(), LimitTo24Hours: false, null));
         return new AlertAcknowledgementAuthority(subjectId, credentialScopes.ToHashSet());
     }
 
@@ -284,10 +285,11 @@ public class AlertAcknowledgementServiceTests
             .AddInterceptors(new ConcurrentMuteWinsInterceptor(_options))
             .Options;
         var service = new AlertAcknowledgementService(
-            new TestDbContextFactory(racingOptions) { TenantOverride = _tenantId },
+            TestDbContextFactory.ForOptions(racingOptions, _tenantId),
             _broadcast.Object,
             _members.Object,
             _alarmRelay.Object,
+            Lifecycles.Engine(),
             NullLogger<AlertAcknowledgementService>.Instance,
             TimeProvider.System);
 
@@ -297,6 +299,7 @@ public class AlertAcknowledgementServiceTests
 
         outcome.Should().Be(AlertAcknowledgementOutcome.Muted);
         (await MutesAsync()).Should().ContainSingle().Which.SubjectId.Should().Be(viewer);
+        (await EventsAsync()).Should().BeEmpty("the mute that won the race records its own event");
         _broadcast.Verify(
             x => x.BroadcastDeviceActionToSubjectAsync(viewer, It.IsAny<DeviceActionIntent>()), Times.Once);
     }
@@ -413,6 +416,115 @@ public class AlertAcknowledgementServiceTests
         (await MutesAsync()).Should().BeEmpty();
     }
 
+    // ---- The alarm's timeline ----
+
+    private AlertAcknowledgementService ServiceActingAs(TestAuditActor actor) => new(
+        new TestNocturneDbContextFactory(new NocturneDbContext(_options) { TenantId = _tenantId }.ActingAs(actor)),
+        _broadcast.Object,
+        _members.Object,
+        _alarmRelay.Object,
+        Lifecycles.Engine(),
+        NullLogger<AlertAcknowledgementService>.Instance,
+        TimeProvider.System);
+
+    private async Task<List<AlertExcursionEventEntity>> EventsAsync()
+    {
+        await using var db = NewUnfilteredContext();
+        return await db.AlertExcursionEvents.IgnoreQueryFilters().OrderBy(e => e.OccurredAt).ToListAsync();
+    }
+
+    [Fact]
+    public async Task AcknowledgeExcursion_PutsTheMemberWhoAcknowledgedOnTheTimeline()
+    {
+        var (excursionId, _) = await SeedActiveExcursionAsync();
+        var caretaker = Guid.NewGuid();
+        var authority = new AlertAcknowledgementAuthority(caretaker, new HashSet<string> { Scope.AlertsReadWrite });
+
+        await ServiceActingAs(new TestAuditActor { SubjectId = caretaker, SubjectName = "Sam", AuthType = "SessionCookie" })
+            .AcknowledgeExcursionAsync(_tenantId, excursionId, "user:caretaker", authority, broadcast: false, CancellationToken.None);
+
+        var recorded = (await EventsAsync()).Should().ContainSingle().Subject;
+        (recorded.TenantId, recorded.AlertExcursionId, recorded.AlertInstanceId, recorded.Kind)
+            .Should().Be((_tenantId, excursionId, (Guid?)null, AlertExcursionEventKind.Acknowledged));
+        (recorded.ActorKind, recorded.ActorId, recorded.ActorLabel)
+            .Should().Be((AlertActorKind.Member, (Guid?)caretaker, "Sam"));
+    }
+
+    [Fact]
+    public async Task AcknowledgeExcursion_ForTheMemberAChatBotActsFor_NamesTheMemberNotTheInstanceKey()
+    {
+        var (excursionId, _) = await SeedActiveExcursionAsync();
+        var linked = Guid.NewGuid();
+        var authority = Member(linked, [Scope.AlertsReadWrite]);
+
+        await ServiceActingAs(new TestAuditActor { AuthType = "InstanceKey", CredentialFingerprint = "instance-key:ab12" })
+            .AcknowledgeExcursionAsync(_tenantId, excursionId, linked.ToString(), authority, broadcast: false, CancellationToken.None);
+
+        var recorded = (await EventsAsync()).Should().ContainSingle().Subject;
+        (recorded.Kind, recorded.ActorKind, recorded.ActorId)
+            .Should().Be((AlertExcursionEventKind.Acknowledged, AlertActorKind.Member, (Guid?)linked));
+    }
+
+    [Fact]
+    public async Task AcknowledgeExcursion_BySystem_NamesTheSystemWhateverCredentialTheScopeHolds()
+    {
+        var (excursionId, _) = await SeedActiveExcursionAsync();
+
+        await ServiceActingAs(new TestAuditActor { SubjectId = Guid.NewGuid(), AuthType = "OAuthAccessToken", TokenId = Guid.NewGuid() })
+            .AcknowledgeExcursionAsync(
+                _tenantId, excursionId, "system:auto-ack-on-trigger", AlertAcknowledgementAuthority.System,
+                broadcast: false, CancellationToken.None);
+
+        var recorded = (await EventsAsync()).Should().ContainSingle().Subject;
+        (recorded.ActorKind, recorded.ActorId, recorded.ActorLabel, recorded.GrantId)
+            .Should().Be((AlertActorKind.System, (Guid?)null, "system:auto-ack-on-trigger", (Guid?)null));
+    }
+
+    [Fact]
+    public async Task AcknowledgeExcursion_AlreadyAcknowledged_AddsNothingToTheTimeline()
+    {
+        var (excursionId, _) = await SeedActiveExcursionAsync(acknowledgedAt: DateTime.UtcNow.AddMinutes(-1));
+
+        await _service.AcknowledgeExcursionAsync(
+            _tenantId, excursionId, "user:bob", AlertAcknowledgementAuthority.System, broadcast: false, CancellationToken.None);
+
+        (await EventsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Mute_PutsTheMemberWhoMutedOnTheTimelineOnce()
+    {
+        var (excursionId, _) = await SeedActiveExcursionAsync();
+        var viewer = Guid.NewGuid();
+        var grant = Guid.NewGuid();
+        var authority = Member(viewer, ViewerPermissions, Scope.DeviceNotify);
+        var service = ServiceActingAs(new TestAuditActor { SubjectId = viewer, AuthType = "OAuthAccessToken", TokenId = grant });
+
+        await service.AcknowledgeExcursionAsync(_tenantId, excursionId, "user:viewer", authority, broadcast: true, CancellationToken.None);
+        await service.AcknowledgeExcursionAsync(_tenantId, excursionId, "user:viewer", authority, broadcast: true, CancellationToken.None);
+
+        var recorded = (await EventsAsync()).Should().ContainSingle().Subject;
+        (recorded.AlertExcursionId, recorded.Kind, recorded.ActorKind, recorded.ActorId, recorded.GrantId)
+            .Should().Be((excursionId, AlertExcursionEventKind.Muted, AlertActorKind.Member, (Guid?)viewer, (Guid?)grant));
+    }
+
+    [Fact]
+    public async Task AcknowledgeAll_PutsOneAcknowledgementPerExcursionOnTheTimeline()
+    {
+        var (e1, _) = await SeedActiveExcursionAsync();
+        var (e2, _) = await SeedActiveExcursionAsync();
+        var member = Guid.NewGuid();
+
+        await ServiceActingAs(new TestAuditActor { SubjectId = member, AuthType = "SessionCookie" })
+            .AcknowledgeAllAsync(_tenantId, "user:bob", CancellationToken.None);
+
+        (await EventsAsync()).Select(e => (e.AlertExcursionId, e.Kind, e.ActorKind, e.ActorId))
+            .Should().BeEquivalentTo([
+                (e1, AlertExcursionEventKind.Acknowledged, AlertActorKind.Member, (Guid?)member),
+                (e2, AlertExcursionEventKind.Acknowledged, AlertActorKind.Member, (Guid?)member),
+            ]);
+    }
+
     // ---- AcknowledgeAllAsync ----
 
     [Fact]
@@ -439,6 +551,55 @@ public class AlertAcknowledgementServiceTests
         _broadcast.Verify(
             x => x.BroadcastAlertAcknowledgedAsync(It.IsAny<AlertAcknowledgedEvent>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task AcknowledgeAll_KeepsTheFirstAcknowledgementOfAnExcursionAlreadyAcknowledged()
+    {
+        var first = new DateTime(2026, 1, 5, 12, 0, 0, DateTimeKind.Utc);
+        var (acked, _) = await SeedActiveExcursionAsync(acknowledgedAt: first);
+        var (open, _) = await SeedActiveExcursionAsync();
+        await using (var seed = NewUnfilteredContext())
+        {
+            var row = await seed.AlertExcursions.IgnoreQueryFilters().FirstAsync(e => e.Id == acked);
+            row.AcknowledgedBy = "user:alice";
+            await seed.SaveChangesAsync();
+        }
+
+        await _service.AcknowledgeAllAsync(_tenantId, "user:bob", CancellationToken.None);
+
+        await using var db = NewUnfilteredContext();
+        var rows = await db.AlertExcursions.IgnoreQueryFilters().ToListAsync();
+        rows.First(e => e.Id == acked).AcknowledgedAt.Should().Be(first);
+        rows.First(e => e.Id == acked).AcknowledgedBy.Should().Be("user:alice");
+        rows.First(e => e.Id == open).AcknowledgedBy.Should().Be("user:bob");
+        rows.First(e => e.Id == open).AcknowledgedAt.Should().BeAfter(first);
+    }
+
+    [Fact]
+    public async Task AcknowledgeAll_BroadcastNamesOnlyTheExcursionsItNewlyAcknowledged()
+    {
+        var (acked, _) = await SeedActiveExcursionAsync(acknowledgedAt: DateTime.UtcNow.AddMinutes(-5));
+        var (open, _) = await SeedActiveExcursionAsync();
+        AlertAcknowledgedEvent? sent = null;
+        _broadcast.Setup(x => x.BroadcastAlertAcknowledgedAsync(It.IsAny<AlertAcknowledgedEvent>()))
+            .Callback<AlertAcknowledgedEvent>(e => sent = e)
+            .Returns(Task.CompletedTask);
+
+        await _service.AcknowledgeAllAsync(_tenantId, "user:bob", CancellationToken.None);
+
+        sent!.ExcursionIds.Should().Equal(open);
+        sent.ExcursionIds.Should().NotContain(acked, "its stored acknowledgement is the first one, not this caller's");
+    }
+
+    [Fact]
+    public async Task AcknowledgeAll_BroadcastsNothingWhenEveryExcursionWasAlreadyAcknowledged()
+    {
+        await SeedActiveExcursionAsync(acknowledgedAt: DateTime.UtcNow.AddMinutes(-5));
+
+        await _service.AcknowledgeAllAsync(_tenantId, "user:bob", CancellationToken.None);
+
+        _broadcast.Verify(x => x.BroadcastAlertAcknowledgedAsync(It.IsAny<AlertAcknowledgedEvent>()), Times.Never);
     }
 
     [Fact]
@@ -539,29 +700,5 @@ public class AlertAcknowledgementServiceTests
                     "duplicate key value violates unique constraint", "ERROR", "ERROR",
                     PostgresErrorCodes.UniqueViolation));
         }
-    }
-
-    private sealed class TestDbContextFactory(DbContextOptions<NocturneDbContext> options)
-        : SingleReaderDbContextFactory
-    {
-        // Optional override so AcknowledgeExcursionAsync (which doesn't take a tenant) can still
-        // resolve the excursion across tenants under the global query filter.
-        public Guid? TenantOverride { get; set; }
-
-        public List<NocturneDbContext> Created { get; } = [];
-
-        public NocturneDbContext CreateDbContext()
-        {
-            var ctx = new NocturneDbContext(options);
-            if (TenantOverride is { } t)
-            {
-                ctx.TenantId = t;
-            }
-            Created.Add(ctx);
-            return ctx;
-        }
-
-        public override ValueTask<NocturneDbContext> CreateAsync(CancellationToken ct = default)
-            => ValueTask.FromResult(CreateDbContext());
     }
 }

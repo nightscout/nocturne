@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "name": "snooze-lapse-quiet-in-hysteresis-or-acknowledged",
+  "description": "a snooze that lapses in hysteresis, or on an acknowledged excursion, ends without sending",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "condition_met": true
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:00:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 5
+      }
+    },
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:01:00Z",
+      "condition_met": false
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:05:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      }
+    },
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:06:00Z",
+      "condition_met": true
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:06:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:06:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 5
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:11:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      }
+    }
+  ]
+}

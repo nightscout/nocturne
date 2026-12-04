@@ -231,7 +231,9 @@ public class PropertiesService : IPropertiesService
             var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
             if (iobCob is not null)
             {
-                SetIobProperties(properties, iobCob.Iob, ddata, now);
+                // NIGHTSCOUT-COMPAT: an unknown IOB is left out; see <see cref="IobResult.Iob"/>.
+                if (iobCob.Iob.Iob is not null)
+                    SetIobProperties(properties, iobCob.Iob, ddata, now);
                 if (iobCob.Cob is not null)
                     SetCobProperties(properties, iobCob.Cob, await CarbsPerHourAsync(iobCob.Cob, now, cancellationToken), ddata, now);
             }
@@ -988,7 +990,7 @@ public class PropertiesService : IPropertiesService
             var sandbox = new BwpSandbox(
                 now,
                 ddata.Sgvs?.MaxBy(s => s.Mills),
-                iobCob?.Iob,
+                iobCob?.Iob is { Iob: not null } iob ? iob : null,
                 iobCob?.Inputs.CarbIntakes ?? [],
                 profile);
 
@@ -1062,10 +1064,7 @@ public class PropertiesService : IPropertiesService
         var tempBasalTreatment = treatments
             .Where(t =>
                 !string.IsNullOrEmpty(t.EventType)
-                && (
-                    t.EventType.Equals(TreatmentTypes.TempBasal, StringComparison.OrdinalIgnoreCase)
-                    || t.EventType.Equals("temp basal", StringComparison.OrdinalIgnoreCase)
-                )
+                && t.EventType.Equals(TreatmentTypes.TempBasal, StringComparison.OrdinalIgnoreCase)
                 && t.Mills <= time
                 && t.Mills + (t.Duration ?? 0) * 60000 > time
             ) // Duration in minutes, convert to ms
@@ -1088,10 +1087,7 @@ public class PropertiesService : IPropertiesService
         var comboBolusTreatment = treatments
             .Where(t =>
                 !string.IsNullOrEmpty(t.EventType)
-                && (
-                    t.EventType.Equals(TreatmentTypes.ComboBolus, StringComparison.OrdinalIgnoreCase)
-                    || t.EventType.Equals("combo bolus", StringComparison.OrdinalIgnoreCase)
-                )
+                && t.EventType.Equals(TreatmentTypes.ComboBolus, StringComparison.OrdinalIgnoreCase)
                 && t.Mills <= time
                 && t.Mills + (t.Duration ?? 0) * 60000 > time
             ) // Duration in minutes, convert to ms

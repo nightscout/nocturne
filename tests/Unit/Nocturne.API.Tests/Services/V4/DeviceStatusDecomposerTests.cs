@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Configuration;
 using Nocturne.API.Services.Devices;
@@ -8,17 +9,17 @@ using Nocturne.API.Services.DeviceStatuses;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Clinical.LoopAnalysis;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories.V4;
-using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 using V4Models = Nocturne.Core.Models.V4;
@@ -28,11 +29,14 @@ namespace Nocturne.API.Tests.Services.V4;
 
 public class DeviceStatusDecomposerTests : IDisposable
 {
+    private static readonly DateTimeOffset ReceivedAt = new(2026, 10, 29, 3, 4, 5, 678, TimeSpan.Zero);
+
     private readonly NocturneDbContext _context;
     private readonly Mock<IStateSpanService> _stateSpanServiceMock;
     private readonly List<StateSpan> _spans;
     private readonly Mock<IDeviceService> _deviceServiceMock;
     private readonly DeviceStatusExtrasRepository _extrasRepo;
+    private readonly SensorStateReportRepository _sensorStateRepo;
     private readonly DeviceStatusDecomposer _decomposer;
 
     public DeviceStatusDecomposerTests()
@@ -44,18 +48,18 @@ public class DeviceStatusDecomposerTests : IDisposable
         var pumpRepo = new PumpSnapshotRepository(ctxFactory, new SystemAuditContext(), NullLogger<PumpSnapshotRepository>.Instance);
         var uploaderRepo = new UploaderSnapshotRepository(ctxFactory, new SystemAuditContext(), NullLogger<UploaderSnapshotRepository>.Instance);
         _extrasRepo = new DeviceStatusExtrasRepository(ctxFactory, new SystemAuditContext(), NullLogger<DeviceStatusExtrasRepository>.Instance);
+        _sensorStateRepo = new SensorStateReportRepository(ctxFactory, new SystemAuditContext(), NullLogger<SensorStateReportRepository>.Instance);
         _stateSpanServiceMock = new Mock<IStateSpanService>();
         _spans = _stateSpanServiceMock.BacksWith([]);
         _deviceServiceMock = new Mock<IDeviceService>().AnswersBatchFormsPerRecord();
 
-        _decomposer = new DeviceStatusDecomposer(
+        _decomposer = DeviceStatusDecomposerDoubles.Build(
             apsRepo, pumpRepo, uploaderRepo,
             _extrasRepo,
+            _sensorStateRepo,
             _stateSpanServiceMock.Object,
             _deviceServiceMock.Object,
-            Mock.Of<IAuditContext>(),
-            Mock.Of<ILoopClosedLoopStamper>(),
-            TimeProvider.System, NullLogger<DeviceStatusDecomposer>.Instance);
+            time: new FakeTimeProvider(ReceivedAt));
     }
 
     public void Dispose()
@@ -229,6 +233,35 @@ public class DeviceStatusDecomposerTests : IDisposable
         pump.Bolusing.Should().BeFalse();
         pump.Suspended.Should().BeFalse();
         pump.Clock.Should().Be("2023-11-14T12:00:00Z");
+    }
+
+    /// <summary>
+    /// A pump connector that publishes the same status on every run, under one id, keeps one pump
+    /// snapshot: the second run updates the first row.
+    /// </summary>
+    [Fact]
+    public async Task DecomposeAsync_APumpStatusPublishedTwiceUnderOneId_KeepsOnePumpSnapshot()
+    {
+        DeviceStatus Status(int battery) => new()
+        {
+            Id = "tandem_devicestatus_pump-a_447000",
+            Mills = 1779062400000,
+            Device = DataSources.TConnectSyncConnector,
+            CreatedAt = "2026-05-18T00:00:00.000Z",
+            Pump = new PumpStatus
+            {
+                Manufacturer = "Tandem",
+                Clock = "2026-05-18T00:00:00.000Z",
+                Battery = new PumpBattery { Percent = battery, Voltage = 3.9 },
+                Iob = new PumpIob { Iob = 1.2 },
+            },
+        };
+
+        await _decomposer.DecomposeBatchAsync([Status(80)], DataSources.TConnectSyncConnector, WriteOrigin.Live);
+        await _decomposer.DecomposeBatchAsync([Status(79)], DataSources.TConnectSyncConnector, WriteOrigin.Live);
+
+        _context.PumpSnapshots.Should().ContainSingle()
+            .Which.BatteryPercent.Should().Be(79);
     }
 
     [Fact]
@@ -1035,6 +1068,47 @@ public class DeviceStatusDecomposerTests : IDisposable
         _decomposer.ResolveTimestamp(withIobTime)
             .Should().Be(new DateTime(2026, 10, 4, 23, 19, 0, DateTimeKind.Utc));
     }
+
+    [Fact]
+    public async Task DecomposeAsync_UploadWithoutCreatedAt_IsDatedByReceiptAheadOfThePredictionStart()
+    {
+        var ds = JsonSerializer.Deserialize<DeviceStatus>("""
+            {"_id":"loop-no-created-at","device":"Loop/3.0",
+             "loop":{"iob":{"iob":1.8},"predicted":{"values":[130,125],"startDate":"2026-10-04T22:00:00Z"}}}
+            """)!;
+
+        var aps = await DecomposeApsAsync(ds);
+
+        ds.CreatedAt.Should().Be("2026-10-29T03:04:05.678Z");
+        aps.Timestamp.Should().Be(ReceivedAt.UtcDateTime);
+    }
+
+    [Fact]
+    public async Task DecomposeAsync_CreatedAtSent_KeepsIt()
+    {
+        var ds = LoopStatusWithOnlyAPredictionStart("loop-with-created-at");
+        ds.CreatedAt = "2026-10-04T23:18:55.000Z";
+
+        var aps = await DecomposeApsAsync(ds);
+
+        ds.CreatedAt.Should().Be("2026-10-04T23:18:55.000Z");
+        aps.Timestamp.Should().Be(new DateTime(2026, 10, 4, 23, 18, 55, DateTimeKind.Utc));
+    }
+
+    private static DeviceStatus LoopStatusWithOnlyAPredictionStart(string id) => new()
+    {
+        Id = id,
+        Device = "Loop/3.0",
+        Loop = new LoopStatus
+        {
+            Iob = new LoopIob { Iob = 1.8 },
+            Predicted = new LoopPredicted
+            {
+                Values = [130, 125],
+                StartDate = "2026-10-04T22:00:00Z",
+            },
+        },
+    };
 
     #endregion
 
@@ -2106,16 +2180,14 @@ public class DeviceStatusDecomposerTests : IDisposable
                 [.. ids.Select(id => { patientDevice.DeviceId = id; return patientDevice; })]);
 
         var ctxFactory = new TestNocturneDbContextFactory(_context);
-        return new DeviceStatusDecomposer(
+        return DeviceStatusDecomposerDoubles.Build(
             new ApsSnapshotRepository(ctxFactory, new SystemAuditContext(), NullLogger<ApsSnapshotRepository>.Instance),
             new PumpSnapshotRepository(ctxFactory, new SystemAuditContext(), NullLogger<PumpSnapshotRepository>.Instance),
             new UploaderSnapshotRepository(ctxFactory, new SystemAuditContext(), NullLogger<UploaderSnapshotRepository>.Instance),
             _extrasRepo,
+            _sensorStateRepo,
             _stateSpanServiceMock.Object,
-            new DeviceService(deviceRepo.Object, patientDeviceRepo.Object, MockTenantAccessor.Create().Object, DeviceDateClockDoubles.Utc()),
-            Mock.Of<IAuditContext>(),
-            Mock.Of<ILoopClosedLoopStamper>(),
-            TimeProvider.System, NullLogger<DeviceStatusDecomposer>.Instance);
+            new DeviceService(deviceRepo.Object, patientDeviceRepo.Object, SettableTenantAccessor.Resolved(), DeviceDateClockDoubles.Utc()));
     }
 
     private static V4Models.PatientDevice MakeDatedPatientDevice() => new()
@@ -2337,9 +2409,9 @@ public class DeviceStatusDecomposerTests : IDisposable
     [InlineData("2026-04-12T09:35:00Z", "2026-04-12T09:33:00Z", "2026-04-12T09:36:00.000Z", 35)]
     [InlineData(null, "2026-04-12T09:33:00Z", "2026-04-12T09:36:00.000Z", 33)]
     [InlineData(null, null, "2026-04-12T09:36:00.000Z", 36)]
-    [InlineData(null, null, null, 30)]
+    [InlineData(null, null, null, null)]
     public async Task DecomposeAsync_LoopWithMillsZero_PrefersTheLoopCycleTimeToThePredictionStart(
-        string? loopTimestamp, string? pumpClock, string? createdAt, int expectedMinute)
+        string? loopTimestamp, string? pumpClock, string? createdAt, int? expectedMinute)
     {
         var ds = new DeviceStatus
         {
@@ -2355,7 +2427,9 @@ public class DeviceStatusDecomposerTests : IDisposable
             Pump = new PumpStatus { Clock = pumpClock },
             Override = new OverrideStatus { Active = true, Duration = 30.0 },
         };
-        var expected = new DateTime(2026, 4, 12, 9, expectedMinute, 0, DateTimeKind.Utc);
+        var expected = expectedMinute is { } minute
+            ? new DateTime(2026, 4, 12, 9, minute, 0, DateTimeKind.Utc)
+            : ReceivedAt.UtcDateTime;
 
         var result = await _decomposer.DecomposeBatchAsync([ds], null, WriteOrigin.Live);
 
@@ -2778,7 +2852,7 @@ public class DeviceStatusDecomposerTests : IDisposable
             "_id": "aaps-stamps-1",
             "mills": 1700000000000,
             "device": "openaps://samsung",
-            "isValid": false,
+            "isValid": true,
             "srvModified": 1,
             "srvCreated": 1,
             "configuration": { "sensitivityType": "oref1" },
@@ -2849,6 +2923,205 @@ public class DeviceStatusDecomposerTests : IDisposable
         extrasEntities.Should().HaveCount(1);
         extrasEntities[0].ExtrasJson.Should().Contain("xdripjs");
     }
+
+    #region Sensor state → SensorStateReport
+
+    [Theory]
+    [InlineData("NO_ERROR_MESSAGE", SensorState.Ok)]
+    [InlineData("WARM_UP", SensorState.WarmingUp)]
+    [InlineData("CALIBRATION_REQUIRED", SensorState.CalibrationNeeded)]
+    [InlineData("SENSOR_ERROR", SensorState.Error)]
+    [InlineData("CHANGE_SENSOR", SensorState.Error)]
+    [InlineData("SENSOR_END_OF_LIFE", SensorState.Expired)]
+    public async Task ACareLinkSensorStateWritesItsMappedReport(string reported, SensorState expected)
+    {
+        await _decomposer.DecomposeBatchAsync([CareLinkStatus("carelink-1", reported)], "carelink-connector", WriteOrigin.Live);
+
+        var report = SensorStateReports().Single();
+        report.State.Should().Be(expected);
+        report.ReportedField.Should().Be(V4Models.SensorStateReport.CareLinkField);
+        report.ReportedValue.Should().Be(reported);
+        report.Device.Should().Be("CareLink MiniMed 780G");
+        report.DataSource.Should().Be("carelink-connector");
+        report.Timestamp.Should().Be(1700000000000L.ToUtcDateTime());
+        report.CorrelationId.Should().Be(_context.DeviceStatusExtras.Single().CorrelationId);
+    }
+
+    [Theory]
+    [InlineData(0x02, SensorState.WarmingUp)]
+    [InlineData(0x04, SensorState.CalibrationNeeded)]
+    [InlineData(0x05, SensorState.CalibrationNeeded)]
+    [InlineData(0x06, SensorState.Ok)]
+    [InlineData(0x08, SensorState.CalibrationNeeded)]
+    [InlineData(0x09, SensorState.CalibrationNeeded)]
+    [InlineData(0x0a, SensorState.CalibrationNeeded)]
+    [InlineData(0x0b, SensorState.Error)]
+    [InlineData(0x0c, SensorState.Error)]
+    [InlineData(0x0d, SensorState.CalibrationNeeded)]
+    [InlineData(0x0f, SensorState.Expired)]
+    [InlineData(0x10, SensorState.Error)]
+    [InlineData(0x11, SensorState.Error)]
+    [InlineData(0x12, SensorState.Error)]
+    public async Task AnXDripJsSessionCodeWritesItsMappedReport(int code, SensorState expected)
+    {
+        await _decomposer.DecomposeBatchAsync([XDripJsStatus("xdripjs-1", code)], "nightscout", WriteOrigin.Live);
+
+        var report = SensorStateReports().Single();
+        report.State.Should().Be(expected);
+        report.ReportedField.Should().Be(V4Models.SensorStateReport.XDripJsField);
+        report.ReportedValue.Should().Be(code.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        report.Device.Should().Be("xdripjs://rig");
+        report.DataSource.Should().Be("nightscout");
+    }
+
+    [Theory]
+    [InlineData(0x07)]
+    [InlineData(0x0e)]
+    [InlineData(0x01)]
+    [InlineData(0x03)]
+    [InlineData(0x13)]
+    public async Task AnXDripJsCodeOutsideTheAllowlistWritesAReportWithNoState(int code)
+    {
+        await _decomposer.DecomposeBatchAsync([XDripJsStatus("xdripjs-1", code)], "nightscout", WriteOrigin.Live);
+
+        var report = SensorStateReports().Single();
+        report.State.Should().BeNull();
+        report.ReportedField.Should().Be(V4Models.SensorStateReport.XDripJsField);
+        report.ReportedValue.Should().Be(code.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        report.Device.Should().Be("xdripjs://rig");
+        report.DataSource.Should().Be("nightscout");
+        _context.DeviceStatusExtras.Should().ContainSingle("the extras row is written as before");
+    }
+
+    [Theory]
+    [InlineData("SENSOR_SIGNAL_LOST")]
+    [InlineData("SG_BELOW_40_MGDL")]
+    [InlineData("warm_up")]
+    public async Task ACareLinkValueOutsideTheAllowlistWritesAReportWithNoState(string reported)
+    {
+        await _decomposer.DecomposeBatchAsync([CareLinkStatus("carelink-1", reported)], "carelink-connector", WriteOrigin.Live);
+
+        var report = SensorStateReports().Single();
+        report.State.Should().BeNull();
+        report.ReportedField.Should().Be(V4Models.SensorStateReport.CareLinkField);
+        report.ReportedValue.Should().Be(reported);
+        report.Device.Should().Be("CareLink MiniMed 780G");
+        report.DataSource.Should().Be("carelink-connector");
+        report.CorrelationId.Should().Be(_context.DeviceStatusExtras.Single().CorrelationId);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task AnEmptyCareLinkValueWritesNoReport(string reported)
+    {
+        await _decomposer.DecomposeBatchAsync([CareLinkStatus("carelink-1", reported)], "carelink-connector", WriteOrigin.Live);
+
+        SensorStateReports().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AValueLongerThanTheStoreHoldsIsCutToFit()
+    {
+        var reported = new string('X', 148);
+
+        await _decomposer.DecomposeBatchAsync([CareLinkStatus("carelink-1", reported)], "carelink-connector", WriteOrigin.Live);
+
+        SensorStateReports().Single().ReportedValue.Should().Be(reported[..128], "the column holds 128 characters");
+    }
+
+    [Fact]
+    public async Task AStatusStatingNoSensorStateWritesNoReport()
+    {
+        await _decomposer.DecomposeBatchAsync(
+            [new DeviceStatus
+            {
+                Id = "carelink-1", Mills = 1700000000000, Device = "CareLink MiniMed 780G",
+                Cgm = new CgmStatus { Manufacturer = "Medtronic" },
+                XDripJs = new XDripJsStatus { StateString = "OK" },
+                Uploader = new UploaderStatus { Battery = 80 },
+            }],
+            "carelink-connector", WriteOrigin.Live);
+
+        SensorStateReports().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CareLinksValueIsReadBeforeAnXDripJsCode()
+    {
+        var ds = CareLinkStatus("carelink-1", "SENSOR_ERROR");
+        ds.XDripJs = new XDripJsStatus { State = 0x06 };
+
+        await _decomposer.DecomposeBatchAsync([ds], "carelink-connector", WriteOrigin.Live);
+
+        SensorStateReports().Single().State.Should().Be(SensorState.Error);
+    }
+
+    [Fact]
+    public async Task AnUnrecognisedCareLinkValueFallsThroughToTheXDripJsCode()
+    {
+        var ds = CareLinkStatus("carelink-1", "SENSOR_SIGNAL_LOST");
+        ds.XDripJs = new XDripJsStatus { State = 0x0b };
+
+        await _decomposer.DecomposeBatchAsync([ds], "carelink-connector", WriteOrigin.Live);
+
+        SensorStateReports().Single().ReportedField.Should().Be(V4Models.SensorStateReport.XDripJsField);
+    }
+
+    [Fact]
+    public async Task WithNeitherValueMappedCareLinksIsWritten()
+    {
+        var ds = CareLinkStatus("carelink-1", "SENSOR_SIGNAL_LOST");
+        ds.XDripJs = new XDripJsStatus { State = 0x03 };
+
+        await _decomposer.DecomposeBatchAsync([ds], "carelink-connector", WriteOrigin.Live);
+
+        SensorStateReports().Should().ContainSingle().Which.Should().Match<V4Models.SensorStateReport>(r =>
+            r.State == null && r.ReportedField == V4Models.SensorStateReport.CareLinkField && r.ReportedValue == "SENSOR_SIGNAL_LOST");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AReUploadOfAStoredStatusWritesNoSecondReport(bool withSnapshot)
+    {
+        DeviceStatus Status()
+        {
+            var ds = CareLinkStatus("carelink-1", "WARM_UP");
+            if (!withSnapshot)
+                ds.Uploader = null;
+            return ds;
+        }
+
+        await _decomposer.DecomposeBatchAsync([Status()], "carelink-connector", WriteOrigin.Live);
+        await _decomposer.DecomposeBatchAsync([Status()], "carelink-connector", WriteOrigin.Live);
+        await _decomposer.DecomposeBatchAsync([Status(), Status()], "carelink-connector", WriteOrigin.Live);
+
+        SensorStateReports().Should().ContainSingle();
+    }
+
+    private List<V4Models.SensorStateReport> SensorStateReports() =>
+        [.. _context.SensorStateReports.AsEnumerable().Select(Nocturne.Infrastructure.Data.Mappers.V4.SensorStateReportMapper.ToDomainModel)];
+
+    private static DeviceStatus CareLinkStatus(string id, string sensorState) => new()
+    {
+        Id = id,
+        Mills = 1700000000000,
+        Device = "CareLink MiniMed 780G",
+        Cgm = new CgmStatus { Manufacturer = "Medtronic", SensorState = sensorState },
+        Uploader = new UploaderStatus { Battery = 80 },
+    };
+
+    private static DeviceStatus XDripJsStatus(string id, int code) => new()
+    {
+        Id = id,
+        Mills = 1700000000000,
+        Device = "xdripjs://rig",
+        XDripJs = new XDripJsStatus { State = code, StateString = "x" },
+        Uploader = new UploaderStatus { Battery = 80 },
+    };
+
+    #endregion
 
     [Fact]
     public async Task DecomposeAsync_WithNoExtras_SkipsExtrasCreation()

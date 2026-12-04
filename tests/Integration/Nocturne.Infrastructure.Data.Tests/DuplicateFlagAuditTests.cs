@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -8,6 +9,7 @@ using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Tests.Rls;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 using Npgsql;
 
 namespace Nocturne.Infrastructure.Data.Tests;
@@ -21,21 +23,21 @@ namespace Nocturne.Infrastructure.Data.Tests;
 public class DuplicateFlagAuditTests(DuplicateFlagAuditTests.Database database)
     : IClassFixture<DuplicateFlagAuditTests.Database>
 {
-    public sealed class Database : IAsyncLifetime
+    public sealed class Database() : MigratedDatabase("duplicate_flag_audit")
     {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
         public ServiceProvider Provider { get; private set; } = null!;
 
-        public async Task InitializeAsync()
+        public override async Task InitializeAsync()
         {
-            var database = await SharedPostgres.CreateMigratedDatabaseAsync("duplicate_flag_audit");
-            AppConnectionString = database.AppConnectionString;
-            MigratorConnectionString = database.MigratorConnectionString;
+            await base.InitializeAsync();
             Provider = TenantReaderData.BuildProvider(AppConnectionString);
         }
 
-        public async Task DisposeAsync() => await Provider.DisposeAsync();
+        public override async Task DisposeAsync()
+        {
+            await Provider.DisposeAsync();
+            await base.DisposeAsync();
+        }
     }
 
     private static readonly string[] Tables =
@@ -65,6 +67,35 @@ public class DuplicateFlagAuditTests(DuplicateFlagAuditTests.Database database)
         (await MismatchesAsync(other)).Should().HaveCount(6, "the audit reads and writes its own tenant only");
         (await AuditAsync(audited)).Should().BeEmpty();
     }
+
+    /// <summary>
+    /// An audit announces once, after its repairs commit, the types whose flags it repaired, naming no
+    /// record: a repaired flag shows or hides a row, so it moves what reads return.
+    /// </summary>
+    [Fact]
+    public async Task An_audit_announces_the_types_it_repaired_once_and_a_clean_audit_nothing()
+    {
+        var tenant = await SeedTenantAsync();
+        await SeedDriftAsync(tenant);
+        var changes = new RecordingRecordChanges();
+
+        await using (var scope = Scope(tenant))
+            await Announcing(scope, changes).AuditDuplicateFlagsAsync();
+
+        var batch = changes.Batches.Should().ContainSingle().Subject;
+        batch.Changes.Select(c => c.RecordType).Should().BeEquivalentTo(
+            [typeof(Nocturne.Core.Models.V4.SensorGlucose), typeof(Nocturne.Core.Models.V4.Bolus), typeof(Nocturne.Core.Models.StateSpan)]);
+        batch.Changes.Should().OnlyContain(c => !c.HasRecords);
+
+        changes.Clear();
+        await using (var scope = Scope(tenant))
+            (await Announcing(scope, changes).AuditDuplicateFlagsAsync()).Should().BeEmpty();
+        changes.Batches.Should().BeEmpty("a clean audit repaired nothing");
+    }
+
+    private static DuplicateReconciler Announcing(AsyncServiceScope scope, RecordingRecordChanges changes) =>
+        new(scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(),
+            NullLogger<DuplicateReconciler>.Instance, changes);
 
     /// <summary>
     /// One save stamps up to a thousand rows with one <c>sys_updated_at</c>, so page boundaries fall
@@ -148,7 +179,7 @@ public class DuplicateFlagAuditTests(DuplicateFlagAuditTests.Database database)
         await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, audit);
 
         await transaction.CommitAsync();
-        var drift = await audit.WaitAsync(TimeSpan.FromSeconds(30));
+        var drift = await audit.WaitAsync(Eventually.DefaultPatience);
 
         drift.Should().BeEquivalentTo(new[] { new DuplicateFlagDrift(RecordType.CarbIntake, 0, 1, 0) });
         (await FlaggedAsync(tenant, "carb_intakes")).Should().Equal(primary.Id);
@@ -238,10 +269,7 @@ public class DuplicateFlagAuditTests(DuplicateFlagAuditTests.Database database)
         scope.ServiceProvider.GetRequiredService<DuplicateReconciler>();
 
     private NocturneDbContext Context(Guid tenant) =>
-        new(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(database.AppConnectionString)
-            .AddInterceptors(new TenantConnectionInterceptor())
-            .Options) { TenantId = tenant };
+        TestContexts.Context(database.AppConnectionString, tenant);
 
     /// <summary>Every row, soft-deleted included, whose flag disagrees with the anti-join.</summary>
     private Task<List<string>> MismatchesAsync(Guid tenant) => QueryAsync(tenant, string.Join("\nUNION ALL\n",
@@ -260,7 +288,7 @@ public class DuplicateFlagAuditTests(DuplicateFlagAuditTests.Database database)
         await using var conn = new NpgsqlConnection(database.AppConnectionString);
         await conn.OpenAsync();
         await using var transaction = await conn.BeginTransactionAsync();
-        await SetTenantAsync(conn, tenant);
+        await conn.PinTenantAsync(tenant, local: true);
         await using var cmd = new NpgsqlCommand(sql, conn);
         await using var reader = await cmd.ExecuteReaderAsync();
         var rows = new List<string>();
@@ -274,17 +302,9 @@ public class DuplicateFlagAuditTests(DuplicateFlagAuditTests.Database database)
         await using var conn = new NpgsqlConnection(database.AppConnectionString);
         await conn.OpenAsync();
         await using var transaction = await conn.BeginTransactionAsync();
-        await SetTenantAsync(conn, tenant);
-        await using (var cmd = new NpgsqlCommand(sql, conn))
-            await cmd.ExecuteNonQueryAsync();
+        await conn.PinTenantAsync(tenant, local: true);
+        await conn.ExecuteAsync(sql);
         await transaction.CommitAsync();
-    }
-
-    private static async Task SetTenantAsync(NpgsqlConnection conn, Guid tenant)
-    {
-        await using var cmd = new NpgsqlCommand("SELECT set_config('app.current_tenant_id', @t, true)", conn);
-        cmd.Parameters.AddWithValue("t", tenant.ToString());
-        await cmd.ExecuteNonQueryAsync();
     }
 
     private async Task<Guid> SeedTenantAsync()
@@ -292,13 +312,7 @@ public class DuplicateFlagAuditTests(DuplicateFlagAuditTests.Database database)
         var tenant = Guid.CreateVersion7();
         await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
         await conn.OpenAsync();
-        await using var cmd = new NpgsqlCommand("""
-            INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-            VALUES (@id, @slug, 'duplicate-flag-audit', true, now(), now())
-            """, conn);
-        cmd.Parameters.AddWithValue("id", tenant);
-        cmd.Parameters.AddWithValue("slug", $"dup-audit-{tenant:N}");
-        await cmd.ExecuteNonQueryAsync();
+        await conn.SeedTenantAsync(tenant, $"dup-audit-{tenant:N}", "duplicate-flag-audit");
         return tenant;
     }
 }

@@ -4,11 +4,13 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Xunit;
 
@@ -55,7 +57,7 @@ public class NightscoutWriteBackSinkEndpointTests
         => new(Client(h), LoaderFor(c ?? _config), _breaker, NullLogger<NightscoutEntryWriteBackSink>.Instance);
 
     private NightscoutTreatmentWriteBackSink TreatmentSink(RecordingHttpMessageHandler h)
-        => new(Client(h), LoaderFor(_config), _breaker, NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
+        => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<IWriteBackSentRecords>(), NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
     private NightscoutDeviceStatusWriteBackSink DeviceStatusSink(RecordingHttpMessageHandler h)
         => new(Client(h), LoaderFor(_config), _breaker, NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance);
@@ -91,6 +93,86 @@ public class NightscoutWriteBackSinkEndpointTests
 
         handler.Uris.Should().ContainSingle()
             .Which.Should().Be(new Uri("https://httpbin.example.com/api/v1/entries"));
+    }
+
+    /// <summary>
+    /// A site readable and writable without a secret (one behind a proxy that admits a secret
+    /// path) is sent no <c>api-secret</c>: the hash of an empty secret is a wrong secret.
+    /// </summary>
+    [Fact]
+    public async Task EntrySink_WithNoSecret_SendsNoSecretHeader()
+    {
+        var handler = new RecordingHttpMessageHandler();
+        var config = new NightscoutConnectorConfiguration
+        {
+            Url = "https://nightscout.example.com",
+            WriteBackEnabled = true,
+        };
+
+        await EntrySink(handler, config).OnCreatedAsync(new Entry { Id = "1", Sgv = 120, DataSource = "nocturne" });
+
+        handler.CarriedApiSecret.Should().ContainSingle().Which.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task EntrySink_UnderASubPathWithAQuery_KeepsBoth()
+    {
+        var handler = new RecordingHttpMessageHandler();
+        var config = new NightscoutConnectorConfiguration
+        {
+            Url = "https://nscout.example.com/AGYLdvgzOeq24CB8XwYVaZDkXyxFxPGI/?token=writer-abc123",
+            WriteBackEnabled = true,
+        };
+
+        await EntrySink(handler, config).OnCreatedAsync(new Entry { Id = "1", Sgv = 120, DataSource = "nocturne" });
+
+        handler.Uris.Should().ContainSingle().Which.Should().Be(new Uri(
+            "https://nscout.example.com/AGYLdvgzOeq24CB8XwYVaZDkXyxFxPGI/api/v1/entries?token=writer-abc123"));
+    }
+
+    /// <summary>
+    /// Stock Nightscout answers a request over plain <c>http</c> with a redirect to the same address
+    /// over <c>https</c>. A site configured with its <c>http</c> address gets its writes there: the
+    /// connector client follows that redirect with the body, the address's query and the secret
+    /// (<see cref="LinkLocalGuardHandler"/>).
+    /// </summary>
+    [Theory]
+    [InlineData(HttpStatusCode.TemporaryRedirect)]
+    [InlineData(HttpStatusCode.PermanentRedirect)]
+    public async Task EntrySink_SiteConfiguredOverHttpThatRedirectsToHttps_WritesThere(HttpStatusCode redirect)
+    {
+        var handler = new RecordingHttpMessageHandler
+        {
+            Respond = uri => uri.Scheme == Uri.UriSchemeHttps
+                ? new HttpResponseMessage(HttpStatusCode.OK)
+                : new HttpResponseMessage(redirect)
+                {
+                    Headers = { Location = new Uri($"https://{uri.Host}{uri.PathAndQuery}") },
+                },
+        };
+        var config = new NightscoutConnectorConfiguration
+        {
+            Url = "http://nightscout.example.com/?token=writer-abc123",
+            ApiSecret = "test-secret-12345",
+            WriteBackEnabled = true,
+        };
+        var guard = new LinkLocalGuardHandler(
+            NullLogger<LinkLocalGuardHandler>.Instance,
+            (_, _) => ValueTask.FromResult<IReadOnlyList<IPAddress>>([IPAddress.Parse("93.184.216.34")]))
+        {
+            InnerHandler = handler,
+        };
+        var sink = new NightscoutEntryWriteBackSink(
+            new HttpClient(guard), LoaderFor(config), _breaker, NullLogger<NightscoutEntryWriteBackSink>.Instance);
+
+        await sink.OnCreatedAsync(new Entry { Id = "1", Sgv = 120, DataSource = "nocturne" });
+
+        handler.Uris.Should().Equal(
+            new Uri("http://nightscout.example.com/api/v1/entries?token=writer-abc123"),
+            new Uri("https://nightscout.example.com/api/v1/entries?token=writer-abc123"));
+        handler.Methods.Should().Equal(HttpMethod.Post, HttpMethod.Post);
+        handler.Bodies[1].Should().Be(handler.Bodies[0]).And.Contain("120");
+        handler.CarriedApiSecret.Should().Equal(true, true);
     }
 
     [Fact]

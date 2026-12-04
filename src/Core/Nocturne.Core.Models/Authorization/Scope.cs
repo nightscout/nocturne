@@ -19,6 +19,8 @@ namespace Nocturne.Core.Models.Authorization;
 /// <see cref="MemberGrantableScopes"/> is the wider set a tenant role may confer. The
 /// tenant-administration atoms sit only in the second, because there is no per-client scope ceiling
 /// to bound a request for them and no consent screen that could meaningfully describe them.
+/// <see cref="SettingsAdmin"/> is the one administrative atom a client may request: Nightscout
+/// tokens carry it as <c>api:settings:admin</c>, and the AAPS phone that controls others needs it.
 /// </summary>
 /// <seealso cref="RoleSeeds"/>
 /// <seealso cref="ScopeTranslator"/>
@@ -52,12 +54,23 @@ public static class Scope
     public const string FoodReadWrite = "food.readwrite";
     /// <summary>Read-only access to generated reports.</summary>
     public const string ReportsRead = "reports.read";
+    /// <summary>
+    /// Propose a goal for the person, or the next step of one. An owner of the site who holds it sets, accepts,
+    /// declines and retires goals instead; a proposal waits for an owner.
+    /// </summary>
+    public const string GoalsWrite = "goals.write";
 
     // Therapy settings
 
     /// <summary>Read-only access to therapy settings (profiles).</summary>
     public const string TherapyRead = "therapy.read";
     public const string TherapyReadWrite = "therapy.readwrite";
+    /// <summary>
+    /// Lists the Nightscout v3 settings documents and receives each one as it is written: Nightscout's
+    /// <c>api:settings:admin</c>. AAPS keeps client-control pairing secrets in that collection, so
+    /// <see cref="TherapyRead"/>, which reads one document by its identifier, does not satisfy it.
+    /// </summary>
+    public const string SettingsAdmin = "settings.admin";
     /// <summary>Read-only access to alert settings and history.</summary>
     public const string AlertsRead = "alerts.read";
     public const string AlertsReadWrite = "alerts.readwrite";
@@ -66,6 +79,19 @@ public static class Scope
     /// <c>notifications:*:ack</c> permission. <see cref="AlertsReadWrite"/> satisfies it.
     /// </summary>
     public const string AlertsAcknowledge = "alerts.acknowledge";
+
+    // Data sources
+
+    /// <summary>
+    /// Read-only access to the tenant's data source connections: which are set up, their non-secret
+    /// settings and whether they are syncing. Never their stored secrets.
+    /// </summary>
+    public const string ConnectorsRead = "connectors.read";
+    /// <summary>
+    /// Connect, change, verify, sync and remove the tenant's data source connections.
+    /// <see cref="TenantSettings"/> satisfies it (see <see cref="Narrowings"/>).
+    /// </summary>
+    public const string ConnectorsReadWrite = "connectors.readwrite";
 
     // Account
 
@@ -120,6 +146,15 @@ public static class Scope
     /// <summary>Allows the alert engine to actuate hardware on a registered client device (torch, vibration, sound, full-screen).</summary>
     public const string DeviceActuate = "device.actuate";
 
+    // Notifications from outside
+
+    /// <summary>
+    /// Lets a connected app put an informational notice in the notification tray of the member who
+    /// granted it. A grant made by an owner or an administrator also reaches the tenant's owners or
+    /// all its members. A capability, not data access: it reads nothing and has no tiers.
+    /// </summary>
+    public const string NotificationsSend = "notifications.send";
+
     // Full access
 
     /// <summary>Superuser scope, satisfying every other scope across every data category.</summary>
@@ -147,10 +182,12 @@ public static class Scope
         DevicesReadWrite,
         TherapyRead,
         TherapyReadWrite,
+        SettingsAdmin,
         AlertsRead,
         AlertsReadWrite,
         AlertsAcknowledge,
         ReportsRead,
+        GoalsWrite,
         IdentityRead,
         HeartRateRead,
         HeartRateReadWrite,
@@ -160,9 +197,12 @@ public static class Scope
         SleepReadWrite,
         FoodRead,
         FoodReadWrite,
+        ConnectorsRead,
+        ConnectorsReadWrite,
         SharingReadWrite,
         DeviceNotify,
         DeviceActuate,
+        NotificationsSend,
     };
 
     /// <summary>
@@ -188,8 +228,11 @@ public static class Scope
         StepCountRead, StepCountReadWrite,
         SleepRead, SleepReadWrite,
         FoodRead, FoodReadWrite,
+        ConnectorsRead, ConnectorsReadWrite,
         ReportsRead,
+        GoalsWrite,
         TherapyRead, TherapyReadWrite,
+        SettingsAdmin,
         AlertsRead, AlertsReadWrite, AlertsAcknowledge,
         IdentityRead,
         RolesManage,
@@ -261,15 +304,43 @@ public static class Scope
 
     /// <summary>
     /// Member-personal capability scopes. These authorize the alert engine to drive the member's
-    /// OWN registered client devices (rows are RLS-scoped to the member's subject), not access to
-    /// the patient record, so <c>MemberScopeMiddleware</c> exempts them from the role-permission
-    /// intersection for any member holding at least one permission. What one member does with them
-    /// reaches only that member: <see cref="DeviceNotify"/> mutes an alert for its holder and never
-    /// changes anyone else's escalation. See the note on <see cref="RoleSeeds.Permissions"/> for why
-    /// enforcement cannot rely on role rows.
+    /// OWN registered client devices (rows are RLS-scoped to the member's subject), or an app to
+    /// notify the member, not access to the patient record, so <c>MemberScopeMiddleware</c> exempts
+    /// them from the role-permission intersection for any member holding at least one permission.
+    /// What one member does with them reaches only that member: <see cref="DeviceNotify"/> mutes an
+    /// alert for its holder and never changes anyone else's escalation, and
+    /// <see cref="NotificationsSend"/> reaches other members only through a grant an owner or an
+    /// administrator made, which the sending endpoint checks itself. See the note on
+    /// <see cref="RoleSeeds.Permissions"/> for why enforcement cannot rely on role rows.
     /// </summary>
     public static readonly IReadOnlySet<string> MemberPersonalScopes =
-        new HashSet<string>(StringComparer.Ordinal) { DeviceNotify, DeviceActuate };
+        new HashSet<string>(StringComparer.Ordinal) { DeviceNotify, DeviceActuate, NotificationsSend };
+
+    /// <summary>
+    /// The permissions that run a tenant rather than read or write its records: who gets in, what
+    /// roles mean, public sharing, settings, the app pairing secrets <see cref="SettingsAdmin"/> lists,
+    /// and the audit log. A team is given data permissions only
+    /// (<see cref="IsDataOnly"/>), since a team's staff are not the site's to choose one by one.
+    /// <see cref="ConnectorsReadWrite"/> is not among them: a camp's staff set up the data sources of
+    /// the people they look after.
+    /// </summary>
+    public static readonly IReadOnlySet<string> AdministrativePermissions = new HashSet<string>(StringComparer.Ordinal)
+    {
+        MembersInvite,
+        MembersManage,
+        RolesManage,
+        SharingManage,
+        SharingGuest,
+        TenantSettings,
+        SettingsAdmin,
+        AuditRead,
+        AuditManage,
+        FullAccess,
+    };
+
+    /// <summary>Whether <paramref name="permissions"/> hold none of the <see cref="AdministrativePermissions"/>.</summary>
+    public static bool IsDataOnly(IEnumerable<string> permissions) =>
+        !permissions.Any(AdministrativePermissions.Contains);
 
     /// <summary>
     /// Permissions for a demo tenant's shared visitor member: everything needed to explore and
@@ -339,15 +410,22 @@ public static class Scope
         [StepCountReadWrite] = StepCountRead,
         [SleepReadWrite] = SleepRead,
         [FoodReadWrite] = FoodRead,
+        [ConnectorsReadWrite] = ConnectorsRead,
     };
 
     /// <summary>
-    /// Every atom a granted atom narrows to when a narrower credential bounds it: its read tier, and
+    /// Every atom a granted atom narrows to when a narrower credential bounds it: its read tier,
     /// <see cref="AlertsAcknowledge"/> for <see cref="AlertsReadWrite"/>, which silences alarms as
-    /// part of managing them.
+    /// part of managing them, and both connector tiers for <see cref="TenantSettings"/>, since
+    /// administering the tenant includes its data sources. That last pair is what lets an
+    /// administrator's credential naming <see cref="ConnectorsReadWrite"/> resolve to connector
+    /// access through <see cref="MemberScopeResolver"/> without carrying the rest of
+    /// <see cref="TenantSettings"/>.
     /// </summary>
     private static readonly ILookup<string, string> Narrowings = ReadWriteImpliesRead
         .Append(new KeyValuePair<string, string>(AlertsReadWrite, AlertsAcknowledge))
+        .Append(new KeyValuePair<string, string>(TenantSettings, ConnectorsReadWrite))
+        .Append(new KeyValuePair<string, string>(TenantSettings, ConnectorsRead))
         .ToLookup(kvp => kvp.Key, kvp => kvp.Value, StringComparer.Ordinal);
 
     /// <summary>
@@ -717,6 +795,17 @@ public static class Scope
     }
 
     /// <summary>
+    /// Every scope in <see cref="ValidRequestScopes"/> that <see cref="ValidateDelegation"/> lets a
+    /// holder of <paramref name="heldScopes"/> delegate.
+    /// </summary>
+    /// <param name="heldScopes">The resolved scopes the scopes are judged against.</param>
+    public static List<string> DelegableWithin(IEnumerable<string> heldScopes)
+    {
+        var held = heldScopes.ToHashSet(StringComparer.Ordinal);
+        return ValidRequestScopes.Where(scope => ValidateDelegation([scope], held) is null).ToList();
+    }
+
+    /// <summary>
     /// The part of a client's request an approver can delegate. Unlike
     /// <see cref="ValidateDelegation"/> this narrows instead of refusing: the scope list on a consent
     /// is the client's ask, not the approver's, and approving it grants what the approver holds.
@@ -725,6 +814,17 @@ public static class Scope
     /// <param name="approverScopes">The approving caller's resolved scopes.</param>
     public static HashSet<string> CapAt(IEnumerable<string> requested, IReadOnlySet<string> approverScopes) =>
         requested.Where(scope => Satisfies(approverScopes, scope)).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// What both <paramref name="first"/> and <paramref name="second"/> grant: every atom of either
+    /// that the other satisfies, so the result is never wider than either set.
+    /// </summary>
+    public static HashSet<string> Common(IReadOnlySet<string> first, IReadOnlySet<string> second)
+    {
+        var common = CapAt(first, second);
+        common.UnionWith(CapAt(second, first));
+        return common;
+    }
 }
 
 /// <summary>The deletion a scope set allows, from <see cref="Scope.DeletionAccess"/>.</summary>

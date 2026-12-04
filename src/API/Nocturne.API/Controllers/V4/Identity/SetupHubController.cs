@@ -5,7 +5,9 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.SetupHub;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.SetupHub;
@@ -31,9 +33,6 @@ public class SetupHubController(ISetupHubService setupHub) : ControllerBase
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<SetupHubStatus>> GetSetupHub(CancellationToken ct)
     {
-        if (!HttpContext.HasScope(Scope.FullAccess))
-            return Forbid();
-
         return Ok(await setupHub.GetAsync(HttpContext.GetSubjectId(), ct));
     }
 
@@ -53,11 +52,8 @@ public class SetupHubController(ISetupHubService setupHub) : ControllerBase
     public async Task<ActionResult<SetupHubStatus>> SetSetupHubItemState(
         [FromRoute] SetupHubItemKey key, [FromBody] SetSetupHubItemStateRequest request, CancellationToken ct)
     {
-        if (!HttpContext.HasScope(Scope.FullAccess))
-            return Forbid();
-
         if (request.State == SetupHubItemState.Done)
-            return Problem(detail: "An item is done when it works; it cannot be marked done.", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("An item is done when it works; it cannot be marked done.");
 
         try
         {
@@ -84,9 +80,6 @@ public class SetupHubController(ISetupHubService setupHub) : ControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<SetupHubStatus>> ConfirmAboutSetupItem(CancellationToken ct)
     {
-        if (!HttpContext.HasScope(Scope.FullAccess))
-            return Forbid();
-
         try
         {
             return Ok(await setupHub.ConfirmAboutAsync(HttpContext.GetSubjectId(), ct));
@@ -110,9 +103,6 @@ public class SetupHubController(ISetupHubService setupHub) : ControllerBase
     public async Task<ActionResult<SetupHubStatus>> DismissSetupStrip(
         [FromBody] DismissSetupStripRequest request, CancellationToken ct)
     {
-        if (!HttpContext.HasScope(Scope.FullAccess))
-            return Forbid();
-
         return Ok(await setupHub.DismissStripAsync(HttpContext.GetSubjectId(), request.Revision, ct));
     }
 }
@@ -129,6 +119,6 @@ public record DismissSetupStripRequest
 {
     /// <summary>The <see cref="SetupHubStatus.Revision"/> the strip was showing.</summary>
     [JsonRequired]
-    [MaxLength(64)]
+    [MaxLength(ColumnLengths.Tenant.SetupStripDismissedRevision)]
     public string Revision { get; init; } = "";
 }

@@ -11,14 +11,16 @@ namespace Nocturne.API.Services.Analytics;
 
 /// <summary>
 /// The records <see cref="AidSystemMetrics"/> is assembled from, read for one window; the glucose
-/// readings are the canonical ones (<see cref="GlucoseStreams.Canonical"/>).
+/// readings are the canonical ones (<see cref="GlucoseStreams.Canonical"/>). Device events or glucose
+/// left unread are null, and the figures read from them (the site changes, the CGM active time) are
+/// left out.
 /// </summary>
 public sealed record AidSystemMetricsRecords(
     IReadOnlyList<PatientDevice> Devices,
     IReadOnlyList<ApsLoopCycle> LoopCycles,
     IReadOnlyList<TempBasal> TempBasals,
-    IReadOnlyList<DeviceEvent> DeviceEvents,
-    IReadOnlyList<SensorGlucose> Glucose,
+    IReadOnlyList<DeviceEvent>? DeviceEvents,
+    IReadOnlyList<SensorGlucose>? Glucose,
     double? TargetLow,
     double? TargetHigh);
 
@@ -54,17 +56,35 @@ public sealed class AidSystemMetricsReader(
     /// </summary>
     public async Task<AidSystemMetrics> ReadAsync(DateTime start, DateTime end, CancellationToken ct)
     {
+        var (records, clock) = await ReadRecordsAsync(start, end, aidUseOnly: false, ct);
+        var metrics = Calculate(records, start, end, clock);
+        metrics.TimeZoneUnavailableReason = clock.Reason;
+        return metrics;
+    }
+
+    /// <summary>
+    /// The records <see cref="ReadAsync"/> reads, and the clock their device dates are placed by. With
+    /// <paramref name="aidUseOnly"/>, only what the AID use is measured from: the devices, the loop cycles and
+    /// the temp basals, with no device event, glucose or target range.
+    /// </summary>
+    public async Task<(AidSystemMetricsRecords Records, DeviceDateClock Clock)> ReadRecordsAsync(
+        DateTime start, DateTime end, bool aidUseOnly, CancellationToken ct)
+    {
         var clock = await deviceDates.ResolveAsync(ct);
         var devices = await patientDeviceRepository.GetByDateRangeAsync(start, end, ct: ct);
 
         var apsTask = apsSnapshotRepository.GetLoopCyclesAsync(start, end, ct);
         var basalTask = tempBasalRepository.GetAsync(StatisticsService.TempBasalReadStart(start), end, null, null, int.MaxValue, descending: false, ct: ct);
+        if (aidUseOnly)
+        {
+            await Task.WhenAll(apsTask, basalTask);
+            return (new AidSystemMetricsRecords([.. devices], [.. await apsTask], [.. await basalTask], null, null, null, null), clock);
+        }
+
         var eventTask = deviceEventRepository.GetAsync(start, end, null, null, int.MaxValue, descending: false, ct: ct);
         var glucoseTask = sensorGlucoseRepository.GetForAnalyticsAsync(start, end, null, null, int.MaxValue, descending: false, ct: ct, streams: GlucoseStreams.Canonical);
 
         await Task.WhenAll(apsTask, basalTask, eventTask, glucoseTask);
-
-        var glucose = (await glucoseTask).ToList();
 
         double? targetLow = null;
         double? targetHigh = null;
@@ -81,20 +101,16 @@ public sealed class AidSystemMetricsReader(
         {
         }
 
-        var metrics = Calculate(
+        return (
             new AidSystemMetricsRecords(
                 [.. devices],
                 [.. await apsTask],
                 [.. await basalTask],
                 [.. await eventTask],
-                glucose,
+                [.. await glucoseTask],
                 targetLow,
                 targetHigh),
-            start,
-            end,
             clock);
-        metrics.TimeZoneUnavailableReason = clock.Reason;
-        return metrics;
     }
 
     public AidSystemMetrics Calculate(
@@ -114,7 +130,7 @@ public sealed class AidSystemMetricsReader(
             })
             .ToList();
 
-        var siteChangeCount = records.DeviceEvents.Count(e => e.EventType == DeviceEventType.SiteChange);
+        var siteChangeCount = records.DeviceEvents?.Count(e => e.EventType == DeviceEventType.SiteChange) ?? 0;
 
         var cgmDevices = records.Devices.Where(d => d.DeviceCategory == DeviceCategory.CGM).ToList();
         var cgmDeviceNames = cgmDevices.Count > 0
@@ -136,7 +152,7 @@ public sealed class AidSystemMetricsReader(
                 .Select(d => !string.IsNullOrWhiteSpace(d.Model) ? d.Model : d.Manufacturer)
                 .FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
 
-        var cgmActivePercent = statisticsService.CalculateCgmActivePercent(
+        var cgmActivePercent = records.Glucose is null ? null : statisticsService.CalculateCgmActivePercent(
             records.Glucose,
             start,
             end,
@@ -152,7 +168,7 @@ public sealed class AidSystemMetricsReader(
                 })
                 .ToList());
 
-        return aidMetricsService.Calculate(
+        var metrics = aidMetricsService.Calculate(
             deviceSegments,
             records.LoopCycles,
             records.TempBasals,
@@ -164,6 +180,9 @@ public sealed class AidSystemMetricsReader(
             records.TargetHigh,
             start,
             end);
+        if (records.DeviceEvents is null)
+            metrics.SiteChangeCount = null;
+        return metrics;
     }
 
     private static (DateTime? From, DateTime? To) DeviceBounds(PatientDevice device, DeviceDateClock deviceDates)

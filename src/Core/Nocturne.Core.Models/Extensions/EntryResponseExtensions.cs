@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Serializers;
 
@@ -29,7 +30,7 @@ public static class EntryResponseExtensions
     /// </summary>
     /// <param name="entry">The entry to convert.</param>
     /// <returns>An <see cref="EntryV3Response"/> wrapping the entry.</returns>
-    public static object ToV3Response(this Entry entry)
+    public static EntryV3Response ToV3Response(this Entry entry)
     {
         return new EntryV3Response(entry);
     }
@@ -64,7 +65,7 @@ public static class EntryResponseExtensions
         if (mills <= 0)
             return string.Empty;
 
-        return DateTimeOffset.FromUnixTimeMilliseconds(mills).ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+        return DateTimeOffset.FromUnixTimeMilliseconds(mills).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
     }
 }
 

@@ -8,19 +8,18 @@
       "name": "rule-1",
       "condition_type": "composite",
       "condition_params": {
+        "schema_version": 2,
         "operator": "AND",
         "conditions": [
           {
             "type": "threshold",
             "threshold": {
-              "direction": "below",
-              "value": 70
+              "value": 70,
+              "operator": "<"
             }
           }
         ]
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -28,11 +27,10 @@
       "name": "rule-2",
       "condition_type": "threshold",
       "condition_params": {
+        "schema_version": 2,
         "direction": "BELOW",
         "value": 70
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -40,10 +38,9 @@
       "name": "rule-3",
       "condition_type": "trend",
       "condition_params": {
+        "schema_version": 2,
         "bucket": "FALLING_FAST"
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -51,12 +48,11 @@
       "name": "rule-4",
       "condition_type": "day_of_week",
       "condition_params": {
+        "schema_version": 2,
         "days": [
           1
         ]
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -64,12 +60,11 @@
       "name": "rule-5",
       "condition_type": "day_of_week",
       "condition_params": {
+        "schema_version": 2,
         "days": [
           "Monday"
         ]
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -77,12 +72,11 @@
       "name": "rule-6",
       "condition_type": "glucose_bucket",
       "condition_params": {
+        "schema_version": 2,
         "buckets": [
           "LOW"
         ]
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -90,11 +84,10 @@
       "name": "rule-7",
       "condition_type": "pump_state",
       "condition_params": {
+        "schema_version": 2,
         "mode": "suspended",
         "is_active": true
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -102,11 +95,10 @@
       "name": "rule-8",
       "condition_type": "state_span_active",
       "condition_params": {
+        "schema_version": 2,
         "category": 4,
         "is_active": true
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -114,6 +106,7 @@
       "name": "rule-9",
       "condition_type": "composite",
       "condition_params": {
+        "schema_version": 2,
         "operator": "and",
         "conditions": [
           {
@@ -125,8 +118,6 @@
           }
         ]
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -134,11 +125,10 @@
       "name": "rule-10",
       "condition_type": "threshold",
       "condition_params": {
-        "direction": "below",
-        "Value": 70
+        "schema_version": 2,
+        "Value": 70,
+        "operator": "<"
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -146,12 +136,11 @@
       "name": "rule-11",
       "condition_type": "time_of_day",
       "condition_params": {
+        "schema_version": 2,
         "from": "00:00",
         "to": "23:59",
         "timezone": "ETC/GMT-2"
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -159,12 +148,11 @@
       "name": "rule-12",
       "condition_type": "time_of_day",
       "condition_params": {
+        "schema_version": 2,
         "from": "00:00",
         "to": "23:59",
         "timezone": "AUS Eastern Standard Time"
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -172,19 +160,18 @@
       "name": "rule-13",
       "condition_type": "composite",
       "condition_params": {
+        "schema_version": 2,
         "operator": "and",
         "conditions": [
           {
             "type": "threshold",
             "threshold": {
-              "direction": "below",
-              "value": 70
+              "value": 70,
+              "operator": "<"
             }
           }
         ]
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     }
   ],

@@ -1,10 +1,9 @@
-using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
-using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 
@@ -77,8 +76,8 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         for (var i = 0; i < filtered.Count; i += batchSize)
         {
             var batch = filtered.Skip(i).Take(batchSize).ToList();
-            if (await SendCreatedAsync(config, batch, ct))
-                await AfterWrittenAsync(config, batch, ct);
+            if (await SendCreatedAsync(config, batch, ct) is { Count: > 0 } accepted)
+                await AfterWrittenAsync(config, accepted, ct);
         }
     }
 
@@ -88,8 +87,8 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         if (config is null || ShouldSkip(item))
             return;
 
-        if (await SendCreatedAsync(config, [item], ct))
-            await AfterWrittenAsync(config, [item], ct);
+        if (await SendCreatedAsync(config, [item], ct) is { Count: > 0 } accepted)
+            await AfterWrittenAsync(config, accepted, ct);
     }
 
     public async Task OnUpdatedAsync(T item, CancellationToken ct = default)
@@ -126,6 +125,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
 
     /// <summary>
     /// Runs once upstream has accepted <paramref name="items"/>, to tidy what an earlier write left there.
+    /// It gets every item upstream accepted or already stores, also when others of the same batch failed.
     /// </summary>
     protected virtual Task AfterWrittenAsync(
         NightscoutConnectorConfiguration config, IReadOnlyList<T> items, CancellationToken ct)
@@ -137,10 +137,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     {
         try
         {
-            using var request = new HttpRequestMessage(method, ResolveAbsoluteUrl(config.Url, pathAndQuery));
-            request.Headers.Add(
-                "api-secret",
-                NightscoutConnectorService.ComputeApiSecretHash(config.ApiSecret));
+            using var request = NewRequest(config, method, pathAndQuery);
 
             using var response = await _httpClient.SendAsync(request, ct);
             response.EnsureSuccessStatusCode();
@@ -155,7 +152,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         {
             RecordFailure(ex, method);
         }
-        catch (TaskCanceledException ex) when (ConnectorFaults.IsTimeout(ex, ct))
+        catch (TaskCanceledException ex) when (CallerCancellation.IsTimeout(ex, ct))
         {
             RecordFailure(ex, method);
         }
@@ -170,16 +167,19 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         _logger.LogWarning(ex, "Nightscout write-back failed for {Method} {Endpoint}", method, Endpoint);
     }
 
-    public Task OnDeletedAsync(T? item, CancellationToken ct = default)
-    {
-        // Nightscout v1 DELETE requires an ID, not the full object.
-        // Since the interface only gives us the item (which may be null after deletion),
-        // we skip write-back for deletes. The bidirectional sync handles this
-        // through the connector's next poll cycle.
-        return Task.CompletedTask;
-    }
+    /// <summary>Logs a write that was never sent: the configuration did not load, or its URL is unusable.</summary>
+    protected void LogNotSent(Exception ex, HttpMethod method) =>
+        _logger.LogWarning(ex, "Nightscout write-back could not send {Method} {Endpoint}", method, Endpoint);
 
-    private async Task<NightscoutConnectorConfiguration?> ResolveIfReadyAsync(CancellationToken ct)
+    /// <summary>
+    /// Sends nothing: the event cannot tell a user's delete from a bulk one, nor a record write-back
+    /// sent from one it never did. A treatment's copy is removed through
+    /// <see cref="Nocturne.Core.Contracts.Events.ITreatmentUpstreamDeletion"/>.
+    /// </summary>
+    public Task OnDeletedAsync(T? item, CancellationToken ct = default) => Task.CompletedTask;
+
+    /// <returns>The tenant's configuration, or null when write-back is off or its circuit breaker is open.</returns>
+    protected async Task<NightscoutConnectorConfiguration?> ResolveIfReadyAsync(CancellationToken ct)
     {
         var config = _cachedConfig ??= await _configLoader.LoadForTenantAsync(ct);
 
@@ -197,8 +197,14 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         return config;
     }
 
-    private static string ResolveAbsoluteUrl(string configUrl, string endpoint)
-        => $"{ConnectorUrl.ResolveBase(configUrl, "Nightscout")}{endpoint}";
+    private static HttpRequestMessage NewRequest(
+        NightscoutConnectorConfiguration config, HttpMethod method, string pathAndQuery)
+    {
+        var request = new HttpRequestMessage(method, NightscoutAddress.Resolve(config.Url).For(pathAndQuery));
+        if (NightscoutConnectorService.ApiSecretHeaderValue(config.ApiSecret) is { } secret)
+            request.Headers.Add("api-secret", secret);
+        return request;
+    }
 
     private List<T> FilterItems(IReadOnlyList<T> items)
     {
@@ -212,26 +218,28 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         return filtered;
     }
 
-    private async Task<bool> SendCreatedAsync(
+    /// <returns>The items of <paramref name="batch"/> upstream accepted or already stores.</returns>
+    private async Task<IReadOnlyList<T>> SendCreatedAsync(
         NightscoutConnectorConfiguration config, List<T> batch, CancellationToken ct, bool cleared = false)
     {
         if (await TrySendAsync(config, HttpMethod.Post, await PrepareAsync(config, batch, ct), SerializerOptions, ct) is not { } outcome)
-            return false;
+            return [];
         if (outcome.Refusal is not { } refusal)
-            return true;
+            return batch;
 
         if (!IsAlreadyStored(refusal))
-            return await ClearAndResendAsync(config, batch, refusal, cleared, () => SendCreatedAsync(config, batch, ct, cleared: true), ct);
+            return await ClearAndResendAsync<IReadOnlyList<T>>(
+                config, batch, refusal, cleared, () => SendCreatedAsync(config, batch, ct, cleared: true), [], ct);
 
         if (batch.Count == 1)
         {
             _circuitBreaker.RecordSuccess();
-            return true;
+            return batch;
         }
 
-        var written = true;
+        var written = new List<T>(batch.Count);
         foreach (var item in batch)
-            written &= await SendCreatedAsync(config, [item], ct);
+            written.AddRange(await SendCreatedAsync(config, [item], ct));
         return written;
     }
 
@@ -253,22 +261,24 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
             return true;
 
         return await ClearAndResendAsync(
-            config, batch, refusal, cleared: false, () => SendAsync(config, HttpMethod.Post, payload, options, ct), ct);
+            config, batch, refusal, cleared: false, () => SendAsync(config, HttpMethod.Post, payload, options, ct), false, ct);
     }
 
-    private async Task<bool> ClearAndResendAsync(
+    /// <returns>What <paramref name="resend"/> came to, or <paramref name="refused"/> when nothing was cleared.</returns>
+    private async Task<TResult> ClearAndResendAsync<TResult>(
         NightscoutConnectorConfiguration config,
         IReadOnlyList<T> batch,
         string refusal,
         bool cleared,
-        Func<Task<bool>> resend,
+        Func<Task<TResult>> resend,
+        TResult refused,
         CancellationToken ct)
     {
         if (!cleared && await ClearRefusalAsync(config, batch, refusal, ct))
             return await resend();
 
         RecordFailure(null, HttpMethod.Post);
-        return false;
+        return refused;
     }
 
     /// <summary>Sends <paramref name="payload"/> to <see cref="Endpoint"/>, recording the outcome on the circuit breaker.</summary>
@@ -303,10 +313,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     {
         try
         {
-            using var request = new HttpRequestMessage(method, ResolveAbsoluteUrl(config.Url, Endpoint));
-            request.Headers.Add(
-                "api-secret",
-                NightscoutConnectorService.ComputeApiSecretHash(config.ApiSecret));
+            using var request = NewRequest(config, method, Endpoint);
             request.Content = JsonContent.Create(payload, options: options);
 
             using var response = await _httpClient.SendAsync(request, ct);

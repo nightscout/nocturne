@@ -26,25 +26,15 @@ namespace Nocturne.API.Tests.Services.Alerts;
 
 /// <summary>
 /// <see cref="AlertDeliveryService.DispatchAsync"/> is the gate every alert delivery passes, so a
-/// snoozed instance must leave no trace on any channel: no SignalR broadcast, no delivery row, no
-/// provider call.
+/// snoozed instance, or one whose excursion is silent (docs/alerts/engine-semantics.md §6.5.6), must
+/// leave no trace on any channel: no SignalR broadcast, no delivery row, no provider call.
 /// </summary>
 [Trait("Category", "Unit")]
 public class AlertDeliveryServiceSnoozeTests : IDisposable
 {
     private static readonly Guid Tenant = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
 
-    private sealed class SharedInMemoryFactory(string dbName) : IDbContextFactory<NocturneDbContext>
-    {
-        public NocturneDbContext CreateDbContext()
-        {
-            var ctx = TestDbContextFactory.CreateInMemoryContext(dbName);
-            ctx.TenantId = Tenant;
-            return ctx;
-        }
-    }
-
-    private readonly IDbContextFactory<NocturneDbContext> _factory = new SharedInMemoryFactory($"delivery_snooze_{Guid.NewGuid()}");
+    private readonly IDbContextFactory<NocturneDbContext> _factory = TestDbContextFactory.ForInMemoryDatabase($"delivery_snooze_{Guid.NewGuid()}", Tenant);
     private readonly Mock<ISignalRBroadcastService> _broadcast = new();
     private readonly Mock<IEngineAlarmRelay> _alarmRelay = new();
     private readonly Mock<IInAppNotificationService> _inApp = new();
@@ -65,7 +55,7 @@ public class AlertDeliveryServiceSnoozeTests : IDisposable
         services.AddSingleton(_httpClientFactory.Object);
         services.AddSingleton(_haHub.Object);
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-        services.AddSingleton(Mock.Of<ITenantAccessor>(a => a.TenantId == Tenant));
+        services.AddSingleton<ITenantAccessor>(SettableTenantAccessor.Resolved(Tenant));
         services.AddSingleton<IMemoryCache>(_ => new MemoryCache(new MemoryCacheOptions()));
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         services.AddSingleton<InAppProvider>();
@@ -78,18 +68,15 @@ public class AlertDeliveryServiceSnoozeTests : IDisposable
         var provider = services.BuildServiceProvider();
         _providers.Add(provider);
 
-        return new AlertDeliveryService(
+        return DeliveryServices.Build(
             _factory.AsNocturneFactory(),
-            new TenantMembershipRepository(_factory.AsNocturneFactory()),
-            Mock.Of<ITenantAccessor>(a => a.TenantId == Tenant),
-            _broadcast.Object,
-            _alarmRelay.Object,
-            provider,
-            NullLogger<AlertDeliveryService>.Instance,
-            TimeProvider.System);
+            SettableTenantAccessor.Resolved(Tenant),
+            providers: provider,
+            broadcast: _broadcast.Object,
+            alarmRelay: _alarmRelay.Object);
     }
 
-    private async Task<Guid> SeedInstanceAsync(DateTime? snoozedUntil)
+    private async Task<Guid> SeedInstanceAsync(DateTime? snoozedUntil, DateTime? silencedAt = null)
     {
         await using var db = await _factory.CreateDbContextAsync();
         var excursion = new AlertExcursionEntity
@@ -98,6 +85,7 @@ public class AlertDeliveryServiceSnoozeTests : IDisposable
             TenantId = Tenant,
             AlertRuleId = Guid.NewGuid(),
             StartedAt = DateTime.UtcNow.AddMinutes(-20),
+            SilencedAt = silencedAt,
         };
         var instance = new AlertInstanceEntity
         {
@@ -166,6 +154,22 @@ public class AlertDeliveryServiceSnoozeTests : IDisposable
         _haHub.Verify(h => h.Clients, Times.Never, "Home Assistant must not be called");
         _alarmRelay.Verify(r => r.RaiseAsync(It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()), Times.Never,
             "no /alarm subscriber may hear a snoozed alarm");
+    }
+
+    [Fact]
+    public async Task Silent_instance_is_delivered_on_no_channel()
+    {
+        var instanceId = await SeedInstanceAsync(snoozedUntil: null, silencedAt: DateTime.UtcNow.AddMinutes(-1));
+
+        await CreateService().DispatchAsync(instanceId, EveryChannel(), Payload(instanceId), CancellationToken.None);
+
+        (await DeliveriesAsync()).Should().BeEmpty();
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
+        _broadcast.Verify(b => b.BroadcastDeviceActionAsync(It.IsAny<DeviceActionIntent>()), Times.Never);
+        _inApp.VerifyNoOtherCalls();
+        _httpClientFactory.Verify(f => f.CreateClient(It.IsAny<string>()), Times.Never);
+        _haHub.Verify(h => h.Clients, Times.Never);
+        _alarmRelay.Verify(r => r.RaiseAsync(It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

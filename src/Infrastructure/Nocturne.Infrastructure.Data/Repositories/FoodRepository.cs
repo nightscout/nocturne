@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
@@ -18,27 +19,42 @@ public class FoodRepository : IFoodRepository
 {
     private readonly INocturneDbContextFactory _contexts;
     private readonly ILogger<FoodRepository> _logger;
-    private readonly ILegacyReadCacheInvalidation? _legacyReads;
+    private readonly IRecordChangePublisher? _changes;
 
     /// <summary>
     /// Initializes a new instance of the FoodRepository class
     /// </summary>
     /// <param name="contexts">Opens the context each operation runs on</param>
     /// <param name="logger">The logger</param>
-    /// <param name="legacyReads">Told of each committed food write, when registered</param>
+    /// <param name="changes">Told of each committed food write, when registered</param>
     public FoodRepository(
         INocturneDbContextFactory contexts,
         ILogger<FoodRepository> logger,
-        ILegacyReadCacheInvalidation? legacyReads = null)
+        IRecordChangePublisher? changes = null)
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _logger = logger;
-        _legacyReads = legacyReads;
+        _changes = changes;
     }
 
-    /// <summary>Tells <see cref="ILegacyReadCacheInvalidation"/> foods were written, after every committed write.</summary>
+    /// <summary>Publishes a committed food write that names no food.</summary>
+    /// <remarks>Uncancellable: the write has committed, so what it made stale must still be cleared.</remarks>
     private Task ReportWrittenAsync() =>
-        _legacyReads?.WrittenAsync([typeof(Food)]) ?? Task.CompletedTask;
+        _changes?.PublishAsync(RecordsChanged.Written([typeof(Food)]), CancellationToken.None) ?? Task.CompletedTask;
+
+    /// <summary>Publishes the foods a committed write created, updated or deleted.</summary>
+    /// <remarks>Uncancellable, as <see cref="ReportWrittenAsync"/>.</remarks>
+    private Task PublishAsync(
+        WriteOrigin origin,
+        IReadOnlyList<Food>? created = null,
+        IReadOnlyList<Food>? updated = null,
+        IReadOnlyList<Food>? deleted = null) =>
+        _changes?.PublishAsync(RecordsChanged.Of(origin, created, updated, deleted), CancellationToken.None)
+        ?? Task.CompletedTask;
+
+    /// <summary>Publishes the foods a committed delete removed.</summary>
+    private Task PublishDeletedAsync(WriteOrigin origin, IReadOnlyList<FoodEntity> deleted) =>
+        PublishAsync(origin, deleted: [.. deleted.Select(FoodMapper.ToDomainModel)]);
 
     /// <summary>
     /// Get all food entries
@@ -71,6 +87,19 @@ public class FoodRepository : IFoodRepository
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<Guid, Food>> GetFoodsByIdsAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (ids.Count == 0)
+            return new Dictionary<Guid, Food>();
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var entities = await db.Foods.AsNoTracking().Where(f => ids.Contains(f.Id)).ToListAsync(cancellationToken);
+        return entities.ToDictionary(e => e.Id, FoodMapper.ToDomainModel);
+    }
+
+    /// <inheritdoc />
     public async Task<Guid?> ResolveFoodKeyAsync(
         string id,
         CancellationToken cancellationToken = default
@@ -80,6 +109,21 @@ public class FoodRepository : IFoodRepository
         var entity = await FindEntityAsync(db.Foods.AsNoTracking(), id, cancellationToken);
 
         return entity?.Id;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StoredTombstone>> GetFoodTombstonesAsync(
+        string id, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var deleted = db.Foods.IncludingDeleted().Where(f => f.DeletedAt != null);
+        return await FindEntityAsync(deleted, id, cancellationToken) is { } entity
+            ? [new StoredTombstone(
+                db.Model.FindEntityType(typeof(FoodEntity))!.GetTableName()!,
+                entity.Id,
+                null,
+                db.Entry(entity).Property<bool>(NocturneDbContext.DeletedByUserProperty).CurrentValue)]
+            : [];
     }
 
     /// <summary>
@@ -224,19 +268,30 @@ public class FoodRepository : IFoodRepository
     /// Create multiple food entries
     /// </summary>
     /// <param name="foods">The collection of food entries to create.</param>
+    /// <param name="origin">Whether clients are told of the write.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A collection of created food entries.</returns>
+    /// <remarks>
+    /// A food that replaces a live one is published as updated; one that restores a deleted food, as created.
+    /// A food an erased food's block holds (<see cref="RecreationBlockStore"/>) is not written and is
+    /// answered as given.
+    /// </remarks>
     public async Task<IEnumerable<Food>> CreateFoodAsync(
         IEnumerable<Food> foods,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default
     )
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var resultEntities = new List<FoodEntity>();
+        var replaced = new HashSet<FoodEntity>(ReferenceEqualityComparer.Instance);
+        var blocked = new HashSet<FoodEntity>(ReferenceEqualityComparer.Instance);
+        var given = foods.ToList();
+        var entities = given.Select(FoodMapper.ToEntity).ToList();
+        var held = await HeldAsync(db, entities.Select(e => e.Id), entities.Select(e => e.OriginalId).OfType<string>(), cancellationToken);
 
-        foreach (var food in foods)
+        foreach (var (food, entity) in given.Zip(entities))
         {
-            var entity = FoodMapper.ToEntity(food);
             // A legacy Mongo _id addresses its row through OriginalId, not the derived key.
             var entityId = entity.Id;
             var originalId = entity.OriginalId;
@@ -251,9 +306,16 @@ public class FoodRepository : IFoodRepository
             {
                 // Through the mapper rather than CurrentValues.SetValues: a row matched on its
                 // OriginalId has its own primary key, and copying the derived one onto it throws.
+                if (existingEntity.DeletedAt == null)
+                    replaced.Add(existingEntity);
                 FoodMapper.UpdateEntity(existingEntity, food);
                 existingEntity.DeletedAt = null;
                 resultEntities.Add(existingEntity);
+            }
+            else if (held.Contains(entity.Id.ToString()) || (originalId != null && held.Contains(originalId)))
+            {
+                blocked.Add(entity);
+                resultEntities.Add(entity);
             }
             else
             {
@@ -263,9 +325,89 @@ public class FoodRepository : IFoodRepository
         }
 
         await db.SaveChangesAsync(cancellationToken);
+
+        var written = resultEntities.Select(FoodMapper.ToDomainModel).ToList();
+        await PublishAsync(
+            origin,
+            created: [.. written.Where((_, i) => !replaced.Contains(resultEntities[i]) && !blocked.Contains(resultEntities[i]))],
+            updated: [.. written.Where((_, i) => replaced.Contains(resultEntities[i]))]);
+
+        return written;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>An id is held as <see cref="CreateFoodAsync"/> writes it: as the legacy ObjectId, or by the key derived from it.</remarks>
+    public async Task<IReadOnlyDictionary<string, bool>> GetStoredIdsAsync(
+        IReadOnlyCollection<string> ids,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (ids.Count == 0)
+            return new Dictionary<string, bool>();
+
+        var requested = ids.ToHashSet(StringComparer.Ordinal);
+        var byKey = requested.ToLookup(RecordIdKey.ParseIdToGuid);
+        var originalIds = requested.ToList();
+        var keys = byKey.Select(key => key.Key).ToList();
+
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var rows = await db.Foods.IncludingDeleted().AsNoTracking()
+            .Where(f => keys.Contains(f.Id) || (f.OriginalId != null && originalIds.Contains(f.OriginalId)))
+            .Select(f => new { f.Id, f.OriginalId, Deleted = f.DeletedAt != null })
+            .ToListAsync(cancellationToken);
+
+        var stored = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var key in await HeldAsync(db, keys, originalIds, cancellationToken))
+        {
+            if (requested.Contains(key))
+                stored[key] = true;
+            if (Guid.TryParse(key, out var heldKey))
+                foreach (var id in byKey[heldKey])
+                    stored[id] = true;
+        }
+
+        foreach (var row in rows)
+        {
+            if (row.OriginalId is { } originalId && requested.Contains(originalId))
+                stored[originalId] = row.Deleted;
+            foreach (var id in byKey[row.Id])
+                stored[id] = row.Deleted;
+        }
+        return stored;
+    }
+
+    /// <summary>
+    /// The keys among <paramref name="keys"/> and <paramref name="originalIds"/> an erased food's block
+    /// holds (<see cref="RecreationBlockStore"/>), a key in its lowercase dashed form.
+    /// </summary>
+    private static async Task<HashSet<string>> HeldAsync(
+        NocturneDbContext db, IEnumerable<Guid> keys, IEnumerable<string> originalIds, CancellationToken ct)
+    {
+        var held = new HashSet<string>(await db.HeldKeysAsync<FoodEntity>(RecreationBlockKind.Id, keys.Select(k => k.ToString()), ct), StringComparer.Ordinal);
+        held.UnionWith(await db.HeldKeysAsync<FoodEntity>(RecreationBlockKind.OriginalId, originalIds, ct));
+        return held;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Food>> StoreDeletedAsync(
+        IReadOnlyCollection<Food> foods,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (foods.Count == 0)
+            return [];
+
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var deletedAt = db.NowAtStoredPrecision();
+        var entities = foods.Select(FoodMapper.ToEntity).ToList();
+        foreach (var entity in entities)
+            entity.DeletedAt = deletedAt;
+        db.Foods.AddRange(entities);
+
+        await db.SaveChangesAsync(cancellationToken);
         await ReportWrittenAsync();
 
-        return resultEntities.Select(FoodMapper.ToDomainModel);
+        return [.. entities.Select(ToHistoryFood)];
     }
 
     /// <summary>
@@ -291,19 +433,23 @@ public class FoodRepository : IFoodRepository
 
         FoodMapper.UpdateEntity(entity, food);
         await db.SaveChangesAsync(cancellationToken);
-        await ReportWrittenAsync();
 
-        return FoodMapper.ToDomainModel(entity);
+        var updated = FoodMapper.ToDomainModel(entity);
+        await PublishAsync(WriteOrigin.Live, updated: [updated]);
+
+        return updated;
     }
 
     /// <summary>
     /// Delete a food entry by ID
     /// </summary>
     /// <param name="id">The unique identifier of the food to delete.</param>
+    /// <param name="origin">Whether clients are told of the delete.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>True if the food was deleted, otherwise false.</returns>
     public async Task<bool> DeleteFoodAsync(
         string id,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default
     )
     {
@@ -316,7 +462,7 @@ public class FoodRepository : IFoodRepository
         }
 
         await SoftDeleteAsync(db, [entity], cancellationToken);
-        await ReportWrittenAsync();
+        await PublishDeletedAsync(origin, [entity]);
 
         return true;
     }
@@ -339,7 +485,7 @@ public class FoodRepository : IFoodRepository
         if (entities.Count > 0)
         {
             await SoftDeleteAsync(db, entities, cancellationToken);
-            await ReportWrittenAsync();
+            await PublishDeletedAsync(WriteOrigin.Live, entities);
         }
 
         return entities.Count;
@@ -376,7 +522,7 @@ public class FoodRepository : IFoodRepository
                 .Where(f => ids.Contains(f.FoodId))
                 .ExecuteDeleteAsync(ct);
 
-            var deletedAt = NocturneDbContext.UtcNowAtStoredPrecision();
+            var deletedAt = db.NowAtStoredPrecision();
             foreach (var entity in entities)
                 entity.DeletedAt = deletedAt;
 
@@ -427,10 +573,11 @@ public class FoodRepository : IFoodRepository
 
         if (!string.IsNullOrEmpty(text))
         {
+            var lower = text.ToLowerInvariant();
             query = query.Where(f =>
-                f.Name.Contains(text)
-                || f.Category.Contains(text)
-                || f.Subcategory.Contains(text)
+                f.Name.ToLower().Contains(lower)
+                || f.Category.ToLower().Contains(lower)
+                || f.Subcategory.ToLower().Contains(lower)
             );
         }
 

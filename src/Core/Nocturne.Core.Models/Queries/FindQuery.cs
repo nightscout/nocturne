@@ -87,6 +87,29 @@ public sealed class FindQuery
     public long? ToMills { get; }
 
     /// <summary>
+    /// The find's time window as instants, or false when no instant falls in it. A bound beyond the
+    /// range <see cref="DateTime"/> holds is no bound, since a store compares it against every stored
+    /// time as MongoDB does; a window that ends before it starts, starts after the latest instant or
+    /// ends before the earliest holds nothing. <paramref name="toPadding"/> extends the upper end for a
+    /// store whose times carry more precision than the whole millisecond a bound is.
+    /// </summary>
+    public bool TryGetTimeWindow(out DateTime? from, out DateTime? to, TimeSpan toPadding = default)
+    {
+        from = null;
+        to = null;
+        var earliest = DateTimeOffset.MinValue.ToUnixTimeMilliseconds();
+        var latest = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
+        if (FromMills > latest || ToMills < earliest || FromMills > ToMills)
+            return false;
+
+        if (FromMills > earliest)
+            from = FromMills.Value.ToUtcDateTime();
+        if (ToMills < latest)
+            to = ToMills.Value.ToUtcDateTime() + toPadding;
+        return true;
+    }
+
+    /// <summary>
     /// The modification stamp, in Unix milliseconds, a modified-since read resumes after, when the
     /// query is nothing but lower bounds on <c>srvModified</c>: <c>$gt</c> v is after v, and
     /// <c>$gte</c> v is after v - 1. Any other condition leaves it null, since the read pages by stamp
@@ -167,12 +190,33 @@ public sealed class FindQuery
         EnumerateAll(_root).Where(cond => cond.Op != UnsupportedOp).Select(cond => cond.Path).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
+    /// Whether a condition names <c>isValid</c>. Nightscout answers such a find with exactly the
+    /// documents it asks for, so its read takes the rows stored deleted, each served with
+    /// <c>isValid: false</c>, and the condition decides which come back.
+    /// </summary>
+    public bool NamesIsValid => Fields.Contains("isValid");
+
+    /// <summary>
+    /// Whether a read of the query takes the rows stored deleted where it <see cref="NamesIsValid"/>, as
+    /// Nightscout's v1 does. Its v3 search reads only valid documents, whatever the filter names
+    /// (<see cref="OnlyValid"/>).
+    /// </summary>
+    public bool IncludesDeletedWhenNamed { get; private init; } = true;
+
+    /// <summary>Whether a read of the query takes the rows stored deleted.</summary>
+    public bool ReadsDeleted => IncludesDeletedWhenNamed && NamesIsValid;
+
+    /// <summary>The query read as Nightscout's v3 search reads it: never the rows stored deleted.</summary>
+    public FindQuery OnlyValid() =>
+        new(_root, _boundFields, FromMills, ToMills) { IncludesDeletedWhenNamed = false };
+
+    /// <summary>
     /// The query with every condition on field <paramref name="from"/> naming <paramref name="to"/>
     /// instead, at any depth. Conditions already on <paramref name="to"/> are kept, so a record must
     /// satisfy both.
     /// </summary>
     public FindQuery WithFieldRenamed(string from, string to) =>
-        new(RenameField(_root, from, to), _boundFields, FromMills, ToMills);
+        new(RenameField(_root, from, to), _boundFields, FromMills, ToMills) { IncludesDeletedWhenNamed = IncludesDeletedWhenNamed };
 
     private static Group RenameField(Group group, string from, string to) =>
         group with
@@ -901,6 +945,15 @@ public sealed class FindQuery
         if (long.TryParse(cond.StringValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var numeric))
         {
             mills = numeric;
+            return true;
+        }
+
+        if (double.TryParse(cond.StringValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var beyondLong)
+            && double.IsFinite(beyondLong)
+            && Math.Abs(beyondLong) >= long.MaxValue
+            && beyondLong == Math.Floor(beyondLong))
+        {
+            mills = beyondLong > 0 ? long.MaxValue : long.MinValue;
             return true;
         }
 

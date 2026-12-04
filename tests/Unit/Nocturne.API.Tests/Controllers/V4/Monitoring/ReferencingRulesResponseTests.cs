@@ -45,7 +45,7 @@ public class ReferencingRulesResponseTests
     public void Names_the_owning_feature_when_the_rule_is_managed()
     {
         new ReferencingRulesResponse([], "tracker").Message.Should()
-            .Be("This rule is managed by 'tracker' — delete the tracker notification threshold instead.");
+            .Be("This rule is managed by 'tracker'. Delete the tracker notification threshold instead.");
     }
 
     [Fact]

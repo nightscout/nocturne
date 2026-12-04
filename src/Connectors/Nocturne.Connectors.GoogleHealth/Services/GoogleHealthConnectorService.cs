@@ -1,17 +1,20 @@
 using System.Globalization;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.GoogleHealth.Configurations;
-using Nocturne.Connectors.GoogleHealth.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Health;
+using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.Connectors.GoogleHealth.Services;
 
@@ -20,10 +23,9 @@ public sealed class GoogleHealthConnectorService(
     IConnectorServerResolver<GoogleHealthConnectorConfiguration> serverResolver,
     GoogleHealthClient google,
     GoogleHealthSessionStore sessions,
-    IGoogleHealthReadingWriter writer,
+    [FromKeyedServices(GoogleHealthServiceKeys.Writer)] IGoogleHealthReadingWriter writer,
     IGoogleHealthSyncCoordinator coordinator,
-    IConnectorConfigurationService connectorConfigurations,
-    IConnectorSyncCursorStore cursorStore,
+    [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService connectorConfigurations,
     ITenantAccessor tenantAccessor,
     IConnectorConfigurationLoader<GoogleHealthConnectorConfiguration> configurationLoader,
     ILogger<GoogleHealthConnectorService> logger,
@@ -36,41 +38,22 @@ public sealed class GoogleHealthConnectorService(
     public const string ConnectorName = "GoogleHealth";
 
     public override string ServiceName => ServiceNames.GoogleHealthConnector;
-    protected override DateTime? InitialSyncFloor => null;
-
-    // The base watermark (CalculateSinceTimestampAsync) only tracks the glucose/treatment
-    // families via IConnectorPublisher, which Google Health never publishes through — so its
-    // own resume point is persisted here instead of relying on (and bypassing) the base one.
-    private const string LastSyncedToKey = "lastSyncedTo";
-    public const string RuntimeStateResource = "health";
-
-    public override Task<SyncResult> SyncDataAsync(
-        GoogleHealthConnectorConfiguration config,
-        CancellationToken cancellationToken = default,
-        DateTime? since = null,
-        ISyncProgressReporter? progressReporter = null) =>
-        since is { } requestedFrom
-            ? base.SyncDataAsync(new SyncRequest { From = requestedFrom }, config, cancellationToken, progressReporter)
-            : base.SyncDataAsync(config, cancellationToken, Clock.GetUtcNow().UtcDateTime, progressReporter);
-
-    // Google Health owns its health cursors; a base glucose watermark must not become a repair bound.
-    protected override SyncRequest CreateBackgroundSyncRequest(DateTime? since) => new();
 
     // Matches GoogleHealthService.ValidateOptions' floor for an explicit ImportFrom.
-    private static readonly DateTimeOffset EarliestSupportedDate = new(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset EarliestSupportedDate = new(GoogleHealthState.EarliestSupportedDate);
 
-    private const string BackfillCursorKey = "backfillCursorDate";
-    private const string BackfillFloorKey = "backfillFloorDate";
-    private const string BackfillCompleteKey = "backfillComplete";
-    private const string BackfillChunkDaysKey = "backfillChunkDays";
+    protected override DateTime? HistoryStart(GoogleHealthConnectorConfiguration config) =>
+        GoogleHealthState.EarliestSupportedDate;
 
     /// <summary>
     ///     Persisted backfill progress: <see cref="CursorDate"/> is the oldest UTC day already
     ///     imported (null before the very first sync), <see cref="FloorDate"/> is the oldest day the
     ///     backfill is aiming for.
     /// </summary>
-    private readonly record struct BackfillState(
-        DateTimeOffset? CursorDate, DateTimeOffset FloorDate, bool Complete, int? ChunkDays);
+    private readonly record struct BackfillState(DateTimeOffset? CursorDate, DateTimeOffset FloorDate, int? ChunkDays)
+    {
+        public bool Complete => GoogleHealthState.BackfillComplete(CursorDate?.UtcDateTime, FloorDate.UtcDateTime);
+    }
 
     private readonly record struct GoogleHealthSyncWindow(DateTimeOffset From, DateTimeOffset To, bool IsBackfillDay, bool IsManaged);
 
@@ -78,20 +61,19 @@ public sealed class GoogleHealthConnectorService(
     ///     Resolves the next historical calendar-month window. The live window is processed
     ///     separately on every managed sync, before this backfill window. Caller-supplied windows
     ///     are completed in full without touching backfill state; reconciliation splits oversized
-    ///     windows as needed. An omitted lower bound uses the earliest supported date.
+    ///     windows as needed. A range arrives with its lower bound resolved (<see cref="HistoryStart"/>);
+    ///     an explicit lower bound with no end runs to now.
     /// </summary>
     private async Task<GoogleHealthSyncWindow> ResolveWindowAsync(
         SyncRequest request, GoogleHealthConnectorConfiguration config, DateTimeOffset now, CancellationToken ct)
     {
         var today = new DateTimeOffset(DateTime.SpecifyKind(now.UtcDateTime.Date, DateTimeKind.Utc));
-        if (request.From is not null || request.To is not null)
+        if (request.From is { } requestedFrom)
         {
             var explicitTo = request.To is { } requestedTo
                 ? new DateTimeOffset(DateTime.SpecifyKind(requestedTo, DateTimeKind.Utc))
                 : now;
-            var explicitFrom = request.From is { } requestedFrom
-                ? new DateTimeOffset(DateTime.SpecifyKind(requestedFrom, DateTimeKind.Utc))
-                : EarliestSupportedDate;
+            var explicitFrom = new DateTimeOffset(DateTime.SpecifyKind(requestedFrom, DateTimeKind.Utc));
             return new GoogleHealthSyncWindow(explicitFrom, explicitTo, IsBackfillDay: false, IsManaged: false);
         }
 
@@ -99,7 +81,7 @@ public sealed class GoogleHealthConnectorService(
         if (state.CursorDate is null)
         {
             var floor = ComputeBackfillFloor(config, today);
-            state = new BackfillState(today, floor, floor >= today, state.ChunkDays);
+            state = new BackfillState(today, floor, state.ChunkDays);
         }
         if (state.Complete)
             return new GoogleHealthSyncWindow(today, today, IsBackfillDay: false, IsManaged: true);
@@ -110,8 +92,8 @@ public sealed class GoogleHealthConnectorService(
         var from = state.ChunkDays is { } chunkDays
             ? cursor.AddDays(-chunkDays)
             : monthStart;
-        if (from < monthStart) from = monthStart;
-        if (from < state.FloorDate) from = state.FloorDate;
+        from = TimeBounds.Later(from, monthStart);
+        from = TimeBounds.Later(from, state.FloorDate);
         return new GoogleHealthSyncWindow(from, cursor, IsBackfillDay: true, IsManaged: true);
     }
 
@@ -128,29 +110,25 @@ public sealed class GoogleHealthConnectorService(
         {
             var today = window.To;
             var floor = ComputeBackfillFloor(config, today);
-            state = new BackfillState(today, floor, false, state.ChunkDays);
+            state = new BackfillState(today, floor, state.ChunkDays);
             if (!window.IsBackfillDay)
             {
-                var complete = floor >= today;
-                await SaveBackfillStateAsync(state with { Complete = complete }, ct);
-                return complete;
+                await SaveBackfillStateAsync(state, ct);
+                return state.Complete;
             }
         }
         if (window.IsBackfillDay)
         {
-            var reachedFloor = window.From <= state.FloorDate;
             var monthStart = new DateTimeOffset(window.To.Year, window.To.Month, 1, 0, 0, 0, TimeSpan.Zero);
             if (monthStart == window.To) monthStart = monthStart.AddMonths(-1);
             var completedMonth = window.From <= monthStart;
-            await SaveBackfillStateAsync(
-                state with
-                {
-                    CursorDate = window.From,
-                    Complete = reachedFloor,
-                    ChunkDays = completedMonth ? null : state.ChunkDays
-                },
-                ct);
-            return reachedFloor && !state.Complete;
+            var advanced = state with
+            {
+                CursorDate = window.From,
+                ChunkDays = completedMonth ? null : state.ChunkDays
+            };
+            await SaveBackfillStateAsync(advanced, ct);
+            return advanced.Complete && !state.Complete;
         }
         return false;
     }
@@ -172,94 +150,51 @@ public sealed class GoogleHealthConnectorService(
                 DateTimeOffset.Parse(config.ImportFrom, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind).UtcDateTime.Date,
                 DateTimeKind.Utc));
 
-    private async Task<Dictionary<string, JsonElement>> LoadRuntimeStateAsync(CancellationToken ct)
-    {
-        var cursor = await cursorStore.GetAsync(ConnectorName, RuntimeStateResource, ct);
-        return ParseRuntimeState(cursor?.LastGuid);
-    }
-
-    public static Dictionary<string, JsonElement> ParseRuntimeState(string? json)
-    {
-        if (string.IsNullOrWhiteSpace(json)) return [];
-        try { return JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json) ?? []; }
-        catch (JsonException) { return []; }
-    }
-
-    private Task SaveRuntimeStateAsync(Dictionary<string, JsonElement> state, CancellationToken ct) =>
-        cursorStore.SetAsync(ConnectorName, RuntimeStateResource,
-            new(null, JsonSerializer.Serialize(state)), ct);
-
-    private async Task<BackfillState> LoadBackfillStateAsync(CancellationToken ct)
-    {
-        var configuration = await LoadRuntimeStateAsync(ct);
-        return new BackfillState(
-            ParseStoredDate(configuration, BackfillCursorKey),
-            ParseStoredDate(configuration, BackfillFloorKey) ?? EarliestSupportedDate,
-            configuration.TryGetValue(BackfillCompleteKey, out var complete) && complete.ValueKind == JsonValueKind.True,
-            configuration.TryGetValue(BackfillChunkDaysKey, out var chunkDays) &&
-                chunkDays.ValueKind == JsonValueKind.Number && chunkDays.TryGetInt32(out var days)
+    private async Task<BackfillState> LoadBackfillStateAsync(CancellationToken ct) =>
+        new(
+            AsOffset(await ResumeStampAsync(GoogleHealthState.BackfillCursor, ct)),
+            AsOffset(await ResumeStampAsync(GoogleHealthState.BackfillFloor, ct)) ?? EarliestSupportedDate,
+            await VendorStateAsync<int?>(GoogleHealthState.BackfillChunkDays, ct) is { } days
                 ? Math.Clamp(days, 1, 31)
                 : null);
-    }
 
-    private static DateTimeOffset? ParseStoredDate(Dictionary<string, JsonElement> configuration, string key) =>
-        configuration.TryGetValue(key, out var element) && element.ValueKind == JsonValueKind.String &&
-        DateTime.TryParse(element.GetString(), CultureInfo.InvariantCulture,
-            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var value)
-            ? new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Utc))
-            : null;
+    private static DateTimeOffset? AsOffset(DateTime? value) =>
+        value is { } at ? new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc)) : null;
 
+    /// <remarks>The range's two ends go in one write; a floor is stored only beside a cursor, which is all it bounds.</remarks>
     private async Task SaveBackfillStateAsync(BackfillState state, CancellationToken ct)
     {
-        var configuration = await LoadRuntimeStateAsync(ct);
-        configuration[BackfillCursorKey] = state.CursorDate is { } cursor
-            ? JsonSerializer.SerializeToElement(cursor.UtcDateTime.ToString("o"))
-            : JsonSerializer.SerializeToElement<string?>(null);
-        configuration[BackfillFloorKey] = JsonSerializer.SerializeToElement(state.FloorDate.UtcDateTime.ToString("o"));
-        configuration[BackfillCompleteKey] = JsonSerializer.SerializeToElement(state.Complete);
-        if (state.ChunkDays is { } chunkDays)
-            configuration[BackfillChunkDaysKey] = JsonSerializer.SerializeToElement(chunkDays);
-        else
-            configuration.Remove(BackfillChunkDaysKey);
-        await SaveRuntimeStateAsync(configuration, ct);
+        await SetResumeStampsAsync(new Dictionary<string, DateTime?>
+        {
+            [GoogleHealthState.BackfillCursor] = state.CursorDate?.UtcDateTime,
+            [GoogleHealthState.BackfillFloor] = state.CursorDate is null ? null : state.FloorDate.UtcDateTime
+        }, ct);
+        await SetVendorStateAsync(GoogleHealthState.BackfillChunkDays, state.ChunkDays, ct);
     }
 
     private async Task TryReduceBackfillWindowAsync(GoogleHealthSyncWindow window)
     {
         var days = Math.Max(1, (int)Math.Ceiling((window.To - window.From).TotalDays / 2));
-        try
-        {
-            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var state = await LoadBackfillStateAsync(cleanup.Token);
-            await SaveBackfillStateAsync(state with { ChunkDays = days }, cleanup.Token);
+        using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(30), Clock);
+        if (await WriteStateBestEffortAsync(
+                $"persist a smaller Google Health retry window for {window.From:O} to {window.To:O}",
+                () => SetVendorStateAsync<int?>(GoogleHealthState.BackfillChunkDays, days, cleanup.Token),
+                CancellationToken.None))
             logger.LogWarning(
                 "Google Health historical window {From} to {To} did not complete; retrying with at most {ChunkDays} day(s)",
                 window.From, window.To, days);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex,
-                "Could not persist a smaller Google Health retry window for {From} to {To}",
-                window.From, window.To);
-        }
     }
 
     private async Task<DateTime?> LoadWatermarkAsync(CancellationToken ct) =>
-        ParseStoredDate(await LoadRuntimeStateAsync(ct), LastSyncedToKey)?.UtcDateTime;
+        AsOffset(await ResumeStampAsync(GoogleHealthState.LastSyncedTo, ct))?.UtcDateTime;
 
     private async Task PersistWatermarkAsync(DateTimeOffset to, CancellationToken ct)
     {
-        var configuration = await LoadRuntimeStateAsync(ct);
         // Never move the resume point backwards: a manual/admin resync of an older window must
         // not widen every later periodic sync back into a re-crawl of everything since.
-        if (configuration.TryGetValue(LastSyncedToKey, out var existing) &&
-            existing.ValueKind == JsonValueKind.String &&
-            DateTime.TryParse(existing.GetString(), CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var existingValue) &&
-            existingValue >= to.UtcDateTime)
+        if (await LoadWatermarkAsync(ct) is { } existing && existing >= to.UtcDateTime)
             return;
-        configuration[LastSyncedToKey] = JsonSerializer.SerializeToElement(to.UtcDateTime.ToString("o"));
-        await SaveRuntimeStateAsync(configuration, ct);
+        await SetResumeStampAsync(GoogleHealthState.LastSyncedTo, to.UtcDateTime, ct);
     }
 
     protected override async Task<SyncResult> PerformSyncInternalAsync(
@@ -288,6 +223,7 @@ public sealed class GoogleHealthConnectorService(
 
             await coordinator.ReportAsync(tenantId, GoogleHealthSyncPhase.RefreshingSession);
             var session = await sessions.RefreshAsync(config, force: false, cancellationToken);
+            await SignedInAsync(config, cancellationToken);
             var active = selected
                 .Where(type => session.Scopes.Contains(GoogleHealthClient.ScopeFor(type), StringComparer.Ordinal))
                 .ToArray();
@@ -307,7 +243,7 @@ public sealed class GoogleHealthConnectorService(
                     "Starting explicitly bounded Google Health sync for tenant {TenantId} from {From} to {To}. Active data types: {ActiveDataTypes}",
                     tenantId, window.From, window.To, string.Join(',', active));
                 await ReadWithRefreshAsync(
-                    config, session.AccessToken!, active, window.From, window.To, tenantId, result, cancellationToken);
+                    config, session.AccessToken!, active, window.From, window.To, tenantId, result, WriteOrigin.Backfill, cancellationToken);
                 if (coversConfiguredTypes)
                     await PersistWatermarkAsync(window.To, cancellationToken);
                 return Complete(result, missingConsent.Length == 0
@@ -320,7 +256,7 @@ public sealed class GoogleHealthConnectorService(
                 "Starting live Google Health sync for tenant {TenantId} from {From} to {To}. Active data types: {ActiveDataTypes}",
                 tenantId, liveFrom, now, string.Join(',', active));
             var accessToken = await ReadWithRefreshAsync(
-                config, session.AccessToken!, active, liveFrom, now, tenantId, result, cancellationToken);
+                config, session.AccessToken!, active, liveFrom, now, tenantId, result, WriteOrigin.Live, cancellationToken);
             if (coversConfiguredTypes)
                 await PersistWatermarkAsync(now, cancellationToken);
 
@@ -332,9 +268,14 @@ public sealed class GoogleHealthConnectorService(
                 try
                 {
                     await ReadWithRefreshAsync(
-                        config, accessToken, active, window.From, window.To, tenantId, result, cancellationToken);
+                        config, accessToken, active, window.From, window.To, tenantId, result, WriteOrigin.Backfill, cancellationToken);
                 }
-                catch (OperationCanceledException ex) when (!ConnectorFaults.IsTimeout(ex, cancellationToken))
+                catch (OutboundRefusedException ex) when (ex.IsFinal)
+                {
+                    TrackRefusedRequest(ex, "The historical read");
+                    return Complete(result);
+                }
+                catch (OperationCanceledException ex) when (!CallerCancellation.IsTimeout(ex, cancellationToken))
                 {
                     await TryReduceBackfillWindowAsync(window);
                     throw;
@@ -345,7 +286,8 @@ public sealed class GoogleHealthConnectorService(
                     await TryReduceBackfillWindowAsync(window);
                     throw;
                 }
-                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or TimeoutException)
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or TimeoutException
+                                           && !ConnectorFaults.IsFinalRefusal(ex))
                 {
                     await TryReduceBackfillWindowAsync(window);
                     throw;
@@ -361,12 +303,13 @@ public sealed class GoogleHealthConnectorService(
                 ? string.Empty
                 : GoogleHealthErrorCode.Encode("partial_consent", missingConsent));
         }
-        catch (OperationCanceledException ex) when (!ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (OperationCanceledException ex) when (!CallerCancellation.IsTimeout(ex, cancellationToken))
         {
             logger.LogInformation("Google Health import was cancelled for tenant {TenantId}", tenantId);
             throw;
         }
-        catch (Exception ex) when (ex is GoogleHealthException or HttpRequestException or JsonException or TaskCanceledException)
+        catch (Exception ex) when (ex is GoogleHealthException or HttpRequestException or JsonException or TaskCanceledException
+                                   && !ConnectorFaults.IsFinalRefusal(ex))
         {
             var error = ex as GoogleHealthException ?? new GoogleHealthException(
                 ex is JsonException ? "invalid_google_response" : "google_unavailable",
@@ -379,7 +322,7 @@ public sealed class GoogleHealthConnectorService(
                 error.Message,
                 error.DataType is null ? null : [error.DataType]));
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
             var diagnosticId = Guid.NewGuid().ToString("N")[..12];
             logger.LogError(ex,
@@ -401,6 +344,7 @@ public sealed class GoogleHealthConnectorService(
             DateTimeOffset to,
             Guid tenantId,
             SyncResult result,
+            WriteOrigin origin,
             CancellationToken ct)
     {
         var previousCounts = result.ItemsSynced.ToDictionary();
@@ -408,7 +352,7 @@ public sealed class GoogleHealthConnectorService(
         {
             return await sessions.WithAccessTokenAsync(config, accessToken, async token =>
             {
-                await ReadOnceAsync(config, token, active, from, to, tenantId, result, ct);
+                await ReadOnceAsync(config, token, active, from, to, tenantId, result, origin, ct);
                 return token;
             }, ct, async () =>
             {
@@ -426,8 +370,8 @@ public sealed class GoogleHealthConnectorService(
             var middle = new DateTimeOffset((from + (to - from) / 2).UtcDateTime.Date, TimeSpan.Zero);
             if (middle <= from) middle = new DateTimeOffset(from.UtcDateTime.Date.AddDays(1), TimeSpan.Zero);
             RestoreCounts();
-            var token = await ReadWithRefreshAsync(config, accessToken, active, from, middle, tenantId, result, ct);
-            return await ReadWithRefreshAsync(config, token, active, middle, to, tenantId, result, ct);
+            var token = await ReadWithRefreshAsync(config, accessToken, active, from, middle, tenantId, result, origin, ct);
+            return await ReadWithRefreshAsync(config, token, active, middle, to, tenantId, result, origin, ct);
         }
 
         void RestoreCounts()
@@ -445,6 +389,7 @@ public sealed class GoogleHealthConnectorService(
             DateTimeOffset to,
             Guid tenantId,
             SyncResult result,
+            WriteOrigin origin,
             CancellationToken ct)
     {
         foreach (var type in active)
@@ -458,90 +403,85 @@ public sealed class GoogleHealthConnectorService(
             var stage = "native_reconciliation_begin";
             try
             {
-                    reconciliationRun = await writer.BeginReconciliationAsync([type], from, to, ct);
-                    stage = "google_read";
-                    await coordinator.ReportAsync(tenantId, GoogleHealthSyncPhase.Reading, type, index, active.Length, 0);
-                    var progressAt = Clock.GetTimestamp();
-                    var pagesRead = 0;
-                    async Task PageRead(int pages)
+                reconciliationRun = await writer.BeginReconciliationAsync([type], from, to, ct);
+                stage = "google_read";
+                await coordinator.ReportAsync(tenantId, GoogleHealthSyncPhase.Reading, type, index, active.Length, 0);
+                var progressAt = Clock.GetTimestamp();
+                var pagesRead = 0;
+                async Task PageRead(int pages)
+                {
+                    pagesRead = pages;
+                    // Progress uses database sessions; publish at most once per two seconds,
+                    // while phase transitions below always publish the final page count.
+                    if (Clock.GetElapsedTime(progressAt) < TimeSpan.FromSeconds(2)) return;
+                    await coordinator.ReportAsync(tenantId, GoogleHealthSyncPhase.Reading, type, index, active.Length, pages);
+                    progressAt = Clock.GetTimestamp();
+                }
+                if (type == "sleep")
+                    await foreach (var page in google.ReadSleepPagesAsync(accessToken, from, to, ct, PageRead))
                     {
-                        pagesRead = pages;
-                        // Progress uses database sessions; publish at most once per two seconds,
-                        // while phase transitions below always publish the final page count.
-                        if (Clock.GetElapsedTime(progressAt) < TimeSpan.FromSeconds(2)) return;
-                        await coordinator.ReportAsync(tenantId, GoogleHealthSyncPhase.Reading, type, index, active.Length, pages);
-                        progressAt = Clock.GetTimestamp();
-                    }
-                    if (type == "sleep")
-                        await foreach (var page in google.ReadSleepPagesAsync(accessToken, from, to, ct, PageRead))
-                        {
-                            var unique = page.Where(session => !string.IsNullOrWhiteSpace(session.OriginalId))
-                                .DistinctBy(session => session.OriginalId, StringComparer.Ordinal).ToArray();
-                            stage = "native_reconciliation_stage";
-                            await writer.StageReconciliationIdsAsync(
-                                reconciliationRun, type,
-                                unique.Select(session => session.OriginalId!).ToArray(), ct);
-                            stage = "native_write";
-                            await writer.WriteAsync([], unique, config.BatchSize, ct);
-                            result.ItemsSynced[SyncDataType.Sleep] =
-                                result.ItemsSynced.GetValueOrDefault(SyncDataType.Sleep) + unique.Length;
-                        }
-                    else if (type == "heart-rate")
-                    {
-                        // Per-page staging enforces the reconciliation cap before the minute
-                        // accumulator grows, including when live catch-up spans years.
-                        var buckets = new Dictionary<long, HeartRateBucket>();
-                        await foreach (var page in google.ReadPagesAsync(accessToken, type, from, to, ct, PageRead))
-                        {
-                            var pageBuckets = new Dictionary<long, HeartRateBucket>();
-                            AddHeartRateBuckets(pageBuckets, page);
-                            stage = "native_reconciliation_stage";
-                            await writer.StageReconciliationIdsAsync(
-                                reconciliationRun, type,
-                                MaterializeHeartRateBuckets(pageBuckets).Select(GoogleHealthClient.Key).ToArray(), ct);
-                            AddHeartRateBuckets(buckets, page);
-                        }
-                        var unique = MaterializeHeartRateBuckets(buckets);
+                        var unique = page.Where(session => !string.IsNullOrWhiteSpace(session.OriginalId))
+                            .DistinctBy(session => session.OriginalId, StringComparer.Ordinal).ToArray();
+                        stage = "native_reconciliation_stage";
+                        await writer.StageReconciliationIdsAsync(
+                            reconciliationRun, type,
+                            unique.Select(session => session.OriginalId!).ToArray(), ct);
                         stage = "native_write";
-                        await writer.WriteAsync(unique, [], config.BatchSize, ct);
-                        AddCount(result, type, unique.Count);
+                        await writer.WriteAsync([], unique, config.BatchSize, origin, ct);
+                        result.ItemsSynced[SyncDataType.Sleep] =
+                            result.ItemsSynced.GetValueOrDefault(SyncDataType.Sleep) + unique.Length;
                     }
-                    else
-                        await foreach (var page in google.ReadPagesAsync(accessToken, type, from, to, ct, PageRead))
-                        {
-                            var unique = page.DistinctBy(GoogleHealthClient.Key, StringComparer.Ordinal).ToArray();
-                            stage = "native_reconciliation_stage";
-                            await writer.StageReconciliationIdsAsync(
-                                reconciliationRun, type,
-                                unique.Select(GoogleHealthClient.Key).ToArray(), ct);
-                            stage = "native_write";
-                            await writer.WriteAsync(unique, [], config.BatchSize, ct);
-                            AddCount(result, type, unique.Length);
-                        }
-                    await coordinator.ReportAsync(tenantId, GoogleHealthSyncPhase.Integrating, type, index, active.Length, pagesRead);
-                    stage = "native_reconciliation_complete";
-                    await writer.CompleteReconciliationAsync(reconciliationRun, ct);
-                    await coordinator.ReportAsync(tenantId, GoogleHealthSyncPhase.Reading, type, index + 1, active.Length);
+                else if (type == "heart-rate")
+                {
+                    // Per-page staging enforces the reconciliation cap before the minute
+                    // accumulator grows, including when live catch-up spans years.
+                    var buckets = new Dictionary<long, HeartRateBucket>();
+                    await foreach (var page in google.ReadPagesAsync(accessToken, type, from, to, ct, PageRead))
+                    {
+                        var pageBuckets = new Dictionary<long, HeartRateBucket>();
+                        AddHeartRateBuckets(pageBuckets, page);
+                        stage = "native_reconciliation_stage";
+                        await writer.StageReconciliationIdsAsync(
+                            reconciliationRun, type,
+                            MaterializeHeartRateBuckets(pageBuckets).Select(GoogleHealthClient.Key).ToArray(), ct);
+                        AddHeartRateBuckets(buckets, page);
+                    }
+                    var unique = MaterializeHeartRateBuckets(buckets);
+                    stage = "native_write";
+                    await writer.WriteAsync(unique, [], config.BatchSize, origin, ct);
+                    AddCount(result, type, unique.Count);
+                }
+                else
+                    await foreach (var page in google.ReadPagesAsync(accessToken, type, from, to, ct, PageRead))
+                    {
+                        var unique = page.DistinctBy(GoogleHealthClient.Key, StringComparer.Ordinal).ToArray();
+                        stage = "native_reconciliation_stage";
+                        await writer.StageReconciliationIdsAsync(
+                            reconciliationRun, type,
+                            unique.Select(GoogleHealthClient.Key).ToArray(), ct);
+                        stage = "native_write";
+                        await writer.WriteAsync(unique, [], config.BatchSize, origin, ct);
+                        AddCount(result, type, unique.Length);
+                    }
+                await coordinator.ReportAsync(tenantId, GoogleHealthSyncPhase.Integrating, type, index, active.Length, pagesRead);
+                stage = "native_reconciliation_complete";
+                await writer.CompleteReconciliationAsync(reconciliationRun, ct);
+                await coordinator.ReportAsync(tenantId, GoogleHealthSyncPhase.Reading, type, index + 1, active.Length);
             }
             catch (Exception ex)
             {
                 if (reconciliationRun != Guid.Empty)
                 {
-                    try
-                    {
-                        using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-                        await writer.AbandonReconciliationAsync(reconciliationRun, cleanup.Token);
-                    }
-                    catch (Exception cleanupException)
-                    {
-                        logger.LogWarning(cleanupException, "Could not discard Google Health reconciliation run {RunId}", reconciliationRun);
-                    }
+                    logger.LogWarning(
+                        ex, "Google Health sync of {DataType} failed at {Stage}; discarding reconciliation run {RunId}",
+                        type, stage, reconciliationRun);
+                    await DiscardReconciliationRunAsync(reconciliationRun);
                 }
 
                 // Provider failures already carry their safe public code. Anything else is a
                 // local failure (usually PostgreSQL/reconciliation) and must retain its stage and
                 // data type instead of being flattened to an unhelpful generic internal_sync.
-                if (ex is GoogleHealthException or OperationCanceledException)
+                if (ex is GoogleHealthException or OperationCanceledException || ConnectorFaults.IsFinalRefusal(ex))
                     throw;
                 var code = stage.StartsWith("native_", StringComparison.Ordinal)
                     ? "internal_sync_native_write"
@@ -550,9 +490,28 @@ public sealed class GoogleHealthConnectorService(
                     code,
                     stage: stage,
                     dataType: type,
-                    providerReason: ex.GetType().Name,
+                    providerReason: (ex is ConnectorStoreUnavailableException { InnerException: { } cause } ? cause : ex).GetType().Name,
                     innerException: ex);
             }
+        }
+    }
+
+    /// <summary>
+    ///     Abandons a run the sync could not finish, so a store that is down or a cleanup that outlasts
+    ///     its own 30 seconds leaves the failure that sent the sync here to be raised. Any other exception
+    ///     is a defect and replaces it.
+    /// </summary>
+    private async Task DiscardReconciliationRunAsync(Guid reconciliationRun)
+    {
+        using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(30), Clock);
+        try
+        {
+            await writer.AbandonReconciliationAsync(reconciliationRun, cleanup.Token);
+        }
+        catch (Exception ex) when (ex is ConnectorStoreUnavailableException
+            || (ex is OperationCanceledException && cleanup.IsCancellationRequested))
+        {
+            logger.LogWarning(ex, "Could not discard Google Health reconciliation run {RunId}", reconciliationRun);
         }
     }
 
@@ -643,6 +602,16 @@ public sealed class GoogleHealthConnectorService(
     private void LogFailure(Exception ex, GoogleHealthException error, Guid tenantId) => logger.LogError(ex,
         "Google Health import failed for tenant {TenantId} with code {Code} at stage {Stage} for data type {DataType}; provider status {ProviderStatus}, provider reason {ProviderReason}",
         tenantId, error.Message, error.Stage, error.DataType, error.ProviderStatus, error.ProviderReason);
+}
+
+/// <summary>The keys the Google Health connector's services are registered under.</summary>
+public static class GoogleHealthServiceKeys
+{
+    /// <summary>
+    ///     The <see cref="IGoogleHealthReadingWriter"/> the connector holds: the host's writer with a
+    ///     failure of the database raised as <see cref="ConnectorStoreUnavailableException"/>.
+    /// </summary>
+    public const string Writer = "GoogleHealthConnectorWriter";
 }
 
 public static class GoogleHealthErrorCode

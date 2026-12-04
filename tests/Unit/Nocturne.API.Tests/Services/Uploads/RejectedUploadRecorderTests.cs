@@ -1,16 +1,17 @@
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Uploads;
 using Nocturne.Core.Contracts.Identity;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Uploads;
@@ -28,8 +29,7 @@ public class RejectedUploadRecorderTests
 
     public RejectedUploadRecorderTests()
     {
-        var tenant = new Mock<ITenantAccessor>();
-        tenant.Setup(t => t.TenantId).Returns(Tenant);
+        var tenant = SettableTenantAccessor.Resolved(Tenant);
         _owners.Setup(o => o.GetOwnerSubjectIdAsync(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync("owner");
         _store.Setup(s => s.UpsertAsync(It.IsAny<RejectedUpload>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((RejectedUpload upload, CancellationToken _) =>
@@ -39,7 +39,7 @@ public class RejectedUploadRecorderTests
                 return isNew;
             });
         _recorder = new RejectedUploadRecorder(
-            _store.Object, _notifications.Object, _owners.Object, tenant.Object,
+            _store.Object, _notifications.Object, _owners.Object, tenant,
             TimeProvider.System, NullLogger<RejectedUploadRecorder>.Instance);
     }
 
@@ -126,11 +126,18 @@ public class RejectedUploadRecorderTests
             .Should().HaveLength(RejectedUploadRecorder.MaxStringLength + 1).And.EndWith("…");
     }
 
-    [Fact]
-    public async Task One_refusal_that_cannot_be_kept_does_not_lose_the_others()
+    public static TheoryData<Exception> StoreFailures => new()
+    {
+        new DbUpdateException("store refused"),
+        new RetryLimitExceededException("retries exhausted", new TimeoutException()),
+    };
+
+    [Theory]
+    [MemberData(nameof(StoreFailures))]
+    public async Task One_refusal_that_cannot_be_kept_does_not_lose_the_others(Exception failure)
     {
         _store.Setup(s => s.UpsertAsync(It.Is<RejectedUpload>(u => u.Payload.Contains("bad")), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new DbUpdateException("store refused"));
+            .ThrowsAsync(failure);
 
         await _recorder.RecordTreatmentsAsync(
         [
@@ -140,6 +147,48 @@ public class RejectedUploadRecorderTests
 
         _kept.Should().ContainSingle().Which.Payload.Should().Contain("good");
         VerifyNotified(Times.Once());
+    }
+
+    [Fact]
+    public async Task A_defect_keeping_a_refusal_is_not_swallowed()
+    {
+        var defect = new InvalidOperationException("a second operation was started on this context");
+        _store.Setup(s => s.UpsertAsync(It.IsAny<RejectedUpload>(), It.IsAny<CancellationToken>())).ThrowsAsync(defect);
+
+        var record = () => _recorder.RecordTreatmentsAsync([Refused(new Treatment { Id = "t-1", Notes = "hi" })]);
+
+        (await record.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(defect);
+    }
+
+    [Fact]
+    public async Task A_defect_telling_the_owner_is_not_swallowed()
+    {
+        var defect = new InvalidOperationException("a second operation was started on this context");
+        _notifications.Setup(n => n.ArchiveBySourceAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<NotificationArchiveReason>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(defect);
+
+        var record = () => _recorder.RecordTreatmentsAsync([Refused(new Treatment { Id = "t-1", Notes = "hi" })]);
+
+        (await record.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(defect);
+    }
+
+    [Theory]
+    [MemberData(nameof(StoreFailures))]
+    public async Task A_notification_that_cannot_be_written_does_not_fail_the_record(Exception failure)
+    {
+        _notifications.Setup(n => n.CreateNotificationAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
+                It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(), It.IsAny<Dictionary<string, object>?>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(failure);
+
+        var record = () => _recorder.RecordTreatmentsAsync([Refused(new Treatment { Id = "t-1", Notes = "hi" })]);
+
+        await record.Should().NotThrowAsync();
+        _kept.Should().ContainSingle();
     }
 
     [Fact]
@@ -153,7 +202,7 @@ public class RejectedUploadRecorderTests
         (await _recorder.ClearAsync(ids)).Should().Be(1);
 
         _notifications.Verify(n => n.ArchiveBySourceAsync(
-            "owner", RejectedUploadRecorder.NotificationType, It.IsAny<string>(), NotificationArchiveReason.Completed, It.IsAny<CancellationToken>()),
+            "owner", InAppNotificationType.DataRejectedUploads.ToWireString(), It.IsAny<string>(), NotificationArchiveReason.Completed, It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -161,7 +210,7 @@ public class RejectedUploadRecorderTests
 
     private void VerifyNotified(Times times) =>
         _notifications.Verify(n => n.CreateNotificationAsync(
-            "owner", RejectedUploadRecorder.NotificationType, "rejected_uploads", It.IsAny<NotificationCategory?>(),
+            "owner", InAppNotificationType.DataRejectedUploads.ToWireString(), "rejected_uploads", It.IsAny<NotificationCategory?>(),
             It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
             It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(), It.IsAny<Dictionary<string, object>?>(),
             It.IsAny<CancellationToken>()),

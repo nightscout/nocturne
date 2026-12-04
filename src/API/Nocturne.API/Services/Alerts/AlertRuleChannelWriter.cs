@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Nocturne.API.Controllers.V4.Monitoring;
+using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Services.Chat;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -23,8 +24,9 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
     /// rejects a channel list whose destinations cannot deliver: an in-app channel naming no
     /// member, a <c>device_action</c> channel naming an unknown kind or capability, a channel type
     /// with no delivery path, a channel type that needs a destination and was given none, or a
-    /// destination the platform adapter cannot address. Nothing downstream inspects a destination,
-    /// so an unrejected one becomes a channel that stores fine and never delivers. Returns why the
+    /// destination the platform adapter cannot address. Delivery inspects only who a destination
+    /// reaches (<see cref="AlertChannelStates"/>), never its shape, so an unrejected one becomes a
+    /// channel that stores fine and never delivers. Returns why the
     /// first offender is rejected, or null when all channels are valid. <paramref name="subjectId"/>
     /// is the caller, whose linked identities fill in a DM destination.
     /// </summary>
@@ -44,6 +46,7 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
     /// <param name="subjectId">
     /// The caller, or null for none; an in-app channel naming no member is delivered to it.
     /// </param>
+    /// <param name="now">The instant a member's end date is judged at.</param>
     /// <param name="ct">
     /// Cancels the operation.
     /// </param>
@@ -53,6 +56,7 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
         NocturneDbContext db,
         ITenantMembershipRepository members,
         Guid? subjectId,
+        DateTime now,
         CancellationToken ct)
     {
         if (channels is null)
@@ -79,22 +83,22 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
 
             if (ChannelDestinations.SupersededBy(ch.ChannelType) is { } replacements)
             {
-                return $"A {WireName(ch.ChannelType)} channel has no delivery path. Use "
-                    + $"{string.Join(" or ", replacements.Select(WireName))} instead.";
+                return $"A {EnumWireNames<ChannelType>.Of(ch.ChannelType)} channel has no delivery path. Use "
+                    + $"{string.Join(" or ", replacements.Select(EnumWireNames<ChannelType>.Of))} instead.";
             }
 
             if (ChannelDestinations.RoutesToMember(ch.ChannelType))
             {
                 var goesToSaver = string.IsNullOrWhiteSpace(ch.Destination)
                                   || storedRecipients.Contains(ch.Destination);
-                var member = await ResolveInAppRecipientAsync(members, db.TenantId, ch.Destination, storedRecipients, subjectId, ct);
+                var member = await ResolveInAppRecipientAsync(members, db.TenantId, ch.Destination, storedRecipients, subjectId, now, ct);
                 if (member is null)
                 {
                     return goesToSaver
-                        ? $"A {WireName(ch.ChannelType)} channel without a member to name is "
+                        ? $"A {EnumWireNames<ChannelType>.Of(ch.ChannelType)} channel without a member to name is "
                             + "delivered to the member who saves it, and this caller is not a "
                             + "member of this site."
-                        : $"A {WireName(ch.ChannelType)} channel's destination must be the subject "
+                        : $"A {EnumWireNames<ChannelType>.Of(ch.ChannelType)} channel's destination must be the subject "
                             + $"id of a member of this site; got '{ch.Destination}'.";
                 }
 
@@ -109,21 +113,24 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
                 ch.Destination = await ResolveLinkedPlatformUserIdAsync(db, platform, subjectId, ct);
                 if (ch.Destination is null)
                 {
-                    var name = char.ToUpperInvariant(platform[0]) + platform[1..];
-                    return $"No linked {name} account for this user. Link {name} under "
-                        + $"Connectors & Apps, or enter a {name} user ID as the destination.";
+                    var name = PlatformDisplayName(platform);
+                    return platform == "whatsapp"
+                        ? "No linked WhatsApp account for this user. Send /connect to the Nocturne bot "
+                            + "in WhatsApp, or enter a WhatsApp number as the destination."
+                        : $"No linked {name} account for this user. Link {name} under "
+                            + $"Connectors & Apps, or enter a {name} user ID as the destination.";
                 }
             }
 
             if (ChannelDestinations.RequiresDestination(ch.ChannelType)
                 && string.IsNullOrWhiteSpace(ch.Destination))
             {
-                return $"A {WireName(ch.ChannelType)} channel requires a destination.";
+                return $"A {EnumWireNames<ChannelType>.Of(ch.ChannelType)} channel requires a destination.";
             }
 
             if (!ChannelDestinations.IsWellFormed(ch.ChannelType, ch.Destination))
             {
-                return $"A {WireName(ch.ChannelType)} channel's destination must be "
+                return $"A {EnumWireNames<ChannelType>.Of(ch.ChannelType)} channel's destination must be "
                     + $"{ChannelDestinations.DescribeDestination(ch.ChannelType)}; "
                     + $"got '{ch.Destination}'.";
             }
@@ -150,7 +157,7 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
         var bytes = System.Text.Encoding.UTF8.GetByteCount(secret);
         return bytes <= SecretMaxBytes
             ? null
-            : $"A {WireName(ch.ChannelType)} channel's signing secret must be at most "
+            : $"A {EnumWireNames<ChannelType>.Of(ch.ChannelType)} channel's signing secret must be at most "
                 + $"{SecretMaxBytes} bytes once UTF-8 encoded; got {bytes}.";
     }
 
@@ -194,12 +201,8 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
             return null;
         }
 
-        var tenantId = db.TenantId;
-        return await db.ChatIdentityDirectory
-            .Where(d => d.TenantId == tenantId
-                        && d.NocturneUserId == subjectId.Value
-                        && d.Platform == platform
-                        && d.IsActive)
+        return await ChatIdentityDirectoryService.ReachableLinksOfTenant(db, db.TenantId)
+            .Where(d => d.NocturneUserId == subjectId.Value && d.Platform == platform)
             .OrderBy(d => d.CreatedAt)
             .Select(d => d.PlatformUserId)
             .FirstOrDefaultAsync(ct);
@@ -217,10 +220,10 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
     /// </remarks>
     private static async Task<Guid?> ResolveInAppRecipientAsync(
         ITenantMembershipRepository members, Guid tenantId, string? destination, IReadOnlySet<string> storedRecipients,
-        Guid? subjectId, CancellationToken ct)
+        Guid? subjectId, DateTime now, CancellationToken ct)
     {
         if (!string.IsNullOrWhiteSpace(destination)
-            && await InAppRecipients.ResolveAsync(members, tenantId, destination, ct) is { } named)
+            && await InAppRecipients.ResolveAsync(members, tenantId, destination, now, ct) is { } named)
         {
             return named;
         }
@@ -230,7 +233,7 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
             return null;
         }
 
-        return await InAppRecipients.ResolveAsync(members, tenantId, subjectId?.ToString(), ct);
+        return await InAppRecipients.ResolveAsync(members, tenantId, subjectId?.ToString(), now, ct);
     }
 
     /// <summary>The in-app recipients stored on <paramref name="channels"/>.</summary>
@@ -239,26 +242,71 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
 
     public static readonly IReadOnlySet<string> NoStoredRecipients = new HashSet<string>();
 
-    /// <summary>Serialised name of a channel type, so error text matches the request wire format.</summary>
-    private static string WireName(ChannelType channelType) =>
-        JsonSerializer.Serialize(channelType).Trim('"');
+    /// <summary>A chat platform's name as a person reads it.</summary>
+    internal static string PlatformDisplayName(string platform) => platform switch
+    {
+        "whatsapp" => "WhatsApp",
+        _ => char.ToUpperInvariant(platform[0]) + platform[1..],
+    };
 
     /// <summary>
-    /// The channel as stored. A secret omitted from the request keeps the one stored against this
-    /// channel type and destination (<see cref="AlertRuleChannelWrite.KeepsStoredSecret"/>); one
-    /// that is empty once trimmed clears it.
+    /// The channels as stored, once <see cref="ResolveAndValidateAsync"/> has accepted them. A
+    /// secret omitted from the request keeps the one stored against its channel type and
+    /// destination (<see cref="AlertRuleChannelWrite.KeepsStoredSecret"/>); one that is empty once
+    /// trimmed clears it.
     /// </summary>
-    public AlertRuleChannelWrite ToWrite(CreateAlertRuleChannelRequest req) => new(
-        req.ChannelType,
-        req.Destination ?? string.Empty,
-        req.DestinationLabel,
-        SerializeMetadata(req.Metadata),
-        Secret: req.Secret is null ? null : EncryptSecret(req.Secret),
-        KeepsStoredSecret: req.Secret is null);
+    /// <remarks>
+    /// A channel whose destination was typed in is stamped with <paramref name="saverId"/>, the
+    /// caller, and <paramref name="saverAccessEndsAt"/>, when the caller's access ends
+    /// (<see cref="Extensions.HttpContextExtensions.CallerAccessEndsAt"/>), so it stops then; a
+    /// write no member makes stamps nothing. The repository keeps the stamps of a channel the rule
+    /// already holds (<see cref="AlertRuleChannelWrite.AddedBySubjectId"/>). A direct message is
+    /// stamped with the member its linked account belongs to, read from the chat links of
+    /// <paramref name="db"/>'s tenant, so it can still name them once the link is gone.
+    /// </remarks>
+    public async Task<List<AlertRuleChannelWrite>> ToWritesAsync(
+        IEnumerable<CreateAlertRuleChannelRequest> requests,
+        Guid? saverId,
+        DateTime? saverAccessEndsAt,
+        NocturneDbContext db,
+        CancellationToken ct)
+    {
+        var channels = requests.ToList();
+        var links = new Dictionary<(string Platform, string PlatformUserId), Guid>();
+        if (channels.Any(c => ChannelDestinations.ResolvesFromLinkedIdentity(c.ChannelType)))
+        {
+            foreach (var link in await ChatIdentityDirectoryService.LinksOfTenant(db, db.TenantId)
+                         .AsNoTracking()
+                         .Select(d => new { d.Platform, d.PlatformUserId, d.NocturneUserId })
+                         .ToListAsync(ct))
+                links.TryAdd((link.Platform, link.PlatformUserId), link.NocturneUserId);
+        }
 
-    /// <inheritdoc cref="ToWrite(CreateAlertRuleChannelRequest)"/>
-    public List<AlertRuleChannelWrite> ToWrites(IEnumerable<CreateAlertRuleChannelRequest> requests) =>
-        requests.Select(ToWrite).ToList();
+        return channels.Select(req =>
+        {
+            var destination = req.Destination ?? string.Empty;
+            var mode = ChannelDestinations.ModeOf(req.ChannelType);
+            Guid? recipient = mode == ChannelDestinationMode.LinkedIdentity
+                              && links.TryGetValue(
+                                  (ChannelDestinations.PlatformOf(req.ChannelType)!,
+                                   ChannelDestinations.LinkKey(req.ChannelType, destination)),
+                                  out var linked)
+                ? linked
+                : null;
+            var stamped = ChannelDestinations.IsTypedIn(req.ChannelType, recipient) && saverId is not null;
+            return new AlertRuleChannelWrite(
+                req.ChannelType,
+                destination,
+                AddedBySubjectId: stamped ? saverId : null,
+                StopsAt: stamped ? saverAccessEndsAt : null,
+                RecipientSubjectId: recipient,
+                req.DestinationLabel,
+                SerializeMetadata(req.Metadata),
+                Secret: req.Secret is null ? null : EncryptSecret(req.Secret),
+                KeepsStoredSecret: req.Secret is null,
+                FromLevel: req.FromLevel);
+        }).ToList();
+    }
 
     /// <summary>
     /// Ciphertext for a caller-supplied secret, or null when it is blank. Surrounding whitespace is

@@ -9,7 +9,7 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 
 /// <summary>
 /// Resolves the scheduled basal rate at a given time by loading the active <see cref="Core.Models.V4.BasalSchedule"/>
-/// and applying CCP percentage scaling.
+/// and applying CCP percentage scaling. Where no schedule is in force there is no rate.
 /// </summary>
 internal sealed class BasalRateResolver : IBasalRateResolver
 {
@@ -19,8 +19,6 @@ internal sealed class BasalRateResolver : IBasalRateResolver
     private readonly IActiveProfileResolver _activeProfileResolver;
     private readonly ProfileVersionCache _versions;
     private readonly ILogger<BasalRateResolver> _logger;
-
-    private const double DefaultBasalRate = 1.0;
 
     public BasalRateResolver(
         IBasalScheduleRepository repo,
@@ -38,8 +36,10 @@ internal sealed class BasalRateResolver : IBasalRateResolver
         _logger = logger;
     }
 
-    public async Task<double> GetBasalRateAsync(long timeMills, string? specProfile = null, CancellationToken ct = default)
-        => await FindAsync(timeMills, specProfile, ct) ?? DefaultBasalRate;
+    public async Task<double?> GetBasalRateAsync(long timeMills, string? specProfile = null, CancellationToken ct = default) =>
+        RateOf(await ActiveSchedule.ResolveAsync(
+            timeMills, specProfile, _activeProfileResolver, _repo, _versions,
+            s => s.Entries, s => s.Basal, _therapyRepo, _patientRecordRepo, ct));
 
     public async Task<IReadOnlyList<double?>> FindBasalRatesAsync(
         IReadOnlyList<long> timesMills, CancellationToken ct = default)
@@ -60,11 +60,6 @@ internal sealed class BasalRateResolver : IBasalRateResolver
         return rates;
     }
 
-    private async Task<double?> FindAsync(long timeMills, string? specProfile, CancellationToken ct) =>
-        RateOf(await ActiveSchedule.ResolveAsync(
-            timeMills, specProfile, _activeProfileResolver, _repo, _versions,
-            s => s.Entries, s => s.Basal, _therapyRepo, _patientRecordRepo, ct));
-
     private static double? RateOf(ActiveSchedule.At<ScheduleEntry>? schedule)
     {
         if (schedule is null
@@ -80,7 +75,7 @@ internal sealed class BasalRateResolver : IBasalRateResolver
     /// Each time reads the schedule and timezone versions in force at it, so a profile upload inside
     /// the range applies from its own start. A time outside the range reads the span nearest it.
     /// </remarks>
-    public async Task<Func<long, double>> BuildResolverAsync(
+    public async Task<Func<long, double?>> BuildResolverAsync(
         long fromMs, long toMs, CancellationToken ct = default)
     {
         var spans = await _activeProfileResolver.GetProfileSpansForRangeAsync(fromMs, toMs, ct);
@@ -112,7 +107,7 @@ internal sealed class BasalRateResolver : IBasalRateResolver
         return timeMills =>
         {
             if (SpanAt(spans, timeMills) is not { } span)
-                return DefaultBasalRate;
+                return null;
 
             var at = timeMills.ToUtcDateTime();
             var store = stores[span.ProfileName];
@@ -127,12 +122,9 @@ internal sealed class BasalRateResolver : IBasalRateResolver
                 ? snapshot.Basal
                 : ProfileVersionCache.ActiveAt(store.Basal, at)?.Entries;
 
-            if (entries is null)
-                return DefaultBasalRate;
-
-            var secondsFromMidnight = ScheduleEntryTime.SecondsOfDay(shiftedMills, tz);
-            var value = ScheduleResolution.FindValueAtTime(entries, secondsFromMidnight)
-                ?? DefaultBasalRate;
+            if (entries is null
+                || ScheduleResolution.FindValueAtTime(entries, ScheduleEntryTime.SecondsOfDay(shiftedMills, tz)) is not { } value)
+                return null;
 
             return adjustment is not null
                 ? value * adjustment.Percentage / 100.0

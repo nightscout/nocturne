@@ -1,0 +1,272 @@
+{
+  "schema_version": 1,
+  "name": "snooze-policy-read-per-field",
+  "description": "the policy is read per field: a bad field takes its default alone and marks the policy malformed; text is parsed as the stored JSON; a snooze section that is not an object, or text that is not JSON, is the default marked malformed; blank text and a configuration without a snooze section are the default",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "condition_met": true
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:00:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 5,
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": "yes",
+            "maxCount": 100
+          }
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:05:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": "yes",
+            "maxCount": 100
+          }
+        },
+        "readings": [
+          {
+            "at": "2026-01-05T11:54:00Z",
+            "mgdl": 50
+          },
+          {
+            "at": "2026-01-05T11:59:00Z",
+            "mgdl": 60
+          },
+          {
+            "at": "2026-01-05T12:04:00Z",
+            "mgdl": 75
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:06:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 5,
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 100,
+            "smartSnoozeExtendMinutes": 0
+          }
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:11:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 100,
+            "smartSnoozeExtendMinutes": 0
+          }
+        },
+        "readings": [
+          {
+            "at": "2026-01-05T12:00:00Z",
+            "mgdl": 50
+          },
+          {
+            "at": "2026-01-05T12:05:00Z",
+            "mgdl": 60
+          },
+          {
+            "at": "2026-01-05T12:10:00Z",
+            "mgdl": 75
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:21:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "client_configuration": "{\"snooze\":{\"smartSnooze\":true,\"maxCount\":-1,\"smartSnoozeExtendMinutes\":2.5}}",
+        "readings": [
+          {
+            "at": "2026-01-05T12:10:00Z",
+            "mgdl": 50
+          },
+          {
+            "at": "2026-01-05T12:15:00Z",
+            "mgdl": 60
+          },
+          {
+            "at": "2026-01-05T12:20:00Z",
+            "mgdl": 75
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_force_close",
+      "now": "2026-01-05T12:22:00Z",
+      "reason": "manual"
+    },
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:23:00Z",
+      "condition_met": true
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:23:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 5,
+        "client_configuration": "{\"snooze\":{\"smartSnooze\":true}}"
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:28:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "client_configuration": "{\"snooze\":{\"smartSnooze\":true}}",
+        "readings": [
+          {
+            "at": "2026-01-05T12:17:00Z",
+            "mgdl": 50
+          },
+          {
+            "at": "2026-01-05T12:22:00Z",
+            "mgdl": 60
+          },
+          {
+            "at": "2026-01-05T12:27:00Z",
+            "mgdl": 75
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:38:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "client_configuration": "{not json",
+        "readings": [
+          {
+            "at": "2026-01-05T12:27:00Z",
+            "mgdl": 50
+          },
+          {
+            "at": "2026-01-05T12:32:00Z",
+            "mgdl": 60
+          },
+          {
+            "at": "2026-01-05T12:37:00Z",
+            "mgdl": 75
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:39:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 5,
+        "client_configuration": {
+          "snooze": true
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:44:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "client_configuration": {
+          "snooze": true
+        },
+        "readings": [
+          {
+            "at": "2026-01-05T12:33:00Z",
+            "mgdl": 50
+          },
+          {
+            "at": "2026-01-05T12:38:00Z",
+            "mgdl": 60
+          },
+          {
+            "at": "2026-01-05T12:43:00Z",
+            "mgdl": 75
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:45:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 5,
+        "client_configuration": "  "
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:45:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 5,
+        "client_configuration": {
+          "other": 1
+        }
+      }
+    }
+  ]
+}

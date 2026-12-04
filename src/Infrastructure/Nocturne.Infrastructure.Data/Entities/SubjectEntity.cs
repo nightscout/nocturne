@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.Infrastructure.Data.Entities;
 
@@ -36,7 +37,46 @@ public class SubjectEntity : IEntityTimestamped
     /// </summary>
     [MaxLength(255)]
     [Column("email")]
-    public string? Email { get; set; }
+    public string? Email { get; private set; }
+
+    /// <summary>
+    /// When <see cref="Email"/> was confirmed as an address its owner controls; null while it is
+    /// unconfirmed. Written only by <see cref="SetEmail"/> and <see cref="ConfirmEmail"/>.
+    /// </summary>
+    [Column("email_confirmed_at")]
+    public DateTime? EmailConfirmedAt { get; private set; }
+
+    /// <summary>
+    /// Stores <paramref name="email"/> as the address. A different address, or none, clears
+    /// <see cref="EmailConfirmedAt"/>: the confirmation was for the old address and says nothing
+    /// about the new one. The same address (<see cref="EmailAddresses.AreSame"/>) keeps it. Every write of the address
+    /// goes through here. Returns whether the address changed, in which case the caller's save
+    /// must write both columns as a pair. A remote account (<see cref="Kind"/>) stores none: an
+    /// address confirmed here is a way to be sent a recovery link.
+    /// </summary>
+    public bool SetEmail(string? email)
+    {
+        if (!AccountOfThisServer.Is(Kind))
+            return false;
+
+        var changed = !EmailAddresses.AreSame(Email, email);
+        if (changed)
+            EmailConfirmedAt = null;
+        Email = email;
+        return changed;
+    }
+
+    /// <summary>
+    /// Confirms the address at <paramref name="now"/> when <paramref name="email"/> is the one
+    /// stored, and returns whether it is. An address already confirmed keeps its first time.
+    /// </summary>
+    public bool ConfirmEmail(string? email, DateTime now)
+    {
+        if (!EmailAddresses.AreSame(Email, email))
+            return false;
+        EmailConfirmedAt ??= now;
+        return true;
+    }
 
     /// <summary>
     /// Notes or description about this subject
@@ -67,6 +107,25 @@ public class SubjectEntity : IEntityTimestamped
     /// </remarks>
     [Column("is_demo_subject")]
     public bool IsDemoSubject { get; set; }
+
+    /// <summary>
+    /// Which server the account belongs to. Written with the row and never changed; only
+    /// <see cref="NewRemote"/> makes a remote account.
+    /// </summary>
+    [MaxLength(16)]
+    [Column("kind")]
+    public SubjectKind Kind { get; private set; }
+
+    /// <summary>Where a remote account's home is; null for a local account.</summary>
+    public RemoteAccountEntity? RemoteAccount { get; set; }
+
+    /// <summary>
+    /// A remote account named <paramref name="name"/>: active, with no username, address or
+    /// credential. Only <c>RemoteAccountRepository</c> stores one, with its
+    /// <see cref="RemoteAccountEntity"/>.
+    /// </summary>
+    public static SubjectEntity NewRemote(Guid id, string name) =>
+        new() { Id = id, Name = name, Kind = SubjectKind.Remote };
 
     /// <summary>
     /// System tracking: when record was created
@@ -165,4 +224,7 @@ public class SubjectEntity : IEntityTimestamped
     /// OIDC provider identities linked to this subject
     /// </summary>
     public ICollection<SubjectOidcIdentityEntity> OidcIdentities { get; set; } = new List<SubjectOidcIdentityEntity>();
+
+    /// <summary>The sites that stopped this subject reaching them through any team.</summary>
+    public ICollection<TeamSiteBlockEntity> TeamSiteBlocks { get; set; } = new List<TeamSiteBlockEntity>();
 }

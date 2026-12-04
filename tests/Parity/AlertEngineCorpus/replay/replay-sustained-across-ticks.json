@@ -8,17 +8,16 @@
       "name": "rule-1",
       "condition_type": "sustained",
       "condition_params": {
+        "schema_version": 2,
         "minutes": 15,
         "child": {
           "type": "threshold",
           "threshold": {
-            "direction": "below",
-            "value": 70
+            "value": 70,
+            "operator": "<"
           }
         }
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     }
   ],

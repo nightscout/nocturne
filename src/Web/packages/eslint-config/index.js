@@ -48,6 +48,26 @@ const BUILD_OUTPUT = ["build/", ".svelte-kit/", "dist/"];
 // The files the shadcn plugin is registered for; a block naming a shadcn rule must stay within them.
 export const SHADCN_FILES = ["**/*.svelte", "**/*.ts"];
 
+// A remote query's `error` is the unwrapped App.Error body, never an HttpError, so
+// isHttpError is false on it whatever the API answered. Only a rejected await or a caught
+// command error is an HttpError.
+const QUERY_ERROR_MESSAGE = "A query's `error` is the plain error body, not an HttpError, so isHttpError is always false on it. Read the status with errorStatus (in the app, from #lib/forms/submit-error.js).";
+const QUERY_ERROR_SYNTAX = [
+  {
+    selector: 'CallExpression[callee.name="isHttpError"][arguments.0.type="MemberExpression"][arguments.0.property.name="error"]',
+    message: QUERY_ERROR_MESSAGE
+  },
+  {
+    selector: 'CallExpression[callee.name="isHttpError"][arguments.0.type="ChainExpression"][arguments.0.expression.property.name="error"]',
+    message: QUERY_ERROR_MESSAGE
+  }
+];
+
+const queryErrorRules = {
+  files: ["**/*.ts"],
+  rules: { "no-restricted-syntax": ["error", ...QUERY_ERROR_SYNTAX] }
+};
+
 // svelte-check types the bindings destructured from $props<T>() as any inside the
 // component. Beside a top-level binding named after a rune, svelte-check reads that
 // rune's other calls as store reads and leaves them untyped.
@@ -56,6 +76,7 @@ const COMPONENT_SCRIPT_SYNTAX = [
     selector: 'CallExpression[callee.name="$props"][typeArguments]',
     message: "Type props with an interface: `let { a, b }: Props = $props()`. With $props<T>() svelte-check types the destructured props as any."
   },
+  ...QUERY_ERROR_SYNTAX,
   ...["state", "derived", "effect", "props"].flatMap((rune) =>
     [
       `VariableDeclaration > VariableDeclarator[id.name="${rune}"]`,
@@ -122,7 +143,9 @@ const typeRules = {
 
 // A barrel import makes Vite compile all ~3,600 icons for SSR; a per-icon path compiles one.
 const LUCIDE_ICON_HINT = 'Import each icon from its own file: `import Bell from "@lucide/svelte/icons/bell"`.';
-const iconImports = {
+// Flat config replaces a rule's options wholesale, so a package's own restrictions are merged
+// in here rather than set in a later block.
+const iconImports = ({ paths = [], patterns = [] } = {}) => ({
   rules: {
     "@typescript-eslint/no-restricted-imports": [
       "error",
@@ -130,15 +153,17 @@ const iconImports = {
         paths: [
           { name: "lucide-svelte", message: `lucide-svelte is deprecated; use @lucide/svelte. ${LUCIDE_ICON_HINT}` },
           { name: "@lucide/svelte", allowTypeImports: true, message: LUCIDE_ICON_HINT },
-          { name: "@lucide/svelte/icons", allowTypeImports: true, message: LUCIDE_ICON_HINT }
+          { name: "@lucide/svelte/icons", allowTypeImports: true, message: LUCIDE_ICON_HINT },
+          ...paths
         ],
         patterns: [
-          { group: ["lucide-svelte/*"], message: `lucide-svelte is deprecated; use @lucide/svelte. ${LUCIDE_ICON_HINT}` }
+          { group: ["lucide-svelte/*"], message: `lucide-svelte is deprecated; use @lucide/svelte. ${LUCIDE_ICON_HINT}` },
+          ...patterns
         ]
       }
     ]
   }
-};
+});
 
 // Tests read fixtures and sources under the repo and build patterns from their own
 // identifiers; neither path nor pattern comes from a request, so every finding here
@@ -204,7 +229,8 @@ export function nodeConfig({ ignores = [] } = {}) {
     { languageOptions: { globals: { ...globals.node } } },
     { ignores: [...BUILD_OUTPUT, ...ignores] },
     typeRules,
-    iconImports,
+    queryErrorRules,
+    iconImports(),
     testFilePolicy
   );
 }
@@ -218,13 +244,16 @@ export function nodeConfig({ ignores = [] } = {}) {
  * as a package's contracts. `shadcnSettings` is `settings.shadcn`, for a package whose
  * components.json does not name the component directory. `rawButtonFiles` are globs
  * where a raw <button> is allowed, for a surface drawn in a palette no Button variant
- * carries; raw inputs, selects and textareas stay errors there.
+ * carries; raw inputs, selects and textareas stay errors there. `restrictedImports` adds
+ * `paths` and `patterns` to @typescript-eslint/no-restricted-imports, for a package that
+ * must not reach for some modules.
  *
  * @param {{
  *   componentDirs?: string[],
  *   noRestyle?: Record<string, unknown>,
  *   shadcnSettings?: Record<string, unknown>,
  *   rawButtonFiles?: string[],
+ *   restrictedImports?: { paths?: unknown[], patterns?: unknown[] },
  *   ignores?: string[]
  * }} [options]
  */
@@ -233,6 +262,7 @@ export function svelteConfig({
   noRestyle = { allow: ["layout"] },
   shadcnSettings,
   rawButtonFiles = [],
+  restrictedImports,
   ignores = []
 } = {}) {
   return ts.config(
@@ -303,7 +333,8 @@ export function svelteConfig({
         ]
       : []),
     typeRules,
-    iconImports,
+    queryErrorRules,
+    iconImports(restrictedImports),
     testFilePolicy,
     {
       // Flat config replaces no-restricted-syntax's options wholesale, so every .svelte

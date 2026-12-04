@@ -23,13 +23,11 @@ aspire run
 # Build solution
 dotnet build
 
-# Run unit tests (excludes integration/performance)
-dotnet test --filter "Category!=Integration&Category!=Performance"
+# Run tests: only the ones near your change, always through the gate (see Testing)
+scripts/test-gate.sh dotnet tests/Unit/Nocturne.API.Tests "FullyQualifiedName~EntryServiceTests"
+scripts/test-gate.sh web-changed
 
-# Run integration tests (requires Docker; Testcontainers starts what each suite needs)
-dotnet test --filter "Category=Integration"
-
-# End-to-end suite: production images in docker compose, vitest API + Playwright web specs
+# End-to-end suite (CI only for agents): production images in docker compose, vitest API + Playwright web specs
 cd e2e && pnpm install && pnpm e2e     # build changed images, up, run all, down
 cd e2e && pnpm e2e:up                  # leave the stack up; prints URL, token, connection string
 cd e2e && pnpm e2e:upgrade             # latest release -> this checkout on one database
@@ -54,7 +52,7 @@ src/
 ├── Connectors/                # Data source integrations (Dexcom, Glooko, Libre, etc.)
 ├── Core/
 │   ├── Nocturne.Core.Clinical     # Clinical calculators (statistics, IOB/COB, sleep)
-│   ├── Nocturne.Core.Contracts    # Service interfaces
+│   ├── Nocturne.Core.Contracts    # Interfaces used across projects
 │   ├── Nocturne.Core.Models       # Domain models
 │   ├── Nocturne.Core.Constants    # Shared constants (ServiceNames)
 │   └── oref                       # Oref rust library
@@ -74,15 +72,41 @@ tests/
 
 ## Key Patterns
 
-### Service Interface Pattern
+### Layers and where an interface lives
 
-Services are defined in `Core.Contracts` and registered as scoped:
+The dependency rule: nothing in `Core` references `Infrastructure`, `Connectors` or the API, and neither
+`Infrastructure` nor `Connectors` references the API. The API project is the host and also holds the application
+layer: `src/API/Nocturne.API/Services/` is the use cases, and `Controllers/` translates HTTP to them. A controller
+depends on services; a service never names a controller namespace (`ServicesDoNotNameControllersGuardTests`).
+
+Where a service interface goes follows from who is on the other side of it:
+
+- Anything outside the API implements or consumes it (Infrastructure, a connector, another host): it lives in
+  `Core.Contracts`.
+- Only host services and controllers use it: it lives beside its service in `Services/`.
+- A contract whose types live in `Core.Clinical` cannot be in `Core.Contracts`, which does not reference it. It lives
+  beside its service.
+
+Caching follows the second case. `ICacheService` (`Infrastructure.Cache`) is the store, usable from any layer.
+`ITenantCache` is the host's policy over it: every key names the tenant and the reader partition, so only readers who
+see the same rows share a value. Only host code uses it; Infrastructure clears it through
+`ILegacyReadCacheInvalidation` in `Core.Contracts`, which the host implements. What a cached value may contain is
+stated on `ITenantCache`.
 
 ```csharp
 // Interface: src/Core/Nocturne.Core.Contracts/Entries/IEntryService.cs
 // Implementation: src/API/Nocturne.API/Services/Entries/EntryService.cs
 builder.Services.AddScoped<IEntryService, EntryService>();
 ```
+
+### Where a request or response type lives
+
+- Used by one controller: in that controller's file.
+- Used by a service or by a second controller: in `src/API/Nocturne.API/Models/`.
+- `Core.Models` holds domain types only, not request or response shapes.
+
+The rule applies to new code and to a type you are already moving. Do not move types only to satisfy it: a type's name
+reaches the generated TypeScript client, and its namespace does not.
 
 ### Nightscout Endpoint Compatibility
 
@@ -124,7 +148,31 @@ Domain models use **mills-first** timestamps - Unix milliseconds is canonical:
 - **xUnit** + **FluentAssertions** + **Moq**
 - Tests mirror source structure: `tests/Unit/Nocturne.{Project}.Tests/`
 - Use `[Trait("Category", "Integration")]` for integration tests
-- Integration tests use `WebApplicationFactory` (see `ApiFactory`) and one shared Testcontainers Postgres per test process (`SharedPostgres`)
+- Integration tests use `WebApplicationFactory` (see `ApiFactory`) and `SharedPostgres`
+  (`tests/Shared/.../SharedPostgres.cs`, migrated once, cloned per fixture): one Testcontainers
+  Postgres per test process, or, with `NOCTURNE_TEST_PG` set, databases of the process's own on
+  that server
+
+### Running tests locally
+
+Many agents share one machine. Run tests only through `scripts/test-gate.sh`, and only the tests
+near your change. The gate holds one of a few machine-wide slots while it builds and tests, puts
+every test process's databases on one shared Postgres container (`nocturne-test-pg`, handed to
+`SharedPostgres` as `NOCTURNE_TEST_PG`), and prints the summary and the failing tests with the path
+of the full log, so a failure never needs a second run to read.
+
+```bash
+scripts/test-gate.sh dotnet tests/Unit/Nocturne.API.Tests "FullyQualifiedName~EntryServiceTests"
+scripts/test-gate.sh dotnet tests/Integration/Nocturne.API.Tests "FullyQualifiedName~TempBasalCancelIntegrationTests"
+scripts/test-gate.sh web src/lib/components/Foo.svelte.test.ts   # browser component tests
+scripts/test-gate.sh web-changed                                  # those related to this branch
+scripts/test-gate.sh web-unit src/lib/utils/foo.test.ts           # the app's node unit tests
+scripts/test-gate.sh slots                                        # who holds the slots
+```
+
+The full suites and e2e run in CI, at the same time as the hostile review: do not run them locally
+first. Never run an unfiltered `dotnet test` on a whole solution locally. `full-dotnet` and
+`full-web` exist for the rare case that needs them; `scripts/test-gate.sh --help` lists every mode.
 
 ### End-to-end tests
 
@@ -135,8 +183,8 @@ image from the SDK container build and the web image from `Dockerfile.web` in
 vitest specs against the API (`e2e/src/api`) and Playwright specs against the web app
 (`e2e/src/web`). Each test seeds its own tenant through the dev-only seed endpoints, which the
 API image exposes only because the compose file sets `NOCTURNE_ENABLE_DEV_ONLY_ENDPOINTS=true`;
-it defaults off. No test anywhere starts Aspire. Details, including adding a fake vendor, are in
-`tests/README.md`.
+it defaults off. No test anywhere starts Aspire. It runs in CI only. Details, including adding a
+fake vendor, are in `tests/README.md`.
 
 ## Web Frontend
 

@@ -7,7 +7,8 @@ use std::ffi::{CStr, CString, c_char};
 use serde_json::Value;
 
 use crate::{
-    envelope, envelope_string, error_json, replay_envelope, tracker_envelope, validate_envelope,
+    envelope, envelope_string, error_json, migrate_envelope, replay_envelope, tracker_envelope,
+    validate_envelope,
 };
 
 type Handler = fn(&str) -> Result<Value, String>;
@@ -51,6 +52,29 @@ pub extern "C" fn nocturne_alerts_version() -> *mut c_char {
 #[unsafe(no_mangle)]
 pub extern "C" fn nocturne_alerts_tzdb_version() -> *mut c_char {
     into_c_string(nocturne_alerts_core::TZDB_VERSION.to_owned())
+}
+
+/// How far ahead of `now` an anchor may be and still read as `now`, in whole
+/// milliseconds (engine-semantics.md §5.4). A host selects the newest reading
+/// for an alert context by the same bound.
+#[unsafe(no_mangle)]
+pub extern "C" fn nocturne_alerts_clock_tolerance_ms() -> i64 {
+    nocturne_alerts_core::clock_anomaly::CLOCK_TOLERANCE.num_milliseconds()
+}
+
+/// How long a rule may hold before its hold is reported, in whole
+/// milliseconds (engine-semantics.md §6.4). A host that evaluates on a timer
+/// evaluates a held rule once its hold has lasted this long.
+#[unsafe(no_mangle)]
+pub extern "C" fn nocturne_alerts_hold_bound_ms() -> i64 {
+    nocturne_alerts_core::excursion::HOLD_BOUND.num_milliseconds()
+}
+
+/// How far before `now` a host fetches readings for a lapsed snooze's trend
+/// gate, in whole milliseconds (engine-semantics.md §6.5).
+#[unsafe(no_mangle)]
+pub extern "C" fn nocturne_alerts_snooze_trend_history_ms() -> i64 {
+    nocturne_alerts_core::lifecycle::TREND_HISTORY.num_milliseconds()
 }
 
 /// Evaluates one rule for one tick. Free the result with
@@ -168,6 +192,18 @@ pub unsafe extern "C" fn nocturne_alerts_validate(request_json: *const c_char) -
     unsafe { entry(request_json, "request", validate_envelope::validate) }
 }
 
+/// Rewrites one stored schema 1 condition tree as schema 2. Free the result
+/// with [`nocturne_alerts_free_string`].
+///
+/// # Safety
+/// `request_json` must be null or a NUL-terminated string valid for reads for
+/// the duration of the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nocturne_alerts_migrate(request_json: *const c_char) -> *mut c_char {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { entry(request_json, "request", migrate_envelope::migrate) }
+}
+
 /// Advances one rule's excursion tracker for one evaluation, without
 /// evaluating a condition tree. Free the result with
 /// [`nocturne_alerts_free_string`].
@@ -216,6 +252,31 @@ pub unsafe extern "C" fn nocturne_alerts_tracker_close_elapsed_hysteresis(
             tracker_envelope::close_elapsed_hysteresis,
         )
     }
+}
+
+/// Applies one action (acknowledge, snooze, a lapsed snooze, a supersession,
+/// a repeat) to one rule's open excursion. Free the result with
+/// [`nocturne_alerts_free_string`].
+///
+/// # Safety
+/// `request_json` must be null or a NUL-terminated string valid for reads for
+/// the duration of the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nocturne_alerts_tracker_act(request_json: *const c_char) -> *mut c_char {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { entry(request_json, "request", tracker_envelope::act) }
+}
+
+/// Reads a rule's snooze policy. Free the result with
+/// [`nocturne_alerts_free_string`].
+///
+/// # Safety
+/// `request_json` must be null or a NUL-terminated string valid for reads for
+/// the duration of the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nocturne_alerts_snooze_policy(request_json: *const c_char) -> *mut c_char {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { entry(request_json, "request", tracker_envelope::snooze_policy) }
 }
 
 /// Replays a rule set over a series of ticks. Free the result with

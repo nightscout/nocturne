@@ -1,5 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
-using Nocturne.Core.Contracts.Auth;
+using Nocturne.API.Controllers.V4.Base;
 
 namespace Nocturne.API.Extensions;
 
@@ -24,6 +24,6 @@ public static class PasskeyCeremonyHostExtensions
 
         return detail == null
             ? null
-            : controller.Problem(detail: detail, statusCode: 400, title: "Bad Request");
+            : controller.BadRequestProblem(detail);
     }
 }

@@ -1,16 +1,21 @@
 generatorName: typescript-fetch
 outputDir: ./out
+# The generator reads these at the top level only; package.json's repository comes from them, and npm
+# trusted publishing refuses a package whose repository is not this one.
+gitUserId: "nightscout"
+gitRepoId: "nocturne"
 globalProperties:
   skipFormModel: true
 additionalProperties:
   npmName: "@nightscoutfoundation/nocturne"
   npmVersion: "0.1.0"
-  gitUserId: "nightscout"
-  gitRepoId: "nocturne"
   supportsES6: true
   typescriptThreePlus: true
   withInterfaces: true
   useSingleRequestParameter: false
   prefixParameterInterfaces: true
-  licenseName: AGPL-3.0-only
+  licenseName: AGPL-3.0-or-later
+  # The README's License section links licenseInfo to licenseUrl; without them it is an empty link.
+  licenseInfo: AGPL-3.0-or-later
+  licenseUrl: https://www.gnu.org/licenses/agpl-3.0.html
   modelPropertyNaming: original

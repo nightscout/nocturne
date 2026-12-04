@@ -48,6 +48,8 @@ declare global {
 			issues?: RustValidationIssue[];
 			/** The stable machine code of the problem, when the rejection carried one. */
 			code?: string;
+			/** The server's messages for each field it refused, keyed as the API names the field. */
+			fields?: Record<string, string[]>;
 		}
 		type TenantStatus = TenantStatusResponse;
 		/** How this request's status call settled: its body, or the failure the client threw. */
@@ -56,6 +58,17 @@ declare global {
 			apiClient: ApiClient;
 			/** Whether this request arrived on a public share host ({token}.share.{base-domain}). */
 			isShareHost: boolean;
+			/**
+			 * The tenant owner's presentation for a share or guest viewer, set by the root layout's
+			 * load, which runs before the page chunk the root classes are written into. Unset where
+			 * the layout did not run, or the viewer is neither.
+			 */
+			tenantPresentation?: UserDisplayPreferences | null;
+			/**
+			 * The sign-in address for this request, returning to the page it belongs to where that is
+			 * known. See `signInAddressForRequest`.
+			 */
+			signInAddress: () => string;
 			/**
 			 * Set-Cookie headers to append verbatim to the outgoing response, for the half of a
 			 * same-named pair SvelteKit's cookie jar cannot hold. See propagateAuthCookies.
@@ -102,6 +115,13 @@ declare global {
 			 */
 			refusedAsDemoSubject?: boolean;
 			/**
+			 * Whether the demo-subject gate also refuses the current user the staff writes (saved views
+			 * and personal flag rules)
+			 */
+			refusedStaffWritesAsDemoSubject?: boolean;
+			/** The demo persona the current user signed in as, null for any other user */
+			demoPersona?: string | null;
+			/**
 			 * Whether the current user is a platform administrator
 			 */
 			isPlatformAdmin: boolean;
@@ -110,6 +130,11 @@ declare global {
 			 * tenant the subject is not a member of (distinct from ordinary membership)
 			 */
 			isPlatformAccessGrant: boolean;
+			/**
+			 * Whether the current session was opened from a sign-in link someone else issued, so it
+			 * cannot change sign-in methods, credentials or sharing until the person signs in again
+			 */
+			isHandedOffSession?: boolean;
 			/**
 			 * Whether the current session is a guest link session (read-only, no subjectId)
 			 */
@@ -142,6 +167,10 @@ declare global {
 			limitTo24Hours?: boolean;
 			/** Whether the viewer is the demo visitor account, resolved by the root layout. */
 			refusedAsDemoSubject?: boolean;
+			/** Whether the viewer is also refused the staff writes, resolved by the root layout. */
+			refusedStaffWritesAsDemoSubject?: boolean;
+			/** The demo persona the viewer signed in as, resolved by the root layout. */
+			demoPersona?: string | null;
 		}
 		// Shallow-routing state. Dialogs key their browser-history entries here
 		// (see useDialogHistory) so the back button can dismiss them.
@@ -149,6 +178,18 @@ declare global {
 			[key: string]: unknown;
 		}
 		// interface Platform {}
+	}
+}
+
+declare global {
+	/** Safari before 14.1 names the Web Audio context with a prefix. */
+	interface Window {
+		webkitAudioContext?: typeof AudioContext;
+	}
+
+	/** The Audio Session API, in Safari 16.4 and later. */
+	interface Navigator {
+		audioSession?: { type: string };
 	}
 }
 

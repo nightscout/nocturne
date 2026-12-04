@@ -7,14 +7,28 @@ import SocketIOServer, {
   isShareHost,
   pickHandshakeHost,
   resolveTenantSlug,
+  overviewReads,
   SHARE_REALTIME_UNSUPPORTED,
 } from './socketio-server.js';
-import { signHandshakeTicket, type RealtimeGrant } from './handshake-ticket.js';
+import { signHandshakeTicket, signOverviewTicket, type RealtimeGrant } from './handshake-ticket.js';
 import MessageTranslator from './message-translator.js';
 import { LEGACY_DELTA_WINDOW_MS } from './legacy-delta.js';
 
 const SECRET = 'test-instance-key-0123456789';
 const TENANT_ID = '0198a3c4-7e21-7b10-9d2f-5c6e7f809a1b';
+const OTHER_TENANT_ID = '0198a3c4-7e21-7b10-9d2f-5c6e7f809a1c';
+const OVERVIEW_SUBJECT = '0a5f2c1e-1111-4222-8333-444455556666';
+
+/** One relay of each tracker and alarm event the overview row shows, as a tenant's SignalR client hands it over. */
+const overviewPingingRelays: Record<string, (relay: MessageTranslator) => void> = {
+  trackerUpdate: (relay) => relay.handleTrackerUpdate({ action: 'ack', instance: { id: 'tr1' } }),
+  trackerDefinitionUpdate: (relay) => relay.handleTrackerDefinitionUpdate({ id: 'td1' }),
+  alarm: (relay) => relay.handleAlarm('alarm', { level: 1, title: 'High' }),
+  urgent_alarm: (relay) => relay.handleAlarm('urgent_alarm', { level: 2, title: 'Urgent High' }),
+  clear_alarm: (relay) => relay.handleClearAlarm({ clear: true }),
+  'engine alarm': (relay) => relay.handleEngineAlarm('urgent_alarm', { level: 2, title: 'Urgent Low' }),
+  'engine clear alarm': (relay) => relay.handleEngineClearAlarm({ clear: true }),
+};
 
 /** The server, with `TENANT_ID` as the tenant every slug names. */
 function servingTenant(server: SocketIOServer): SocketIOServer {
@@ -527,8 +541,11 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     return { server, port: (http.address() as AddressInfo).port };
   }
 
-  /** Connects the way LoopFollow does: its token in the query, then an `authorize` carrying no credential. */
-  async function loopFollow(port: number, token: string) {
+  /**
+   * Connects the way LoopFollow does: its token in the query, then an `authorize` carrying no
+   * credential. `initialUpdates` holds the `dataUpdate`s that arrived before the ack, `updates` the rest.
+   */
+  async function loopFollow(port: number, token: string, authorize: Record<string, unknown> = {}) {
     const client = connectClient(`http://127.0.0.1:${port}`, {
       transports: ['websocket'],
       reconnection: false,
@@ -536,29 +553,49 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
       query: { token },
     });
     clients.push(client);
+    const initialUpdates: unknown[] = [];
     const updates: unknown[] = [];
+    let received = initialUpdates;
     const events: string[] = [];
-    client.on('dataUpdate', (payload: unknown) => updates.push(payload));
+    client.on('dataUpdate', (payload: unknown) => received.push(payload));
     client.onAny((event: string) => events.push(event));
     const disconnected = new Promise<void>((resolve) => client.once('disconnect', () => resolve()));
     await new Promise<void>((resolve) => client.once('connect_ack', () => resolve()));
-    const authorized: unknown = await client.emitWithAck('authorize', { client: 'LoopFollow', history: 1 });
-    return { client, updates, events, authorized, disconnected };
+    const authorized: unknown = await client.emitWithAck('authorize', { client: 'LoopFollow', history: 1, ...authorize });
+    events.push('ack');
+    received = updates;
+    return { client, initialUpdates, updates, events, authorized, disconnected };
   }
 
   const settle = (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms));
   const pastDeltaWindow = () => settle(LEGACY_DELTA_WINDOW_MS + 150);
 
-  function admitting(grant: Record<string, unknown>) {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve(grant) });
+  const DDATA = { sgvs: [{ _id: 'e1', sgv: 120, mills: 1000 }], treatments: [], devicestatus: [], food: [] };
+
+  /** Answers the admission with `grant`, and each other API path from `reads` (a status alone for a refusal). */
+  function admitting(grant: Record<string, unknown>, reads: Record<string, unknown> = { '/api/v2/ddata': DDATA }) {
+    const fetchMock = vi.fn((url: URL) => {
+      const body = url.pathname === '/api/v4/me/realtime-admission' ? grant : reads[url.pathname];
+      if (typeof body === 'number') return Promise.resolve({ ok: false, status: body });
+      if (body === undefined) return Promise.resolve({ ok: false, status: 404 });
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(structuredClone(body)) });
+    });
     vi.stubGlobal('fetch', fetchMock);
     return fetchMock;
+  }
+
+  function readOf(fetchMock: ReturnType<typeof admitting>, pathname: string) {
+    const call = fetchMock.mock.calls.find(([url]) => url.pathname === pathname);
+    return call && { url: call[0], init: (call as unknown as [URL, RequestInit])[1] };
   }
 
   const FULL_GRANT = {
     tenantRelay: true,
     categories: ['entries', 'treatments', 'devicestatus', 'profiles', 'glucose', 'care', 'device', 'therapy'],
     historyClamped: false,
+    read: true,
+    write: true,
+    writeTreatment: true,
   };
 
   it('authorizes on its query token and is told it is connected', async () => {
@@ -569,7 +606,7 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     const { events, authorized } = await loopFollow(port, TOKEN);
     await settle();
 
-    expect(authorized).toEqual(expect.objectContaining({ read: true }));
+    expect(authorized).toEqual({ read: true, write: true, write_treatment: true });
     expect(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get('token')).toBe(TOKEN);
     expect(events).toContain('connected');
     await server.stop();
@@ -693,19 +730,528 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     await server.stop();
   });
 
-  it('refuses a query token the API refuses and delivers nothing', async () => {
+  it('disconnects a query token the API refuses with no ack, and delivers nothing', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401 }));
     const { server, port } = await listening();
+    const client = connectClient(`http://127.0.0.1:${port}`, {
+      transports: ['websocket'],
+      reconnection: false,
+      extraHeaders: { 'X-Forwarded-Host': 'rhys.nocturne.run' },
+      query: { token: 'loopfollow-ffffffffffffffff' },
+    });
+    clients.push(client);
+    const updates: unknown[] = [];
+    client.on('dataUpdate', (payload: unknown) => updates.push(payload));
+    const disconnected = new Promise<void>((resolve) => client.once('disconnect', () => resolve()));
+    await new Promise<void>((resolve) => client.once('connect_ack', () => resolve()));
+    const ack = vi.fn();
 
-    const { client, updates, authorized, disconnected } = await loopFollow(port, 'loopfollow-ffffffffffffffff');
+    client.emit('authorize', { client: 'LoopFollow', history: 1 }, ack);
     await disconnected;
     new MessageTranslator(server, 'rhys').handleStorageCreate({ colName: 'entries', doc: { _id: 'e1', sgv: 120, date: 1000 } });
     await pastDeltaWindow();
 
-    expect(authorized).toEqual(expect.objectContaining({ read: false }));
+    expect(ack).not.toHaveBeenCalled();
     expect(client.connected).toBe(false);
     expect(updates).toEqual([]);
     await server.stop();
+  });
+
+  it('acks a credential that may not read everything without the full data, and keeps its deltas', async () => {
+    const fetchMock = admitting({ tenantRelay: false, categories: ['entries', 'glucose'], historyClamped: false });
+    const { server, port } = await listening();
+    server.setRelayState('rhys', true);
+
+    const { authorized, initialUpdates, updates } = await loopFollow(port, TOKEN);
+    new MessageTranslator(server, 'rhys').handleStorageCreate({ colName: 'entries', doc: { _id: 'e1', type: 'sgv', sgv: 120, date: 1000 } });
+    await pastDeltaWindow();
+
+    expect(authorized).toEqual({ read: false, write: false, write_treatment: false });
+    expect(initialUpdates).toEqual([]);
+    expect(readOf(fetchMock, '/api/v2/ddata')).toBeUndefined();
+    expect(updates).toEqual([
+      { delta: true, sgvs: [{ _id: 'e1', type: 'sgv', sgv: 120, date: 1000, mills: 1000, mgdl: 120 }] },
+    ]);
+    await server.stop();
+  });
+
+  it('is sent connected, then the full data upstream sends, then the ack', async () => {
+    const fetchMock = admitting(FULL_GRANT);
+    const { server, port } = await listening();
+    server.setRelayState('rhys', true);
+
+    const { events, initialUpdates } = await loopFollow(port, TOKEN);
+
+    expect(initialUpdates).toEqual([DDATA]);
+    expect(events.filter((event) => ['connected', 'dataUpdate', 'ack'].includes(event)))
+      .toEqual(['connected', 'dataUpdate', 'ack']);
+    expect(readOf(fetchMock, '/api/v2/ddata')?.url.searchParams.get('token')).toBe(TOKEN);
+    expect(readOf(fetchMock, '/api/v1/status')).toBeUndefined();
+    await server.stop();
+  });
+
+  it('adds the status to the full data when authorize asks for it, without the REST status block for a token', async () => {
+    const status = { status: 'ok', name: 'Nocturne' };
+    const fetchMock = admitting(FULL_GRANT, {
+      '/api/v2/ddata': DDATA,
+      '/api/v1/status': { ...status, authorized: { token: 'minted.jwt' } },
+    });
+    const { server, port } = await listening();
+
+    const { initialUpdates } = await loopFollow(port, TOKEN, { status: true });
+
+    expect(initialUpdates).toEqual([{ ...DDATA, status }]);
+    expect(readOf(fetchMock, '/api/v1/status')?.init.headers).toEqual(
+      expect.objectContaining({ Accept: 'application/json' }),
+    );
+    await server.stop();
+  });
+
+  it('sends the full data without a status it cannot read', async () => {
+    admitting(FULL_GRANT, { '/api/v2/ddata': DDATA, '/api/v1/status': 503 });
+    const { server, port } = await listening();
+
+    const { initialUpdates } = await loopFollow(port, TOKEN, { status: true });
+
+    expect(initialUpdates).toEqual([DDATA]);
+    await server.stop();
+  });
+
+  it('sends a history-clamped credential the full data its own read returns', async () => {
+    admitting({ ...FULL_GRANT, historyClamped: true });
+    const { server, port } = await listening();
+
+    const { initialUpdates } = await loopFollow(port, TOKEN);
+
+    expect(initialUpdates).toEqual([DDATA]);
+    await server.stop();
+  });
+
+  it.each([403, 503])('authorizes without full data when the API answers its read with %i', async (status) => {
+    admitting(FULL_GRANT, { '/api/v2/ddata': status });
+    const { server, port } = await listening();
+
+    const { initialUpdates, authorized } = await loopFollow(port, TOKEN);
+
+    expect(authorized).toEqual(expect.objectContaining({ read: true }));
+    expect(initialUpdates).toEqual([]);
+    await server.stop();
+  });
+
+  it('receives food changes as a delta merged by id', async () => {
+    admitting({ ...FULL_GRANT, categories: ['entries', 'food'] });
+    const { server, port } = await listening();
+    server.setRelayState('rhys', true);
+    const relay = new MessageTranslator(server, 'rhys');
+
+    const { updates } = await loopFollow(port, TOKEN);
+    relay.handleStorageCreate({ colName: 'food', doc: { _id: 'f1', name: 'Toast', carbs: 15 } });
+    relay.handleStorageUpdate({ colName: 'food', doc: { _id: 'f2', name: 'Rice', carbs: 40 } });
+    relay.handleStorageDelete({ colName: 'food', identifier: 'f3', doc: { _id: 'f3' } });
+    await pastDeltaWindow();
+
+    expect(updates).toEqual([
+      {
+        delta: true,
+        food: [
+          { _id: 'f1', name: 'Toast', carbs: 15 },
+          { _id: 'f2', name: 'Rice', carbs: 40, action: 'update' },
+          { _id: 'f3', action: 'remove' },
+        ],
+      },
+    ]);
+    await server.stop();
+  });
+
+  it('receives no food delta without food read', async () => {
+    admitting({ ...FULL_GRANT, categories: ['entries'] });
+    const { server, port } = await listening();
+    server.setRelayState('rhys', true);
+
+    const { updates } = await loopFollow(port, TOKEN);
+    new MessageTranslator(server, 'rhys').handleStorageCreate({ colName: 'food', doc: { _id: 'f1' } });
+    await pastDeltaWindow();
+
+    expect(updates).toEqual([]);
+    await server.stop();
+  });
+});
+
+describe('SocketIOServer loadRetro', () => {
+  const clients: ClientSocket[] = [];
+  const TOKEN = 'nsclient-a1b2c3d4e5f60718';
+  const GRANT = { tenantRelay: true, categories: ['entries', 'devicestatus'], historyClamped: false };
+  const NOW = Date.UTC(2026, 11, 3, 12);
+
+  afterEach(() => {
+    for (const client of clients.splice(0)) client.disconnect();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  /** Answers the admission with `GRANT` and device status with `devicestatus` (a status alone for a refusal). */
+  function api(devicestatus: unknown) {
+    const fetchMock = vi.fn((url: URL) => {
+      const body = url.pathname === '/api/v4/me/realtime-admission' ? GRANT
+        : url.pathname === '/api/v1/devicestatus' ? devicestatus
+        : 404;
+      if (typeof body === 'number') return Promise.resolve({ ok: false, status: body });
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  function devicestatusRead(fetchMock: ReturnType<typeof api>) {
+    const call = fetchMock.mock.calls.find(([url]) => url.pathname === '/api/v1/devicestatus');
+    return call && { url: call[0], init: (call as unknown as [URL, RequestInit])[1] };
+  }
+
+  async function connected(authorize?: Record<string, unknown>, apiBaseUrl: string | null = 'http://api.internal') {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+    const http = createServer();
+    const server = servingTenant(new SocketIOServer(http, {}, 'nocturne.run', null, SECRET, apiBaseUrl));
+    await server.start();
+    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+    const client = connectClient(`http://127.0.0.1:${(http.address() as AddressInfo).port}`, {
+      transports: ['websocket'],
+      reconnection: false,
+      extraHeaders: { 'X-Forwarded-Host': 'rhys.nocturne.run' },
+    });
+    clients.push(client);
+    const retro: unknown[] = [];
+    client.on('retroUpdate', (payload: unknown) => retro.push(payload));
+    await new Promise<void>((resolve) => client.once('connect_ack', () => resolve()));
+    if (authorize) await client.emitWithAck('authorize', authorize);
+    return { server, client, retro };
+  }
+
+  it('acks success and sends the last 24 hours of device status, oldest first, read with its credential', async () => {
+    const fetchMock = api([
+      { _id: 'd2', created_at: '2026-12-03T11:55:00Z', mills: Date.UTC(2026, 11, 3, 11, 55) },
+      { _id: 'd1', created_at: '2026-12-03T11:50:00Z', mills: Date.UTC(2026, 11, 3, 11, 50) },
+    ]);
+    const { server, client, retro } = await connected({ client: 'AndroidAPS', token: TOKEN });
+
+    const ack = await client.emitWithAck('loadRetro', { loadedMills: NOW });
+    await vi.waitFor(() => expect(retro).toHaveLength(1));
+
+    expect(ack).toEqual({ result: 'success' });
+    expect(retro).toEqual([{
+      devicestatus: [
+        { _id: 'd1', created_at: '2026-12-03T11:50:00Z', mills: Date.UTC(2026, 11, 3, 11, 50) },
+        { _id: 'd2', created_at: '2026-12-03T11:55:00Z', mills: Date.UTC(2026, 11, 3, 11, 55) },
+      ],
+    }]);
+    const read = devicestatusRead(fetchMock)!;
+    expect(read.url.searchParams.get('find[created_at][$gte]')).toBe('2026-12-02T12:00:00.000Z');
+    expect(read.url.searchParams.get('token')).toBe(TOKEN);
+    expect(read.init).toEqual(expect.objectContaining({ method: 'GET' }));
+    expect(read.init.headers).toEqual(expect.objectContaining({
+      'X-Forwarded-Host': 'rhys.nocturne.run',
+      'Cache-Control': 'no-cache, no-store',
+    }));
+    await server.stop();
+  });
+
+  it('presents an api secret the socket authorized with', async () => {
+    const fetchMock = api([]);
+    const { server, client } = await connected({ client: 'AndroidAPS', secret: 'sha1hash' });
+
+    await client.emitWithAck('loadRetro', {});
+
+    expect(devicestatusRead(fetchMock)!.init.headers).toEqual(expect.objectContaining({ 'api-secret': 'sha1hash' }));
+    await server.stop();
+  });
+
+  it('acks Not permitted and sends nothing when the credential may not read device status', async () => {
+    api(403);
+    const { server, client, retro } = await connected({ client: 'AndroidAPS', token: TOKEN });
+
+    const ack = await client.emitWithAck('loadRetro', {});
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(ack).toEqual({ result: 'Not permitted' });
+    expect(retro).toEqual([]);
+    await server.stop();
+  });
+
+  it('reads as an anonymous caller for a socket that has not authorized', async () => {
+    const fetchMock = api(401);
+    const { server, client } = await connected();
+
+    const ack = await client.emitWithAck('loadRetro', {});
+
+    expect(ack).toEqual({ result: 'Not permitted' });
+    const read = devicestatusRead(fetchMock)!;
+    expect(read.url.searchParams.has('token')).toBe(false);
+    expect(read.init.headers).not.toHaveProperty('api-secret');
+    expect(read.init.headers).not.toHaveProperty('Authorization');
+    await server.stop();
+  });
+
+  it('acks Not permitted on a bridge with no API to read from', async () => {
+    const fetchMock = api([]);
+    const { server, client } = await connected(undefined, null);
+
+    expect(await client.emitWithAck('loadRetro', {})).toEqual({ result: 'Not permitted' });
+    expect(devicestatusRead(fetchMock)).toBeUndefined();
+    await server.stop();
+  });
+
+  it.each([
+    ['no ack', []],
+    ['a last argument that is not a function', [1]],
+  ])('sends the device status to a client that sends %s', async (_case, rest) => {
+    api([{ _id: 'd1', mills: NOW - 60_000 }]);
+    const { server, client, retro } = await connected({ client: 'AndroidAPS', token: TOKEN });
+
+    client.emit('loadRetro', {}, ...rest);
+    await vi.waitFor(() => expect(retro).toEqual([{ devicestatus: [{ _id: 'd1', mills: NOW - 60_000 }] }]));
+    await server.stop();
+  });
+
+  it('refuses a client whose last argument is not a function without an unhandled error', async () => {
+    api(403);
+    const { server, client } = await connected({ client: 'AndroidAPS', token: TOKEN });
+
+    client.emit('loadRetro', {}, 1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(client.connected).toBe(true);
+    await server.stop();
+  });
+
+  it('reads as an anonymous caller for a socket a ticket admitted', async () => {
+    const fetchMock = api(401);
+    const server = servingTenant(new SocketIOServer(createServer(), {}, 'nocturne.run', null, SECRET, 'http://api.internal'));
+    const callback = vi.fn();
+
+    await server.handleLoadRetro(
+      { id: 'sock1', data: { tenantSlug: 'rhys', readmission: { kind: 'ticket' } }, emit: vi.fn() } as never,
+      callback,
+    );
+
+    expect(callback).toHaveBeenCalledWith({ result: 'Not permitted' });
+    const read = devicestatusRead(fetchMock)!;
+    expect(read.url.searchParams.has('token')).toBe(false);
+    expect(read.init.headers).not.toHaveProperty('api-secret');
+    expect(read.init.headers).not.toHaveProperty('Authorization');
+  });
+
+  it('acks success with no device status when the API gives no answer', async () => {
+    api(503);
+    const { server, client, retro } = await connected({ client: 'AndroidAPS', token: TOKEN });
+
+    const ack = await client.emitWithAck('loadRetro', {});
+    await vi.waitFor(() => expect(retro).toHaveLength(1));
+
+    expect(ack).toEqual({ result: 'success' });
+    expect(retro).toEqual([{}]);
+    await server.stop();
+  });
+});
+
+describe('SocketIOServer classic writes', () => {
+  const clients: ClientSocket[] = [];
+  const TOKEN = 'nsclient-a1b2c3d4e5f60718';
+  const GRANT = {
+    tenantRelay: true,
+    categories: ['entries', 'treatments'],
+    historyClamped: false,
+    read: true,
+    write: true,
+    writeTreatment: true,
+  };
+  const STORED = [{ _id: '5f0c00000000000000000001', eventType: 'Note', created_at: '2026-12-03T12:00:00.000Z' }];
+
+  afterEach(() => {
+    for (const client of clients.splice(0)) client.disconnect();
+    vi.unstubAllGlobals();
+  });
+
+  /** Answers the admission with `GRANT` and the seam with `seam` (a status alone for a failure). */
+  function api(seam: unknown = STORED) {
+    const fetchMock = vi.fn((url: URL) => {
+      const body = url.pathname === '/api/v4/me/realtime-admission' ? GRANT
+        : url.pathname === '/api/v4/legacy-socket' ? seam
+        : 404;
+      if (typeof body === 'number') return Promise.resolve({ ok: false, status: body });
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  function seamCall(fetchMock: ReturnType<typeof api>) {
+    const call = fetchMock.mock.calls.find(([url]) => url.pathname === '/api/v4/legacy-socket');
+    if (!call) return undefined;
+    const init = (call as unknown as [URL, RequestInit])[1];
+    return { url: call[0], init, body: JSON.parse(String(init.body)) as unknown };
+  }
+
+  async function connected(authorize?: Record<string, unknown>) {
+    const http = createServer();
+    const server = servingTenant(new SocketIOServer(http, {}, 'nocturne.run', null, SECRET, 'http://api.internal'));
+    await server.start();
+    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+    const client = connectClient(`http://127.0.0.1:${(http.address() as AddressInfo).port}`, {
+      transports: ['websocket'],
+      reconnection: false,
+      extraHeaders: { 'X-Forwarded-Host': 'rhys.nocturne.run' },
+    });
+    clients.push(client);
+    await new Promise<void>((resolve) => client.once('connect_ack', () => resolve()));
+    const authorized: unknown = authorize ? await client.emitWithAck('authorize', authorize) : undefined;
+    return { server, client, authorized };
+  }
+
+  it('acks write and write_treatment to an uploader the API lets write, as AAPS needs before it uploads', async () => {
+    api();
+    const { server, authorized } = await connected({ client: 'AndroidAPS', secret: 'sha1hash' });
+
+    expect(authorized).toEqual({ read: true, write: true, write_treatment: true });
+    await server.stop();
+  });
+
+  it.each(['dbAdd', 'dbUpdate', 'dbUpdateUnset', 'dbRemove'])(
+    'forwards %s to the seam with the socket credential alone and acks its answer',
+    async (event) => {
+      const fetchMock = api();
+      const { server, client } = await connected({ client: 'AndroidAPS', secret: 'sha1hash' });
+      const message = { collection: 'treatments', _id: 'a', data: { eventType: 'Note' } };
+
+      const ack = await client.emitWithAck(event, message);
+
+      expect(ack).toEqual(STORED);
+      const call = seamCall(fetchMock)!;
+      expect(call.init.method).toBe('POST');
+      expect(call.body).toEqual({ event, message, authorized: true });
+      expect(call.init.headers).toEqual(expect.objectContaining({
+        'api-secret': 'sha1hash',
+        'X-Forwarded-Host': 'rhys.nocturne.run',
+        'Content-Type': 'application/json',
+      }));
+      expect(call.init.headers).not.toHaveProperty('X-Instance-Key');
+      expect(call.init.headers).not.toHaveProperty('Authorization');
+      expect(call.url.searchParams.has('token')).toBe(false);
+      await server.stop();
+    },
+  );
+
+  it('carries the access token the socket authorized with', async () => {
+    const fetchMock = api();
+    const { server, client } = await connected({ client: 'AndroidAPS', token: TOKEN });
+
+    await client.emitWithAck('dbAdd', { collection: 'treatments', data: { eventType: 'Note' } });
+
+    const call = seamCall(fetchMock)!;
+    expect(call.url.searchParams.get('token')).toBe(TOKEN);
+    expect(call.init.headers).not.toHaveProperty('api-secret');
+    await server.stop();
+  });
+
+  it('forwards a write from a socket that has not authorized as anonymous and not authorized', async () => {
+    const fetchMock = api({ result: 'Not authorized' });
+    const { server, client } = await connected();
+
+    const ack = await client.emitWithAck('dbAdd', { collection: 'treatments', data: {} });
+
+    expect(ack).toEqual({ result: 'Not authorized' });
+    const call = seamCall(fetchMock)!;
+    expect(call.body).toEqual(expect.objectContaining({ authorized: false }));
+    expect(call.url.searchParams.has('token')).toBe(false);
+    expect(call.init.headers).not.toHaveProperty('api-secret');
+    await server.stop();
+  });
+
+  it('sends a message the client left out as null', async () => {
+    const fetchMock = api({ result: 'Invalid request' });
+    const { server, client } = await connected({ client: 'AndroidAPS', secret: 'sha1hash' });
+
+    const ack = await client.emitWithAck('dbRemove', undefined);
+
+    expect(ack).toEqual({ result: 'Invalid request' });
+    expect(seamCall(fetchMock)!.body).toEqual({ event: 'dbRemove', message: null, authorized: true });
+    await server.stop();
+  });
+
+  it.each([
+    ['dbAdd', []],
+    ['dbUpdate', { result: 'Unable to process update' }],
+    ['dbUpdateUnset', { result: 'Unable to process update' }],
+    ['dbRemove', { result: 'Unable to process removal' }],
+  ])('acks %s the failure upstream sends when the API gives no answer', async (event, failure) => {
+    api(503);
+    const { server, client } = await connected({ client: 'AndroidAPS', secret: 'sha1hash' });
+
+    const ack = await client.emitWithAck(event, { collection: 'treatments', _id: 'a', data: {} });
+
+    expect(ack).toEqual(failure);
+    await server.stop();
+  });
+
+  it('acks the failure, not the body, when the API answers with an error', async () => {
+    const fetchMock = vi.fn((url: URL) => Promise.resolve(url.pathname === '/api/v4/legacy-socket'
+      ? { ok: false, status: 503, json: () => Promise.resolve({ result: 'success' }) }
+      : { ok: true, status: 200, json: () => Promise.resolve(GRANT) }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { server, client } = await connected({ client: 'AndroidAPS', secret: 'sha1hash' });
+
+    const ack = await client.emitWithAck('dbUpdate', { collection: 'treatments', _id: 'a', data: {} });
+
+    expect(ack).toEqual({ result: 'Unable to process update' });
+    await server.stop();
+  });
+
+  it('writes a message sent with no callback without failing', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve([]) });
+    vi.stubGlobal('fetch', fetchMock);
+    const server = servingTenant(new SocketIOServer(createServer(), {}, 'nocturne.run', null, SECRET, 'http://api.internal'));
+
+    await expect(server.handleLegacyWrite(
+      { id: 'sock1', data: { tenantSlug: 'rhys' } } as never, 'dbAdd', { collection: 'treatments', data: {} }))
+      .resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('acks the failure when the seam cannot be reached', async () => {
+    api();
+    const { server, client } = await connected({ client: 'AndroidAPS', secret: 'sha1hash' });
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('connect ECONNREFUSED')));
+
+    const ack = await client.emitWithAck('dbAdd', { collection: 'treatments', data: {} });
+
+    expect(ack).toEqual([]);
+    await server.stop();
+  });
+
+  it('writes a ticket socket as anonymous, since the bridge holds no credential of its browser', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve({ result: 'Not permitted' }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const server = servingTenant(new SocketIOServer(createServer(), {}, 'nocturne.run', null, SECRET, 'http://api.internal'));
+    const socket = { id: 'sock1', data: { tenantSlug: 'rhys', readmission: { kind: 'ticket' } } };
+    const callback = vi.fn();
+
+    await server.handleLegacyWrite(socket as never, 'dbAdd', { collection: 'treatments', data: {} }, callback);
+
+    const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    expect(url.searchParams.has('token')).toBe(false);
+    expect(init.headers).not.toHaveProperty('api-secret');
+    expect(JSON.parse(String(init.body))).toEqual(expect.objectContaining({ authorized: true }));
+    expect(callback).toHaveBeenCalledWith({ result: 'Not permitted' });
+  });
+
+  it('acks the failure without asking the API for a socket with no tenant', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const server = servingTenant(new SocketIOServer(createServer(), {}, 'nocturne.run', null, SECRET, 'http://api.internal'));
+    const callback = vi.fn();
+
+    await server.handleLegacyWrite({ id: 'sock1', data: {} } as never, 'dbRemove', { collection: 'treatments', _id: 'a' }, callback);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(callback).toHaveBeenCalledWith({ result: 'Unable to process removal' });
   });
 });
 
@@ -734,12 +1280,38 @@ describe('SocketIOServer.handleAuthorize', () => {
     vi.unstubAllGlobals();
   });
 
+  it('acks a socket its ticket authorized read alone, and acks nothing it was not asked for', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const socket = { ...pendingSocket(), data: { tenantSlug: 'rhys' } as Record<string, unknown> };
+    const callback = vi.fn();
+
+    await makeApiServer().handleAuthorize(socket as never, { secret: 'sha1hash' }, callback);
+    await makeApiServer().handleAuthorize(socket as never, { secret: 'sha1hash' });
+
+    expect(callback).toHaveBeenCalledWith({ read: true, write: false, write_treatment: false });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   function admission(body: unknown) {
     return { ok: true, status: 200, json: () => Promise.resolve(body) };
   }
 
+  it('sends no full data to a socket that disconnected while it was read', async () => {
+    const socket = { ...pendingSocket('rhys'), connected: true, emit: vi.fn() };
+    vi.stubGlobal('fetch', vi.fn((url: URL) => {
+      if (url.pathname !== '/api/v2/ddata') return Promise.resolve(admission({ tenantRelay: true, categories: ['entries'] }));
+      socket.connected = false;
+      return Promise.resolve(admission({ sgvs: [] }));
+    }));
+
+    await makeApiServer().handleAuthorize(socket as never, { secret: 'sha1hash' }, vi.fn());
+
+    expect(socket.emit).not.toHaveBeenCalledWith('dataUpdate', expect.anything());
+  });
+
   it('joins the tenant room when the API admits the credential to it', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(admission({ tenantRelay: true }));
+    const fetchMock = vi.fn().mockResolvedValue(admission({ tenantRelay: true, read: true }));
     vi.stubGlobal('fetch', fetchMock);
 
     const server = makeApiServer();
@@ -778,7 +1350,36 @@ describe('SocketIOServer.handleAuthorize', () => {
     expect(socket.join).not.toHaveBeenCalled();
     expect(socket.disconnect).not.toHaveBeenCalled();
     expect(socket.data.tenantSlug).toBe('rhys');
-    expect(callback).toHaveBeenCalledWith(expect.objectContaining({ read: true }));
+    expect(callback).toHaveBeenCalledWith({ read: false, write: false, write_treatment: false });
+  });
+
+  it.each([
+    [{ read: true, write: true, writeTreatment: true }, { read: true, write: true, write_treatment: true }],
+    [{ read: false, write: false, writeTreatment: true }, { read: false, write: false, write_treatment: true }],
+    [{ read: 'true', write: 1, writeTreatment: null }, { read: false, write: false, write_treatment: false }],
+  ])('acks the classic permissions the admission %j gives the credential', async (flags, acked) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(admission({ tenantRelay: true, ...flags })));
+
+    const server = makeApiServer();
+    const socket = { ...pendingSocket('rhys'), connected: true, emit: vi.fn() };
+    const callback = vi.fn();
+
+    await server.handleAuthorize(socket as never, { secret: 'sha1hash' }, callback);
+
+    expect(callback).toHaveBeenCalledWith(acked);
+  });
+
+  it('acks a second authorize with the permissions of the first', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(admission({ tenantRelay: true, writeTreatment: true })));
+
+    const server = makeApiServer();
+    const socket = pendingSocket('rhys');
+    const callback = vi.fn();
+
+    await server.handleAuthorize(socket as never, { secret: 'sha1hash' });
+    await server.handleAuthorize(socket as never, { secret: 'sha1hash' }, callback);
+
+    expect(callback).toHaveBeenCalledWith({ read: false, write: false, write_treatment: true });
   });
 
   it('joins the category rooms the admission grants an unclamped credential', async () => {
@@ -901,9 +1502,7 @@ describe('SocketIOServer.handleAuthorize', () => {
     expect(socket.join).not.toHaveBeenCalled();
     expect(socket.data.tenantSlug).toBeUndefined();
     expect(socket.disconnect).toHaveBeenCalled();
-    expect(callback).toHaveBeenCalledWith(
-      expect.objectContaining({ read: false }),
-    );
+    expect(callback).not.toHaveBeenCalled();
   });
 
   it('refuses an anonymous authorize the API admission refuses, as it does on a private tenant', async () => {
@@ -923,11 +1522,11 @@ describe('SocketIOServer.handleAuthorize', () => {
     expect(socket.join).not.toHaveBeenCalled();
     expect(socket.data.tenantSlug).toBeUndefined();
     expect(socket.disconnect).toHaveBeenCalled();
-    expect(callback).toHaveBeenCalledWith(expect.objectContaining({ read: false }));
+    expect(callback).not.toHaveBeenCalled();
   });
 
   it('grants an anonymous authorize the read the API admission gives it, and no room it does not', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(admission({ tenantRelay: false, categories: ['entries'] })));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(admission({ tenantRelay: false, categories: ['entries'], read: true })));
 
     const server = makeApiServer();
     const socket = pendingSocket('rhys');
@@ -959,7 +1558,7 @@ describe('SocketIOServer.handleAuthorize', () => {
   it('presents a secret the API refuses as an api-secret again as an access token', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce({ ok: false, status: 401 })
-      .mockResolvedValueOnce(admission({ tenantRelay: true }));
+      .mockResolvedValueOnce(admission({ tenantRelay: true, read: true }));
     vi.stubGlobal('fetch', fetchMock);
 
     const server = makeApiServer();
@@ -968,8 +1567,9 @@ describe('SocketIOServer.handleAuthorize', () => {
 
     await server.handleAuthorize(socket as never, { secret: 'loopfollow-a1b2c3d4e5f60718' }, callback);
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    const [url, init] = fetchMock.mock.calls[1];
+    const probes = fetchMock.mock.calls.filter(([url]) => String(url).includes('/realtime-admission'));
+    expect(probes).toHaveLength(2);
+    const [url, init] = probes[1];
     expect(new URL(String(url)).searchParams.get('token')).toBe('loopfollow-a1b2c3d4e5f60718');
     expect(init.headers['api-secret']).toBeUndefined();
     expect(socket.join).toHaveBeenCalledWith('tenant:rhys');
@@ -986,8 +1586,9 @@ describe('SocketIOServer.handleAuthorize', () => {
 
     await server.handleAuthorize(socket as never, { secret: 'sha1hash' });
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(new URL(String(fetchMock.mock.calls[0][0])).searchParams.has('token')).toBe(false);
+    const probes = fetchMock.mock.calls.filter(([url]) => String(url).includes('/realtime-admission'));
+    expect(probes).toHaveLength(1);
+    expect(new URL(String(probes[0][0])).searchParams.has('token')).toBe(false);
   });
 
   it('does not present a secret again while the API gives no answer', async () => {
@@ -1015,7 +1616,7 @@ describe('SocketIOServer.handleAuthorize', () => {
     expect(socket.join).not.toHaveBeenCalled();
     expect(socket.data.tenantSlug).toBeUndefined();
     expect(socket.disconnect).toHaveBeenCalled();
-    expect(callback).toHaveBeenCalledWith(expect.objectContaining({ read: false }));
+    expect(callback).not.toHaveBeenCalled();
   });
 
   it('refuses to authorize a socket whose host resolved to no tenant', async () => {
@@ -1552,6 +2153,89 @@ describe('SocketIOServer storage category fan-out', () => {
       await server.stop();
     }
   });
+
+  /** An `/overview` socket admitted with a ticket naming `tenantIds`, recording every event it receives. */
+  async function overviewBrowser(port: number, tenantIds: string[]) {
+    const client = connectClient(`http://127.0.0.1:${port}/overview`, {
+      transports: ['websocket'],
+      forceNew: true,
+      extraHeaders: { 'X-Forwarded-Host': 'nocturne.run' },
+      auth: { token: signOverviewTicket(SECRET, 'nocturne.run', { subjectId: OVERVIEW_SUBJECT, tenantIds }) },
+    });
+    clients.push(client);
+    const received: { event: string; payload: unknown }[] = [];
+    client.onAny((event: string, payload: unknown) => received.push({ event, payload }));
+    await new Promise<void>((resolve) => client.once('connect', () => resolve()));
+    return received;
+  }
+
+  it('delivers an overview socket the ping of a tenant its ticket names and no other event', async () => {
+    const { server, port } = await listening();
+    try {
+      const overview = await overviewBrowser(port, [TENANT_ID]);
+
+      broadcastEverything(server);
+      server.broadcastInAppNotification('notificationCreated', { id: 'n1' }, 'rhys', OVERVIEW_SUBJECT);
+      server.broadcastToAlarmNamespace('urgent_alarm', { level: 2 }, 'rhys');
+      server.broadcastToAlarmNamespace('clear_alarm', { clear: true }, 'rhys');
+      for (const relayEvent of Object.values(overviewPingingRelays)) {
+        relayEvent(new MessageTranslator(server, 'sam', OTHER_TENANT_ID));
+      }
+      server.broadcastOverviewUpdate(TENANT_ID);
+
+      await vi.waitFor(() => expect(overview).toHaveLength(1));
+      await settle();
+      expect(overview).toEqual([{ event: 'overviewUpdate', payload: { tenantId: TENANT_ID } }]);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it.each(Object.entries(overviewPingingRelays))(
+    'pings the overview once for a relayed %s, and only the followers of its tenant',
+    async (_event, relayEvent) => {
+      const { server, port } = await listening();
+      try {
+        const follower = await overviewBrowser(port, [TENANT_ID]);
+        const otherFollower = await overviewBrowser(port, [OTHER_TENANT_ID]);
+
+        relayEvent(new MessageTranslator(server, 'rhys', TENANT_ID));
+
+        await vi.waitFor(() => expect(follower).toHaveLength(1));
+        await settle();
+        expect(follower).toEqual([{ event: 'overviewUpdate', payload: { tenantId: TENANT_ID } }]);
+        expect(otherFollower).toEqual([]);
+      } finally {
+        await server.stop();
+      }
+    },
+  );
+
+  it('pings the overview for each data change a tenant relays, and no tenant socket hears the ping', async () => {
+    const { server, port } = await listening();
+    try {
+      const member = await browser(port, grant(true, { subjectId: OVERVIEW_SUBJECT, categories: ['entries'] }));
+      const overview = await overviewBrowser(port, [TENANT_ID]);
+      const relay = new MessageTranslator(server, 'rhys', TENANT_ID);
+
+      relay.handleDataUpdate([{ _id: 'e1', sgv: 120, date: 1000 }]);
+      relay.handleStorageCreate({ colName: 'entries', doc: { _id: 'e1', sgv: 120 } });
+      relay.handleStorageUpdate({ colName: 'entries', doc: { _id: 'e1', sgv: 121 } });
+      relay.handleStorageDelete({ colName: 'entries', doc: { _id: 'e1' } });
+      relay.handleStorageCreate({ colName: 'settings', doc: { _id: 's1' } });
+      relay.handleStatusUpdate({ status: 'ok' });
+
+      await vi.waitFor(() => expect(overview).toHaveLength(4));
+      await vi.waitFor(() => expect(member.map(({ event }) => event)).toContain('status'));
+      await settle();
+      expect(overview.every(({ event, payload }) =>
+        event === 'overviewUpdate' && JSON.stringify(payload) === JSON.stringify({ tenantId: TENANT_ID }))).toBe(true);
+      expect(overview).toHaveLength(4);
+      expect(member.map(({ event }) => event)).not.toContain('overviewUpdate');
+    } finally {
+      await server.stop();
+    }
+  });
 });
 
 describe('SocketIOServer v3 /storage broadcast fan-out', () => {
@@ -1802,8 +2486,13 @@ describe('SocketIOServer v3 /alarm namespace', () => {
     expect(socket.disconnect).toHaveBeenCalledWith(true);
   });
 
-  it('forwards an ack from a subscriber whose credential may silence alarms', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(admission({ tenantRelay: true, mayAck: true })));
+  it('forwards an ack from a subscriber whose credential may silence alarms, naming the subscriber', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(admission({
+      tenantRelay: true,
+      mayAck: true,
+      subjectId: '00000000-0000-4000-8000-000000000001',
+      grantId: '00000000-0000-4000-8000-000000000002',
+    })));
     const server = makeAlarmServer();
     const onAlarmAck = vi.fn();
     server.onAlarmAck = onAlarmAck;
@@ -1812,7 +2501,26 @@ describe('SocketIOServer v3 /alarm namespace', () => {
 
     server.handleAlarmAck(socket as never, 2, 'excursion-id', '1800000');
 
-    expect(onAlarmAck).toHaveBeenCalledExactlyOnceWith('rhys', 2, 'excursion-id', 1800000);
+    expect(onAlarmAck).toHaveBeenCalledExactlyOnceWith('rhys', 2, 'excursion-id', 1800000, {
+      subjectId: '00000000-0000-4000-8000-000000000001',
+      grantId: '00000000-0000-4000-8000-000000000002',
+    });
+  });
+
+  it('forwards an ack from a subscriber whose credential names no member and no grant, naming no one', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(admission({ tenantRelay: true, mayAck: true })));
+    const server = makeAlarmServer();
+    const onAlarmAck = vi.fn();
+    server.onAlarmAck = onAlarmAck;
+    const socket = alarmSocket('rhys');
+    await server.handleAlarmSubscribe(socket as never, { accessToken: 'legacy-token' });
+
+    server.handleAlarmAck(socket as never, 2, 'excursion-id', 1800000);
+
+    expect(onAlarmAck).toHaveBeenCalledExactlyOnceWith('rhys', 2, 'excursion-id', 1800000, {
+      subjectId: undefined,
+      grantId: undefined,
+    });
   });
 
   it.each([
@@ -2031,6 +2739,36 @@ describe('SocketIOServer v3 /alarm broadcast fan-out', () => {
   });
 });
 
+describe('a v3 subscribe whose last argument is not a function', () => {
+  const clients: ClientSocket[] = [];
+
+  afterEach(() => {
+    for (const client of clients.splice(0)) client.disconnect();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(['/storage', '/alarm'])('is refused on %s without an unhandled error', async (namespace) => {
+    vi.stubGlobal('fetch', vi.fn());
+    const http = createServer();
+    const server = servingTenant(new SocketIOServer(http, {}, 'nocturne.run', null, SECRET, 'http://api.internal'));
+    await server.start();
+    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+    const client = connectClient(`http://127.0.0.1:${(http.address() as AddressInfo).port}${namespace}`, {
+      transports: ['websocket'],
+      reconnection: false,
+      extraHeaders: { 'X-Forwarded-Host': 'rhys.nocturne.run' },
+    });
+    clients.push(client);
+    await new Promise<void>((resolve) => client.once('connect', () => resolve()));
+    const disconnected = new Promise<string>((resolve) => client.once('disconnect', resolve));
+
+    client.emit('subscribe', {}, 1);
+
+    expect(await disconnected).toBe('io server disconnect');
+    await server.stop();
+  });
+});
+
 describe('a share host handshake', () => {
   const clients: ClientSocket[] = [];
   const host = 'abc123.share.nocturne.run';
@@ -2080,4 +2818,268 @@ describe('a share host handshake', () => {
       await server.stop();
     },
   );
+});
+
+describe('SocketIOServer /overview namespace', () => {
+  const clients: ClientSocket[] = [];
+
+  afterEach(() => {
+    for (const client of clients.splice(0)) client.disconnect();
+  });
+
+  async function listening() {
+    const http = createServer();
+    const server = servingTenant(new SocketIOServer(http, {}, 'nocturne.run', null, SECRET));
+    await server.start();
+    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+    return { server, port: (http.address() as AddressInfo).port };
+  }
+
+  function overviewTicket(tenantIds: string[], host = 'nocturne.run') {
+    return signOverviewTicket(SECRET, host, { subjectId: OVERVIEW_SUBJECT, tenantIds });
+  }
+
+  function open(port: number, namespace: string, token: string, host = 'nocturne.run') {
+    const client = connectClient(`http://127.0.0.1:${port}${namespace}`, {
+      transports: ['websocket'],
+      reconnection: false,
+      forceNew: true,
+      extraHeaders: { 'X-Forwarded-Host': host },
+      auth: { token },
+    });
+    clients.push(client);
+    return client;
+  }
+
+  const connected = (client: ClientSocket) =>
+    new Promise<void>((resolve) => client.once('connect', () => resolve()));
+
+  const refusal = (client: ClientSocket) =>
+    new Promise<string>((resolve) => client.once('connect_error', (error: Error) => resolve(error.message)));
+
+  /** The rooms the server holds the one `/overview` socket in, without its own. */
+  function overviewRooms(server: SocketIOServer): string[] {
+    const [socket] = server.getIO()!.of('/overview').sockets.values();
+    return [...socket.rooms].filter((room) => room !== socket.id).sort();
+  }
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+  it('joins exactly one overview room per tenant its ticket names, and no tenant, subject or category room', async () => {
+    const { server, port } = await listening();
+    try {
+      await connected(open(port, '/overview', overviewTicket([TENANT_ID, OTHER_TENANT_ID])));
+
+      expect(overviewRooms(server)).toEqual([`overview:${TENANT_ID}`, `overview:${OTHER_TENANT_ID}`].sort());
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it('serves the apex while the apex resolves to no tenant', async () => {
+    const { server, port } = await listening();
+    const onApexUnresolved = vi.fn(async () => {});
+    server.onApexUnresolved = onApexUnresolved;
+    try {
+      await connected(open(port, '/overview', overviewTicket([TENANT_ID])));
+
+      expect(onApexUnresolved).not.toHaveBeenCalled();
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it('refuses a handshake with no ticket', async () => {
+    const { server, port } = await listening();
+    try {
+      expect(await refusal(open(port, '/overview', ''))).toBe('unauthorized');
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it('refuses an overview ticket minted for another host', async () => {
+    const { server, port } = await listening();
+    try {
+      const client = open(port, '/overview', overviewTicket([TENANT_ID], 'rhys.nocturne.run'));
+
+      expect(await refusal(client)).toBe('unauthorized');
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it('refuses a share host before reading its ticket', async () => {
+    const { server, port } = await listening();
+    try {
+      const host = 'abc123.share.nocturne.run';
+      const client = open(port, '/overview', overviewTicket([TENANT_ID], host), host);
+
+      expect(await refusal(client)).toBe(SHARE_REALTIME_UNSUPPORTED);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it('refuses a tenant ticket presented on /overview', async () => {
+    const { server, port } = await listening();
+    try {
+      const host = 'rhys.nocturne.run';
+      const client = open(port, '/overview', signHandshakeTicket(SECRET, host, TENANT_ID, grant(true)), host);
+
+      expect(await refusal(client)).toBe('unauthorized');
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it('refuses an overview ticket presented on the tenant namespace', async () => {
+    const { server, port } = await listening();
+    try {
+      const host = 'rhys.nocturne.run';
+      const client = open(port, '/', overviewTicket([TENANT_ID], host), host);
+
+      expect(await refusal(client)).toBe('unauthorized');
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it("does not let a socket join a room by asking for it", async () => {
+    const { server, port } = await listening();
+    try {
+      const client = open(port, '/overview', overviewTicket([TENANT_ID]));
+      const received: string[] = [];
+      client.onAny((event: string) => received.push(event));
+      await connected(client);
+
+      client.emit('join', `overview:${OTHER_TENANT_ID}`);
+      client.emit('subscribe', { tenantIds: [OTHER_TENANT_ID] });
+      await settle();
+      server.broadcastOverviewUpdate(OTHER_TENANT_ID);
+      await settle();
+
+      expect(received).toEqual([]);
+      expect(overviewRooms(server)).toEqual([`overview:${TENANT_ID}`]);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it('moves the socket onto the tenants of its fresh ticket, leaving those it no longer names', async () => {
+    const { server, port } = await listening();
+    try {
+      const client = open(port, '/overview', overviewTicket([TENANT_ID, OTHER_TENANT_ID]));
+      await connected(client);
+      const third = '0198a3c4-7e21-7b10-9d2f-5c6e7f809a1d';
+      client.on('realtime_ticket', (ack: (reply: unknown) => void) => ack({ token: overviewTicket([third]) }));
+
+      const [socket] = server.getIO()!.of('/overview').sockets.values();
+      await server.readmit(socket);
+
+      expect(overviewRooms(server)).toEqual([`overview:${third}`]);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it('closes a socket whose browser is refused a fresh ticket', async () => {
+    const { server, port } = await listening();
+    try {
+      const client = open(port, '/overview', overviewTicket([TENANT_ID]));
+      await connected(client);
+      client.on('realtime_ticket', (ack: (reply: unknown) => void) => ack({ token: null, denied: true }));
+      const closed = new Promise<void>((resolve) => client.once('disconnect', () => resolve()));
+
+      const [socket] = server.getIO()!.of('/overview').sockets.values();
+      await server.readmit(socket);
+
+      await closed;
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it('closes a socket whose fresh ticket is a tenant ticket', async () => {
+    const { server, port } = await listening();
+    try {
+      const client = open(port, '/overview', overviewTicket([TENANT_ID]));
+      await connected(client);
+      client.on('realtime_ticket', (ack: (reply: unknown) => void) =>
+        ack({ token: signHandshakeTicket(SECRET, 'nocturne.run', TENANT_ID, grant(true)) }));
+      const closed = new Promise<void>((resolve) => client.once('disconnect', () => resolve()));
+
+      const [socket] = server.getIO()!.of('/overview').sockets.values();
+      await server.readmit(socket);
+
+      await closed;
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it('asks for the tenant list again with the tenants its ticket names', async () => {
+    const { server, port } = await listening();
+    const admitted: string[][] = [];
+    server.onOverviewAdmitted = (ids) => admitted.push(ids);
+    try {
+      await connected(open(port, '/overview', overviewTicket([TENANT_ID, OTHER_TENANT_ID])));
+
+      expect(admitted).toEqual([[TENANT_ID, OTHER_TENANT_ID].sort()]);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it('asks for the tenant list again with the tenants of a fresh ticket', async () => {
+    const { server, port } = await listening();
+    const admitted: string[][] = [];
+    try {
+      const client = open(port, '/overview', overviewTicket([TENANT_ID]));
+      await connected(client);
+      server.onOverviewAdmitted = (ids) => admitted.push(ids);
+      client.on('realtime_ticket', (ack: (reply: unknown) => void) => ack({ token: overviewTicket([OTHER_TENANT_ID]) }));
+
+      const [socket] = server.getIO()!.of('/overview').sockets.values();
+      await server.readmit(socket);
+
+      expect(admitted).toEqual([[OTHER_TENANT_ID]]);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it('closes a socket whose fresh ticket names another subject', async () => {
+    const { server, port } = await listening();
+    try {
+      const client = open(port, '/overview', overviewTicket([TENANT_ID]));
+      await connected(client);
+      const otherSubject = signOverviewTicket(SECRET, 'nocturne.run', {
+        subjectId: '0b5f2c1e-1111-4222-8333-444455556666',
+        tenantIds: [TENANT_ID],
+      });
+      client.on('realtime_ticket', (ack: (reply: unknown) => void) => ack({ token: otherSubject }));
+      const closed = new Promise<void>((resolve) => client.once('disconnect', () => resolve()));
+
+      const [socket] = server.getIO()!.of('/overview').sockets.values();
+      await server.readmit(socket);
+
+      await closed;
+    } finally {
+      await server.stop();
+    }
+  });
+});
+
+describe('overviewReads', () => {
+  it.each(['entries', 'glucose', 'treatments', 'care', 'profiles', 'therapy', 'devicestatus', 'device'])(
+    'reads a change to %s',
+    (colName) => {
+      expect(overviewReads({ colName })).toBe(true);
+    },
+  );
+
+  it.each([['settings'], ['food'], [undefined]])('does not read a change to %s', (colName) => {
+    expect(overviewReads({ colName })).toBe(false);
+  });
 });

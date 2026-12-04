@@ -103,6 +103,27 @@ public class ConnectorPropertyAttribute : Attribute
     /// </summary>
     public string? Format { get; set; }
 
+    /// <summary>
+    ///     Whether turning this boolean on makes Nocturne send the tenant's records to the
+    ///     connector's destination. A delegated credential may not turn it on
+    ///     (<see cref="Services.DelegatedConfigurationGuard"/>).
+    /// </summary>
+    public bool SendsRecords { get; set; }
+
+    /// <summary>
+    ///     Whether the connector sends this value in a request header, which holds it to
+    ///     <see cref="Utilities.ConnectorHeaderValue"/>.
+    /// </summary>
+    public bool SentInHeader { get; set; }
+
+    /// <summary>
+    ///     Whether the value is bound without the spaces, tabs and line breaks around it
+    ///     (<see cref="Utilities.ConnectorHeaderValue.Trim"/>). <see cref="SentInHeader"/> implies it.
+    ///     Set alone on a value the connector sends in a header that no person types, so no save
+    ///     refuses it.
+    /// </summary>
+    public bool TrimmedWhenBound { get; set; }
+
     public string GetKeyName() => Key.ToString();
 
     /// <summary>

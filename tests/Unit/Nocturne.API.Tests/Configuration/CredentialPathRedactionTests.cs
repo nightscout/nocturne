@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net;
 using Activity = System.Diagnostics.Activity;
 using ActivityKind = System.Diagnostics.ActivityKind;
 using ActivitySource = System.Diagnostics.ActivitySource;
@@ -15,6 +16,10 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
+using Microsoft.EntityFrameworkCore;
+using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Tests.Shared.Infrastructure;
 using OpenTelemetry;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Trace;
@@ -30,12 +35,29 @@ public partial class CredentialPathRedactionTests : IClassFixture<CredentialPath
 {
     private readonly TelemetryCaptureFactory _factory;
     private readonly HttpClient _client;
+    private HttpStatusCode? _lastStatus;
 
     public CredentialPathRedactionTests(TelemetryCaptureFactory factory)
     {
         _factory = factory;
         _factory.Services.GetRequiredService<TracerProvider>();
         _client = factory.CreateClient();
+    }
+
+    [Theory]
+    [InlineData("/api/v1/entries.json", "/api/v1/entries.json")]
+    [InlineData("/api/v1/entries.json?count=1", "/api/v1/entries.json?count=1")]
+    [InlineData("/api/v1/entries.json?count=1&token=caller", "/api/v1/entries.json?count=1")]
+    [InlineData("/api/v1/entries.json?token=caller&count=1", "/api/v1/entries.json?count=1")]
+    [InlineData("/api/v1/entries.json?count=1&secret=caller", "/api/v1/entries.json?count=1")]
+    [InlineData("/api/v1/entries.json?access_token=caller&count=1&find%5Btype%5D=sgv", "/api/v1/entries.json?count=1&find%5Btype%5D=sgv")]
+    [InlineData("/api/v1/entries.json?TOKEN=caller&to%6Ben=caller2&count=1", "/api/v1/entries.json?count=1")]
+    [InlineData("/api/v1/entries.json?token=caller", "/api/v1/entries.json")]
+    [InlineData("/api/v1/entries.json?token&secret=", "/api/v1/entries.json")]
+    [InlineData("/api/v1/entries.json?tokens=kept&mytoken=kept", "/api/v1/entries.json?tokens=kept&mytoken=kept")]
+    public void Only_the_callers_credential_parameters_are_dropped(string path, string expected)
+    {
+        CredentialPathRedactor.WithoutCredentialQuery(path).Should().Be(expected);
     }
 
     [Theory]
@@ -129,6 +151,46 @@ public partial class CredentialPathRedactionTests : IClassFixture<CredentialPath
 
         redacted.Should().Be(expected is not null);
         result.Should().Be(expected);
+    }
+
+    /// <summary>
+    /// A clock face id is the face's public link. A request for an existing face runs its controller and
+    /// service, and the id reaches no log record, scope or span.
+    /// </summary>
+    [Theory]
+    [InlineData("/api/v4/clockfaces/{0}", "/api/v4/clockfaces/{id}")]
+    [InlineData("/api/v4/clockfaces/{0}/glucose", "/api/v4/clockfaces/{id}/glucose")]
+    [InlineData("/api/v4/clockfaces/{0}/data", "/api/v4/clockfaces/{id}/data")]
+    [InlineData("/api/v4/clockfaces/{0}/chart", "/api/v4/clockfaces/{id}/chart")]
+    [InlineData("/api/v4/clockfaces/{0}/alerts", "/api/v4/clockfaces/{id}/alerts")]
+    public async Task An_existing_clock_faces_id_reaches_no_log_scope_or_span(string pathFormat, string redactedPath)
+    {
+        var faceId = await SeedClockFaceAsync();
+
+        var (logs, spans) = await SendAsync("GET", string.Format(pathFormat, faceId), redactedPath);
+
+        _lastStatus.Should().Be(HttpStatusCode.OK, "the face exists, so the controller and service ran");
+        logs.Should().Contain(l => l.Message.StartsWith("Request starting") && l.Message.Contains(redactedPath));
+        logs.SelectMany(l => l.AllText).Should().NotContain(text => text.Contains(faceId.ToString()));
+        spans.SelectMany(s => s.AllText).Should().NotContain(text => text.Contains(faceId.ToString()));
+    }
+
+    /// <summary>A clock face id is the face's public link, so no read or mutation audit row records it.</summary>
+    [Theory]
+    [InlineData("/api/v4/clockfaces/{0}", "/api/v4/clockfaces/{{id}}")]
+    [InlineData("/api/v4/clockfaces/{0}/glucose", "/api/v4/clockfaces/{{id}}/glucose")]
+    [InlineData("/api/v4/clockfaces/{0}/data", "/api/v4/clockfaces/{{id}}/data")]
+    [InlineData("/api/v4/clockfaces/{0}/chart", "/api/v4/clockfaces/{{id}}/chart")]
+    [InlineData("/api/v4/clockfaces/{0}/alerts", "/api/v4/clockfaces/{{id}}/alerts")]
+    [InlineData("/api/v4/clockfaces/{0}/alerts/{1}/seen", "/api/v4/clockfaces/{{id}}/alerts/{1}/seen")]
+    public void A_clock_face_path_is_recorded_without_the_face_id(string pathFormat, string redactedFormat)
+    {
+        var faceId = Guid.NewGuid();
+        var excursionId = Guid.NewGuid();
+        var redactor = _factory.Services.GetRequiredService<CredentialPathRedactor>();
+
+        redactor.Redact(string.Format(pathFormat, faceId, excursionId))
+            .Should().Be(string.Format(redactedFormat, faceId, excursionId));
     }
 
     [Fact]
@@ -265,17 +327,33 @@ public partial class CredentialPathRedactionTests : IClassFixture<CredentialPath
         var logsBefore = _factory.Logs.Count;
         var spansBefore = _factory.Spans.Count;
 
-        await _client.SendAsync(new HttpRequestMessage(new HttpMethod(method), path));
+        _lastStatus = (await _client.SendAsync(new HttpRequestMessage(new HttpMethod(method), path))).StatusCode;
 
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!_factory.Spans.Skip(spansBefore).Any(s => s.UrlPath == expectedPath)
-            || !_factory.Logs.Skip(logsBefore).Any(l => l.Message.StartsWith("Request finished")))
-        {
-            DateTime.UtcNow.Should().BeBefore(deadline, "the request's server span and closing request line are captured");
-            await Task.Delay(20);
-        }
+        await Eventually.UntilAsync(
+            "the request's server span and closing request line to be captured",
+            () => _factory.Spans.Skip(spansBefore).Any(s => s.UrlPath == expectedPath)
+                && _factory.Logs.Skip(logsBefore).Any(l => l.Message.StartsWith("Request finished")),
+            step: TimeSpan.FromMilliseconds(20));
 
         return (_factory.Logs.Skip(logsBefore).ToList(), _factory.Spans.Skip(spansBefore).ToList());
+    }
+
+    private async Task<Guid> SeedClockFaceAsync()
+    {
+        await using var db = await _factory.Services.GetRequiredService<IDbContextFactory<NocturneDbContext>>()
+            .CreateDbContextAsync();
+        db.TenantId = TestDatabaseSeeder.TenantId;
+        var face = new ClockFaceEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TestDatabaseSeeder.TenantId,
+            UserId = TestDatabaseSeeder.TestSubjectId.ToString(),
+            Name = "Bedside",
+            ConfigJson = """{"rows":[{"elements":[{"type":"sg"}]}],"settings":{}}""",
+        };
+        db.ClockFaces.Add(face);
+        await db.SaveChangesAsync();
+        return face.Id;
     }
 
     [GeneratedRegex("token|secret|password|nonce|apikey|code$|key$|hash|sig|otp|ticket", RegexOptions.IgnoreCase)]
@@ -286,6 +364,9 @@ public partial class CredentialPathRedactionTests : IClassFixture<CredentialPath
     {
         ["api/v4/coach-marks/{key} key"] = "names a coach mark in the UI, not a credential",
         ["api/v4/setup-hub/items/{key} key"] = "names a setup hub item, not a credential",
+        ["api/v4/admin/tenants/{tenantId:guid}/notifications/{key} key"] =
+            "names the sender's notice, which the sender chose, not a credential",
+        ["api/v4/notifications/external/{key} key"] = "names the app's notice, which the app chose, not a credential",
     };
 
     private static bool IsMarked(RouteEndpoint endpoint, string parameterName) =>
@@ -335,6 +416,9 @@ public partial class CredentialPathRedactionTests : IClassFixture<CredentialPath
         {
             logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Information);
             logging.AddFilter("Nocturne", LogLevel.Warning);
+            logging.AddFilter("Nocturne.API.Services.Platform", LogLevel.Debug);
+            logging.AddFilter("Nocturne.API.Controllers", LogLevel.Debug);
+            logging.AddFilter("Microsoft.AspNetCore", LogLevel.Debug);
         }
     }
 

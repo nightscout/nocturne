@@ -31,19 +31,17 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
     /// <param name="linker">Links committed inserts into their duplicate groups.</param>
     /// <param name="auditContext">The audit context for tracking mutations.</param>
     /// <param name="logger">The logger instance.</param>
-    /// <param name="broadcaster">Optional realtime broadcaster for native V4 record shapes.</param>
+    /// <param name="changes">Optional; null tells no one of a write.</param>
     /// <param name="reactor">Optional domain reaction to live creates and deletes — the tracker trigger.
     /// Null when the repository is constructed without DI, in which case writes simply run no reaction.</param>
-    /// <param name="legacyReads">Optional; null clears no legacy read cache.</param>
     public DeviceEventRepository(
         INocturneDbContextFactory contextFactory,
         IDuplicateLinker linker,
         IAuditContext auditContext,
         ILogger<DeviceEventRepository> logger,
-        IV4RecordBroadcaster<DeviceEvent>? broadcaster = null,
-        IDeviceEventReactor? reactor = null,
-        ILegacyReadCacheInvalidation? legacyReads = null)
-        : base(contextFactory, auditContext, logger, broadcaster, legacyReads: legacyReads, linker: linker)
+        IRecordChangePublisher? changes = null,
+        IDeviceEventReactor? reactor = null)
+        : base(contextFactory, auditContext, logger, changes, linker: linker)
     {
         _reactor = reactor;
     }
@@ -109,6 +107,35 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
             .OrderBy(e => e.Timestamp)
             .ToListAsync(ct);
         return entities.Select(DeviceEventMapper.ToDomainModel).ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StoredArrival>> GetDecomposedArrivalsAsync(
+        DateTime from, DateTime? storedAfter, IReadOnlyCollection<DeviceEventType> eventTypes, int count,
+        CancellationToken ct = default)
+    {
+        var typeNames = eventTypes.Select(t => t.ToString()).ToList();
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await StoredArrivals.ReadAsync(
+            ctx.DeviceEvents.AsNoTracking().Where(e => e.Timestamp >= from && typeNames.Contains(e.EventType)
+                && e.CorrelationId != null && e.LegacyId != null && e.LegacyId != ""),
+            e => new StoredArrival(e.Id, e.SysCreatedAt, e.Timestamp, e.LegacyId),
+            storedAfter, count, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DeviceEvent>> GetOfTypesAsync(
+        DateTime from, DateTime to, IReadOnlyCollection<DeviceEventType> eventTypes, int limit, CancellationToken ct = default)
+    {
+        var types = eventTypes.Select(t => t.ToString()).ToList();
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var entities = await ctx.DeviceEvents.AsNoTracking()
+            .Where(e => types.Contains(e.EventType) && e.Timestamp >= from && e.Timestamp < to)
+            .ExcludeDuplicates()
+            .InObservationOrder(descending: false)
+            .Take(limit)
+            .ToListAsync(ct);
+        return [.. entities.Select(DeviceEventMapper.ToDomainModel)];
     }
 
     /// <inheritdoc />

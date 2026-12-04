@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { a1cLabel, formatA1c } from "#lib/utils/a1c-formatting.js";
+  import { a1cLabel, formatA1c, formatGmi } from "#lib/utils/a1c-formatting.js";
   import { PieChart, Text } from "layerchart";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Table from "#lib/components/ui/table/index.js";
@@ -10,12 +10,12 @@
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
-  import TextureSwatch from "#lib/components/charts/print/TextureSwatch.svelte";
+  import { TextureSwatch } from "@nocturne/charts/print";
   import {
     CHART_TEXTURES,
     patternClass,
     type GlucoseRange,
-  } from "#lib/components/charts/print/chart-print-patterns.js";
+  } from "@nocturne/charts/core";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { bg, bgLabel, formatShortDate } from "#lib/utils/formatting.js";
@@ -243,7 +243,7 @@
               </span>
               <span class="text-lg font-semibold tabular-nums whitespace-nowrap">
                 {report.analysis?.gmi?.value != null
-                  ? `${report.analysis.gmi.value.toFixed(1)}%`
+                  ? formatGmi(report.analysis.gmi.value)
                   : formatA1c(
                       report.analysis?.glycemicVariability?.estimatedA1cDisplay
                     )}

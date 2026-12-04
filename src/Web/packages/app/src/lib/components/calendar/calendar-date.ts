@@ -19,7 +19,12 @@ export function formatCalendarDate(
   locales: Intl.LocalesArgument,
   options: Intl.DateTimeFormatOptions
 ): string {
-  return parseCalendarDate(date).toLocaleDateString(locales, options);
+  const [year, month, day] = date.split("-").map(Number);
+
+  return new Intl.DateTimeFormat(locales, {
+    ...options,
+    timeZone: "UTC",
+  }).format(Date.UTC(year, month - 1, day));
 }
 
 /** 2026-01-04 is a Sunday — the anchor the helpers below walk a week from. */

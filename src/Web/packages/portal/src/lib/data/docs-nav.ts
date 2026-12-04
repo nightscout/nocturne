@@ -26,6 +26,11 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
         ],
     },
     {
+        id: "managed-service",
+        title: "Managed service",
+        items: [{ href: "/docs/managed-service", label: "Providers" }],
+    },
+    {
         id: "installation",
         title: "Installation",
         items: [
@@ -112,6 +117,7 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
             { href: "/docs/reports/steps", label: "Step count" },
             { href: "/docs/reports/heart-rate", label: "Heart rate" },
             { href: "/docs/reports/sleep", label: "Sleep & overnight" },
+            { href: "/docs/reports/custom", label: "Custom reports" },
         ],
     },
     {
@@ -152,7 +158,10 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
     {
         id: "configuration",
         title: "Configuration",
-        items: [{ href: "/docs/configuration", label: "Configuration guide" }],
+        items: [
+            { href: "/docs/configuration", label: "Configuration guide" },
+            { href: "/docs/page-counts", label: "Page counts" },
+        ],
     },
     {
         id: "observability",

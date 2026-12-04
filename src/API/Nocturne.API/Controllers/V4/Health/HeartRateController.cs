@@ -3,6 +3,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.Core.Contracts.Health;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using OpenApi.Remote.Attributes;
@@ -39,7 +40,7 @@ public class HeartRateController(IHeartRateService heartRateService)
         heartRateService.GetHeartRateByIdAsync(id, ct);
 
     protected override Task<IEnumerable<HeartRate>> WriteManyAsync(IReadOnlyList<HeartRate> models, CancellationToken ct) =>
-        heartRateService.CreateHeartRatesAsync(models, ct);
+        heartRateService.CreateHeartRatesAsync(models, WriteOrigin.Live, ct);
 
     protected override Task<HeartRate?> WriteAsync(string id, HeartRate model, CancellationToken ct) =>
         heartRateService.UpdateHeartRateAsync(id, model, ct);

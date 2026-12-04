@@ -1,0 +1,180 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Nocturne.Core.Models.Connectors;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
+
+namespace Nocturne.Infrastructure.Data.Extensions;
+
+/// <summary>
+/// The data-free blocks (<see cref="RecreationBlockEntity"/>) an erased record leaves in place of its
+/// tombstone. A re-creation check treats a blocked identity as it treats a user tombstone
+/// (<see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/>).
+/// </summary>
+public static class RecreationBlockStore
+{
+    /// <summary>
+    /// The identities in <paramref name="keys"/> of kind <paramref name="kind"/> that a block holds
+    /// against <typeparamref name="TEntity"/>'s table.
+    /// </summary>
+    public static Task<IReadOnlySet<string>> HeldKeysAsync<TEntity>(
+        this NocturneDbContext db,
+        string kind,
+        IEnumerable<string> keys,
+        CancellationToken ct = default)
+        where TEntity : class =>
+        HeldAsync<TEntity>(db, kind, keys, dataSource: null, ct);
+
+    /// <summary>
+    /// The identities in <paramref name="keys"/> of kind <paramref name="kind"/> that a block of a row
+    /// from <paramref name="dataSource"/> holds against <typeparamref name="TEntity"/>'s table, for a
+    /// table whose identity is unique only within its source.
+    /// </summary>
+    public static Task<IReadOnlySet<string>> HeldKeysFromAsync<TEntity>(
+        this NocturneDbContext db,
+        string kind,
+        IEnumerable<string> keys,
+        string dataSource,
+        CancellationToken ct = default)
+        where TEntity : class =>
+        HeldAsync<TEntity>(db, kind, keys, dataSource, ct);
+
+    private static async Task<IReadOnlySet<string>> HeldAsync<TEntity>(
+        NocturneDbContext db, string kind, IEnumerable<string> keys, string? dataSource, CancellationToken ct)
+        where TEntity : class
+    {
+        var wanted = keys.Where(k => !string.IsNullOrEmpty(k)).Distinct(StringComparer.Ordinal).ToList();
+        if (wanted.Count == 0)
+            return new HashSet<string>(StringComparer.Ordinal);
+
+        var table = TableOf<TEntity>(db);
+        var blocks = db.RecreationBlocks.AsNoTracking()
+            .Where(b => b.RecordTable == table && b.KeyKind == kind && wanted.Contains(b.Key));
+        if (dataSource is not null)
+            blocks = blocks.Where(b => b.DataSource == dataSource);
+        var held = await blocks.Select(b => b.Key).ToListAsync(ct);
+        return held.ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Removes the blocks <paramref name="selector"/> names from <typeparamref name="TEntity"/>'s table,
+    /// as a re-import release clears the user tombstones of the same rows, with the blocks of the
+    /// status extras that share their correlation id: extras carry no source of their own and are
+    /// released with the snapshots they came with, as <c>V4RecordTables.StatusExtrasLeftBy</c> releases
+    /// their tombstones.
+    /// </summary>
+    public static async Task ReleaseAsync<TEntity>(
+        this NocturneDbContext db, RecordSelector selector, CancellationToken ct = default)
+        where TEntity : class
+    {
+        var table = TableOf<TEntity>(db);
+        var blocks = db.RecreationBlocks.Where(b => b.RecordTable == table);
+        var released = selector switch
+        {
+            RecordSelector.BySource s => blocks.Where(b => b.DataSource == s.Source || b.Device == s.Source),
+            RecordSelector.ByWriters w => blocks.Where(b => b.WriterGrantId != null && w.GrantIds.Contains(b.WriterGrantId.Value)),
+            _ => throw new ArgumentOutOfRangeException(nameof(selector)),
+        };
+
+        var extras = TableOf<DeviceStatusExtrasEntity>(db);
+        var correlations = released.Where(b => b.KeyKind == RecreationBlockKind.CorrelationId).Select(b => b.Key);
+        await db.RecreationBlocks
+            .Where(b => b.RecordTable == extras && b.KeyKind == RecreationBlockKind.CorrelationId && correlations.Contains(b.Key))
+            .ExecuteDeleteAsync(ct);
+        await released.ExecuteDeleteAsync(ct);
+    }
+
+    private static string TableOf<TEntity>(NocturneDbContext db) =>
+        db.Model.FindEntityType(typeof(TEntity))?.GetTableName()
+        ?? throw new InvalidOperationException($"{typeof(TEntity).Name} is not mapped to a table.");
+
+    /// <summary>
+    /// How the rows of one table become blocks: the SQL of each identity a re-creation check compares,
+    /// read from a row aliased <c>d</c>, and the columns that row must carry.
+    /// </summary>
+    internal sealed class Source
+    {
+        private Source(string table, IReadOnlyList<(string Kind, string Sql)> keys, string dataSource, string device,
+            string writerGrantId, IReadOnlyList<string> columns)
+        {
+            Table = table;
+            Keys = keys;
+            DataSource = dataSource;
+            Device = device;
+            WriterGrantId = writerGrantId;
+            Columns = columns;
+        }
+
+        public string Table { get; }
+
+        public IReadOnlyList<(string Kind, string Sql)> Keys { get; }
+
+        private string DataSource { get; }
+
+        private string Device { get; }
+
+        private string WriterGrantId { get; }
+
+        /// <summary>The columns, beside <c>id</c>, <c>deleted_at</c> and <c>deleted_by_user</c>, the row must carry.</summary>
+        public IReadOnlyList<string> Columns { get; }
+
+        /// <summary>The blocks of <paramref name="type"/>.</summary>
+        public static Source For(IEntityType type)
+        {
+            var table = SqlIdentifier.Require(type.GetTableName()!, nameof(type));
+            var columns = new List<string>();
+
+            string? Column(string property)
+            {
+                if (type.FindProperty(property)?.GetColumnName() is not { } column)
+                    return null;
+                columns.Add(SqlIdentifier.Require(column, property));
+                return "d." + column;
+            }
+
+            var keys = new List<(string, string)> { (RecreationBlockKind.Id, "d.id::text") };
+            if (Column(nameof(ILegacyIdentified.LegacyId)) is { } legacyId)
+                keys.Add((RecreationBlockKind.LegacyId, $"NULLIF({legacyId}, '')"));
+            if (Column(nameof(IOriginalIdentified.OriginalId)) is { } originalId)
+                keys.Add((RecreationBlockKind.OriginalId, $"NULLIF({originalId}, '')"));
+            var dataSource = Column(nameof(ISourcedEntity.DataSource)) ?? Column("Source");
+            if (typeof(ISyncDedupable).IsAssignableFrom(type.ClrType)
+                && dataSource is not null
+                && Column(nameof(ISyncDedupable.SyncIdentifier)) is { } syncIdentifier)
+                keys.Add((RecreationBlockKind.SyncKey, $"NULLIF({dataSource}, '') || '|' || NULLIF({syncIdentifier}, '')"));
+            if (Column("ExternalSource") is { } externalSource && Column("ExternalId") is { } externalId)
+                keys.Add((RecreationBlockKind.ExternalKey, $"NULLIF({externalSource}, '') || '|' || NULLIF({externalId}, '')"));
+            if (Column("CorrelationId") is { } correlationId)
+                keys.Add((RecreationBlockKind.CorrelationId,
+                    $"NULLIF({correlationId}, '00000000-0000-0000-0000-000000000000'::uuid)::text"));
+
+            var device = Column(nameof(ISourcedEntity.Device));
+            var writer = Column(nameof(IWriterStamped.WriterGrantId));
+            return new Source(table, keys, dataSource ?? "NULL::text", device ?? "NULL::text", writer ?? "NULL::uuid",
+                columns.Distinct(StringComparer.Ordinal).ToList());
+        }
+
+        /// <summary>
+        /// An <c>INSERT</c> of a block for each identity of the rows of <paramref name="from"/>, aliased
+        /// <c>d</c>, in the tenant bound as <paramref name="tenantParameter"/>. A block already held is
+        /// kept as it was.
+        /// </summary>
+        /// <param name="from">A relation carrying <see cref="Columns"/>, <c>deleted_at</c> and <c>deleted_by_user</c>.</param>
+        /// <param name="tenantParameter">The parameter placeholder of the tenant id, such as <c>{1}</c>.</param>
+        /// <param name="userDeletesOnly">Whether only the rows whose latest delete was the user's leave blocks.</param>
+        public string InsertFrom(string from, string tenantParameter, bool userDeletesOnly)
+        {
+            var values = string.Join(", ", Keys.Select(k => $"('{k.Kind}', {k.Sql})"));
+            var userOnly = userDeletesOnly ? " AND d.deleted_by_user" : "";
+            return $"""
+                INSERT INTO recreation_blocks
+                    (tenant_id, record_table, key_kind, key, data_source, device, writer_grant_id, deleted_at)
+                SELECT {tenantParameter}, '{Table}', k.kind, k.key, {DataSource}, {Device}, {WriterGrantId}, d.deleted_at
+                FROM {from} d
+                CROSS JOIN LATERAL (VALUES {values}) AS k(kind, key)
+                WHERE k.key IS NOT NULL AND d.deleted_at IS NOT NULL{userOnly}
+                ON CONFLICT DO NOTHING
+                """;
+        }
+    }
+}

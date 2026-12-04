@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 
@@ -260,9 +261,9 @@ public class OidcProviderAdminController : ControllerBase
     }
 
     /// <summary>
-    /// Refuses with 409 when deleting or disabling the provider would leave any account with no
-    /// sign-in method (<c>OrphanedSubjectFilter</c>): one whose only passkey-free way in is
-    /// this provider. Returns <see langword="null"/> when the operation strands nobody.
+    /// Refuses with 409 when deleting or disabling the provider would leave any account unable to
+    /// sign in (<see cref="ISubjectRepository.CountStrandedByProviderAsync"/>). Returns
+    /// <see langword="null"/> when the operation strands nobody.
     /// </summary>
     /// <remarks>
     /// The caller can pass <c>force</c> to go ahead anyway, e.g. to switch off a compromised
@@ -277,12 +278,14 @@ public class OidcProviderAdminController : ControllerBase
             return null;
 
         var action = disable ? "Disabling" : "Deleting";
-        return Conflict(new
-        {
-            Error = $"{action} this provider would leave accounts with no way to sign in",
-            AffectedUserCount = strandedCount,
-            Message = $"{strandedCount} user(s) sign in only through this provider and would be locked out"
-        });
+        var refusal = this.ProblemWithCode(
+            "would_lock_out_users",
+            $"{action} this provider would leave accounts with no way to sign in. "
+                + $"{strandedCount} user(s) sign in only through this provider and would be locked out.",
+            StatusCodes.Status409Conflict,
+            "Conflict");
+        ((ProblemDetails)refusal.Value!).Extensions["affectedUserCount"] = strandedCount;
+        return refusal;
     }
 }
 

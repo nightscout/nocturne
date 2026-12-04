@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
 	browserTimeZone,
+	CONDITION_SCHEMA_VERSION,
 	defaultClientConfig,
 	defaultPayload,
 	nodeFromApi,
@@ -8,13 +9,31 @@ import {
 	parseRule,
 	applyChannelDestination,
 	buildBody,
+	buildCreateBody,
+	freshnessIssue,
+	renotifyIssue,
+	toReplayRule,
 	parseChannelMetadata,
 	validateChannels,
 	type ChannelDef,
 	type ConditionNode,
+	type PredictedCondition,
+	curveChoice,
+	setCurveChoice,
+	clearCurveChoice,
+	ForecastCurve,
+	AlertLimitFact,
+	limitSource,
+	setLimitSource,
+	type ThresholdCondition,
+	AlertWindowExtreme,
+	marginedPayload,
+	windowTally,
+	setWindowTally,
+	type GlucoseCountCondition,
 } from "./types";
-import { AlertConditionType, AlertRuleSeverity, ChannelType } from "#lib/api/generated/nocturne-api-client.js";
-import type { AlertRuleResponse } from "#lib/api/generated/nocturne-api-client.js";
+import { AlertConditionType, AlertRuleSeverity, ChannelType } from "@nocturne/api-client";
+import type { AlertRuleResponse } from "@nocturne/api-client";
 
 describe("defaultClientConfig", () => {
 	it("returns valid audio defaults", () => {
@@ -43,7 +62,7 @@ describe("defaultClientConfig", () => {
 
 		expect(config.snooze.defaultMinutes).toBe(15);
 		expect(config.snooze.options).toEqual([5, 15, 30, 60]);
-		// Mirrors SmartSnoozeConfig.DefaultMaxCount / DefaultExtendMinutes on the backend.
+		// Mirrors the snooze policy defaults in the alert engine (lifecycle.rs).
 		expect(config.snooze.maxCount).toBe(3);
 		expect(config.snooze.smartSnooze).toBe(false);
 		expect(config.snooze.smartSnoozeExtendMinutes).toBe(10);
@@ -54,7 +73,14 @@ describe("defaultPayload", () => {
 	it("returns a threshold node by default", () => {
 		const node = defaultPayload("threshold");
 		expect(node.type).toBe("threshold");
-		expect(node.threshold).toEqual({ direction: "below", value: 70 });
+		expect(node.threshold).toEqual({ operator: "<", value: 70 });
+	});
+
+	it("starts the schema 2 kinds with an operator, a signed rate and whole minutes", () => {
+		expect(defaultPayload("rate_of_change").rate_of_change).toEqual({ operator: "<=", value: -3 });
+		expect(defaultPayload("staleness").staleness).toEqual({ operator: ">=", minutes: 15 });
+		expect(defaultPayload("site_age").site_age).toEqual({ operator: ">=", minutes: 72 * 60 });
+		expect(defaultPayload("sensor_age").sensor_age).toEqual({ operator: ">=", minutes: 10 * 24 * 60 });
 	});
 
 	it("composite default has a single threshold child", () => {
@@ -88,11 +114,11 @@ describe("defaultPayload", () => {
 
 describe("nodeFromApi / nodeToApi", () => {
 	it("wraps API kind + payload into a ConditionNode", () => {
-		const node = nodeFromApi("threshold", { direction: "below", value: 70 });
+		const node = nodeFromApi("threshold", { operator: "<", value: 70 });
 		// nodeFromApi stamps _uid for editor-side React-keying; assert ignoring it.
 		expect(node).toMatchObject({
 			type: "threshold",
-			threshold: { direction: "below", value: 70 },
+			threshold: { operator: "<", value: 70 },
 		});
 		expect(node?._uid).toBeDefined();
 	});
@@ -105,12 +131,112 @@ describe("nodeFromApi / nodeToApi", () => {
 	it("nodeToApi extracts the kind-specific payload", () => {
 		const result = nodeToApi({
 			type: "threshold",
-			threshold: { direction: "above", value: 180 },
+			threshold: { operator: ">", value: 180 },
 		});
 		expect(result).toEqual({
 			conditionType: "threshold",
-			conditionParams: { direction: "above", value: 180 },
+			conditionParams: { operator: ">", value: 180 },
 		});
+	});
+});
+
+describe("a limit from a fact", () => {
+	it("reads a stored limit from a fact without giving it a number, so it saves as it was", () => {
+		const state = parseRule({
+			name: "Below target",
+			conditionType: AlertConditionType.Threshold,
+			conditionParams: { operator: "<", value_from: { fact: "target_low", offset: -10 } },
+		});
+
+		expect(buildBody(state).conditionParams).toEqual({
+			schema_version: 2,
+			operator: "<",
+			value_from: { fact: "target_low", offset: -10 },
+		});
+	});
+
+	it("takes a number or a fact, never both", () => {
+		const p: ThresholdCondition = { operator: "<", value: 65 };
+
+		setLimitSource(p, AlertLimitFact.TargetHigh, 70);
+		expect(p).toEqual({ operator: "<", value: undefined, value_from: { fact: "target_high", offset: undefined } });
+		expect(limitSource(p)).toBe(AlertLimitFact.TargetHigh);
+
+		setLimitSource(p, "value", 70);
+		expect(p.value_from).toBeUndefined();
+		expect(p.value).toBe(70);
+		expect(limitSource(p)).toBe("value");
+	});
+});
+
+describe("supersedes", () => {
+	it("keeps the stored rules a rule supersedes and saves them as they are", () => {
+		const state = parseRule({
+			name: "Urgent low",
+			conditionType: AlertConditionType.Threshold,
+			conditionParams: { operator: "<", value: 55 },
+			supersedes: ["low-rule"],
+		});
+
+		expect(state.supersedes).toEqual(["low-rule"]);
+		expect(buildBody(state).supersedes).toEqual(["low-rule"]);
+	});
+
+	it("starts a new rule with none", () => {
+		expect(buildBody(parseRule(null)).supersedes).toEqual([]);
+	});
+});
+
+describe("renotify", () => {
+	const stored = {
+		name: "Low",
+		conditionType: AlertConditionType.Threshold,
+		conditionParams: { operator: "<", value: 70 },
+		renotify: { intervalMinutes: 10, steps: [{ after: 2, level: 1 }] },
+		channels: [{ channelType: ChannelType.InApp, destination: "", fromLevel: 1 }],
+	};
+
+	it("keeps the stored repeat and each channel's level", () => {
+		const body = buildBody(parseRule(stored));
+
+		expect(body.renotify).toEqual(stored.renotify);
+		expect(body.clearRenotify).toBeUndefined();
+		expect(body.channels[0].fromLevel).toBe(1);
+	});
+
+	it("clears a stored repeat that is turned off, and every channel goes back to level 0", () => {
+		const state = parseRule(stored);
+		state.renotify = null;
+		const body = buildBody(state);
+
+		expect(body.renotify).toBeUndefined();
+		expect(body.clearRenotify).toBe(true);
+		expect(body.channels[0].fromLevel).toBe(0);
+	});
+
+	it("refuses repeat settings the engine would refuse, before the save is sent", () => {
+		const state = parseRule({ ...stored, channels: [{ channelType: ChannelType.InApp, destination: "" }] });
+		expect(renotifyIssue(state)).toBeNull();
+
+		state.renotify = { intervalMinutes: 0, steps: [] };
+		expect(renotifyIssue(state)).toBe("The minutes between alerts must be a whole number from 1 to 1440.");
+		state.renotify = { intervalMinutes: 10, steps: [{ after: 2, level: 1 }, { after: 2, level: 2 }] };
+		expect(renotifyIssue(state)).toBe("Each repeat step must start after more repeats than the step before it.");
+		state.renotify = { intervalMinutes: 10, steps: [{ after: 2, level: 2 }, { after: 3, level: 2 }] };
+		expect(renotifyIssue(state)).toBe("Each repeat step must use a higher level than the step before it.");
+		state.renotify = null;
+		expect(renotifyIssue(state)).toBeNull();
+	});
+
+	it("refuses a rule whose first alert goes to no channel", () => {
+		expect(renotifyIssue(parseRule(stored))).toBe("The first alert goes to no channel. Set one channel to level 0.");
+	});
+
+	it("sends no clear for a new rule, which has nothing stored", () => {
+		const body = buildCreateBody(parseRule(null));
+
+		expect(body).not.toHaveProperty("clearRenotify");
+		expect(body.renotify).toBeUndefined();
 	});
 });
 
@@ -137,7 +263,7 @@ describe("parseRule", () => {
 			severity: AlertRuleSeverity.Warning,
 			conditionType: AlertConditionType.Threshold,
 			conditionParams: {
-				direction: "below",
+				operator: "<",
 				value: 70,
 			},
 			isEnabled: true,
@@ -148,7 +274,7 @@ describe("parseRule", () => {
 		expect(state.condition?.type).toBe("composite");
 		const inner = state.condition?.composite?.conditions[0];
 		expect(inner?.type).toBe("threshold");
-		expect(inner?.threshold?.direction).toBe("below");
+		expect(inner?.threshold?.operator).toBe("<");
 		expect(inner?.threshold?.value).toBe(70);
 	});
 
@@ -159,7 +285,7 @@ describe("parseRule", () => {
 			conditionParams: {
 				operator: "or",
 				conditions: [
-					{ type: "threshold", threshold: { direction: "below", value: 70 } },
+					{ type: "threshold", threshold: { operator: "<", value: 70 } },
 					{ type: "trend", trend: { bucket: "falling_fast" } },
 				],
 			},
@@ -174,7 +300,7 @@ describe("parseRule", () => {
 		const state = parseRule({
 			name: "Low Alert",
 			conditionType: "threshold",
-			conditionParams: { direction: "below", value: 70 },
+			conditionParams: { operator: "<", value: 70 },
 			clientConfiguration: { snooze: { smartSnooze: true } },
 		} as never);
 
@@ -187,7 +313,7 @@ describe("parseRule", () => {
 		const state = parseRule({
 			name: "Snooze",
 			conditionType: AlertConditionType.Threshold,
-			conditionParams: { direction: "below", value: 70 },
+			conditionParams: { operator: "<", value: 70 },
 			clientConfiguration: {
 				snooze: {
 					conditions: [
@@ -198,7 +324,7 @@ describe("parseRule", () => {
 								conditions: [
 									{
 										type: "threshold",
-										threshold: { direction: "below", value: 70 },
+										threshold: { operator: "<", value: 70 },
 									},
 									{ type: "trend", trend: { bucket: "falling" } },
 								],
@@ -232,14 +358,14 @@ describe("parseRule", () => {
 		const state = parseRule({
 			name: "Test",
 			conditionType: AlertConditionType.Threshold,
-			conditionParams: { direction: "below", value: 70 },
+			conditionParams: { operator: "<", value: 70 },
 			autoResolveEnabled: true,
 			autoResolveParams: {
 				type: "composite",
 				composite: {
 					operator: "and",
 					conditions: [
-						{ type: "threshold", threshold: { direction: "above", value: 80 } },
+						{ type: "threshold", threshold: { operator: ">", value: 80 } },
 					],
 				},
 			},
@@ -253,11 +379,11 @@ describe("parseRule", () => {
 		const state = parseRule({
 			name: "Test",
 			conditionType: AlertConditionType.Threshold,
-			conditionParams: { direction: "below", value: 70 },
+			conditionParams: { operator: "<", value: 70 },
 			autoResolveEnabled: true,
 			autoResolveParams: {
 				type: "threshold",
-				threshold: { direction: "above", value: 80 },
+				threshold: { operator: ">", value: 80 },
 			},
 		});
 
@@ -271,7 +397,7 @@ describe("parseRule", () => {
 		const state = parseRule({
 			name: "Low Alert",
 			conditionType: AlertConditionType.Threshold,
-			conditionParams: { direction: "below", value: 70 },
+			conditionParams: { operator: "<", value: 70 },
 			allowThroughDnd: true,
 			channels: [
 				{
@@ -303,7 +429,7 @@ describe("parseRule", () => {
 		const state = parseRule({
 			name: "Test",
 			conditionType: AlertConditionType.Threshold,
-			conditionParams: { direction: "below", value: 70 },
+			conditionParams: { operator: "<", value: 70 },
 		});
 
 		expect(state.channels).toHaveLength(1);
@@ -315,7 +441,7 @@ describe("parseRule", () => {
 		const state = parseRule({
 			name: "Test",
 			conditionType: AlertConditionType.Threshold,
-			conditionParams: { direction: "below", value: 70 },
+			conditionParams: { operator: "<", value: 70 },
 			clientConfiguration: undefined,
 		});
 
@@ -418,12 +544,12 @@ describe("buildBody", () => {
 		const state1 = parseRule({
 			name: "Low Alert",
 			conditionType: AlertConditionType.Threshold,
-			conditionParams: { direction: "below", value: 70 },
+			conditionParams: { operator: "<", value: 70 },
 		});
 		const state2 = parseRule({
 			name: "Low Alert",
 			conditionType: AlertConditionType.Threshold,
-			conditionParams: { direction: "below", value: 70 },
+			conditionParams: { operator: "<", value: 70 },
 		});
 		expect(JSON.stringify(buildBody(state1))).toBe(JSON.stringify(buildBody(state2)));
 	});
@@ -434,11 +560,11 @@ describe("buildBody", () => {
 		const state = parseRule({
 			name: "Test",
 			conditionType: AlertConditionType.Threshold,
-			conditionParams: { direction: "above", value: 180 },
+			conditionParams: { operator: ">", value: 180 },
 		});
 		const body = buildBody(state);
 		expect(body.conditionType).toBe("threshold");
-		expect(body.conditionParams).toEqual({ direction: "above", value: 180 });
+		expect(body.conditionParams).toEqual({ schema_version: 2, operator: ">", value: 180 });
 	});
 
 	it("converts empty description to undefined", () => {
@@ -458,7 +584,7 @@ describe("buildBody", () => {
 		const state = parseRule({
 			name: "Test",
 			conditionType: AlertConditionType.Threshold,
-			conditionParams: { direction: "below", value: 70 },
+			conditionParams: { operator: "<", value: 70 },
 			channels: [
 				{ channelType: ChannelType.InApp, destination: "", sortOrder: 0 },
 			],
@@ -472,7 +598,7 @@ describe("buildBody", () => {
 		const state = parseRule({
 			name: "Test",
 			conditionType: AlertConditionType.Threshold,
-			conditionParams: { direction: "below", value: 70 },
+			conditionParams: { operator: "<", value: 70 },
 			channels: [
 				{
 					channelType: ChannelType.DeviceAction,
@@ -509,7 +635,7 @@ describe("buildBody", () => {
 		};
 		const body = buildBody(state);
 		expect(body.conditionType).toBe("threshold");
-		expect(body.conditionParams).toEqual({ direction: "below", value: 70 });
+		expect(body.conditionParams).toEqual({ schema_version: 2, operator: "<", value: 70 });
 	});
 
 	it("keeps an empty root group so saving reports it", () => {
@@ -517,7 +643,7 @@ describe("buildBody", () => {
 		state.condition = { type: "composite", composite: { operator: "and", conditions: [] } };
 		const body = buildBody(state);
 		expect(body.conditionType).toBe("composite");
-		expect(body.conditionParams).toEqual({ operator: "and", conditions: [] });
+		expect(body.conditionParams).toEqual({ schema_version: 2, operator: "and", conditions: [] });
 	});
 
 	it("drops empty groups from auto-resolve and snooze conditions", () => {
@@ -529,9 +655,9 @@ describe("buildBody", () => {
 		};
 		state.clientConfig.snooze.conditions = [empty, defaultPayload("trend")];
 		const body = buildBody(state);
-		expect(body.autoResolveParams).toEqual({ type: "iob", iob: { operator: ">=", value: 1 } });
+		expect(body.autoResolveParams).toEqual({ schema_version: 2, type: "iob", iob: { operator: ">=", value: 1 } });
 		expect(body.clientConfiguration.snooze.conditions).toEqual([
-			{ type: "trend", trend: { bucket: "falling" } },
+			{ schema_version: 2, type: "trend", trend: { bucket: "falling" } },
 		]);
 	});
 
@@ -539,7 +665,7 @@ describe("buildBody", () => {
 		const state = parseRule({
 			name: "Test",
 			conditionType: AlertConditionType.Threshold,
-			conditionParams: { direction: "below", value: 70 },
+			conditionParams: { operator: "<", value: 70 },
 			channels: [{ channelType: ChannelType.InApp, destination: "", sortOrder: 0 }],
 		});
 		const body = buildBody(state);
@@ -580,7 +706,7 @@ describe("parseChannelMetadata", () => {
 		const state = parseRule({
 			name: "Test",
 			conditionType: AlertConditionType.Threshold,
-			conditionParams: { direction: "below", value: 70 },
+			conditionParams: { operator: "<", value: 70 },
 			channels: [
 				{
 					channelType: ChannelType.DeviceAction,
@@ -671,7 +797,7 @@ describe("reading a stored rule", () => {
 	const stored = (overrides: Partial<AlertRuleResponse>): AlertRuleResponse => ({
 		name: "Stored",
 		conditionType: AlertConditionType.Threshold,
-		conditionParams: { direction: "below", value: 70 },
+		conditionParams: { operator: "<", value: 70 },
 		...overrides,
 	});
 
@@ -691,10 +817,11 @@ describe("reading a stored rule", () => {
 		);
 
 		expect(buildBody(state).conditionParams).toEqual({
+			schema_version: 2,
 			operator: "and",
 			conditions: [
 				{ type: "iob", iob: { operator: ">=", value: 2 } },
-				{ type: "not", not: { child: { type: "threshold", threshold: { direction: "below", value: 70 } } } },
+				{ type: "not", not: { child: { type: "threshold", threshold: { operator: "<", value: 70 } } } },
 				{ type: "time_of_day", time_of_day: { from: "00:00", to: "23:59", timezone: "Europe/London" } },
 			],
 		});
@@ -704,7 +831,7 @@ describe("reading a stored rule", () => {
 		const state = parseRule(
 			stored({
 				autoResolveEnabled: true,
-				autoResolveParams: { type: "staleness", staleness: { value: 20 } },
+				autoResolveParams: { type: "staleness", staleness: { minutes: 20 } },
 				clientConfiguration: {
 					snooze: { smartSnooze: true, conditions: [{ type: "pump_suspended", pump_suspended: {} }] },
 				},
@@ -712,9 +839,13 @@ describe("reading a stored rule", () => {
 		);
 		const body = buildBody(state);
 
-		expect(body.autoResolveParams).toEqual({ type: "staleness", staleness: { operator: ">=", value: 20 } });
+		expect(body.autoResolveParams).toEqual({
+			schema_version: 2,
+			type: "staleness",
+			staleness: { operator: ">=", minutes: 20 },
+		});
 		expect(body.clientConfiguration.snooze.conditions).toEqual([
-			{ type: "pump_suspended", pump_suspended: { is_active: false } },
+			{ schema_version: 2, type: "pump_suspended", pump_suspended: { is_active: false } },
 		]);
 	});
 
@@ -725,7 +856,7 @@ describe("reading a stored rule", () => {
 				conditionParams: {
 					operator: "and",
 					conditions: [
-						{ type: "threshold", threshold: { direction: "below", value: 70 } },
+						{ type: "threshold", threshold: { operator: "<", value: 70 } },
 						{ type: "composite", composite: { operator: "or" } },
 						{ type: "not", not: {} },
 						null,
@@ -737,7 +868,273 @@ describe("reading a stored rule", () => {
 		);
 		const body = buildBody(state);
 
-		expect(body.conditionParams).toEqual({ direction: "below", value: 70 });
-		expect(body.autoResolveParams).toEqual({ type: "composite", composite: { operator: "and" } });
+		expect(body.conditionParams).toEqual({ schema_version: 2, operator: "<", value: 70 });
+		expect(body.autoResolveParams).toEqual({ schema_version: 2, type: "composite", composite: { operator: "and" } });
+	});
+});
+
+describe("the condition schema", () => {
+	const markers = (value: unknown): number =>
+		JSON.stringify(value).split('"schema_version"').length - 1;
+
+	it("names schema 2 at the root of the body, the auto-resolve tree and each snooze condition, and nowhere below", () => {
+		const state = parseRule(null);
+		state.condition = {
+			type: "composite",
+			composite: { operator: "or", conditions: [defaultPayload("threshold"), defaultPayload("rate_of_change")] },
+		};
+		state.autoResolveCondition = {
+			type: "composite",
+			composite: { operator: "and", conditions: [defaultPayload("iob"), defaultPayload("staleness")] },
+		};
+		state.clientConfig.snooze.conditions = [defaultPayload("trend"), defaultPayload("composite")];
+		const body = buildBody(state);
+
+		expect(body.conditionParams).toMatchObject({ schema_version: CONDITION_SCHEMA_VERSION, operator: "or" });
+		expect(markers(body.conditionParams)).toBe(1);
+		expect(body.autoResolveParams).toMatchObject({ schema_version: 2, type: "composite" });
+		expect(markers(body.autoResolveParams)).toBe(1);
+		expect(body.clientConfiguration.snooze.conditions).toHaveLength(2);
+		for (const condition of body.clientConfiguration.snooze.conditions) {
+			expect(condition).toMatchObject({ schema_version: 2 });
+			expect(markers(condition)).toBe(1);
+		}
+	});
+
+	it("drops a stored root's schema on load, so the editor neither shows nor doubles it", () => {
+		const state = parseRule({
+			name: "Stored",
+			conditionType: AlertConditionType.Threshold,
+			conditionParams: { schema_version: 2, operator: "<", value: 70 },
+			autoResolveEnabled: true,
+			autoResolveParams: { schema_version: 2, type: "threshold", threshold: { operator: ">", value: 80 } },
+			clientConfiguration: {
+				snooze: { conditions: [{ schema_version: 2, type: "trend", trend: { bucket: "rising" } }] },
+			} as never,
+		});
+
+		expect(state.condition?.composite?.conditions[0].threshold).toEqual({ operator: "<", value: 70 });
+		expect(markers(state.condition)).toBe(0);
+		expect(markers(state.autoResolveCondition)).toBe(0);
+		expect(markers(state.clientConfig.snooze.conditions)).toBe(0);
+
+		const body = buildBody(state);
+		expect(body.conditionParams).toEqual({ schema_version: 2, operator: "<", value: 70 });
+		expect(body.autoResolveParams).toEqual({
+			schema_version: 2,
+			type: "threshold",
+			threshold: { operator: ">", value: 80 },
+		});
+		expect(body.clientConfiguration.snooze.conditions).toEqual([
+			{ schema_version: 2, type: "trend", trend: { bucket: "rising" } },
+		]);
+	});
+
+	it("names the schema in the trees a replay judges", () => {
+		const state = parseRule(null);
+		state.autoResolveCondition = defaultPayload("threshold");
+		const replay = toReplayRule(state, "id", undefined);
+
+		expect(JSON.parse(replay.conditionParams ?? "null")).toEqual({ schema_version: 2, operator: "<", value: 70 });
+		expect(JSON.parse(replay.autoResolveParams ?? "null")).toMatchObject({ schema_version: 2, type: "threshold" });
+	});
+
+	it("shows a stored schema 2 leaf's missing operands as the editor reads them", () => {
+		expect(nodeFromApi("rate_of_change", { schema_version: 2, value: -2 })?.rate_of_change).toEqual({
+			operator: "<=",
+			value: -2,
+		});
+		expect(nodeFromApi("threshold", { value: 70 })?.threshold).toEqual({ operator: "<", value: 70 });
+		for (const kind of ["staleness", "site_age", "sensor_age"] as const) {
+			expect(nodeFromApi(kind, {})?.[kind], kind).toEqual({ operator: ">=", minutes: 0 });
+		}
+	});
+});
+
+describe("the missing-data settings in a save", () => {
+	it("leaves both out of a rule read without them, so an update keeps the stored values", () => {
+		const body = buildBody(parseRule({ name: "Low", conditionType: AlertConditionType.Threshold }));
+
+		expect(body.onUnknown).toBeUndefined();
+		expect(body.glucoseFreshnessMinutes).toBeUndefined();
+		expect(body.clearGlucoseFreshness).toBeUndefined();
+	});
+
+	it("sends the stored choice and bound back unchanged", () => {
+		const body = buildBody(
+			parseRule({
+				name: "Low",
+				conditionType: AlertConditionType.Threshold,
+				onUnknown: "not_met",
+				glucoseFreshnessMinutes: 20,
+			}),
+		);
+
+		expect(body).toMatchObject({ onUnknown: "not_met", glucoseFreshnessMinutes: 20 });
+	});
+
+	it("asks for the default bound only when told to, and a create never does", () => {
+		const state = parseRule({ name: "Low", conditionType: AlertConditionType.Threshold, glucoseFreshnessMinutes: 20 });
+		state.glucoseFreshnessMinutes = undefined;
+		state.clearGlucoseFreshness = true;
+
+		expect(buildBody(state).clearGlucoseFreshness).toBe(true);
+		expect(buildCreateBody(state)).not.toHaveProperty("clearGlucoseFreshness");
+	});
+
+	it("replays the stored choice and bound, and sends the default for a cleared bound", () => {
+		const state = parseRule({
+			name: "Low",
+			conditionType: AlertConditionType.Threshold,
+			onUnknown: "met",
+			glucoseFreshnessMinutes: 20,
+		});
+
+		expect(toReplayRule(state, "id", 11)).toMatchObject({
+			id: "id",
+			onUnknown: "met",
+			glucoseFreshnessMinutes: 20,
+		});
+
+		state.glucoseFreshnessMinutes = undefined;
+		state.clearGlucoseFreshness = true;
+		expect(toReplayRule(state, "id", 11).glucoseFreshnessMinutes).toBe(11);
+	});
+
+	it("knows whether the rule loaded with a bound of its own", () => {
+		expect(parseRule({ name: "Low", glucoseFreshnessMinutes: 20 }).hasStoredFreshnessBound).toBe(true);
+		expect(parseRule({ name: "Low" }).hasStoredFreshnessBound).toBe(false);
+	});
+
+	it("refuses a bound outside the range the API gave", () => {
+		const options = { minGlucoseFreshnessMinutes: 1, maxGlucoseFreshnessMinutes: 1440 };
+		const state = parseRule(null);
+
+		state.glucoseFreshnessMinutes = 1440;
+		expect(freshnessIssue(state, options)).toBeNull();
+		state.glucoseFreshnessMinutes = 1441;
+		expect(freshnessIssue(state, options)).toBe("Enter a whole number from 1 to 1440.");
+		state.glucoseFreshnessMinutes = 0;
+		expect(freshnessIssue(state, options)).not.toBeNull();
+		state.glucoseFreshnessMinutes = 2.5;
+		expect(freshnessIssue(state, options)).not.toBeNull();
+		state.glucoseFreshnessMinutes = undefined;
+		expect(freshnessIssue(state, options)).toBeNull();
+	});
+});
+
+describe("curve choice", () => {
+	const plain = (): PredictedCondition => ({ operator: "<", value: 70, within_minutes: 30 });
+
+	it("reads no choice when the condition names no curve", () => {
+		expect(curveChoice(plain())).toBeUndefined();
+	});
+
+	it("keeps one choice at a time, so a save never sends two", () => {
+		const p = plain();
+		setCurveChoice(p, "curve");
+		expect(p).toMatchObject({ curve: ForecastCurve.Iob, min_of: undefined, max_of: undefined });
+		setCurveChoice(p, "min_of");
+		expect(p.curve).toBeUndefined();
+		expect(p.min_of).toEqual([ForecastCurve.Iob, ForecastCurve.Cob, ForecastCurve.Uam, ForecastCurve.Zt]);
+		p.min_of = [ForecastCurve.Uam];
+		setCurveChoice(p, "max_of");
+		expect(p).toMatchObject({ curve: undefined, min_of: undefined, max_of: [ForecastCurve.Uam] });
+		expect(curveChoice(p)).toBe("max_of");
+	});
+
+	it("never stores the default as a choice", () => {
+		const stored = nodeFromApi("predicted", { operator: "<", value: 70, within_minutes: 30, curve: ForecastCurve.Default });
+		expect(stored?.predicted?.curve).toBeUndefined();
+		expect(curveChoice({ ...plain(), curve: ForecastCurve.Default })).toBeUndefined();
+
+		const p = plain();
+		p.max_of = [ForecastCurve.Default, ForecastCurve.Zt];
+		setCurveChoice(p, "curve");
+		expect(p.curve).toBe(ForecastCurve.Zt);
+	});
+
+	it("clears every choice, back to the default forecast", () => {
+		const p = plain();
+		setCurveChoice(p, "min_of");
+		clearCurveChoice(p);
+		expect(curveChoice(p)).toBeUndefined();
+		const sent: unknown = JSON.parse(JSON.stringify(nodeToApi({ type: "predicted", predicted: p })?.conditionParams));
+		expect(sent).toEqual({ operator: "<", value: 70, within_minutes: 30 });
+	});
+});
+
+describe("loop conditions", () => {
+	it("start with a comparison the engine reads, and take a clear margin", () => {
+		for (const kind of ["eventual_glucose", "carbs_required"] as const) {
+			const node = defaultPayload(kind);
+			expect(node.type).toBe(kind);
+			expect(node[kind]).toMatchObject({ operator: expect.any(String), value: expect.any(Number) });
+		}
+	});
+});
+
+describe("conditions on a time window", () => {
+	it("start with a window and a comparison the engine reads", () => {
+		expect(defaultPayload("glucose_change").glucose_change).toEqual({ operator: "<=", value: -30, window_minutes: 15 });
+		expect(defaultPayload("glucose_extreme").glucose_extreme).toEqual({
+			of: AlertWindowExtreme.Min,
+			operator: "<",
+			value: 70,
+			window_minutes: 60,
+		});
+		expect(defaultPayload("glucose_count").glucose_count).toEqual({
+			reading: { operator: "<", value: 70 },
+			window_minutes: 60,
+			count: { operator: ">=", value: 3 },
+		});
+	});
+
+	it("offer a clear margin on a change and an extreme, never on a count", () => {
+		for (const kind of ["glucose_change", "glucose_extreme"] as const) {
+			expect(marginedPayload(defaultPayload(kind), "notify", false), kind).toBeDefined();
+		}
+		expect(marginedPayload(defaultPayload("glucose_count"), "notify", false)).toBeUndefined();
+	});
+
+	it("fill what a stored rule leaves out, so a save sends what the editor shows", () => {
+		expect(nodeFromApi("glucose_change", { operator: "<" })?.glucose_change).toEqual({
+			operator: "<",
+			value: 0,
+			window_minutes: 15,
+		});
+		expect(nodeFromApi("glucose_count", { percent: { value: 20 } })?.glucose_count).toEqual({
+			reading: { operator: ">=", value: 0 },
+			window_minutes: 15,
+			percent: { operator: ">=", value: 20 },
+		});
+		const neither = nodeFromApi("glucose_count", { reading: { operator: "<", value: 70 }, window_minutes: 30, count: null });
+		expect(JSON.parse(JSON.stringify(nodeToApi(neither)?.conditionParams))).toEqual({
+			reading: { operator: "<", value: 70 },
+			window_minutes: 30,
+			count: { operator: ">=", value: 0 },
+		});
+	});
+
+	it("keep one tally at a time, so a save never sends both", () => {
+		const p: GlucoseCountCondition = { reading: { operator: "<", value: 70 }, window_minutes: 60, count: { operator: ">", value: 2.6 } };
+		expect(windowTally(p)).toBe("count");
+
+		setWindowTally(p, "percent");
+		expect(p).toMatchObject({ count: undefined, percent: { operator: ">", value: 2.6 } });
+		expect(windowTally(p)).toBe("percent");
+
+		p.percent = { operator: ">=", value: 250 };
+		setWindowTally(p, "count");
+		expect(p).toMatchObject({ percent: undefined, count: { operator: ">=", value: 250 } });
+
+		setWindowTally(p, "percent");
+		expect(p.percent?.value).toBe(100);
+	});
+
+	it("round a count to a whole number of readings", () => {
+		const p: GlucoseCountCondition = { window_minutes: 60, percent: { operator: ">=", value: 12.5 } };
+		setWindowTally(p, "count");
+		expect(p.count).toEqual({ operator: ">=", value: 13 });
 	});
 });

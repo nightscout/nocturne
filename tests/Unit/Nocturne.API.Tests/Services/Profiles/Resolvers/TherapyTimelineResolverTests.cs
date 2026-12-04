@@ -31,7 +31,6 @@ public sealed class TherapyTimelineResolverTests : IDisposable
             Mock.Of<ITherapySettingsRepository>(),
             _sensitivity.Object,
             Mock.Of<ICarbRatioScheduleRepository>(),
-            Mock.Of<IBasalScheduleRepository>(),
             new ProfileVersionCache(TestTenantCache.Create(_cache)),
             NullLogger<TherapyTimelineResolver>.Instance);
     }
@@ -99,14 +98,14 @@ public sealed class TherapyTimelineResolverTests : IDisposable
     {
         SetupSpans(new ProfileSpan("Rhys", From, To, null, new ProfileActivationSnapshot
         {
-            Basal = [new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = 1.1 }],
+            Sensitivity = [new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = 55 }],
         }));
 
         var timeline = await _sut.BuildAsync(From, To);
 
         var snapshot = timeline.SnapshotAt(From);
         snapshot.CcpPercentage.Should().BeNull();
-        snapshot.BasalRateAt(From).Should().Be(1.1);
+        snapshot.SensitivityAt(From).Should().Be(55);
     }
 
     [Fact]

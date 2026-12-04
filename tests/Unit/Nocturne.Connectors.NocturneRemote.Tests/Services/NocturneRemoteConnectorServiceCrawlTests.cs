@@ -12,6 +12,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.NocturneRemote.Tests.Services;
@@ -203,6 +204,43 @@ public class NocturneRemoteConnectorServiceCrawlTests
             [SyncDataType.Glucose] = 3,
         });
         fixture.PublishedGlucose.Should().HaveCount(3);
+    }
+
+    /// <summary>
+    /// A crawled bolus reaches the publisher keyed by the remote's id and holding none of the remote's
+    /// links, under a local id, so the publish writes no foreign key to a row this instance lacks.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_PublishesABolusWithoutTheRemotesIds()
+    {
+        var remoteId = Guid.CreateVersion7();
+        var correlationId = Guid.CreateVersion7();
+        var handler = new RemoteFakeHandler()
+            .Serve(NocturneRemoteConstants.Boluses,
+                RemoteFakeHandler.Json($$"""
+                    {"data":[{"id":"{{remoteId}}","timestamp":"2026-01-03T09:00:00Z","insulin":1.5,
+                      "correlationId":"{{correlationId}}",
+                      "patientDeviceId":"{{Guid.CreateVersion7()}}","deviceId":"{{Guid.CreateVersion7()}}",
+                      "bolusCalculationId":"{{Guid.CreateVersion7()}}","apsSnapshotId":"{{Guid.CreateVersion7()}}",
+                      "insulinContext":{"patientInsulinId":"{{Guid.CreateVersion7()}}","insulinName":"Fiasp","dia":4.5,"peak":55,"curve":"ultra-rapid","concentration":100} }],
+                     "pagination":{"limit":2,"offset":0,"total":1} }
+                    """));
+        var fixture = new ServiceFixture(handler);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Boluses] }, fixture.Config, CancellationToken.None);
+
+        var bolus = fixture.PublishedBoluses.Should().ContainSingle().Subject;
+        bolus.Id.Should().NotBe(remoteId, "the connector stamps a local id in place of the one cleared");
+        bolus.LegacyId.Should().Be(remoteId.ToString());
+        bolus.CorrelationId.Should().Be(correlationId);
+        bolus.PatientDeviceId.Should().BeNull();
+        bolus.DeviceId.Should().BeNull();
+        bolus.BolusCalculationId.Should().BeNull();
+        bolus.ApsSnapshotId.Should().BeNull();
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(Guid.Empty);
+        bolus.InsulinContext.InsulinName.Should().Be("Fiasp");
+        bolus.Insulin.Should().Be(1.5);
     }
 
     /// <summary>
@@ -546,6 +584,50 @@ public class NocturneRemoteConnectorServiceCrawlTests
     }
 
     /// <summary>
+    /// An open request, the tenant's "Sync now", is the scheduled catch-up: each family crawls from its
+    /// own resume point rather than the remote's whole history.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_AnOpenRequest_ResumesEachFamilyFromItsOwnPoint()
+    {
+        var stored = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var handler = new RemoteFakeHandler();
+        var fixture = new ServiceFixture(
+            handler,
+            latestGlucose: stored,
+            latestByType: new Dictionary<SyncDataType, DateTime> { [SyncDataType.Boluses] = stored });
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose, SyncDataType.Boluses] },
+            fixture.Config,
+            CancellationToken.None);
+
+        handler.CrawlOf(NocturneRemoteConstants.SensorGlucose).Should().Contain($"from={stored.AddMinutes(-5):o}");
+        handler.CrawlOf(NocturneRemoteConstants.Boluses).Should().Contain($"from={stored.AddMinutes(-5):o}");
+    }
+
+    /// <summary>A window naming no lower bound reads everything the remote holds, past every resume point.</summary>
+    [Theory]
+    [MemberData(nameof(NoLowerBound.Shapes), MemberType = typeof(NoLowerBound))]
+    public async Task SyncDataAsync_AWindowWithNoLowerBound_CrawlsTheWholeRemote(string shape)
+    {
+        var stored = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var handler = new RemoteFakeHandler();
+        var fixture = new ServiceFixture(
+            handler,
+            latestGlucose: stored,
+            latestByType: new Dictionary<SyncDataType, DateTime> { [SyncDataType.Boluses] = stored });
+
+        await fixture.Service.SyncDataAsync(
+            NoLowerBound.Request(shape, DateTime.UtcNow, [SyncDataType.Glucose, SyncDataType.Boluses]),
+            fixture.Config,
+            CancellationToken.None);
+
+        handler.CrawlOf(NocturneRemoteConstants.SensorGlucose).Should().NotContain("from=");
+        handler.CrawlOf(NocturneRemoteConstants.Boluses).Should().NotContain("from=");
+    }
+
+    /// <summary>
     /// A background run's lower bound is glucose's resume point, which says nothing about any other
     /// family. Widening them to it ties each to glucose: a remote whose glucose endpoint fails every
     /// run keeps that point at the start of history, and every run re-imports every family from there.
@@ -573,6 +655,24 @@ public class NocturneRemoteConnectorServiceCrawlTests
             .Contain($"find[created_at][$gte]={latestStatus.AddMinutes(-5):o}");
     }
 
+    [Fact]
+    public async Task ScheduledSyncTwice_SecondRunCrawlsGlucoseOnlyFromTheFirstRunsNewestReading()
+    {
+        var handler = new RemoteFakeHandler()
+            .Serve(NocturneRemoteConstants.SensorGlucose,
+                RemoteFakeHandler.GlucosePage(total: 2, "2026-01-03T08:05:00Z", "2026-01-03T08:00:00Z"));
+        var fixture = new ServiceFixture(handler, glucoseWatermarkFollowsPublishes: true);
+
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+        handler.CrawlOf(NocturneRemoteConstants.SensorGlucose).Should().NotContain("from=",
+            "nothing was stored, so the first run reads the whole history");
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+
+        var newest = new DateTime(2026, 1, 3, 8, 5, 0, DateTimeKind.Utc);
+        fixture.PublishedGlucose.Max(g => g.Timestamp).Should().Be(newest);
+        handler.LastCrawlOf(NocturneRemoteConstants.SensorGlucose).Should().Contain($"from={newest.AddMinutes(-5):o}");
+    }
+
     /// <summary>
     /// A run cut off mid-crawl — the per-tenant timeout — keeps the pages it published, and the next
     /// run crawls only the range it still owes: between the catch-up's floor and those pages.
@@ -583,6 +683,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
         var latestStatus = new DateTime(2026, 1, 3, 7, 0, 0, DateTimeKind.Utc);
         var floor = latestStatus.AddMinutes(-5);
         var oldestPublished = new DateTime(2026, 1, 3, 8, 0, 0, DateTimeKind.Utc);
+        var newestPublished = new DateTime(2026, 1, 3, 8, 5, 0, DateTimeKind.Utc);
         var handler = new RemoteFakeHandler()
             .Serve(RemoteFakeHandler.V1DeviceStatus,
                 RemoteFakeHandler.DeviceStatusPage("2026-01-03T08:05:00Z", "2026-01-03T08:00:00Z"));
@@ -598,7 +699,8 @@ public class NocturneRemoteConnectorServiceCrawlTests
         {
             ["DeviceStatus.GapFrom"] = floor,
             ["DeviceStatus.GapTo"] = oldestPublished,
-        }, "a bounded catch-up owes a bounded range, not the history below it");
+            ["DeviceStatus.Through"] = newestPublished,
+        }, "a bounded catch-up owes a bounded range, not the history below it, and records how far it reached");
 
         handler.Requests.Clear();
         await fixture.Service.SyncDataAsync(request, fixture.Config, CancellationToken.None);
@@ -606,7 +708,9 @@ public class NocturneRemoteConnectorServiceCrawlTests
         handler.Requests.Should().Contain(u => u.Contains(RemoteFakeHandler.V1DeviceStatus)
             && u.Contains($"find[created_at][$gte]={floor:o}")
             && u.Contains($"find[created_at][$lte]={oldestPublished:o}"));
-        fixture.Marks.Should().BeEmpty("the owed range was crawled to its floor");
+        fixture.Marks.Should().Equal(
+            new Dictionary<string, DateTime> { ["DeviceStatus.Through"] = newestPublished },
+            "the owed range was crawled to its floor");
     }
 
     /// <summary>
@@ -633,13 +737,15 @@ public class NocturneRemoteConnectorServiceCrawlTests
             ["Boluses"] = deepMark,
             ["Boluses.GapFrom"] = latestBolus.AddMinutes(-5),
             ["Boluses.GapTo"] = new DateTime(2026, 1, 3, 8, 0, 0, DateTimeKind.Utc),
+            ["Boluses.Through"] = new DateTime(2026, 1, 3, 8, 5, 0, DateTimeKind.Utc),
         });
     }
 
     /// <summary>
     /// A catch-up whose first page is full records what it owes before it asks for the next, so a
     /// process killed during that fetch does not strand the range below what it published. A
-    /// catch-up of one short page, the common case, writes nothing.
+    /// catch-up of one short page, the common case, owes nothing and writes once, to record how far
+    /// it reached.
     /// </summary>
     [Fact]
     public async Task SyncDataAsync_ACatchUpRecordsItsRangeBeforeFetchingPastAFullPage()
@@ -661,7 +767,10 @@ public class NocturneRemoteConnectorServiceCrawlTests
             new SyncRequest { DataTypes = [SyncDataType.DeviceStatus] }, fixture.Config, CancellationToken.None);
 
         atSecondFetch.Should().ContainKey("DeviceStatus.GapTo");
-        fixture.Marks.Should().BeEmpty();
+        fixture.Marks.Should().Equal(new Dictionary<string, DateTime>
+        {
+            ["DeviceStatus.Through"] = new(2026, 1, 3, 8, 5, 0, DateTimeKind.Utc),
+        });
 
         var single = new ServiceFixture(
             new RemoteFakeHandler().Serve(RemoteFakeHandler.V1DeviceStatus,
@@ -670,7 +779,8 @@ public class NocturneRemoteConnectorServiceCrawlTests
         await single.Service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.DeviceStatus] }, single.Config, CancellationToken.None);
 
-        single.MarkWrites.Should().Be(0);
+        single.MarkWrites.Should().Be(1);
+        single.Marks.Keys.Should().Equal("DeviceStatus.Through");
     }
 
     /// <summary>
@@ -735,7 +845,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
         result.Success.Should().BeTrue();
         fixture.PublishedActivities.Should().HaveCount(2);
         handler.Requests.Count(u => u.Contains(NocturneRemoteConstants.Activity)).Should().Be(1);
-        fixture.Marks.Should().BeEmpty();
+        fixture.Marks.Keys.Should().Equal($"{SyncDataType.Activity}.Through");
     }
 
     /// <summary>
@@ -901,7 +1011,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
 
         result.Success.Should().BeTrue();
         fixture.PublishedActivities.Select(a => a.Id).Distinct().Should().BeEquivalentTo(store.IdsFrom(from));
-        fixture.Marks.Should().BeEmpty();
+        fixture.Marks.Keys.Should().Equal($"{SyncDataType.Activity}.Through");
     }
 
     /// <summary>
@@ -930,7 +1040,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
         fixture.PublishedActivities.Should().HaveCountLessThanOrEqualTo(window.Count + 1);
         handler.Requests.Count(u => u.Contains(NocturneRemoteConstants.Activity))
             .Should().BeLessThanOrEqualTo(window.Count / RemoteFakeHandler.PageSize + 1);
-        fixture.Marks.Should().BeEmpty();
+        fixture.Marks.Keys.Should().Equal($"{SyncDataType.Activity}.Through");
     }
 
     /// <summary>
@@ -957,6 +1067,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
         {
             [$"{SyncDataType.Activity}.GapFrom"] = from,
             [$"{SyncDataType.Activity}.GapTo"] = ActivityStore.At(V4ApiLimits.MaxMergedPageWindow - 1),
+            [$"{SyncDataType.Activity}.Through"] = ActivityStore.Newest,
         });
     }
 
@@ -981,7 +1092,9 @@ public class NocturneRemoteConnectorServiceCrawlTests
         result.Errors.Should().ContainSingle().Which.Should().StartWith($"Failed to sync {SyncDataType.Activity}");
         fixture.PublishedActivities.Select(a => a.Id).Should()
             .Contain(store.IdsFrom(ActivityStore.Newest.AddMinutes(-5)));
-        fixture.Marks.Should().Equal(new Dictionary<string, DateTime> { [nameof(SyncDataType.Activity)] = mark });
+        fixture.Marks.Should().Contain(nameof(SyncDataType.Activity), mark)
+            .And.ContainKey($"{SyncDataType.Activity}.Through", "the catch-up of the recent window succeeded")
+            .And.HaveCount(2);
     }
 
     /// <summary>
@@ -1172,7 +1285,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             .Select(u => (From: DateTime.Parse(Query(u, "from")).ToUniversalTime(), To: DateTime.Parse(Query(u, "to")).ToUniversalTime()))
             .ToList();
         windows.Should().HaveCountGreaterThan(1);
-        windows.Should().OnlyContain(w => (w.To - w.From).TotalDays <= V4ApiLimits.MaxDateSpanDays);
+        windows.Should().OnlyContain(w => w.From < w.To && (w.To - w.From).TotalDays <= V4ApiLimits.MaxDateSpanDays);
         windows.Max(w => w.To).Should().Be(gapTo);
         windows.Min(w => w.From).Should().Be(gapFrom);
         windows.Zip(windows.Skip(1)).Should().OnlyContain(pair => pair.Second.To < pair.First.From,
@@ -1544,7 +1657,8 @@ public class NocturneRemoteConnectorServiceCrawlTests
         internal List<DeviceStatus> PublishedStatuses { get; } = [];
         internal List<Activity> PublishedActivities { get; } = [];
         internal List<int> PublishedActivityBatchSizes { get; } = [];
-        internal Dictionary<string, DateTime> Marks { get; } = [];
+        internal InMemoryConnectorStateStore State { get; }
+        internal Dictionary<string, DateTime> Marks => State.Resume;
         internal int MarkWrites { get; private set; }
 
         internal ServiceFixture(
@@ -1558,7 +1672,8 @@ public class NocturneRemoteConnectorServiceCrawlTests
             DateTime? latestDeviceStatus = null,
             DateTime? latestActivity = null,
             Action? onDeviceStatusPublished = null,
-            TimeProvider? time = null)
+            TimeProvider? time = null,
+            bool glucoseWatermarkFollowsPublishes = false)
         {
             Config = config ?? NewConfig();
 
@@ -1571,12 +1686,14 @@ public class NocturneRemoteConnectorServiceCrawlTests
                     (batch, _, _, _) => PublishedGlucose.AddRange(batch))
                 .ReturnsAsync(true);
             glucose
-                .Setup(p => p.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(latestGlucose);
+                .Setup(p => p.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => glucoseWatermarkFollowsPublishes && PublishedGlucose.Count > 0
+                    ? PublishedGlucose.Max(g => g.Timestamp)
+                    : latestGlucose);
 
             var device = new Mock<IDevicePublisher>();
             device
-                .Setup(p => p.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Setup(p => p.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(latestDeviceStatus);
             device
                 .Setup(p => p.PublishDeviceStatusAsync(
@@ -1591,9 +1708,9 @@ public class NocturneRemoteConnectorServiceCrawlTests
 
             var treatments = new Mock<ITreatmentPublisher>();
             var watermark = treatments.Setup(p => p.GetLatestTreatmentTimestampAsync(
-                It.IsAny<string>(), It.IsAny<CancellationToken>()));
+                It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()));
             var typeWatermark = treatments.Setup(p => p.GetLatestTreatmentTimestampAsync(
-                It.IsAny<SyncDataType>(), It.IsAny<string>(), It.IsAny<CancellationToken>()));
+                It.IsAny<SyncDataType>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()));
             if (treatmentWatermarkFails)
             {
                 watermark.ThrowsAsync(new HttpRequestException("the API did not answer"));
@@ -1602,29 +1719,16 @@ public class NocturneRemoteConnectorServiceCrawlTests
             else
             {
                 watermark.ReturnsAsync(latestTreatment);
-                typeWatermark.ReturnsAsync((SyncDataType type, string _, CancellationToken _) =>
+                typeWatermark.ReturnsAsync((SyncDataType type, string _, DateTime _, CancellationToken _) =>
                     latestByType is not null && latestByType.TryGetValue(type, out var latest)
                         ? latest
                         : latestTreatment);
             }
 
             var metadata = new Mock<IMetadataPublisher>();
+            State = new InMemoryConnectorStateStore { BeforeWrite = _ => MarkWrites++ };
             metadata
-                .Setup(p => p.GetBackfillLowWaterMarksAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => new Dictionary<string, DateTime>(Marks));
-            metadata
-                .Setup(p => p.SetBackfillLowWaterMarksAsync(
-                    It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, DateTime?>>(), It.IsAny<CancellationToken>()))
-                .Callback<string, IReadOnlyDictionary<string, DateTime?>, CancellationToken>((_, changes, _) =>
-                {
-                    MarkWrites++;
-                    foreach (var (key, mark) in changes)
-                        if (mark is { } at) Marks[key] = at;
-                        else Marks.Remove(key);
-                })
-                .Returns(Task.CompletedTask);
-            metadata
-                .Setup(p => p.GetLatestActivityTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Setup(p => p.GetLatestActivityTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(latestActivity);
             metadata
                 .Setup(p => p.PublishActivityAsync(
@@ -1639,7 +1743,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
                     })
                 .ReturnsAsync(true);
             metadata
-                .Setup(p => p.GetLatestStateSpanTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Setup(p => p.GetLatestStateSpanTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(latestStateSpan);
             metadata
                 .Setup(p => p.PublishStateSpansAsync(
@@ -1668,6 +1772,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             publisher.Setup(p => p.Treatments).Returns(treatments.Object);
             publisher.Setup(p => p.Device).Returns(device.Object);
             publisher.Setup(p => p.Metadata).Returns(metadata.Object);
+            publisher.Setup(p => p.State).Returns(State);
 
             Service = new NocturneRemoteConnectorService(
                 new HttpClient(handler),
@@ -1815,6 +1920,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             return Task.FromResult(
                 path == V1DeviceStatus || path == NocturneRemoteConstants.Foods
                     || path == NocturneRemoteConstants.ProfileActivations
+                    || path == NocturneRemoteConstants.HeartRate
                     ? Json("[]")
                     : GlucosePage(total: 0));
         }

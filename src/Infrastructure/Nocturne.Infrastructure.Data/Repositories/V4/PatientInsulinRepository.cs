@@ -168,22 +168,6 @@ public class PatientInsulinRepository : IPatientInsulinRepository
     }
 
     /// <summary>
-    /// Gets the primary basal insulin currently in use.
-    /// </summary>
-    /// <param name="ct">The cancellation token.</param>
-    /// <returns>The primary basal insulin, or null if none found.</returns>
-    public async Task<PatientInsulin?> GetPrimaryBasalInsulinAsync(CancellationToken ct = default)
-    {
-        await using var ctx = await _contextFactory.CreateAsync(ct);
-        var entity = await ctx.PatientInsulins
-            .AsNoTracking()
-            .Where(e => e.IsCurrent && e.IsPrimary && (e.Role == "Basal" || e.Role == "Both"))
-            .FirstOrDefaultAsync(ct);
-
-        return entity is null ? null : PatientInsulinMapper.ToDomainModel(entity);
-    }
-
-    /// <summary>
     /// Sets a specific insulin record as primary, clearing other primary flags in the same role scope.
     /// </summary>
     /// <param name="insulinId">The unique identifier of the insulin record to set as primary.</param>

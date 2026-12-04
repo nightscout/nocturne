@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { AidAlgorithm, type ApsSnapshot } from "#lib/api/generated/nocturne-api-client.js";
+import { AidAlgorithm, type ApsSnapshot } from "@nocturne/api-client";
 import type { DeviceStatus } from "#lib/api/pills-processor.js";
 import type { Bolus, CarbIntake, ProfileSummary } from "#lib/api/index.js";
 
@@ -93,6 +93,12 @@ describe("processPillsData – IOB from APS snapshot", () => {
 		const snap = makeSnapshot({ aidAlgorithm: AidAlgorithm.AndroidAps }, NOW, 3);
 		const result = processPillsData(EMPTY, [snap], EMPTY, EMPTY, null, { now: NOW });
 		expect(result.iob!.source).toBe("AAPS");
+	});
+
+	it("labels Rockit's oref snapshots by its data source", () => {
+		const snap = makeSnapshot({ aidAlgorithm: AidAlgorithm.OpenAps, dataSource: "rockit" }, NOW, 3);
+		const result = processPillsData(EMPTY, [snap], EMPTY, EMPTY, null, { now: NOW });
+		expect(result.iob!.source).toBe("Rockit");
 	});
 
 	it("ignores snapshots older than 30 minutes", () => {

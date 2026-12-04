@@ -5,7 +5,6 @@ using Nocturne.API.Helpers;
 using Nocturne.Core.Constants;
 using Nocturne.API.Services.V4;
 using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Logging;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
@@ -24,11 +23,6 @@ namespace Nocturne.API.Services.Treatments;
 /// <see cref="ITreatmentStore"/> or <see cref="ITreatmentDecomposer"/>, with event notification via
 /// <see cref="IDataEventSink{T}"/>.
 /// </summary>
-/// <remarks>
-/// On creation, bolus and basal treatments are automatically enriched with
-/// <see cref="TreatmentInsulinContext"/> from the patient's configured <see cref="PatientInsulin"/>
-/// records via <see cref="IPatientInsulinRepository"/>.
-/// </remarks>
 /// <seealso cref="ITreatmentService"/>
 /// <seealso cref="ITreatmentStore"/>
 /// <seealso cref="ITreatmentDecomposer"/>
@@ -43,23 +37,9 @@ internal class TreatmentService : ITreatmentService
     private readonly ITreatmentDecomposer _decomposer;
     private readonly ITreatmentCache _cache;
     private readonly IDataEventSink<Treatment> _events;
-    private readonly IPatientInsulinRepository _insulinRepo;
     private readonly ILogger<TreatmentService> _logger;
     private readonly IRejectedUploadRecorder? _rejected;
-
-    /// <summary>
-    /// Bolus event types that should be enriched with the patient's primary bolus insulin context.
-    /// </summary>
-    private static readonly HashSet<string> BolusEventTypes = new(
-        TreatmentTypes.InsulinContextBolusEventTypes,
-        StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>
-    /// Basal event types that should be enriched with the patient's primary basal insulin context.
-    /// </summary>
-    private static readonly HashSet<string> BasalEventTypes = new(
-        TreatmentTypes.InsulinContextBasalEventTypes,
-        StringComparer.OrdinalIgnoreCase);
+    private readonly ITreatmentUpstreamDeletion? _upstreamDeletion;
 
     /// <summary>
     /// Initializes a new instance of <see cref="TreatmentService"/>.
@@ -68,24 +48,24 @@ internal class TreatmentService : ITreatmentService
     /// <param name="decomposer">The treatment decomposer for patch and bulk delete operations.</param>
     /// <param name="cache">The treatment cache for read-through caching.</param>
     /// <param name="events">The event sink for broadcasting create/update/delete events.</param>
-    /// <param name="insulinRepo">The patient insulin repository for enriching treatments with insulin context.</param>
     /// <param name="logger">The logger instance.</param>
     /// <param name="rejected">Keeps the treatments a create refused; none in tests that do not look.</param>
+    /// <param name="upstreamDeletion">None where no write-back connector is installed.</param>
     public TreatmentService(
         ITreatmentStore store,
         ITreatmentDecomposer decomposer,
         ITreatmentCache cache,
         IDataEventSink<Treatment> events,
-        IPatientInsulinRepository insulinRepo,
         ILogger<TreatmentService> logger,
-        IRejectedUploadRecorder? rejected = null)
+        IRejectedUploadRecorder? rejected = null,
+        ITreatmentUpstreamDeletion? upstreamDeletion = null)
     {
         _rejected = rejected;
+        _upstreamDeletion = upstreamDeletion;
         _store = store;
         _decomposer = decomposer;
         _cache = cache;
         _events = events;
-        _insulinRepo = insulinRepo;
         _logger = logger;
     }
 
@@ -129,9 +109,14 @@ internal class TreatmentService : ITreatmentService
         _store.GetLatestOfTypeAsync(eventType, fromMills, toMills, cancellationToken);
 
     /// <inheritdoc />
-    public Task<bool> IsTreatmentDeletedByUserAsync(
+    public async Task<bool> IsTreatmentDeletedByUserAsync(
         string id, CancellationToken cancellationToken = default)
-        => _store.IsDeletedByUserAsync(id, cancellationToken);
+        => (await _store.GetTombstonesAsync(id, cancellationToken)).Any(t => t.DeletedByUser);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<StoredTombstone>> GetTreatmentTombstonesAsync(
+        string id, CancellationToken cancellationToken = default)
+        => _store.GetTombstonesAsync(id, cancellationToken);
 
     /// <inheritdoc />
     public async Task<IEnumerable<Treatment>> QueryTreatmentsAsync(
@@ -166,11 +151,6 @@ internal class TreatmentService : ITreatmentService
     }
 
     /// <inheritdoc />
-    /// <remarks>
-    /// Before persisting, each treatment is enriched with <see cref="TreatmentInsulinContext"/>
-    /// via <see cref="PopulateInsulinContextAsync"/> if its <see cref="Treatment.EventType"/>
-    /// matches a known bolus or basal type and no context is already set.
-    /// </remarks>
     public Task<BulkWrite<Treatment>> CreateTreatmentsAsync(
         IEnumerable<Treatment> treatments, WriteOrigin origin = WriteOrigin.Live,
         CancellationToken cancellationToken = default) =>
@@ -178,8 +158,7 @@ internal class TreatmentService : ITreatmentService
 
     /// <inheritdoc />
     /// <remarks>
-    /// As <see cref="CreateTreatmentsAsync"/>, with each meal split by <see cref="PreBolusSplit"/>
-    /// after its insulin context is set, so the carbs take none.
+    /// As <see cref="CreateTreatmentsAsync"/>, with each meal split by <see cref="PreBolusSplit"/>.
     /// </remarks>
     public Task<BulkWrite<Treatment>> CreateV1TreatmentsAsync(
         IEnumerable<Treatment> treatments, WriteOrigin origin = WriteOrigin.Live,
@@ -190,7 +169,6 @@ internal class TreatmentService : ITreatmentService
     public async Task<DecompositionResult> ImportTreatmentsAsync(
         IReadOnlyList<Treatment> treatments, CancellationToken cancellationToken = default)
     {
-        await PopulateInsulinContextAsync(treatments, cancellationToken);
         return await _decomposer.DecomposeBatchAsync(treatments, WriteOrigin.Backfill, cancellationToken);
     }
 
@@ -202,6 +180,11 @@ internal class TreatmentService : ITreatmentService
     public Task<IReadOnlyDictionary<string, DateTime>> GetStoredIdsFromSourceAsync(
         string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) =>
         _decomposer.GetLegacyIdsFromSourceAsync(source, from, to, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpansFromSourceAsync(
+        string source, StoredTreatmentKey? after, int limit, CancellationToken cancellationToken = default) =>
+        _decomposer.GetOpenSpansFromSourceAsync(source, after, limit, cancellationToken);
 
     /// <inheritdoc />
     public Task<int> DeleteFromSourceAsync(
@@ -219,16 +202,26 @@ internal class TreatmentService : ITreatmentService
         _decomposer.ResolveStoredIdentitiesAsync(treatments, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<Treatment>> SelectForRepublishAsync(
+    public Task<TreatmentRepublish> SelectForRepublishAsync(
         string source, IReadOnlyList<Treatment> treatments, CancellationToken cancellationToken = default) =>
         _decomposer.SelectForRepublishAsync(source, treatments, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<int> RepublishSpansAsync(
+        string source, IReadOnlyList<Treatment> treatments, WriteOrigin origin,
+        CancellationToken cancellationToken = default)
+    {
+        var written = await _decomposer.RepublishSpansAsync(source, treatments, origin, cancellationToken);
+        if (origin == WriteOrigin.Live)
+            await AnnounceCreatedAsync([.. written.Select(t => new StoredTreatment.Unnamed(t) { Updated = true })]);
+        return written.Count;
+    }
 
     private async Task<BulkWrite<Treatment>> CreateAsync(
         IEnumerable<Treatment> treatments, bool splitPreBolus, WriteOrigin origin, CancellationToken cancellationToken)
     {
         var treatmentList = treatments.ToList();
 
-        await PopulateInsulinContextAsync(treatmentList, cancellationToken);
         if (splitPreBolus)
             treatmentList = await SplitPreBolusAsync(treatmentList, cancellationToken);
 
@@ -260,10 +253,15 @@ internal class TreatmentService : ITreatmentService
     /// into a meal is served under its bolus's. Treatments served as one are announced once. One that
     /// updated a stored record (<see cref="StoredTreatment.Updated"/>) is announced as the update it
     /// is, so write-back looks for the copy upstream holds before writing, as for any edit: sent as a
-    /// create, unlooked-for, it would store a second copy beside one held under another form.
+    /// create, unlooked-for, it would store a second copy beside one held under another form. A live
+    /// treatment the create deleted (<see cref="StoredTreatment.Deleted"/>) is announced as a delete.
     /// </summary>
     private async Task AnnounceCreatedAsync(IReadOnlyList<StoredTreatment> stored)
     {
+        foreach (var deleted in stored.OfType<StoredTreatment.Deleted>())
+            await _events.OnDeletedAsync(deleted.Created, CancellationToken.None);
+
+        stored = [.. stored.Where(s => s is not StoredTreatment.Deleted)];
         if (stored.Count == 0)
             return;
 
@@ -277,8 +275,12 @@ internal class TreatmentService : ITreatmentService
                 _logger.LogWarning("Created treatment {Id} did not read back", created.Id);
 
             var announced = readBack?[i] ?? created;
-            // A state span keeps no data source, and the write-back sink tells a connector's own treatments by it.
-            announced.DataSource ??= created.DataSource;
+            // The write-back sink tells a connector's own treatments by the data source. A state span
+            // keeps none, and an upstream edit keeps its record's, so it is announced as the pull's.
+            if (stored[i].UpstreamEdit)
+                announced.DataSource = DataSources.NightscoutConnector;
+            else
+                announced.DataSource ??= created.DataSource;
             served.Add(announced);
             if (stored[i].Updated)
                 updated.Add(announced);
@@ -328,13 +330,32 @@ internal class TreatmentService : ITreatmentService
     /// Keeps an update the store refused for its data as a rejected upload, as a create's refusal
     /// is kept, and returns what tells the caller it was refused.
     /// </summary>
-    private async Task<TreatmentRefusedException> RefuseAsync(Treatment treatment, string reason, Exception ex)
+    private async Task<TreatmentRefusedException> RefuseAsync(Treatment treatment, Exception ex)
     {
-        var refusal = $"{reason}; parts of the treatment may be stored";
-        _logger.LogRefused(nameof(Treatment), reason, treatment.DataSource ?? "api", ex);
+        var rejection = TreatmentRefusal.Reject(_logger, 0, treatment, ex);
         if (_rejected is not null)
-            await _rejected.RecordTreatmentsAsync([new BulkWriteRejection<Treatment>(0, treatment, refusal)], CancellationToken.None);
-        return new TreatmentRefusedException(refusal, ex);
+            await _rejected.RecordTreatmentsAsync([rejection], CancellationToken.None);
+        return new TreatmentRefusedException(rejection.Reason, ex);
+    }
+
+    /// <summary>
+    /// Runs an edit and answers a refusal of its data (<see cref="RefuseAsync"/>) for the treatment
+    /// <paramref name="attempted"/> names once the edit has built it; a refusal before that is rethrown.
+    /// </summary>
+    private async Task<T> RefusingAsync<T>(Func<Treatment?> attempted, Func<Task<T>> write)
+    {
+        try
+        {
+            return await write();
+        }
+        catch (DbUpdateException ex) when (StoreRefusal.ReasonFor(ex) is not null && attempted() is { } treatment)
+        {
+            throw await RefuseAsync(treatment, ex);
+        }
+        catch (TreatmentMappingException ex) when (attempted() is { } treatment)
+        {
+            throw await RefuseAsync(treatment, ex);
+        }
     }
 
     private Task RecordRejectedAsync(BulkWrite<Treatment> written) =>
@@ -347,31 +368,19 @@ internal class TreatmentService : ITreatmentService
     public async Task<Treatment?> UpdateTreatmentAsync(
         string id, Treatment treatment, CancellationToken cancellationToken = default)
     {
-        Treatment? updated;
-        try
-        {
-            updated = await _store.UpdateAsync(id, treatment, cancellationToken);
-        }
-        catch (DbUpdateException ex) when (StoreRefusal.ReasonFor(ex) is { } reason)
-        {
-            throw await RefuseAsync(treatment, reason, ex);
-        }
-        catch (TreatmentMappingException ex)
-        {
-            throw await RefuseAsync(treatment, ex.Message, ex);
-        }
-
+        var updated = await RefusingAsync(() => treatment, () => _store.UpdateAsync(id, treatment, cancellationToken));
         if (updated is null) return null;
 
-        await _events.OnUpdatedAsync(updated, cancellationToken);
+        await AnnounceWrittenAsync(updated, cancellationToken);
 
         return updated;
     }
 
     /// <inheritdoc />
     /// <remarks>
-    /// A treatment <see cref="PreBolusSplit"/> leaves alone takes <see cref="UpdateTreatmentAsync"/>.
-    /// A meal it splits is written by <see cref="CreateV1TreatmentsAsync"/> under the stored
+    /// A treatment <see cref="PreBolusSplit"/> leaves alone takes <see cref="UpdateTreatmentAsync"/>, and
+    /// so does one sent with <c>isValid: false</c>, which deletes the stored record it names rather than
+    /// writing a meal. A meal it splits is written by <see cref="CreateV1TreatmentsAsync"/> under the stored
     /// record's upsert key, whose bolus half drops any carbs the meal held under that key.
     /// NIGHTSCOUT-COMPAT: Nightscout's PUT stores the document as sent; a v1 PUT is split as the POST
     /// is, so a re-send cannot double the meal's carbs.
@@ -379,18 +388,18 @@ internal class TreatmentService : ITreatmentService
     public async Task<Treatment?> UpdateV1TreatmentAsync(
         string id, Treatment treatment, CancellationToken cancellationToken = default)
     {
-        if (!PreBolusSplit.Applies(treatment))
+        if (treatment.IsValid == false || !PreBolusSplit.Applies(treatment))
             return await UpdateTreatmentAsync(id, treatment, cancellationToken);
 
-        if (await _store.GetForUpdateAsync(id, cancellationToken) is not { Id: { } upsertKey } stored)
-            return null;
-
-        var meal = treatment.ShallowCopy();
-        meal.AdditionalProperties = treatment.AdditionalProperties is { } extra ? new(extra) : null;
-        TreatmentClientId.KeepStored(meal, stored);
-        meal.Id = upsertKey;
-        var written = await CreateV1TreatmentsAsync([meal], WriteOrigin.Live, cancellationToken);
-        return TreatmentEcho.InSubmittedOrder(written).FirstOrDefault();
+        return await _store.EditAsync(id, async (stored, ct) =>
+        {
+            var meal = treatment.ShallowCopy();
+            meal.AdditionalProperties = treatment.AdditionalProperties is { } extra ? new(extra) : null;
+            TreatmentClientId.KeepStored(meal, stored);
+            meal.Id = stored.Id;
+            var written = await CreateV1TreatmentsAsync([meal], WriteOrigin.Live, ct);
+            return new TreatmentEdit(TreatmentEcho.InSubmittedOrder(written).FirstOrDefault(), written.Rejected.Count == 0);
+        }, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -398,13 +407,15 @@ internal class TreatmentService : ITreatmentService
     public async Task<Treatment?> PatchTreatmentAsync(
         string id, JsonElement patchData, CancellationToken cancellationToken = default)
     {
-        var existing = await _store.GetForUpdateAsync(id, cancellationToken);
+        Treatment? merged = null;
+        var existing = await RefusingAsync(() => merged, () => _store.EditAsync(id, async (stored, ct) =>
+        {
+            ApplyJsonPatch(stored, patchData);
+            merged = stored;
+            (await _decomposer.DecomposeBatchAsync([stored], WriteOrigin.Live, ct)).ThrowIfRejected(0);
+            return new TreatmentEdit(stored);
+        }, cancellationToken));
         if (existing is null) return null;
-
-        // Apply patch fields to existing treatment
-        ApplyJsonPatch(existing, patchData);
-
-        (await _decomposer.DecomposeBatchAsync([existing], WriteOrigin.Live, cancellationToken)).ThrowIfRejected(0);
 
         // The merged record carries the upsert key, which the wire would coerce to a different
         // identifier than the create returned; AAPS stores the identifier from every response and
@@ -417,10 +428,19 @@ internal class TreatmentService : ITreatmentService
             served = existing;
         }
 
-        await _events.OnUpdatedAsync(served, cancellationToken);
+        await AnnounceWrittenAsync(served, cancellationToken);
 
         return served;
     }
+
+    /// <summary>
+    /// Announces an edited treatment, or its delete when the edit carried <c>isValid: false</c>, which
+    /// stores it deleted.
+    /// </summary>
+    private Task AnnounceWrittenAsync(Treatment written, CancellationToken ct) =>
+        written.IsValid == false
+            ? _events.OnDeletedAsync(written, ct)
+            : _events.OnUpdatedAsync(written, ct);
 
     internal static void ApplyJsonPatch(Treatment treatment, JsonElement patchData)
     {
@@ -428,8 +448,16 @@ internal class TreatmentService : ITreatmentService
         // rewrites _id to its 24-hex ObjectId form, so capture the real Id and restore it after the
         // merge.
         var originalId = treatment.Id;
+        // The merge reads the record back from its wire form, which carries no mark of an uploaded
+        // duration and would round it; a patch that names no duration leaves the uploader's value.
+        var uploadedDuration = treatment.DurationIsUploaded && !patchData.TryGetProperty("duration", out _)
+            ? treatment.Duration
+            : null;
 
         JsonMergePatch.ApplyInPlace(treatment, patchData);
+
+        if (uploadedDuration is { } minutes)
+            treatment.Duration = minutes;
 
         // A PATCH updates the record identified by the URL; it never changes identity. Restore the
         // upsert key even if the client echoed an _id in the body (AAPS sends the derived ObjectId,
@@ -438,17 +466,35 @@ internal class TreatmentService : ITreatmentService
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The only delete that removes the upstream copy (<see cref="ITreatmentUpstreamDeletion"/>): a bulk
+    /// delete would send one request per record.
+    /// </remarks>
     public async Task<bool> DeleteTreatmentAsync(
         string id, CancellationToken cancellationToken = default)
     {
-        if (await _store.DeleteAsync(id, cancellationToken) is not { } deletion)
+        if (await _store.DeleteAsync(id, findUpstreamCopies: true, cancellationToken) is not { } deletion)
             return false;
 
-        if (deletion.Served is not null)
-            await _events.OnDeletedAsync(deletion.Served, cancellationToken);
+        if (deletion.Served is null)
+            return true;
+
+        await _events.OnDeletedAsync(deletion.Served, cancellationToken);
+        if (deletion.UpstreamLegacyIds.Count > 0 && _upstreamDeletion is not null)
+            await _upstreamDeletion.DeleteUpstreamAsync(deletion.Served, deletion.UpstreamLegacyIds, cancellationToken);
 
         return true;
     }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
+        DateTime from, DateTime? storedAfter, int count, CancellationToken cancellationToken = default) =>
+        _decomposer.GetPumpSuspensionInputsAsync(from, storedAfter, count, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
+        IReadOnlyCollection<Guid> deviceEventIds, CancellationToken cancellationToken = default) =>
+        _decomposer.ReplayPumpSuspensionsAsync(deviceEventIds, cancellationToken);
 
     /// <inheritdoc />
     /// <returns>The number of treatments deleted.</returns>
@@ -467,13 +513,14 @@ internal class TreatmentService : ITreatmentService
 
     private async Task<long> DeleteMatchingTreatmentsAsync(string? find, CancellationToken ct)
     {
+        // A find that names isValid also reads deleted treatments, which are already gone.
         var matching = await _store.QueryAsync(
             new TreatmentQuery { Find = find, Count = int.MaxValue }, ct);
 
         long deleted = 0;
-        foreach (var treatment in matching.Where(t => !string.IsNullOrEmpty(t.Id)))
+        foreach (var treatment in matching.Where(t => !string.IsNullOrEmpty(t.Id) && t.IsValid != false))
         {
-            if (await _store.DeleteAsync(treatment.Id!, ct) is not null)
+            if (await _store.DeleteAsync(treatment.Id!, findUpstreamCopies: false, ct) is not null)
             {
                 deleted++;
                 await _events.OnDeletedAsync(treatment, ct);
@@ -481,60 +528,5 @@ internal class TreatmentService : ITreatmentService
         }
 
         return deleted;
-    }
-
-    /// <summary>
-    /// Enriches treatments with <see cref="TreatmentInsulinContext"/> from the patient's
-    /// configured <see cref="PatientInsulin"/> records. Only treatments whose
-    /// <see cref="Treatment.InsulinContext"/> is <see langword="null"/> and whose
-    /// <see cref="Treatment.EventType"/> matches a known bolus or basal type are enriched.
-    /// </summary>
-    /// <remarks>
-    /// Performs at most two repository lookups (one for bolus insulin, one for basal insulin)
-    /// regardless of the number of treatments, then stamps each qualifying treatment in-place.
-    /// </remarks>
-    /// <param name="treatments">The treatments to enrich.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    private async Task PopulateInsulinContextAsync(
-        IReadOnlyList<Treatment> treatments, CancellationToken cancellationToken)
-    {
-        // Determine which lookups we need so we only hit the repo once per type
-        var needsBolus = treatments.Any(t =>
-            t.InsulinContext is null && t.EventType is not null && BolusEventTypes.Contains(t.EventType));
-        var needsBasal = treatments.Any(t =>
-            t.InsulinContext is null && t.EventType is not null && BasalEventTypes.Contains(t.EventType));
-
-        PatientInsulin? bolusInsulin = null;
-        PatientInsulin? basalInsulin = null;
-
-        if (needsBolus)
-            bolusInsulin = await _insulinRepo.GetPrimaryBolusInsulinAsync(cancellationToken);
-        if (needsBasal)
-            basalInsulin = await _insulinRepo.GetPrimaryBasalInsulinAsync(cancellationToken);
-
-        foreach (var treatment in treatments)
-        {
-            if (treatment.InsulinContext is not null || treatment.EventType is null)
-                continue;
-
-            PatientInsulin? insulin = null;
-            if (BolusEventTypes.Contains(treatment.EventType))
-                insulin = bolusInsulin;
-            else if (BasalEventTypes.Contains(treatment.EventType))
-                insulin = basalInsulin;
-
-            if (insulin is not null)
-            {
-                treatment.InsulinContext = new TreatmentInsulinContext
-                {
-                    PatientInsulinId = insulin.Id,
-                    InsulinName = insulin.Name,
-                    Dia = insulin.Dia,
-                    Peak = insulin.Peak,
-                    Curve = insulin.Curve,
-                    Concentration = insulin.Concentration
-                };
-            }
-        }
     }
 }

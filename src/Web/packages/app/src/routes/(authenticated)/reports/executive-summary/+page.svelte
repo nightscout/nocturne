@@ -15,6 +15,8 @@
   } from "#lib/components/ui/card/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
+  import { reportGoals } from "#lib/components/reports/report-goals.svelte.js";
+  import { STRIP_FACTS } from "#lib/components/reports/goal-note.svelte.js";
   import { Progress } from "#lib/components/ui/progress/index.js";
   import Gauge from "@lucide/svelte/icons/gauge";
   import Target from "@lucide/svelte/icons/target";
@@ -29,16 +31,29 @@
   import TIRStackedChart from "#lib/components/reports/TIRStackedChart.svelte";
   import ClinicalInsights from "#lib/components/reports/ClinicalInsights.svelte";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
-  import TextureSwatch from "#lib/components/charts/print/TextureSwatch.svelte";
-  import { TargetStatus } from "#lib/api/generated/nocturne-api-client.js";
+  import { TextureSwatch } from "@nocturne/charts/print";
+  import { TargetStatus } from "@nocturne/api-client";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { rangeSummaryResources } from "#lib/hooks/range-summary-resources.js";
-  import { bg, bgLabel, bgRange, formatMediumDateTime, formatNumber } from "#lib/utils/formatting.js";
-  import { formatMinutesDuration } from "#lib/utils/duration.js";
+  import {
+    bg,
+    bgEdges,
+    bgLabel,
+    bgRange,
+    formatMediumDateTime,
+    formatNumber,
+  } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
+  import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
 
   // Format a nullable mg/dL value in the user's preferred units, or em dash if absent.
   const bgOr = (mgdl: number | undefined | null) =>
     mgdl != null ? bg(mgdl) : "–";
+
+  const bgEdgesOr = (
+    low: number | undefined | null,
+    high: number | undefined | null
+  ) => (low != null && high != null ? bgEdges(low, high) : "–");
 
   const bgRangeOr = (low: number | undefined | null, high: number | undefined | null) =>
     low != null && high != null ? bgRange(low, high) : "–";
@@ -52,6 +67,8 @@
     errorTitle: "Error loading executive summary",
     registration: "combined",
   });
+
+  const goals = reportGoals();
 
   const readingCount = $derived(countResource.current?.readingCount ?? 0);
   const analysis = $derived(analysisResource.current?.analysis);
@@ -94,12 +111,12 @@
 
       <FigureStrip
         figures={[
-          { label: "Time in range", value: tir?.target?.toFixed(0) ?? "–", unit: "%", note: "Target: ≥70%" },
-          { label: "Below range", value: (tir?.belowRange ?? 0).toFixed(1), unit: "%", note: "Target: <4%" },
-          { label: "Above range", value: (tir?.aboveRange ?? 0).toFixed(1), unit: "%", note: "Target: <25%" },
+          { label: "Time in range", value: tir?.target?.toFixed(0) ?? "–", unit: "%", note: goals.note(STRIP_FACTS.timeInRange, analysisResource.date, "Target: ≥70%") },
+          { label: "Below range", value: (tir?.belowRange ?? 0).toFixed(1), unit: "%", note: goals.note(STRIP_FACTS.timeBelow, analysisResource.date, "Target: <4%") },
+          { label: "Above range", value: (tir?.aboveRange ?? 0).toFixed(1), unit: "%", note: goals.note(STRIP_FACTS.timeAbove, analysisResource.date, "Target: <25%") },
           { label: a1cLabel(true), value: formatA1cValue(variability?.estimatedA1cDisplay), unit: a1cUnitLabel(), note: variability?.a1cTarget ? `Target: <${formatA1c(variability.a1cTarget)}` : undefined, },
-          { label: "CV", value: variability?.coefficientOfVariation?.toFixed(0) ?? "–", unit: "%", note: variability?.coefficientOfVariationTarget != null ? `Target: ≤${variability.coefficientOfVariationTarget}%` : undefined },
-          { label: "Average", value: String(bgOr(stats?.mean)), unit: bgLabel(), note: `Over ${dayCount} days` },
+          { label: "CV", value: variability?.coefficientOfVariation?.toFixed(0) ?? "–", unit: "%", note: goals.note(STRIP_FACTS.cv, analysisResource.date, variability?.coefficientOfVariationTarget != null ? `Target: ≤${variability.coefficientOfVariationTarget}%` : undefined) },
+          { label: "Average", value: String(bgOr(stats?.mean)), unit: bgLabel(), note: goals.note(STRIP_FACTS.mean, analysisResource.date, plural(dayCount, ["Over # day", "Over # days"])) },
         ]}
       />
 
@@ -269,7 +286,11 @@
                 </div>
                 <div class="flex items-center gap-2">
                   <TextureSwatch texture="low" />
-                  <span>{bgOr(edges?.veryLow)}-{bgOr(edges?.low)}: {tir?.low?.toFixed(1) ?? 0}%</span>
+                  <span>
+                    {bgEdgesOr(edges?.veryLow, edges?.low)}: {tir?.low?.toFixed(
+                      1
+                    ) ?? 0}%
+                  </span>
                 </div>
               </div>
             </div>
@@ -308,7 +329,11 @@
               <div class="space-y-1 text-sm tabular-nums">
                 <div class="flex items-center gap-2">
                   <TextureSwatch texture="high" />
-                  <span>{bgOr(edges?.high)}-{bgOr(edges?.veryHigh)}: {tir?.high?.toFixed(1) ?? 0}%</span>
+                  <span>
+                    {bgEdgesOr(edges?.high, edges?.veryHigh)}: {tir?.high?.toFixed(
+                      1
+                    ) ?? 0}%
+                  </span>
                 </div>
                 <div class="flex items-center gap-2">
                   <TextureSwatch texture="very-high" />

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Services.Demo.Services;
@@ -19,10 +20,10 @@ public static class DemoHealthDataGenerator
     /// date and shared with the state-span seeding, so Exercise spans cover
     /// exactly the step spike and heart-rate ramp.
     /// </summary>
-    public static (DateTime Start, DateTime End) WorkoutWindowFor(DateTime localDay)
+    public static (DateTime Start, DateTime End) WorkoutWindowFor(DateTime localDay, DemoArchetype? archetype = null)
     {
-        var rng = DayScenarios.RngFor(localDay, "workout-window");
-        var startHour = 16 + DayScenarios.Roll(localDay, "workout", 4); // 16-19
+        var rng = DayScenarios.RngFor(localDay, "workout-window", archetype);
+        var startHour = 16 + DayScenarios.Roll(localDay, "workout", 4, archetype); // 16-19
         var start = localDay.AddHours(startHour).AddMinutes(rng.Next(0, 45));
         return (start, start.AddMinutes(75));
     }
@@ -35,13 +36,13 @@ public static class DemoHealthDataGenerator
     /// updates in place via the (DataSource, SyncIdentifier) dedup key.
     /// </summary>
     public static (List<HeartRate> HeartRates, List<StepCount> StepCounts) GenerateDailyActivity(
-        DateTime localDay, string dataSource, DemoClock clock)
+        DateTime localDay, string dataSource, DemoClock clock, DemoArchetype? archetype = null)
     {
-        var scenario = DayScenarios.For(localDay);
-        var rng = DayScenarios.RngFor(localDay, "activity");
+        var scenario = DayScenarios.For(localDay, archetype);
+        var rng = DayScenarios.RngFor(localDay, "activity", archetype);
 
         // Exercise window: a 75-minute workout starting late afternoon.
-        var (workoutStart, workoutEnd) = WorkoutWindowFor(localDay);
+        var (workoutStart, workoutEnd) = WorkoutWindowFor(localDay, archetype);
         var hasWorkout = scenario == DayScenario.Exercise;
 
         var heartRates = new List<HeartRate>();
@@ -82,9 +83,9 @@ public static class DemoHealthDataGenerator
                 // earlier seeds wrote it once, at the standard offset, so only the
                 // daylight occurrence carries a suffix.
                 SyncIdentifier = clock.Zone.IsAmbiguousTime(t) && clock.Zone.IsDaylightSavingTime(utc)
-                    ? $"{dataSource}:hr:{t:yyyyMMddTHHmmss}:dst"
-                    : $"{dataSource}:hr:{t:yyyyMMddTHHmmss}",
-                CreatedAt = utc.ToString("o"),
+                    ? $"{dataSource}:hr:{t.ToString("yyyyMMddTHHmmss", CultureInfo.InvariantCulture)}:dst"
+                    : $"{dataSource}:hr:{t.ToString("yyyyMMddTHHmmss", CultureInfo.InvariantCulture)}",
+                CreatedAt = utc.ToString("o", CultureInfo.InvariantCulture),
             });
         }
 
@@ -116,8 +117,8 @@ public static class DemoHealthDataGenerator
                 Device = WearableDevice,
                 EnteredBy = dataSource,
                 DataSource = dataSource,
-                SyncIdentifier = $"{dataSource}:steps:{localDay:yyyyMMdd}:{hour:D2}",
-                CreatedAt = utc.ToString("o"),
+                SyncIdentifier = $"{dataSource}:steps:{localDay.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}:{hour:D2}",
+                CreatedAt = utc.ToString("o", CultureInfo.InvariantCulture),
             });
         }
 
@@ -160,10 +161,11 @@ public static class DemoHealthDataGenerator
     /// Exercise deepens it. OriginalId is stable per night so re-seeding
     /// upserts via the (Source, OriginalId) dedup key.
     /// </summary>
-    public static SleepSession GenerateSleepSession(DateTime localMorning, string sourceApp, DemoClock clock)
+    public static SleepSession GenerateSleepSession(
+        DateTime localMorning, string sourceApp, DemoClock clock, DemoArchetype? archetype = null)
     {
-        var scenario = DayScenarios.For(localMorning);
-        var rng = DayScenarios.RngFor(localMorning, "sleep");
+        var scenario = DayScenarios.For(localMorning, archetype);
+        var rng = DayScenarios.RngFor(localMorning, "sleep", archetype);
         var poorNight = scenario == DayScenario.PoorSleep;
         var deepMultiplier = scenario == DayScenario.Exercise ? 1.15 : 1.0;
 
@@ -275,7 +277,7 @@ public static class DemoHealthDataGenerator
             AvgBreathRate = samples.Count > 0 ? (float)ScaledRounding.Round(samples.Average(s => s.RespirationRate!.Value), 1) : null,
             AvgSpo2 = samples.Count > 0 ? (float)ScaledRounding.Round(samples.Average(s => s.Spo2!.Value), 1) : null,
             // Stable per-night key so re-seeding upserts rather than duplicates.
-            OriginalId = $"{sourceApp}:sleep:{start:yyyy-MM-dd}",
+            OriginalId = $"{sourceApp}:sleep:{start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}",
             Stages = stages,
             BiometricSamples = samples,
         };

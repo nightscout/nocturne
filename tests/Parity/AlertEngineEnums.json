@@ -40,7 +40,13 @@
     "state_span_active",
     "sleep_session_active",
     "tracker_age",
-    "transmitter_battery"
+    "transmitter_battery",
+    "sensor_state",
+    "eventual_glucose",
+    "carbs_required",
+    "glucose_change",
+    "glucose_count",
+    "glucose_extreme"
   ],
   "AlertWeekday": [
     "sunday",
@@ -101,13 +107,43 @@
     "falling",
     "falling_fast"
   ],
+  "SensorState": [
+    "warming_up",
+    "ok",
+    "calibration_needed",
+    "error",
+    "expired",
+    "no_value"
+  ],
+  "ForecastCurve": [
+    "default",
+    "iob",
+    "cob",
+    "uam",
+    "zt"
+  ],
+  "AlertLimitFact": [
+    "latest_glucose",
+    "target_low",
+    "target_high"
+  ],
+  "AlertWindowExtreme": [
+    "min",
+    "max"
+  ],
   "PayloadFields": {
     "alert_state": [
       "alert_id",
       "for_minutes",
       "state"
     ],
+    "carbs_required": [
+      "clear_margin",
+      "operator",
+      "value"
+    ],
     "cob": [
+      "clear_margin",
       "operator",
       "value"
     ],
@@ -122,10 +158,36 @@
       "for_minutes",
       "is_active"
     ],
+    "eventual_glucose": [
+      "clear_margin",
+      "operator",
+      "value",
+      "value_from"
+    ],
     "glucose_bucket": [
       "buckets"
     ],
+    "glucose_change": [
+      "clear_margin",
+      "operator",
+      "value",
+      "window_minutes"
+    ],
+    "glucose_count": [
+      "count",
+      "percent",
+      "reading",
+      "window_minutes"
+    ],
+    "glucose_extreme": [
+      "clear_margin",
+      "of",
+      "operator",
+      "value",
+      "window_minutes"
+    ],
     "iob": [
+      "clear_margin",
       "operator",
       "value"
     ],
@@ -145,11 +207,17 @@
       "is_active"
     ],
     "predicted": [
+      "clear_margin",
+      "curve",
+      "max_of",
+      "min_of",
       "operator",
       "value",
+      "value_from",
       "within_minutes"
     ],
     "pump_battery": [
+      "clear_margin",
       "operator",
       "value"
     ],
@@ -163,34 +231,41 @@
       "is_active"
     ],
     "rate_of_change": [
-      "direction",
-      "rate"
+      "clear_margin",
+      "operator",
+      "value"
     ],
     "reservoir": [
+      "clear_margin",
       "operator",
       "value"
     ],
     "sensitivity_ratio": [
+      "clear_margin",
       "operator",
       "value"
     ],
     "sensor_age": [
-      "operator",
-      "value"
+      "minutes",
+      "operator"
+    ],
+    "sensor_state": [
+      "for_minutes",
+      "states"
     ],
     "signal_loss": [
       "timeout_minutes"
     ],
     "site_age": [
-      "operator",
-      "value"
+      "minutes",
+      "operator"
     ],
     "sleep_session_active": [
       "is_active"
     ],
     "staleness": [
-      "operator",
-      "value"
+      "minutes",
+      "operator"
     ],
     "state_span_active": [
       "category",
@@ -203,13 +278,16 @@
       "minutes"
     ],
     "temp_basal": [
+      "clear_margin",
       "metric",
       "operator",
       "value"
     ],
     "threshold": [
-      "direction",
-      "value"
+      "clear_margin",
+      "operator",
+      "value",
+      "value_from"
     ],
     "time_of_day": [
       "from",
@@ -230,6 +308,7 @@
       "tracker_definition_id"
     ],
     "transmitter_battery": [
+      "clear_margin",
       "metric",
       "operator",
       "value"
@@ -238,6 +317,7 @@
       "bucket"
     ],
     "uploader_battery": [
+      "clear_margin",
       "operator",
       "value"
     ]

@@ -1,8 +1,5 @@
-import { GlucoseBucket, PumpModeState, StateSpanCategory, TempBasalMetric, TransmitterBatteryMetric } from "#lib/api/generated/nocturne-api-client.js";
+import { AlertLimitFact, AlertWindowExtreme, ForecastCurve, GlucoseBucket, PumpModeState, SensorState, StateSpanCategory, TempBasalMetric, TransmitterBatteryMetric } from "@nocturne/api-client";
 import { isTrendBucket } from "./types";
-
-const RATE_DIRECTIONS = ["falling", "rising"] as const;
-export type RateDirection = (typeof RATE_DIRECTIONS)[number];
 
 export const ALERT_STATES = ["firing", "unacknowledged", "acknowledged"] as const;
 export type AlertState = (typeof ALERT_STATES)[number];
@@ -28,6 +25,87 @@ export function glucoseBucketLabel(bucket: GlucoseBucket): string {
 			return "Very high";
 		default:
 			return unknownValue(bucket);
+	}
+}
+
+export function forecastCurveLabel(curve: ForecastCurve): string {
+	switch (curve) {
+		case ForecastCurve.Default:
+			return "Default forecast";
+		case ForecastCurve.Iob:
+			return "IOB forecast";
+		case ForecastCurve.Cob:
+			return "COB forecast";
+		case ForecastCurve.Uam:
+			return "UAM forecast";
+		case ForecastCurve.Zt:
+			return "Zero temp forecast";
+		default:
+			return unknownValue(curve);
+	}
+}
+
+/** Which reading of a window a condition compares, as the editor's choice names it. */
+export function windowExtremeLabel(of: AlertWindowExtreme): string {
+	switch (of) {
+		case AlertWindowExtreme.Min:
+			return "Lowest";
+		case AlertWindowExtreme.Max:
+			return "Highest";
+		default:
+			return unknownValue(of);
+	}
+}
+
+/** The choices for where a glucose condition's limit comes from. */
+export function limitSourceLabel(source: "value" | AlertLimitFact): string {
+	switch (source) {
+		case "value":
+			return "Number";
+		case AlertLimitFact.TargetLow:
+			return "Target low";
+		case AlertLimitFact.TargetHigh:
+			return "Target high";
+		case AlertLimitFact.LatestGlucose:
+			return "Latest glucose";
+		default:
+			return unknownValue(source);
+	}
+}
+
+/** A fact a limit names, as a summary says it inside a sentence. */
+export function limitFactWords(fact: AlertLimitFact): string {
+	switch (fact) {
+		case AlertLimitFact.TargetLow:
+			// @wc-include
+			return "target low";
+		case AlertLimitFact.TargetHigh:
+			// @wc-include
+			return "target high";
+		case AlertLimitFact.LatestGlucose:
+			// @wc-include
+			return "latest glucose";
+		default:
+			return unknownValue(fact);
+	}
+}
+
+export function sensorStateLabel(state: SensorState): string {
+	switch (state) {
+		case SensorState.WarmingUp:
+			return "Warm-up";
+		case SensorState.Ok:
+			return "OK";
+		case SensorState.CalibrationNeeded:
+			return "Calibration necessary";
+		case SensorState.Error:
+			return "Error";
+		case SensorState.Expired:
+			return "Expired";
+		case SensorState.NoValue:
+			return "No value";
+		default:
+			return unknownValue(state);
 	}
 }
 
@@ -89,10 +167,6 @@ function isAlertState(value: string): value is AlertState {
 	return ALERT_STATES.some((state) => state === value);
 }
 
-function isRateDirection(value: string): value is RateDirection {
-	return RATE_DIRECTIONS.some((direction) => direction === value);
-}
-
 export function alertStateLabel(state: string): string {
 	if (!isAlertState(state)) return state;
 	switch (state) {
@@ -122,18 +196,6 @@ export function trendBucketLabel(bucket: string): string {
 			return "Rising fast";
 		default:
 			return unknownValue(bucket);
-	}
-}
-
-export function rateDirectionLabel(direction: string): string {
-	if (!isRateDirection(direction)) return direction;
-	switch (direction) {
-		case "falling":
-			return "Falling";
-		case "rising":
-			return "Rising";
-		default:
-			return unknownValue(direction);
 	}
 }
 

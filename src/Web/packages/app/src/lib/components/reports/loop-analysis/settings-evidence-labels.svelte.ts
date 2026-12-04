@@ -5,14 +5,14 @@ import {
   SettingsEvidenceRule,
   SettingsEvidenceUnavailableReason,
 } from "#lib/api/index.js";
-import { bg, bgLabel } from "#lib/utils/formatting.js";
-import { plural } from "#lib/utils/plural.js";
+import { bg, bgLabel, bgRange } from "#lib/utils/formatting.js";
+import { hoursText } from "#lib/utils/count-phrases.svelte.js";
 
 const HOUR_MS = 3_600_000;
 
 /** A rule's span in hours, as it reads. */
-export function hoursText(ms: number | undefined): string {
-  return plural((ms ?? 0) / HOUR_MS, ["# hour", "# hours"]);
+export function spanHoursText(ms: number | undefined): string {
+  return hoursText((ms ?? 0) / HOUR_MS);
 }
 
 /** Built per call so wuchale reads them in the current locale. */
@@ -138,11 +138,11 @@ export function ruleText(rule: SettingsEvidenceRule | undefined, rules: Settings
     case SettingsEvidenceRule.OutsideRange:
       return "Not fully inside the range";
     case SettingsEvidenceRule.CarbsBefore:
-      return `Carbs within ${hoursText(rules?.basalCarbFreeMs)} before, or during`;
+      return `Carbs within ${spanHoursText(rules?.basalCarbFreeMs)} before, or during`;
     case SettingsEvidenceRule.RiseBefore:
-      return `Glucose rose as after a meal, within ${hoursText(rules?.basalCarbFreeMs)} before or during`;
+      return `Glucose rose as after a meal, within ${spanHoursText(rules?.basalCarbFreeMs)} before or during`;
     case SettingsEvidenceRule.ManualBolus:
-      return `A manual bolus within ${hoursText(rules?.basalManualBolusFreeMs)} before, or during`;
+      return `A manual bolus within ${spanHoursText(rules?.basalManualBolusFreeMs)} before, or during`;
     case SettingsEvidenceRule.CarbsOnBoard:
       return "Carbs still on board";
     case SettingsEvidenceRule.ManualDelivery:
@@ -150,7 +150,7 @@ export function ruleText(rule: SettingsEvidenceRule | undefined, rules: Settings
     case SettingsEvidenceRule.InferredDelivery:
       return "The pump did not record the basal delivery, and it was different from the schedule";
     case SettingsEvidenceRule.CarbsNear:
-      return `Carbs from ${hoursText(rules?.isfCarbFreeBeforeMs)} before to ${hoursText(rules?.isfMinimumWindowMs)} after`;
+      return `Carbs from ${spanHoursText(rules?.isfCarbFreeBeforeMs)} before to ${spanHoursText(rules?.isfMinimumWindowMs)} after`;
     case SettingsEvidenceRule.NoTarget:
       return "No target range was set";
     case SettingsEvidenceRule.NotAboveTarget:
@@ -166,7 +166,7 @@ export function ruleText(rule: SettingsEvidenceRule | undefined, rules: Settings
     case SettingsEvidenceRule.NotIsolated:
       return "Another meal, correction or rise in the window";
     case SettingsEvidenceRule.StartOutOfRange:
-      return `Glucose was outside ${bg(rules?.startLowMgdl ?? 0)}–${bg(rules?.startHighMgdl ?? 0)} ${bgLabel()} at the start`;
+      return `Glucose was outside ${bgRange(rules?.startLowMgdl ?? 0, rules?.startHighMgdl ?? 0)} at the start`;
     case SettingsEvidenceRule.StartUnstable:
       return "Glucose was moving at the start";
     case SettingsEvidenceRule.MissingGlucose:

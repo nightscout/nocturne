@@ -5,7 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Services.Alerts;
-using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models.Alerts;
@@ -20,8 +20,8 @@ namespace Nocturne.API.Tests.Services.Alerts;
 [Trait("Category", "Unit")]
 public class AlertRuleConditionAuditServiceTests
 {
-    private const string Rejected = """{"operator":"and","conditions":[]}""";
-    private const string Accepted = """{"direction":"below","value":70}""";
+    private const string Rejected = """{"schema_version":2,"operator":"and","conditions":[]}""";
+    private const string Accepted = """{"schema_version":2,"operator":"<","value":70}""";
 
     private static readonly Guid ActiveTenant = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     private static readonly Guid InactiveTenant = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
@@ -37,8 +37,8 @@ public class AlertRuleConditionAuditServiceTests
     public AlertRuleConditionAuditServiceTests()
     {
         _validator
-            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>()))
-            .Returns((AlertConditionType _, string body, bool _, string? _, string? _) => body == Rejected
+            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
+            .Returns((AlertConditionType _, string body, bool _, string? _, string? _, AlertRenotify? _) => body == Rejected
                 ? [new RustValidationIssue("condition", "composite", "list_empty", "conditions")]
                 : []);
     }
@@ -109,7 +109,7 @@ public class AlertRuleConditionAuditServiceTests
             .Returns(async (Guid tenantId, CancellationToken ct) =>
             {
                 var read = await real.ReadEnabledRulesAsync(tenantId, ct);
-                return tenantId == ActiveTenant ? read with { UnreadableRuleIds = [unreadable] } : read;
+                return tenantId == ActiveTenant ? read with { Unreadable = [new UnreadableAlertRule(unreadable, "Stale", "threshold_low", "{}", "warning", AlertRuleSeverity.Warning, "undirected", RuleScopeClass.Undirected, false)] } : read;
             });
 
         await RunAsync(alerts.Object);
@@ -146,7 +146,7 @@ public class AlertRuleConditionAuditServiceTests
         }
         var calls = 0;
         _validator
-            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), Rejected, It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>()))
+            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), Rejected, It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns(() => ++calls == 1
                 ? throw new InvalidOperationException("boom")
                 : [new RustValidationIssue("condition", "composite", "list_empty", "conditions")]);
@@ -162,7 +162,7 @@ public class AlertRuleConditionAuditServiceTests
     {
         await SeedAsync();
         _validator
-            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>()))
+            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Throws(new InvalidOperationException("boom"));
 
         await RunAsync();

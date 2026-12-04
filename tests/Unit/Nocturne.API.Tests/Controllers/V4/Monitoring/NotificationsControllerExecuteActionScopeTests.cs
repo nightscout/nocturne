@@ -3,9 +3,12 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Notifications;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Xunit;
 
@@ -67,7 +70,34 @@ public class NotificationsControllerExecuteActionScopeTests
     private void ActionSucceeds(Guid id, string actionId) =>
         _notifications
             .Setup(s => s.ExecuteActionAsync(id, actionId, Subject.ToString(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .ReturnsAsync(NotificationActionResult.Completed);
+
+    private void ActionReturns(Guid id, string actionId, NotificationActionResult result) =>
+        _notifications
+            .Setup(s => s.ExecuteActionAsync(id, actionId, Subject.ToString(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(result);
+
+    [Fact]
+    public async Task AHandlerRefusalForAScope_IsForbiddenNamingThatScope()
+    {
+        var id = Guid.CreateVersion7();
+        ActionReturns(id, "accept", NotificationActionResult.RefusedFor(Scope.TreatmentsReadWrite));
+
+        var result = await CreateController(AlertsWriter).ExecuteAction(id, "accept");
+
+        result.ShouldBeScopeRefusal(Scope.TreatmentsReadWrite);
+    }
+
+    [Fact]
+    public async Task ANotificationOrActionNoOneHandles_IsNotFound()
+    {
+        var id = Guid.CreateVersion7();
+        ActionReturns(id, "accept", NotificationActionResult.NotHandled);
+
+        var result = await CreateController(AlertsWriter).ExecuteAction(id, "accept");
+
+        result.Should().BeOfType<NotFoundResult>();
+    }
 
     [Fact]
     public async Task DeviceNotifyOnly_OnANonAlertNotification_IsForbiddenWithoutDispatching()
@@ -80,7 +110,7 @@ public class NotificationsControllerExecuteActionScopeTests
 
         var result = await CreateController(DeviceNotifyOnly).ExecuteAction(id, "dismiss");
 
-        result.Should().BeOfType<ForbidResult>(
+        result.Should().BeOfType<ScopeForbiddenResult>(
             "device.notify buys the excursion acknowledgement, not the meal-match handler's dismiss");
         _notifications.Verify(
             s => s.ExecuteActionAsync(
@@ -92,7 +122,7 @@ public class NotificationsControllerExecuteActionScopeTests
     public async Task DeviceNotifyOnly_OnAnAlertNotification_Dispatches()
     {
         var id = Guid.CreateVersion7();
-        NotificationIsOfType(id, InAppProvider.NotificationType);
+        NotificationIsOfType(id, InAppNotificationType.AlertFiring.ToWireString());
         ActionSucceeds(id, InAppProvider.AckActionId);
 
         var result = await CreateController(DeviceNotifyOnly)
@@ -120,7 +150,7 @@ public class NotificationsControllerExecuteActionScopeTests
 
     [Theory]
     [InlineData(MealMatchType, "dismiss")]
-    [InlineData(InAppProvider.NotificationType, InAppProvider.AckActionId)]
+    [InlineData("alert.firing", InAppProvider.AckActionId)]
     public async Task AlertsReadWrite_DispatchesEveryNotificationType(string type, string actionId)
     {
         var id = Guid.CreateVersion7();

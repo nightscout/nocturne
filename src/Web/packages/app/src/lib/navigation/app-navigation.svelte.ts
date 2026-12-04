@@ -31,6 +31,7 @@ import HeartPulse from "@lucide/svelte/icons/heart-pulse";
 import Syringe from "@lucide/svelte/icons/syringe";
 import Wrench from "@lucide/svelte/icons/wrench";
 import Users from "@lucide/svelte/icons/users";
+import Target from "@lucide/svelte/icons/target";
 import PlayCircle from "@lucide/svelte/icons/circle-play";
 import HistoryIcon from "@lucide/svelte/icons/history";
 import { satisfiesScope } from "#lib/authorization/scopes.js";
@@ -47,8 +48,9 @@ export type NavItemId =
   | "calendar"
   | "time-spans"
   | "reports"
+  | "goals"
   | "clock"
-  | "tenants"
+  | "people"
   | "food"
   | "meals"
   | "tools"
@@ -104,6 +106,8 @@ export interface NavViewer {
   isGuestSession: boolean;
   /** Whether the viewer administers the platform. */
   isPlatformAdmin: boolean;
+  /** Whether the viewer may read teams. Absent reads as they may. */
+  canReadTeams?: boolean;
   /** The viewer's granted scopes, as `page.data.effectivePermissions` carries them. */
   grantedScopes: readonly string[];
   /** How many tenants the viewer can switch between. */
@@ -202,6 +206,13 @@ export function buildAppNavigation(viewer: NavViewer): NavItem[] {
       ],
     },
     {
+      id: "goals",
+      title: "Goals",
+      href: "/goals",
+      icon: Target,
+      scope: "reports.read",
+    },
+    {
       id: "clock",
       title: "Clock",
       href: "/clock",
@@ -214,9 +225,9 @@ export function buildAppNavigation(viewer: NavViewer): NavItem[] {
 
   if (viewer.tenantCount > 1) {
     items.push({
-      id: "tenants",
-      title: "Tenants",
-      href: "/tenants",
+      id: "people",
+      title: "People",
+      href: "/people",
       icon: Users,
     });
   }

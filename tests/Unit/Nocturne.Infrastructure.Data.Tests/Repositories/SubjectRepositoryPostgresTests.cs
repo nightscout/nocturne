@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
@@ -21,33 +22,12 @@ namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 public class SubjectRepositoryPostgresTests(SubjectRepositoryPostgresTests.Database database)
     : IClassFixture<SubjectRepositoryPostgresTests.Database>
 {
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var database = await SharedPostgres.CreateMigratedDatabaseAsync("subject_repo");
-            AppConnectionString = database.AppConnectionString;
-            MigratorConnectionString = database.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
-
-    private sealed class Factory(Func<Guid, NocturneDbContext> create, Guid scope) : SingleReaderDbContextFactory
-    {
-        public override ValueTask<NocturneDbContext> CreateAsync(CancellationToken ct = default) =>
-            ValueTask.FromResult(create(scope));
-    }
+    public sealed class Database() : MigratedDatabase("subject_repo");
 
     private NocturneDbContext Context(Guid tenant) =>
-        new(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(database.AppConnectionString, npgsql => npgsql.EnableRetryOnFailure(
-                maxRetryCount: 3, maxRetryDelay: TimeSpan.FromSeconds(1), errorCodesToAdd: null))
-            .AddInterceptors(new TenantConnectionInterceptor())
-            .Options) { TenantId = tenant };
+        TestContexts.Context(database.AppConnectionString, tenant, npgsql: TestContexts.RetryingBriefly);
+
+    private SuppliedContextFactory Platform() => new(() => Context(Guid.Empty));
 
     private sealed record Seeded(Guid Tenant, Guid Credentialed, Guid Orphan);
 
@@ -58,22 +38,15 @@ public class SubjectRepositoryPostgresTests(SubjectRepositoryPostgresTests.Datab
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
         {
             await conn.OpenAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                VALUES (@id, @slug, 'subject-repo-test', true, now(), now())
-                """;
-            cmd.Parameters.Add(new NpgsqlParameter("@id", tenant));
-            cmd.Parameters.Add(new NpgsqlParameter("@slug", $"{slug}-{tenant:N}"));
-            await cmd.ExecuteNonQueryAsync();
+            await conn.SeedTenantAsync(tenant, $"{slug}-{tenant:N}", "subject-repo-test");
         }
 
-        var subjects = new SubjectRepository(new Factory(Context, tenant));
+        var subjects = new SubjectRepository(new SuppliedContextFactory(() => Context(tenant)), AccountLinkRoutes.Off);
         var credentialed = await subjects.CreateAsync(new NewSubject($"{slug}-credentialed"), CancellationToken.None);
         var orphan = await subjects.CreateAsync(new NewSubject($"{slug}-orphan"), CancellationToken.None);
         // A flag that reads true when the row is visible, so a hidden row is told from a false one.
         await subjects.GrantPlatformAdminAsync([credentialed], CancellationToken.None);
-        await new PasskeyCredentialRepository(new Factory(Context, tenant)).CreateAsync(
+        await new PasskeyCredentialRepository(new SuppliedContextFactory(() => Context(tenant))).CreateAsync(
             new NewPasskeyCredential(credentialed, Guid.NewGuid().ToByteArray(), [1], 0, [], null, null, DateTime.UtcNow),
             CancellationToken.None);
         await using (var db = Context(tenant))
@@ -91,23 +64,11 @@ public class SubjectRepositoryPostgresTests(SubjectRepositoryPostgresTests.Datab
     {
         var a = await SeedTenantAsync("a");
         var b = await SeedTenantAsync("b");
-        await using (var db = Context(b.Tenant))
-        {
-            // Tenant b's orphan gets a passkey, so b has credentials and no orphan.
-            db.PasskeyCredentials.Add(new PasskeyCredentialEntity
-            {
-                Id = Guid.CreateVersion7(), SubjectId = b.Orphan, CredentialId = Guid.NewGuid().ToByteArray(), PublicKey = [1],
-            });
-            await db.SaveChangesAsync();
-        }
-        var readingAsB = new SubjectRepository(new Factory(Context, b.Tenant));
-        var readingAsNoOne = new SubjectRepository(new Factory(Context, Guid.Empty));
+        var readingAsB = new SubjectRepository(new SuppliedContextFactory(() => Context(b.Tenant)), AccountLinkRoutes.Off);
+        var readingAsNoOne = new SubjectRepository(new SuppliedContextFactory(() => Context(Guid.Empty)), AccountLinkRoutes.Off);
 
         (await readingAsB.TenantHasCredentialedMemberAsync(a.Tenant, CancellationToken.None)).Should().BeTrue();
-        (await readingAsB.HasOrphanedMemberAsync(a.Tenant, CancellationToken.None)).Should().BeTrue();
         (await readingAsNoOne.TenantHasCredentialedMemberAsync(a.Tenant, CancellationToken.None)).Should().BeTrue();
-        (await readingAsNoOne.HasOrphanedMemberAsync(a.Tenant, CancellationToken.None)).Should().BeTrue();
-        (await readingAsNoOne.HasOrphanedMemberAsync(b.Tenant, CancellationToken.None)).Should().BeFalse();
         (await readingAsNoOne.TenantHasCredentialedMemberAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeFalse();
     }
 
@@ -149,15 +110,87 @@ public class SubjectRepositoryPostgresTests(SubjectRepositoryPostgresTests.Datab
     {
         var a = await SeedTenantAsync("c");
         var factory = new SubjectScopedFactory(Context, scopeSubject: a.Orphan);
-        var subjects = new SubjectRepository(factory);
+        var subjects = new SubjectRepository(factory, AccountLinkRoutes.Off);
 
         // Read as the scope, the credentialed subject's row is hidden by subject_pin; the repository
         // reaches it only by pinning the read to that subject.
-        (await new SubjectRepository(new Factory(Context, Guid.Empty)).IsPlatformAdminAsync(a.Credentialed, CancellationToken.None))
+        (await new SubjectRepository(new SuppliedContextFactory(() => Context(Guid.Empty)), AccountLinkRoutes.Off).IsPlatformAdminAsync(a.Credentialed, CancellationToken.None))
             .Should().BeTrue("unpinned, the flag is there to read");
         (await subjects.IsPlatformAdminAsync(a.Credentialed, CancellationToken.None)).Should().BeFalse("the scope's reader is another subject");
-        (await subjects.GetSignInStateAsync(a.Credentialed, CancellationToken.None)).Should().Be(new SubjectSignInState(true, true));
+        (await subjects.GetSignInStateAsync(a.Credentialed, CancellationToken.None)).Should().Be(new SubjectSignInState(true, true, Nocturne.Core.Models.Authorization.SubjectKind.Local));
         (await subjects.GetSignInStateAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeNull();
         factory.PinnedTo.Should().HaveCount(2).And.StartWith(a.Credentialed);
+    }
+
+    [Fact]
+    public async Task TheLastActivePlatformAdminIsKeptUnderThePlatformAdminLock()
+    {
+        await ClearPlatformAdminsAsync();
+
+        var subjects = new SubjectRepository(Platform(), AccountLinkRoutes.Off);
+        var demoted = await subjects.CreateAsync(new NewSubject("lock-demoted"), CancellationToken.None);
+        var last = await subjects.CreateAsync(new NewSubject("lock-last"), CancellationToken.None);
+        await subjects.GrantPlatformAdminAsync([demoted, last], CancellationToken.None);
+
+        (await subjects.UpdateAsync(demoted, new SubjectEdit(IsPlatformAdmin: false), CancellationToken.None))
+            .Should().BeOfType<SubjectChange.Changed>();
+        (await subjects.UpdateAsync(last, new SubjectEdit(IsActive: false), CancellationToken.None))
+            .Should().BeOfType<SubjectChange.LastActivePlatformAdmin>();
+        (await SubjectDeletions.DeleteAsync(Platform(), AccountLinkRoutes.Off, last, CancellationToken.None))
+            .Should().BeOfType<SubjectChange.LastActivePlatformAdmin>();
+        (await subjects.IsPlatformAdminAsync(last, CancellationToken.None)).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Two demotions of the instance's last two active admins, both started while another
+    /// transaction holds the platform-admin lock, so each reaches its read only once the lock is
+    /// free. Without the lock both read two admins and both commit.
+    /// </summary>
+    [Fact]
+    public async Task TwoConcurrentDemotionsOfTheLastTwoActiveAdminsLeaveOne()
+    {
+        await ClearPlatformAdminsAsync();
+        var subjects = new SubjectRepository(Platform(), AccountLinkRoutes.Off);
+        var a = await subjects.CreateAsync(new NewSubject("race-a"), CancellationToken.None);
+        var b = await subjects.CreateAsync(new NewSubject("race-b"), CancellationToken.None);
+        await subjects.GrantPlatformAdminAsync([a, b], CancellationToken.None);
+
+        await using var holder = new NpgsqlConnection(database.AppConnectionString);
+        await holder.OpenAsync();
+        await using var held = await holder.BeginTransactionAsync();
+        await using (var lockCmd = new NpgsqlCommand("SELECT pg_advisory_xact_lock(@class, 0)", holder, held))
+        {
+            lockCmd.Parameters.AddWithValue("class", PlatformAdminFilter.LockClass);
+            await lockCmd.ExecuteNonQueryAsync();
+        }
+
+        var demoteA = Task.Run(() => subjects.UpdateAsync(a, new SubjectEdit(IsPlatformAdmin: false), CancellationToken.None));
+        var demoteB = Task.Run(() => subjects.UpdateAsync(b, new SubjectEdit(IsPlatformAdmin: false), CancellationToken.None));
+        var both = Task.WhenAll(demoteA, demoteB);
+
+        (await Task.WhenAny(both, Task.Delay(TimeSpan.FromSeconds(1)))).Should().NotBeSameAs(both,
+            "each demotion waits on the platform-admin lock before it reads the admins");
+
+        await held.CommitAsync();
+        var results = await both.WaitAsync(TimeSpan.FromSeconds(30));
+
+        results.Should().ContainSingle(r => r is SubjectChange.Changed)
+            .And.ContainSingle(r => r is SubjectChange.LastActivePlatformAdmin);
+        var remaining = new[]
+        {
+            await subjects.IsPlatformAdminAsync(a, CancellationToken.None),
+            await subjects.IsPlatformAdminAsync(b, CancellationToken.None),
+        };
+        remaining.Should().ContainSingle(isAdmin => isAdmin);
+    }
+
+    /// <summary>Clears every subject's flag, so this class's earlier admins do not count.</summary>
+    private async Task ClearPlatformAdminsAsync()
+    {
+        await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE subjects SET is_platform_admin = false";
+        await cmd.ExecuteNonQueryAsync();
     }
 }

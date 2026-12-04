@@ -28,6 +28,12 @@ public interface IProfileProjectionService
     Task<Profile?> GetProfileByIdAsync(string id, CancellationToken ct = default);
 
     /// <summary>
+    /// The deleted therapy settings rows of the profile document <paramref name="id"/> names: its own
+    /// rows, or a row's own key.
+    /// </summary>
+    Task<IReadOnlyList<StoredTombstone>> GetProfileTombstonesAsync(string id, CancellationToken ct = default);
+
+    /// <summary>
     /// The id of the stored profile document <paramref name="id"/> names: a row's legacy or own id,
     /// a document id, or the <see cref="MongoObjectId.Coerce"/> form v3 serves it under. Reads and
     /// writes by id resolve through this, so each reaches the document the other does.

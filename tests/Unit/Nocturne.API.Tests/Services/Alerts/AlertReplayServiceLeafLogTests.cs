@@ -1,27 +1,22 @@
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
-using Nocturne.Core.Clinical.Treatments;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Moq;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Configuration;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Engines;
-using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
-using Xunit;
+using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Services.Alerts;
 
@@ -37,7 +32,7 @@ public class AlertReplayServiceLeafLogTests
     private readonly Mock<IDndWindowRepository> _dndWindows = new();
     private readonly Mock<ITenantAlertSettingsRepository> _alertSettings = new();
     private readonly Mock<ISensorGlucoseRepository> _glucoseRepository = new();
-    private readonly Mock<ITenantAccessor> _tenantAccessor = new();
+    private readonly ITenantAccessor _tenantAccessor;
     private readonly Mock<IIobCalculator> _iobCalculator = new();
     private readonly Mock<ICobCalculator> _cobCalculator = new();
     private readonly Mock<ITreatmentService> _treatmentService = new();
@@ -55,7 +50,11 @@ public class AlertReplayServiceLeafLogTests
 
     public AlertReplayServiceLeafLogTests()
     {
-        _tenantAccessor.Setup(t => t.TenantId).Returns(_tenantId);
+        _tenantAccessor = SettableTenantAccessor.Resolved(_tenantId);
+        _glucoseRepository
+            .Setup(r => r.GetHiddenAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(),
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
 
         // The repo never returns null; default the DND-window fetch to empty (no DND).
         _dndWindows
@@ -64,7 +63,7 @@ public class AlertReplayServiceLeafLogTests
 
         var enricherDeps = new SensorContextEnricherDependencies(
             new IobCobReader(_iobCalculator.Object, _cobCalculator.Object, _bolusRepository.Object,
-                _tempBasalRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITherapyTimelineResolver>(), Mock.Of<IStateSpanRepository>(), Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
+                _tempBasalRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITherapyTimelineResolver>(), MockBasalSegments.None().Object, MockStateSpans.Empty().Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
                 TestTenantCache.Create(partition: null), NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object,
             _cobCalculator.Object,
@@ -83,8 +82,11 @@ public class AlertReplayServiceLeafLogTests
             new Mock<Nocturne.Core.Contracts.Profiles.Resolvers.IProfileActivationResolver>().Object,
             new Mock<Nocturne.Core.Contracts.Profiles.Resolvers.ITherapySettingsResolver>().Object,
             new Mock<Nocturne.Core.Contracts.Sleep.ISleepService>().Object,
-            new Mock<Nocturne.Infrastructure.Data.Abstractions.ITrackerRepository>().Object,
+            new Mock<Nocturne.Core.Contracts.Repositories.ITrackerRepository>().Object,
             new Mock<Nocturne.API.Services.Devices.IReservoirEstimationService>().Object,
+            Mock.Of<Nocturne.Core.Contracts.V4.Repositories.ISensorStateReportRepository>(),
+            Mock.Of<Nocturne.Core.Contracts.Glucose.ICanonicalGlucoseService>(),
+            Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(),
             Options.Create(new AlertEvaluationOptions()));
         var enricher = new SensorContextEnricher(
             enricherDeps,
@@ -97,25 +99,26 @@ public class AlertReplayServiceLeafLogTests
             _dndWindows.Object,
             _glucoseRepository.Object,
             enricher,
-            _tenantAccessor.Object,
+            _tenantAccessor,
             Options.Create(new AlertEvaluationOptions()),
             new RustAlertReplayEngine(new AlertEngineErrors(
                 new Nocturne.API.Tests.Services.BackgroundServices.TestMeterFactory(), TimeProvider.System)),
+            new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()),
             TimeProvider.System);
     }
 
-    private static AlertRuleSnapshot ThresholdRule(Guid id, string direction, decimal value) =>
-        new(id, Guid.NewGuid(), $"{direction}-{value}", AlertConditionType.Threshold,
-            $$"""{"direction":"{{direction}}","value":{{value}}}""", AlertRuleSeverity.Warning, "{}", 0,
+    private static AlertRuleSnapshot ThresholdRule(Guid id, string @operator, decimal value) =>
+        new(id, Guid.NewGuid(), $"{@operator}{value}", AlertConditionType.Threshold,
+            $$"""{"schema_version":2,"operator":"{{@operator}}","value":{{value}}}""", AlertRuleSeverity.Warning, "{}", 0,
             AutoResolveEnabled: false, AutoResolveParams: null);
 
     private static AlertRuleSnapshot CompositeAndOfTwoThresholds(
-        Guid id, string direction1, decimal value1, string direction2, decimal value2)
+        Guid id, string operator1, decimal value1, string operator2, decimal value2)
     {
-        string Leaf(string dir, decimal val) =>
-            "{\"type\":\"threshold\",\"threshold\":{\"direction\":\"" + dir + "\",\"value\":" + val + "}}";
-        var paramsJson = "{\"operator\":\"and\",\"conditions\":[" + Leaf(direction1, value1)
-            + "," + Leaf(direction2, value2) + "]}";
+        string Leaf(string op, decimal val) =>
+            "{\"type\":\"threshold\",\"threshold\":{\"operator\":\"" + op + "\",\"value\":" + val + "}}";
+        var paramsJson = "{\"schema_version\":2,\"operator\":\"and\",\"conditions\":[" + Leaf(operator1, value1)
+            + "," + Leaf(operator2, value2) + "]}";
         return new(id, Guid.NewGuid(), "and-of-two", AlertConditionType.Composite,
             paramsJson, AlertRuleSeverity.Warning, "{}", 0,
             AutoResolveEnabled: false, AutoResolveParams: null);
@@ -125,6 +128,7 @@ public class AlertReplayServiceLeafLogTests
     {
         Id = Guid.NewGuid(),
         Timestamp = at,
+        CreatedAt = at,
         Mgdl = mgdl,
     };
 
@@ -132,7 +136,7 @@ public class AlertReplayServiceLeafLogTests
     public async Task SingleThresholdLeaf_FalseThenTrueThenFalse_RecordsThreeTransitions()
     {
         var ruleId = Guid.NewGuid();
-        var rule = ThresholdRule(ruleId, "below", 70m);
+        var rule = ThresholdRule(ruleId, "<", 70m);
         var date = new DateOnly(2026, 4, 28);
         var dayStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
 
@@ -182,7 +186,7 @@ public class AlertReplayServiceLeafLogTests
     public async Task LeafStableAcrossWindow_RecordsExactlyOneBaselineTransition()
     {
         var ruleId = Guid.NewGuid();
-        var rule = ThresholdRule(ruleId, "below", 70m);
+        var rule = ThresholdRule(ruleId, "<", 70m);
         var date = new DateOnly(2026, 4, 28);
         var dayStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
 
@@ -213,7 +217,7 @@ public class AlertReplayServiceLeafLogTests
     {
         var ruleId = Guid.NewGuid();
         // AND(below 70, above 100) — leaf 0 watches lows, leaf 1 watches highs.
-        var rule = CompositeAndOfTwoThresholds(ruleId, "below", 70m, "above", 100m);
+        var rule = CompositeAndOfTwoThresholds(ruleId, "<", 70m, ">", 100m);
         var date = new DateOnly(2026, 4, 28);
         var dayStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
 

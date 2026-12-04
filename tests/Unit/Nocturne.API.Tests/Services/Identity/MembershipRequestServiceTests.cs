@@ -1,3 +1,7 @@
+using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Extensions;
+using Microsoft.Extensions.Caching.Memory;
+using Nocturne.API.Services.Auth;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -26,12 +30,15 @@ public class MembershipRequestServiceTests : IDisposable
     private readonly NocturneDbContext _dbContext;
     private readonly Mock<IInAppNotificationService> _notificationService;
     private readonly Mock<IAuthAuditService> _audit = new();
+    private readonly Mock<ITeamRepository> _teams = new();
     private readonly MembershipRequestService _service;
 
     private readonly Guid _tenantId = Guid.CreateVersion7();
     private readonly Guid _subjectId = Guid.CreateVersion7();
     private readonly Guid _adminSubjectId = Guid.CreateVersion7();
     private readonly Guid _adminRoleId = Guid.CreateVersion7();
+
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 11, 22, 9, 0, 0, TimeSpan.Zero));
 
     public MembershipRequestServiceTests()
     {
@@ -54,14 +61,15 @@ public class MembershipRequestServiceTests : IDisposable
 
         _service = new MembershipRequestService(
             new TenantRepository(_dbContext.AsFactory()),
-            new TenantMembershipRepository(_dbContext.AsFactory()),
-            new SubjectRepository(_dbContext.AsFactory()),
+            new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
             _dbContext.AsFactory(),
-            new TenantRoleService(new TenantMembershipRepository(_dbContext.AsFactory()), TimeProvider.System),
+            new TenantRoleService(new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off), _time, Moq.Mock.Of<Nocturne.Core.Contracts.Identity.IMemberInviteRepository>(), new Nocturne.Infrastructure.Data.Repositories.TeamRepository(_dbContext.AsFactory()), _dbContext.AsFactory(), new Nocturne.API.Services.Auth.GrantRevocationService(new Nocturne.API.Services.Auth.GuestSessionCacheService(new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())))),
             _notificationService.Object,
             _audit.Object,
-            TimeProvider.System,
-            NullLogger<MembershipRequestService>.Instance);
+            _time,
+            NullLogger<MembershipRequestService>.Instance, AccountLinkRoutes.Off,
+            new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()))), InertTeamStaff.Announcer(_teams));
 
         SeedData();
     }
@@ -278,7 +286,7 @@ public class MembershipRequestServiceTests : IDisposable
         var roleIds = new List<Guid> { _adminRoleId };
 
         var result = await _service.ApproveRequestAsync(
-            request.Id, _tenantId, roleIds, _adminSubjectId, [Scope.FullAccess]);
+            request.Id, _tenantId, roleIds, _adminSubjectId, [Scope.FullAccess], null);
 
         result.Success.Should().BeTrue();
         result.Error.Should().BeNull();
@@ -299,6 +307,63 @@ public class MembershipRequestServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ApproveRequestAsync_recountsTheTeamStaffOfTheSiteAndARefusalDoesNot()
+    {
+        await _service.CreateRequestAsync(_tenantId, _subjectId, null);
+        var request = await _dbContext.MembershipRequests.FirstAsync();
+
+        (await _service.ApproveRequestAsync(request.Id, _tenantId, [_adminRoleId], _adminSubjectId, [Scope.GlucoseRead], null))
+            .Success.Should().BeFalse("the role exceeds what the approver holds");
+        _teams.Verify(t => t.ListAccessOfTenantAsync(_tenantId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never());
+
+        (await _service.ApproveRequestAsync(request.Id, _tenantId, [_adminRoleId], _adminSubjectId, [Scope.FullAccess], null))
+            .Success.Should().BeTrue();
+
+        _teams.Verify(t => t.ListAccessOfTenantAsync(_tenantId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once());
+    }
+
+    [Fact]
+    public async Task ApproveRequestAsync_forASubjectWhoseMembershipHasEnded_replacesItWithOneMembershipCarryingTheNewEnd()
+    {
+        var endedId = Guid.CreateVersion7();
+        _dbContext.TenantMembers.Add(new TenantMemberEntity
+        {
+            Id = endedId, TenantId = _tenantId, SubjectId = _subjectId, AccessEndsAt = _time.GetUtcNow().UtcDateTime.AddSeconds(-1),
+        });
+        await _dbContext.SaveChangesAsync();
+        (await _service.CreateRequestAsync(_tenantId, _subjectId, null)).Outcome
+            .Should().Be(CreateMembershipRequestOutcome.Created, "an ended membership is no membership");
+        var request = await _dbContext.MembershipRequests.FirstAsync();
+        var end = _time.GetUtcNow().UtcDateTime.AddDays(14);
+
+        var result = await _service.ApproveRequestAsync(
+            request.Id, _tenantId, [_adminRoleId], _adminSubjectId, [Scope.FullAccess], accessEndsAt: end);
+
+        result.Success.Should().BeTrue();
+        var rows = await _dbContext.TenantMembers.AsNoTracking().Where(m => m.SubjectId == _subjectId).ToListAsync();
+        rows.Should().ContainSingle().Which.Should().Match<TenantMemberEntity>(m => m.Id != endedId && m.AccessEndsAt == end);
+    }
+
+    [Fact]
+    public async Task ApproveRequestAsync_refusesTheOwnerRoleWithAnEnd()
+    {
+        var ownerRole = Guid.CreateVersion7();
+        _dbContext.TenantRoles.Add(new TenantRoleEntity
+        {
+            Id = ownerRole, TenantId = _tenantId, Name = "Owner", Slug = RoleSeeds.Owner, Permissions = [Scope.FullAccess], IsSystem = true,
+        });
+        await _dbContext.SaveChangesAsync();
+        await _service.CreateRequestAsync(_tenantId, _subjectId, null);
+        var request = await _dbContext.MembershipRequests.FirstAsync();
+
+        var result = await _service.ApproveRequestAsync(
+            request.Id, _tenantId, [ownerRole], _adminSubjectId, [Scope.FullAccess], accessEndsAt: _time.GetUtcNow().UtcDateTime.AddDays(1));
+
+        result.Error.Should().Be(AccessEndRequest.OwnerDetail);
+        (await _dbContext.TenantMembers.AnyAsync(m => m.SubjectId == _subjectId)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task ApproveRequestAsync_SubjectAlreadyAMember_FailsAndLeavesTheRequestPending()
     {
         await _service.CreateRequestAsync(_tenantId, _subjectId, null);
@@ -312,7 +377,7 @@ public class MembershipRequestServiceTests : IDisposable
         await _dbContext.SaveChangesAsync();
 
         var result = await _service.ApproveRequestAsync(
-            request.Id, _tenantId, [_adminRoleId], _adminSubjectId, [Scope.FullAccess]);
+            request.Id, _tenantId, [_adminRoleId], _adminSubjectId, [Scope.FullAccess], null);
 
         result.Success.Should().BeFalse();
         result.Error.Should().NotBeNullOrEmpty();
@@ -332,12 +397,13 @@ public class MembershipRequestServiceTests : IDisposable
         var request = await _dbContext.MembershipRequests.FirstAsync();
 
         await _service.ApproveRequestAsync(
-            request.Id, _tenantId, [_adminRoleId], _adminSubjectId, [Scope.FullAccess], limitTo24Hours: true);
+            request.Id, _tenantId, [_adminRoleId], _adminSubjectId, [Scope.FullAccess], null, limitTo24Hours: true);
 
         var rows = await _dbContext.AuthAuditLog.AsNoTracking().Where(a => a.TargetSubjectId == _subjectId).ToListAsync();
         rows.Should().OnlyContain(a => a.ActorSubjectId == _adminSubjectId && a.TenantId == _tenantId);
         rows.Select(a => (a.EventType, a.DetailsJson)).Should().BeEquivalentTo(new[]
         {
+            (AuthAuditEventType.MemberJoined, $$"""{"kind":"tenant","how":"request","by":"{{_adminSubjectId}}"}"""),
             (AuthAuditEventType.RoleAssigned, """{"role":"admin","kind":"tenant"}"""),
             (AuthAuditEventType.HistoryLimitChanged, """{"history_limit":"24_hours","kind":"tenant"}"""),
         });
@@ -355,7 +421,7 @@ public class MembershipRequestServiceTests : IDisposable
         await _dbContext.SaveChangesAsync();
 
         var result = await _service.ApproveRequestAsync(
-            request.Id, _tenantId, [_adminRoleId], _adminSubjectId, [Scope.FullAccess], limitTo24Hours: true);
+            request.Id, _tenantId, [_adminRoleId], _adminSubjectId, [Scope.FullAccess], null, limitTo24Hours: true);
 
         result.Success.Should().BeFalse();
         (await _dbContext.AuthAuditLog.AsNoTracking().CountAsync(a => a.TargetSubjectId == _subjectId)).Should().Be(0);
@@ -375,7 +441,7 @@ public class MembershipRequestServiceTests : IDisposable
         var roleIds = new List<Guid> { _adminRoleId };
 
         var result = await _service.ApproveRequestAsync(
-            request.Id, _tenantId, roleIds, _adminSubjectId, [Scope.FullAccess], limitTo24Hours: true);
+            request.Id, _tenantId, roleIds, _adminSubjectId, [Scope.FullAccess], null, limitTo24Hours: true);
 
         result.Success.Should().BeTrue();
         (await _dbContext.TenantMembers.SingleAsync(m => m.TenantId == _tenantId && m.SubjectId == _subjectId))
@@ -401,7 +467,7 @@ public class MembershipRequestServiceTests : IDisposable
         var request = await _dbContext.MembershipRequests.FirstAsync();
 
         var result = await _service.ApproveRequestAsync(
-            request.Id, _tenantId, [settingsRoleId], _adminSubjectId, [Scope.FullAccess], limitTo24Hours: true);
+            request.Id, _tenantId, [settingsRoleId], _adminSubjectId, [Scope.FullAccess], null, limitTo24Hours: true);
 
         result.Success.Should().BeFalse();
         result.Error.Should().Be(MemberScopeResolver.ExemptFromHistoryClampDetail);
@@ -414,7 +480,7 @@ public class MembershipRequestServiceTests : IDisposable
     public async Task ApproveRequestAsync_RequestNotFound_ReturnsFailure()
     {
         var result = await _service.ApproveRequestAsync(
-            Guid.CreateVersion7(), _tenantId, [_adminRoleId], _adminSubjectId, [Scope.FullAccess]);
+            Guid.CreateVersion7(), _tenantId, [_adminRoleId], _adminSubjectId, [Scope.FullAccess], null);
 
         result.Success.Should().BeFalse();
         result.Error.Should().Contain("not found");
@@ -431,7 +497,7 @@ public class MembershipRequestServiceTests : IDisposable
 
         // Try to approve the already-denied request
         var result = await _service.ApproveRequestAsync(
-            request.Id, _tenantId, [_adminRoleId], _adminSubjectId, [Scope.FullAccess]);
+            request.Id, _tenantId, [_adminRoleId], _adminSubjectId, [Scope.FullAccess], null);
 
         result.Success.Should().BeFalse();
         result.Error.Should().Contain("no longer pending");
@@ -479,7 +545,7 @@ public class MembershipRequestServiceTests : IDisposable
         // Create first request, then deny it so a second pending can be created
         await _service.CreateRequestAsync(_tenantId, _subjectId, "First");
         var first = await _dbContext.MembershipRequests.FirstAsync();
-        first.CreatedAt = DateTime.UtcNow.AddDays(-1);
+        first.CreatedAt = _time.GetUtcNow().UtcDateTime.AddDays(-1);
         await _dbContext.SaveChangesAsync();
 
         // Deny so that duplicate check passes
@@ -569,14 +635,14 @@ public class MembershipRequestServiceTests : IDisposable
         var requester = await SeedRequesterAsync("Pending", isActive: false);
 
         var result = await _service.ApproveRequestAsync(
-            await RequestIdOf(requester), _tenantId, [_adminRoleId], _adminSubjectId, [Scope.FullAccess]);
+            await RequestIdOf(requester), _tenantId, [_adminRoleId], _adminSubjectId, [Scope.FullAccess], null);
 
         result.Success.Should().BeTrue();
         var subject = await _dbContext.Subjects.AsNoTracking().SingleAsync(s => s.Id == requester);
         subject.IsActive.Should().BeTrue();
         subject.ApprovalStatus.Should().Be("Approved");
         (await _dbContext.TenantMembers.AnyAsync(m => m.TenantId == _tenantId && m.SubjectId == requester)).Should().BeTrue();
-        (await new SubjectRepository(_dbContext.AsFactory()).ListPendingAccessRequestsAsync(CancellationToken.None))
+        (await new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off).ListPendingAccessRequestsAsync(CancellationToken.None))
             .Should().NotContain(s => s.Id == requester, "an approved requester leaves the platform administrators' list");
         AccessDecisionAudits(requester).Should().ContainSingle().Which.Should().Contain("Approved");
     }
@@ -587,7 +653,7 @@ public class MembershipRequestServiceTests : IDisposable
         await _service.CreateRequestAsync(_tenantId, _subjectId, null);
 
         (await _service.ApproveRequestAsync(
-            await RequestIdOf(_subjectId), _tenantId, [_adminRoleId], _adminSubjectId, [Scope.FullAccess]))
+            await RequestIdOf(_subjectId), _tenantId, [_adminRoleId], _adminSubjectId, [Scope.FullAccess], null))
             .Success.Should().BeTrue();
 
         AccessDecisionAudits(_subjectId).Should().BeEmpty();
@@ -602,7 +668,7 @@ public class MembershipRequestServiceTests : IDisposable
         var requestId = await RequestIdOf(requester);
 
         var result = await _service.ApproveRequestAsync(
-            requestId, _tenantId, [_adminRoleId], _adminSubjectId, [Scope.FullAccess]);
+            requestId, _tenantId, [_adminRoleId], _adminSubjectId, [Scope.FullAccess], null);
 
         result.Success.Should().BeFalse();
         result.Error.Should().Contain("not active");
@@ -621,12 +687,12 @@ public class MembershipRequestServiceTests : IDisposable
         var requester = await SeedRequesterAsync("Pending", isActive: false);
         var requestId = await RequestIdOf(requester);
 
-        (await new SubjectRepository(_dbContext.AsFactory()).DeleteAsync(requester, CancellationToken.None))
+        (await SubjectDeletions.DeleteAsync(_dbContext.AsFactory(), AccountLinkRoutes.Off, requester, CancellationToken.None))
             .Should().BeOfType<SubjectChange.Changed>();
 
         (await _service.GetPendingRequestsAsync(_tenantId)).Should().BeEmpty();
         var result = await _service.ApproveRequestAsync(
-            requestId, _tenantId, [_adminRoleId], _adminSubjectId, [Scope.FullAccess]);
+            requestId, _tenantId, [_adminRoleId], _adminSubjectId, [Scope.FullAccess], null);
         result.Success.Should().BeFalse();
         result.Error.Should().Be("Request not found.");
     }
@@ -643,7 +709,7 @@ public class MembershipRequestServiceTests : IDisposable
         subject.IsActive.Should().BeFalse();
         subject.ApprovalStatus.Should().Be("Denied");
         (await _dbContext.TenantMembers.AnyAsync(m => m.SubjectId == requester)).Should().BeFalse();
-        (await new SubjectRepository(_dbContext.AsFactory()).ListPendingAccessRequestsAsync(CancellationToken.None))
+        (await new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off).ListPendingAccessRequestsAsync(CancellationToken.None))
             .Should().NotContain(s => s.Id == requester);
         AccessDecisionAudits(requester).Should().ContainSingle().Which.Should().Contain("Denied");
     }
@@ -673,7 +739,7 @@ public class MembershipRequestServiceTests : IDisposable
 
         (await _service.GetPendingRequestsAsync(_tenantId)).Should().ContainSingle(r => r.Id == requestId);
         (await _service.GetPendingRequestsAsync(other)).Should().BeEmpty();
-        (await _service.ApproveRequestAsync(requestId, other, [], _adminSubjectId, [Scope.FullAccess]))
+        (await _service.ApproveRequestAsync(requestId, other, [], _adminSubjectId, [Scope.FullAccess], null))
             .Error.Should().Be("Request not found.");
         (await _service.DenyRequestAsync(requestId, other, _adminSubjectId))
             .Error.Should().Be("Request not found.");
@@ -687,6 +753,11 @@ public class MembershipRequestServiceTests : IDisposable
         _dbContext.Subjects.Add(new SubjectEntity
         {
             Id = requester, Name = "Sam Smith", IsActive = isActive, ApprovalStatus = approvalStatus,
+        });
+        _dbContext.PasskeyCredentials.Add(new PasskeyCredentialEntity
+        {
+            Id = Guid.CreateVersion7(), SubjectId = requester, CredentialId = Guid.CreateVersion7().ToByteArray(),
+            PublicKey = [1, 2, 3], CreatedAt = DateTime.UtcNow,
         });
         _dbContext.MembershipRequests.Add(new MembershipRequestEntity
         {

@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -32,17 +33,32 @@ public class SubjectOwnerGuardTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
-    private TenantMembershipRepository Members() => new(new TestNocturneDbContextFactory(_db.CreateContext(_home)));
+    private TenantMembershipRepository Members() => new(new TestNocturneDbContextFactory(_db.CreateContext(_home)), AccountLinkRoutes.Off);
 
-    private SubjectRepository Subjects() => new(new TestNocturneDbContextFactory(_db.CreateContext(Guid.Empty)));
+    private SubjectRepository Subjects() => new(new TestNocturneDbContextFactory(_db.CreateContext(Guid.Empty)), AccountLinkRoutes.Off);
+
+    private Task<SubjectChange> DeleteAsync(Guid subjectId) =>
+        SubjectDeletions.DeleteAsync(new TestNocturneDbContextFactory(_db.CreateContext(Guid.Empty)), AccountLinkRoutes.Off, subjectId, CancellationToken.None);
 
     private Task<Guid> SubjectAsync(string name, bool active = true) =>
         Subjects().CreateAsync(new NewSubject(name, IsActive: active), CancellationToken.None);
 
-    private async Task JoinAsync(Guid tenant, Guid subject, bool owner) =>
+    /// <summary>Adds the membership and, unless <paramref name="signsIn"/> is false, a passkey the subject signs in with.</summary>
+    private async Task JoinAsync(Guid tenant, Guid subject, bool owner, bool signsIn = true)
+    {
         (await Members().AddMemberAsync(
-            new NewTenantMember(tenant, subject, [owner ? _ownerRoles[tenant] : _caretakerRoles[tenant]]), CancellationToken.None))
+            new NewTenantMember(tenant, subject, [owner ? _ownerRoles[tenant] : _caretakerRoles[tenant]]) { How = MembershipJoinHow.Direct, By = null }, CancellationToken.None))
             .Should().BeTrue();
+        using var db = _db.CreateContext();
+        if (signsIn && !db.PasskeyCredentials.Any(p => p.SubjectId == subject))
+        {
+            db.PasskeyCredentials.Add(new PasskeyCredentialEntity
+            {
+                Id = Guid.CreateVersion7(), SubjectId = subject, CredentialId = subject.ToByteArray(), PublicKey = [1],
+            });
+            db.SaveChanges();
+        }
+    }
 
     private async Task<bool> IsActiveAsync(Guid subject) => (await Subjects().GetAsync(subject, CancellationToken.None))!.IsActive;
 
@@ -58,11 +74,11 @@ public class SubjectOwnerGuardTests : IDisposable
         await JoinAsync(_home, owner, owner: true);
         await JoinAsync(_home, await SubjectAsync("Carer"), owner: false);
 
-        var refused = RefusedTenants(await Subjects().DeleteAsync(owner, CancellationToken.None));
+        var refused = RefusedTenants(await DeleteAsync(owner));
 
         refused.Should().Equal(new LastOwnerTenant(_home, "home"));
         (await ExistsAsync(owner)).Should().BeTrue();
-        (await Members().IsMemberAsync(_home, owner, CancellationToken.None)).Should().BeTrue();
+        (await Members().IsMemberAsync(_home, owner, DateTime.UtcNow, CancellationToken.None)).Should().BeTrue();
     }
 
     [Fact]
@@ -71,7 +87,7 @@ public class SubjectOwnerGuardTests : IDisposable
         var owner = await SubjectAsync("Alone");
         await JoinAsync(_home, owner, owner: true);
 
-        RefusedTenants(await Subjects().DeleteAsync(owner, CancellationToken.None)).Should().Equal(new LastOwnerTenant(_home, "home"));
+        RefusedTenants(await DeleteAsync(owner)).Should().Equal(new LastOwnerTenant(_home, "home"));
         (await ExistsAsync(owner)).Should().BeTrue();
     }
 
@@ -84,10 +100,10 @@ public class SubjectOwnerGuardTests : IDisposable
         await JoinAsync(_other, subject, owner: true);
         await JoinAsync(_other, spare, owner: true);
 
-        RefusedTenants(await Subjects().DeleteAsync(subject, CancellationToken.None)).Should().Equal(new LastOwnerTenant(_home, "home"));
+        RefusedTenants(await DeleteAsync(subject)).Should().Equal(new LastOwnerTenant(_home, "home"));
 
         await JoinAsync(_home, spare, owner: true);
-        (await Subjects().DeleteAsync(subject, CancellationToken.None)).Should().BeOfType<SubjectChange.Changed>();
+        (await DeleteAsync(subject)).Should().BeOfType<SubjectChange.Changed>();
         (await Members().ListOwnersAsync(_other, CancellationToken.None)).Select(o => o.SubjectId).Should().Equal(spare);
     }
 
@@ -99,7 +115,7 @@ public class SubjectOwnerGuardTests : IDisposable
         await JoinAsync(_home, leaving, owner: true);
         await JoinAsync(_home, staying, owner: true);
 
-        (await Subjects().DeleteAsync(leaving, CancellationToken.None)).Should().BeOfType<SubjectChange.Changed>();
+        (await DeleteAsync(leaving)).Should().BeOfType<SubjectChange.Changed>();
 
         (await ExistsAsync(leaving)).Should().BeFalse();
         (await Members().ListOwnersAsync(_home, CancellationToken.None)).Select(o => o.SubjectId).Should().Equal(staying);
@@ -112,7 +128,7 @@ public class SubjectOwnerGuardTests : IDisposable
         await JoinAsync(_home, owner, owner: true);
         await JoinAsync(_home, await SubjectAsync("Deactivated owner", active: false), owner: true);
 
-        RefusedTenants(await Subjects().DeleteAsync(owner, CancellationToken.None)).Should().Equal(new LastOwnerTenant(_home, "home"));
+        RefusedTenants(await DeleteAsync(owner)).Should().Equal(new LastOwnerTenant(_home, "home"));
     }
 
     [Fact]
@@ -121,7 +137,7 @@ public class SubjectOwnerGuardTests : IDisposable
         var pending = await SubjectAsync("Pending", active: false);
         await JoinAsync(_home, pending, owner: true);
 
-        (await Subjects().DeleteAsync(pending, CancellationToken.None)).Should().BeOfType<SubjectChange.Changed>();
+        (await DeleteAsync(pending)).Should().BeOfType<SubjectChange.Changed>();
         (await ExistsAsync(pending)).Should().BeFalse();
     }
 
@@ -132,7 +148,7 @@ public class SubjectOwnerGuardTests : IDisposable
         var carer = await SubjectAsync("Carer");
         await JoinAsync(_home, carer, owner: false);
 
-        (await Subjects().DeleteAsync(carer, CancellationToken.None)).Should().BeOfType<SubjectChange.Changed>();
+        (await DeleteAsync(carer)).Should().BeOfType<SubjectChange.Changed>();
         (await ExistsAsync(carer)).Should().BeFalse();
     }
 
@@ -192,7 +208,7 @@ public class SubjectOwnerGuardTests : IDisposable
 
         await using var unit = DbUnitOfWork.Own(_db.CreateContext(Guid.Empty));
         var change = await unit.CommitAsync(ct =>
-            new SubjectRepository(unit).UpdateAsync(owner, new SubjectEdit(IsActive: false), ct));
+            new SubjectRepository(unit, AccountLinkRoutes.Off).UpdateAsync(owner, new SubjectEdit(IsActive: false), ct));
 
         RefusedTenants(change).Should().Equal(new LastOwnerTenant(_home, "home"));
         (await IsActiveAsync(owner)).Should().BeTrue();

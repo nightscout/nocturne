@@ -9,7 +9,6 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
-using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.API.Services.Analytics;
 
@@ -30,10 +29,10 @@ public class ChartDataService : IChartDataService
     private readonly IEnumerable<IChartDataStage> _pipeline;
     private readonly IChartDataAssembler _assembler;
     private readonly IBasalSeriesBuilder _basalSeriesBuilder;
-    private readonly ITempBasalRepository _tempBasalRepository;
-    private readonly IStateSpanRepository _stateSpanRepository;
-    private readonly ITherapySettingsResolver _therapySettingsResolver;
     private readonly IBasalRateResolver _basalRateResolver;
+    private readonly ITempBasalRepository _tempBasalRepository;
+    private readonly IBolusRepository _bolusRepository;
+    private readonly IStateSpanRepository _stateSpanRepository;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ChartDataService> _logger;
 
@@ -43,20 +42,20 @@ public class ChartDataService : IChartDataService
     /// <param name="pipeline">The ordered sequence of <see cref="IChartDataStage"/> stages to execute.</param>
     /// <param name="assembler">The assembler that converts the completed context into the final DTO.</param>
     /// <param name="basalSeriesBuilder">Builds basal delivery series from temp basals and profile rates.</param>
+    /// <param name="basalRateResolver">Resolves the scheduled rate the basal axis is sized from.</param>
     /// <param name="tempBasalRepository">Repository for fetching temp basal records.</param>
+    /// <param name="bolusRepository">Repository for the boluses that end a pump suspension still open.</param>
     /// <param name="stateSpanRepository">Repository for fetching the override spans that scale the scheduled basal.</param>
-    /// <param name="therapySettingsResolver">Resolves whether therapy settings (profile) data exists.</param>
-    /// <param name="basalRateResolver">Resolves the active basal rate at a point in time.</param>
     /// <param name="timeProvider">The clock a temp basal still running stops at.</param>
     /// <param name="logger">The logger instance.</param>
     public ChartDataService(
         IEnumerable<IChartDataStage> pipeline,
         IChartDataAssembler assembler,
         IBasalSeriesBuilder basalSeriesBuilder,
-        ITempBasalRepository tempBasalRepository,
-        IStateSpanRepository stateSpanRepository,
-        ITherapySettingsResolver therapySettingsResolver,
         IBasalRateResolver basalRateResolver,
+        ITempBasalRepository tempBasalRepository,
+        IBolusRepository bolusRepository,
+        IStateSpanRepository stateSpanRepository,
         TimeProvider timeProvider,
         ILogger<ChartDataService> logger
     )
@@ -64,10 +63,10 @@ public class ChartDataService : IChartDataService
         _pipeline = pipeline;
         _assembler = assembler;
         _basalSeriesBuilder = basalSeriesBuilder;
-        _tempBasalRepository = tempBasalRepository;
-        _stateSpanRepository = stateSpanRepository;
-        _therapySettingsResolver = therapySettingsResolver;
         _basalRateResolver = basalRateResolver;
+        _tempBasalRepository = tempBasalRepository;
+        _bolusRepository = bolusRepository;
+        _stateSpanRepository = stateSpanRepository;
         _timeProvider = timeProvider;
         _logger = logger;
     }
@@ -104,19 +103,25 @@ public class ChartDataService : IChartDataService
         CancellationToken cancellationToken = default
     )
     {
-        var defaultBasalRate = 1.0;
-        var hasData = await _therapySettingsResolver.HasDataAsync(cancellationToken);
-        if (hasData)
-            defaultBasalRate = await _basalRateResolver.GetBasalRateAsync(endTime, ct: cancellationToken);
-
         return await _basalSeriesBuilder.BuildAsync(
             await GetDisplayTempBasalsAsync(startTime, endTime, cancellationToken),
             startTime,
             endTime,
-            defaultBasalRate,
             await ScheduledBasal.OverridesAsync(_stateSpanRepository, startTime, endTime, cancellationToken),
             cancellationToken
         );
+    }
+
+    /// <inheritdoc />
+    public async Task<BasalSeriesResponse> GetBasalSeriesWithAxisAsync(
+        long startTime,
+        long endTime,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var points = await GetBasalSeriesAsync(startTime, endTime, cancellationToken);
+        var scheduled = await _basalRateResolver.GetBasalRateAsync(endTime, ct: cancellationToken);
+        return new BasalSeriesResponse { Points = points, MaxBasalRate = BasalAxis.MaxRate(scheduled, points) };
     }
 
     /// <inheritdoc />
@@ -134,8 +139,9 @@ public class ChartDataService : IChartDataService
         CancellationToken cancellationToken
     )
     {
+        var window = new ChartDataContext { StartTime = startTime, EndTime = endTime }.SeriesWindow;
         var tempBasals = (await _tempBasalRepository.GetAsync(
-            from: new ChartDataContext { StartTime = startTime, EndTime = endTime }.SeriesWindow.TempBasalReadStart.ToUtcDateTime(),
+            from: window.TempBasalReadStart.ToUtcDateTime(),
             to: endTime.ToUtcDateTime(),
             device: null,
             source: null,
@@ -144,23 +150,27 @@ public class ChartDataService : IChartDataService
             descending: false,
             ct: cancellationToken
         )).ToList();
-        return SelectDisplayTempBasals(tempBasals, startTime, endTime, _timeProvider.GetUtcNow().ToUnixTimeMilliseconds());
+        var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
+            _stateSpanRepository, _tempBasalRepository, _bolusRepository, window.InsulinReadStart.ToUtcDateTime(), endTime.ToUtcDateTime(), cancellationToken);
+        return SelectDisplayTempBasals(
+            tempBasals, suspensions, startTime, endTime, _timeProvider.GetUtcNow().ToUnixTimeMilliseconds());
     }
 
     /// <summary>
-    /// The delivered pieces (<see cref="StatisticsService.ClipOverlappingTempBasals"/>) that overlap
-    /// the window. <paramref name="tempBasals"/> must reach back before the window, so a record
+    /// The delivered pieces (<see cref="StatisticsService.ClipOverlappingTempBasals"/>) of
+    /// <paramref name="tempBasals"/> and <paramref name="suspensions"/> that overlap the window. <paramref name="tempBasals"/> must reach back before the window, so a record
     /// cancelled before it is cut by the record that cancelled it. A temp still running counts to
     /// <paramref name="nowMills"/>, or to <paramref name="endTime"/> when that comes first: the
     /// live chart asks for a window that ends ahead of now.
     /// </summary>
     internal static List<TempBasal> SelectDisplayTempBasals(
         IEnumerable<TempBasal> tempBasals,
+        PumpSuspensions suspensions,
         long startTime,
         long endTime,
         long nowMills
     ) =>
-        StatisticsService.ClipOverlappingTempBasals(tempBasals, Math.Min(endTime, nowMills))
+        StatisticsService.ClipOverlappingTempBasals(tempBasals, suspensions, Math.Min(endTime, nowMills))
             .Where(tb => tb.StartMills <= endTime && tb.EndMills > startTime)
             .ToList();
 
@@ -383,8 +393,8 @@ public class ChartDataService : IChartDataService
     }
 
     internal static List<TrackerMarkerDto> MapTrackerMarkers(
-        IEnumerable<TrackerDefinitionEntity> trackerDefs,
-        IEnumerable<TrackerInstanceEntity> trackerInstances,
+        IEnumerable<TrackerDefinition> trackerDefs,
+        IEnumerable<TrackerInstance> trackerInstances,
         long startTime,
         long endTime
     )

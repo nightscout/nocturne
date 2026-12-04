@@ -4,7 +4,6 @@ using Microsoft.Extensions.Options;
 using Moq;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Tests.TestDoubles;
-using Nocturne.Connectors.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Services.Demo.Configuration;
 using Nocturne.Services.Demo.Services;
@@ -179,7 +178,7 @@ public class DemoGenerationTests
     {
         // The dashboard age pills only work if the decomposer recognizes the
         // seeded treatment EventTypes.
-        foreach (var spec in DemoDeviceLifecycle.TrackerSpecs)
+        foreach (var spec in DemoDeviceLifecycle.TrackerSpecsFor(null))
             TreatmentTypeMaps.DeviceEventTypeMap.Should().ContainKey(spec.TriggerEventType);
     }
 
@@ -193,7 +192,7 @@ public class DemoGenerationTests
             DemoDeviceLifecycle.GenerateSchedule(now, 30, DemoTestClock.Host),
             o => o.WithStrictOrdering());
         schedule.Should().BeInAscendingOrder(e => e.TimestampUtc);
-        foreach (var spec in DemoDeviceLifecycle.TrackerSpecs)
+        foreach (var spec in DemoDeviceLifecycle.TrackerSpecsFor(null))
         {
             schedule.Should().Contain(e => e.EventType == spec.TriggerEventType,
                 $"a 30-day window must contain at least one {spec.Name} change");

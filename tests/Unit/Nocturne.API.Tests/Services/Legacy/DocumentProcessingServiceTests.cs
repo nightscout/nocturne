@@ -217,6 +217,17 @@ public class DocumentProcessingServiceTests
     }
 
     [Fact]
+    public void ProcessTreatment_sanitizes_the_client_ids_it_keeps()
+    {
+        var treatment = System.Text.Json.JsonSerializer.Deserialize<Treatment>(
+            """{"eventType":"Note","NSCLIENT_ID":"n1<script>alert('xss')</script>"}""")!;
+
+        _service.ProcessTreatment(treatment);
+
+        TreatmentClientId.NsClientIdOf(treatment).Should().Be("n1");
+    }
+
+    [Fact]
     public void SanitizeHtml_WithMaliciousContent_RemovesDangerousElements()
     {
         // Arrange

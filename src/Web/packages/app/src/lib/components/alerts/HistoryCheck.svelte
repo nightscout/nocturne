@@ -6,7 +6,7 @@
     type AlertFiringSearchResult,
     type AlertRuleSeverity,
     type ReplayRuleDefinition,
-  } from "#lib/api/generated/nocturne-api-client.js";
+  } from "@nocturne/api-client";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
@@ -121,6 +121,11 @@
           <span class="inline-flex items-center gap-1">
             <BellOff class="size-3.5" aria-hidden="true" />
             Do Not Disturb was on, so it would have stayed silent.
+          </span>
+        {:else if selected.kind === AlertReplayEventKind.Superseded}
+          <span class="inline-flex items-center gap-1">
+            <BellOff class="size-3.5" aria-hidden="true" />
+            A higher alert was active, so it would have stayed silent.
           </span>
         {/if}
       </p>

@@ -1,10 +1,11 @@
-import type {
-  ChartBasalPoint,
-  SeriesFinders,
-  GlucosePoint,
-  SeriesPoint,
-} from "./chart-data-view.svelte";
-import { BasalDeliveryOrigin, type MealPeriod } from "#lib/api/generated/nocturne-api-client.js";
+import {
+  BasalDeliveryOrigin,
+  type ChartBasalPoint,
+  type SeriesFinders,
+  type GlucosePoint,
+  type SeriesPoint,
+  type MealPeriod,
+} from "@nocturne/charts";
 import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import {
   bg,
@@ -24,6 +25,8 @@ export type InspectionDialog =
 
 export interface InspectionContext {
   iob?: number;
+  /** The server's reason `iob` is unknown. */
+  noInsulinActionTime: boolean;
   cob?: number;
   basalRate?: number;
   scheduledBasalRate?: number;
@@ -76,6 +79,7 @@ export interface PointInspection {
 /** Series data getters needed for context gathering */
 export interface InspectionSeriesData {
   iobData: () => SeriesPoint[];
+  noInsulinActionTime: () => boolean;
   cobData: () => SeriesPoint[];
   basalData: () => ChartBasalPoint[];
 }
@@ -159,8 +163,10 @@ export function createPointInspection(
     const isStale = finders.isStaleBasalTime(time);
 
     context = {
-      iob: iobVal?.value,
-      cob: cobVal?.value,
+      iob: iobVal?.value ?? undefined,
+      noInsulinActionTime:
+        iobVal?.value == null && seriesData.noInsulinActionTime(),
+      cob: cobVal?.value ?? undefined,
       basalRate: basal?.rate ?? basalDelivery?.rate,
       scheduledBasalRate: basal?.scheduledRate,
       basalOrigin: basal?.origin ?? basalDelivery?.origin,

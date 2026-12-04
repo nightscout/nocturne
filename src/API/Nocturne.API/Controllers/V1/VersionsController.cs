@@ -18,6 +18,7 @@ namespace Nocturne.API.Controllers.V1;
 [Tags("V1")]
 [Route("api/[controller]")]
 [AllowAnonymous]
+[ErrorEnvelope]
 public class VersionsController : ControllerBase
 {
     private readonly IVersionService _versionService;
@@ -43,11 +44,6 @@ public class VersionsController : ControllerBase
     [ProducesResponseType(typeof(IReadOnlyList<ApiVersionEntry>), 200)]
     public async Task<ActionResult<IReadOnlyList<ApiVersionEntry>>> GetVersions()
     {
-        _logger.LogDebug(
-            "Versions endpoint requested from {RemoteIpAddress}",
-            HttpContext.Connection.RemoteIpAddress
-        );
-
         return Ok(await _versionService.GetSupportedVersionsAsync());
     }
 }
