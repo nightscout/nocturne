@@ -36,6 +36,7 @@ const story: WrappedLinkDto = {
   url: "https://wrapped.nocturne.test/STORYSTORYSTORY2",
   createdAt: "2026-12-04T01:00:00Z",
   expiresAt: "2027-02-01T00:00:00Z",
+  endsOn: "2027-02-01",
   createdByName: "Alex",
   hasReferral: false,
 };
@@ -102,7 +103,7 @@ describe("WrappedLinksSection", () => {
     await expect
       .element(confirm)
       .toHaveTextContent(
-        "Delete this link? The link stops working now. Sites where people posted the link can keep showing their copy of the image.",
+        "Delete this link? The link stops working within 10 minutes. Sites where people posted the link can keep showing their copy of the image.",
       );
     expect(state.deleted).toEqual([]);
 
@@ -112,10 +113,27 @@ describe("WrappedLinksSection", () => {
   });
 
   it("shows the day a link stops working in the site's time zone, not the viewer's", async () => {
-    state.links = [{ ...story, expiresAt: "2027-01-31T13:00:00Z" }];
+    state.links = [{ ...story, expiresAt: "2027-01-31T13:00:00Z", endsOn: "2027-02-01" }];
     render(WrappedLinksSection);
 
     await expect.element(row("Your 2026 in review")).toHaveTextContent(`Stops working on ${formatMediumDate(new Date(2027, 1, 1))}`);
+  });
+
+  it("shows the earlier day a link stops working when its maker's access ends sooner", async () => {
+    state.links = [{ ...story, expiresAt: "2027-01-09T13:00:00Z", endsOn: "2027-01-10" }];
+    render(WrappedLinksSection);
+
+    await expect.element(row("Your 2026 in review")).toHaveTextContent(`Stops working on ${formatMediumDate(new Date(2027, 0, 10))}`);
+  });
+
+  it("shows a link that reached its end as ended on that day, not as deleted", async () => {
+    state.links = [{ ...gone, revokedAt: "2027-01-31T13:00:00Z", expiresAt: "2027-01-31T13:00:00Z", expired: true }];
+    render(WrappedLinksSection);
+
+    const ended = row("Your readings, 2026");
+    await expect.element(ended).toHaveTextContent(`Ended on ${formatMediumDate(new Date(2027, 1, 1))}`);
+    await expect.element(ended).not.toHaveTextContent("Deleted");
+    await expect.element(ended.getByRole("button", { name: "Delete link" })).not.toBeInTheDocument();
   });
 
   it("shows nothing when there are no links", async () => {

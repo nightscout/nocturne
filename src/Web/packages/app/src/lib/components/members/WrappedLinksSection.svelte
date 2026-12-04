@@ -1,6 +1,6 @@
 <!--
   The site's public links to a year in review, made from the story's share view: copy one, or
-  delete it. A deleted or expired link stays in the list for 30 days. Shows only when there are
+  delete it. A deleted or ended link stays in the list for 30 days. Shows only when there are
   links, to a person who may manage sharing; a session someone else started is asked to sign in
   again. The demo's visitor holds the permission but the API refuses it, so it sees nothing.
 -->
@@ -20,7 +20,6 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
-  import { linkEndDay } from "#lib/components/wrapped/share/links.js";
   import { slideLabel } from "#lib/components/wrapped/slides/names.svelte.js";
   import { parseIsoDate } from "#lib/components/wrapped/slides/story-format.js";
   import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
@@ -103,7 +102,9 @@
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="truncate text-sm font-medium">{title(link)}</span>
                   <Badge variant="outline">{link.kind === WrappedLinkKind.Story ? "Full story" : "Image"}</Badge>
-                  {#if link.revokedAt}
+                  {#if link.expired}
+                    <Badge variant="secondary">Ended</Badge>
+                  {:else if link.revokedAt}
                     <Badge variant="secondary">Deleted</Badge>
                   {/if}
                 </div>
@@ -117,10 +118,14 @@
                       {/if}
                     </span>
                   {/if}
-                  {#if link.revokedAt}
+                  {#if link.expired}
+                    {#if link.endsOn}
+                      <span>Ended on {formatMediumDate(parseIsoDate(link.endsOn))}</span>
+                    {/if}
+                  {:else if link.revokedAt}
                     <span>Deleted on {formatMediumDate(link.revokedAt)}</span>
-                  {:else if link.year}
-                    <span>Stops working on {formatMediumDate(parseIsoDate(linkEndDay(link.year)))}</span>
+                  {:else if link.endsOn}
+                    <span>Stops working on {formatMediumDate(parseIsoDate(link.endsOn))}</span>
                   {/if}
                 </div>
               </div>
@@ -149,8 +154,8 @@
                     </Button>
                   {/snippet}
                   {#snippet description()}
-                    Delete this link? The link stops working now. Sites where people posted the link can keep
-                    showing their copy of the image.
+                    Delete this link? The link stops working within 10 minutes. Sites where people posted the
+                    link can keep showing their copy of the image.
                   {/snippet}
                 </ConfirmDialog>
               {/if}

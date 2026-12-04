@@ -33,7 +33,7 @@
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
-  import { describeSubmitError, type ProblemCodeMessages } from "#lib/forms/submit-error.js";
+  import { describeSubmitError, errorStatus, type ProblemCodeMessages } from "#lib/forms/submit-error.js";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
   import { KEY_CLOSE, STORY_KEYS } from "../engine/keys.js";
   import type { SlideEntry } from "../engine/story.js";
@@ -170,6 +170,12 @@
     [WrappedLinkProblem.DemoMember]: "The demo cannot make public links.",
     [WrappedLinkProblem.MissingScope]: "You cannot see reports, so you cannot make a public link.",
   } satisfies Record<WrappedLinkProblem, string> & ProblemCodeMessages;
+
+  /**
+   * A 413 comes from the web server, as plain text, before the remote function reads the images, or
+   * from the API over its own limit. Both mean the same thing to the person.
+   */
+  const IMAGES_TOO_LARGE = "The images are too large for a public link.";
 
   /** Why the caller cannot make a link, said before they try. */
   function refusalText(code: string): string {
@@ -557,8 +563,8 @@
       <div class="space-y-2 text-sm">
         {#if variant === "year"}
           <p>
-            It shows glucose values, insulin and meal counts, the devices you use, steps, and dates and times from your
-            year.
+            It shows glucose values, insulin and meal counts, the devices you use, and dates and times from your year.
+            It also shows your steps, heart rate and sleep times, and how many people help you and answer your alerts.
           </p>
           <p>It does not show your name or the names of the people who help you.</p>
           <p>The link stops working on {endDay}. You can delete it before then.</p>
@@ -594,7 +600,10 @@
           step = "share";
         } catch (err) {
           confirmIdentity.askAfterRefusal(err);
-          linkError = describeSubmitError(err, "Could not make the link. Try again.", linkProblems);
+          linkError =
+            errorStatus(err) === 413
+              ? IMAGES_TOO_LARGE
+              : describeSubmitError(err, "Could not make the link. Try again.", linkProblems);
           step = "consent";
         }
       })}

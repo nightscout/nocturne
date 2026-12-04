@@ -157,14 +157,14 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
             TimeProvider.System, NullLogger<GuestLinkService>.Instance);
     }
 
-    private SubjectDeletion Deletion()
+    private SubjectDeletion Deletion(IMemoryCache? routes = null)
     {
         var contexts = Contexts(Guid.Empty);
         return new SubjectDeletion(
             contexts,
             new SubjectRepository(contexts, AccountLinkRoutes.Off),
             AccountLinkRoutes.Off,
-            new GrantRevocationService(_sessions, new MemoryCache(new MemoryCacheOptions())),
+            new GrantRevocationService(_sessions, routes ?? new MemoryCache(new MemoryCacheOptions())),
             new AuthAuditService(
                 contexts, new HttpContextAccessor { HttpContext = new DefaultHttpContext() }, new AuditContext(),
                 NullLogger<AuthAuditService>.Instance),
@@ -490,12 +490,17 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
         }
 
         var platform = Contexts(Guid.Empty);
-        var reader = new WrappedPublicReader(
-            platform, new TenantRepository(platform), new MemoryCache(new MemoryCacheOptions()), TimeProvider.System);
+        var routes = new MemoryCache(new MemoryCacheOptions());
+        var reader = new WrappedPublicReader(platform, new TenantRepository(platform), routes, TimeProvider.System);
         (await reader.ReadAsync(token, Ct)).Should().NotBeNull("the link is live, and its route is now held in memory");
+        (await reader.ReadAsync(keptToken, Ct)).Should().NotBeNull();
+        routes.Count.Should().Be(2);
 
-        (await Deletion().DeleteAsync(maker, evenLastOwner: false, Ct)).Change.Should().BeOfType<SubjectChange.Changed>();
+        (await Deletion(routes).DeleteAsync(maker, evenLastOwner: false, Ct)).Change.Should().BeOfType<SubjectChange.Changed>();
 
+        routes.Count.Should().Be(1, "the deleted person's route is evicted after the commit");
+        (await AuditAsync(site, AuthAuditEventType.WrappedLinkRevoked, maker)).Should()
+            .ContainSingle("the revoke is recorded before the deletion scrubs the row's details");
         (await reader.ReadAsync(token, Ct)).Should().BeNull();
         (await reader.ReadImageAsync(token, WrappedCardFormat.Card, [], Ct)).Should().BeNull();
         (await reader.ReadAsync(keptToken, Ct)).Should().NotBeNull("another member's link is left live");

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Multitenancy;
+using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -99,6 +100,7 @@ public sealed class WrappedLinkService(
     IShareTokenGenerator tokens,
     ISecretEncryptionService secrets,
     IReferralLinkSource referrals,
+    TenantClockResolver clock,
     IMemoryCache cache,
     IOptions<BaseDomainOptions> baseDomain,
     TimeProvider time,
@@ -136,6 +138,7 @@ public sealed class WrappedLinkService(
 
         var names = (await subjects.GetManyAsync([.. rows.Select(r => r.CreatedBy).Distinct()], ct))
             .ToDictionary(s => s.Id, s => s.Name);
+        var zone = (await clock.ResolveAsync(ct)).Zone;
         return new WrappedLinkList
         {
             Links =
@@ -144,7 +147,8 @@ public sealed class WrappedLinkService(
                     r with { CreatedByName = names.GetValueOrDefault(r.CreatedBy) },
                     r.CreatedBy == caller && r.Works(now) ? Decrypt(r.TokenEncrypted) : null,
                     now,
-                    caller)),
+                    caller,
+                    zone)),
             ],
         };
     }
@@ -263,7 +267,8 @@ public sealed class WrappedLinkService(
                 link.ExpiresAt, null, subject, await NameOfAsync(subject, ct), referral is not null),
             token,
             now,
-            subject));
+            subject,
+            (await clock.ResolveAsync(ct)).Zone));
     }
 
     public async Task<bool> DeleteAsync(Guid id, Guid deletedBy, CancellationToken ct)
@@ -347,7 +352,8 @@ public sealed class WrappedLinkService(
                 l.CreatedBySubjectId, await NameOfAsync(l.CreatedBySubjectId, ct), hasReferral),
             liveToken,
             Now,
-            key.Subject);
+            key.Subject,
+            (await clock.ResolveAsync(ct)).Zone);
     }
 
     /// <summary>
@@ -411,7 +417,7 @@ public sealed class WrappedLinkService(
 
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
-    private WrappedLinkDto ToDto(LinkRow row, string? token, DateTime now, Guid? caller) => new()
+    private WrappedLinkDto ToDto(LinkRow row, string? token, DateTime now, Guid? caller, TimeZoneInfo? zone) => new()
     {
         Id = row.Id,
         Kind = WrappedLinkMapper.KindOf(row.Kind),
@@ -421,7 +427,9 @@ public sealed class WrappedLinkService(
         Url = token is null ? null : $"https://{SubdomainParser.WrappedHostLabel}.{baseDomain.Value.BaseDomain}/{token}",
         CreatedAt = Utc(row.CreatedAt),
         ExpiresAt = Utc(row.ExpiresAt),
+        EndsOn = DateOnly.FromDateTime(zone is null ? row.ExpiresAt : TimeZoneInfo.ConvertTimeFromUtc(Utc(row.ExpiresAt).UtcDateTime, zone)),
         RevokedAt = row.RevokedAt is { } revoked ? Utc(revoked) : row.ExpiresAt <= now ? Utc(row.ExpiresAt) : null,
+        Expired = row.RevokedAt is { } at ? at >= row.ExpiresAt : row.ExpiresAt <= now,
         CreatedByName = string.IsNullOrWhiteSpace(row.CreatedByName) ? null : row.CreatedByName,
         HasReferral = row.HasReferral,
         IsMine = row.CreatedBy == caller,

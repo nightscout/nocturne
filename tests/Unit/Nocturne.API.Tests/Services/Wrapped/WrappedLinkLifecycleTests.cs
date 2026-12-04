@@ -9,11 +9,14 @@ using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Controllers.V4.Wrapped;
 using Nocturne.API.Extensions;
 using Nocturne.API.Multitenancy;
+using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Wrapped;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Platform;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Wrapped;
 using Nocturne.Infrastructure.Data.Entities;
@@ -85,10 +88,19 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
         new ShareTokenGenerator(),
         _secrets.Object,
         _referrals.Object,
+        Clock(),
         _cache,
         Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.run" }),
         _time,
         NullLogger<WrappedLinkService>.Instance);
+
+    private static TenantClockResolver Clock()
+    {
+        var therapy = new Mock<ITherapySettingsResolver>();
+        therapy.Setup(t => t.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync("Australia/Sydney");
+        return new TenantClockResolver(
+            therapy.Object, new CategoryReadContext(), new ShareClockDouble(therapy.Object), NullLogger<TenantClockResolver>.Instance);
+    }
 
     private WrappedPublicReader Reader() => new(
         _db.CreateContext(Guid.Empty).AsFactory(), new TenantRepository(_db.CreateContext(Guid.Empty).AsFactory()), _cache, _time);
@@ -132,6 +144,8 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
         link.IsMine.Should().BeTrue();
         link.Url.Should().MatchRegex("^https://wrapped\\.nocturne\\.run/[0-9a-z]{16}$");
         link.ExpiresAt.Should().Be(new DateTimeOffset(ExpiresAtUtc));
+        link.EndsOn.Should().Be(new DateOnly(2027, 2, 1), "the link ends at midnight in the tenant's zone");
+        link.Expired.Should().BeFalse();
         link.CreatedByName.Should().Be("Alex");
 
         var served = await Reader().ReadAsync(TokenOf(link), CancellationToken.None);
@@ -206,6 +220,7 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
         (await Reader().ReadImageAsync(TokenOf(link), WrappedCardFormat.Preview, [], CancellationToken.None)).Should().BeNull();
         var listed = (await Service().ListAsync(_subject, CancellationToken.None)).Links.Single();
         listed.RevokedAt.Should().NotBeNull();
+        listed.Expired.Should().BeFalse("someone deleted it");
         listed.Url.Should().BeNull();
         await using var db = _db.CreateContext();
         (await db.WrappedLinks.SingleAsync()).Payload.Should().BeNull();
@@ -279,7 +294,9 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
             (await db.WrappedLinkRoutes.CountAsync()).Should().Be(0);
         }
 
-        (await Service().ListAsync(_subject, CancellationToken.None)).Links.Should().ContainSingle();
+        var ended = (await Service().ListAsync(_subject, CancellationToken.None)).Links.Should().ContainSingle().Subject;
+        ended.Expired.Should().BeTrue("nobody deleted it");
+        ended.EndsOn.Should().Be(new DateOnly(2027, 2, 1));
 
         _time.Advance(WrappedLinkService.DeletedRetention + TimeSpan.FromHours(1));
         await PurgeAsync();

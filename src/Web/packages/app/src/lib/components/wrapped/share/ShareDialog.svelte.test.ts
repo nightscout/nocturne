@@ -628,6 +628,26 @@ describe("ShareDialog: the public link", () => {
     await expect.element(makeLink()).not.toBeInTheDocument();
   });
 
+  it("says the images are too large when the web server or the API refuses their size", async () => {
+    for (const refusal of [
+      () => error(413, "Payload Too Large"),
+      () => error(413, "Request rejected", { code: WrappedLinkProblem.InvalidImage } as App.Error),
+    ]) {
+      drawn.create.mockImplementation(async () => {
+        throw refusal();
+      });
+      const view = render(ShareDialog, { entry: kit, story });
+      await trigger().click();
+      await makeLink().click();
+
+      await confirm().click();
+
+      await expect.element(dialog().getByRole("alert")).toHaveTextContent("The images are too large for a public link.");
+      await expect.element(dialog().getByText("Payload Too Large")).not.toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
   it("says why the server refused the link", async () => {
     drawn.create.mockImplementation(async () => {
       throw error(409, "Too many links", { code: "wrapped_too_many_links" } as App.Error);
@@ -654,7 +674,8 @@ describe("ShareDialog: the public link", () => {
     await expect.element(dialog().getByRole("heading", { name: "Make a public link to your year in review" })).toBeVisible();
     for (const line of [
       "Anyone with the link can play your full year in review.",
-      "It shows glucose values, insulin and meal counts, the devices you use, steps, and dates and times from your year.",
+      "It shows glucose values, insulin and meal counts, the devices you use, and dates and times from your year.",
+      "It also shows your steps, heart rate and sleep times, and how many people help you and answer your alerts.",
       "It does not show your name or the names of the people who help you.",
       "The link stops working on February 1, 2027. You can delete it before then.",
     ]) {

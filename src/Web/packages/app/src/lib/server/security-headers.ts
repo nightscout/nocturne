@@ -36,7 +36,8 @@ export function parseFrameAncestors(raw: string | undefined): string[] {
  * none are configured.
  *
  * The wrapped host sends no referrer either, so a referral link's site never sees the token, and
- * asks not to be indexed or archived. It is not framed.
+ * asks not to be indexed or archived. It is not framed, and sends no report-only policy, whose only
+ * effect is a violation report: its pages send the app no report of any kind.
  */
 export function applySecurityHeaders(
   headers: Headers,
@@ -53,6 +54,7 @@ export function applySecurityHeaders(
     headers.set("Referrer-Policy", "no-referrer");
     headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
     headers.set("X-Frame-Options", "DENY");
+    headers.delete("Content-Security-Policy-Report-Only");
     return;
   }
 

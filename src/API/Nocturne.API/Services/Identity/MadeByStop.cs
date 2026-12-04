@@ -122,10 +122,11 @@ internal sealed class MadeByStop
         var revoked = alsoRevoke.Concat(_guestLinks.ExceptBy(alsoRevoke.Select(g => g.Id), g => g.Id)).ToList();
         await grantRevocation.StageAsync(_unit, revoked, _now, ct);
         await RevokeWrappedLinksAsync(grantRevocation, ct);
-        IReadOnlyList<OAuthGrantRecord> capped = capAt is { } end
+        var capped = capAt is { } end
             ? await MemberCreations.CapAsync(_unit, _subjectId, end, _now, ct)
-            : [];
-        return [.. revoked, .. capped];
+            : MemberCreationsCap.None;
+        grantRevocation.StageRouteEviction(capped.RouteHashes);
+        return [.. revoked, .. capped.Grants];
     }
 
     private async Task RevokeWrappedLinksAsync(GrantRevocationService grantRevocation, CancellationToken ct)

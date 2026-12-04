@@ -28,8 +28,8 @@ public enum WrappedCardFormat
 }
 
 /// <summary>
-/// One of the tenant's public year-in-review links, as its owners see it. A link stays in the list as
-/// deleted (<see cref="RevokedAt"/>) for 30 days after it is revoked or expires.
+/// One of the tenant's public year-in-review links, as its owners see it. A link stays in the list
+/// (<see cref="RevokedAt"/>) for 30 days after it is revoked or expires.
 /// </summary>
 public sealed class WrappedLinkDto
 {
@@ -59,8 +59,17 @@ public sealed class WrappedLinkDto
     /// <summary>When the link stops working: 1 February 00:00 in the tenant's timezone, after the window closes.</summary>
     public DateTimeOffset ExpiresAt { get; init; }
 
-    /// <summary>When the link was deleted, by a person or by expiry; null while it works.</summary>
+    /// <summary>
+    /// The day the link stops working, <see cref="ExpiresAt"/> in the tenant's timezone (UTC without one). It is
+    /// earlier than 1 February when the maker's access ends sooner.
+    /// </summary>
+    public DateOnly EndsOn { get; init; }
+
+    /// <summary>When the link stopped working, deleted or at <see cref="ExpiresAt"/>; null while it works.</summary>
     public DateTimeOffset? RevokedAt { get; init; }
+
+    /// <summary>The link stopped working at <see cref="ExpiresAt"/>, not because someone deleted it.</summary>
+    public bool Expired { get; init; }
 
     /// <summary>The display name of the person who made the link; null when they have none.</summary>
     public string? CreatedByName { get; init; }

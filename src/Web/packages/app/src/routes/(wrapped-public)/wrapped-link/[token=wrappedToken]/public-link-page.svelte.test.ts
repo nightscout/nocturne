@@ -113,6 +113,18 @@ describe("the public card", () => {
     expect(page.getByRole("link", { name: "Get Nocturne" }).query()).toBeNull();
   });
 
+  it("shows the logo the app shows on a dark background, on the page's dark background", async () => {
+    const wasDark = document.documentElement.classList.contains("dark");
+    document.documentElement.classList.add("dark");
+    renderLink({ kind: WrappedLinkKind.Card, year: 2026, card, referralLink: null });
+
+    const shown = [...document.querySelectorAll<HTMLImageElement>('img[src^="/logos/"]')].filter(
+      (img) => getComputedStyle(img).display !== "none",
+    );
+    document.documentElement.classList.toggle("dark", wasDark);
+    expect(shown.map((img) => new URL(img.src).pathname)).toEqual(["/logos/nocturne.png"]);
+  });
+
   it("shows the call to action under the card only with a referral link", async () => {
     renderLink({ kind: WrappedLinkKind.Card, year: 2026, card, referralLink: REFERRAL });
 

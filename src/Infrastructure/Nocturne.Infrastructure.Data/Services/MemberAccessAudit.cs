@@ -41,8 +41,9 @@ internal sealed record MemberAccessTeam(Guid Id, string Name);
 /// member revoked is one <see cref="AuthAuditEventType.GuestLinkRevoked"/> row, each naming the grant
 /// under <c>grant</c> (a cap also its new expiry under <c>expires_at</c>), with the member as the
 /// target; a public year-in-review link that removing the member revoked is one
-/// <see cref="AuthAuditEventType.WrappedLinkRevoked"/> row naming the link under <c>link</c>, with the
-/// member as the target; a member invite that removing the member revoked is one
+/// <see cref="AuthAuditEventType.WrappedLinkRevoked"/> row naming the link under <c>link</c>, and one that an
+/// end date lowered one <see cref="AuthAuditEventType.WrappedLinkCapped"/> row naming it and its new expiry under
+/// <c>expires_at</c>, with the member as the target; a member invite that removing the member revoked is one
 /// <see cref="AuthAuditEventType.MemberInviteRevoked"/> row naming the invite under <c>invite</c>, with
 /// the member as the target. A device credential whose expiry was removed is one
 /// <see cref="AuthAuditEventType.DeviceCredentialKept"/> row with its maker as the target. Every row's details carry <c>kind</c> = <c>tenant</c>, and <c>invite</c> when an invite
@@ -252,6 +253,19 @@ internal static class MemberAccessAudit
         Add(db, AuthAuditEventType.WrappedLinkRevoked, tenantId, memberSubjectId, new Dictionary<string, object?>
         {
             [LinkKey] = linkId.ToString(),
+            [AuthAuditKind.Key] = AuthAuditKind.Tenant,
+        }, source: null);
+
+    /// <summary>
+    /// Stages one <see cref="AuthAuditEventType.WrappedLinkCapped"/> row for a public year-in-review link the
+    /// member made whose expiry an end date lowered to <paramref name="expiresAt"/>.
+    /// </summary>
+    public static void StageWrappedLinkCapped(
+        NocturneDbContext db, Guid tenantId, Guid memberSubjectId, Guid linkId, DateTime expiresAt) =>
+        Add(db, AuthAuditEventType.WrappedLinkCapped, tenantId, memberSubjectId, new Dictionary<string, object?>
+        {
+            [LinkKey] = linkId.ToString(),
+            [ExpiresAtKey] = DateTime.SpecifyKind(expiresAt, DateTimeKind.Utc).ToString("O", CultureInfo.InvariantCulture),
             [AuthAuditKind.Key] = AuthAuditKind.Tenant,
         }, source: null);
 

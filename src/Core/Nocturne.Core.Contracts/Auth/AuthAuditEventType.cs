@@ -162,6 +162,13 @@ public static class AuthAuditEventType
     public const string WrappedLinkRevoked = "wrapped_link_revoked";
 
     /// <summary>
+    /// Event type when a member's access end date set or moved earlier lowers the expiry of a public
+    /// year-in-review link they made. The target is the member; the details name the link under <c>link</c> and
+    /// its new expiry under <c>expires_at</c> as an ISO 8601 UTC instant.
+    /// </summary>
+    public const string WrappedLinkCapped = "wrapped_link_capped";
+
+    /// <summary>
     /// Event type when a session has expired.
     /// </summary>
     public const string SessionExpired = "session_expired";

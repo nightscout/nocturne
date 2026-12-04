@@ -248,7 +248,9 @@ internal static class TeamReasonWrites
                 foreach (var subjectId in changes.EndingAt(site))
                     stops.Add((subjectId, await MadeByStop.StageAsync(unit, site, subjectId, now, token)));
 
-                List<OAuthGrantRecord> lostHere = [.. await changes.StageReasonsAtAsync(site, now, token)];
+                var capped = await changes.StageReasonsAtAsync(site, now, token);
+                grantRevocation.StageRouteEviction(capped.RouteHashes);
+                List<OAuthGrantRecord> lostHere = [.. capped.Grants];
                 foreach (var (subjectId, made) in stops)
                     lostHere.AddRange(await MembershipRemoval.StageLossAsync(unit, made, grantRevocation, site, subjectId, capAt: now, token));
 

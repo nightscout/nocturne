@@ -793,7 +793,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
                 var capped = await TenantMembershipRepository.StageRemoveTeamReasonAsync(
                     unit, s.Tenant, s.Person, access, MemberAccessSource.System, Now.UtcDateTime, token);
                 await unit.Context.SaveChangesAsync(token);
-                return capped;
+                return capped?.Grants;
             }, ct: Ct);
         }
 
@@ -824,7 +824,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
                 var capped = await TenantMembershipRepository.StageRemoveTeamReasonAsync(
                     unit, s.Tenant, s.Person, access, MemberAccessSource.System, Now.UtcDateTime, token);
                 await unit.Context.SaveChangesAsync(token);
-                return capped;
+                return capped?.Grants;
             }, ct: Ct);
         }
 

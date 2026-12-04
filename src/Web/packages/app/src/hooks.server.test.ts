@@ -483,6 +483,58 @@ describe("hooks — the wrapped host", () => {
     expect(renderedWith.rootClassCookies).toEqual([undefined]);
   });
 
+  it("sets no cookie, whatever a handler or the page set", async () => {
+    getStatus.mockResolvedValue(ready);
+    const withCookie = () => {
+      const response = new Response("page");
+      response.headers.append("set-cookie", "nocturne-language=fr; Path=/");
+      return response;
+    };
+
+    const wrapped = await run(requestEvent(WRAPPED, `/${TOKEN}`, signedIn, PAGE_ROUTE), withCookie);
+    expect(wrapped.response.headers.has("set-cookie")).toBe(false);
+
+    const app = await run(requestEvent(freshHost(), "/", signedIn), withCookie);
+    expect(app.response.headers.get("set-cookie")).toContain("nocturne-language=fr");
+  });
+
+  it("marks its document, so the browser code that runs before any layout data writes no cookie", async () => {
+    const rendered = async (event: RequestEvent) => {
+      let html = "";
+      const state = { tracing: { record_span: ({ fn }: { fn: (span: unknown) => unknown }) => fn({}) } };
+      await withRequestStore({ event, state }, () =>
+        handle({
+          event,
+          resolve: async (_event, opts) => {
+            html = (await opts?.transformPageChunk?.({ html: '<!doctype html><html lang="en" class="dark">', done: false })) ?? "";
+            html += (await opts?.transformPageChunk?.({ html: "<p>&lt;html data</p></html>", done: true })) ?? "";
+            return new Response("page");
+          },
+        })
+      );
+      return html;
+    };
+
+    expect(await rendered(requestEvent(WRAPPED, `/${TOKEN}`, {}, PAGE_ROUTE))).toBe('<!doctype html><html data-wrapped-host lang="en" class="dark"><p>&lt;html data</p></html>');
+    getStatus.mockResolvedValue(ready);
+    const app = await rendered(requestEvent(freshHost(), "/", signedIn));
+    expect(app).toContain("<html ");
+    expect(app).not.toContain("data-wrapped-host");
+  });
+
+  it("takes the token out of the URL on SvelteKit's root trace span", async () => {
+    getStatus.mockResolvedValue(ready);
+    const setAttribute = vi.fn();
+    const event = Object.assign(requestEvent(WRAPPED, `/${TOKEN}/card.png`, {}, PAGE_ROUTE), {
+      tracing: { enabled: true, root: { setAttribute }, current: { setAttribute } },
+    });
+
+    await run(event);
+
+    expect(setAttribute).toHaveBeenCalledWith("http.url", `https://${WRAPPED}/{token}/card.png`);
+    expect(JSON.stringify(setAttribute.mock.calls)).not.toContain(TOKEN);
+  });
+
   it("serves the public route and the public prefix on no other host", async () => {
     getStatus.mockResolvedValue(ready);
     const page = await run(requestEvent(freshHost(), `/${TOKEN}`, signedIn, PAGE_ROUTE));

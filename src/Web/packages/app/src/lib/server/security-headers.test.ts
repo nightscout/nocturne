@@ -101,6 +101,10 @@ describe("report-only Content-Security-Policy", () => {
     expect(headers.get("Content-Security-Policy")).toBe("frame-ancestors 'self' https://ha.example.com");
   });
 
+  it("is not sent on the wrapped host, whose pages report nothing", () => {
+    expect(apply("/0123456789abcdef", { isWrappedHost: true, initial: { [REPORT_ONLY]: FROM_KIT } }).has(REPORT_ONLY)).toBe(false);
+  });
+
   it("is left alone where framing is allowed and where it is forbidden", () => {
     for (const [path, isShareHost] of [["/clock/abc", false], ["/", true], ["/settings", false]] as const) {
       expect(apply(path, { isShareHost, initial: { [REPORT_ONLY]: FROM_KIT } }).get(REPORT_ONLY)).toBe(FROM_KIT);

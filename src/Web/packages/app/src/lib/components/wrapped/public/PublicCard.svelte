@@ -21,7 +21,7 @@
     <CallToAction href={referralLink} />
   {/if}
   <div class="mt-auto flex items-center gap-2 text-muted-foreground">
-    <span class="size-6"><AppLogo icon="nocturne" invertMode /></span>
+    <span class="size-6"><AppLogo icon="nocturne" /></span>
     <span class="font-semibold">Nocturne</span>
   </div>
 </main>
