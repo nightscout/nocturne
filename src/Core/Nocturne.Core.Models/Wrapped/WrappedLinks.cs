@@ -66,12 +66,24 @@ public sealed class WrappedLinkDto
 
     /// <summary>The public page shows a call to action with the operator's referral link.</summary>
     public bool HasReferral { get; init; }
+
+    /// <summary>The caller made the link. A create response is always the caller's own.</summary>
+    public bool IsMine { get; init; }
 }
 
 /// <summary>Every public year-in-review link of the tenant, newest first, whoever made it.</summary>
 public sealed class WrappedLinkList
 {
     public IReadOnlyList<WrappedLinkDto> Links { get; init; } = [];
+
+    /// <summary>
+    /// Null when the caller may make a link; else the problem code a create would get from the caller alone, before
+    /// any upload: <see cref="WrappedLinkProblemCodes.PublicShare"/>, <see cref="WrappedLinkProblemCodes.DemoMember"/>,
+    /// <c>caller_access_from_team</c>, <see cref="WrappedLinkProblemCodes.AccessEnds"/>,
+    /// <see cref="WrappedLinkProblemCodes.HistoryLimited"/> or <c>missing_scope</c>. A create can still be refused for
+    /// the story itself.
+    /// </summary>
+    public string? CreateRefusal { get; init; }
 }
 
 /// <summary>
@@ -154,6 +166,8 @@ public enum WrappedLinkProblem
     [JsonStringEnumMemberName(WrappedLinkProblemCodes.SlideNotInStory)] SlideNotInStory,
     [JsonStringEnumMemberName(WrappedLinkProblemCodes.InvalidImage)] InvalidImage,
     [JsonStringEnumMemberName(WrappedLinkProblemCodes.SnapshotTooLarge)] SnapshotTooLarge,
+    [JsonStringEnumMemberName(WrappedLinkProblemCodes.AccessEnds)] AccessEnds,
+    [JsonStringEnumMemberName(WrappedLinkProblemCodes.DemoMember)] DemoMember,
 }
 
 /// <summary>
@@ -180,6 +194,15 @@ public static class WrappedLinkProblemCodes
 
     /// <summary>The composed snapshot is larger than the limit for one link.</summary>
     public const string SnapshotTooLarge = "wrapped_snapshot_too_large";
+
+    /// <summary>The caller's access ends on a date, and a public link carries none, so it could outlast them.</summary>
+    public const string AccessEnds = "wrapped_link_access_ends";
+
+    /// <summary>
+    /// The caller is a demo tenant's shared visitor account, which stands for no one. Only in
+    /// <see cref="WrappedLinkList.CreateRefusal"/>: a create by it is refused before the action with a bare 403.
+    /// </summary>
+    public const string DemoMember = "wrapped_demo_member";
 
     /// <summary>The problem code of <paramref name="reason"/>.</summary>
     public static string Of(WrappedUnavailableReason reason) => reason switch

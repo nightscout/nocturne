@@ -114,6 +114,7 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
 
         result.Created.Should().BeTrue();
         var link = result.Link!;
+        link.IsMine.Should().BeTrue();
         link.Url.Should().MatchRegex("^https://wrapped\\.nocturne\\.run/[0-9a-z]{16}$");
         link.ExpiresAt.Should().Be(new DateTimeOffset(ExpiresAtUtc));
         link.CreatedByName.Should().Be("Alex");
@@ -142,6 +143,7 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
 
         second.Created.Should().BeFalse();
         second.Link!.Id.Should().Be(first.Id);
+        second.Link.IsMine.Should().BeTrue();
         second.Link.Url.Should().Be(first.Url);
     }
 
@@ -168,13 +170,23 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
 
         (await Reader().ReadAsync(TokenOf(link), CancellationToken.None)).Should().BeNull();
         (await Reader().ReadImageAsync(TokenOf(link), WrappedCardFormat.Preview, [], CancellationToken.None)).Should().BeNull();
-        var listed = (await Service().ListAsync(CancellationToken.None)).Links.Single();
+        var listed = (await Service().ListAsync(_subject, CancellationToken.None)).Links.Single();
         listed.RevokedAt.Should().NotBeNull();
         listed.Url.Should().BeNull();
         await using var db = _db.CreateContext();
         (await db.WrappedLinks.SingleAsync()).Payload.Should().BeNull();
         (await db.WrappedLinkImages.CountAsync()).Should().Be(0);
         (await db.WrappedLinkRoutes.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task TheListMarksOnlyTheCallersOwnLinks()
+    {
+        await CreateStoryAsync();
+
+        (await Service().ListAsync(_subject, CancellationToken.None)).Links.Single().IsMine.Should().BeTrue();
+        (await Service().ListAsync(Guid.CreateVersion7(), CancellationToken.None)).Links.Single().IsMine.Should().BeFalse();
+        (await Service().ListAsync(null, CancellationToken.None)).Links.Single().IsMine.Should().BeFalse();
     }
 
     [Fact]
@@ -221,7 +233,7 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
             (await db.WrappedLinkRoutes.CountAsync()).Should().Be(0);
         }
 
-        (await Service().ListAsync(CancellationToken.None)).Links.Should().ContainSingle();
+        (await Service().ListAsync(_subject, CancellationToken.None)).Links.Should().ContainSingle();
 
         _time.Advance(WrappedLinkService.DeletedRetention + TimeSpan.FromHours(1));
         await PurgeAsync();

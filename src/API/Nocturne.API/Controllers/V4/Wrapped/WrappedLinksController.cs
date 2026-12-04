@@ -5,6 +5,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.RateLimiting;
+using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Wrapped;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -28,10 +29,11 @@ namespace Nocturne.API.Controllers.V4.Wrapped;
 /// <see cref="Scope.SharingManage"/> may delete any of the tenant's links.
 /// <para>
 /// A create refusal is a problem response whose <c>code</c> is one of <see cref="WrappedLinkProblemCodes"/>: 400 for
-/// <see cref="WrappedLinkProblemCodes.InvalidImage"/>; 403 for the story's access reasons (history limited, public
-/// share, no glucose access); 409 for the rest. Team staff get the shared caller-access-from-team problem (409), a
-/// member whose access ends on a date gets the public-sharing end-date problem (403), and a credential that is not
-/// the person's own sign-in or the demo member gets 403 from the class attributes.
+/// <see cref="WrappedLinkProblemCodes.InvalidImage"/>; 403 for the caller's and the story's access reasons (history
+/// limited, public share, access that ends, no glucose access); 409 for the rest. Team staff get the shared
+/// caller-access-from-team problem (409), a caller without <see cref="Scope.ReportsRead"/> the missing-scope problem,
+/// and a credential that is not the person's own sign-in or the demo member a bare 403 from the class attributes.
+/// The list carries the refusal a create would get from the caller alone (<see cref="WrappedLinkList.CreateRefusal"/>).
 /// </para>
 /// </remarks>
 [ApiController]
@@ -51,15 +53,20 @@ public class WrappedLinksController(
     /// <summary>The largest request a create takes: two images of at most 2 MB each, and the form's fields.</summary>
     public const long MaxCreateRequestBytes = 6 * 1024 * 1024;
 
-    /// <summary>Every link of the tenant, newest first, including links deleted in the last 30 days.</summary>
+    /// <summary>
+    /// Every link of the tenant, newest first, including links deleted in the last 30 days, and why the caller may
+    /// not make one, if they may not. Open to the demo member, so the web app can say why it makes none.
+    /// </summary>
     [HttpGet]
     [RemoteQuery]
+    [OpenToDemoSubject(DemoSubjectOpening.Read)]
     [ProducesResponseType(typeof(WrappedLinkList), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<WrappedLinkList>> GetLinks(CancellationToken cancellationToken = default)
     {
         Response.Headers.CacheControl = "private, no-store";
-        return Ok(await links.ListAsync(cancellationToken));
+        var list = await links.ListAsync(HttpContext.GetSubjectId(), cancellationToken);
+        return Ok(new WrappedLinkList { Links = list.Links, CreateRefusal = await CreateRefusalAsync() });
     }
 
     /// <summary>
@@ -136,16 +143,10 @@ public class WrappedLinksController(
     {
         if (HttpContext.GetSubjectId() is not { } subject || await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
-        if (readContext.IsShare)
-            return Refuse(WrappedLinkProblemCodes.PublicShare);
-        if (this.PublicSharingEndDateRefusal() is { } ended)
-            return ended;
+        if (await CreateRefusalAsync() is { } refusal)
+            return RefusalOf(refusal);
 
         var ceiling = HttpContext.CallerGrantCeiling()!;
-        if (ceiling.HistoryClamped)
-            return Refuse(WrappedLinkProblemCodes.HistoryLimited);
-        if (!Scope.Satisfies(ceiling.Scopes, Scope.ReportsRead))
-            return this.ForbiddenForScope(Scope.ReportsRead);
         if (card.Length > WrappedLinkImages.MaxBytes || preview.Length > WrappedLinkImages.MaxBytes)
             return Refuse(WrappedLinkProblemCodes.InvalidImage);
 
@@ -163,12 +164,42 @@ public class WrappedLinksController(
         return StatusCode(StatusCodes.Status201Created, link);
     }
 
+    /// <summary>
+    /// The problem code a create would get from the caller alone, or null when they may make a link. A link gives its
+    /// snapshot to anyone, so it reads what the caller may give (<see cref="HttpContextExtensions.CallerGrantCeiling"/>):
+    /// a caller with no direct reason (team staff), one whose access ends, or one limited to 24 hours makes none.
+    /// </summary>
+    private async Task<string?> CreateRefusalAsync()
+    {
+        if (readContext.IsShare)
+            return WrappedLinkProblemCodes.PublicShare;
+        if (await DenyDemoSubjectAttribute.RefusesAsync(HttpContext))
+            return WrappedLinkProblemCodes.DemoMember;
+        if (HttpContext.CallerGrantCeiling() is not { } ceiling)
+            return CallerAccessFromTeam.Code;
+        if (ceiling.AccessEndsAt is not null)
+            return WrappedLinkProblemCodes.AccessEnds;
+        if (ceiling.HistoryClamped)
+            return WrappedLinkProblemCodes.HistoryLimited;
+        if (!Scope.Satisfies(ceiling.Scopes, Scope.ReportsRead))
+            return ScopeForbiddenResult.MissingScopeCode;
+        return null;
+    }
+
+    private ObjectResult RefusalOf(string code) => code switch
+    {
+        CallerAccessFromTeam.Code => this.CallerAccessFromTeamProblem(),
+        ScopeForbiddenResult.MissingScopeCode => this.ForbiddenForScope(Scope.ReportsRead),
+        _ => Refuse(code),
+    };
+
     private ObjectResult Refuse(string code) => this.ProblemWithCode(code, Details.GetValueOrDefault(code), StatusOf(code));
 
     public static int StatusOf(string code) => code switch
     {
         WrappedLinkProblemCodes.InvalidImage => StatusCodes.Status400BadRequest,
         WrappedLinkProblemCodes.HistoryLimited or WrappedLinkProblemCodes.PublicShare or WrappedLinkProblemCodes.NoGlucoseAccess
+            or WrappedLinkProblemCodes.AccessEnds or WrappedLinkProblemCodes.DemoMember
             => StatusCodes.Status403Forbidden,
         _ => StatusCodes.Status409Conflict,
     };
@@ -185,6 +216,8 @@ public class WrappedLinksController(
         [WrappedLinkProblemCodes.SlideNotInStory] = "Your year in review does not have this slide.",
         [WrappedLinkProblemCodes.InvalidImage] = "An image is not a PNG of the correct size.",
         [WrappedLinkProblemCodes.SnapshotTooLarge] = "The year in review is too large for a public link.",
+        [WrappedLinkProblemCodes.AccessEnds] = "Your access ends on a date, so you cannot make a public link.",
+        [WrappedLinkProblemCodes.DemoMember] = "The demo account cannot make a public link.",
     };
 
     private static async Task<byte[]> ReadAsync(IFormFile file, CancellationToken ct)

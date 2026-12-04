@@ -33,8 +33,11 @@ public sealed record WrappedLinkResult(WrappedLinkDto? Link, bool Created, strin
 
 public interface IWrappedLinkService
 {
-    /// <summary>Every link of the request's tenant, newest first, including links deleted in the last <see cref="WrappedLinkService.DeletedRetention"/>.</summary>
-    Task<WrappedLinkList> ListAsync(CancellationToken ct);
+    /// <summary>
+    /// Every link of the request's tenant, newest first, including links deleted in the last
+    /// <see cref="WrappedLinkService.DeletedRetention"/>; those <paramref name="caller"/> made are marked theirs.
+    /// </summary>
+    Task<WrappedLinkList> ListAsync(Guid? caller, CancellationToken ct);
 
     /// <summary>
     /// Makes a public link to the caller's own story of <paramref name="year"/>, or to its <paramref name="slideKind"/>
@@ -88,7 +91,7 @@ public sealed class WrappedLinkService(
 
     private const int MaxTokenAttempts = 5;
 
-    public async Task<WrappedLinkList> ListAsync(CancellationToken ct)
+    public async Task<WrappedLinkList> ListAsync(Guid? caller, CancellationToken ct)
     {
         var now = Now;
         var shownSince = now - DeletedRetention;
@@ -113,7 +116,8 @@ public sealed class WrappedLinkService(
                 .. rows.Select(r => ToDto(
                     r with { CreatedByName = names.GetValueOrDefault(r.CreatedBy) },
                     r.Works(now) ? Decrypt(r.TokenEncrypted) : null,
-                    now)),
+                    now,
+                    caller)),
             ],
         };
     }
@@ -204,7 +208,8 @@ public sealed class WrappedLinkService(
             new LinkRow(link.Id, link.Kind, link.Year, link.SlideKind, link.Final, link.TokenEncrypted, link.CreatedAt,
                 link.ExpiresAt, null, subject, await NameOfAsync(subject, ct), referral is not null),
             token,
-            now));
+            now,
+            subject));
     }
 
     public async Task<bool> DeleteAsync(Guid id, Guid deletedBy, CancellationToken ct)
@@ -282,7 +287,8 @@ public sealed class WrappedLinkService(
             new LinkRow(l.Id, l.Kind, l.Year, l.SlideKind, l.Final, l.TokenEncrypted, l.CreatedAt, l.ExpiresAt, null,
                 l.CreatedBySubjectId, await NameOfAsync(l.CreatedBySubjectId, ct), l.ReferralLink is not null),
             token,
-            Now);
+            Now,
+            key.Subject);
     }
 
     private sealed record Reuse(WrappedLinkEntity? Link, string? Token, IReadOnlyList<string> Hashes);
@@ -325,7 +331,7 @@ public sealed class WrappedLinkService(
 
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
-    private WrappedLinkDto ToDto(LinkRow row, string? token, DateTime now) => new()
+    private WrappedLinkDto ToDto(LinkRow row, string? token, DateTime now, Guid? caller) => new()
     {
         Id = row.Id,
         Kind = WrappedLinkMapper.KindOf(row.Kind),
@@ -338,6 +344,7 @@ public sealed class WrappedLinkService(
         RevokedAt = row.RevokedAt is { } revoked ? Utc(revoked) : row.ExpiresAt <= now ? Utc(row.ExpiresAt) : null,
         CreatedByName = string.IsNullOrWhiteSpace(row.CreatedByName) ? null : row.CreatedByName,
         HasReferral = row.HasReferral,
+        IsMine = row.CreatedBy == caller,
     };
 
     private static DateTimeOffset Utc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));

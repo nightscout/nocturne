@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Wrapped;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Wrapped;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -20,6 +21,13 @@ public class WrappedLinksControllerTests
     private readonly Mock<IAuthAuditService> _audit = new();
     private readonly CategoryReadContext _readContext = new();
     private readonly Guid _subject = Guid.CreateVersion7();
+    private readonly Mock<ISubjectRepository> _subjects = new();
+
+    public WrappedLinksControllerTests()
+    {
+        _subjects.Setup(s => s.IsDemoSubjectAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        _links.Setup(l => l.ListAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new WrappedLinkList());
+    }
 
     private static readonly WrappedLinkDto Link = new()
     {
@@ -33,7 +41,10 @@ public class WrappedLinksControllerTests
     {
         var context = new DefaultHttpContext
         {
-            RequestServices = new ServiceCollection().AddSingleton<ICategoryReadContext>(_readContext).BuildServiceProvider(),
+            RequestServices = new ServiceCollection()
+                .AddSingleton<ICategoryReadContext>(_readContext)
+                .AddSingleton(_subjects.Object)
+                .BuildServiceProvider(),
         };
         context.SetAuthContext(new AuthContext { IsAuthenticated = true, AuthType = AuthType.SessionCookie, SubjectId = _subject });
         context.SetGrantedScopes(scopes ?? new HashSet<string> { Scope.SharingManage, Scope.ReportsRead, Scope.GlucoseRead });
@@ -168,6 +179,70 @@ public class WrappedLinksControllerTests
 
         ShouldBeProblem(result.Result, StatusCodes.Status403Forbidden, WrappedLinkProblemCodes.HistoryLimited);
         NothingWasMade();
+    }
+
+    [Fact]
+    public async Task TheListSaysNothingWhenTheCallerMayMakeALink()
+    {
+        var list = await Controller().GetLinks();
+
+        list.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<WrappedLinkList>()
+            .Which.CreateRefusal.Should().BeNull();
+    }
+
+    public static TheoryData<string, string> CallersWhoMayNotMakeALink => new()
+    {
+        { "share", WrappedLinkProblemCodes.PublicShare },
+        { "demo", WrappedLinkProblemCodes.DemoMember },
+        { "team", CallerAccessFromTeam.Code },
+        { "ends", WrappedLinkProblemCodes.AccessEnds },
+        { "clamped", WrappedLinkProblemCodes.HistoryLimited },
+        { "no-reports", ScopeForbiddenResult.MissingScopeCode },
+    };
+
+    [Theory]
+    [MemberData(nameof(CallersWhoMayNotMakeALink))]
+    public async Task TheListCarriesTheRefusalACreateGetsAndTheCreateGetsIt(string caller, string code)
+    {
+        WrappedLinksController For() => caller switch
+        {
+            "share" => WithShare(),
+            "demo" => WithDemo(),
+            "team" => Controller(configure: c => c.SetGrantCeiling(null)),
+            "ends" => Controller(configure: c => c.SetGrantCeiling(new GrantCeiling(
+                new HashSet<string> { Scope.SharingManage, Scope.ReportsRead, Scope.GlucoseRead }, DateTime.UtcNow.AddDays(30), false))),
+            "clamped" => WithClamp(),
+            _ => Controller(new HashSet<string> { Scope.SharingManage, Scope.GlucoseRead }),
+        };
+
+        var list = await For().GetLinks();
+        var created = await For().CreateStoryLink(2026, File(), File());
+
+        list.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<WrappedLinkList>()
+            .Which.CreateRefusal.Should().Be(code);
+        var refused = created.Result.Should().BeAssignableTo<ObjectResult>().Subject;
+        refused.StatusCode.Should().Be(code == CallerAccessFromTeam.Code ? StatusCodes.Status409Conflict : StatusCodes.Status403Forbidden);
+        if (refused is not ScopeForbiddenResult)
+            refused.Value.Should().BeAssignableTo<ProblemDetails>().Which.Extensions.Should().Contain("code", code);
+        NothingWasMade();
+    }
+
+    private WrappedLinksController WithShare()
+    {
+        _readContext.MarkShare();
+        return Controller();
+    }
+
+    private WrappedLinksController WithDemo()
+    {
+        _subjects.Setup(s => s.IsDemoSubjectAsync(_subject, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        return Controller();
+    }
+
+    private WrappedLinksController WithClamp()
+    {
+        _readContext.ClampMemberHistory();
+        return Controller();
     }
 
     [Fact]
