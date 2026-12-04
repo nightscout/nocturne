@@ -49,6 +49,17 @@ public class OperatorConfiguration
     public string? AccountLinkWebhookUrl { get; set; }
 
     /// <summary>
+    /// Optional webhook URL that gives the referral link a public year-in-review page shows. While it is unset no
+    /// public page shows a call to action. When configured, Nocturne POSTs once for each link a person makes:
+    /// <code>
+    /// { "tenantId": "...", "siteSlug": "the site's slug", "purpose": "wrapped" }
+    /// </code>
+    /// and stores <c>link</c> from a <c>200 { "link": "https://..." }</c> answer on the public link. Any other answer
+    /// means no link. The link must be https on the base domain or a domain of <see cref="NotificationLinkDomains"/>.
+    /// </summary>
+    public string? ReferralLinkWebhookUrl { get; set; }
+
+    /// <summary>
     /// Whether <paramref name="url"/> is unset or an absolute http or https URL, the only webhook
     /// targets a delivery can reach. Checked when the options bind, so a bad value stops startup.
     /// </summary>

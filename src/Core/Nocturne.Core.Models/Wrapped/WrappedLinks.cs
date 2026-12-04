@@ -138,6 +138,25 @@ public sealed class WrappedPublicCard
 }
 
 /// <summary>
+/// The <see cref="WrappedLinkProblemCodes"/> as an enum whose JSON names are the codes, so the generated client
+/// carries them; the endpoints answer with the string constants.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<WrappedLinkProblem>))]
+public enum WrappedLinkProblem
+{
+    [JsonStringEnumMemberName(WrappedLinkProblemCodes.NotInWindow)] NotInWindow,
+    [JsonStringEnumMemberName(WrappedLinkProblemCodes.NotEnoughData)] NotEnoughData,
+    [JsonStringEnumMemberName(WrappedLinkProblemCodes.HistoryLimited)] HistoryLimited,
+    [JsonStringEnumMemberName(WrappedLinkProblemCodes.PublicShare)] PublicShare,
+    [JsonStringEnumMemberName(WrappedLinkProblemCodes.NoGlucoseAccess)] NoGlucoseAccess,
+    [JsonStringEnumMemberName(WrappedLinkProblemCodes.NoTimeZone)] NoTimeZone,
+    [JsonStringEnumMemberName(WrappedLinkProblemCodes.TooManyLinks)] TooManyLinks,
+    [JsonStringEnumMemberName(WrappedLinkProblemCodes.SlideNotInStory)] SlideNotInStory,
+    [JsonStringEnumMemberName(WrappedLinkProblemCodes.InvalidImage)] InvalidImage,
+    [JsonStringEnumMemberName(WrappedLinkProblemCodes.SnapshotTooLarge)] SnapshotTooLarge,
+}
+
+/// <summary>
 /// The <c>code</c> of a problem response from the link endpoints. A refusal that comes from the story itself
 /// carries the code of its <see cref="WrappedUnavailableReason"/> (<see cref="Of"/>).
 /// </summary>

@@ -1,7 +1,13 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Extensions;
+using Nocturne.API.RateLimiting;
+using Nocturne.API.Services.Wrapped;
+using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Wrapped;
 
@@ -14,14 +20,18 @@ namespace Nocturne.API.Controllers.V4.Wrapped;
 /// </summary>
 /// <remarks>
 /// Only a person's own session with <see cref="Scope.SharingManage"/>, the permission that already makes public
-/// links. Making a link also needs <see cref="Scope.ReportsRead"/> and glucose read, checked in the action since a
-/// write gate may not name a read scope, and is refused to a share, a history-clamped reader and team staff (whose
-/// access ends with the team's), so no one can publish more than they may read. Holders of <see cref="Scope.SharingManage"/> may delete any of the tenant's links.
+/// links. A link gives its snapshot to anyone, so making one is bounded by what the caller may give
+/// (<see cref="HttpContextExtensions.CallerGrantCeiling"/>), not by the sum of their reasons: it needs
+/// <see cref="Scope.ReportsRead"/> and glucose read in that ceiling, checked in the action since a write gate may not
+/// name a read scope; the story is composed from the ceiling's scopes; and it is refused to a share, a caller whose
+/// ceiling is limited to 24 hours and team staff (whose access ends with the team's). Holders of
+/// <see cref="Scope.SharingManage"/> may delete any of the tenant's links.
 /// <para>
 /// A create refusal is a problem response whose <c>code</c> is one of <see cref="WrappedLinkProblemCodes"/>: 400 for
 /// <see cref="WrappedLinkProblemCodes.InvalidImage"/>; 403 for the story's access reasons (history limited, public
-/// share, no glucose access); 409 for the rest. Team staff get the shared caller-access-from-team problem (403),
-/// and a credential that is not the person's own sign-in or the demo member gets 403 from the class attributes.
+/// share, no glucose access); 409 for the rest. Team staff get the shared caller-access-from-team problem (409), a
+/// member whose access ends on a date gets the public-sharing end-date problem (403), and a credential that is not
+/// the person's own sign-in or the demo member gets 403 from the class attributes.
 /// </para>
 /// </remarks>
 [ApiController]
@@ -33,7 +43,10 @@ namespace Nocturne.API.Controllers.V4.Wrapped;
 [RequireInteractiveSession]
 [DenyDemoSubject]
 [ClientPropertyName("wrappedLinks")]
-public class WrappedLinksController : ControllerBase
+public class WrappedLinksController(
+    IWrappedLinkService links,
+    ICategoryReadContext readContext,
+    IAuthAuditService audit) : ControllerBase
 {
     /// <summary>The largest request a create takes: two images of at most 2 MB each, and the form's fields.</summary>
     public const long MaxCreateRequestBytes = 6 * 1024 * 1024;
@@ -43,7 +56,11 @@ public class WrappedLinksController : ControllerBase
     [RemoteQuery]
     [ProducesResponseType(typeof(WrappedLinkList), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    public ActionResult<WrappedLinkList> GetLinks() => StatusCode(StatusCodes.Status501NotImplemented);
+    public async Task<ActionResult<WrappedLinkList>> GetLinks(CancellationToken cancellationToken = default)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        return Ok(await links.ListAsync(cancellationToken));
+    }
 
     /// <summary>
     /// Make a public link to the caller's whole story of <paramref name="year"/>, or return the caller's link to it
@@ -56,16 +73,18 @@ public class WrappedLinksController : ControllerBase
     // The web app submits through a hand-written form remote that calls WrappedLinksClient.createStoryLink.
     [HttpPost("story")]
     [RequestSizeLimit(MaxCreateRequestBytes)]
+    [LimitPerPerson<WrappedLinkCreateLimiter>]
     [ProducesResponseType(typeof(WrappedLinkDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(WrappedLinkDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-    public ActionResult<WrappedLinkDto> CreateStoryLink(
+    public Task<ActionResult<WrappedLinkDto>> CreateStoryLink(
         [FromForm] int year,
         IFormFile card,
-        IFormFile preview) =>
-        StatusCode(StatusCodes.Status501NotImplemented);
+        IFormFile preview,
+        CancellationToken cancellationToken = default) =>
+        CreateAsync(WrappedLinkKind.Story, year, null, card, preview, cancellationToken);
 
     /// <summary>
     /// Make a public link to the card of the <paramref name="slideKind"/> slide of the caller's story of
@@ -78,17 +97,19 @@ public class WrappedLinksController : ControllerBase
     // No remote attribute, as for CreateStoryLink.
     [HttpPost("card")]
     [RequestSizeLimit(MaxCreateRequestBytes)]
+    [LimitPerPerson<WrappedLinkCreateLimiter>]
     [ProducesResponseType(typeof(WrappedLinkDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(WrappedLinkDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-    public ActionResult<WrappedLinkDto> CreateCardLink(
+    public Task<ActionResult<WrappedLinkDto>> CreateCardLink(
         [FromForm] int year,
         [FromForm] WrappedSlideKind slideKind,
         IFormFile card,
-        IFormFile preview) =>
-        StatusCode(StatusCodes.Status501NotImplemented);
+        IFormFile preview,
+        CancellationToken cancellationToken = default) =>
+        CreateAsync(WrappedLinkKind.Card, year, slideKind, card, preview, cancellationToken);
 
     /// <summary>
     /// Delete a link. It stops working at once; an image an edge cache holds can still show for up to 10 minutes.
@@ -99,5 +120,85 @@ public class WrappedLinksController : ControllerBase
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public ActionResult DeleteLink(Guid id) => StatusCode(StatusCodes.Status501NotImplemented);
+    public async Task<ActionResult> DeleteLink(Guid id, CancellationToken cancellationToken = default)
+    {
+        if (HttpContext.GetSubjectId() is not { } subject)
+            return Challenge();
+        if (!await links.DeleteAsync(id, subject, cancellationToken))
+            return NotFound();
+
+        await AuditAsync(AuthAuditEventType.WrappedLinkDeleted, id);
+        return NoContent();
+    }
+
+    private async Task<ActionResult<WrappedLinkDto>> CreateAsync(
+        WrappedLinkKind kind, int year, WrappedSlideKind? slideKind, IFormFile card, IFormFile preview, CancellationToken ct)
+    {
+        if (HttpContext.GetSubjectId() is not { } subject || await HttpContext.IsCallerInactiveAsync(ct))
+            return Challenge();
+        if (readContext.IsShare)
+            return Refuse(WrappedLinkProblemCodes.PublicShare);
+        if (this.PublicSharingEndDateRefusal() is { } ended)
+            return ended;
+
+        var ceiling = HttpContext.CallerGrantCeiling()!;
+        if (ceiling.HistoryClamped)
+            return Refuse(WrappedLinkProblemCodes.HistoryLimited);
+        if (!Scope.Satisfies(ceiling.Scopes, Scope.ReportsRead))
+            return this.ForbiddenForScope(Scope.ReportsRead);
+        if (card.Length > WrappedLinkImages.MaxBytes || preview.Length > WrappedLinkImages.MaxBytes)
+            return Refuse(WrappedLinkProblemCodes.InvalidImage);
+
+        var caller = new WrappedCaller(subject, ceiling.Scopes, !DenyNoAccountViewerAttribute.Refuses(HttpContext), HistoryClamped: false);
+        var uploads = new WrappedLinkUploads(await ReadAsync(card, ct), await ReadAsync(preview, ct));
+        var result = await links.CreateAsync(kind, year, slideKind, uploads, caller, ct);
+        if (result.Refusal is { } code)
+            return Refuse(code);
+
+        var link = result.Link!;
+        if (!result.Created)
+            return Ok(link);
+
+        await AuditAsync(AuthAuditEventType.WrappedLinkCreated, link.Id);
+        return StatusCode(StatusCodes.Status201Created, link);
+    }
+
+    private ObjectResult Refuse(string code) => this.ProblemWithCode(code, Details.GetValueOrDefault(code), StatusOf(code));
+
+    public static int StatusOf(string code) => code switch
+    {
+        WrappedLinkProblemCodes.InvalidImage => StatusCodes.Status400BadRequest,
+        WrappedLinkProblemCodes.HistoryLimited or WrappedLinkProblemCodes.PublicShare or WrappedLinkProblemCodes.NoGlucoseAccess
+            => StatusCodes.Status403Forbidden,
+        _ => StatusCodes.Status409Conflict,
+    };
+
+    private static readonly Dictionary<string, string> Details = new()
+    {
+        [WrappedLinkProblemCodes.NotInWindow] = "The year in review is not open.",
+        [WrappedLinkProblemCodes.NotEnoughData] = "The year does not have enough data for a year in review.",
+        [WrappedLinkProblemCodes.HistoryLimited] = "You can see the last 24 hours only.",
+        [WrappedLinkProblemCodes.PublicShare] = "A public share link cannot make a public link.",
+        [WrappedLinkProblemCodes.NoGlucoseAccess] = "You cannot see glucose data.",
+        [WrappedLinkProblemCodes.NoTimeZone] = "The site has no time zone.",
+        [WrappedLinkProblemCodes.TooManyLinks] = "The site has the most public links that it can have.",
+        [WrappedLinkProblemCodes.SlideNotInStory] = "Your year in review does not have this slide.",
+        [WrappedLinkProblemCodes.InvalidImage] = "An image is not a PNG of the correct size.",
+        [WrappedLinkProblemCodes.SnapshotTooLarge] = "The year in review is too large for a public link.",
+    };
+
+    private static async Task<byte[]> ReadAsync(IFormFile file, CancellationToken ct)
+    {
+        using var buffer = new MemoryStream((int)file.Length);
+        await file.CopyToAsync(buffer, ct);
+        return buffer.ToArray();
+    }
+
+    private Task AuditAsync(string eventType, Guid linkId) => audit.LogAsync(
+        eventType,
+        HttpContext.GetSubjectId(),
+        success: true,
+        ipAddress: HttpContext.GetClientAddress(),
+        userAgent: Request.Headers.UserAgent.ToString(),
+        detailsJson: JsonSerializer.Serialize(new { linkId }));
 }

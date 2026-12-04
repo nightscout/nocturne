@@ -1,0 +1,295 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Multitenancy;
+using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Wrapped;
+using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Platform;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Wrapped;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
+using SkiaSharp;
+
+namespace Nocturne.API.Tests.Services.Wrapped;
+
+/// <summary>
+/// A public link from create to purge, over SQLite: what the public read serves, the live link handed back, a
+/// delete that stops the read at once, expiry and the purge.
+/// </summary>
+[Trait("Category", "Unit")]
+public sealed class WrappedLinkLifecycleTests : IDisposable
+{
+    private static readonly Guid Tenant = Guid.CreateVersion7();
+    private static readonly DateTime ExpiresAtUtc = new(2027, 1, 31, 13, 0, 0, DateTimeKind.Utc);
+
+    private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqliteWithTenant(Tenant);
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 4, 0, 0, 0, TimeSpan.Zero));
+    private readonly MemoryCache _cache = new(new MemoryCacheOptions());
+    private readonly Mock<IWrappedService> _wrapped = new();
+    private readonly Mock<IReferralLinkSource> _referrals = new();
+    private readonly Mock<ISecretEncryptionService> _secrets = new();
+    private readonly Guid _subject = Guid.CreateVersion7();
+
+    private static readonly byte[] CardPng = Png(1080, 1350);
+    private static readonly byte[] PreviewPng = Png(1200, 630);
+
+    public WrappedLinkLifecycleTests()
+    {
+        using (var db = _db.CreateContext())
+        {
+            db.Subjects.Add(new SubjectEntity { Id = _subject, Name = "Alex" });
+            db.SaveChanges();
+        }
+
+        _wrapped.Setup(w => w.GetStoryAsync(2026, It.IsAny<WrappedCaller>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(WrappedTestStories.Full());
+        _secrets.SetupGet(s => s.IsConfigured).Returns(true);
+        _secrets.Setup(s => s.Encrypt(It.IsAny<string>())).Returns((string t) => "enc:" + t);
+        _secrets.Setup(s => s.CanDecrypt(It.IsAny<string?>())).Returns((string? c) => c?.StartsWith("enc:") == true);
+        _secrets.Setup(s => s.Decrypt(It.IsAny<string>())).Returns((string c) => c[4..]);
+    }
+
+    public void Dispose()
+    {
+        _cache.Dispose();
+        _db.Dispose();
+    }
+
+    private static byte[] Png(int width, int height)
+    {
+        using var bitmap = new SKBitmap(width, height);
+        bitmap.Erase(SKColors.MidnightBlue);
+        using var data = bitmap.Encode(SKEncodedImageFormat.Png, 90);
+        return data.ToArray();
+    }
+
+    private INocturneDbContextFactory Contexts() => _db.CreateContext().AsFactory();
+
+    private WrappedLinkService Service() => new(
+        _wrapped.Object,
+        Contexts(),
+        new SubjectRepository(Contexts(), AccountLinkRoutes.Off),
+        SettableTenantAccessor.Resolved(Tenant, slug: "test"),
+        new ShareTokenGenerator(),
+        _secrets.Object,
+        _referrals.Object,
+        _cache,
+        Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.run" }),
+        _time,
+        NullLogger<WrappedLinkService>.Instance);
+
+    private WrappedPublicReader Reader() => new(
+        _db.CreateContext(Guid.Empty).AsFactory(), new TenantRepository(_db.CreateContext(Guid.Empty).AsFactory()), _cache, _time);
+
+    private WrappedCaller Caller() => new(_subject, new HashSet<string> { Scope.ReportsRead, Scope.GlucoseRead }, true, false);
+
+    private Task<WrappedLinkResult> CreateStoryAsync(byte[]? card = null) => Service().CreateAsync(
+        WrappedLinkKind.Story, 2026, null, new WrappedLinkUploads(card ?? CardPng, PreviewPng), Caller(), CancellationToken.None);
+
+    private static string TokenOf(WrappedLinkDto link) => link.Url!.Split('/')[^1];
+
+    private async Task PurgeAsync()
+    {
+        var services = new ServiceCollection()
+            .AddSingleton(Contexts())
+            .AddSingleton<IMemoryCache>(_cache)
+            .BuildServiceProvider();
+        await new WrappedLinkPurgeJob(NullLogger<WrappedLinkPurgeJob>.Instance).RunAsync(
+            new JobRun(new TenantContext(Tenant, "test", "Test", true, false), null, 0, services, _time.GetUtcNow()),
+            CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ANewLinkServesTheStrippedStoryAndItsImages()
+    {
+        var result = await CreateStoryAsync();
+
+        result.Created.Should().BeTrue();
+        var link = result.Link!;
+        link.Url.Should().MatchRegex("^https://wrapped\\.nocturne\\.run/[0-9a-z]{16}$");
+        link.ExpiresAt.Should().Be(new DateTimeOffset(ExpiresAtUtc));
+        link.CreatedByName.Should().Be("Alex");
+
+        var served = await Reader().ReadAsync(TokenOf(link), CancellationToken.None);
+        served!.Kind.Should().Be(WrappedLinkKind.Story);
+        served.Story!.TimeZone.Should().BeNull();
+        served.Story.Slides.Select(s => s.Kind).Should().NotContain(WrappedSlideKind.TimeZones);
+        served.Story.Slides.Single(s => s.Kind == WrappedSlideKind.Crew).Crew!.People.Should().BeEmpty();
+
+        var image = await Reader().ReadImageAsync(TokenOf(link), WrappedCardFormat.Card, [], CancellationToken.None);
+        image!.ContentType.Should().Be("image/png");
+        image.Data.Should().NotBeNull();
+
+        var again = await Reader().ReadImageAsync(TokenOf(link), WrappedCardFormat.Card, [image.Sha256], CancellationToken.None);
+        again!.Sha256.Should().Be(image.Sha256);
+        again.Data.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task MakingTheSameLinkAgainHandsBackTheLiveOneWithoutCheckingTheUploads()
+    {
+        var first = (await CreateStoryAsync()).Link!;
+
+        var second = await CreateStoryAsync(card: [1, 2, 3]);
+
+        second.Created.Should().BeFalse();
+        second.Link!.Id.Should().Be(first.Id);
+        second.Link.Url.Should().Be(first.Url);
+    }
+
+    [Fact]
+    public async Task ALiveLinkWithoutAReferralAsksForItAgain()
+    {
+        var first = (await CreateStoryAsync()).Link!;
+        first.HasReferral.Should().BeFalse();
+        _referrals.Setup(r => r.GetLinkAsync(Tenant, "test", It.IsAny<CancellationToken>())).ReturnsAsync("https://nocturne.run/r/abc");
+
+        var second = (await CreateStoryAsync()).Link!;
+
+        second.HasReferral.Should().BeTrue();
+        (await Reader().ReadAsync(TokenOf(first), CancellationToken.None))!.ReferralLink.Should().Be("https://nocturne.run/r/abc");
+    }
+
+    [Fact]
+    public async Task ADeleteStopsTheReadAtOnceEvenWithTheRouteKept()
+    {
+        var link = (await CreateStoryAsync()).Link!;
+        (await Reader().ReadAsync(TokenOf(link), CancellationToken.None)).Should().NotBeNull();
+
+        (await Service().DeleteAsync(link.Id, _subject, CancellationToken.None)).Should().BeTrue();
+
+        (await Reader().ReadAsync(TokenOf(link), CancellationToken.None)).Should().BeNull();
+        (await Reader().ReadImageAsync(TokenOf(link), WrappedCardFormat.Preview, [], CancellationToken.None)).Should().BeNull();
+        var listed = (await Service().ListAsync(CancellationToken.None)).Links.Single();
+        listed.RevokedAt.Should().NotBeNull();
+        listed.Url.Should().BeNull();
+        await using var db = _db.CreateContext();
+        (await db.WrappedLinks.SingleAsync()).Payload.Should().BeNull();
+        (await db.WrappedLinkImages.CountAsync()).Should().Be(0);
+        (await db.WrappedLinkRoutes.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ADeletedLinkIsReplacedByANewOne()
+    {
+        var first = (await CreateStoryAsync()).Link!;
+        await Service().DeleteAsync(first.Id, _subject, CancellationToken.None);
+
+        var second = await CreateStoryAsync();
+
+        second.Created.Should().BeTrue();
+        second.Link!.Url.Should().NotBe(first.Url);
+    }
+
+    [Fact]
+    public async Task WithNoKeptTokenALiveLinkIsReplacedSoTheCreateCanHandBackAUrl()
+    {
+        _secrets.SetupGet(s => s.IsConfigured).Returns(false);
+        var first = (await CreateStoryAsync()).Link!;
+
+        var second = await CreateStoryAsync();
+
+        second.Created.Should().BeTrue();
+        (await Reader().ReadAsync(TokenOf(first), CancellationToken.None)).Should().BeNull();
+        (await Reader().ReadAsync(TokenOf(second.Link!), CancellationToken.None)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task AnExpiredLinkServesNothingIsEndedByThePurgeAndForgottenLater()
+    {
+        var link = (await CreateStoryAsync()).Link!;
+        await Reader().ReadAsync(TokenOf(link), CancellationToken.None);
+
+        _time.SetUtcNow(new DateTimeOffset(ExpiresAtUtc).AddMinutes(1));
+        (await Reader().ReadAsync(TokenOf(link), CancellationToken.None)).Should().BeNull();
+
+        await PurgeAsync();
+        await using (var db = _db.CreateContext())
+        {
+            var row = await db.WrappedLinks.SingleAsync();
+            row.RevokedAt.Should().Be(ExpiresAtUtc);
+            row.Payload.Should().BeNull();
+            (await db.WrappedLinkImages.CountAsync()).Should().Be(0);
+            (await db.WrappedLinkRoutes.CountAsync()).Should().Be(0);
+        }
+
+        (await Service().ListAsync(CancellationToken.None)).Links.Should().ContainSingle();
+
+        _time.Advance(WrappedLinkService.DeletedRetention + TimeSpan.FromHours(1));
+        await PurgeAsync();
+        await using (var db = _db.CreateContext())
+            (await db.WrappedLinks.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ACardOfASlideTheStoryLacksIsRefused()
+    {
+        var result = await Service().CreateAsync(
+            WrappedLinkKind.Card, 2026, WrappedSlideKind.BestDay, new WrappedLinkUploads(CardPng, PreviewPng), Caller(),
+            CancellationToken.None);
+
+        result.Refusal.Should().Be(WrappedLinkProblemCodes.SlideNotInStory);
+    }
+
+    [Fact]
+    public async Task ACardServesItsSlideAlone()
+    {
+        var result = await Service().CreateAsync(
+            WrappedLinkKind.Card, 2026, WrappedSlideKind.Crew, new WrappedLinkUploads(CardPng, PreviewPng), Caller(),
+            CancellationToken.None);
+
+        var served = await Reader().ReadAsync(TokenOf(result.Link!), CancellationToken.None);
+        served!.Story.Should().BeNull();
+        served.Card!.Slide.Kind.Should().Be(WrappedSlideKind.Crew);
+        served.Card.Slide.Crew!.Hero.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AnImageThatIsNotThePngAskedForIsRefused()
+    {
+        var result = await CreateStoryAsync(card: PreviewPng);
+
+        result.Refusal.Should().Be(WrappedLinkProblemCodes.InvalidImage);
+        await using var db = _db.CreateContext();
+        (await db.WrappedLinks.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AStoryWithNoDataIsRefusedWithItsReason()
+    {
+        _wrapped.Setup(w => w.GetStoryAsync(2026, It.IsAny<WrappedCaller>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new WrappedStory { Year = 2026, Reason = WrappedUnavailableReason.NotEnoughData });
+
+        var result = await CreateStoryAsync();
+
+        result.Refusal.Should().Be(WrappedLinkProblemCodes.NotEnoughData);
+    }
+
+    [Fact]
+    public async Task ALinkOfADeactivatedTenantServesNothing()
+    {
+        var link = (await CreateStoryAsync()).Link!;
+        await using (var db = _db.CreateContext())
+        {
+            (await db.Tenants.SingleAsync(t => t.Id == Tenant)).IsActive = false;
+            await db.SaveChangesAsync();
+        }
+
+        (await Reader().ReadAsync(TokenOf(link), CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AMalformedTokenIsNotLookedUp()
+    {
+        (await Reader().ReadAsync("not-a-token!", CancellationToken.None)).Should().BeNull();
+        (await Reader().ReadAsync("ilou0000ilou0000", CancellationToken.None)).Should().BeNull();
+    }
+}
