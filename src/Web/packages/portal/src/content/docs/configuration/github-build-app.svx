@@ -33,7 +33,7 @@ the AAPS Builder template. Then the owner installs the App on that one repositor
 
 1. On GitHub, go to **Settings > Developer settings > GitHub Apps**. For an organization,
    go to the organization's **Settings > Developer settings > GitHub Apps**.
-2. Click **New GitHub App**.
+2. Select **New GitHub App**.
 3. Fill in the fields:
 
 | Field | Value |
@@ -52,7 +52,7 @@ the AAPS Builder template. Then the owner installs the App on that one repositor
 Replace `example.com` with the domain in `BASE_DOMAIN`. Use the apex domain, not a site
 subdomain. Nocturne sends each callback to the site that started it.
 
-4. Click **Create GitHub App**.
+4. Select **Create GitHub App**.
 
 <Callout type="warning" title="Do not add permissions">
 
@@ -66,8 +66,8 @@ subdomain. Nocturne sends each callback to the site that started it.
 On the page of the new App:
 
 1. Copy the **Client ID**.
-2. Click **Generate a new client secret**. Copy the secret. GitHub shows it only one time.
-3. Under **Private keys**, click **Generate a private key**. GitHub downloads a `.pem` file.
+2. Select **Generate a new client secret**. Copy the secret. GitHub shows it only one time.
+3. Under **Private keys**, select **Generate a private key**. GitHub downloads a `.pem` file.
 4. Copy the App name from the App's public page URL, `https://github.com/apps/<name>`.
 
 ## 3. Configure Nocturne
@@ -117,9 +117,9 @@ Only a site owner, or a member who manages site settings, can use app builds. Th
 connects the repository does so with their own GitHub account. Only that person can choose the
 repository, save the signing key and start a build. That person must be an administrator of the
 repository on GitHub. Before each save of the key and each build, Nocturne asks GitHub again. If
-that person is no longer an administrator, Nocturne stops and asks for a new connection. Other
-site owners can see the status and the builds, and they can disconnect. To take over, another
-owner connects again with their own GitHub account.
+that person is no longer an administrator, Nocturne stops, and you must connect the repository
+again. Other site owners can see the status and the builds, and they can disconnect. To take over,
+another owner connects again with their own GitHub account.
 
 ## Remove the App
 
