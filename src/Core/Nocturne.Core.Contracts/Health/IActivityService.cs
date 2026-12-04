@@ -61,7 +61,7 @@ public interface IActivityService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Create new <see cref="Activity"/> records with WebSocket broadcasting.
+    /// Create new <see cref="Activity"/> records.
     /// </summary>
     /// <remarks>
     /// Broadcasts a storage-create event via SignalR and raises the created data event after
