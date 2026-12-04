@@ -1,18 +1,25 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
+import { tick } from "svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { WrappedLinkKind, WrappedSlideKind, type WrappedLinkDto } from "@nocturne/api-client";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { formatMediumDate } from "#lib/utils/formatting.js";
 
 const state = vi.hoisted(() => ({
   links: [] as WrappedLinkDto[],
   deleted: [] as unknown[],
   copied: [] as string[],
+  /** How many times the section read the list. */
+  reads: 0,
 }));
 
 vi.mock("#lib/api/generated/wrappedLinks.generated.remote.js", () => ({
-  getLinks: () => remoteQuery(() => ({ links: state.links })),
+  getLinks: () => {
+    state.reads++;
+    return remoteQuery(() => ({ links: state.links }));
+  },
   deleteLink: remoteCommand((id) => {
     state.deleted.push(id);
     state.links = state.links.map((l) => (l.id === id ? { ...l, url: undefined, revokedAt: "2026-12-05T00:00:00Z" } : l));
@@ -48,6 +55,7 @@ const row = (name: string) => section().getByRole("listitem").filter({ hasText: 
 beforeEach(() => {
   state.links = [story, card, gone];
   state.deleted = [];
+  state.reads = 0;
   pageState.data = { effectivePermissions: ["sharing.manage"] };
   Object.defineProperty(navigator, "clipboard", {
     value: { writeText: async (text: string) => void state.copied.push(text) },
@@ -86,14 +94,16 @@ describe("WrappedLinksSection", () => {
     await expect.element(deleted.getByRole("button", { name: "Delete link" })).not.toBeInTheDocument();
   });
 
-  it("deletes a link after it says how long other sites can keep its images", async () => {
+  it("deletes a link after it says that other sites can keep their copy of its image", async () => {
     render(WrappedLinksSection);
 
     await row("Your 2026 in review").getByRole("button", { name: "Delete link" }).click();
     const confirm = page.getByRole("alertdialog");
     await expect
       .element(confirm)
-      .toHaveTextContent("Delete this link? The link stops working now. Images that other sites keep can show for up to 10 minutes.");
+      .toHaveTextContent(
+        "Delete this link? The link stops working now. Sites where people posted the link can keep showing their copy of the image.",
+      );
     expect(state.deleted).toEqual([]);
 
     await confirm.getByRole("button", { name: "Delete link" }).click();
@@ -101,21 +111,41 @@ describe("WrappedLinksSection", () => {
     expect(state.deleted).toEqual(["story-link"]);
   });
 
+  it("shows the day a link stops working in the site's time zone, not the viewer's", async () => {
+    state.links = [{ ...story, expiresAt: "2027-01-31T13:00:00Z" }];
+    render(WrappedLinksSection);
+
+    await expect.element(row("Your 2026 in review")).toHaveTextContent(`Stops working on ${formatMediumDate(new Date(2027, 1, 1))}`);
+  });
+
   it("shows nothing when there are no links", async () => {
     state.links = [];
     render(WrappedLinksSection);
+    await vi.waitFor(() => expect(state.reads).toBeGreaterThan(0));
+    await tick();
 
-    await expect.element(section()).not.toBeInTheDocument();
+    expect(section().elements()).toHaveLength(0);
   });
 
-  it("shows nothing without the permission to manage sharing, or on a session someone else started", async () => {
+  it("neither reads nor shows the links without the permission to manage sharing, or for the demo's visitor", async () => {
     pageState.data = { effectivePermissions: ["members.invite"] };
     const view = render(WrappedLinksSection);
-    await expect.element(section()).not.toBeInTheDocument();
+    await tick();
+    expect(section().elements()).toHaveLength(0);
     view.unmount();
 
-    pageState.data = { effectivePermissions: ["sharing.manage"] };
+    pageState.data = { effectivePermissions: ["sharing.manage"], refusedAsDemoSubject: true };
+    render(WrappedLinksSection);
+    await tick();
+    expect(section().elements()).toHaveLength(0);
+    expect(state.reads).toBe(0);
+  });
+
+  it("asks a session someone else started to sign in again, and reads nothing", async () => {
     render(WrappedLinksSection, { signInRequired: true });
-    await expect.element(section()).not.toBeInTheDocument();
+
+    await expect.element(section().getByTestId("sign-in-gate")).toHaveTextContent("Sign in again to see the year in review links.");
+    expect(section().getByRole("listitem").elements()).toHaveLength(0);
+    expect(state.reads).toBe(0);
   });
 });

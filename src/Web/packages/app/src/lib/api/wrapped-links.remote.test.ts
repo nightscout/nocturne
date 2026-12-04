@@ -102,6 +102,15 @@ describe("createWrappedLink", () => {
     expect(thrown.body).toMatchObject({ code: "wrapped_invalid_image" });
   });
 
+  it("reads a request over the server's size limit as refused images", async () => {
+    api.createStoryLink.mockRejectedValue({ status: 413, title: "Payload Too Large" });
+
+    const thrown = await refusal({ kind: "story", year: "2026", card: png("a.png"), preview: png("b.png") });
+
+    expect(thrown.status).toBe(413);
+    expect(thrown.body).toMatchObject({ code: "wrapped_invalid_image" });
+  });
+
   it("does not pass on what a server error said", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     api.createStoryLink.mockRejectedValue({ status: 500, detail: "NullReferenceException at ..." });

@@ -19,6 +19,8 @@ const drawn = vi.hoisted(() => ({
   render: vi.fn(),
   create: vi.fn(),
   links: [] as WrappedLinkDto[],
+  /** The list's `createRefusal`: the code a create would get for who the caller is. */
+  refusal: undefined as string | undefined,
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -34,7 +36,7 @@ vi.mock("#lib/api/wrapped-links.remote.js", async () => {
 });
 
 vi.mock("#lib/api/generated/wrappedLinks.generated.remote.js", () => ({
-  getLinks: () => remoteQuery(() => ({ links: drawn.links })),
+  getLinks: () => remoteQuery(() => ({ links: drawn.links, createRefusal: drawn.refusal })),
 }));
 
 vi.mock("svelte-sonner", () => ({ toast: { success: drawn.toastSuccess, error: drawn.toastError } }));
@@ -73,6 +75,7 @@ const linkOf = (over: Partial<WrappedLinkDto> = {}): WrappedLinkDto => ({
   createdAt: "2026-12-04T01:00:00Z",
   expiresAt: "2027-02-01T00:00:00",
   hasReferral: false,
+  isMine: true,
   ...over,
 });
 
@@ -108,6 +111,7 @@ beforeEach(() => {
   revoked = [];
   storyKeys = [];
   drawn.links = [];
+  drawn.refusal = undefined;
   drawn.render.mockReset().mockImplementation(async (_e: unknown, _s: unknown, _h: unknown, size: CardSize) => card(size));
   drawn.create.mockReset().mockImplementation(async () => linkOf());
   drawn.toastSuccess.mockReset();
@@ -192,6 +196,33 @@ describe("ShareDialog: the image", () => {
 
     await expect.element(dialog()).not.toBeInTheDocument();
     expect(storyKeys).toEqual([]);
+  });
+
+  it("moves between the formats with the arrow keys, and the story gets none of them", async () => {
+    render(ShareDialog, { entry: kit, story });
+    await trigger().click();
+    await expect.element(dialog().getByRole("img").first()).toBeVisible();
+    storyKeys = [];
+
+    (dialog().getByRole("radio", { name: "Story (9:16)" }).element() as HTMLElement).focus();
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(dialog().getByRole("radio", { name: "Post (4:5)" })).toHaveFocus();
+    await userEvent.keyboard(" ");
+
+    await expect.element(dialog().getByRole("radio", { name: "Post (4:5)" })).toBeChecked();
+    expect(sizesDrawn()).toEqual(["story", "feed"]);
+    expect(storyKeys).toEqual([]);
+  });
+
+  it("opens where the browser blocks storage", async () => {
+    vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+      throw new DOMException("denied", "SecurityError");
+    });
+    render(ShareDialog, { entry: kit, story });
+
+    await trigger().click();
+
+    await expect.element(dialog().getByRole("img").first()).toHaveAttribute("src", "blob:card-0");
   });
 
   it("revokes every image's URL when the view closes", async () => {
@@ -334,6 +365,44 @@ describe("ShareDialog: the public link", () => {
     await expect.element(page.getByRole("button", { name: "Share your whole year" })).not.toBeInTheDocument();
   });
 
+  it("says the demo cannot make public links, and offers none", async () => {
+    pageState.data = { effectivePermissions: ["sharing.manage"], refusedAsDemoSubject: true };
+    render(ShareDialog, { entry: kit, story });
+    await trigger().click();
+
+    await expect.element(dialog().getByText("The demo cannot make public links.")).toBeVisible();
+    await expect.element(makeLink()).not.toBeInTheDocument();
+  });
+
+  it("shows no whole year's pill to the demo's visitor", async () => {
+    pageState.data = { effectivePermissions: ["sharing.manage"], refusedAsDemoSubject: true };
+    render(ShareDialog, { entry: coda, story, variant: "pill" });
+    render(ShareDialog, { entry: coda, story, variant: "year" });
+
+    await expect.element(page.getByRole("button", { name: "Share your card" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Share your whole year" })).not.toBeInTheDocument();
+  });
+
+  it("says before any consent why a team's staff cannot make a link", async () => {
+    drawn.refusal = "caller_access_from_team";
+    render(ShareDialog, { entry: kit, story });
+    await trigger().click();
+
+    await expect
+      .element(dialog().getByText("You have access to this site only through a team, so you cannot make a public link."))
+      .toBeVisible();
+    await expect.element(makeLink()).not.toBeInTheDocument();
+  });
+
+  it("shows no whole year's pill to a caller the list says cannot make a link", async () => {
+    drawn.refusal = "wrapped_link_access_ends";
+    render(ShareDialog, { entry: coda, story, variant: "pill" });
+    render(ShareDialog, { entry: coda, story, variant: "year" });
+
+    await expect.element(page.getByRole("button", { name: "Share your card" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Share your whole year" })).not.toBeInTheDocument();
+  });
+
   it("asks to sign in again on a session someone else started", async () => {
     pageState.data = { effectivePermissions: ["sharing.manage"], isHandedOffSession: true };
     render(ShareDialog, { entry: kit, story });
@@ -358,6 +427,32 @@ describe("ShareDialog: the public link", () => {
     await dialog().getByRole("button", { name: "Cancel" }).click();
     await expect.element(makeLink()).toBeVisible();
     expect(drawn.create).not.toHaveBeenCalled();
+  });
+
+  it("moves focus to each step as it changes, and says when the link is ready", async () => {
+    const making = pending<WrappedLinkDto>();
+    drawn.create.mockReturnValue(making.promise);
+    render(ShareDialog, { entry: kit, story });
+    await trigger().click();
+
+    await makeLink().click();
+    const title = dialog().getByRole("heading", { name: "Make a public link to this image" });
+    await expect.element(title).toHaveFocus();
+    await expect.element(dialog()).toHaveAccessibleDescription(
+      "Anyone with the link can see this image. It shows only what this slide shows.",
+    );
+
+    await dialog().getByRole("button", { name: "Cancel" }).click();
+    await expect.element(makeLink()).toHaveFocus();
+
+    await makeLink().click();
+    await confirm().click();
+    await expect.element(title).toHaveFocus();
+    await expect.element(dialog().getByText("Making the link")).toBeInTheDocument();
+
+    making.settle(linkOf());
+    await expect.element(dialog().getByRole("heading", { name: "Public link" })).toHaveFocus();
+    await expect.element(dialog().getByText("The link is ready")).toBeInTheDocument();
   });
 
   it("uploads the 4:5 card and the preview once agreed, then shows the link and its preview", async () => {
@@ -414,6 +509,47 @@ describe("ShareDialog: the public link", () => {
     expect(sizesDrawn()).toEqual(["story"]);
   });
 
+  it("does not reuse a link someone else made, and asks for consent to make the caller's own", async () => {
+    drawn.links = [linkOf({ isMine: false, createdByName: "Sam" })];
+    render(ShareDialog, { entry: kit, story });
+    await trigger().click();
+
+    await expect.element(makeLink()).toBeVisible();
+    await expect.element(dialog().getByText(URL_OF_LINK)).not.toBeInTheDocument();
+
+    await makeLink().click();
+    await expect.element(dialog().getByRole("heading", { name: "Make a public link to this image" })).toBeVisible();
+  });
+
+  it("shows the day the link stops working in the site's time zone, not the viewer's", async () => {
+    drawn.links = [linkOf({ expiresAt: "2027-01-31T13:00:00Z" })];
+    render(ShareDialog, { entry: kit, story });
+    await trigger().click();
+
+    await expect.element(dialog().getByText("The link stops working on February 1, 2027.")).toBeVisible();
+  });
+
+  it("gives each dialog on the page its own form", async () => {
+    drawn.create.mockImplementation(async () => linkOf({ kind: WrappedLinkKind.Story, slideKind: undefined }));
+    render(ShareDialog, { entry: coda, story, variant: "pill" });
+    render(ShareDialog, { entry: coda, story, variant: "year" });
+
+    const actionOf = async (button: string) => {
+      await page.getByRole("button", { name: button }).click();
+      await expect.element(dialog()).toBeVisible();
+      const action = dialog().element().querySelector("form[action]")?.getAttribute("action");
+      await userEvent.keyboard("{Escape}");
+      await expect.element(dialog()).not.toBeInTheDocument();
+      return action;
+    };
+
+    const year = await actionOf("Share your whole year");
+    const card = await actionOf("Share your card");
+    expect(year).toMatch(/^\?\/remote=stub\//);
+    expect(card).toMatch(/^\?\/remote=stub\//);
+    expect(year).not.toBe(card);
+  });
+
   it("does not reuse a deleted link", async () => {
     drawn.links = [linkOf({ url: undefined, revokedAt: "2026-12-04T02:00:00Z" })];
     render(ShareDialog, { entry: kit, story });
@@ -464,7 +600,7 @@ describe("ShareDialog: the public link", () => {
     await expect.element(dialog().getByRole("heading", { name: "Make a public link to your year in review" })).toBeVisible();
     for (const line of [
       "Anyone with the link can play your full year in review.",
-      "It shows glucose values, dates and times from your year.",
+      "It shows glucose values, insulin and meal counts, the devices you use, steps, and dates and times from your year.",
       "It does not show your name or the names of the people who help you.",
       "The link stops working on February 1, 2027. You can delete it before then.",
     ]) {

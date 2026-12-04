@@ -401,10 +401,12 @@ function formInput(data: FormData): Record<string, unknown> {
 
   for (const name of new Set(data.keys())) {
     const all = data.getAll(name);
-    const files = all.filter((v): v is File => v instanceof File && v.size > 0);
+    // An empty file control submits a nameless, empty File, which kit drops.
+    const files = all.filter((v): v is File => v instanceof File && (v.name !== "" || v.size > 0));
     const values = all.filter((v): v is string => typeof v === "string");
     const [, type, field] = /^(?:([nb]):)?(.*)$/.exec(name)!;
     const isArray = field.endsWith("[]");
+    if (files.length === 0 && values.length === 0 && !isArray) continue;
     const keys = (isArray ? field.slice(0, -2) : field).split(/\.|\[|\]/).filter(Boolean);
     const coerce = (value: string) =>
       type === "n" ? (value === "" ? undefined : parseFloat(value)) : type === "b" ? value === "on" : value;

@@ -112,21 +112,21 @@ describe("the saved Mastodon server", () => {
 
   it("keeps a checked host name and reads it back", () => {
     const storage = memory();
-    expect(saveMastodonHost(storage, " Fosstodon.org ")).toBe("fosstodon.org");
+    expect(saveMastodonHost(() => storage, " Fosstodon.org ")).toBe("fosstodon.org");
     expect(storage.items.get(MASTODON_HOST_KEY)).toBe("fosstodon.org");
-    expect(savedMastodonHost(storage)).toBe("fosstodon.org");
+    expect(savedMastodonHost(() => storage)).toBe("fosstodon.org");
   });
 
   it("keeps nothing that is not a host name", () => {
     const storage = memory();
-    expect(saveMastodonHost(storage, "https://evil.example/")).toBeNull();
+    expect(saveMastodonHost(() => storage, "https://evil.example/")).toBeNull();
     expect(storage.items.size).toBe(0);
   });
 
   it("ignores a stored value that is not a host name", () => {
     const storage = memory();
     storage.items.set(MASTODON_HOST_KEY, "javascript:alert(1)");
-    expect(savedMastodonHost(storage)).toBeNull();
+    expect(savedMastodonHost(() => storage)).toBeNull();
   });
 
   it("reads nothing where the browser refuses storage", () => {
@@ -138,7 +138,15 @@ describe("the saved Mastodon server", () => {
         throw new DOMException("denied", "SecurityError");
       },
     };
-    expect(savedMastodonHost(refused)).toBeNull();
-    expect(saveMastodonHost(refused, "mastodon.social")).toBe("mastodon.social");
+    expect(savedMastodonHost(() => refused)).toBeNull();
+    expect(saveMastodonHost(() => refused, "mastodon.social")).toBe("mastodon.social");
+  });
+
+  it("reads nothing where reaching the storage itself throws", () => {
+    const blocked = () => {
+      throw new DOMException("denied", "SecurityError");
+    };
+    expect(savedMastodonHost(blocked)).toBeNull();
+    expect(saveMastodonHost(blocked, "mastodon.social")).toBe("mastodon.social");
   });
 });

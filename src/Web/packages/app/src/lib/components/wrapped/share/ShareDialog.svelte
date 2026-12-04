@@ -50,6 +50,9 @@
   }
 
   let { entry, story, variant = "tool", onopenchange }: Props = $props();
+  const uid = $props.id();
+  /** This dialog's own instance: the coda shows two dialogs, and an instance takes one form. */
+  const linkForm = createWrappedLink.for(uid);
 
   /** The formats the switch offers. The preview is drawn only to upload. */
   const FORMATS = { story: STORY, feed: FEED } as const;
@@ -69,6 +72,10 @@
   let mastodonError = $state<string | null>(null);
   let mastodon = $state<string | null>(null);
 
+  let content = $state<HTMLElement | null>(null);
+  let linkHeading = $state<HTMLElement | null>(null);
+  let makeButton = $state<HTMLElement | null>(null);
+  let consentTitle = $state<HTMLElement | null>(null);
   let uploadForm = $state<HTMLFormElement | null>(null);
   let cardInput = $state<HTMLInputElement | null>(null);
   let previewInput = $state<HTMLInputElement | null>(null);
@@ -99,18 +106,38 @@
       : { year, kind: WrappedLinkKind.Card, slideKind: entry.slide.kind },
   );
   const granted = $derived<string[]>((page.data.effectivePermissions as string[] | undefined) ?? []);
-  const canMakeLink = $derived(satisfiesScope(granted, "sharing.manage"));
+  /** Holds the permission that makes public links; the demo's visitor holds it too, and is refused. */
+  const managesSharing = $derived(satisfiesScope(granted, "sharing.manage"));
+  const demo = $derived(page.data.refusedAsDemoSubject === true);
+  const canMakeLink = $derived(managesSharing && !demo);
   const handedOff = $derived(page.data.isHandedOffSession === true);
-  const linksQuery = $derived(open && canMakeLink && !handedOff ? getLinks() : null);
+  /** The coda's `year` pill shows only when the list allows a link, so it reads the list before it opens. */
+  const linksQuery = $derived(canMakeLink && !handedOff && (open || variant === "year") ? getLinks() : null);
+  const listed = $derived(linksQuery?.current !== undefined || !!linksQuery?.error);
+  /** The problem code a create would get for who the caller is, before any upload. */
+  const refusal = $derived(linksQuery?.current?.createRefusal ?? null);
   const link = $derived(made ?? liveLinkFor(linksQuery?.current?.links, target));
+  const offerYear = $derived(canMakeLink && (handedOff || (listed && (!refusal || !!link?.url))));
   const endDay = $derived(dayMonthYearText(parseIsoDate(linkEndDay(year))));
+  /** What the view's one status line says: the link's progress, else the image's. */
+  const status = $derived(
+    step === "making"
+      ? "Making the link"
+      : step === "consent"
+        ? ""
+        : made
+          ? "The link is ready"
+          : shown
+            ? "The image is ready"
+            : "Making the image",
+  );
   const intents = $derived(link?.url ? platformIntents(link.url, words) : []);
   const mastodonLink = $derived(link?.url && mastodon ? mastodonIntent(mastodon, link.url, words) : null);
 
   const linkProblems: ProblemCodeMessages = {
     [LINK_PROBLEM.tooManyLinks]: "Your site has 100 links that work. Delete a link in the settings, then try again.",
     [LINK_PROBLEM.slideNotInStory]: "This slide cannot have a public link.",
-    [LINK_PROBLEM.invalidImage]: "The server did not accept the images. Try again.",
+    [LINK_PROBLEM.invalidImage]: "The server did not accept the images.",
     [LINK_PROBLEM.snapshotTooLarge]: "Your year in review is too large for a public link.",
     [LINK_PROBLEM.notInWindow]: "Your year in review is not open now.",
     [LINK_PROBLEM.notEnoughData]: "There is not enough data for a year in review.",
@@ -118,7 +145,33 @@
     [LINK_PROBLEM.publicShare]: "You cannot make a public link from a shared link.",
     [LINK_PROBLEM.noGlucoseAccess]: "You cannot see glucose data, so you cannot make a public link.",
     [LINK_PROBLEM.noTimeZone]: "Set a time zone in the settings, then try again.",
+    [LINK_PROBLEM.accessEnds]: "Your access to this site ends on a date, so you cannot make a public link.",
+    [LINK_PROBLEM.accessFromTeam]: "You have access to this site only through a team, so you cannot make a public link.",
+    [LINK_PROBLEM.demoMember]: "The demo cannot make public links.",
+    [LINK_PROBLEM.missingScope]: "You cannot see reports, so you cannot make a public link.",
   };
+
+  /** Why the caller cannot make a link, said before they try. */
+  function refusalText(code: string): string {
+    return linkProblems[code] ?? "You cannot make a public link.";
+  }
+
+  /** The step last shown, so focus moves only when the step changes. */
+  let shownStep: typeof step = "share";
+  /** A changed step unmounts the focused button: focus goes to the new step's heading or its action. */
+  $effect(() => {
+    const now = step;
+    if (!open) {
+      shownStep = "share";
+      return;
+    }
+    if (now === shownStep) return;
+    const from = shownStep;
+    shownStep = now;
+    if (now !== "share") consentTitle?.focus();
+    else if (from === "making") linkHeading?.focus();
+    else makeButton?.focus();
+  });
 
   const copied = createCopyFeedback();
 
@@ -176,7 +229,7 @@
 
   function start() {
     if (!trigger) return;
-    mastodon = savedMastodonHost(globalThis.localStorage);
+    mastodon = savedMastodonHost(() => globalThis.localStorage);
     setOpen(true);
     void show(format);
   }
@@ -242,35 +295,45 @@
 
   function askMastodon(event: SubmitEvent) {
     event.preventDefault();
+    const url = link?.url;
+    if (!url) return;
     const host = mastodonHost(mastodonInput);
-    if (!host || !link?.url) {
+    if (!host) {
       mastodonError = "Enter only the name of the server, for example mastodon.social.";
       return;
     }
-    mastodon = saveMastodonHost(globalThis.localStorage, host);
+    mastodon = saveMastodonHost(() => globalThis.localStorage, host);
     askingMastodon = false;
     mastodonError = null;
-    const intent = mastodonIntent(host, link.url, words);
+    const intent = mastodonIntent(host, url, words);
     if (intent) window.open(intent.href, "_blank", "noopener,noreferrer");
   }
 
-  /** The story's keys would move it on behind the open view; Escape closes the view, not the story. */
+  /**
+   * The story's keys would move it on behind the open view; Escape closes the view, not the story.
+   * A key aimed inside the view reaches its target first, so the arrows move between the format's
+   * options, and stops at the view's root (`holdInside`).
+   */
   function holdKeys(event: KeyboardEvent) {
     if (!open) return;
     if (event.key === KEY_CLOSE) {
       event.preventDefault();
       event.stopPropagation();
       setOpen(false);
-    } else if (STORY_KEYS.has(event.key)) {
+    } else if (STORY_KEYS.has(event.key) && !(event.target instanceof Node && content?.contains(event.target))) {
       event.stopPropagation();
     }
+  }
+
+  function holdInside(event: KeyboardEvent) {
+    if (STORY_KEYS.has(event.key)) event.stopPropagation();
   }
 </script>
 
 <svelte:window onkeydowncapture={holdKeys} />
 
 {#if variant === "year"}
-  {#if hasCard && canMakeLink}
+  {#if hasCard && offerYear}
     <Button size="touch" variant="outline" bind:ref={trigger} onclick={start}>
       <Link size={18} aria-hidden="true" />
       Share your whole year
@@ -288,7 +351,12 @@
 {/if}
 
 <Dialog.Root {open} onOpenChange={setOpen}>
-  <Dialog.Content class="max-h-dvh overflow-y-auto sm:max-w-md" portalProps={{ to: theme }}>
+  <Dialog.Content
+    bind:ref={content}
+    class="max-h-dvh overflow-y-auto sm:max-w-md"
+    portalProps={{ to: theme }}
+    onkeydown={holdInside}
+  >
     {#if step === "share"}
       <Dialog.Header>
         <Dialog.Title>
@@ -326,7 +394,6 @@
           <LoaderCircle class="size-6 animate-spin text-muted-foreground" aria-hidden="true" />
         {/if}
       </div>
-      <span class="sr-only" role="status">{shown ? "The image is ready" : "Making the image"}</span>
 
       <div class="flex flex-wrap justify-center gap-2" role="group" aria-label="Image">
         {#if shown}
@@ -349,10 +416,12 @@
         {/if}
       </div>
 
-      {#if canMakeLink}
-        <section class="space-y-3 border-t pt-4" aria-labelledby="share-link-heading">
-          <h3 id="share-link-heading" class="text-sm font-semibold">Public link</h3>
-          {#if handedOff}
+      {#if managesSharing}
+        <section class="space-y-3 border-t pt-4" aria-labelledby="{uid}-link-heading">
+          <h3 id="{uid}-link-heading" class="text-sm font-semibold" tabindex="-1" bind:this={linkHeading}>Public link</h3>
+          {#if demo}
+            <p class="text-sm text-muted-foreground">{refusalText(LINK_PROBLEM.demoMember)}</p>
+          {:else if handedOff}
             <SignInGate reason="Sign in again to make a public link." onrequest={() => setOpen(false)} />
           {:else if link?.url}
             <img
@@ -399,30 +468,34 @@
             {#if askingMastodon}
               <form class="flex flex-wrap items-end gap-2" onsubmit={askMastodon}>
                 <div class="min-w-0 flex-1 space-y-1">
-                  <Label for="mastodon-server">Your Mastodon server</Label>
+                  <Label for="{uid}-mastodon">Your Mastodon server</Label>
                   <Input
-                    id="mastodon-server"
+                    id="{uid}-mastodon"
                     bind:value={mastodonInput}
                     placeholder="mastodon.social"
                     autocomplete="off"
                     autocapitalize="off"
                     spellcheck={false}
                     aria-invalid={mastodonError ? true : undefined}
-                    aria-describedby={mastodonError ? "mastodon-server-error" : undefined}
+                    aria-describedby={mastodonError ? `${uid}-mastodon-error` : undefined}
                   />
                 </div>
                 <Button type="submit" size="sm">Post on Mastodon</Button>
                 {#if mastodonError}
-                  <p id="mastodon-server-error" class="w-full text-sm text-destructive">{mastodonError}</p>
+                  <p id="{uid}-mastodon-error" class="w-full text-sm text-destructive">{mastodonError}</p>
                 {/if}
               </form>
             {/if}
-            {#if link.expiresAt}
-              <p class="text-xs text-muted-foreground">The link stops working on {dayMonthYearText(new Date(link.expiresAt))}.</p>
-            {/if}
+            <p class="text-xs text-muted-foreground">
+              The link stops working on {dayMonthYearText(parseIsoDate(linkEndDay(link.year ?? year)))}.
+            </p>
+          {:else if refusal}
+            <p class="text-sm text-muted-foreground">{refusalText(refusal)}</p>
+          {:else if !listed}
+            <LoaderCircle class="size-5 animate-spin text-muted-foreground" aria-label="Loading your links" />
           {:else}
             <p class="text-sm text-muted-foreground">Make a link that anyone can open, then post it.</p>
-            <Button variant="outline" onclick={() => ((step = "consent"), (linkError = null))}>
+            <Button variant="outline" bind:ref={makeButton} onclick={() => ((step = "consent"), (linkError = null))}>
               <Link aria-hidden="true" />
               Make a public link
             </Button>
@@ -434,18 +507,26 @@
       {/if}
     {:else}
       <Dialog.Header>
-        <Dialog.Title>
+        <Dialog.Title tabindex={-1} bind:ref={consentTitle}>
           {#if variant === "year"}Make a public link to your year in review{:else}Make a public link to this image{/if}
         </Dialog.Title>
+        <Dialog.Description>
+          {#if variant === "year"}
+            Anyone with the link can play your full year in review.
+          {:else}
+            Anyone with the link can see this image. It shows only what this slide shows.
+          {/if}
+        </Dialog.Description>
       </Dialog.Header>
       <div class="space-y-2 text-sm">
         {#if variant === "year"}
-          <p>Anyone with the link can play your full year in review.</p>
-          <p>It shows glucose values, dates and times from your year.</p>
+          <p>
+            It shows glucose values, insulin and meal counts, the devices you use, steps, and dates and times from your
+            year.
+          </p>
           <p>It does not show your name or the names of the people who help you.</p>
           <p>The link stops working on {endDay}. You can delete it before then.</p>
         {:else}
-          <p>Anyone with the link can see this image. It shows only what this slide shows.</p>
           <p>The link stops working on {endDay}.</p>
         {/if}
       </div>
@@ -462,16 +543,17 @@
         </Button>
       </Dialog.Footer>
     {/if}
+    <p class="sr-only" role="status">{status}</p>
 
     <!-- The images go up as the files of a form the person never sees. -->
     <form
       bind:this={uploadForm}
       class="hidden"
       enctype="multipart/form-data"
-      {...createWrappedLink.enhance(async ({ submit }) => {
+      {...linkForm.enhance(async ({ submit }) => {
         try {
           await submit();
-          const result = createWrappedLink.result;
+          const result = linkForm.result;
           if (result) made = result;
           step = "share";
         } catch (err) {
@@ -481,13 +563,13 @@
         }
       })}
     >
-      <input {...createWrappedLink.fields.kind.as("hidden", target.kind)} />
-      <input {...createWrappedLink.fields.year.as("hidden", String(year))} />
+      <input {...linkForm.fields.kind.as("hidden", target.kind)} />
+      <input {...linkForm.fields.year.as("hidden", String(year))} />
       {#if target.slideKind}
-        <input {...createWrappedLink.fields.slideKind.as("hidden", target.slideKind)} />
+        <input {...linkForm.fields.slideKind.as("hidden", target.slideKind)} />
       {/if}
-      <input bind:this={cardInput} type="file" name={createWrappedLink.fields.card.as("file").name} />
-      <input bind:this={previewInput} type="file" name={createWrappedLink.fields.preview.as("file").name} />
+      <input bind:this={cardInput} type="file" name={linkForm.fields.card.as("file").name} />
+      <input bind:this={previewInput} type="file" name={linkForm.fields.preview.as("file").name} />
     </form>
   </Dialog.Content>
 </Dialog.Root>

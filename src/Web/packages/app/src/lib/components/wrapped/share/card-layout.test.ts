@@ -290,7 +290,7 @@ describe("slide cards", () => {
     expectInsideCard(layout);
   });
 
-  it("keeps a long lead and long labels off the wordmark", () => {
+  it.each(CARD_SIZES.map((size) => [`${size.w} x ${size.h}`, size] as const))("keeps a long lead and long labels off the wordmark at %s", (_, size) => {
     const long = "This lead runs on and on as a long translation might, with many words in it that all need room ".repeat(4);
     const label = "A label under the figure that also runs on for a long while as a translation might ".repeat(3);
     const text = {
@@ -303,8 +303,8 @@ describe("slide cards", () => {
       figureFirst: false,
     };
     for (const box of BOXES) {
-      const layout = layoutSlideCard({ ...base, text, plot: { build: spread, box } });
-      expectInsideCard(layout);
+      const layout = slideCard({ ...base, size, text, plot: { build: spread, box } });
+      expectInsideCard(layout, size);
       expect(words(layout)).toContain("and ends here.");
     }
   });
@@ -385,6 +385,17 @@ describe("the coda's card", () => {
       for (const fact of summary.facts) expect(words(layout)).toContain(fact.value);
     }
     expectInsideCard(summaryCard({ ...base, size, chapter: "Coda", summary, plot: null }), size);
+  });
+
+  it.each(CARD_SIZES.map((size) => [`${size.w} x ${size.h}`, size] as const))("keeps five facts with long labels off the wordmark at %s", (_, size) => {
+    const label = "A headline label that runs on for a long while as a translation might";
+    const summary = { ...summaryText(coda.coda!, story) };
+    summary.facts = Array.from({ length: 5 }, (_, i) => ({ value: `${98_765 + i}`, label }));
+    for (const plot of [{ build: yearRing(365, 0.9), box: { w: 330, h: 330 } }, null]) {
+      const layout = summaryCard({ ...base, size, chapter: "Coda", summary, plot });
+      expectInsideCard(layout, size);
+      for (const fact of summary.facts) expect(words(layout)).toContain(fact.value);
+    }
   });
 
   it("sets the preview's ring to the right of the words", () => {

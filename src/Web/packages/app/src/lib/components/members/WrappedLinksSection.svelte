@@ -1,7 +1,8 @@
 <!--
   The site's public links to a year in review, made from the story's share view: copy one, or
   delete it. A deleted or expired link stays in the list for 30 days. Shows only when there are
-  links, to a session of the person's own that may manage sharing.
+  links, to a person who may manage sharing; a session someone else started is asked to sign in
+  again. The demo's visitor holds the permission but the API refuses it, so it sees nothing.
 -->
 <script lang="ts">
   import { WrappedLinkKind, type WrappedLinkDto } from "@nocturne/api-client";
@@ -14,11 +15,14 @@
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
+  import { linkEndDay } from "#lib/components/wrapped/share/links.js";
   import { slideLabel } from "#lib/components/wrapped/slides/names.svelte.js";
+  import { parseIsoDate } from "#lib/components/wrapped/slides/story-format.js";
   import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
   import { formatMediumDate } from "#lib/utils/formatting.js";
@@ -28,7 +32,9 @@
     signInRequired = false,
   }: { signInRequired?: boolean } = $props();
 
-  const canManage = $derived(satisfiesScope(page.data.effectivePermissions ?? [], "sharing.manage"));
+  const canManage = $derived(
+    page.data.refusedAsDemoSubject !== true && satisfiesScope(page.data.effectivePermissions ?? [], "sharing.manage"),
+  );
   const linksQuery = $derived(canManage && !signInRequired ? getLinks() : null);
   retainQuery(() => linksQuery);
   const links = $derived(linksQuery?.current?.links ?? []);
@@ -61,7 +67,15 @@
   }
 </script>
 
-{#if links.length > 0 || failed}
+{#if canManage && signInRequired}
+  <section class="space-y-4" aria-labelledby="wrapped-links-heading" data-testid="wrapped-links">
+    <h2 id="wrapped-links-heading" class="flex items-center gap-2 text-lg font-semibold">
+      <Sparkles class="h-5 w-5" aria-hidden="true" />
+      Year in review links
+    </h2>
+    <SignInGate reason="Sign in again to see the year in review links." />
+  </section>
+{:else if links.length > 0 || failed}
   <section class="space-y-4" aria-labelledby="wrapped-links-heading" data-testid="wrapped-links">
     <div>
       <h2 id="wrapped-links-heading" class="flex items-center gap-2 text-lg font-semibold">
@@ -105,8 +119,8 @@
                   {/if}
                   {#if link.revokedAt}
                     <span>Deleted on {formatMediumDate(link.revokedAt)}</span>
-                  {:else if link.expiresAt}
-                    <span>Stops working on {formatMediumDate(link.expiresAt)}</span>
+                  {:else if link.year}
+                    <span>Stops working on {formatMediumDate(parseIsoDate(linkEndDay(link.year)))}</span>
                   {/if}
                 </div>
               </div>
@@ -135,8 +149,8 @@
                     </Button>
                   {/snippet}
                   {#snippet description()}
-                    Delete this link? The link stops working now. Images that other sites keep can show for up to
-                    10 minutes.
+                    Delete this link? The link stops working now. Sites where people posted the link can keep
+                    showing their copy of the image.
                   {/snippet}
                 </ConfirmDialog>
               {/if}

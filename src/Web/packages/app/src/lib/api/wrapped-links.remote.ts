@@ -2,6 +2,7 @@ import { form, getRequestEvent } from "$app/server";
 import { error, isHttpError } from "@sveltejs/kit";
 import { WrappedSlideKind, type WrappedLinkDto } from "@nocturne/api-client";
 import { getLinks } from "#lib/api/generated/wrappedLinks.generated.remote.js";
+import { LINK_PROBLEM } from "#lib/components/wrapped/share/links.js";
 import { errorStatus } from "#lib/forms/submit-error.js";
 import { parseCode, parseErrorBody } from "./error-body";
 
@@ -48,7 +49,9 @@ function refused(err: unknown): never {
   if (status === 403) throw error(403, reason ?? "Forbidden", coded);
   if (status === 404) throw error(404, "Not found", coded);
   if (status === 429) throw error(429, "Too many requests", coded);
-  if (status === 400 || status === 409 || status === 413) throw error(status, reason ?? "Request rejected", coded);
+  // The server refuses a request over its size limit before the action reads it, with no code.
+  if (status === 413) throw error(413, reason ?? "Request rejected", { code: code ?? LINK_PROBLEM.invalidImage });
+  if (status === 400 || status === 409) throw error(status, reason ?? "Request rejected", coded);
   console.error("Failed to make a year in review link:", status);
   throw error(500, "Failed to make the link");
 }

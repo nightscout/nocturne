@@ -51,10 +51,16 @@ export function mastodonIntent(host: string, url: string, text: string): Platfor
 /** Where the browser keeps the person's Mastodon server, so it is asked for once. */
 export const MASTODON_HOST_KEY = "nocturne.wrapped.mastodon-host";
 
+/**
+ * The browser's storage, read through a getter: where storage is blocked (a sandboxed frame, some
+ * private modes) reading `localStorage` itself throws a SecurityError.
+ */
+export type StorageOf<K extends keyof Storage> = () => Pick<Storage, K> | undefined;
+
 /** The Mastodon server this browser keeps, when what it holds is still a bare host name. */
-export function savedMastodonHost(storage: Pick<Storage, "getItem"> | undefined): string | null {
+export function savedMastodonHost(storage: StorageOf<"getItem">): string | null {
   try {
-    const saved = storage?.getItem(MASTODON_HOST_KEY);
+    const saved = storage()?.getItem(MASTODON_HOST_KEY);
     return saved ? mastodonHost(saved) : null;
   } catch (err) {
     if (err instanceof DOMException) return null;
@@ -63,11 +69,11 @@ export function savedMastodonHost(storage: Pick<Storage, "getItem"> | undefined)
 }
 
 /** Keeps `host` for next time, when it is a bare host name; a browser that refuses storage keeps nothing. */
-export function saveMastodonHost(storage: Pick<Storage, "setItem"> | undefined, host: string): string | null {
+export function saveMastodonHost(storage: StorageOf<"setItem">, host: string): string | null {
   const checked = mastodonHost(host);
   if (!checked) return null;
   try {
-    storage?.setItem(MASTODON_HOST_KEY, checked);
+    storage()?.setItem(MASTODON_HOST_KEY, checked);
   } catch (err) {
     if (!(err instanceof DOMException)) throw err;
   }

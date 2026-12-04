@@ -449,8 +449,26 @@ function slideWords(text: CardText, width: number, space: number, measure: Measu
   return set;
 }
 
+/** Smaller body type, tried one by one when the words still overrun the card at its own type. */
+const TYPE_OVERRUN_SCALES = [0.9, 0.8, 0.7, 0.6, 0.5];
+
+/** `lay` at the card's type, then at each smaller type until its words fit `space`. */
+function fitType<T extends { height: number }>(size: CardSize, space: number, lay: (size: CardSize) => T): T {
+  let set = lay(size);
+  for (const scale of TYPE_OVERRUN_SCALES) {
+    if (set.height <= space) break;
+    set = lay({ ...size, type: size.type * scale });
+  }
+  return set;
+}
+
 /** The coda's words: the archetype's name, and the headline facts as rows. */
-function summaryWords(summary: CardSummary, width: number, measure: Measure, size: CardSize): { name: Block; facts: Block } {
+function summaryWords(
+  summary: CardSummary,
+  width: number,
+  measure: Measure,
+  size: CardSize,
+): { name: Block; facts: Block; height: number } {
   const type = size.type;
   const name = summary.archetype
     ? stack(
@@ -482,7 +500,8 @@ function summaryWords(summary: CardSummary, width: number, measure: Measure, siz
       height,
     };
   });
-  return { name, facts: stack(rows, 30 * type) };
+  const facts = stack(rows, 30 * type);
+  return { name, facts, height: stack([name, facts], size.gap).height };
 }
 
 /** A slide's card: its lead and key figure, its chart in the story's dots, the sky of its chapter. */
@@ -491,7 +510,7 @@ export function layoutSlideCard(input: SlideCardInput): CardLayout {
   const inner = size.w - size.pad * 2;
   const space = size.bottom - size.top;
   // The chart only takes the room the words leave, so only the words alone can overrun the card.
-  const set = slideWords(input.text, inner, space, input.measure, size);
+  const set = fitType(size, space, (typed) => slideWords(input.text, inner, space, input.measure, typed));
   const { above, below } = set;
   const room = space - above.height - below.height - size.gap * 2;
   const fit = fitPlot(input.plot, { w: inner, h: room });
@@ -514,9 +533,9 @@ export function layoutSlideCard(input: SlideCardInput): CardLayout {
 export function layoutSummaryCard(input: SummaryCardInput): CardLayout {
   const { size } = input;
   const inner = size.w - size.pad * 2;
-  const { name, facts } = summaryWords(input.summary, inner, input.measure, size);
-
   const space = size.bottom - size.top;
+  const { name, facts } = fitType(size, space, (typed) => summaryWords(input.summary, inner, input.measure, typed));
+
   const room = space - name.height - facts.height - size.gap * 2;
   const fit = fitPlot(input.plot, { w: inner * 0.8, h: room });
   const total = (fit ? fit.h + size.gap : 0) + name.height + size.gap + facts.height;
@@ -547,14 +566,14 @@ export function layoutPreviewCard(input: SlideCardInput | SummaryCardInput): Car
   const fit = fitPlot(input.plot, { w: plotW, h: space });
   const width = fit ? wordsW : inner;
 
-  let body: Block;
-  if ("summary" in input) {
-    const { name, facts } = summaryWords(input.summary, width, measure, size);
-    body = stack([name, facts], size.gap);
-  } else {
-    const { above, below } = slideWords(input.text, width, space, measure, size);
-    body = stack([above, below], size.gap);
-  }
+  const body = fitType(size, space, (typed): Block => {
+    if ("summary" in input) {
+      const { name, facts } = summaryWords(input.summary, width, measure, typed);
+      return stack([name, facts], size.gap);
+    }
+    const { above, below } = slideWords(input.text, width, space, measure, typed);
+    return stack([above, below], size.gap);
+  });
 
   const lines = offset(body, size.pad, size.top + Math.max(0, (space - body.height) / 2));
   const rect: Rect | null = fit
