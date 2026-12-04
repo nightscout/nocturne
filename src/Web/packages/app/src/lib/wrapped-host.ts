@@ -6,6 +6,7 @@
  * `reroute` hook import them too.
  */
 import { isShareHost } from "#lib/share-host.js";
+import { isWrappedImageFile, isWrappedToken } from "../params/index.js";
 
 export const WRAPPED_HOST_LABEL = "wrapped";
 
@@ -18,20 +19,7 @@ export const WRAPPED_LINK_ROUTE = "/wrapped-link";
 /** The route group of every route the wrapped host serves, as SvelteKit names it in a route id. */
 export const WRAPPED_PUBLIC_ROUTE_GROUP = "/(wrapped-public)/";
 
-/** 16 lowercase Crockford base32 characters, the API's `ShareTokenGenerator` alphabet. */
-const TOKEN = /^[0-9a-hjkmnp-tv-z]{16}$/;
-
-/** The images of a link by file name, with the format the API serves each as. */
-export const WRAPPED_IMAGES = { "card.png": "card", "preview.png": "preview" } as const;
-export type WrappedImageFile = keyof typeof WRAPPED_IMAGES;
-
-export function isWrappedToken(value: string): boolean {
-  return TOKEN.test(value);
-}
-
-export function isWrappedImageFile(value: string): value is WrappedImageFile {
-  return Object.hasOwn(WRAPPED_IMAGES, value);
-}
+export { WRAPPED_IMAGES, isWrappedImageFile, isWrappedToken, type WrappedImageFile } from "../params/index.js";
 
 const hostname = (host: string) => host.split(":")[0]!.toLowerCase();
 
