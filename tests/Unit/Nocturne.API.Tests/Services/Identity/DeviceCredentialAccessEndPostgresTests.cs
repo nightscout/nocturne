@@ -176,7 +176,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
 
     private static GuestSessionCacheService Sessions() => new(new MemoryCache(new MemoryCacheOptions()));
 
-    private static GrantRevocationService Revocation(GuestSessionCacheService sessions) => new(sessions);
+    private static GrantRevocationService Revocation(GuestSessionCacheService sessions) => new(sessions, new MemoryCache(new MemoryCacheOptions()));
 
     private async Task<List<(string EventType, Guid? Target, string Details)>> DeviceCredentialAuditAsync(Seeded seeded)
     {
@@ -322,7 +322,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         Options.Create(new OperatorConfiguration()),
         Mock.Of<IHttpClientFactory>(),
         Mock.Of<ITenantRoleService>(),
-        new GrantRevocationService(sessions),
+        new GrantRevocationService(sessions, new MemoryCache(new MemoryCacheOptions())),
         new FakeTimeProvider(Now),
         Mock.Of<ILogger<TenantService>>(),
         AccountLinkRoutes.Off, InertTeamStaff.Announcer());

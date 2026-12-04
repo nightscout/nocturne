@@ -104,7 +104,7 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
             RolesThatMayBeGiven(),
             new FakeTimeProvider(new DateTimeOffset(Now)),
             contexts,
-            new GrantRevocationService(sessions ?? NewSessions()),
+            new GrantRevocationService(sessions ?? NewSessions(), new MemoryCache(new MemoryCacheOptions())),
             Announcer(contexts));
     }
 
@@ -133,7 +133,7 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
             contexts,
             new SubjectRepository(contexts, AccountLinkRoutes.Off),
             AccountLinkRoutes.Off,
-            new GrantRevocationService(NewSessions()),
+            new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())),
             Mock.Of<IAuthAuditService>(),
             new FakeTimeProvider(new DateTimeOffset(Now)),
             Announcer(contexts),

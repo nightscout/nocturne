@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Caching.Memory;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Auth;
@@ -99,7 +100,7 @@ public partial class TeamAccessEndPostgresTests
 
         Func<Task> edit = async () => edited = await EditAsync(site, team, new TeamAccessTerms([site.ViewerRole, night], false, null));
         Func<Task> editRole = async () => roleEdited = await TeamReasonWrites.EditRoleAsync(
-            Contexts(site.Tenant, site.Owner), new GrantRevocationService(NewSessions()), site.Tenant, night,
+            Contexts(site.Tenant, site.Owner), new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), site.Tenant, night,
             new TenantRoleEdit("Night", "night", null, [Scope.GlucoseRead, Scope.MembersManage]), site.Owner, Now, Ct);
         await RaceAsync(site, holder => holder.LockTenantOwnersAsync(site.Tenant, Ct), editFirst ? edit : editRole, editFirst ? editRole : edit);
 

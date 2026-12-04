@@ -64,7 +64,7 @@ public class GuestLinkGrantListingTests : IDisposable
     public async Task Both_listings_show_only_the_scopes_a_guest_can_hold()
     {
         var sessionCache = new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()));
-        var revocation = new GrantRevocationService(sessionCache);
+        var revocation = new GrantRevocationService(sessionCache, new MemoryCache(new MemoryCacheOptions()));
 
         var guestLinks = await new GuestLinkService(
                 _dbContext.AsFactory(), new OAuthGrantRepository(_dbContext.AsFactory()), sessionCache, revocation, TimeProvider.System, NullLogger<GuestLinkService>.Instance)

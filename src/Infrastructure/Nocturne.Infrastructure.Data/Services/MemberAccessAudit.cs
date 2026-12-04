@@ -40,7 +40,9 @@ internal sealed record MemberAccessTeam(Guid Id, string Name);
 /// one <see cref="AuthAuditEventType.DeviceCredentialCapped"/> row, and a guest link that removing the
 /// member revoked is one <see cref="AuthAuditEventType.GuestLinkRevoked"/> row, each naming the grant
 /// under <c>grant</c> (a cap also its new expiry under <c>expires_at</c>), with the member as the
-/// target; a member invite that removing the member revoked is one
+/// target; a public year-in-review link that removing the member revoked is one
+/// <see cref="AuthAuditEventType.WrappedLinkRevoked"/> row naming the link under <c>link</c>, with the
+/// member as the target; a member invite that removing the member revoked is one
 /// <see cref="AuthAuditEventType.MemberInviteRevoked"/> row naming the invite under <c>invite</c>, with
 /// the member as the target. A device credential whose expiry was removed is one
 /// <see cref="AuthAuditEventType.DeviceCredentialKept"/> row with its maker as the target. Every row's details carry <c>kind</c> = <c>tenant</c>, and <c>invite</c> when an invite
@@ -64,6 +66,7 @@ internal static class MemberAccessAudit
     internal const string GrantKey = "grant";
     internal const string ExpiresAtKey = "expires_at";
     internal const string InviteKey = "invite";
+    internal const string LinkKey = "link";
     internal const string TwentyFourHours = "24_hours";
     internal const string FullHistory = "full";
     internal const string HowKey = "how";
@@ -237,6 +240,18 @@ internal static class MemberAccessAudit
         Add(db, AuthAuditEventType.GuestLinkRevoked, tenantId, memberSubjectId, new Dictionary<string, object?>
         {
             [GrantKey] = grantId.ToString(),
+            [AuthAuditKind.Key] = AuthAuditKind.Tenant,
+        }, source: null);
+
+    /// <summary>
+    /// Stages one <see cref="AuthAuditEventType.WrappedLinkRevoked"/> row for a public year-in-review link the
+    /// member made, revoked because the member was removed.
+    /// </summary>
+    public static void StageWrappedLinkRevoked(
+        NocturneDbContext db, Guid tenantId, Guid memberSubjectId, Guid linkId) =>
+        Add(db, AuthAuditEventType.WrappedLinkRevoked, tenantId, memberSubjectId, new Dictionary<string, object?>
+        {
+            [LinkKey] = linkId.ToString(),
             [AuthAuditKind.Key] = AuthAuditKind.Tenant,
         }, source: null);
 

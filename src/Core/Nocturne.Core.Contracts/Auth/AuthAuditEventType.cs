@@ -156,6 +156,12 @@ public static class AuthAuditEventType
     public const string WrappedLinkDeleted = "wrapped_link_deleted";
 
     /// <summary>
+    /// Event type when removing a member revokes a public year-in-review link they made. The target is the member;
+    /// the details name the link under <c>link</c>.
+    /// </summary>
+    public const string WrappedLinkRevoked = "wrapped_link_revoked";
+
+    /// <summary>
     /// Event type when a session has expired.
     /// </summary>
     public const string SessionExpired = "session_expired";

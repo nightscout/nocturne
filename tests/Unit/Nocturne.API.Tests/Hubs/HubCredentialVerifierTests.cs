@@ -398,7 +398,7 @@ public class HubCredentialVerifierTests
         var contexts = _contexts.AsNocturneFactory();
         var sessions = new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()));
         var links = new GuestLinkService(
-            contexts, new OAuthGrantRepository(contexts), sessions, new GrantRevocationService(sessions),
+            contexts, new OAuthGrantRepository(contexts), sessions, new GrantRevocationService(sessions, new MemoryCache(new MemoryCacheOptions())),
             TimeProvider.System, NullLogger<GuestLinkService>.Instance);
         _guestLinks
             .Setup(g => g.ValidateSessionAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
@@ -438,7 +438,7 @@ public class HubCredentialVerifierTests
         {
             var grants = new OAuthGrantRepository(unit);
             var handedOut = await grants.GetLiveGuestLinksCreatedByAsync(_subject, DateTime.UtcNow, CancellationToken.None);
-            await new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())))
+            await new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions()))
                 .StageAsync(unit, handedOut, DateTime.UtcNow, CancellationToken.None);
             await unit.Context.SaveChangesAsync();
         }

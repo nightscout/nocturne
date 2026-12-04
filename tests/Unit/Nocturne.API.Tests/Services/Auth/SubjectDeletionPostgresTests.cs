@@ -153,7 +153,7 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
     {
         var contexts = Contexts(site.Tenant);
         return new GuestLinkService(
-            contexts, new OAuthGrantRepository(contexts), _sessions, new GrantRevocationService(_sessions),
+            contexts, new OAuthGrantRepository(contexts), _sessions, new GrantRevocationService(_sessions, new MemoryCache(new MemoryCacheOptions())),
             TimeProvider.System, NullLogger<GuestLinkService>.Instance);
     }
 
@@ -164,7 +164,7 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
             contexts,
             new SubjectRepository(contexts, AccountLinkRoutes.Off),
             AccountLinkRoutes.Off,
-            new GrantRevocationService(_sessions),
+            new GrantRevocationService(_sessions, new MemoryCache(new MemoryCacheOptions())),
             new AuthAuditService(
                 contexts, new HttpContextAccessor { HttpContext = new DefaultHttpContext() }, new AuditContext(),
                 NullLogger<AuthAuditService>.Instance),

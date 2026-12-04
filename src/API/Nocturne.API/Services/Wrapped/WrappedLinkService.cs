@@ -284,11 +284,21 @@ public sealed class WrappedLinkService(
         return true;
     }
 
-    /// <summary>
-    /// Stamps <paramref name="link"/> revoked, nulls its snapshot and deletes its images and route, on
-    /// <paramref name="db"/>'s open transaction; returns the hashes of the routes removed.
-    /// </summary>
     private async Task<IReadOnlyList<string>> RevokeAsync(NocturneDbContext db, WrappedLinkEntity link, Guid? by, CancellationToken ct)
+    {
+        var hashes = await StageRevokeAsync(db, link, by, Now, ct);
+        await db.SaveChangesAsync(ct);
+        return hashes;
+    }
+
+    /// <summary>
+    /// Stamps the tracked <paramref name="link"/> revoked by <paramref name="by"/> at <paramref name="now"/> and nulls its
+    /// snapshot, for the caller's save, and deletes its images and route at once on <paramref name="db"/>'s open
+    /// transaction. Returns the hashes of the routes removed, which the caller evicts
+    /// (<see cref="WrappedPublicReader.Evict"/>) once the transaction commits. A revoked link changes nothing.
+    /// </summary>
+    internal static async Task<IReadOnlyList<string>> StageRevokeAsync(
+        NocturneDbContext db, WrappedLinkEntity link, Guid? by, DateTime now, CancellationToken ct)
     {
         if (link.RevokedAt is not null)
             return [];
@@ -296,10 +306,9 @@ public sealed class WrappedLinkService(
         var hashes = await db.WrappedLinkRoutes.Where(r => r.LinkId == link.Id).Select(r => r.TokenHash).ToListAsync(ct);
         await db.WrappedLinkImages.Where(i => i.LinkId == link.Id).ExecuteDeleteAsync(ct);
         await db.WrappedLinkRoutes.Where(r => r.LinkId == link.Id).ExecuteDeleteAsync(ct);
-        link.RevokedAt = Now;
+        link.RevokedAt = now;
         link.RevokedBySubjectId = by;
         link.Payload = null;
-        await db.SaveChangesAsync(ct);
         return hashes;
     }
 
