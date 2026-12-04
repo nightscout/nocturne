@@ -58,8 +58,9 @@ const flatText = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").tr
 /** The labels the slide marks, placed in the pixels of the chart's box. */
 function labelsOf(root: Element, box: DOMRect): CardLabel[] {
   const labels: CardLabel[] = [];
-  for (const group of root.querySelectorAll(`[${CARD_LABELS}]`)) {
-    const tone: Tone = group.getAttribute(CARD_LABELS) === "accent" ? "accent" : "muted";
+  // A mark inside another (the best month among the months) sets only its own tone.
+  const groups = [...root.querySelectorAll(`[${CARD_LABELS}]`)].filter((el) => !el.parentElement?.closest(`[${CARD_LABELS}]`));
+  for (const group of groups) {
     const texts = [group, ...group.querySelectorAll("*")].filter((el) =>
       [...el.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim()),
     );
@@ -67,14 +68,19 @@ function labelsOf(root: Element, box: DOMRect): CardLabel[] {
     const leaves = texts.filter((el) => !texts.some((outer) => outer !== el && outer.contains(el)));
     for (const leaf of leaves) {
       const text = flatText(leaf);
-      const rect = leaf.getBoundingClientRect();
-      if (!text || rect.width <= 0) continue;
+      // The words, not their box: a label centred in a wide cell starts where its text does.
+      const range = document.createRange();
+      range.selectNodeContents(leaf);
+      const lines = [...range.getClientRects()].filter((line) => line.width > 0);
+      const first = lines[0];
+      if (!text || !first) continue;
       const style = getComputedStyle(leaf);
       const size = parseFloat(style.fontSize) || 12;
+      const tone: Tone = leaf.closest(`[${CARD_LABELS}]`)?.getAttribute(CARD_LABELS) === "accent" ? "accent" : "muted";
       labels.push({
         text,
-        x: rect.left - box.left,
-        y: rect.top - box.top + (rect.height - size) / 2 + size * 0.8,
+        x: Math.min(...lines.map((line) => line.left)) - box.left,
+        y: first.top - box.top + (first.height - size) / 2 + size * 0.8,
         size,
         weight: parseInt(style.fontWeight, 10) || 500,
         tone,
@@ -82,6 +88,16 @@ function labelsOf(root: Element, box: DOMRect): CardLabel[] {
     }
   }
   return labels;
+}
+
+/**
+ * Ends the slide's entrances, which a card would otherwise catch part way through their rise: the
+ * story holds still under the share view, so the slide only reaches the state it was heading for.
+ */
+function settle(root: Element) {
+  for (const animation of root.getAnimations({ subtree: true })) {
+    if (Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity)) animation.finish();
+  }
 }
 
 /** The words the slide marks as its note, in reading order. */
@@ -99,10 +115,11 @@ export function plotOf(
   registry: Registry,
   slide: WrappedSlide = entry.slide,
 ): CardPlot | null {
+  const root = slideRoot(entry, registry);
+  if (root) settle(root);
   const reg = registry.for(entry);
   const box = reg?.el.getBoundingClientRect();
   if (!reg || !box || box.width <= 0 || box.height <= 0) return null;
-  const root = slideRoot(entry, registry);
   return {
     build: cardBuild(slide, story) ?? reg.build,
     box: { w: box.width, h: box.height },

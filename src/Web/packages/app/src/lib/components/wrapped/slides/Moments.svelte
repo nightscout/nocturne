@@ -129,7 +129,7 @@
       {/each}
       <div data-card-labels class="letters letters-12 text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
         {#each Array.from({ length: 12 }, (_, i) => i + 1) as m (m)}
-          <span class:best={m === month.month}>{monthText(m, "narrow")}</span>
+          <span class:best={m === month.month} data-card-labels={m === month.month ? "accent" : undefined}>{monthText(m, "narrow")}</span>
         {/each}
       </div>
     </div>

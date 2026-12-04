@@ -25,7 +25,7 @@
   } = $props();
 </script>
 
-<div class="dark relative wrap-break-word w-(--w) h-(--h)" style:--w="{width}px" style:--h="{height}px">
+<div class="dark relative w-(--w) h-(--h)" style:--w="{width}px" style:--h="{height}px">
   <section class="absolute inset-0" data-story-slide {@attach slideSection(entry)}>
     {#if card}
       <ChapterCard chapter={card.chapter} title={card.title} slide={entry} />

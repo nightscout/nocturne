@@ -360,14 +360,18 @@
     window.open(href, "_blank", "noopener,noreferrer");
   }
 
-  function changeMastodon() {
+  /** Set by the menu choice that opens the server's field, which then takes the focus from the menu. */
+  let focusMastodon = false;
+
+  function askForServer() {
     mastodonInput = mastodon ?? "";
     askingMastodon = true;
+    focusMastodon = true;
   }
 
-  /** A menu choice that opens the server's field gives focus to it, not back to the menu's button. */
   function afterMenu(event: Event) {
-    if (!askingMastodon) return;
+    if (!focusMastodon) return;
+    focusMastodon = false;
     event.preventDefault();
     void tick().then(() => mastodonField?.focus());
   }
@@ -379,6 +383,8 @@
    */
   function holdKeys(event: KeyboardEvent) {
     if (!open) return;
+    // The More menu opens outside the view and handles its own keys: Escape closes only the menu.
+    if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
     if (event.key === KEY_CLOSE) {
       event.preventDefault();
       event.stopPropagation();
@@ -520,13 +526,13 @@
                     {#each intents as intent (intent.platform)}
                       <DropdownMenu.Item onSelect={() => post(intent.href)}>{intent.name}</DropdownMenu.Item>
                     {/each}
-                    <DropdownMenu.Item onSelect={() => (mastodonLink ? post(mastodonLink.href) : (askingMastodon = true))}>
+                    <DropdownMenu.Item onSelect={() => (mastodonLink ? post(mastodonLink.href) : askForServer())}>
                       Mastodon
                     </DropdownMenu.Item>
                   </DropdownMenu.Group>
                   {#if mastodon}
                     <DropdownMenu.Separator />
-                    <DropdownMenu.Item onSelect={changeMastodon}>Change Mastodon server</DropdownMenu.Item>
+                    <DropdownMenu.Item onSelect={askForServer}>Change Mastodon server</DropdownMenu.Item>
                   {/if}
                 </DropdownMenu.Content>
               </DropdownMenu.Root>

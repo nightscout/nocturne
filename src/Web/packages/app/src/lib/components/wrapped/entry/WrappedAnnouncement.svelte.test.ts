@@ -86,7 +86,7 @@ describe("WrappedAnnouncement", () => {
     await expect.element(announcement()).not.toBeInTheDocument();
 
     tour.tipShown = false;
-    await expect.element(announcement()).toBeVisible({ timeout: 4000 });
+    await expect.element(announcement(), { timeout: 4000 }).toBeVisible();
 
     tour.tipShown = true;
     await new Promise((done) => setTimeout(done, 100));

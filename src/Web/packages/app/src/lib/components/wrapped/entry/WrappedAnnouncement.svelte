@@ -1,6 +1,6 @@
 <!--
   Says once that the year in review is open. Kept with the coach marks, per person per tenant, for
-  one year: opening the review and closing the dialog both count as seen. It waits until no coach
+  one year: opening the review, here or anywhere else, and closing the dialog all count as seen. It waits until no coach
   mark tip is on screen, so it never opens over a tour.
 -->
 <script lang="ts">
@@ -12,6 +12,7 @@
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { CHAPTERS } from "../engine/chapters.js";
   import { makeStars } from "../engine/field.js";
+  import { announcementKey } from "./announcement.js";
   import { openWrapped } from "./availability.svelte.js";
 
   interface Props {
@@ -26,7 +27,7 @@
 
   const wrapped = openWrapped(() => allowed);
   const marksQuery = $derived(wrapped.year ? getAll() : null);
-  const markKey = $derived(wrapped.year ? `wrapped.announce.${wrapped.year}` : null);
+  const markKey = $derived(wrapped.year ? announcementKey(wrapped.year) : null);
 
   /** Set as the person answers, ahead of the refreshed coach marks that agree. */
   let answeredHere = $state<string | null>(null);

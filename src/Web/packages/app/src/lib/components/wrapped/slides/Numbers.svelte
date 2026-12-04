@@ -87,7 +87,7 @@
         <span class="col-label">meals you counted</span>
       </div>
     </div>
-    <p data-card-labels class="text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1800ms">{per === 1 ? "Each dot is one." : `Each dot is ${numberText(per)}.`}</p>
+    <p data-card-note class="text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1800ms">{per === 1 ? "Each dot is one." : `Each dot is ${numberText(per)}.`}</p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Loop && slide.loop}
   {@const changes = slide.loop.changes ?? 0}

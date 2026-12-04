@@ -517,6 +517,43 @@ describe("ShareDialog: the public link", () => {
     }
   });
 
+  it("leaves the More menu its keys: Escape closes only the menu, and Space chooses", async () => {
+    const opened = vi.spyOn(window, "open").mockReturnValue(null);
+    drawn.links = [linkOf()];
+    render(ShareDialog, { entry: kit, story });
+    await trigger().click();
+    const more = dialog().getByRole("button", { name: "More" });
+
+    await more.click();
+    await expect.element(page.getByRole("menu")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+    await expect.element(dialog()).toBeVisible();
+
+    await more.click();
+    (page.getByRole("menuitem", { name: "Bluesky" }).element() as HTMLElement).focus();
+    await userEvent.keyboard(" ");
+    expect(opened).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("bsky.app"), "_blank", "noopener,noreferrer");
+    await expect.element(dialog()).toBeVisible();
+  });
+
+  it("gives the focus to the Mastodon field only when the menu choice opened it", async () => {
+    vi.spyOn(window, "open").mockReturnValue(null);
+    drawn.links = [linkOf()];
+    render(ShareDialog, { entry: kit, story });
+    await trigger().click();
+    const more = dialog().getByRole("button", { name: "More" });
+    await more.click();
+    await page.getByRole("menuitem", { name: "Mastodon", exact: true }).click();
+    const server = dialog().getByLabelText("Your Mastodon server");
+    await expect.element(server).toHaveFocus();
+
+    await more.click();
+    await page.getByRole("menuitem", { name: "X", exact: true }).click();
+
+    await expect.element(more).toHaveFocus();
+  });
+
   it("fits a phone's width with the link and its actions shown", async () => {
     await page.viewport(390, 844);
     const undo = stubNavigator({ share: vi.fn(), canShare: () => true });

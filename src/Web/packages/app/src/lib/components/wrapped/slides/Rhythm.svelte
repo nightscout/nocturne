@@ -102,7 +102,7 @@
         <div data-card-labels class="grid text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise top-(--top)" style:--d="1500ms" style:--top="{(1 - level(p, SWARM.lo, SWARM.hi)) * 100}%"><span>{p}%</span></div>
       {/each}
       <div data-card-labels class="letters text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
-        {#each [1, 2, 3, 4, 5, 6, 7] as d (d)}<span class:best={d === weekday}>{weekdayText(d, "short")}</span>{/each}
+        {#each [1, 2, 3, 4, 5, 6, 7] as d (d)}<span class:best={d === weekday} data-card-labels={d === weekday ? "accent" : undefined}>{weekdayText(d, "short")}</span>{/each}
       </div>
     </div>
     <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">

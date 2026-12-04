@@ -7,10 +7,12 @@
     type WrappedSlide,
     type WrappedStory,
   } from "@nocturne/api-client";
+  import { updateStatus } from "#lib/api/generated/coachMarks.generated.remote.js";
   import { getAvailability, getStory } from "#lib/api/generated/wrappeds.generated.remote.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import StoryPlayer from "#lib/components/wrapped/engine/StoryPlayer.svelte";
+  import { announcementKey } from "#lib/components/wrapped/entry/announcement.js";
   import { chapterTitle } from "#lib/components/wrapped/engine/chapter-titles.svelte.js";
   import type { FieldDot } from "#lib/components/wrapped/engine/dot-field.svelte.js";
   import { storyChapters, storyEntries, type SlideEntry, type StoryEntry } from "#lib/components/wrapped/engine/story.js";
@@ -21,6 +23,20 @@
   import { dayMonthYearText, parseIsoDate } from "#lib/components/wrapped/slides/story-format.js";
 
   const availability = getAvailability();
+
+  /** Opening the review is seeing the announcement that it is ready, so it is not made again. */
+  $effect(() => {
+    // A failed load is the boundary's to show; only a failed write is this one's.
+    void Promise.resolve(availability).then(
+      (status) => {
+        if (!status.available || !status.year) return;
+        updateStatus({ key: announcementKey(status.year), request: { status: "completed" } }).catch((err: unknown) =>
+          console.error("Failed to keep the year in review announcement as seen:", err),
+        );
+      },
+      () => undefined,
+    );
+  });
 
   let paused = $state(false);
   /** Whether the story was paused before the share view opened, to leave it that way after. */
