@@ -225,6 +225,14 @@ public static class WrappedLoop
     }
 
     /// <summary>
+    /// Whether <c>[from, to)</c> holds automatic boluses but no algorithm temp basal. Every loop that gives automatic
+    /// boluses also sets temps, so their absence means the temp basal records were not copied (a relay connector may
+    /// leave them out), not that the schedule ran; what the schedule fill stands in for is then not known.
+    /// </summary>
+    public static bool AlgorithmTempsMissing(IEnumerable<TempBasal> tempBasals, IEnumerable<InsulinDose> doses, long from, long to) =>
+        doses.Any(d => d.Automatic && d.Mills >= from && d.Mills < to) && AlgorithmTempStarts(tempBasals, from, to).Count == 0;
+
+    /// <summary>
     /// The algorithm's temp basal records starting in <c>[from, to)</c>, once per start, each with whether it gave more
     /// than the rate it replaced: above <see cref="TempBasal.ScheduledRate"/> where both are known, else a positive
     /// <see cref="TempBasal.Percent"/>.

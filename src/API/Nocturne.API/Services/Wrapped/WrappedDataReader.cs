@@ -335,7 +335,8 @@ public sealed class WrappedDataReader(
 
     /// <summary>
     /// Every stream with a record in the window, named and classed as the connections list names its streams
-    /// (<see cref="DataSourceService.DescribeStream"/>), with its records in the window.
+    /// (<see cref="DataSourceService.DescribeStream"/>), with its records in the window; not one named by a relay
+    /// connector (<see cref="WrappedOtherFacts.IsRelay"/>).
     /// </summary>
     /// <remarks>
     /// The buckets run from the window's start on; each counts apart the rows from its second bound on, which is
@@ -352,11 +353,10 @@ public sealed class WrappedDataReader(
         [
             .. buckets
                 .GroupBy(b => (b.DataSource, b.Device))
-                .Select(g =>
-                {
-                    var described = DataSourceService.DescribeStream(g.Key.DataSource, g.Key.Device, androidAps);
-                    return new WrappedOtherFacts.SourceSeen(described.Name, described.Category, g.Sum(b => b.Count - b.CountLast24Hours));
-                })
+                .Select(g => (Described: DataSourceService.DescribeStream(g.Key.DataSource, g.Key.Device, androidAps), Buckets: g))
+                .Where(s => !WrappedOtherFacts.IsRelay(s.Described))
+                .Select(s => new WrappedOtherFacts.SourceSeen(
+                    s.Described.Name, s.Described.Category, s.Buckets.Sum(b => b.Count - b.CountLast24Hours)))
                 .Where(s => s.Records > 0),
         ];
     }

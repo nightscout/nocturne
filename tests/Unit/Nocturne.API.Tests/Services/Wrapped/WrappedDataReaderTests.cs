@@ -4,6 +4,7 @@ using Moq;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Wrapped;
 using Nocturne.Core.Clinical.Wrapped;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Glucose;
@@ -230,6 +231,30 @@ public class WrappedDataReaderTests
         sources.Sources.Should().ContainSingle()
             .Which.Should().Be(new WrappedOtherFacts.SourceSeen("Mums Iphone", "unknown", 850),
                 "the rows from the window's end on are not the window's, and a stream with none in it is left out");
+    }
+
+    [Fact]
+    public async Task AStreamARelayConnectorCopiedWithNoDeviceOfItsOwnIsNotASource()
+    {
+        var harness = new Harness();
+        WriterBucket Bucket(string dataSource, string? device = null) => new("SensorGlucose", null, dataSource, device, 100, 0, To, From);
+        harness.SourceData.Setup(s => s.WriterBucketsAsync(From, To, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                Bucket(DataSources.NocturneRemoteConnector),
+                Bucket(DataSources.NightscoutConnector),
+                Bucket(DataSources.TidepoolConnector),
+                Bucket(DataSources.GlookoConnector),
+                Bucket(DataSources.NocturneRemoteConnector, "xDrip-DexcomG6"),
+                Bucket(DataSources.DexcomConnector),
+                Bucket(DataSources.OuraConnector),
+            ]);
+
+        var sources = await harness.ReadAsync(Scopes(Scope.GlucoseRead, Scope.DevicesRead));
+
+        sources.Sources.Select(s => s.Name).Should().BeEquivalentTo(
+            ["xDrip+", "Dexcom", "Oura"],
+            "a relayed record that names its device still shows that device, and other connectors are the person's kit");
     }
 
     [Fact]

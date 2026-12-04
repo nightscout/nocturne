@@ -1,6 +1,7 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Wrapped;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using static Nocturne.Core.Clinical.Tests.Wrapped.WrappedTherapyFixtures;
 
 namespace Nocturne.Core.Clinical.Tests.Wrapped;
@@ -136,6 +137,51 @@ public class WrappedTherapyCountsTests
         known.SharedWork.Should().NotBeNull();
         unknown.Teacup.Should().BeNull();
         unknown.SharedWork.Should().BeNull();
+    }
+
+    private static WrappedTherapyResults OnTheSchedule(bool automaticBoluses, bool algorithmTemps)
+    {
+        List<InsulinDose> doses = [Manual(At(1, 8), 100), Manual(At(1, 12), 2)];
+        if (automaticBoluses)
+            doses.AddRange([Automatic(At(1, 2), 1), Automatic(At(1, 14), 0.5)]);
+        List<TempBasal> temps = [Temp(From, From + 4 * Day, 1.0, origin: TempBasalOrigin.Scheduled)];
+        if (algorithmTemps)
+            temps.Add(Temp(At(1, 3), At(1, 4), 2.0));
+        return WrappedTherapy.Calculate(new WrappedTherapyInputs
+        {
+            Zone = TimeZoneInfo.Utc,
+            From = From,
+            To = To,
+            Doses = doses,
+            TempBasals = temps,
+        });
+    }
+
+    [Fact]
+    public void Totals_of_insulin_are_left_out_when_the_loop_bolused_but_no_algorithm_temp_was_recorded()
+    {
+        var result = OnTheSchedule(automaticBoluses: true, algorithmTemps: false);
+
+        result.SharedWork.Should().BeNull("the temps the loop set were not copied, so the schedule did not run");
+        result.Teacup.Should().BeNull();
+    }
+
+    [Fact]
+    public void Totals_of_insulin_are_kept_when_the_loop_bolused_and_set_temps()
+    {
+        var result = OnTheSchedule(automaticBoluses: true, algorithmTemps: true);
+
+        result.SharedWork.Should().NotBeNull();
+        result.Teacup.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void The_teacup_is_kept_on_the_schedule_with_no_automatic_doses_and_no_temps()
+    {
+        var result = OnTheSchedule(automaticBoluses: false, algorithmTemps: false);
+
+        result.Teacup.Should().Be(new WrappedTeacupResult(198, 2.0), "96 U of schedule and 102 U of boluses");
+        result.SharedWork.Should().BeNull("no loop delivered anything");
     }
 
     [Fact]

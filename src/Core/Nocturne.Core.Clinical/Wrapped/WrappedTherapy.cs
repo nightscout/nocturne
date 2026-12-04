@@ -41,7 +41,7 @@ public sealed record WrappedTherapyInputs
     /// <summary>
     /// Whether <see cref="TempBasals"/> and <see cref="BasalInjections"/> hold all the basal delivered: false when the
     /// schedule over the time the records leave to it is not known. The facts that total insulin (teacup, shared work)
-    /// are then left out rather than counted short.
+    /// are then left out rather than counted short, as they are when <see cref="WrappedLoop.AlgorithmTempsMissing"/>.
     /// </summary>
     public bool BasalComplete { get; init; } = true;
 
@@ -94,18 +94,20 @@ public static class WrappedTherapy
     {
         var insulin = WrappedInsulin.Build(inputs.TempBasals, inputs.Doses, inputs.To, inputs.Suspensions);
         var meals = WrappedMeals.Analyse(inputs.Glucose, inputs.Carbs, inputs.Doses, inputs.Steps, inputs.Zone, inputs.From, inputs.To);
+        var basalComplete = inputs.BasalComplete
+            && !WrappedLoop.AlgorithmTempsMissing(inputs.TempBasals, inputs.Doses, inputs.From, inputs.To);
         return new WrappedTherapyResults(
             WrappedKit.Calculate(inputs.DeviceEvents, inputs.From, inputs.To),
             WrappedTherapyCounts.Decisions(inputs.Doses, inputs.Carbs, inputs.From, inputs.To),
             WrappedLoop.Loop(inputs.TempBasals, insulin, inputs.Glucose, inputs.Carbs, inputs.From, inputs.To),
-            inputs.BasalComplete ? WrappedLoop.SharedWork(insulin, inputs.Zone, inputs.From, inputs.To) : null,
+            basalComplete ? WrappedLoop.SharedWork(insulin, inputs.Zone, inputs.From, inputs.To) : null,
             WrappedLoop.BusyNight(inputs.TempBasals, inputs.Doses, inputs.Glucose, inputs.Zone, inputs.From, inputs.To),
             WrappedMeals.SteadyMeals(meals),
             WrappedMeals.PreBolus(meals),
             WrappedMeals.Walks(meals),
             WrappedTherapyCounts.CarbNumber(inputs.Carbs, inputs.From, inputs.To),
             WrappedTherapyCounts.SignatureBolus(inputs.Doses, inputs.From, inputs.To),
-            inputs.BasalComplete ? WrappedTherapyCounts.Teacup(insulin, inputs.BasalInjections, inputs.From, inputs.To) : null,
+            basalComplete ? WrappedTherapyCounts.Teacup(insulin, inputs.BasalInjections, inputs.From, inputs.To) : null,
             meals.Summary);
     }
 }
