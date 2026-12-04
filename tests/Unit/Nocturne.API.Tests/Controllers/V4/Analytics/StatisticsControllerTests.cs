@@ -1800,7 +1800,7 @@ public partial class StatisticsControllerTests
     }
 
     [Fact]
-    public async Task GetMultiPeriodStatistics_WithOnlyProfileBasal_CountsTheProfileAsScheduledBasal()
+    public async Task GetMultiPeriodStatistics_WithOnlyProfileBasal_CountsTheProfileAsScheduledBasalButNotAsBasalRecords()
     {
         var start = DefaultNow.UtcDateTime.AddDays(-1);
         SetupMultiPeriodWithProfile(
@@ -1820,8 +1820,8 @@ public partial class StatisticsControllerTests
         delivery.TotalBasal.Should().Be(24.6);
         delivery.ScheduledBasal.Should().Be(24.6);
         delivery.AdditionalBasal.Should().Be(0);
-        delivery.BasalCount.Should().Be(3);
-        delivery.InsulinEventCount.Should().Be(5);
+        delivery.BasalCount.Should().Be(0, "the profile's steps are not delivery records");
+        delivery.InsulinEventCount.Should().Be(2, "the two boluses");
         delivery.TotalInsulin.Should().Be(32.3);
         delivery.Tdd.Should().Be(32.3);
         delivery.BasalPercent.Should().Be(76.2);
@@ -1857,7 +1857,7 @@ public partial class StatisticsControllerTests
     }
 
     [Fact]
-    public async Task GetMultiPeriodStatistics_DoesNotCountAZeroRateProfileSegmentAsABasalEvent()
+    public async Task GetMultiPeriodStatistics_WithOnlyProfileBasal_CountsNoProfileSegmentAsABasalRecord()
     {
         var start = DefaultNow.UtcDateTime.AddDays(-1);
         SetupMultiPeriodWithProfile(
@@ -1869,8 +1869,8 @@ public partial class StatisticsControllerTests
         var delivery = await MultiPeriodLastDayDelivery();
 
         delivery.ScheduledBasal.Should().Be(9.6);
-        delivery.BasalCount.Should().Be(1);
-        delivery.InsulinEventCount.Should().Be(1);
+        delivery.BasalCount.Should().Be(0);
+        delivery.InsulinEventCount.Should().Be(0);
     }
 
     [Fact]

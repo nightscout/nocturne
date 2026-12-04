@@ -23,6 +23,13 @@ public enum InsulinActionTimeSource
 /// <param name="Source">Where <paramref name="Hours"/> comes from.</param>
 /// <param name="Hours">The action time in hours; null when <see cref="InsulinActionTimeSource.Unset"/>.</param>
 /// <param name="PrimaryInsulinName">
-/// The current primary bolus insulin, whether or not its action time is the one in use.
+/// The current primary bolus insulin, whether or not its action time is the one in use. With no
+/// primary and nothing setting an action time, a current bolus insulin: one that has an action time
+/// before one that has none, since making it primary is all it takes for its time to be used.
 /// </param>
-public record InsulinActionTime(InsulinActionTimeSource Source, double? Hours, string? PrimaryInsulinName);
+/// <param name="InsulinNotPrimary">
+/// True when <paramref name="PrimaryInsulinName"/> names a bolus insulin that has an action time but
+/// is not primary.
+/// </param>
+public record InsulinActionTime(
+    InsulinActionTimeSource Source, double? Hours, string? PrimaryInsulinName, bool InsulinNotPrimary = false);

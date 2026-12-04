@@ -43,7 +43,7 @@ public class TeamsControllerTests
 
     public TeamsControllerTests() =>
         _subjects.Setup(s => s.GetSignInStateAsync(Caller, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SubjectSignInState(IsActive: true, IsPlatformAdmin: false));
+            .ReturnsAsync(new SubjectSignInState(IsActive: true, IsPlatformAdmin: false, Nocturne.Core.Models.Authorization.SubjectKind.Local));
 
     private static IEnumerable<MethodInfo> Actions => typeof(TeamsController)
         .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
@@ -297,7 +297,7 @@ public class TeamsControllerTests
     public async Task An_inactive_subject_is_refused_every_action_that_mints_a_link_and_nothing_is_stored()
     {
         _subjects.Setup(s => s.GetSignInStateAsync(Caller, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SubjectSignInState(IsActive: false, IsPlatformAdmin: false));
+            .ReturnsAsync(new SubjectSignInState(IsActive: false, IsPlatformAdmin: false, Nocturne.Core.Models.Authorization.SubjectKind.Local));
         var controller = Controller(Session());
 
         IActionResult[] results =
@@ -329,7 +329,7 @@ public class TeamsControllerTests
     public async Task An_active_subject_is_not_refused_by_the_state_read()
     {
         _subjects.Setup(s => s.GetSignInStateAsync(Caller, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SubjectSignInState(IsActive: true, IsPlatformAdmin: false));
+            .ReturnsAsync(new SubjectSignInState(IsActive: true, IsPlatformAdmin: false, Nocturne.Core.Models.Authorization.SubjectKind.Local));
         _teams.Setup(t => t.CreateInviteAsync(TeamId, Caller, It.IsAny<NewTeamInvite>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Guid.CreateVersion7());
 
@@ -637,7 +637,7 @@ public class TeamsControllerTests
         new TenantRecord(site, "site", "Site", true, false, false, false, null, null, null, null, null,
             null, null, null, null, null, null, DateTime.UtcNow, DateTime.UtcNow, null),
         new TenantMemberRecord(
-            Guid.CreateVersion7(), site, Caller, "Sam", null, true, false, false, false, false,
+            Guid.CreateVersion7(), site, Caller, "Sam", null, true, false, false, Nocturne.Core.Models.Authorization.SubjectKind.Local, null, false, false,
             [new TenantMemberRoleRecord(Guid.CreateVersion7(), "Owner", RoleSeeds.Owner, [Scope.FullAccess])],
             null, null, null, false, null, null, null, DateTime.UtcNow, []));
 

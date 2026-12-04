@@ -191,9 +191,9 @@
   const canOpenAsCustom = $derived(!!page.data.user && satisfiesAllScopes(page.data.effectivePermissions ?? [], ["reports.read"]));
   const openAsCustomHref = $derived(resolve("/(authenticated)/reports/custom/new") + openAsCustomQuery("comparison", {}, committed));
 
-  const reasons = new Set<string>(Object.values(TimeZoneUnavailableReason));
+  /** The run's reason for having no time zone, when it is one the note knows. */
   function timeZoneReason(reason: string | null | undefined): TimeZoneUnavailableReason | null {
-    return reason && reasons.has(reason) ? (reason as TimeZoneUnavailableReason) : null;
+    return Object.values(TimeZoneUnavailableReason).find((known) => known === reason) ?? null;
   }
 
   // Only the compared windows need reloading; labels are excluded.

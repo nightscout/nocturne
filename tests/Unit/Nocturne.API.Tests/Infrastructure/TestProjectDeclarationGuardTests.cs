@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Infrastructure;
 
@@ -17,7 +18,7 @@ public class TestProjectDeclarationGuardTests
     {
         var undeclared = ProjectsUnderTests()
             .Where(path => ReferencesTestSdk(XDocument.Load(path)) && !DeclaresTestProject(XDocument.Load(path)))
-            .Select(path => Path.GetRelativePath(RepoSources.Root, path).Replace('\\', '/'))
+            .Select(path => Path.GetRelativePath(RepoTree.Root, path).Replace('\\', '/'))
             .ToList();
 
         undeclared.Should().BeEmpty("a test project without <IsTestProject>true</IsTestProject> is skipped by CI's unit job");
@@ -45,7 +46,7 @@ public class TestProjectDeclarationGuardTests
     }
 
     private static IEnumerable<string> ProjectsUnderTests() =>
-        RepoSources.EnumerateFiles(Path.Combine(RepoSources.Root, "tests"), "*.csproj");
+        RepoTree.EnumerateFiles(Path.Combine(RepoTree.Root, "tests"), "*.csproj");
 
     private static bool ReferencesTestSdk(XDocument project) =>
         project.Descendants("PackageReference")

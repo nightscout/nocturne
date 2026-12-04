@@ -1,36 +1,43 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.EventParser;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Tandem.Mappers;
 
 /// <summary>
-/// Maps the most recent Tandem daily-basal event in a window to a <see cref="DeviceStatus"/> snapshot
+/// Maps the newest Tandem daily-basal event in a window, by the pump's sequence, to a <see cref="DeviceStatus"/> snapshot
 /// carrying pump battery and IOB. Mirrors <c>tconnectsync</c>'s <c>process_device_status.py</c>,
 /// including its battery-charge-percent computation.
 /// </summary>
-public sealed class TandemDeviceStatusMapper(ILogger logger, TandemTimeResolver time)
+public sealed class TandemDeviceStatusMapper(ILogger logger, TandemPumpClock clock, string pump)
 {
+    private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<TandemConnectorConfiguration>();
+
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-    private readonly TandemTimeResolver _time = time ?? throw new ArgumentNullException(nameof(time));
+    private readonly TandemPumpClock _clock = clock ?? throw new ArgumentNullException(nameof(clock));
 
     public List<DeviceStatus> Map(IEnumerable<TandemPumpEvent> events)
     {
         var latest = events
             .Where(e => e.Name == "LID_DAILY_BASAL")
-            .OrderByDescending(e => e.RawTimestampSeconds)
+            .OrderByDescending(e => (e.SequenceGroup, e.SeqNum))
             .FirstOrDefault();
 
         if (latest == null)
             return [];
 
-        var (utc, utcOffset) = _time.Resolve(latest.RawTimestampSeconds);
+        var (utc, utcOffset) = _clock.Resolve(latest);
         var batteryPercent = BatteryChargePercent(latest);
         var voltage = (latest.Num("batteryLipoMilliVolts") ?? 0) / 1000.0;
 
         var status = new DeviceStatus
         {
+            // A status is stored under its id across the tenant, and two pumps can write the same
+            // sequence numbers, so the id names the pump (its assignment id) as well as the event.
+            Id = LegacyIds.Of("devicestatus", pump, TandemMapHelpers.EventKey(latest)),
             Device = TandemMapHelpers.Source,
             Mills = utc.ToMills(),
             CreatedAt = utc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
@@ -51,6 +58,12 @@ public sealed class TandemDeviceStatusMapper(ILogger logger, TandemTimeResolver 
         _logger.LogDebug("Mapped Tandem device status (battery {Percent:P0})", batteryPercent);
         return [status];
     }
+
+    /// <summary>
+    /// The id a status of <paramref name="dailyBasal"/> was stored under before its id named the pump.
+    /// </summary>
+    internal static string IdWithoutPump(TandemPumpEvent dailyBasal) =>
+        LegacyIds.Of("devicestatus", TandemMapHelpers.EventKey(dailyBasal));
 
     /// <summary>
     /// Battery charge percent from the MSB/LSB raw fields:

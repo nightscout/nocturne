@@ -9,6 +9,8 @@ using Nocturne.Connectors.CareLink.Services;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Infrastructure.Outbound;
+using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -152,10 +154,26 @@ public class CareLinkAuthTokenProviderRetryTests
         handler.TokenPosts.Should().Be(1);
     }
 
+    /// <summary>
+    ///     A token refresh Nocturne did not send is not sent again and is what the tenant is told.
+    /// </summary>
+    [Fact]
+    public async Task GetValidTokenAsync_RefreshRefused_IsSentOnceAndNamesTheRefusal()
+    {
+        const string refusal = "Refusing to reach 'carelink-login.example': the address is link-local, which no connector target should be.";
+        var handler = new FakeHttpHandler(_ => throw new OutboundRefusedException(refusal, isFinal: true));
+
+        var run = await AuthenticateAsync(handler, refreshToken: "seed-refresh-token");
+
+        run.Token.Should().BeNull();
+        handler.Requests.Should().ContainSingle();
+        run.Cache.GetSignInFailure("CareLink", run.TenantId).Should().Be(refusal);
+    }
+
     private sealed record AuthRun(string? Token, ConnectorTokenCache Cache, Guid TenantId);
 
     private static async Task<AuthRun> AuthenticateAsync(
-        CareLinkLoginHandler handler, int maxRetryAttempts = 3, string? refreshToken = null,
+        HttpMessageHandler handler, int maxRetryAttempts = 3, string? refreshToken = null,
         CancellationToken cancellationToken = default)
     {
         var tenantId = Guid.NewGuid();

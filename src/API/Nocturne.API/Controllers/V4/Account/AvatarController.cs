@@ -28,6 +28,7 @@ public class AvatarController(IAvatarStore avatarStore, ILogger<AvatarController
     /// </summary>
     [HttpPost]
     [DenyDemoSubject]
+    [DenyRemoteSession]
     [RemoteCommand]
     [RequestSizeLimit(MaxUploadBytes)]
     [ProducesResponseType(typeof(AvatarUploadResponse), StatusCodes.Status200OK)]
@@ -80,6 +81,7 @@ public class AvatarController(IAvatarStore avatarStore, ILogger<AvatarController
     /// </summary>
     [HttpDelete]
     [DenyDemoSubject]
+    [DenyRemoteSession]
     [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> Delete(CancellationToken ct)

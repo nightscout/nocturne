@@ -181,9 +181,9 @@
   let addFormulationId = $state("");
   let addName = $state("");
   let addRole = $state("");
-  let addDia = $state<number | null>(4.0);
-  let addPeak = $state<number | null>(75);
-  let addCurve = $state("rapid-acting");
+  let addDia = $state<number | null>(null);
+  let addPeak = $state<number | null>(null);
+  let addCurve = $state("");
   let addConcentration = $state<number | null>(100);
 
   let addFormulations = $derived(
@@ -196,9 +196,9 @@
     const isLongActing = addCategory === InsulinCategoryEnum.LongActing
       || addCategory === InsulinCategoryEnum.UltraLongActing;
     addRole = isLongActing ? InsulinRole.Basal : InsulinRole.Bolus;
-    addDia = isLongActing ? 24.0 : 4.0;
-    addPeak = isLongActing ? 0 : 75;
-    addCurve = isLongActing ? "bilinear" : "rapid-acting";
+    addDia = null;
+    addPeak = null;
+    addCurve = "";
     addConcentration = 100;
   }
 
@@ -206,9 +206,9 @@
     const formulation = catalog.find((f) => f.id === addFormulationId);
     if (formulation) {
       addName = formulation.name ?? "";
-      addDia = formulation.defaultDia ?? 4.0;
-      addPeak = formulation.defaultPeak ?? 75;
-      addCurve = formulation.curve ?? "rapid-acting";
+      addDia = formulation.defaultDia ?? null;
+      addPeak = formulation.defaultPeak ?? null;
+      addCurve = formulation.curve ?? "";
       addConcentration = formulation.concentration ?? 100;
     }
   }
@@ -220,9 +220,9 @@
     addFormulationId = "";
     addName = "";
     addRole = "";
-    addDia = 4.0;
-    addPeak = 75;
-    addCurve = "rapid-acting";
+    addDia = null;
+    addPeak = null;
+    addCurve = "";
     addConcentration = 100;
   }
 
@@ -630,6 +630,9 @@
               bind:formulationId={addFormulationId}
               bind:name={addName}
               bind:role={addRole}
+              bind:dia={addDia}
+              bind:peak={addPeak}
+              bind:concentration={addConcentration}
               formulations={addFormulations}
               {catalog}
               onCategoryChange={onAddCategoryChange}
@@ -644,7 +647,9 @@
             {#if addPeak != null}
               <input {...addInsulinForm.fields.peak.as("hidden", addPeak)} />
             {/if}
-            <input {...addInsulinForm.fields.curve.as("hidden", addCurve)} />
+            {#if addCurve}
+              <input {...addInsulinForm.fields.curve.as("hidden", addCurve)} />
+            {/if}
             {#if addConcentration != null}
               <input {...addInsulinForm.fields.concentration.as("hidden", addConcentration)} />
             {/if}

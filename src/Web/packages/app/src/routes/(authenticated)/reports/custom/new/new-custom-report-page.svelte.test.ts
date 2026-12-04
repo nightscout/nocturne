@@ -4,8 +4,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { liveCatalogue } from "#lib/components/reports/custom/workspace/catalogue.fixtures.js";
-import { BUILDER_KIND, BUILDER_VERSION } from "#lib/components/reports/custom/workspace/saved-state.js";
-import { runOf, statisticsTemplate } from "../custom-report-fixtures.js";
+import {
+  BUILDER_KIND,
+  BUILDER_VERSION,
+} from "#lib/components/reports/custom/workspace/saved-state.js";
+import {
+  chartTemplate,
+  runOf,
+  statisticsTemplate,
+} from "../custom-report-fixtures.js";
 import type { CustomReportCatalogue } from "@nocturne/api-client";
 
 type Spec = { panels: { id: string; tracks?: { layers: { id: string }[] }[] }[]; builder?: { kind: string; version: number; state: unknown } };
@@ -48,7 +55,8 @@ vi.mock("#lib/api/generated/customReports.generated.remote.js", () => ({
   getCustomReportCatalogue: () => remoteQuery(() => known),
   getCustomReportSignalAvailability: (arg: unknown) => remoteQuery(() => availability(arg as { hours: number })),
   getCustomReports: () => remoteQuery(() => []),
-  getCustomReportTemplates: () => remoteQuery(() => [statisticsTemplate]),
+  getCustomReportTemplates: () =>
+    remoteQuery(() => [statisticsTemplate, chartTemplate]),
   runCustomReport: remoteCommand((arg) => {
     const run = arg as { spec: Spec };
     calls.runs.push(run);
@@ -75,8 +83,6 @@ vi.mock("$app/navigation", async (importOriginal) => ({
     return Promise.resolve();
   },
   beforeNavigate: (guard: (navigation: Navigation) => void) => guards.push(guard),
-  // The page drops a hand-off's parameters from its URL once it has read them; no hand-off here asks for one.
-  replaceState: () => {},
 }));
 
 /** Runs the page's latest navigation guard, as SvelteKit does before a navigation; true when it cancels it. */
@@ -542,5 +548,118 @@ describe("the safety net of a new report", () => {
     await vi.waitFor(() => expect(calls.gotos.map(String)).toContain("/reports/custom/new-id"));
     expect(navigate("link", "/reports")).toBe(false);
     expect(localStorage.length).toBe(0);
+  });
+});
+
+describe("a ready-made report handed off to the new report page", () => {
+  beforeEach(async () => {
+    calls.runs.length = 0;
+    calls.creates.length = 0;
+    calls.gotos.length = 0;
+    guards.length = 0;
+    refusal = null;
+    runsFail = false;
+    previewErrors = [];
+    toasts.length = 0;
+    known = liveCatalogue;
+    decorate = () => {};
+    availability = ({ hours }) => ({ hours, signals: [] });
+    localStorage.clear();
+    pageState.data = { ...MEMBER };
+    pageState.url = new URL("http://localhost/reports/custom/new");
+    await page.viewport(1280, 900);
+  });
+
+  it("opens the report the link names over the link's days, and drops the link's parameters", async () => {
+    pageState.url = new URL(
+      "http://localhost/reports/custom/new?template=glucose&days=14&tab=x"
+    );
+    render(NewCustomReportPage, {});
+
+    await expect.element(page.getByTestId("report-workspace")).toBeVisible();
+    await expect
+      .element(page.getByLabelText("Report title"))
+      .toHaveValue("Glucose chart");
+    await vi.waitFor(() => expect(calls.runs.length).toBeGreaterThan(0));
+    expect(calls.runs[0].spec).toMatchObject({ range: { hours: 336 } });
+    expect(pageState.url.searchParams.has("template")).toBe(false);
+    expect(pageState.url.searchParams.has("days")).toBe(false);
+    expect(pageState.url.searchParams.get("tab")).toBe("x");
+  });
+
+  it("asks before it replaces an unsaved new report, and keeps the report until the member chooses", async () => {
+    const first = render(NewCustomReportPage, {});
+    await page.getByText("Is there a dawn rise?", { exact: true }).click();
+    await page.getByLabelText("Report title").fill("Mornings, unsaved");
+    await vi.waitFor(() => expect(localStorage.length).toBe(1));
+    first.unmount();
+
+    pageState.url = new URL(
+      "http://localhost/reports/custom/new?template=glucose&days=14"
+    );
+    render(NewCustomReportPage, {});
+
+    const question = page.getByTestId("draft-conflict");
+    await expect
+      .element(question)
+      .toHaveTextContent(
+        'You have unsaved changes to a new report. Opening "Glucose chart" replaces them.'
+      );
+    await expect
+      .element(page.getByLabelText("Report title"))
+      .toHaveValue("Mornings, unsaved");
+    expect(pageState.url.searchParams.has("template")).toBe(false);
+
+    await question.getByRole("button", { name: "Discard my changes" }).click();
+    await expect
+      .element(page.getByLabelText("Report title"))
+      .toHaveValue("Glucose chart");
+    expect(page.getByTestId("draft-conflict").elements()).toHaveLength(0);
+  });
+
+  it("keeps the unsaved report when the member keeps their changes", async () => {
+    const first = render(NewCustomReportPage, {});
+    await page.getByText("Is there a dawn rise?", { exact: true }).click();
+    await page.getByLabelText("Report title").fill("Mornings, unsaved");
+    await vi.waitFor(() => expect(localStorage.length).toBe(1));
+    first.unmount();
+
+    pageState.url = new URL(
+      "http://localhost/reports/custom/new?template=glucose&days=14"
+    );
+    render(NewCustomReportPage, {});
+
+    await page
+      .getByTestId("draft-conflict")
+      .getByRole("button", { name: "Keep my changes" })
+      .click();
+    await expect
+      .element(page.getByTestId("draft-conflict"))
+      .not.toBeInTheDocument();
+    await new Promise((settled) => setTimeout(settled, 500));
+    expect(calls.runs.some((run) => layerIds(run.spec).includes("iob"))).toBe(
+      false
+    );
+    await expect
+      .element(page.getByLabelText("Report title"))
+      .toHaveValue("Mornings, unsaved");
+  });
+
+  it("says so when the link names a report that cannot open, and shows the questions", async () => {
+    pageState.url = new URL(
+      "http://localhost/reports/custom/new?template=no-such-report&days=14"
+    );
+    render(NewCustomReportPage, {});
+
+    await expect
+      .element(page.getByTestId("template-not-found"))
+      .toHaveTextContent(
+        'Nocturne could not open the ready-made report "no-such-report".'
+      );
+    await expect
+      .element(page.getByRole("heading", { name: "Start with a question" }))
+      .toBeVisible();
+    expect(page.getByTestId("report-workspace").elements()).toHaveLength(0);
+    expect(pageState.url.searchParams.has("template")).toBe(false);
   });
 });

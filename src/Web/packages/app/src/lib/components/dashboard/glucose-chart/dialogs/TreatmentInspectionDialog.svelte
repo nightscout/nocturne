@@ -42,6 +42,7 @@
     entry?: EntryRecord | null;
     correlatedRecords?: EntryRecord[];
     iob?: number;
+    noInsulinActionTime?: boolean;
     cob?: number;
     glucoseValue?: number;
     glucoseData: { time: Date; sgv: number; color: string }[];
@@ -68,6 +69,7 @@
     entry: _entry,
     correlatedRecords,
     iob,
+    noInsulinActionTime = false,
     cob,
     glucoseValue,
     glucoseData,
@@ -191,7 +193,7 @@
     </Dialog.Header>
 
     <!-- Context row: IOB, COB, glucose, source -->
-    {#if iob != null || cob != null || glucoseValue != null || bolusSourceName || carbSourceName}
+    {#if iob != null || noInsulinActionTime || cob != null || glucoseValue != null || bolusSourceName || carbSourceName}
       <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
         {#if glucoseValue != null}
           <span class="text-muted-foreground">BG at time</span>
@@ -201,6 +203,9 @@
         {#if iob != null}
           <span class="text-muted-foreground">IOB</span>
           <span class="font-medium">{iob.toFixed(1)} U</span>
+        {:else if noInsulinActionTime}
+          <span class="text-muted-foreground">IOB</span>
+          <span class="font-medium">No insulin action time</span>
         {/if}
 
         {#if cob != null && cob > 0}

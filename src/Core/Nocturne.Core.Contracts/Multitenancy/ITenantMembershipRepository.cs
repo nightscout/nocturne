@@ -99,8 +99,9 @@ public interface ITenantMembershipRepository
     Task<bool> IsDirectMemberAsync(Guid tenantId, Guid subjectId, DateTime now, CancellationToken ct);
 
     /// <summary>
-    /// The names of the tenant roles <paramref name="subjectId"/> holds on <paramref name="tenantId"/>;
-    /// none when the membership has ended at <paramref name="now"/>.
+    /// The names of the tenant roles <paramref name="subjectId"/> holds on <paramref name="tenantId"/>, as
+    /// they count for its account (<see cref="MemberPermissions.CountsRole"/>); none when the membership has
+    /// ended at <paramref name="now"/>.
     /// </summary>
     Task<IReadOnlyList<string>> GetMemberRoleNamesAsync(Guid tenantId, Guid subjectId, DateTime now, CancellationToken ct);
 
@@ -306,5 +307,6 @@ public sealed record TenantMembershipFacts(Guid Id, TenantMemberAccess Access, T
 
 /// <summary>A subject's platform-admin standing, active state and membership of the resolved tenant, as the authentication of a request reads them.</summary>
 /// <param name="IsPlatformAdmin">Whether the subject holds platform admin and is active.</param>
+/// <param name="Kind">The kind of account the subject is, which types its session (<see cref="SessionCredentials.TypeFor"/>).</param>
 /// <param name="Membership">The subject's membership of the tenant, or null when they hold none.</param>
-public sealed record SubjectMembershipRead(bool IsPlatformAdmin, bool IsActive, TenantMembershipFacts? Membership);
+public sealed record SubjectMembershipRead(bool IsPlatformAdmin, bool IsActive, SubjectKind Kind, TenantMembershipFacts? Membership);

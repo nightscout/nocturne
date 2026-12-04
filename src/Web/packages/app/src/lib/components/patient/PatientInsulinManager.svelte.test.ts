@@ -3,9 +3,10 @@ import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { remoteForm, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
-const { deleteInsulin, updateInsulin } = vi.hoisted(() => ({
+const { deleteInsulin, updateInsulin, createInsulin } = vi.hoisted(() => ({
   deleteInsulin: vi.fn().mockResolvedValue(undefined),
   updateInsulin: vi.fn(),
+  createInsulin: vi.fn(),
 }));
 
 let insulinsCurrent: unknown[] = [];
@@ -13,7 +14,7 @@ let catalogCurrent: unknown[] = [];
 
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
   getInsulins: () => remoteQuery(() => insulinsCurrent),
-  createInsulin: remoteForm(),
+  createInsulin: remoteForm((data: unknown) => createInsulin(data)),
   updateInsulin: remoteForm((data: unknown) => updateInsulin(data)),
   deleteInsulin: (...args: unknown[]) => deleteInsulin(...args),
 }));
@@ -62,6 +63,94 @@ describe("PatientInsulinManager", () => {
       await page.getByRole("button", { name: "Cancel" }).click();
 
       await expect.element(page.getByText("Add an insulin")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("action time", () => {
+    const humalog = {
+      id: "f1",
+      name: "Humalog",
+      category: "RapidActing",
+      defaultDia: 3.5,
+      defaultPeak: 65,
+      curve: "rapid-acting",
+      concentration: 100,
+    };
+    const noLabelValues = {
+      id: "f2",
+      name: "Premix 30",
+      category: "RapidActing",
+      concentration: 100,
+    };
+
+    it.each([
+      ["dialog", "Add insulin"],
+      ["inline", "Add insulin"],
+    ] as const)(
+      "starts the %s form with no action time, peak or curve",
+      async (variant, opener) => {
+        render(PatientInsulinManager, { variant });
+
+        await page.getByRole("button", { name: opener }).click();
+
+        await expect
+          .element(page.getByLabelText("Duration of insulin action"))
+          .toHaveValue(null);
+        await expect.element(page.getByLabelText("Peak")).toHaveValue(null);
+      }
+    );
+
+    it("saves no action time, peak or curve for an insulin the person leaves without them", async () => {
+      render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Brand / name").fill("Custom insulin");
+      await page
+        .getByRole("button", { name: "Add Insulin", exact: true })
+        .click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      const sent = createInsulin.mock.calls[0][0];
+      expect(sent.name).toBe("Custom insulin");
+      expect(sent.dia).toBeUndefined();
+      expect(sent.peak).toBeUndefined();
+      expect(sent.curve).toBeUndefined();
+    });
+
+    it("keeps them empty when the category changes with no formulation picked", async () => {
+      render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Category").click();
+      await page
+        .getByRole("option", { name: /Long acting/ })
+        .first()
+        .click();
+
+      await expect
+        .element(page.getByLabelText("Duration of insulin action"))
+        .toHaveValue(null);
+      await expect.element(page.getByLabelText("Peak")).toHaveValue(null);
+    });
+
+    it("fills them from the formulation's own label values, and leaves empty what it has none of", async () => {
+      catalogCurrent = [humalog, noLabelValues];
+      render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Formulation").click();
+      await page.getByRole("option", { name: /Humalog/ }).click();
+      await expect
+        .element(page.getByLabelText("Duration of insulin action"))
+        .toHaveValue(3.5);
+      await expect.element(page.getByLabelText("Peak")).toHaveValue(65);
+
+      await page.getByLabelText("Formulation").click();
+      await page.getByRole("option", { name: /Premix 30/ }).click();
+      await expect
+        .element(page.getByLabelText("Duration of insulin action"))
+        .toHaveValue(null);
+      await expect.element(page.getByLabelText("Peak")).toHaveValue(null);
     });
   });
 

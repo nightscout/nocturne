@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
 
@@ -56,7 +57,9 @@ public interface ICarbIntakeRepository
     /// </summary>
     /// <remarks>Used by connectors to resume per-source sync without re-fetching already-stored data.</remarks>
     /// <param name="source">Optional data source filter. Pass <c>null</c> to search across all sources.</param>
-    Task<DateTime?> GetLatestTimestampAsync(string? source = null, CancellationToken ct = default);
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
+    /// <param name="ct">Cancels the read.</param>
+    Task<DateTime?> GetLatestTimestampAsync(string? source, DateTime notAfter, CancellationToken ct = default);
 
     /// <summary>Retrieve all <see cref="CarbIntake"/> records sharing the same correlation identifier.</summary>
     /// <param name="correlationId">Correlation ID linking a carb entry to its associated bolus or meal.</param>

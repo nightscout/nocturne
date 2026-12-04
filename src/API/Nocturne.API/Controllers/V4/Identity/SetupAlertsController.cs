@@ -106,9 +106,13 @@ public class SetupAlertsController(AlertSetupService alerts) : ControllerBase
         {
             return this.BadRequestProblem(e.Message);
         }
-        catch (InvalidOperationException e)
+        catch (AlertSetupConflictException e)
         {
             return Problem(detail: e.Message, statusCode: 409, title: "Conflict");
+        }
+        catch (SecretEncryptionNotConfiguredException)
+        {
+            return this.SecretEncryptionNotConfiguredProblem();
         }
     }
 }

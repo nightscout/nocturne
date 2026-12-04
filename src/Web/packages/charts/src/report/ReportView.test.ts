@@ -155,17 +155,18 @@ describe("a report view", () => {
   });
 
   it("writes a comparison's figures in the host's words where it gives them, and its own elsewhere", () => {
-    const field = (name: string, label: string, kind: "text" | "number") => ({ name, label, kind });
+    const field = (name: string, label: string, kind: "category" | "number") => ({ name, label, kind });
     const comparison: ReportPanel = {
       id: "comparison",
       title: "Comparison",
       kind: "comparison",
       status: "ok",
       window: { from: 0, to: 1 },
+      tracks: [],
       fields: [
-        field("metric", "Metric", "text"),
-        field("group", "Group", "text"),
-        field("label", "Figure", "text"),
+        field("metric", "Metric", "category"),
+        field("group", "Group", "category"),
+        field("label", "Figure", "category"),
         field("a", "Before", "number"),
         field("b", "After", "number"),
         field("delta", "Change", "number"),

@@ -40,7 +40,6 @@ public class DemoDataHostedService : BackgroundService
 
     private volatile DemoServiceState _state = DemoServiceState.Stopped;
     private volatile bool _looping;
-    private readonly SemaphoreSlim _stateLock = new(1, 1);
     private Task _following = Task.CompletedTask;
     private CancellationTokenSource? _followingStop;
     private TaskCompletionSource _resumeSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -49,7 +48,7 @@ public class DemoDataHostedService : BackgroundService
 
     private const int StaleAfterMissedReadings = 3;
 
-    private const int RegenerationRequested = 1;
+    internal const int RegenerationRequested = 1;
     private const int ResumeRequested = 2;
 
     public DemoServiceState State => _state;
@@ -162,10 +161,17 @@ public class DemoDataHostedService : BackgroundService
 
             while (!stoppingToken.IsCancellationRequested)
             {
+                var resumed = Volatile.Read(ref _resumeSignal).Task;
                 var wake = Volatile.Read(ref _wake).Task;
                 var request = Interlocked.Exchange(ref _requested, 0);
                 if (request != 0)
                 {
+                    if (_state == DemoServiceState.Stopped)
+                    {
+                        _logger.LogInformation("Ignoring a regeneration requested as the demo service stopped");
+                        continue;
+                    }
+
                     await RunTickAsync(RegenerateInTickAsync);
                     if ((request & ResumeRequested) != 0)
                         Resume();
@@ -175,7 +181,8 @@ public class DemoDataHostedService : BackgroundService
                 var delay = _state != DemoServiceState.Running
                     ? Timeout.InfiniteTimeSpan
                     : DelayUntilNextWake(UtcNow, nextGenerationUtc, nextResetUtc, nextVisitorResetUtc);
-                await SleepAsync(delay, wake, stoppingToken);
+                BeforeWait?.Invoke();
+                await SleepAsync(delay, wake, resumed, stoppingToken);
                 if (stoppingToken.IsCancellationRequested)
                 {
                     _logger.LogInformation("Demo data generation service is stopping");
@@ -390,17 +397,36 @@ public class DemoDataHostedService : BackgroundService
         if (WhyNoLoop is not null)
             return false;
 
-        Interlocked.Or(ref _requested, request);
-        Interlocked.Exchange(ref _wake, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously))
-            .TrySetResult();
+        Publish(request);
         return true;
     }
 
-    /// <summary>Waits <paramref name="delay"/>, or less when a request or a resume wakes the loop.</summary>
-    private async Task SleepAsync(TimeSpan delay, Task wake, CancellationToken stoppingToken)
+    /// <summary>
+    /// Hands <paramref name="request"/> to the loop and wakes it. The loop drops it when the service has stopped
+    /// by then, so a stop between <see cref="Request"/>'s check and this call regenerates nothing.
+    /// </summary>
+    internal void Publish(int request)
+    {
+        Interlocked.Or(ref _requested, request);
+        Interlocked.Exchange(ref _wake, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously))
+            .TrySetResult();
+    }
+
+    /// <summary>
+    /// Invoked in the loop once it has chosen how long to wait and before it waits: the point where a resume
+    /// or a request can land between the loop reading the state and waiting.
+    /// </summary>
+    internal Action? BeforeWait { get; set; }
+
+    /// <summary>
+    /// Waits <paramref name="delay"/>, or less when a request wakes the loop (<paramref name="wake"/>) or a resume does
+    /// (<paramref name="resumed"/>). Both are read before the loop reads the state, so a resume that lands after that
+    /// read completes the one waited on.
+    /// </summary>
+    private async Task SleepAsync(TimeSpan delay, Task wake, Task resumed, CancellationToken stoppingToken)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        await Task.WhenAny(Task.Delay(delay, _time, stop.Token), wake, _resumeSignal.Task);
+        await Task.WhenAny(Task.Delay(delay, _time, stop.Token), wake, resumed);
         await stop.CancelAsync();
     }
 

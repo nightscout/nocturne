@@ -554,6 +554,40 @@ public class RollingFiguresDatasetTests
     }
 
     [Fact]
+    public async Task With_therapy_read_every_window_of_a_series_counts_the_schedule_from_one_read_of_it()
+    {
+        var harness = Arrange();
+        harness.WithBasalSchedule(1.0);
+        var services = Services(harness);
+        var parameters = new RollingFiguresParameters { WindowDays = 14, Every = ReportRollingStep.Week };
+        var log = new ReportReadLog();
+
+        var output = await new RollingFiguresDataset().RunAsync(
+            Request(services, parameters, Now.AddDays(-42), Now, fields: ["tdd", "basalEstimated"], log: log), CancellationToken.None);
+
+        output.Rows.Should().HaveCountGreaterThan(1);
+        output.Rows.Should().OnlyContain(r => r["basalEstimated"] is bool, "every point says whether its basal is exact");
+        harness.BasalScheduleReads.Should().Be(1);
+        log.Datasets.Should().Contain("profiles");
+    }
+
+    [Fact]
+    public async Task Without_therapy_read_a_series_reads_no_schedule_and_says_its_basal_is_not_exact()
+    {
+        var harness = Arrange();
+        harness.WithBasalSchedule(1.0);
+        var services = Services(harness, Scope.GlucoseRead, Scope.TreatmentsRead);
+        var parameters = new RollingFiguresParameters { WindowDays = 14, Every = ReportRollingStep.Week };
+
+        var output = await new RollingFiguresDataset().RunAsync(
+            Request(services, parameters, Now.AddDays(-42), Now, fields: ["tdd", "basalEstimated"], scopes: [Scope.GlucoseRead, Scope.TreatmentsRead]),
+            CancellationToken.None);
+
+        output.Rows.Should().OnlyContain(r => (bool?)r["basalEstimated"] == true);
+        harness.BasalScheduleReads.Should().Be(0);
+    }
+
+    [Fact]
     public void A_report_reads_rolling_figures_at_most_twice()
     {
         var validation = RecordDatasetTests.Validator.Validate(JsonDocument.Parse("""
@@ -618,7 +652,8 @@ public class RollingFiguresDatasetTests
             MeterGlucoseParameters.Name, AlertInstancesParameters.Name, CompressionLowsParameters.Name, HeartRateParameters.Name, MealHabitsParameters.Name,
         ];
         var facts = sources.SelectMany(source => catalogue.FlagFacts.Where(f => f.Dataset == source && f.Kind == "period").Select(f => f.Field.Name));
-        entry.Fields.Select(f => f.Name).Should().Equal([RollingFiguresDataset.TimeField, .. facts]);
+        entry.Fields.Select(f => f.Name).Should().Equal([RollingFiguresDataset.TimeField, .. facts, GlucoseStatisticsDataset.BasalEstimatedField.Name]);
+        entry.Fields.Single(f => f.Name == "basalEstimated").Scope.Should().Be(Scope.TreatmentsRead);
         entry.Fields.Single(f => f.Name == "tdd").Permitted.Should().BeFalse("the reader lacks treatments.read");
         entry.Fields.Single(f => f.Name == "stepsPerDay").Permitted.Should().BeFalse("the reader lacks stepcount.read");
         entry.Fields.Single(f => f.Name == "timeInOwnRange").Scope.Should().Be(Scope.TherapyRead);

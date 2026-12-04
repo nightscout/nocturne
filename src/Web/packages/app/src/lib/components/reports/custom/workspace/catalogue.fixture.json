@@ -2420,6 +2420,18 @@
      "setting": false
     },
     {
+     "name": "basalEstimated",
+     "label": "Basal not exact",
+     "kind": "category",
+     "unit": null,
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
      "name": "totalCarbs",
      "label": "Carbs",
      "kind": "number",
@@ -2465,7 +2477,9 @@
       "totalCarbs",
       "partial"
      ],
-     "onRequest": []
+     "onRequest": [
+      "basalEstimated"
+     ]
     }
    ],
    "marks": [
@@ -6952,6 +6966,18 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "basalEstimated",
+     "label": "Basal not exact",
+     "kind": "category",
+     "unit": null,
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [],
@@ -6981,6 +7007,7 @@
       "carbsPerDay"
      ],
      "onRequest": [
+      "basalEstimated",
       "gri",
       "highMinutesPerDay",
       "highEpisodesPerDay",
@@ -7024,6 +7051,7 @@
       "carbsPerDay"
      ],
      "onRequest": [
+      "basalEstimated",
       "gri",
       "highMinutesPerDay",
       "highEpisodesPerDay",
@@ -7903,6 +7931,18 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "basalEstimated",
+     "label": "Basal not exact",
+     "kind": "category",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [],
@@ -7922,7 +7962,9 @@
       "verdict",
       "color"
      ],
-     "onRequest": []
+     "onRequest": [
+      "basalEstimated"
+     ]
     },
     {
      "name": "table",
@@ -7939,7 +7981,9 @@
       "verdict",
       "color"
      ],
-     "onRequest": []
+     "onRequest": [
+      "basalEstimated"
+     ]
     }
    ],
    "marks": [],
@@ -8138,6 +8182,18 @@
      "aggregate": "mean",
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "basalEstimated",
+     "label": "Basal not exact",
+     "kind": "category",
+     "unit": null,
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
@@ -8163,7 +8219,9 @@
       "basalPercent",
       "carbsPerDay"
      ],
-     "onRequest": []
+     "onRequest": [
+      "basalEstimated"
+     ]
     }
    ],
    "marks": [

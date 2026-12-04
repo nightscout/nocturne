@@ -1296,7 +1296,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
             [
                 new TenantMemberRecord(
                     Id: Guid.CreateVersion7(), TenantId: tenant.Id, SubjectId: member, SubjectName: "Member",
-                    SubjectUsername: null, SubjectIsActive: true, IsSystemSubject: false, IsDemoSubject: false,
+                    SubjectUsername: null, SubjectIsActive: true, IsSystemSubject: false, IsDemoSubject: false, SubjectKind: Nocturne.Core.Models.Authorization.SubjectKind.Local, HomeServer: null,
                     IsPlatformAdmin: false, HasConfirmedEmail: true, Roles: [], DirectPermissions: ["*"],
                     Label: null, Username: null, LimitTo24Hours: false, AccessEndsAt: null, LastUsedAt: null,
                     CreatedFromInviteId: null, SysCreatedAt: Opened, Reasons: []),

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { daysText } from "#lib/utils/count-phrases.svelte.js";
   import { page } from "$app/state";
   import { useSearchParams } from "runed/kit";
   import { z } from "zod";
@@ -213,7 +214,8 @@
               >
                 {#each WINDOW_DAYS.filter((d) => d === 1 || d <= Math.ceil(rangeDays)) as days (days)}
                   <ToggleGroup.Item value={days.toString()}>
-                    {days}d<span class="sr-only">, {days} {days === 1 ? "day" : "days"}</span>
+                    {days}d
+                    <span class="sr-only">, {daysText(days)}</span>
                   </ToggleGroup.Item>
                 {/each}
               </ToggleGroup.Root>

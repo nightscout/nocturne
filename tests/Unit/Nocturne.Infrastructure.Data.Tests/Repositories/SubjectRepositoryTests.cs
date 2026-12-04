@@ -694,7 +694,7 @@ public class SubjectRepositoryTests : IDisposable
         (await Subjects().IsDemoSubjectAsync(demo, CancellationToken.None)).Should().BeTrue();
         (await Subjects().IsDemoSubjectAsync(a, CancellationToken.None)).Should().BeFalse();
         (await Subjects().IsDemoSubjectAsync(Guid.CreateVersion7(), CancellationToken.None)).Should().BeNull("a missing row is not 'not a demo subject'");
-        (await Subjects().GetSignInStateAsync(a, CancellationToken.None)).Should().Be(new SubjectSignInState(true, true));
+        (await Subjects().GetSignInStateAsync(a, CancellationToken.None)).Should().Be(new SubjectSignInState(true, true, Nocturne.Core.Models.Authorization.SubjectKind.Local));
         (await Subjects().GetSignInStateAsync(Guid.CreateVersion7(), CancellationToken.None)).Should().BeNull();
     }
 

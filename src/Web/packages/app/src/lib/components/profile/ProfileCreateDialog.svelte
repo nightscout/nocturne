@@ -21,7 +21,7 @@
     units: string;
     icon: string;
     timezone: string;
-    dia: number;
+    dia: number | null;
     carbs_hr: number;
   }
 
@@ -38,7 +38,7 @@
     units: "mg/dL",
     icon: DEFAULT_PROFILE_ICON,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    dia: 4,
+    dia: null,
     carbs_hr: 20,
   });
 
@@ -52,7 +52,7 @@
       newErrors.defaultProfile = "Profile name is required";
     }
 
-    if (formState.dia <= 0 || formState.dia > 10) {
+    if (formState.dia != null && (formState.dia <= 0 || formState.dia > 10)) {
       newErrors.dia = "DIA must be between 0 and 10 hours";
     }
 
@@ -76,7 +76,7 @@
       units: "mg/dL",
       icon: DEFAULT_PROFILE_ICON,
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      dia: 4,
+      dia: null,
       carbs_hr: 20,
     };
     errors = {};
@@ -91,7 +91,7 @@
         units: "mg/dL",
         icon: DEFAULT_PROFILE_ICON,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        dia: 4,
+        dia: null,
         carbs_hr: 20,
       };
       errors = {};

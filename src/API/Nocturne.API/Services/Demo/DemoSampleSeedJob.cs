@@ -33,6 +33,9 @@ internal sealed class DemoSampleSeedJob(ILogger<DemoSampleSeedJob> logger) : ISc
 
     public int? MaxAttempts => DemoClinic.SeedAttempts;
 
+    /// <summary>A seed holds its slot for minutes, so a clinic reset seeding every person leaves the other slots free.</summary>
+    public int MaxConcurrency => 2;
+
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
         var tenants = run.Services.GetRequiredService<ITenantRepository>();

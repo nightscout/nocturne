@@ -1,10 +1,11 @@
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Infrastructure;
 
 [Trait("Category", "Unit")]
-public sealed class RepoSourcesTests : IDisposable
+public sealed class RepoTreeTests : IDisposable
 {
-    private readonly string _root = Directory.CreateTempSubdirectory("repo-sources").FullName;
+    private readonly string _root = Directory.CreateTempSubdirectory("repo-tree").FullName;
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
@@ -16,7 +17,7 @@ public sealed class RepoSourcesTests : IDisposable
     }
 
     private IEnumerable<string> Found(string pattern) =>
-        RepoSources.EnumerateFiles(_root, pattern)
+        RepoTree.EnumerateFiles(_root, pattern)
             .Select(path => Path.GetRelativePath(_root, path).Replace('\\', '/'))
             .Order(StringComparer.Ordinal);
 

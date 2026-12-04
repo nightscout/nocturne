@@ -391,7 +391,7 @@ public class MyLifeConnectorServiceSyncWindowTests
             var treatments = new Mock<ITreatmentPublisher>();
             treatments
                 .Setup(p => p.GetLatestTreatmentTimestampAsync(
-                    It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                    It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => Boluses.Count > 0 ? Boluses.Max(b => b.Timestamp) : treatmentWatermark);
             treatments
                 .Setup(p => p.PublishBolusesAsync(
@@ -411,7 +411,7 @@ public class MyLifeConnectorServiceSyncWindowTests
             var glucose = new Mock<IGlucosePublisher>();
             glucose
                 .Setup(p => p.GetLatestEntryTimestampAsync(
-                    It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                    It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(glucoseWatermark);
 
             var publisher = new Mock<IConnectorPublisher>();

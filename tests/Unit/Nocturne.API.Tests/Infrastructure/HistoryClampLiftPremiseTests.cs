@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Infrastructure;
 
@@ -163,25 +164,10 @@ public class HistoryClampLiftPremiseTests
     /// </remarks>
     private static List<(string File, string Text)> ReadSources()
     {
-        var root = RepositoryRoot();
-        return RepoSources.EnumerateFiles(Path.Combine(root, "src"), "*.cs")
+        var root = RepoTree.Root;
+        return RepoTree.EnumerateFiles(Path.Combine(root, "src"), "*.cs")
             .Where(path => !path.EndsWith(".Designer.cs", StringComparison.Ordinal))
             .Select(path => (Path.GetRelativePath(root, path).Replace('\\', '/'), File.ReadAllText(path)))
             .ToList();
-    }
-
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-
-        while (directory is not null)
-        {
-            if (Directory.Exists(Path.Combine(directory.FullName, "tests", "Unit")))
-                return directory.FullName;
-
-            directory = directory.Parent;
-        }
-
-        throw new DirectoryNotFoundException($"No tests/Unit directory above {AppContext.BaseDirectory}.");
     }
 }

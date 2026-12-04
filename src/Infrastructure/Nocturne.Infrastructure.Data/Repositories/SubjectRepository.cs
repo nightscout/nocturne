@@ -217,6 +217,7 @@ public class SubjectRepository : ISubjectRepository
             // named is decided by EmailAddresses.AreSame below, so no SQL comparison restates it.
             var confirmed = await Subjects(db)
                 .ExcludeDemo()
+                .OfThisServer()
                 .Where(OrphanedSubjectFilter.HoldsConfirmedEmail)
                 .Where(s => s.IsActive && !s.IsSystemSubject && members.Any(m => m.SubjectId == s.Id))
                 .ToListAsync(token);
@@ -238,6 +239,7 @@ public class SubjectRepository : ISubjectRepository
         var liveCodes = LiveCodes(db.LoginCodes, now, SetupOwnerRefusedCodePurposes);
         var candidates = db.Subjects.AsNoTracking()
             .ExcludeDemo()
+            .OfThisServer()
             .Where(s => db.Tenants.Any(t => t.Id == tenantId && t.SetupOwnerSubjectId == s.Id)
                 && !s.IsSystemSubject && s.IsActive
                 && !db.TotpCredentials.Any(t => t.SubjectId == s.Id)
@@ -326,6 +328,7 @@ public class SubjectRepository : ISubjectRepository
 
         var now = Now;
         return await candidates
+            .OfThisServer()
             .Where(s => !s.IsSystemSubject
                 && !db.PasskeyCredentials.Any(c => c.SubjectId == s.Id)
                 && !db.SubjectOidcIdentities.Any(o => o.SubjectId == s.Id)
@@ -734,7 +737,7 @@ public class SubjectRepository : ISubjectRepository
         await using var lease = await OpenAsync(ct);
         return await lease.Context.Subjects.AsNoTracking()
             .Where(s => s.Id == subjectId)
-            .Select(s => s.IsPlatformAdmin && s.IsActive)
+            .Select(s => s.IsPlatformAdmin && s.IsActive && AccountOfThisServer.Is(s.Kind))
             .FirstOrDefaultAsync(ct);
     }
 
@@ -742,14 +745,14 @@ public class SubjectRepository : ISubjectRepository
     public virtual async Task<bool> AnyPlatformAdminAsync(CancellationToken ct)
     {
         await using var db = await Pinnable.CreatePlatformAsync(ct);
-        return await db.Subjects.AnyAsync(s => s.IsPlatformAdmin, ct);
+        return await PlatformAdmins(db).AnyAsync(ct);
     }
 
     /// <inheritdoc/>
     public virtual async Task<int> CountPlatformAdminsAsync(CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
-        return await lease.Context.Subjects.CountAsync(s => s.IsPlatformAdmin, ct);
+        return await PlatformAdmins(lease.Context).CountAsync(ct);
     }
 
     /// <inheritdoc/>
@@ -760,7 +763,7 @@ public class SubjectRepository : ISubjectRepository
 
         await using var db = await Pinnable.CreatePlatformAsync(ct);
         var ids = subjectIds.ToList();
-        var subjects = await db.Subjects.Where(s => ids.Contains(s.Id)).ToListAsync(ct);
+        var subjects = await db.Subjects.OfThisServer().Where(s => ids.Contains(s.Id)).ToListAsync(ct);
         foreach (var subject in subjects)
             subject.IsPlatformAdmin = true;
 
@@ -802,7 +805,7 @@ public class SubjectRepository : ISubjectRepository
     /// </summary>
     private async Task<List<SubjectEntity>?> LoadStrandedPlatformAdminsAsync(NocturneDbContext db, CancellationToken ct)
     {
-        var admins = db.Subjects.Where(s => s.IsPlatformAdmin);
+        var admins = PlatformAdmins(db);
         var reachable = admins.WhoCanSignIn(db, _linkRoute, db.SubjectOidcIdentities);
         if (await reachable.AnyAsync(ct))
             return null;
@@ -816,6 +819,13 @@ public class SubjectRepository : ISubjectRepository
 
         return stranded;
     }
+
+    /// <summary>
+    /// The subjects flagged platform admin that may act as one: accounts of this server only, as
+    /// <see cref="SubjectSignInState.IsActivePlatformAdmin"/> reads a loaded row.
+    /// </summary>
+    private static IQueryable<SubjectEntity> PlatformAdmins(NocturneDbContext db) =>
+        db.Subjects.OfThisServer().Where(s => s.IsPlatformAdmin);
 
     /// <summary>
     /// Whether the subject holds an unredeemed, unexpired recovery code or recovery session on any
@@ -844,7 +854,7 @@ public class SubjectRepository : ISubjectRepository
         await using var db = await Pinnable.CreateForSubjectAsync(subjectId, ct);
         return await db.Subjects.AsNoTracking()
             .Where(s => s.Id == subjectId)
-            .Select(s => new SubjectSignInState(s.IsActive, s.IsPlatformAdmin))
+            .Select(s => new SubjectSignInState(s.IsActive, s.IsPlatformAdmin, s.Kind))
             .FirstOrDefaultAsync(ct);
     }
 
@@ -1058,7 +1068,7 @@ public class SubjectRepository : ISubjectRepository
 
     /// <summary>The subjects <see cref="ISubjectRepository.AdoptForSetupAsync"/> may adopt for <paramref name="identityId"/>.</summary>
     private static IQueryable<SubjectEntity> AdoptableBySetup(NocturneDbContext db, Guid identityId) =>
-        db.Subjects.Where(s => s.IsActive && !s.IsSystemSubject && !s.IsDemoSubject && !s.IsPlatformAdmin
+        db.Subjects.OfThisServer().Where(s => s.IsActive && !s.IsSystemSubject && !s.IsDemoSubject && !s.IsPlatformAdmin
             && !db.TenantMembers.Any(m => m.SubjectId == s.Id)
             && !db.PasskeyCredentials.Any(c => c.SubjectId == s.Id)
             && !db.TotpCredentials.Any(t => t.SubjectId == s.Id)
@@ -1130,7 +1140,7 @@ public class SubjectRepository : ISubjectRepository
             ? db.SubjectOidcIdentities.Where(o => o.Id != kept)
             : db.SubjectOidcIdentities;
 
-        var unclaimed = db.Subjects.Where(s => s.IsActive && !s.IsSystemSubject && !s.IsDemoSubject && !s.IsPlatformAdmin
+        var unclaimed = db.Subjects.OfThisServer().Where(s => s.IsActive && !s.IsSystemSubject && !s.IsDemoSubject && !s.IsPlatformAdmin
             && s.LastLoginAt == null
             && !otherIdentities.Any(o => o.SubjectId == s.Id)
             && !db.PasskeyCredentials.Any(c => c.SubjectId == s.Id)

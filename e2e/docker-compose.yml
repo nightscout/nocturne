@@ -86,10 +86,12 @@ services:
       # Workstation GC with a conserving heap: the server GC sizes its heaps per core.
       DOTNET_gcServer: "0"
       DOTNET_GCConserveMemory: "5"
-      # 90% of the container limit (hex) instead of the default 75%: the heap peaks while the
-      # migrations run on a fresh database, then settles around 140 MB. The peak grows with the
-      # migration count, and at 512 MB the onboarding migrations ran it out of memory.
-      DOTNET_GCHeapHardLimitPercent: "0x5A"
+      # 256 MB of managed heap (hex), so the heap, native memory and JIT code fit mem_limit together.
+      # The cgroup also charges the JIT code (shmem, the runtime's W^X double mapping) and native
+      # memory, which a heap limit does not cover: over a full run the code reaches about 220 MB and
+      # the native memory about 90 MB. The live heap is about 170 MB after a run. With a limit as a
+      # share of mem_limit, the GC saw no pressure until the cgroup had already killed the process.
+      DOTNET_GCHeapHardLimit: "0x10000000"
       DOTNET_TieredPGO: "0"
       # A crash (a native fault or an unhandled exception) writes a minidump and a JSON crash
       # report with every thread's native and managed stack to e2e/crash-dumps, which CI uploads.

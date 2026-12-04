@@ -13,6 +13,7 @@ using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.BackgroundServices;
+using Nocturne.API.Services.Connectors.Tandem;
 using Nocturne.API.Services.Demo;
 using Nocturne.API.Services.DevOnly;
 using Nocturne.API.Services.Docs;
@@ -47,7 +48,10 @@ using FluentValidation;
 using FluentValidation.AspNetCore;
 using JwtOptions = Nocturne.Core.Models.Configuration.JwtOptions;
 
-var builder = WebApplication.CreateBuilder(args);
+var builder = WebApplication.CreateBuilder(
+    TandemRedateCommand.IsInvoked(args) ? [] : args);
+if (TandemRedateCommand.IsInvoked(args))
+    TandemRedateCommand.QuietLogging(builder.Services);
 
 // Try to find appsettings.json in solution root first, fallback to current directory
 var configPath = Directory.GetCurrentDirectory();
@@ -194,6 +198,7 @@ builder.Services.AddControllers(options =>
     options.Filters.Add<NightscoutJsonFilter>();
     options.Filters.Add<TenantCacheVaryFilter>();
     options.Filters.Add<RecreationBlockedFilter>();
+    options.Filters.Add<RemoteAccountAccessFilter>();
     options.Filters.AddService<ReadAccessAuditFilter>();
     options.AddNocturneBindingConventions();
 })
@@ -335,6 +340,14 @@ builder.Services.AddOptions<CorsOptions>().Configure<IConfiguration>((options, c
         DocsSiteCorsPolicy.Configure(policy, DocsSiteCorsPolicy.Origins(configuration))));
 
 var app = builder.Build();
+
+if (TandemRedateCommand.IsInvoked(args))
+{
+    Environment.ExitCode = await TandemRedateCommand.RunAsync(
+        app.Services, args, Console.Out, CancellationToken.None);
+    return;
+}
+
 var docsSiteOrigins = DocsSiteCorsPolicy.Origins(app.Configuration);
 
 var loopApnsKeyId = app.Services.GetRequiredService<IOptions<LoopConfiguration>>().Value.ApnsKeyId;

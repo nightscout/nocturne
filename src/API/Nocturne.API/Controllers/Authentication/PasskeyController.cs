@@ -571,7 +571,7 @@ public class PasskeyController : ControllerBase
                 TotpRequired = true,
                 StepUpToken = required.StepUpToken,
             }),
-            SignInOutcome.Refused { Reason: SignInRefusal.NotAMember } =>
+            SignInOutcome.Refused =>
                 await RefuseLoginAsync(PasskeyService.OwnerNotAMemberMessage, ip, ua),
             _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null),
         };
@@ -1121,7 +1121,7 @@ public class PasskeyController : ControllerBase
                 });
             case SignInOutcome.SecondFactorRequired:
                 return Ok(new PasskeyRegistrationResponse { Success = true, RecoveryCodes = recoveryCodes });
-            case SignInOutcome.Refused { Reason: SignInRefusal.NotAMember }:
+            case SignInOutcome.Refused:
                 return Problem(
                     detail: "The invite was accepted, but the account is no longer a member.",
                     statusCode: 400, title: "Invite Error");
@@ -1345,7 +1345,7 @@ public class PasskeyController : ControllerBase
                 Tenant = created.Value,
                 TenantRefusal = created.Refusal?.Message,
             }),
-            SignInOutcome.Refused { Reason: SignInRefusal.NotAMember } =>
+            SignInOutcome.Refused =>
                 Problem(detail: "Passkey registration failed", statusCode: 400, title: "Registration Failed"),
             _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null),
         };

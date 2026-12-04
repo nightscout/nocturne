@@ -2,10 +2,11 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
-using Nocturne.Connectors.CareLink.Configurations;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 
@@ -236,7 +237,7 @@ public class CareLinkAuthTokenProvider(
             _logger.LogWarning("CareLink token refresh timed out");
             return new RefreshResult(RefreshOutcome.Transient, null, DateTime.MinValue, null);
         }
-        catch (HttpRequestException ex)
+        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogWarning(ex, "CareLink token refresh could not reach the token endpoint");
             return new RefreshResult(RefreshOutcome.Transient, null, DateTime.MinValue, null);

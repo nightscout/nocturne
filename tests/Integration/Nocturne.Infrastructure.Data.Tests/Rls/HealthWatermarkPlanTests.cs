@@ -9,7 +9,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// source index. The read the repository sends is captured and explained as <c>nocturne_app</c>, on a tenant
 /// among four others whose rows carry the same sources, with one row in seven deleted, the watched source one
 /// row in fifty, and the table vacuumed so the planner knows its pages are all visible: an index that does not
-/// hold the soft-delete filter cannot answer the read without the heap.
+/// hold the soft-delete filter cannot answer the read without the heap. The read is bounded an hour
+/// before the newest row, so the backward scan starts inside the index rather than at its end.
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("RLS completeness")]
@@ -49,8 +50,8 @@ public class HealthWatermarkPlanTests(RlsCompletenessFixture fx)
         var factory = new TestNocturneDbContextFactory(ctx);
 
         var latest = table == "heart_rates"
-            ? await new HeartRateRepository(factory, TimeProvider.System).GetLatestTimestampAsync(Source)
-            : await new StepCountRepository(factory, TimeProvider.System).GetLatestTimestampAsync(Source);
+            ? await new HeartRateRepository(factory, TimeProvider.System).GetLatestTimestampAsync(Source, DateTime.UtcNow.AddHours(-1))
+            : await new StepCountRepository(factory, TimeProvider.System).GetLatestTimestampAsync(Source, DateTime.UtcNow.AddHours(-1));
         latest.Should().NotBeNull("a watched source with no rows would let any plan pass");
 
         var plan = await QueryPlans.ExplainAsync(conn, capture.Command!);

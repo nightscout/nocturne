@@ -696,7 +696,7 @@ public class NightscoutOpenSpanRecheckTests
         {
             var treatments = new Mock<ITreatmentPublisher>();
             treatments
-                .Setup(p => p.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Setup(p => p.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => Clock.GetUtcNow().UtcDateTime.AddMinutes(-5));
             treatments
                 .Setup(p => p.GetOpenSpanTreatmentsAsync(

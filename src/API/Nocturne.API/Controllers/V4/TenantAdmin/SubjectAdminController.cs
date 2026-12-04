@@ -40,7 +40,7 @@ public class SubjectAdminController : ControllerBase
     public async Task<IActionResult> SetPlatformAdmin(Guid id, [FromBody] SetPlatformAdminRequest request)
     {
         var subject = await _subjects.GetAsync(id, HttpContext.RequestAborted);
-        if (subject is null) return NotFound();
+        if (subject is null || !AccountOfThisServer.Is(subject.Kind)) return NotFound();
 
         if (!request.IsPlatformAdmin)
         {

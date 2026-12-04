@@ -194,7 +194,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
             var roles = (await site.Members.ListRolesAsync(site.Tenant, Ct)).Where(r => roleIds.Contains(r.Id)).ToList();
             return path == RecomputingRead.RoleNames
                 ? roles.Select(r => r.Name).ToHashSet()
-                : MemberPermissions.Effective(roles.Select(r => r.Permissions), null).ToHashSet();
+                : MemberPermissions.Effective(roles.Select(r => r.Permissions), null, SubjectKind.Local).ToHashSet();
         }
 
         (await ReadAsync(T0)).Should().BeEquivalentTo(await ExpectedAsync(site.ViewerRole, site.CaretakerRole));

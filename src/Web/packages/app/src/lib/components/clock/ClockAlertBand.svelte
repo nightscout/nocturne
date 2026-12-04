@@ -8,6 +8,7 @@
   import { ClockSnoozeRefusal, type ClockAlertDto } from "#lib/api/index.js";
   import { severity } from "#lib/components/alerts/severity.js";
   import { severityLabel } from "#lib/components/alerts/severityLabel.svelte.js";
+  import { minutesText } from "#lib/utils/count-phrases.svelte.js";
   import { formatDateTimeCompact, relativeAge, toDate } from "#lib/utils/formatting.js";
 
   interface Props {
@@ -44,7 +45,11 @@
   function snooze(id: string, minutes: number) {
     const handler = onSnooze;
     if (!handler) return;
-    return act(id, () => handler(id, minutes), `Snoozed for all people for ${minutes} minutes.`);
+    return act(
+      id,
+      () => handler(id, minutes),
+      `Snoozed for all people for ${minutesText(minutes)}.`
+    );
   }
 
   function acknowledge(id: string) {
@@ -103,7 +108,7 @@
             {#if onSnooze && alert.snoozeMinutes}
               {@const minutes = alert.snoozeMinutes}
               <HoldButton
-                label={`Hold to snooze for ${minutes} minutes`}
+                label={`Hold to snooze for ${minutesText(minutes)}`}
                 {holdMs}
                 disabled={acting === alert.id}
                 onHeld={() => snooze(alert.id ?? "", minutes)}
