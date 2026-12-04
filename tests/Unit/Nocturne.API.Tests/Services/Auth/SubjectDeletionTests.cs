@@ -321,11 +321,13 @@ public class SubjectDeletionTests : IDisposable
         var deletion = new SubjectDeletion(
             dbContext.AsFactory(),
             new SubjectRepository(dbContext.AsFactory(), AccountLinkRoutes.Off),
-            new TenantMembershipRepository(dbContext.AsFactory(), AccountLinkRoutes.Off),
+            AccountLinkRoutes.Off,
             new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()))),
             grants.Object,
             Mock.Of<IAuthAuditService>(),
             TimeProvider.System,
+            InertTeamStaff.Announcer(),
+            InertTeamStaff.Sites(),
             NullLogger<SubjectDeletion>.Instance);
 
         (await deletion.DeleteAsync(_deletedId, evenLastOwner: false, CancellationToken.None)).Change

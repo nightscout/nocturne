@@ -15,17 +15,9 @@
   import { OidcProviderType } from "#lib/api/index.js";
   import type { OidcProviderResponse, OidcProviderTestResult, TenantRoleDto } from "#lib/api/index.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { APPLE_PRESET } from "./oidc-provider-presets.js";
 
   const OIDC_SCOPES = "openid profile email";
-
-  // Apple has one issuer and names its own scopes; the Apple logo on a black button is what its
-  // sign-in button guidelines ask for.
-  const APPLE_PRESET = {
-    issuerUrl: "https://appleid.apple.com",
-    scopes: "openid name email",
-    icon: "apple",
-    buttonColor: "#000000",
-  };
 
   // GitHub is just one OAuth2 provider, expressed purely as data: the endpoints it would advertise
   // via discovery if it spoke OIDC, plus how to read identity from its user API. Other OAuth2
@@ -157,7 +149,7 @@
       if (providerScopes === APPLE_PRESET.scopes) providerScopes = OIDC_SCOPES;
       if (providerIcon === APPLE_PRESET.icon) providerIcon = "";
       if (providerButtonColor === APPLE_PRESET.buttonColor) providerButtonColor = "";
-      if (providerName === "Apple") providerName = "";
+      if (providerName === APPLE_PRESET.name) providerName = "";
     }
     if (value === OidcProviderType.OAuth2 && providerScopes === OIDC_SCOPES) {
       providerScopes = "";
@@ -171,7 +163,7 @@
     providerScopes = APPLE_PRESET.scopes;
     providerIcon = APPLE_PRESET.icon;
     providerButtonColor ||= APPLE_PRESET.buttonColor;
-    if (!providerName) providerName = "Apple";
+    if (!providerName) providerName = APPLE_PRESET.name;
   }
 
   // Quick-fill the OAuth2 fields for GitHub. Pure data — the backend treats this like any OAuth2 provider.

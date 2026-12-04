@@ -72,6 +72,7 @@ public class OidcAuthServiceAppleTests
                 It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
                 It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<IEnumerable<string>?>()))
             .ReturnsAsync(subject);
+        _subjects.Setup(s => s.GetSubjectByIdAsync(subject.Id)).ReturnsAsync(subject);
         _subjects.Setup(s => s.GetSubjectPermissionsAsync(It.IsAny<Guid>())).ReturnsAsync([]);
         _subjects.Setup(s => s.GetSubjectRolesAsync(It.IsAny<Guid>())).ReturnsAsync([]);
         _sessions
