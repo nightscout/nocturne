@@ -1,34 +1,126 @@
 import type {} from "@vitest/browser-playwright";
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
+import { cdp, page } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
-import type { GoalsResponse } from "@nocturne/api-client";
+import {
+  GoalComparison,
+  GoalState,
+  TimeZoneUnavailableReason,
+  type GoalsResponse,
+  type GoalView,
+  type PunchCardResponse,
+} from "@nocturne/api-client";
 import { applyPreferences } from "#lib/stores/appearance-store.svelte.js";
-import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
+import {
+  deferredQuery,
+  pendingQuery,
+  remoteQuery,
+  remoteQueryError,
+} from "#lib/test-stubs/remote-resource.js";
 import { getGoals } from "#lib/api/generated/goals.generated.remote.js";
+import { getReportDays, getReportSubject } from "#lib/api/reports.remote.js";
 import { getTemplateRun } from "#lib/api/report-template-run.remote.js";
+import { formatCalendarDate } from "#lib/components/calendar/calendar-date.js";
+import ReportPrintHarness, {
+  printContexts,
+} from "#lib/components/reports/ReportPrintHarness.test.svelte";
+import { bandsPanel } from "#lib/server/report-image/report-image.fixtures.js";
+import { formatLocale } from "#lib/utils/formatting.js";
 
 const RANGE = { days: 14, from: null, to: null };
 
-vi.mock("#lib/api/reports.remote.js", () => ({ getReadingCount: vi.fn(), getReportsAnalysis: vi.fn() }));
-vi.mock("#lib/api/generated/goals.generated.remote.js", () => ({ getGoals: vi.fn() }));
-vi.mock("#lib/api/report-template-run.remote.js", () => ({ getTemplateRun: vi.fn() }));
+/**
+ * Goals that differ from the consensus ones, so a goal on screen can only have
+ * come from the API's targets and never from a number written in the page.
+ */
+const TARGETS = {
+  targetTIR: 71,
+  maxTBR: 3,
+  maxTBRVeryLow: 2,
+  maxTAR: 26,
+  maxTARVeryHigh: 6,
+  targetCV: 35,
+  targetLow: 70,
+  targetHigh: 180,
+  targetMeanGlucose: 150 as number | null,
+  targetGmi: 6.9 as number | null,
+};
+
+const analysis = vi.hoisted(() => ({
+  targets: {} as Record<string, unknown>,
+  count: 4000,
+}));
+
+vi.mock("#lib/api/reports.remote.js", () => ({
+  getReportsAnalysis: vi.fn(),
+  getReportSubject: vi.fn(),
+  getReportDays: vi.fn(),
+}));
+vi.mock("#lib/api/generated/goals.generated.remote.js", () => ({
+  getGoals: vi.fn(),
+}));
+vi.mock("#lib/api/report-template-run.remote.js", () => ({
+  getTemplateRun: vi.fn(),
+}));
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
-  requireDateParamsContext: () => ({ dateRangeInput: { days: 14, from: null, to: null }, fromDay: "2026-11-17", toDay: "2026-11-30" }),
+  requireDateParamsContext: () => ({
+    dateRangeInput: { days: 14, from: null, to: null },
+    fromDay: "2026-11-17",
+    toDay: "2026-11-30",
+  }),
 }));
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
   useResourceContext: () => {},
   contextResource: () => ({
-    date: { from: new Date(2026, 10, 17), to: new Date(2026, 10, 30, 23, 59, 59, 999), dayCount: 14 },
+    date: {
+      from: new Date(2026, 10, 17),
+      to: new Date(2026, 10, 30, 23, 59, 59, 999),
+      dayCount: 14,
+    },
     current: {
-      readingCount: 4000,
       analysis: {
-        basicStats: { mean: 154 },
-        glycemicVariability: { coefficientOfVariation: 31.6, coefficientOfVariationTarget: 36 },
+        basicStats: {
+          mean: 154,
+          get count() {
+            return analysis.count;
+          },
+        },
+        gmi: { value: 7.0 },
+        dataQuality: { cgmActivePercent: 93.4 },
+        glycemicVariability: {
+          coefficientOfVariation: 31.6,
+          coefficientOfVariationTarget: 36,
+        },
+        clinicalAssessment: {
+          get targets() {
+            return analysis.targets;
+          },
+        },
         timeInRange: {
-          thresholds: { veryLow: 54, low: 70, targetBottom: 70, targetTop: 180, high: 180, veryHigh: 250 },
-          percentages: { target: 68, low: 3, veryLow: 1, belowRange: 4, high: 22, veryHigh: 6, aboveRange: 28 },
+          /**
+           * Edges that are not the consensus ones, with the low and high edges
+           * apart from the target's, so each range can only show the edge the
+           * statistics count that band by.
+           */
+          thresholds: {
+            veryLow: 55,
+            low: 73,
+            targetBottom: 72,
+            targetTop: 178,
+            high: 179,
+            veryHigh: 245,
+          },
+          percentages: {
+            target: 68,
+            tightTarget: 40,
+            low: 3,
+            veryLow: 1,
+            belowRange: 4,
+            high: 22,
+            veryHigh: 6,
+            aboveRange: 28,
+          },
         },
       },
     },
@@ -37,20 +129,574 @@ vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
 
 import Agp from "./+page.svelte";
 
-const USER = { subjectId: "0193b6a0-0000-7000-8000-0000000000c1", name: "Reader" };
+const USER = {
+  subjectId: "0193b6a0-0000-7000-8000-0000000000c1",
+  name: "Reader",
+};
 const READER = ["glucose.read", "reports.read"];
+const DAY = 86_400_000;
+
+/**
+ * The punch card of the page's 14 days, which run over two months; the second
+ * day has no readings.
+ */
+function punchCard(): PunchCardResponse {
+  const day = (n: number) => {
+    const start = Date.UTC(2026, 10, 17 + n);
+    const date = new Date(start).toISOString().slice(0, 10);
+    const entries =
+      n === 1
+        ? []
+        : [
+            { mills: start + 3_600_000, mgdl: 120 },
+            { mills: start + 7_200_000, mgdl: 200 },
+          ];
+    return { date, timestamp: start, endTimestamp: start + DAY, entries };
+  };
+  return {
+    months: [
+      {
+        year: 2026,
+        month: 10,
+        days: Array.from({ length: 14 }, (_, n) => day(n)),
+      },
+    ],
+  };
+}
 
 beforeEach(() => {
+  analysis.targets = { ...TARGETS };
+  analysis.count = 4000;
   pageState.data = { user: USER, effectivePermissions: READER };
   vi.mocked(getGoals).mockImplementation((() =>
-    remoteQuery<GoalsResponse>(() => ({ goals: [], canSet: false, canPropose: false }))) as unknown as typeof getGoals);
-  vi.mocked(getTemplateRun).mockImplementation((() => pendingQuery()) as unknown as typeof getTemplateRun);
+    remoteQuery<GoalsResponse>(() => ({
+      goals: [],
+      canSet: false,
+      canPropose: false,
+    }))) as unknown as typeof getGoals);
+  vi.mocked(getTemplateRun).mockImplementation((() =>
+    pendingQuery()) as unknown as typeof getTemplateRun);
+  vi.mocked(getReportSubject).mockImplementation((() =>
+    remoteQuery(() => ({
+      name: "Alex Reader",
+      dateOfBirth: "2001-03-04",
+    }))) as unknown as typeof getReportSubject);
+  answerDays(() => remoteQuery(punchCard));
+  printContexts.length = 0;
   applyPreferences({ glucoseUnits: "mg/dl" });
 });
+
+function answerDays(days: () => unknown) {
+  vi.mocked(getReportDays).mockImplementation(
+    days as unknown as typeof getReportDays
+  );
+}
 
 afterEach(() => {
   vi.restoreAllMocks();
   pageState.data = {};
+});
+
+const bandRow = (key: string) =>
+  page
+    .getByTestId("agp-band")
+    .elements()
+    .find((row) => row.getAttribute("data-band") === key)!;
+
+const bandRange = (key: string) =>
+  bandRow(key)
+    .querySelector('[data-testid="agp-band-range"]')
+    ?.textContent?.trim() ?? null;
+
+describe("the AGP page's layout", () => {
+  it("has the five sections of the AGP standard, in its order", async () => {
+    render(Agp);
+
+    await expect
+      .element(page.getByRole("heading", { name: "Daily glucose profiles" }))
+      .toBeInTheDocument();
+    expect(
+      page
+        .getByTestId("agp-section")
+        .elements()
+        .map((s) => s.getAttribute("data-section"))
+    ).toEqual([
+      "header",
+      "time-in-ranges",
+      "glucose-metrics",
+      "profile",
+      "daily-profiles",
+    ]);
+  });
+
+  it("heads the report with the person's name, date of birth, the period with its day count and the API's time CGM active", async () => {
+    render(Agp);
+
+    const header = page.getByTestId("agp-section").first();
+    await expect.element(header).toHaveTextContent("Alex Reader");
+    await expect.element(header).toHaveTextContent(
+      formatCalendarDate("2001-03-04", formatLocale(), {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      })
+    );
+    await expect.element(header).toHaveTextContent("14 days");
+    await expect
+      .element(page.getByTestId("agp-cgm-active"))
+      .toHaveTextContent("93.4%");
+  });
+});
+
+describe("the AGP page's time in ranges", () => {
+  it("lists the five bands top to bottom with the combined bands after the pair each adds", async () => {
+    render(Agp);
+
+    await expect.element(page.getByTestId("agp-bands")).toBeInTheDocument();
+    expect(
+      page
+        .getByTestId("agp-band")
+        .elements()
+        .map((row) => row.getAttribute("data-band"))
+    ).toEqual([
+      "veryHigh",
+      "high",
+      "above",
+      "target",
+      "low",
+      "veryLow",
+      "below",
+    ]);
+  });
+
+  it("shows each band's range in the viewer's unit, its percentage and its goal from the API's targets", async () => {
+    render(Agp);
+    await expect.element(page.getByTestId("agp-bands")).toBeInTheDocument();
+
+    const expected: Record<
+      string,
+      {
+        label: string;
+        range: string | null;
+        value: string;
+        goal: string | null;
+      }
+    > = {
+      veryHigh: {
+        label: "Very high",
+        range: "Above 245 mg/dL",
+        value: "6%",
+        goal: "Goal: less than 6%",
+      },
+      high: {
+        label: "High",
+        range: "Above 178 to 245 mg/dL",
+        value: "22%",
+        goal: null,
+      },
+      above: {
+        label: "High and very high",
+        range: null,
+        value: "28%",
+        goal: "Goal: less than 26%",
+      },
+      target: {
+        label: "Target",
+        range: "72 to 178 mg/dL",
+        value: "68%",
+        goal: "Goal: 71% or more",
+      },
+      low: {
+        label: "Low",
+        range: "55 to below 73 mg/dL",
+        value: "3%",
+        goal: null,
+      },
+      veryLow: {
+        label: "Very low",
+        range: "Below 55 mg/dL",
+        value: "1%",
+        goal: "Goal: less than 2%",
+      },
+      below: {
+        label: "Low and very low",
+        range: null,
+        value: "4%",
+        goal: "Goal: less than 3%",
+      },
+    };
+    for (const [key, band] of Object.entries(expected)) {
+      const row = bandRow(key);
+      expect(row.textContent, key).toContain(band.label);
+      expect(bandRange(key), key).toBe(band.range);
+      expect(
+        row.querySelector('[data-testid="agp-band-value"]')?.textContent,
+        key
+      ).toBe(band.value);
+      expect(
+        row.querySelector('[data-testid="agp-band-goal"]')?.textContent ?? null,
+        key
+      ).toBe(band.goal);
+    }
+    await expect
+      .element(
+        page.getByText("Each 1% of time in range is about 15 minutes in a day.")
+      )
+      .toBeInTheDocument();
+  });
+
+  it("writes the band edges in mmol/L, each to one place, for a viewer who reads mmol/L", async () => {
+    applyPreferences({ glucoseUnits: "mmol" });
+    render(Agp);
+    await expect.element(page.getByTestId("agp-bands")).toBeInTheDocument();
+
+    expect(
+      ["veryHigh", "high", "target", "low", "veryLow"].map(bandRange)
+    ).toEqual([
+      "Above 13.6 mmol/L",
+      "Above 9.9 to 13.6 mmol/L",
+      "4.0 to 9.9 mmol/L",
+      "3.1 to below 4.1 mmol/L",
+      "Below 3.1 mmol/L",
+    ]);
+  });
+
+  it("shows no band percentages for a window without readings", async () => {
+    analysis.count = 0;
+    render(Agp);
+    await expect.element(page.getByTestId("agp-bands")).toBeInTheDocument();
+
+    expect(
+      page
+        .getByTestId("agp-band-value")
+        .elements()
+        .map((value) => value.textContent)
+    ).toEqual(["–", "–", "–", "–", "–", "–", "–"]);
+  });
+
+  it("draws one bar of the five bands, with no tight range in it", async () => {
+    render(Agp);
+
+    await expect.element(page.getByTestId("agp-bands")).toBeInTheDocument();
+    expect(page.getByTestId("tight-range-inset").query()).toBeNull();
+  });
+});
+
+describe("the AGP page's own goals", () => {
+  it("adds the person's goal on time in range under the consensus goal", async () => {
+    const goal = {
+      state: GoalState.Active,
+      dataset: "glucose_statistics",
+      field: "timeInRangePercent",
+      comparison: GoalComparison.AtLeast,
+      value: 60,
+      unit: "%",
+      days: 14,
+    } as GoalView;
+    vi.mocked(getGoals).mockImplementation((() =>
+      remoteQuery<GoalsResponse>(() => ({
+        goals: [goal],
+        canSet: false,
+        canPropose: false,
+      }))) as unknown as typeof getGoals);
+    render(Agp);
+
+    await expect.element(page.getByTestId("agp-bands")).toBeInTheDocument();
+    const target = bandRow("target").textContent;
+    expect(target).toContain("Goal: 71% or more");
+    expect(target).toContain("Goal: at least 60%");
+    expect(target).toContain("Each 5% increase gives a clinical benefit.");
+    expect(bandRow("above").textContent).not.toContain("Goal: at least");
+  });
+
+  it("puts the person's goal on each other figure under that figure", async () => {
+    const goal = (field: string, value: number, unit: string) =>
+      ({
+        state: GoalState.Active,
+        dataset: "glucose_statistics",
+        field,
+        comparison: GoalComparison.AtMost,
+        value,
+        unit,
+        days: 14,
+      }) as GoalView;
+    vi.mocked(getGoals).mockImplementation((() =>
+      remoteQuery<GoalsResponse>(() => ({
+        goals: [
+          goal("timeAbove", 21, "%"),
+          goal("timeBelow", 4, "%"),
+          goal("mean", 141, "mg/dL"),
+          goal("cv", 33, "%"),
+        ],
+        canSet: false,
+        canPropose: false,
+      }))) as unknown as typeof getGoals);
+    render(Agp);
+
+    await expect.element(page.getByTestId("agp-bands")).toBeInTheDocument();
+    const metric = (label: string) =>
+      page.getByText(label, { exact: true }).element().closest("div")!
+        .textContent;
+    await expect
+      .poll(() => bandRow("above").textContent)
+      .toContain("Goal: at most 21%");
+    expect(bandRow("below").textContent).toContain("Goal: at most 4%");
+    expect(bandRow("above").textContent).not.toContain("Goal: at most 4%");
+    expect(bandRow("below").textContent).not.toContain("Goal: at most 21%");
+    expect(bandRow("target").textContent).not.toContain("Goal: at most");
+    expect(metric("Average glucose")).toContain("Goal: at most 141 mg/dL");
+    expect(metric("Glucose variability (%CV)")).toContain("Goal: at most 33%");
+    expect(metric("Glucose management indicator (GMI)")).not.toContain(
+      "Goal: at most"
+    );
+  });
+});
+
+describe("the AGP page's glucose metrics", () => {
+  it("shows the API's average glucose, GMI and %CV, each with the API's goal", async () => {
+    render(Agp);
+
+    const metrics = page.getByTestId("agp-section").nth(2);
+    await expect
+      .element(metrics)
+      .toHaveTextContent("Average glucose 154 mg/dL");
+    await expect
+      .element(metrics)
+      .toHaveTextContent("Goal: less than 150 mg/dL");
+    await expect
+      .element(metrics)
+      .toHaveTextContent("Glucose management indicator (GMI) 7.0 %");
+    await expect.element(metrics).toHaveTextContent("Goal: less than 6.9%");
+    await expect
+      .element(metrics)
+      .toHaveTextContent("Glucose variability (%CV) 31.6 %");
+    await expect.element(metrics).toHaveTextContent("Goal: 35% or less");
+  });
+
+  it("shows no goal for average glucose or GMI where the API sets none", async () => {
+    analysis.targets = { ...TARGETS, targetMeanGlucose: null, targetGmi: null };
+    render(Agp);
+
+    const metrics = page.getByTestId("agp-section").nth(2);
+    await expect.element(metrics).toHaveTextContent("Goal: 35% or less");
+    expect(metrics.element().textContent).not.toContain("Goal: less than");
+  });
+
+  it("shows no average or GMI for a window without readings", async () => {
+    analysis.count = 0;
+    render(Agp);
+
+    const metrics = page.getByTestId("agp-section").nth(2);
+    await expect.element(metrics).toHaveTextContent("Average glucose – mg/dL");
+    await expect
+      .element(metrics)
+      .toHaveTextContent("Glucose management indicator (GMI) – %");
+  });
+});
+
+describe("the AGP page's daily glucose profiles", () => {
+  it("draws one chart per day of a 14-day window, in two rows of seven", async () => {
+    render(Agp);
+
+    await expect
+      .poll(() => page.getByTestId("agp-day").elements().length)
+      .toBe(14);
+    const tops = page
+      .getByTestId("agp-day")
+      .elements()
+      .map((day) => day.getBoundingClientRect().top);
+    expect(new Set(tops.slice(0, 7)).size).toBe(1);
+    expect(new Set(tops.slice(7)).size).toBe(1);
+    expect(tops[7]).toBeGreaterThan(tops[0]);
+    expect(getReportDays).toHaveBeenCalledWith(RANGE);
+  });
+
+  it("shades the consensus range behind each day with readings, and says when a day has none", async () => {
+    render(Agp);
+
+    await expect
+      .poll(() => page.getByTestId("sparkline-range-band").elements().length)
+      .toBe(13);
+    const second = page.getByTestId("agp-day").nth(1);
+    await expect.element(second).toHaveTextContent("No data");
+  });
+
+  it("says why there are no days when the person has no time zone", async () => {
+    answerDays(() =>
+      remoteQuery<PunchCardResponse>(() => ({
+        months: [],
+        timeZoneUnavailableReason: TimeZoneUnavailableReason.NotConfigured,
+      }))
+    );
+    render(Agp);
+
+    await expect
+      .element(page.getByText("The days cannot be shown.", { exact: false }))
+      .toBeInTheDocument();
+    expect(page.getByTestId("agp-days").query()).toBeNull();
+  });
+
+  it("says when the days cannot be read, and the rest of the page stays", async () => {
+    answerDays(() =>
+      remoteQueryError({
+        status: 500,
+        body: { message: "The statistics service is down" },
+      })
+    );
+    render(Agp);
+
+    const daily = page.getByTestId("agp-section").nth(4);
+    await expect
+      .element(daily.getByRole("alert"))
+      .toHaveTextContent("The statistics service is down");
+    expect(page.getByTestId("agp-days").query()).toBeNull();
+    await expect
+      .element(page.getByRole("heading", { name: "Time in ranges" }))
+      .toBeInTheDocument();
+  });
+
+  it("holds a place for the days while they are read", async () => {
+    answerDays(() => pendingQuery());
+    render(Agp);
+
+    const daily = page.getByTestId("agp-section").nth(4);
+    await expect
+      .element(daily.getByRole("heading", { name: "Daily glucose profiles" }))
+      .toBeInTheDocument();
+    expect(
+      daily.element().querySelector('[data-slot="skeleton"]')
+    ).not.toBeNull();
+    expect(page.getByTestId("agp-days").query()).toBeNull();
+  });
+
+  it.each([
+    { first: "goals", last: "days" },
+    { first: "days", last: "goals" },
+  ] as const)(
+    "prints only once the $last are read, after the $first",
+    async ({ first, last }) => {
+      const reads = {
+        days: deferredQuery<PunchCardResponse>(),
+        goals: deferredQuery<GoalsResponse>(),
+      };
+      const settle = {
+        days: () => reads.days.settle(punchCard()),
+        goals: () =>
+          reads.goals.settle({ goals: [], canSet: false, canPropose: false }),
+      };
+      answerDays(() => reads.days.query);
+      vi.mocked(getGoals).mockImplementation(
+        (() => reads.goals.query) as unknown as typeof getGoals
+      );
+      render(ReportPrintHarness, { report: Agp });
+      await expect
+        .element(page.getByRole("heading", { name: "Daily glucose profiles" }))
+        .toBeInTheDocument();
+
+      let prepared = false;
+      const preparing = printContexts[0]
+        .prepare()
+        .then(() => (prepared = true));
+      settle[first]();
+      await new Promise((r) => setTimeout(r, 50));
+      expect(prepared, `the print waits for the ${last}`).toBe(false);
+
+      settle[last]();
+      await preparing;
+      expect(prepared).toBe(true);
+    }
+  );
+});
+
+describe("the AGP page on paper", () => {
+  const MARGIN_MM = 12;
+  const px = (mm: number) => Math.floor((mm * 96) / 25.4);
+  const A4_MM = { width: 210, height: 297 };
+  const LETTER_MM = { width: 215.9, height: 279.4 };
+  /**
+   * What app.css's `@page` margin leaves of the smaller sheet, at 96 px to the
+   * inch: the page must fit Letter as well as A4, which is taller.
+   */
+  const PAPER = {
+    width: px(Math.min(A4_MM.width, LETTER_MM.width) - 2 * MARGIN_MM),
+    height: px(Math.min(A4_MM.height, LETTER_MM.height) - 2 * MARGIN_MM),
+  };
+  const targetLayer = {
+    ...bandsPanel.tracks[0].layers[0],
+    id: "target",
+    title: "Consensus target range",
+    bindings: { x: "hour", edges: ["targetLow", "targetHigh"] },
+    fields: [
+      { name: "hour", label: "Hour", kind: "time_of_day", unit: "min" },
+      {
+        name: "targetLow",
+        label: "Consensus target range low",
+        kind: "number",
+        unit: "mg/dL",
+      },
+      {
+        name: "targetHigh",
+        label: "Consensus target range high",
+        kind: "number",
+        unit: "mg/dL",
+      },
+    ],
+    rows: Array.from({ length: 24 }, (_, h) => ({
+      hour: h * 60,
+      targetLow: 70,
+      targetHigh: 180,
+    })),
+    spans: [
+      { label: "Consensus target range", low: "targetLow", high: "targetHigh" },
+    ],
+  };
+  const profilePanel = {
+    ...bandsPanel,
+    id: "profile",
+    tracks: [
+      {
+        ...bandsPanel.tracks[0],
+        layers: [targetLayer, ...bandsPanel.tracks[0].layers],
+      },
+    ],
+  };
+  afterEach(async () => {
+    await cdp().send("Emulation.setEmulatedMedia", { media: "screen" });
+  });
+
+  it("fits the five sections of a 14-day window on one page of either paper size, under the layout's print header", async () => {
+    vi.mocked(getTemplateRun).mockImplementation((() =>
+      remoteQuery(() => ({
+        result: {
+          spec: { version: 1, title: "Ambulatory glucose profile" },
+          units: "mg/dl",
+          summary: "",
+          warnings: [],
+          panels: [profilePanel],
+        },
+        spec: { version: 1 },
+        errors: [],
+      }))) as unknown as typeof getTemplateRun);
+    await page.viewport(PAPER.width, PAPER.height);
+    await cdp().send("Emulation.setEmulatedMedia", { media: "print" });
+    render(ReportPrintHarness, {
+      report: Agp,
+      title: "Glucose profile (AGP)",
+      period: { from: "2026-11-17", to: "2026-11-30" },
+    });
+
+    await expect
+      .element(page.getByTestId("report-layered-chart"))
+      .toBeInTheDocument();
+    await expect
+      .poll(() => page.getByTestId("agp-day").elements().length)
+      .toBe(14);
+    const printed = page.getByTestId("printed-report").element();
+    expect(printed.querySelector("header")!.offsetHeight).toBeGreaterThan(0);
+    expect(printed.getBoundingClientRect().height).toBeLessThanOrEqual(
+      PAPER.height - 16
+    );
+  });
 });
 
 describe("the AGP page's glucose pattern", () => {
@@ -58,35 +704,61 @@ describe("the AGP page's glucose pattern", () => {
     applyPreferences({ glucoseUnits: "mmol" });
     render(Agp);
 
-    await expect.element(page.getByTestId("template-chart")).toHaveAttribute("data-template", "agp");
-    expect(getTemplateRun).toHaveBeenCalledWith({ ...RANGE, template: "agp", units: "mmol" });
+    await expect
+      .element(page.getByTestId("template-chart"))
+      .toHaveAttribute("data-template", "agp");
+    expect(getTemplateRun).toHaveBeenCalledWith({
+      ...RANGE,
+      template: "agp",
+      units: "mmol",
+    });
   });
 
   it("offers a member who reads reports the same report in the builder, over the page's days", async () => {
     render(Agp);
 
-    await expect.element(page.getByRole("link", { name: "Open as custom report" })).toHaveAttribute(
-      "href",
-      "/reports/custom/new?template=agp&from=2026-11-17&to=2026-11-30",
-    );
+    await expect
+      .element(page.getByRole("link", { name: "Open as custom report" }))
+      .toHaveAttribute(
+        "href",
+        "/reports/custom/new?template=agp&from=2026-11-17&to=2026-11-30"
+      );
   });
 
   it.each([
-    { reader: "without reports.read", data: { user: USER, effectivePermissions: ["glucose.read"] } },
-    { reader: "on a share or guest link", data: { user: null, effectivePermissions: READER } },
+    {
+      reader: "without reports.read",
+      data: { user: USER, effectivePermissions: ["glucose.read"] },
+    },
+    {
+      reader: "on a share or guest link",
+      data: { user: null, effectivePermissions: READER },
+    },
   ])("offers no builder to a reader $reader", async ({ data }) => {
     pageState.data = data;
     render(Agp);
 
-    await expect.element(page.getByTestId("template-chart")).toBeInTheDocument();
-    expect(page.getByRole("link", { name: "Open as custom report" }).query()).toBeNull();
+    await expect
+      .element(page.getByTestId("template-chart"))
+      .toBeInTheDocument();
+    expect(
+      page.getByRole("link", { name: "Open as custom report" }).query()
+    ).toBeNull();
   });
 
   it("says when the run fails, and the rest of the page stays", async () => {
-    vi.mocked(getTemplateRun).mockImplementation((() => remoteQueryError({ status: 500, body: { message: "Failed to run the report" } })) as unknown as typeof getTemplateRun);
+    vi.mocked(getTemplateRun).mockImplementation((() =>
+      remoteQueryError({
+        status: 500,
+        body: { message: "Failed to run the report" },
+      })) as unknown as typeof getTemplateRun);
     render(Agp);
 
-    await expect.element(page.getByTestId("template-chart").getByRole("alert")).toBeInTheDocument();
-    await expect.element(page.getByText("Time in range", { exact: true })).toBeInTheDocument();
+    await expect
+      .element(page.getByTestId("template-chart").getByRole("alert"))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByRole("heading", { name: "Time in ranges" }))
+      .toBeInTheDocument();
   });
 });

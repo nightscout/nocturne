@@ -9,7 +9,7 @@
    * Pure visual — no button, no click handling — so callers can wrap it in
    * whatever interactive element they need without nested-button HTML.
    */
-  import { Axis, Chart, Svg } from "layerchart";
+  import { Axis, Chart, Rect, Svg } from "layerchart";
   import { scaleTime } from "d3-scale";
   import {
     partialView,
@@ -31,9 +31,17 @@
     thresholds?: ChartThresholdsDto | null;
     /** Adds the glucose axis, the time axis and the threshold lines, for a trace read on its own rather than as a thumbnail. */
     detailed?: boolean;
+    /** Shades the range from the low to the high threshold behind the trace. */
+    rangeBand?: boolean;
   }
 
-  let { entries, day, thresholds: supplied, detailed = false }: Props = $props();
+  let {
+    entries,
+    day,
+    thresholds: supplied,
+    detailed = false,
+    rangeBand = false,
+  }: Props = $props();
 
   const tenantThresholds = tenantChartThresholds();
   const thresholds = $derived(
@@ -114,6 +122,20 @@
         {((chartHeight = context.height), "")}
         <Svg>
           {#if chartHeight > 0}
+            {#if rangeBand}
+              {@const top = context.yScale(
+                layout.glucose.scale(thresholds.high)
+              )}
+              <Rect
+                x={0}
+                y={top}
+                width={context.width}
+                height={context.yScale(layout.glucose.scale(thresholds.low)) -
+                  top}
+                class="fill-glucose-in-range/15"
+                data-testid="sparkline-range-band"
+              />
+            {/if}
             {#if detailed}
               <ThresholdRules />
             {/if}

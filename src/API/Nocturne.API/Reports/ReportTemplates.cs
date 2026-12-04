@@ -111,8 +111,8 @@ internal static class ReportTemplates
     };
 
     /// <summary>
-    /// The web AGP report's layout: its figure strip, its 24-hour percentile chart (the hourly
-    /// distribution it draws, <c>averagedStats</c>), and its time in range bar.
+    /// The web AGP report's figures, its 24-hour percentile chart (the hourly distribution, with the
+    /// 25th to 75th and 5th to 95th percentile bands of the AGP standard), and its time in range bar.
     /// </summary>
     internal static object AgpSpec(int days) => new
     {
@@ -151,7 +151,13 @@ internal static class ReportTemplates
                                 mark = "band",
                                 bindings = new { x = "hour", edges = new[] { "targetLow", "targetHigh" } },
                             },
-                            new { id = "bands", dataset = new { name = GlucoseDistributionByHourParameters.Name }, mark = "band" },
+                            new
+                            {
+                                id = "bands",
+                                dataset = new { name = GlucoseDistributionByHourParameters.Name },
+                                mark = "band",
+                                bindings = new { x = "hour", y = new[] { "glucoseP50" }, edges = new[] { "glucoseP5", "glucoseP25", "glucoseP75", "glucoseP95" } },
+                            },
                         },
                     },
                 },

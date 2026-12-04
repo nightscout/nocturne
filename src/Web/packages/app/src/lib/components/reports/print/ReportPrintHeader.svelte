@@ -7,6 +7,7 @@
   import { daysText } from "#lib/utils/count-phrases.svelte.js";
   import { onMount } from "svelte";
   import { getReportSubject } from "#lib/api/reports.remote.js";
+  import { formatCalendarDate } from "#lib/components/calendar/calendar-date.js";
   import { formatLocale, formatMediumDateRange, formatMediumDateTime } from "#lib/utils/formatting.js";
   import { dayCount, endOfDay, startOfDay } from "#lib/utils/date-range.js";
   import { cssString } from "./css-string";
@@ -23,15 +24,13 @@
   const name = $derived(subject.current?.name ?? null);
   const dateOfBirth = $derived.by(() => {
     const dob = subject.current?.dateOfBirth;
-    if (!dob) return null;
-    // A calendar date sent as UTC midnight; formatting it in local time would
-    // move it a day for anyone west of Greenwich.
-    return new Date(dob).toLocaleDateString(formatLocale(), {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-      timeZone: "UTC",
-    });
+    return dob
+      ? formatCalendarDate(dob, formatLocale(), {
+          year: "numeric",
+          month: "short",
+          day: "numeric",
+        })
+      : null;
   });
 
   const periodText = $derived.by(() => {
