@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261203064542_AddExerciseAdjustmentSettings")]
+    [Migration("20261204172057_AddExerciseAdjustmentSettings")]
     partial class AddExerciseAdjustmentSettings
     {
         /// <inheritdoc />
@@ -5294,6 +5294,35 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.ToTable("rejected_uploads");
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.RemoteAccountEntity", b =>
+                {
+                    b.Property<Guid>("SubjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subject_id");
+
+                    b.Property<Guid>("PeerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("peer_id");
+
+                    b.Property<Guid>("RemoteSubjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("remote_subject_id");
+
+                    b.Property<DateTime>("SysCreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("SubjectId");
+
+                    b.HasIndex("PeerId", "RemoteSubjectId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_remote_accounts_peer_remote_subject");
+
+                    b.ToTable("remote_accounts");
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.ReportSpecEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5492,6 +5521,16 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("created_at");
 
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<bool>("DeletedByUser")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("deleted_by_user");
+
                     b.Property<string>("Device")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
@@ -5531,10 +5570,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTimeOffset?>("SrvCreated")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("srv_created");
-
-                    b.Property<DateTimeOffset?>("SrvModified")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("srv_modified");
 
                     b.Property<DateTime>("SysCreatedAt")
                         .ValueGeneratedOnAdd()
@@ -6290,6 +6325,14 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<bool>("IsSystemSubject")
                         .HasColumnType("boolean")
                         .HasColumnName("is_system_subject");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Local")
+                        .HasColumnName("kind");
 
                     b.Property<DateTime?>("LastLoginAt")
                         .HasColumnType("timestamp with time zone")
@@ -13365,6 +13408,25 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.RemoteAccountEntity", b =>
+                {
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.PeerEntity", "Peer")
+                        .WithMany()
+                        .HasForeignKey("PeerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.SubjectEntity", "Subject")
+                        .WithOne("RemoteAccount")
+                        .HasForeignKey("Nocturne.Infrastructure.Data.Entities.RemoteAccountEntity", "SubjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Peer");
+
+                    b.Navigation("Subject");
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.ReportSpecEntity", b =>
                 {
                     b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
@@ -14560,6 +14622,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Navigation("PasskeyCredentials");
 
                     b.Navigation("RefreshTokens");
+
+                    b.Navigation("RemoteAccount");
 
                     b.Navigation("SubjectRoles");
 
