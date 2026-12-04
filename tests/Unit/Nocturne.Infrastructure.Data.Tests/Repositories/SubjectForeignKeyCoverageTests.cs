@@ -27,6 +27,9 @@ public class SubjectForeignKeyCoverageTests
         ["people_views.subject_id"] =
             "a view is made only from its owner's own sign-in, which no unclaimed subject has had, and its strict "
             + "subject_pin hides every view from the unpinned context the predicates run in, so a read there would always pass",
+        ["remote_accounts.subject_id"] =
+            "names only a remote account, which Unclaimed never finds (it reads accounts of this server only), so the "
+            + "predicates never delete a subject it names",
     };
 
     [Fact]

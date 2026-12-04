@@ -328,6 +328,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<PeerRequestNonceEntity> PeerRequestNonces { get; set; } = null!;
 
+    /// <summary>The home server and id there of each remote account (not tenant-scoped).</summary>
+    public DbSet<RemoteAccountEntity> RemoteAccounts { get; set; } = null!;
+
     public DbSet<TeamEntity> Teams { get; set; } = null!;
 
     public DbSet<TeamMemberEntity> TeamMembers { get; set; } = null!;
@@ -570,6 +573,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         ModelConventions.ConfigureTenantCascadeDeletes(modelBuilder);
 
         Jsonb.Register(modelBuilder);
+        LocalAccountFilter.Register(modelBuilder);
 
         // EF Core's default convention emits the C# property name verbatim for the column, which
         // would leave case-sensitive quoted "Id" columns in an otherwise snake_case schema. The

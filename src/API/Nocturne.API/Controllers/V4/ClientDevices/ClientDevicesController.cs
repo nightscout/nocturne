@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Alerts;
@@ -52,6 +53,7 @@ public class ClientDevicesController : ControllerBase
     /// </summary>
     [HttpPost]
     [Authorize]
+    [DenyRemoteSession]
     [RequireScope(Scope.DeviceNotify, Scope.DeviceActuate)]
     [ProducesResponseType(typeof(ClientDeviceDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

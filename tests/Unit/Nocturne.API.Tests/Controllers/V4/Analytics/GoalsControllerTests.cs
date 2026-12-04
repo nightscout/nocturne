@@ -63,7 +63,7 @@ public class GoalsControllerTests
             ? new TenantMemberRoleRecord(Guid.NewGuid(), "Owner", RoleSeeds.Owner, [Scope.FullAccess])
             : new TenantMemberRoleRecord(Guid.NewGuid(), "Caretaker", RoleSeeds.Caretaker, [Scope.ReportsRead, Scope.GoalsWrite]);
         _members.Setup(m => m.FindMemberAsync(_tenantId, _subjectId, It.IsAny<CancellationToken>())).ReturnsAsync(new TenantMemberRecord(
-            Guid.NewGuid(), _tenantId, _subjectId, "Member", "member", true, false, false, false, true, [role], null, null, null,
+            Guid.NewGuid(), _tenantId, _subjectId, "Member", "member", true, false, false, Nocturne.Core.Models.Authorization.SubjectKind.Local, null, false, true, [role], null, null, null,
             false, endsAt, null, null, DateTime.UnixEpoch, []));
     }
 

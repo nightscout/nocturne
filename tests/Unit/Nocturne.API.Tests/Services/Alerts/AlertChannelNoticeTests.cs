@@ -65,7 +65,7 @@ public class AlertChannelNoticeTests
 
     private static TenantMemberRecord SitterMembership() => new(
         Id: Guid.CreateVersion7(), TenantId: Tenant, SubjectId: Sitter, SubjectName: "Sitter",
-        SubjectUsername: null, SubjectIsActive: true, IsSystemSubject: false, IsDemoSubject: false,
+        SubjectUsername: null, SubjectIsActive: true, IsSystemSubject: false, IsDemoSubject: false, SubjectKind: Nocturne.Core.Models.Authorization.SubjectKind.Local, HomeServer: null,
         IsPlatformAdmin: false, HasConfirmedEmail: true, Roles: [], DirectPermissions: ["*"], Label: null,
         Username: null, LimitTo24Hours: false, AccessEndsAt: null, LastUsedAt: null, CreatedFromInviteId: null,
         SysCreatedAt: Start.UtcDateTime, Reasons: []);
@@ -119,7 +119,7 @@ public class AlertChannelNoticeTests
 
     private static SubjectRecord Subject(Guid id) => new(
         id, "Sitter", null, null, null, null, IsActive: true, IsSystemSubject: false, IsDemoSubject: false,
-        IsPlatformAdmin: false, "Approved", null, null, null, null, Start.UtcDateTime, Start.UtcDateTime, null, []);
+        Nocturne.Core.Models.Authorization.SubjectKind.Local, IsPlatformAdmin: false, "Approved", null, null, null, null, Start.UtcDateTime, Start.UtcDateTime, null, []);
 
     private Task CheckAsync() => Notice().CheckAsync([_rule], _clock.GetUtcNow().UtcDateTime, CancellationToken.None);
 

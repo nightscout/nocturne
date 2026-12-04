@@ -274,7 +274,7 @@ internal sealed class FlagFactEvaluator(
 
     /// <summary>
     /// Why <paramref name="condition"/> cannot be checked for <paramref name="person"/>, or null when it can: the person
-    /// is limited to 24 hours as the overview decides it (<see cref="MemberScopeResolver.IsHistoryClamped"/>), or the
+    /// is limited to 24 hours as the overview decides it (<see cref="MemberScopeResolver.IsHistoryClamped(bool, bool, IEnumerable{string})"/>), or the
     /// caller lacks a scope the fact needs there.
     /// </summary>
     public static FlagJudgement? Uncheckable(GlucoseReadTenant person, FlagFactCondition condition, bool credentialLimitTo24Hours) =>

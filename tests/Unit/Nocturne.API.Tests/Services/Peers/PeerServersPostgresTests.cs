@@ -84,7 +84,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
             command.CommandText = """
-                TRUNCATE peers, peer_keys, peer_address_rules, peer_key_blocks, peer_request_nonces, peer_signing_keys, platform_policy, instance_key_check;
+                TRUNCATE remote_accounts, peers, peer_keys, peer_address_rules, peer_key_blocks, peer_request_nonces, peer_signing_keys, platform_policy, instance_key_check;
                 """;
             await command.ExecuteNonQueryAsync();
         }

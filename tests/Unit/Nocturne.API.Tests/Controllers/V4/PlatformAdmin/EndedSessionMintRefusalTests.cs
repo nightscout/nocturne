@@ -35,7 +35,7 @@ public sealed class EndedSessionMintRefusalTests
     {
         var subjects = new Mock<ISubjectRepository>();
         subjects.Setup(s => s.GetSignInStateAsync(AdminId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SubjectSignInState(IsActive: true, IsPlatformAdmin: true));
+            .ReturnsAsync(new SubjectSignInState(IsActive: true, IsPlatformAdmin: true, Nocturne.Core.Models.Authorization.SubjectKind.Local));
         var http = new DefaultHttpContext
         {
             RequestServices = new ServiceCollection()

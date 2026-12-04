@@ -83,7 +83,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
 
     private IQueryable<TenantMemberEntity> MembersWithDetails(NocturneDbContext db) =>
         WithReasons(Members(db)
-            .Include(m => m.Subject)
+            .Include(m => m.Subject).ThenInclude(s => s!.RemoteAccount).ThenInclude(a => a!.Peer)
             .Include(m => m.MemberRoles).ThenInclude(mr => mr.TenantRole));
 
     private static IQueryable<TenantMemberEntity> WithReasons(IQueryable<TenantMemberEntity> members) =>
@@ -305,7 +305,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         };
         var grant = GrantOf(member);
         var source = SourceOf(member);
-        MembershipReasons.AddMember(db, entity, grant, member.CreatedFromInviteId, member.How, member.By, source);
+        await MembershipReasons.AddNewMemberAsync(db, entity, grant, member.CreatedFromInviteId, member.How, member.By, source, ct);
         await StageGrantRowsAsync(db, member.TenantId, member.SubjectId, grant, source, ct);
         return entity;
     }
@@ -357,6 +357,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     {
         await using var lease = await OpenAsync(ct);
         var member = await Members(lease.Context)
+            .Include(m => m.Subject)
             .Include(m => m.MemberRoles).ThenInclude(mr => mr.TenantRole)
             .FirstOrDefaultAsync(m => m.Id == memberId, ct);
         return ToAccess(member);
@@ -369,15 +370,23 @@ public class TenantMembershipRepository : ITenantMembershipRepository
             await using var lease = await OpenForTenantAsync(tenantId, token);
             var member = await Members(lease.Context)
                 .Where(inForce)
+                .Include(m => m.Subject)
                 .Include(m => m.MemberRoles).ThenInclude(mr => mr.TenantRole)
                 .FirstOrDefaultAsync(m => m.TenantId == tenantId && m.SubjectId == subjectId, token);
             return (ToAccess(member), subjectId, member?.NextReasonLapseAt);
         }, ct);
 
+    /// <summary>The access <paramref name="member"/> gives; its subject is read with it, and one not found counts as another server's.</summary>
     private static TenantMemberAccess? ToAccess(TenantMemberEntity? member) =>
         member is null
             ? null
-            : new TenantMemberAccess(member.EffectivePermissions().ToHashSet(), member.LimitTo24Hours, member.AccessEndsAt);
+            : new TenantMemberAccess(
+                MemberPermissions.Effective(
+                    member.MemberRoles.Select(mr => mr.TenantRole.Permissions),
+                    member.DirectPermissions,
+                    member.Subject?.Kind ?? SubjectKind.Remote).ToHashSet(),
+                member.LimitTo24Hours,
+                member.AccessEndsAt);
 
     /// <inheritdoc/>
     public virtual async Task<bool> IsDirectMemberAsync(Guid tenantId, Guid subjectId, DateTime now, CancellationToken ct) =>
@@ -405,16 +414,17 @@ public class TenantMembershipRepository : ITenantMembershipRepository
             var member = await lease.Context.TenantMembers.AsNoTracking()
                 .Where(inForce)
                 .Where(m => m.TenantId == tenantId && m.SubjectId == subjectId)
-                .Select(m => new { m.Id, m.NextReasonLapseAt })
+                .Select(m => new { m.Id, m.NextReasonLapseAt, Kind = (SubjectKind?)m.Subject!.Kind })
                 .FirstOrDefaultAsync(token);
             if (member is null)
                 return ((IReadOnlyList<string>)[], subjectId, null);
 
-            var names = await lease.Context.TenantMemberRoles.AsNoTracking()
+            var roles = await lease.Context.TenantMemberRoles.AsNoTracking()
                 .Where(mr => mr.TenantMemberId == member.Id)
-                .Select(mr => mr.TenantRole.Name)
-                .Distinct()
+                .Select(mr => new { mr.TenantRole.Name, mr.TenantRole.Slug, mr.TenantRole.Permissions })
                 .ToListAsync(token);
+            var kind = member.Kind ?? SubjectKind.Remote;
+            var names = roles.Where(r => MemberPermissions.CountsRole(kind, r.Slug, r.Permissions)).Select(r => r.Name).Distinct().ToList();
             return ((IReadOnlyList<string>)names, subjectId, member.NextReasonLapseAt);
         }, ct);
 
@@ -758,7 +768,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         MembershipReasons.ReadInForceAsync(_contexts, tenantId, now, async (inForce, token) =>
         {
             var row = await ReadSubjectMembershipRowAsync(subjectId, tenantId, now, inForce, token);
-            return (row is null ? null : new SubjectMembershipRead(row.IsPlatformAdmin, row.IsActive, row.Facts(now)), subjectId, row?.NextReasonLapseAt);
+            return (row is null ? null : new SubjectMembershipRead(row.IsPlatformAdmin, row.IsActive, row.Kind, row.Facts(now)), subjectId, row?.NextReasonLapseAt);
         }, ct);
 
     private async Task<MembershipRow?> ReadSubjectMembershipRowAsync(
@@ -777,8 +787,9 @@ public class TenantMembershipRepository : ITenantMembershipRepository
                 joined => joined.members.DefaultIfEmpty(),
                 (joined, m) => new MembershipRow
                 {
-                    IsPlatformAdmin = joined.s.IsPlatformAdmin && joined.s.IsActive,
+                    IsPlatformAdmin = joined.s.IsPlatformAdmin && joined.s.IsActive && AccountOfThisServer.Is(joined.s.Kind),
                     IsActive = joined.s.IsActive,
+                    Kind = joined.s.Kind,
                     MemberId = (Guid?)m!.Id,
                     DirectPermissions = m.DirectPermissions,
                     RolePermissions = m.MemberRoles.Select(mr => mr.TenantRole.Permissions).ToList(),
@@ -799,6 +810,8 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         public bool IsPlatformAdmin { get; init; }
 
         public bool IsActive { get; init; }
+
+        public SubjectKind Kind { get; init; }
 
         public Guid? MemberId { get; init; }
 
@@ -822,10 +835,10 @@ public class TenantMembershipRepository : ITenantMembershipRepository
                 return null;
 
             var access = new TenantMemberAccess(
-                MemberPermissions.Effective(RolePermissions, DirectPermissions).ToHashSet(),
+                MemberPermissions.Effective(RolePermissions, DirectPermissions, Kind).ToHashSet(),
                 LimitTo24Hours == true,
                 AccessEndsAt);
-            return new TenantMembershipFacts(id, access, MembershipReasonColumns.DirectAccess(Reasons, access, now), LastUsedAt);
+            return new TenantMembershipFacts(id, access, MembershipReasonColumns.DirectAccess(Reasons, access, Kind, now), LastUsedAt);
         }
     }
 
@@ -844,7 +857,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         var rows = await db.TenantMembers.AsNoTracking()
             .LiveAt(now)
             .Where(m => m.SubjectId == subjectId && (!activeOnly || m.Tenant!.IsActive))
-            .OrderByDescending(m => m.MemberRoles.Any(mr => mr.TenantRole!.Slug == RoleSeeds.Owner))
+            .OrderByDescending(TenantOwnerFilter.Owns)
             .ThenBy(m => m.SysCreatedAt)
             .ThenBy(m => m.Tenant!.Slug)
             .Select(m => new { Tenant = m.Tenant!, m.Tenant!.DemoConfig })
@@ -933,8 +946,9 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     /// a site with a stuck member.
     /// </summary>
     /// <remarks>
-    /// The permission evaluation stays in .NET (<see cref="TenantMemberEntity.Holds"/>), and is asked
-    /// of each role and of each set of direct permissions apart: normalising expands each atom on its
+    /// The permission evaluation stays in .NET (<see cref="TenantMemberEntity.Holds"/>), for the
+    /// accounts of this server that are all the reachable members hold, and is asked of each role and
+    /// of each set of direct permissions apart: normalising expands each atom on its
     /// own and a requirement is met by a single atom, so a membership holds a scope exactly when one
     /// of its roles or its direct permissions does. The roles are a few rows; the members are asked
     /// for only through those that hold it, and only those with direct permissions are loaded.
@@ -945,12 +959,13 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         var reachable = db.TenantMembers.AsNoTracking()
             .LiveAt(now)
             .PeopleOf(tenantId)
-            .Where(m => !m.Subject!.IsDemoSubject && !stuck.Any(s => s.Id == m.SubjectId));
+            .Where(m => !m.Subject!.IsDemoSubject && AccountOfThisServer.Is(m.Subject.Kind)
+                && !stuck.Any(s => s.Id == m.SubjectId));
 
         var roles = await db.TenantRoles.AsNoTracking().Where(r => r.TenantId == tenantId).ToListAsync(ct);
         var administratorRoles = roles
             .Where(role => new TenantMemberEntity { MemberRoles = [new TenantMemberRoleEntity { TenantRole = role }] }
-                .Holds(Scope.MembersManage))
+                .Holds(Scope.MembersManage, SubjectKind.Local))
             .Select(role => role.Id)
             .ToList();
         if (administratorRoles.Count > 0
@@ -961,7 +976,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
             .Where(m => m.DirectPermissions != null)
             .Select(m => m.DirectPermissions)
             .ToListAsync(ct);
-        return directGrants.Any(direct => new TenantMemberEntity { DirectPermissions = direct }.Holds(Scope.MembersManage));
+        return directGrants.Any(direct => new TenantMemberEntity { DirectPermissions = direct }.Holds(Scope.MembersManage, SubjectKind.Local));
     }
 
     /// <inheritdoc/>
@@ -998,12 +1013,13 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         var db = lease.Context;
         var memberships = await db.TenantMembers.AsNoTracking()
             .Where(m => m.Subject!.IsPlatformAdmin && m.Subject.IsActive && !m.Subject.IsSystemSubject
-                && m.Tenant!.IsActive)
+                && AccountOfThisServer.Is(m.Subject.Kind) && m.Tenant!.IsActive)
             .OrderBy(m => m.SysCreatedAt).ThenBy(m => m.Id)
             .Select(m => new PlatformAdminMembership(m.SubjectId, m.TenantId, m.Tenant!.Slug, m.Tenant.DisplayName))
             .ToListAsync(ct);
         var admins = memberships.GroupBy(m => m.SubjectId).Select(g => g.First()).ToList();
         var count = await db.Subjects.AsNoTracking()
+            .OfThisServer()
             .CountAsync(s => s.IsPlatformAdmin && s.IsActive && !s.IsSystemSubject, ct);
         return new PlatformAdminDirectory(admins, count);
     }
@@ -1091,9 +1107,11 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     /// more. A null <paramref name="editorSubjectId"/> is the system, which is no owner.
     /// </para>
     /// <para>
-    /// It locks the rows of the staff it may sync, then the site's owners lock and team access lock
-    /// (<see cref="MembershipLock"/>), so an approval, a join or an owner change racing it is either seen or
-    /// waits. Null, writing nothing, when a staff member joined between the two: the caller runs it again.
+    /// It locks the rows of the staff it may sync, then the site's owners lock and team access lock, then
+    /// those staff's membership locks (<see cref="MembershipLock"/>), and, for an edit that is not data only,
+    /// the role's row, in the order <see cref="MembershipReasons.RefuseRemoteHoldersAsync"/> states, so an
+    /// approval, a join, an owner change or a grant to a remote account racing it is either seen or waits.
+    /// Null, writing nothing, when a staff member joined between the two reads: the caller runs it again.
     /// </para>
     /// </remarks>
     public static async Task<(TenantRoleUpdate Update, TeamReasonChanges? Changes)?> LockRoleEditAsync(
@@ -1109,6 +1127,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         var staff = await StaffOfRoleAsync(db, tenantId, roleId, ct);
         if (!locked.IsSupersetOf(staff))
             return null;
+        await db.LockMembershipsAsync(staff.Select(subjectId => (tenantId, subjectId)), ct);
 
         var (outcome, updated) = await StageRoleEditAsync(db, tenantId, roleId, edit, editorSubjectId, now, ct);
         if (outcome != RoleChangeOutcome.Changed)
@@ -1139,8 +1158,10 @@ public class TenantMembershipRepository : ITenantMembershipRepository
 
     /// <summary>
     /// Stages <paramref name="edit"/> on the role, refused as <see cref="LockRoleEditAsync"/> says while a
-    /// team's access gives it. The caller holds the site's owners lock and team access lock.
+    /// team's access gives it, and by <see cref="MembershipReasons.RefuseRemoteHoldersAsync"/> while a
+    /// remote account holds it. The caller holds the site's owners lock and team access lock.
     /// </summary>
+    /// <exception cref="RemoteAccountAccessException">A remote account holds the role and the edit is not data only.</exception>
     private static async Task<(RoleChangeOutcome Outcome, TenantRoleRecord? Role)> StageRoleEditAsync(
         NocturneDbContext db, Guid tenantId, Guid roleId, TenantRoleEdit edit, Guid? editorSubjectId, DateTime now,
         CancellationToken ct)
@@ -1158,6 +1179,8 @@ public class TenantMembershipRepository : ITenantMembershipRepository
                 && !(editorSubjectId is { } editor && await IsOwnerInForceAsync(db, tenantId, editor, now, ct)))
                 return (RoleChangeOutcome.HeldByTeamOwnerOnly, null);
         }
+
+        await MembershipReasons.RefuseRemoteHoldersAsync(db, roleId, edit.Slug, edit.Permissions, ct);
 
         MemberAccessAudit.StageRolePermissions(db, tenantId, roleId, edit.Slug, entity.Permissions, edit.Permissions);
         entity.Name = edit.Name;
@@ -1194,9 +1217,8 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         NocturneDbContext db, Guid tenantId, Guid subjectId, DateTime now, CancellationToken ct) =>
         db.TenantMembers.AsNoTracking()
             .LiveAt(now)
-            .AnyAsync(m => m.TenantId == tenantId
-                && m.SubjectId == subjectId
-                && m.MemberRoles.Any(r => r.TenantRole!.Slug == RoleSeeds.Owner), ct);
+            .Owning()
+            .AnyAsync(m => m.TenantId == tenantId && m.SubjectId == subjectId, ct);
 
     /// <summary>
     /// Runs <paramref name="change"/> under the tenant's owners lock and team access lock, in the order
@@ -1343,7 +1365,9 @@ public class TenantMembershipRepository : ITenantMembershipRepository
             m.Subject?.IsActive ?? false,
             m.Subject?.IsSystemSubject ?? false,
             m.Subject?.IsDemoSubject ?? false,
-            m.Subject?.IsPlatformAdmin ?? false,
+            m.Subject?.Kind ?? SubjectKind.Remote,
+            m.Subject?.RemoteAccount?.Peer?.Address,
+            m.Subject is { } subject && subject.IsPlatformAdmin && AccountOfThisServer.Is(subject.Kind),
             m.Subject?.EmailConfirmedAt is not null,
             m.MemberRoles
                 .Where(mr => mr.TenantRole is not null)

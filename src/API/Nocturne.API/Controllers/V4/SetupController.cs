@@ -281,7 +281,7 @@ public partial class SetupController : ControllerBase
                 });
             case SignInOutcome.SecondFactorRequired:
                 return OwnerAlreadyExists();
-            case SignInOutcome.Refused { Reason: SignInRefusal.NotAMember }:
+            case SignInOutcome.Refused:
                 return StartSetupAgain();
             default:
                 throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null);
@@ -404,7 +404,7 @@ public partial class SetupController : ControllerBase
         {
             SignInOutcome.SignedIn => Redirect(result.ReturnUrl ?? "/setup"),
             SignInOutcome.SecondFactorRequired => Redirect("/setup?error=setup_already_complete"),
-            SignInOutcome.Refused { Reason: SignInRefusal.NotAMember } => Redirect("/setup?error=not_a_member"),
+            SignInOutcome.Refused => Redirect("/setup?error=not_a_member"),
             _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null),
         };
     }

@@ -136,7 +136,7 @@ public sealed class RoleControllerGetRolesGateTests
         var members = new Mock<ITenantMembershipRepository>();
         members.Setup(m => m.FindMemberAsync(_tenantId, caller, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TenantMemberRecord(
-                Guid.CreateVersion7(), _tenantId, caller, "Sam", null, true, false, false, false, false,
+                Guid.CreateVersion7(), _tenantId, caller, "Sam", null, true, false, false, Nocturne.Core.Models.Authorization.SubjectKind.Local, null, false, false,
                 [new TenantMemberRoleRecord(Guid.CreateVersion7(), callerRole, callerRole, RoleSeeds.Permissions[callerRole])],
                 null, null, null, false, null, null, null, DateTime.UtcNow, []));
         var controller = BuildController(Scope.RolesManage);
@@ -167,7 +167,7 @@ public sealed class RoleControllerGetRolesGateTests
         var members = new Mock<ITenantMembershipRepository>();
         members.Setup(m => m.FindMemberAsync(_tenantId, caller, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TenantMemberRecord(
-                Guid.CreateVersion7(), _tenantId, caller, "Sam", null, true, false, false, false, false,
+                Guid.CreateVersion7(), _tenantId, caller, "Sam", null, true, false, false, Nocturne.Core.Models.Authorization.SubjectKind.Local, null, false, false,
                 [new TenantMemberRoleRecord(Guid.CreateVersion7(), callerRole, callerRole, RoleSeeds.Permissions[callerRole])],
                 null, null, null, false, null, null, null, DateTime.UtcNow, []));
         var controller = BuildController(Scope.RolesManage);

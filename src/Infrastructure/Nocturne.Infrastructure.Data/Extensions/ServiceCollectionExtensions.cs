@@ -209,6 +209,7 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IFlagRuleRepository, FlagRuleRepository>();
         services.AddTransient<IPeopleViewRepository, PeopleViewRepository>();
         services.AddTransient<ISubjectRepository, SubjectRepository>();
+        services.AddTransient<IRemoteAccountRepository, RemoteAccountRepository>();
         services.AddTransient<ITenantRepository, TenantRepository>();
         services.AddTransient<ITenantMembershipRepository, TenantMembershipRepository>();
         services.AddTransient<IMembershipReasonLapses, MembershipReasonLapses>();

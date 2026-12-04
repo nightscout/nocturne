@@ -22,7 +22,7 @@ public static class TeamAccessRules
         var effective = effectivePermissions.ToHashSet(StringComparer.Ordinal);
         return (
             MemberScopeResolver.Resolve(effective, credential.AuthType, credential.Scopes),
-            MemberScopeResolver.IsHistoryClamped(credential.LimitTo24Hours, membershipLimitTo24Hours, effective));
+            MemberScopeResolver.IsHistoryClamped(credential.LimitTo24Hours, membershipLimitTo24Hours, effective, credential.AuthType));
     }
 
     /// <summary>
