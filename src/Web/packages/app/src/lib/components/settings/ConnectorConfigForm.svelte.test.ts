@@ -214,7 +214,7 @@ describe("ConnectorConfigForm", () => {
 		};
 
 		render(ConnectorConfigForm, {
-			props: { schema, configuration: { server: "XT" }, onSave: vi.fn() },
+			props: { schema, configuration: { server: "XT" }, storedConfiguration: {}, onSave: vi.fn() },
 		});
 
 		await expect.element(page.getByText("Glucose Unit")).toBeVisible();
