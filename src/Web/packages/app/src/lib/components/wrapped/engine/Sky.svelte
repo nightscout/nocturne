@@ -111,13 +111,15 @@
     {@const look = CHAPTERS[sky.chapter].sky}
     <div
       class="layer"
-      style:background="linear-gradient(to bottom, {look.top} 0%, {look.mid} 58%, {look.low} 100%)"
+      style:--sky-top={look.top}
+      style:--sky-mid={look.mid}
+      style:--sky-low={look.low}
       onanimationend={() => arrived(sky.id)}
     >
       <div
         class="glow"
-        style:background="radial-gradient(ellipse at 60% 100%, {look.glow}, transparent 65%)"
-        style:opacity={0.45 + look.light * 0.55}
+        style:--sky-glow={look.glow}
+        style:--sky-light={0.45 + look.light * 0.55}
       ></div>
     </div>
   {/each}
@@ -143,6 +145,7 @@
     position: absolute;
     inset: 0;
     overflow: hidden;
+    background: linear-gradient(to bottom, var(--sky-top) 0%, var(--sky-mid) 58%, var(--sky-low) 100%);
   }
   .layer:not(:first-child) {
     animation: sky-in 1.8s ease both;
@@ -153,6 +156,8 @@
     }
   }
   .glow {
+    background: radial-gradient(ellipse at 60% 100%, var(--sky-glow), transparent 65%);
+    opacity: var(--sky-light);
     position: absolute;
     left: -20%;
     right: -20%;
