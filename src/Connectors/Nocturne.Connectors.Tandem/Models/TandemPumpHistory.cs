@@ -18,17 +18,27 @@ public sealed record TandemRecords(
 /// <summary>A stretch of a pump's log, the clock it was read with, and the records it maps to.</summary>
 /// <param name="Pump">The pump read.</param>
 /// <param name="Clock">The clock every time was read with.</param>
+/// <param name="PumpDates">The pump dates read: those asked for, then those of each stretch logged with its date set wrong.</param>
 /// <param name="Events">Every event read, the clock changes among them included when the log returned them there.</param>
 /// <param name="Records">The records, each under the id a sync stores it under.</param>
+/// <param name="ZoneRecords">The same records with every time read in the zone, as a sync that reads no clock change reads them.</param>
 /// <param name="DailyStatuses">
 /// A device status for each daily basal, where <paramref name="Records"/> holds the newest alone as a sync publishes it.
 /// </param>
 public sealed record TandemPumpHistory(
     TandemBffPump Pump,
     TandemPumpClock Clock,
+    IReadOnlyList<(DateOnly From, DateOnly To)> PumpDates,
     IReadOnlyList<TandemPumpEvent> Events,
     TandemRecords Records,
+    TandemRecords ZoneRecords,
     IReadOnlyList<TandemDailyStatus> DailyStatuses);
+
+/// <summary>A window of pump dates read from the pump-logs API.</summary>
+/// <param name="From">The first pump date.</param>
+/// <param name="To">The last pump date.</param>
+/// <param name="Events">The events the window returned.</param>
+public sealed record TandemWindowRead(DateOnly From, DateOnly To, int Events);
 
 /// <summary>A daily basal's device status, and how a status stored earlier is found.</summary>
 /// <param name="Status">The status, under the id a sync stores it under.</param>

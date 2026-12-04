@@ -318,6 +318,16 @@ public class TandemTimeResolverTests
     private static TandemTimeResolver NewYorkBeforeLosAngelesFromJan15() => new(
         0, null, NewYork, HistoryStarting(new DateTime(2026, 1, 15), LosAngeles), Utc(2026, 11, 24, 0, 0));
 
+    [Fact]
+    public void The_offset_at_an_instant_is_the_history_entrys_where_one_covers_it_and_else_the_tenants_zone()
+    {
+        var resolver = NewYorkBeforeLosAngelesFromJan15();
+
+        resolver.OffsetAt(Utc(2026, 1, 10, 12, 0)).Should().Be(TimeSpan.FromHours(-5));
+        resolver.OffsetAt(Utc(2026, 7, 1, 12, 0)).Should().Be(TimeSpan.FromHours(-7));
+        new TandemTimeResolver(-7).OffsetAt(Utc(2026, 7, 1, 12, 0)).Should().Be(TimeSpan.FromHours(-7));
+    }
+
     private static readonly long TwoHoursBeforeTheMove = RawAt(2026, 1, 14, 22, 0);
     private static readonly long FarFromTheMove = RawAt(2026, 1, 10, 12, 0);
 

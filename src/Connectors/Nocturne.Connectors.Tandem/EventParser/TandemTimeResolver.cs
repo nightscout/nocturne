@@ -165,6 +165,15 @@ public sealed class TandemTimeResolver
         return new TimelineInstant(DateTime.SpecifyKind(wall - offset, DateTimeKind.Utc), (int)offset.TotalMinutes);
     }
 
+    /// <summary>The zone's offset from UTC at the instant <paramref name="utc"/>.</summary>
+    public TimeSpan OffsetAt(DateTime utc)
+    {
+        var instant = DateTime.SpecifyKind(utc, DateTimeKind.Utc);
+        if (_timeline is not null && (_zone is null || _timeline.ZoneAt(instant) is not null))
+            return TimeSpan.FromMinutes(_timeline.OffsetMinutesAtUtc(instant));
+        return _zone?.GetUtcOffset(instant) ?? _fixedOffset;
+    }
+
     /// <summary>The pump's wall-clock reading of a raw Tandem timestamp.</summary>
     public static DateTime WallClock(long rawSeconds) =>
         DateTimeOffset.FromUnixTimeSeconds(TandemConstants.TandemEpochUnixSeconds + rawSeconds).UtcDateTime;
