@@ -301,7 +301,6 @@ public class GlookoXtExportMapper(ILogger logger, TimeProvider? timeProvider = n
 
         batch.DeviceEvents.Add(new Nocturne.Core.Models.V4.DeviceEvent
         {
-            Id = Guid.CreateVersion7(),
             Timestamp = row.TimestampUtc,
             LegacyId = key,
             SyncIdentifier = key,

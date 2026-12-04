@@ -113,7 +113,6 @@ public class GlookoXtRecordMapper(ILogger logger, TimeProvider? timeProvider = n
         {
             batch.SensorGlucose.Add(new SensorGlucose
             {
-                Id = Guid.CreateVersion7(),
                 Timestamp = c.Timestamp,
                 LegacyId = Key(c.Id, "cgm"),
                 SyncIdentifier = Key(c.Id, "cgm"),
@@ -130,7 +129,6 @@ public class GlookoXtRecordMapper(ILogger logger, TimeProvider? timeProvider = n
         {
             batch.BGChecks.Add(new BGCheck
             {
-                Id = Guid.CreateVersion7(),
                 Timestamp = c.Timestamp,
                 LegacyId = Key(c.Id, "bg"),
                 SyncIdentifier = Key(c.Id, "bg"),
@@ -161,7 +159,6 @@ public class GlookoXtRecordMapper(ILogger logger, TimeProvider? timeProvider = n
         {
             batch.BasalInjections.Add(new BasalInjection
             {
-                Id = Guid.CreateVersion7(),
                 Timestamp = c.Timestamp,
                 LegacyId = Key(c.Id, "slow"),
                 SyncIdentifier = Key(c.Id, "slow"),
@@ -178,7 +175,6 @@ public class GlookoXtRecordMapper(ILogger logger, TimeProvider? timeProvider = n
         {
             batch.CarbIntakes.Add(new CarbIntake
             {
-                Id = Guid.CreateVersion7(),
                 Timestamp = c.Timestamp,
                 LegacyId = Key(c.Id, "carbs"),
                 SyncIdentifier = Key(c.Id, "carbs"),
@@ -254,7 +250,6 @@ public class GlookoXtRecordMapper(ILogger logger, TimeProvider? timeProvider = n
             // and keeps the stored row's Id, so a fresh Id on the bolus would break the foreign key.
             batch.BolusCalculations.Add(new BolusCalculation
             {
-                Id = Guid.CreateVersion7(),
                 Timestamp = c.Timestamp,
                 LegacyId = Key(c.Id, "wizard"),
                 Device = c.Device,
@@ -277,7 +272,6 @@ public class GlookoXtRecordMapper(ILogger logger, TimeProvider? timeProvider = n
         {
             batch.Notes.Add(new Note
             {
-                Id = Guid.CreateVersion7(),
                 Timestamp = c.Timestamp,
                 LegacyId = Key(c.Id, "note"),
                 SyncIdentifier = Key(c.Id, "note"),
@@ -327,7 +321,6 @@ public class GlookoXtRecordMapper(ILogger logger, TimeProvider? timeProvider = n
 
     private static TempBasal NewTempBasal(Context c, GlookoXtRecord r, DateTime? end) => new()
     {
-        Id = Guid.CreateVersion7(),
         StartTimestamp = c.Timestamp,
         EndTimestamp = end,
         LegacyId = Key(c.Id, "basal"),
@@ -391,7 +384,6 @@ public class GlookoXtRecordMapper(ILogger logger, TimeProvider? timeProvider = n
 
         return new Bolus
         {
-            Id = Guid.CreateVersion7(),
             Timestamp = c.Timestamp,
             LegacyId = Key(c.Id, facet),
             SyncIdentifier = Key(c.Id, facet),
@@ -412,7 +404,6 @@ public class GlookoXtRecordMapper(ILogger logger, TimeProvider? timeProvider = n
     private static DeviceEvent NewDeviceEvent(Context c, string facet, DeviceEventType type) =>
         new()
         {
-            Id = Guid.CreateVersion7(),
             Timestamp = c.Timestamp,
             LegacyId = Key(c.Id, facet),
             SyncIdentifier = Key(c.Id, facet),
