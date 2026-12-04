@@ -33,7 +33,21 @@ public class RecordHeaderRulesTests
         return data;
     }
 
-    public static TheoryData<Type> DataSourceValidators() => ValidatorsOf("DataSource");
+    /// <summary>
+    /// Every validator whose body's <c>DataSource</c> is stored in a provenance column. A food's is stored in
+    /// <c>foods.external_source</c>, which is narrower (<see cref="A_food_data_source_longer_than_its_column_is_refused"/>).
+    /// </summary>
+    public static TheoryData<Type> DataSourceValidators()
+    {
+        var data = new TheoryData<Type>();
+        foreach (var type in ValidatorTypes.Where(t => t != typeof(FoodValidator)
+                                                       && RequestTypeOf(t).GetProperty("DataSource")?.PropertyType == typeof(string)))
+        {
+            data.Add(type);
+        }
+
+        return data;
+    }
 
     public static TheoryData<Type> SyncIdentifierValidators() => ValidatorsOf("SyncIdentifier");
 
@@ -102,6 +116,13 @@ public class RecordHeaderRulesTests
     {
         Errors(validatorType, ("DataSource", new string('a', RecordColumnLengths.Provenance + 1))).Should().Contain("DataSource");
         Errors(validatorType, ("DataSource", new string('a', RecordColumnLengths.Provenance))).Should().NotContain("DataSource");
+    }
+
+    [Fact]
+    public void A_food_data_source_longer_than_its_column_is_refused()
+    {
+        Errors(typeof(FoodValidator), ("DataSource", new string('a', ColumnLengths.Food.ExternalSource + 1))).Should().Contain("DataSource");
+        Errors(typeof(FoodValidator), ("DataSource", new string('a', ColumnLengths.Food.ExternalSource))).Should().NotContain("DataSource");
     }
 
     [Theory]

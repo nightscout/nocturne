@@ -80,6 +80,7 @@ public static class ColumnLengths
         public const int Name = 500;
         public const int Unit = 30;
         public const int ExternalId = 255;
+        public const int ExternalSource = 50;
     }
 
     /// <summary>The string columns of a patient record.</summary>

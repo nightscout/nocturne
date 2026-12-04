@@ -77,6 +77,7 @@ public class ValidatorColumnCapTests
         ["ConnectorFoodImport.BrandName"] = "Category",
         ["DismissSetupStripRequest.Revision"] = "SetupStripDismissedRevision",
         ["MarkFailedRequest.Error"] = "LastError",
+        ["Food.DataSource"] = "ExternalSource",
     };
 
     private static readonly Dictionary<string, string> NotStoredVerbatim = new()

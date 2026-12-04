@@ -102,6 +102,15 @@ public class Profile
     public string? EnteredBy { get; set; }
 
     /// <summary>
+    /// The connector that published this profile, one of <see cref="Core.Constants.DataSources"/>.
+    /// Not stored: it is set only on a record a connector publishes, for the events that follow its write.
+    /// </summary>
+    [JsonPropertyName("data_source")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [NocturneOnly]
+    public string? DataSource { get; set; }
+
+    /// <summary>
     /// Loop-specific settings for this profile.
     /// This is critical for Loop compatibility - contains device tokens, dosing settings,
     /// override presets, and schedule overrides.

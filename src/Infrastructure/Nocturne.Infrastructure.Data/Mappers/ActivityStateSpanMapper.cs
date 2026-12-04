@@ -213,6 +213,7 @@ public static class ActivityStateSpanMapper
             Mills = stateSpan.StartMills,
             Type = isMotion ? MotionClassType : stateSpan.State,
             EnteredBy = stateSpan.Source,
+            DataSource = stateSpan.Source,
             Duration = isMotion ? null : CalculateDuration(stateSpan)
         };
 
