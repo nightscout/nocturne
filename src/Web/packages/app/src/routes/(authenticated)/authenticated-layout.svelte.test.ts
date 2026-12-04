@@ -68,6 +68,7 @@ function layoutData(overrides: Partial<LayoutData> = {}): LayoutData {
     isAuthenticated: true,
     hasAccount: true,
     isShareHost: false,
+    isWrappedHost: false,
     canViewRealtimeData: false,
     showBackupSignInPrompt: false,
     showRecoveryEmailPrompt: false,

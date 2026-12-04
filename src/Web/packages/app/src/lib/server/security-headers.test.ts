@@ -4,10 +4,15 @@ import { applySecurityHeaders, parseFrameAncestors } from "./security-headers";
 
 function apply(
   pathname: string,
-  { isShareHost = false, frameAncestors = [] as string[], initial = {} as HeadersInit } = {},
+  {
+    isShareHost = false,
+    isWrappedHost = false,
+    frameAncestors = [] as string[],
+    initial = {} as HeadersInit,
+  } = {},
 ): Headers {
   const headers = new Headers(initial);
-  applySecurityHeaders(headers, { isShareHost, pathname, frameAncestors });
+  applySecurityHeaders(headers, { isShareHost, isWrappedHost, pathname, frameAncestors });
   return headers;
 }
 
@@ -68,6 +73,18 @@ describe("applySecurityHeaders", () => {
     const headers = apply("/", { isShareHost: true, initial: { "Referrer-Policy": "unsafe-url" } });
     expect(headers.get("Referrer-Policy")).toBe("no-referrer");
     expect(headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+  });
+
+  it("sends no referrer, asks not to be indexed or archived, and is not framed on the wrapped host", () => {
+    const headers = apply("/0123456789abcdef", {
+      isWrappedHost: true,
+      frameAncestors: ["https://ha.example.com"],
+      initial: { "Referrer-Policy": "unsafe-url" },
+    });
+    expect(headers.get("Referrer-Policy")).toBe("no-referrer");
+    expect(headers.get("X-Robots-Tag")).toBe("noindex, nofollow, noarchive");
+    expect(headers.get("X-Frame-Options")).toBe("DENY");
+    expect(headers.get("X-Content-Type-Options")).toBe("nosniff");
   });
 });
 

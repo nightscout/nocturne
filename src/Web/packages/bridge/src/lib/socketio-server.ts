@@ -134,6 +134,9 @@ export const TICKET_RETRY_MS = 30_000;
 /** The handshake error for a share host. The web client treats it as final and does not retry. */
 export const SHARE_REALTIME_UNSUPPORTED = 'share_realtime_unsupported';
 
+/** The handshake error for the wrapped host, whose public pages open no socket. */
+export const WRAPPED_REALTIME_UNSUPPORTED = 'wrapped_realtime_unsupported';
+
 /** A probe the API did not answer: unreachable, timed out, or failing itself. */
 const UNANSWERED = 'unanswered';
 type Unanswered = typeof UNANSWERED;
@@ -424,6 +427,15 @@ export function isShareHost(host: string | undefined, baseDomain: string): boole
   return typeof tenant === 'string' && /^[^.]+\.share$/i.test(tenant);
 }
 
+/**
+ * Whether a host is `wrapped.<baseDomain>`, the public year-in-review host. It carries no tenant,
+ * and is refused by name so the refusal does not depend on no tenant holding the slug.
+ */
+export function isWrappedHost(host: string | undefined, baseDomain: string): boolean {
+  const tenant = hostTenant(host, baseDomain);
+  return typeof tenant === 'string' && tenant.toLowerCase() === 'wrapped';
+}
+
 /** Resolve the tenant slug a host belongs to. A subdomain resolves to its slug;
  *  the apex domain resolves to `apexTenantSlug`, the tenant the API serves there
  *  (see `discoverApexTenant`). Returns null when the host is foreign or the apex
@@ -521,16 +533,21 @@ class SocketIOServer {
     this.useHandshake(this.io.of('/'), (socket, next) => this.authorizeHandshake(socket, next));
   }
 
-  /** Registers a namespace's handshake middleware behind the one share-host refusal, which
-   *  runs ahead of any tenant resolution, registry read or API probe. */
+  /** Registers a namespace's handshake middleware behind the share-host and wrapped-host
+   *  refusals, which run ahead of any tenant resolution, registry read or API probe. */
   private useHandshake(
     nsp: BridgeNamespace,
     handshake: (socket: BridgeSocket, next: (err?: Error) => void) => unknown,
   ): void {
     nsp.use((socket, next) => {
-      if (isShareHost(pickHandshakeHost(socket.handshake.headers), this.baseDomain)) {
+      const host = pickHandshakeHost(socket.handshake.headers);
+      if (isShareHost(host, this.baseDomain)) {
         logger.debug(`Rejecting connection ${socket.id}: share hosts have no realtime`);
         return next(new Error(SHARE_REALTIME_UNSUPPORTED));
+      }
+      if (isWrappedHost(host, this.baseDomain)) {
+        logger.debug(`Rejecting connection ${socket.id}: the wrapped host has no realtime`);
+        return next(new Error(WRAPPED_REALTIME_UNSUPPORTED));
       }
       return handshake(socket, next);
     });

@@ -26,18 +26,20 @@
   {@const total = crewCount(crew)}
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise"><em>{plural(total, ["# person", "# people"])}</em> followed along this year.</p>
-    <ul class="people" class:many={people.length > 4}>
-      {#each people as person, i (i)}
-        <li class="wrapped-bloom" style:--d="{400 + i * 200}ms">
-          <span class="face" aria-hidden="true">
-            <span class="disc"><AvatarWash name={person.name ?? ""} size={72} palette="ember" surface="dark" /></span>
-            <span class="initial">{(person.name ?? "").slice(0, 1)}</span>
-          </span>
-          <span class="who">{person.name}</span>
-        </li>
-      {/each}
-    </ul>
-    {#if crew.hero}
+    {#if people.length > 0}
+      <ul class="people" class:many={people.length > 4}>
+        {#each people as person, i (i)}
+          <li class="wrapped-bloom" style:--d="{400 + i * 200}ms">
+            <span class="face" aria-hidden="true">
+              <span class="disc"><AvatarWash name={person.name ?? ""} size={72} palette="ember" surface="dark" /></span>
+              <span class="initial">{(person.name ?? "").slice(0, 1)}</span>
+            </span>
+            <span class="who">{person.name}</span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if crew.hero?.name}
       <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
         <strong>{crew.hero.name}</strong> answered {numberText(crew.hero.times ?? 0)} of your alerts, typically
         in {plural(crew.hero.medianSeconds ?? 0, ["# second", "# seconds"])}.

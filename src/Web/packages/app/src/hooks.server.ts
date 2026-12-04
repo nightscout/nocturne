@@ -27,6 +27,8 @@ import {
   getOriginalHost,
   isShareHost
 } from "#lib/server/request-host.js";
+import { isWrappedHost } from "#lib/wrapped-host.js";
+import { wrappedHostAllows } from "#lib/server/wrapped-host-gate.js";
 
 import {
   STATIC_ASSET_PREFIXES,
@@ -45,7 +47,7 @@ import { locales } from '../../../locales/data.js'
 import supportedLocales from '../../../supportedLocales.json';
 import { renderRootClasses } from "#lib/server/root-class-html.js";
 import { dropModulepreloads } from "#lib/server/link-header.js";
-import { LANGUAGE_COOKIE_NAME } from "#lib/stores/appearance-store.svelte.js";
+import { LANGUAGE_COOKIE_NAME, resolveLanguage } from "#lib/stores/appearance-store.svelte.js";
 
 // Await so no request can render before catalogs are registered: a lookup
 // against an unloaded runtime silently renders every message as ''.
@@ -80,8 +82,9 @@ const authHandle: Handle = async ({ event, resolve }) => {
   // scoped to ".{base-domain}", so the browser now presents them here too — leave them
   // unread. The API applies the same rule (AuthenticationMiddleware returns an unauthenticated
   // context whenever ShareAccess is set), so this keeps SSR agreeing with it rather than
-  // rendering a signed-in shell over an anonymous API.
-  if (event.locals.isShareHost) {
+  // rendering a signed-in shell over an anonymous API. The wrapped host holds one published
+  // snapshot and no tenant, so the same holds there.
+  if (event.locals.isAnonymousHost) {
     return resolve(event);
   }
 
@@ -226,7 +229,8 @@ function skipsStatusProbe(pathname: string): boolean {
  */
 const statusProbeHandle: Handle = async ({ event, resolve }) => {
   const apiBaseUrl = getApiBaseUrl();
-  if (!apiBaseUrl || skipsStatusProbe(event.url.pathname)) {
+  // The wrapped host has no tenant whose setup or recovery state could redirect it.
+  if (!apiBaseUrl || event.locals.isWrappedHost || skipsStatusProbe(event.url.pathname)) {
     return resolve(event);
   }
 
@@ -341,6 +345,7 @@ const proxyHandle: Handle = async ({ event, resolve }) => {
       effectiveHost: getEffectiveHost(event.request, event.cookies),
       proto: getOriginalProto(event.request),
       isShareHost: event.locals.isShareHost,
+      isWrappedHost: event.locals.isWrappedHost,
       cookies: event.cookies,
     });
 
@@ -372,10 +377,10 @@ const apiClientHandle: Handle = async ({ event, resolve }) => {
     );
   }
 
-  // Get auth tokens from cookies to forward to the backend. None are read on a share host (see
-  // authHandle), which also keeps a token rotation from being triggered by a page that is meant
-  // to be credential-free.
-  const onShareHost = event.locals.isShareHost;
+  // Get auth tokens from cookies to forward to the backend. None are read on a share or wrapped
+  // host (see authHandle), which also keeps a token rotation from being triggered by a page that
+  // is meant to be credential-free.
+  const onShareHost = event.locals.isAnonymousHost;
   const minted = event.locals.mintedSession;
   const accessToken = onShareHost
     ? undefined
@@ -518,6 +523,9 @@ function parseAcceptLanguage(header: string | null, supported: Set<string>): str
  * 6. Ultimate fallback: 'en'
  */
 function resolveLocale(event: Parameters<Handle>[0]["event"]): string {
+  // The wrapped host's page is cached publicly by URL alone, so nothing a viewer sends may change it.
+  if (event.locals.isWrappedHost) return resolveLanguage(PUBLIC_DEFAULT_LANGUAGE);
+
   const supported = new Set(supportedLocales);
 
   // 1. Query param override
@@ -577,7 +585,10 @@ const resetBitsId: Handle = ({ event, resolve }) =>
  * It also drains the raw Set-Cookie sink on the way out; see propagateAuthCookies.
  */
 const requestContextHandle: Handle = async ({ event, resolve }) => {
-  event.locals.isShareHost = isShareHost(getOriginalHost(event.request));
+  const host = getOriginalHost(event.request);
+  event.locals.isShareHost = isShareHost(host);
+  event.locals.isWrappedHost = isWrappedHost(host, process.env.BASE_DOMAIN);
+  event.locals.isAnonymousHost = event.locals.isShareHost || event.locals.isWrappedHost;
   event.locals.rawSetCookies = [];
   event.locals.signInAddress = () => signInAddressForRequest(event);
 
@@ -595,16 +606,21 @@ const securityHeadersHandle: Handle = async ({ event, resolve }) => {
   const response = await resolve(event);
   applySecurityHeaders(response.headers, {
     isShareHost: event.locals.isShareHost,
+    isWrappedHost: event.locals.isWrappedHost,
     pathname: event.url.pathname,
     frameAncestors: parseFrameAncestors(ALLOWED_FRAME_ANCESTORS),
   });
   return response;
 };
 
+const NO_COOKIES = { get: () => undefined };
+
 // The head keeps its modulepreload tags; only the header is trimmed, so Early Hints carry CSS and fonts.
 const rootClassHandle: Handle = async ({ event, resolve }) => {
+  // The wrapped host renders the default look for every viewer; see resolveLocale.
+  const cookies = event.locals.isWrappedHost ? NO_COOKIES : event.cookies;
   const response = await resolve(event, {
-    transformPageChunk: ({ html }) => renderRootClasses(html, event.cookies, event.locals),
+    transformPageChunk: ({ html }) => renderRootClasses(html, cookies, event.locals),
   });
   const link = response.headers.get("link");
   if (link === null) return response;
@@ -627,6 +643,18 @@ const healthHandle: Handle = async ({ event, resolve }) => {
   return resolve(event);
 };
 
+/** Keeps the wrapped host to its own routes, and its routes to it (see wrappedHostAllows). */
+const wrappedHostHandle: Handle = async ({ event, resolve }) => {
+  const allowed = wrappedHostAllows({
+    isWrappedHost: event.locals.isWrappedHost,
+    requestPathname: new URL(event.request.url).pathname,
+    routeId: event.route.id,
+    isRemoteRequest: event.isRemoteRequest,
+    method: event.request.method,
+  });
+  return allowed ? resolve(event) : new Response(null, { status: 404 });
+};
+
 // SvelteKit skips its own check in dev too.
 const csrfHandle: Handle = async ({ event, resolve }) => {
   if (!dev && isCrossSiteFormRequest(event.request)) {
@@ -645,4 +673,4 @@ const csrfHandle: Handle = async ({ event, resolve }) => {
 // none of the locals they set and the API authenticates it and answers its setup/recovery state
 // itself, so running them first cost every browser /api call three serial API round-trips, and let
 // a session refresh in authHandle rotate the refresh token the proxy then forwarded stale.
-export const handle: Handle = sequence(healthHandle, requestContextHandle, securityHeadersHandle, csrfHandle, proxyHandle, resetBitsId, rootClassHandle, statusProbeHandle, authHandle, readinessHandle, apiClientHandle, locale);
+export const handle: Handle = sequence(healthHandle, requestContextHandle, securityHeadersHandle, wrappedHostHandle, csrfHandle, proxyHandle, resetBitsId, rootClassHandle, statusProbeHandle, authHandle, readinessHandle, apiClientHandle, locale);

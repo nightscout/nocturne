@@ -62,9 +62,14 @@
     document.documentElement.dataset.hydrated = "";
   });
 
+  // The wrapped host reaches no API but its public links, and its views are not counted.
   const pageViews = createPageViewBeacon();
-  afterNavigate(({ to }) => pageViews.arrived(to?.route.id));
-  onMount(() => pageViews.arrived(page.route.id));
+  afterNavigate(({ to }) => {
+    if (!data.isWrappedHost) pageViews.arrived(to?.route.id);
+  });
+  onMount(() => {
+    if (!data.isWrappedHost) pageViews.arrived(page.route.id);
+  });
 </script>
 
 <ModeWatcher />
