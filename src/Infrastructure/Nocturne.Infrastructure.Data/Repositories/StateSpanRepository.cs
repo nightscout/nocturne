@@ -729,33 +729,60 @@ public class StateSpanRepository : IStateSpanRepository
     /// <param name="stateSpan">The updated state span data.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The updated state span, or null if not found.</returns>
-    public async Task<StateSpan?> UpdateStateSpanAsync(
+    public Task<StateSpan?> UpdateStateSpanAsync(
         string id,
         StateSpan stateSpan,
         CancellationToken cancellationToken = default
-    )
+    ) => EditByIdAsync(id, stateSpan, s => true, keepOwner: false, cancellationToken);
+
+    /// <summary>
+    /// The span of <paramref name="spans"/> whose record id is <paramref name="id"/>, or else whose row id is.
+    /// </summary>
+    private static async Task<StateSpanEntity?> FindByIdAsync(
+        IQueryable<StateSpanEntity> spans,
+        string id,
+        CancellationToken cancellationToken)
+    {
+        var entity = await spans.FirstOrDefaultAsync(s => s.LegacyId == id, cancellationToken);
+        if (entity == null && Guid.TryParse(id, out var guidId))
+            entity = await spans.FirstOrDefaultAsync(s => s.Id == guidId, cancellationToken);
+        return entity;
+    }
+
+    /// <summary>
+    /// Edits the span of <paramref name="scope"/> addressed by <paramref name="id"/>, its record id or else its
+    /// row id, and saves it as an upload does (<see cref="StateSpanSupersessionExtensions.SaveUploadAsync"/>),
+    /// so an edit that ends it also ends its open duplicate copies.
+    /// </summary>
+    /// <param name="id">The span's record id or row id.</param>
+    /// <param name="stateSpan">The edited span.</param>
+    /// <param name="scope">The spans the edit may address.</param>
+    /// <param name="keepOwner">
+    /// Keeps the stored <see cref="StateSpanEntity.Source"/> and <see cref="StateSpanEntity.LegacyId"/>, the
+    /// connector that owns the row and the key a resync matches, where the payload carries no record id (V4)
+    /// or only the id it was addressed by (V1).
+    /// </param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The edited span, or null if none of <paramref name="scope"/> has the id.</returns>
+    private async Task<StateSpan?> EditByIdAsync(
+        string id,
+        StateSpan stateSpan,
+        Expression<Func<StateSpanEntity, bool>> scope,
+        bool keepOwner,
+        CancellationToken cancellationToken)
     {
         AtRecordTime([stateSpan]);
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        var entity = await db.StateSpans.FirstOrDefaultAsync(
-            s => s.LegacyId == id,
-            cancellationToken
-        );
-
-        if (entity == null && Guid.TryParse(id, out var guidId))
-        {
-            entity = await db.StateSpans.FirstOrDefaultAsync(
-                s => s.Id == guidId,
-                cancellationToken
-            );
-        }
-
+        var entity = await FindByIdAsync(db.StateSpans.Where(scope), id, cancellationToken);
         if (entity == null)
             return null;
 
+        var (source, legacyId) = (entity.Source, entity.LegacyId);
         StateSpanMapper.UpdateEntity(entity, stateSpan);
         TakeEditedEnd(entity, stateSpan);
-        await db.SaveChangesAsync(cancellationToken);
+        if (keepOwner)
+            (entity.Source, entity.LegacyId) = (source, legacyId);
+        await db.SaveUploadAsync([], [], db.SaveChangesAsync, cancellationToken);
         await ReportWrittenAsync();
         return StateSpanMapper.ToDomainModel(entity);
     }
@@ -799,18 +826,7 @@ public class StateSpanRepository : IStateSpanRepository
     )
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        var entity = await db.StateSpans.FirstOrDefaultAsync(
-            s => s.LegacyId == id,
-            cancellationToken
-        );
-
-        if (entity == null && Guid.TryParse(id, out var guidId))
-        {
-            entity = await db.StateSpans.FirstOrDefaultAsync(
-                s => s.Id == guidId,
-                cancellationToken
-            );
-        }
+        var entity = await FindByIdAsync(db.StateSpans, id, cancellationToken);
 
         return entity == null ? [] : await SoftDeleteWithCopiesAsync(db, entity, cancellationToken);
     }
@@ -1440,40 +1456,12 @@ public class StateSpanRepository : IStateSpanRepository
     /// <param name="stateSpan">The updated activity state span data.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The updated activity state span, or null if not found.</returns>
-    public async Task<StateSpan?> UpdateActivityStateSpanAsync(
+    public Task<StateSpan?> UpdateActivityStateSpanAsync(
         string id,
         StateSpan stateSpan,
         CancellationToken cancellationToken = default
-    )
-    {
-        AtRecordTime([stateSpan]);
-        await using var db = await _contexts.CreateAsync(cancellationToken);
-        var entity = await db.StateSpans.FirstOrDefaultAsync(
-            s => s.LegacyId == id && ActivityCategories.Contains(s.Category),
-            cancellationToken
-        );
-
-        if (entity == null && Guid.TryParse(id, out var guidId))
-        {
-            entity = await db.StateSpans.FirstOrDefaultAsync(
-                s => s.Id == guidId && ActivityCategories.Contains(s.Category),
-                cancellationToken
-            );
-        }
-
-        if (entity == null)
-            return null;
-
-        // An edit payload carries no record id (V4) or the id it was addressed by (V1). The stored
-        // LegacyId is the key a resync matches, and the stored Source is the connector that owns the row.
-        var (source, legacyId) = (entity.Source, entity.LegacyId);
-        StateSpanMapper.UpdateEntity(entity, stateSpan);
-        TakeEditedEnd(entity, stateSpan);
-        (entity.Source, entity.LegacyId) = (source, legacyId);
-        await db.SaveChangesAsync(cancellationToken);
-        await ReportWrittenAsync();
-        return StateSpanMapper.ToDomainModel(entity);
-    }
+    ) => EditByIdAsync(
+        id, stateSpan, s => ActivityCategories.Contains(s.Category), keepOwner: true, cancellationToken);
 
     /// <summary>
     /// Delete an Activity state span by ID
@@ -1487,18 +1475,8 @@ public class StateSpanRepository : IStateSpanRepository
     )
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        var entity = await db.StateSpans.FirstOrDefaultAsync(
-            s => s.LegacyId == id && ActivityCategories.Contains(s.Category),
-            cancellationToken
-        );
-
-        if (entity == null && Guid.TryParse(id, out var guidId))
-        {
-            entity = await db.StateSpans.FirstOrDefaultAsync(
-                s => s.Id == guidId && ActivityCategories.Contains(s.Category),
-                cancellationToken
-            );
-        }
+        var entity = await FindByIdAsync(
+            db.StateSpans.Where(s => ActivityCategories.Contains(s.Category)), id, cancellationToken);
 
         return entity == null ? [] : await SoftDeleteWithCopiesAsync(db, entity, cancellationToken);
     }
