@@ -1,6 +1,7 @@
 using System.Reflection;
 using Microsoft.Extensions.Configuration;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 
 namespace Nocturne.Connectors.Core.Extensions;
 
@@ -126,7 +127,7 @@ public static class ConfigurationExtensions
     {
         if (property.PropertyType == typeof(string))
         {
-            property.SetValue(config, value);
+            property.SetValue(config, ConnectorConfigurationBinder.Bound(property, value));
         }
         else if (property.PropertyType == typeof(int))
         {

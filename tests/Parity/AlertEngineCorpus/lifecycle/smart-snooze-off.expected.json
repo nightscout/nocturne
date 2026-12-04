@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "scenario": "smart-snooze-off",
+  "steps": [
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:05:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "renotify",
+        "lapse": "smart-snooze-off"
+      },
+      "tracker": {
+        "state": "active",
+        "snooze_count": 1
+      }
+    }
+  ]
+}

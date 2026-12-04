@@ -144,7 +144,7 @@ internal sealed class LoopAnalysisRequestResolver(TenantClockResolver tenantCloc
             ignored.AddRange(comparisonParameters);
             outside = primary.To <= windowStart || within?.To <= windowStart;
             var (from, to) = within is { } asked
-                ? (asked.From > windowStart ? asked.From : windowStart, asked.To < now ? asked.To : now)
+                ? (TimeBounds.Later(asked.From, windowStart), TimeBounds.Earlier(asked.To, now))
                 : (windowStart, now);
             primary = LoopAnalysisRanges.Intersect(primary, from, to, zone);
             narrower = !outside && primary.To > primary.From && (primary.From > windowStart || primary.To < now);

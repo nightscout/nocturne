@@ -17,7 +17,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// The relying party's registered configuration, the options each ceremony builds its own from, is
 /// the same after any number of passkey sign-ins from different hosts.
 /// </summary>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class PasskeyCeremonyOriginIntegrationTests : ApiIntegrationTestBase
 {
@@ -27,8 +27,7 @@ public class PasskeyCeremonyOriginIntegrationTests : ApiIntegrationTestBase
     [Fact]
     public async Task Sign_ins_from_many_hosts_leave_the_configured_origins_as_they_were()
     {
-        await using var conn = new NpgsqlConnection(await GetPostgresConnectionStringAsync());
-        await conn.OpenAsync();
+        await using var conn = await OpenPostgresAsync();
         var tenantId = await AuthTestHelpers.GetTenantIdAsync(conn);
         var (memberId, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, tenantId, "Origin Member");
         var credentialId = Encoding.UTF8.GetBytes($"cred-{memberId:N}");

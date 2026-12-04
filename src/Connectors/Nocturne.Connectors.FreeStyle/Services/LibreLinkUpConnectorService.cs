@@ -185,7 +185,7 @@ public class LibreConnectorService(
             await PublishRecordTypeAsync(result, activeTypes,
                 sensorStarts, config, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             RecordSyncError(result, ex);
         }

@@ -13,12 +13,21 @@ const date = (minutes: number) => new Date(at(minutes));
 
 const roots: Array<() => void> = [];
 
-function engineFor(dto: DashboardChartData, onDataReady?: () => void): ChartDataView {
+function engineFor(
+  dto: Partial<DashboardChartData>,
+  onDataReady?: () => void
+): ChartDataView {
   let engine!: ChartDataView;
   roots.push(
     $effect.root(() => {
       engine = createStaticChartView({
-        data: transformChartData(dto),
+        data: transformChartData({
+          maxBasalRate: 0,
+          maxIob: 0,
+          minIob: 0,
+          maxCob: 0,
+          ...dto,
+        }),
         range: { from: new Date(FROM), to: new Date(TO) },
         onDataReady,
       });
@@ -57,6 +66,11 @@ describe("createStaticChartView", () => {
     expect(engineFor({}).medianGlucose).toBe(100);
   });
 
+  it("scales the basal axis to the server's maximum rate, not a default", () => {
+    expect(engineFor({ maxBasalRate: 1.7 }).maxBasalRate).toBe(1.7);
+    expect(engineFor({ maxBasalRate: 0 }).maxBasalRate).toBe(0);
+  });
+
   it("clips spans to the window and drops those outside it", () => {
     const engine = engineFor({
       profileSpans: [
@@ -86,6 +100,28 @@ describe("createStaticChartView", () => {
       [0.4, 50],
       [null, null],
     ]);
+  });
+
+  it("clips temporary targets to the window and finds the active one", () => {
+    const engine = engineFor({
+      temporaryTargetSpans: [
+        { id: "hypo", startMills: at(-30), endMills: at(30), low: 160, high: 160 },
+        { id: "eating-soon", startMills: at(300), low: 72, high: 72, reason: "Eating Soon" },
+        { id: "gone", startMills: at(-120), endMills: at(-60), low: 90, high: 100 },
+      ],
+    });
+
+    expect(engine.displayTemporaryTargetSpans.map((t) => t.id)).toEqual(["hypo", "eating-soon"]);
+    const [hypo, eatingSoon] = engine.displayTemporaryTargetSpans;
+    expect(hypo.displayStart.getTime()).toBe(FROM);
+    expect(eatingSoon.displayEnd.getTime()).toBe(TO);
+    expect(engine.finders.findActiveTemporaryTarget(date(10))?.id).toBe("hypo");
+    expect(engine.finders.findActiveTemporaryTarget(date(100))).toBeUndefined();
+    expect(engine.finders.findActiveTemporaryTarget(date(320))).toMatchObject({
+      low: 72,
+      high: 72,
+      reason: "Eating Soon",
+    });
   });
 
   it("finds what is active or nearby at a time", () => {
@@ -126,7 +162,57 @@ describe("createStaticChartView", () => {
     expect(finders.findSeriesValue(engine.glucoseData, date(99))?.sgv).toBe(110);
     expect(finders.findPreviousGlucose(date(12))?.sgv).toBe(105);
     expect(finders.findPreviousGlucose(date(0))).toBeUndefined();
-    expect(engine.scheduledBasalData.map((p) => p.rate)).toEqual([0.8, 1.2]);
+  });
+
+  it("draws the scheduled basal line only where a schedule covers the point, never at a temp's rate", () => {
+    const engine = engineFor({
+      basalSeries: [
+        { timestamp: at(0), rate: 0.8, scheduledRate: 0.8 },
+        { timestamp: at(30), rate: 2.0 },
+        { timestamp: at(60), rate: 1.2, scheduledRate: 1.2 },
+      ],
+    });
+
+    expect(engine.scheduledBasalData).toEqual([
+      { timestamp: at(0), rate: 0.8 },
+      { timestamp: at(30), rate: 0.8 },
+      { timestamp: at(30), rate: undefined },
+      { timestamp: at(60), rate: 1.2 },
+    ]);
+    expect(engine.hasScheduledBasal).toBe(true);
+  });
+
+  // curveStepAfter draws a step only towards a following point in the same run, so
+  // a run of one scheduled point needs the closing point to draw at all.
+  it("closes a one-point scheduled run where the schedule ends", () => {
+    const engine = engineFor({
+      basalSeries: [
+        { timestamp: at(0), rate: 2.0 },
+        { timestamp: at(30), rate: 0.8, scheduledRate: 0.8 },
+        { timestamp: at(60), rate: 2.0 },
+      ],
+    });
+
+    const run = engine.scheduledBasalData.filter((p) => p.rate != null);
+    expect(run).toEqual([
+      { timestamp: at(30), rate: 0.8 },
+      { timestamp: at(60), rate: 0.8 },
+    ]);
+  });
+
+  it("has no scheduled basal line when no point has a schedule", () => {
+    const engine = engineFor({
+      basalSeries: [
+        { timestamp: at(0), rate: 2.0 },
+        { timestamp: at(30), rate: 0.5 },
+      ],
+    });
+
+    expect(engine.scheduledBasalData.map((p) => p.rate)).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(engine.hasScheduledBasal).toBe(false);
   });
 
   it("marks basal stale from the last pump sync to the end of the window", () => {

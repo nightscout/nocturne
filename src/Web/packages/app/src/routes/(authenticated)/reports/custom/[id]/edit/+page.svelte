@@ -26,7 +26,7 @@
   import { Report } from "#lib/components/reports/custom/workspace/report.svelte.js";
   import { ReportDraft, clearDraft, draftOwner } from "#lib/components/reports/custom/workspace/report-draft.svelte.js";
   import { summarise, type ReportSummary } from "#lib/components/reports/custom/workspace/report-summary.js";
-  import UnsavedGuard from "#lib/components/reports/custom/workspace/UnsavedGuard.svelte";
+  import UnsavedGuard from "#lib/components/shared/UnsavedGuard.svelte";
   import ReportWorkspace from "#lib/components/reports/custom/workspace/ReportWorkspace.svelte";
   import { normaliseWith, openSaved, specToSave } from "#lib/components/reports/custom/workspace/saved-report.js";
   import SaveControl from "#lib/components/reports/custom/workspace/SaveControl.svelte";

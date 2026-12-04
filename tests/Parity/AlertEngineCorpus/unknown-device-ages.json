@@ -8,10 +8,10 @@
       "name": "rule-1",
       "condition_type": "site_age",
       "condition_params": {
-        "operator": "\u003E",
-        "value": 1
+        "schema_version": 2,
+        "operator": ">",
+        "minutes": 60
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -19,10 +19,10 @@
       "name": "rule-2",
       "condition_type": "sensor_age",
       "condition_params": {
-        "operator": "\u003C",
-        "value": 10
+        "schema_version": 2,
+        "operator": "<",
+        "minutes": 14400
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     }
   ],

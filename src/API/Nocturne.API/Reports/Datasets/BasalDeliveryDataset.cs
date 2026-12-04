@@ -1,9 +1,16 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Reports.Datasets;
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record BasalDeliveryParameters : ReportDatasetParameters
+{
+    public const string Name = "basal_delivery";
+}
 
 /// <summary>
 /// The basal the dashboard's basal track draws (<see cref="IChartDataService.GetBasalSeriesAsync"/>,
@@ -11,21 +18,17 @@ namespace Nocturne.API.Reports.Datasets;
 /// schedule called for there. The scheduled rate is the profile's, so it needs therapy.read; the
 /// service reads the profile for every caller, and the audit says so.
 /// </summary>
-internal sealed class BasalDeliveryDataset : IReportDataset
+internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParameters>
 {
     public const int Budget = 2000;
 
-    public string Name => BasalDeliveryParameters.Name;
+    public override string Label => "Basal delivery";
 
-    public string Label => "Basal delivery";
+    public override string Description => "The basal rate delivered over time, beside the rate of the schedule.";
 
-    public string Description => "The basal rate delivered over time, beside the rate of the schedule.";
+    public override string RequiredScope => Scope.TreatmentsRead;
 
-    public Type ParametersType => typeof(BasalDeliveryParameters);
-
-    public string RequiredScope => Scope.TreatmentsRead;
-
-    public IReadOnlyList<ReportField> Fields { get; } =
+    public override IReadOnlyList<ReportField> Fields { get; } =
     [
         new("time", "Time", ReportFieldKind.Time, null, "When the rate starts, Unix milliseconds."),
         new("delivered", "Delivered basal", ReportFieldKind.Number, "U/h", "The basal rate delivered.",
@@ -35,34 +38,32 @@ internal sealed class BasalDeliveryDataset : IReportDataset
         new("origin", "Origin", ReportFieldKind.Category, null, "Where the delivered rate came from: Algorithm, Scheduled, Manual, Suspended or Inferred."),
     ];
 
-    public ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
+    public override ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
     {
         ReportMark.Area => new ReportLayerBindings { X = "time", Y = ["delivered"] },
         ReportMark.Line => new ReportLayerBindings { X = "time", Y = ["delivered", "scheduled"] },
         _ => null,
     };
 
-    public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
 
-    public IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Area, ReportMark.Line];
+    public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Area, ReportMark.Line];
 
-    public TimeSpan DefaultRange => TimeSpan.FromHours(24);
+    public override TimeSpan DefaultRange => TimeSpan.FromHours(24);
 
-    public TimeSpan MaxRange => TimeSpan.FromDays(14);
+    public override TimeSpan MaxRange => TimeSpan.FromDays(14);
 
-    public int PointBudget => Budget;
+    public override int PointBudget => Budget;
 
-    public string? ReadVariant(ReportReadShape shape) => shape.Whole ? "whole" : null;
+    public override string? ReadVariant(ReportReadShape shape) => shape.Whole ? "whole" : null;
 
     /// <summary>
     /// A layer folded by the last value of each slot needs every change: thinned to the first change of each interval,
     /// a slot's last value would be whichever change the thinning kept.
     /// </summary>
-    public bool FoldsWhole => true;
+    public override bool FoldsWhole => true;
 
-    public IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters) => [];
-
-    public async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(BasalDeliveryParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var from = request.From.ToUnixTimeMilliseconds();
         var to = request.To.ToUnixTimeMilliseconds();
@@ -70,12 +71,12 @@ internal sealed class BasalDeliveryDataset : IReportDataset
             .OrderBy(p => p.Timestamp)
             .ToList();
         if (series.Count > 0)
-            request.ReadLog.Record("treatments", series.Count);
+            request.ReadLog.Record(ReportReadCategory.Treatments, series.Count);
 
         // The series is built on the profile's schedule whatever the token holds (a scheduled or
         // inferred row's delivered rate is the schedule's), so the profile is read in every case.
         if (series.Count > 0)
-            request.ReadLog.Record("profiles", 0);
+            request.ReadLog.Record(ReportReadCategory.Profiles, 0);
         var therapy = request.HasScope(Scope.TherapyRead);
 
         var interval = request.Whole ? 1 : GlucoseSeriesDataset.IntervalFor(request.From, request.To, 1, Budget);
@@ -88,7 +89,7 @@ internal sealed class BasalDeliveryDataset : IReportDataset
             ["origin"] = p.Origin.ToString(),
         }).ToList();
 
-        IReadOnlyList<ReportOmittedField> omitted = therapy ? [] : [new ReportOmittedField("scheduled", Scope.TherapyRead)];
+        var omitted = ReportOmittedField.Of(Fields, request);
         return new ReportDatasetOutput
         {
             Rows = rows,

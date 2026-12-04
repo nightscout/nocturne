@@ -1,3 +1,6 @@
+using System.ComponentModel;
+using System.Runtime.Serialization;
+using System.Text.Json.Serialization;
 using Nocturne.API.Authorization;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Models;
@@ -7,6 +10,25 @@ using static Nocturne.API.Reports.Datasets.LoopAnalysisDatasetRun;
 
 namespace Nocturne.API.Reports.Datasets;
 
+/// <summary>Which setting a settings_evidence panel reads.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<SettingsEvidenceSetting>))]
+internal enum SettingsEvidenceSetting
+{
+    [EnumMember(Value = "basal"), JsonStringEnumMemberName("basal")] Basal,
+    [Description("ISF")]
+    [EnumMember(Value = "isf"), JsonStringEnumMemberName("isf")] Isf,
+    [EnumMember(Value = "carb_ratio"), JsonStringEnumMemberName("carb_ratio")] CarbRatio,
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record SettingsEvidenceParameters : LoopAnalysisDatasetParameters
+{
+    public const string Name = "settings_evidence";
+
+    [Description("Only this setting: basal, isf or carb_ratio. Optional; all three when missing. A time_series of observed against profile needs one.")]
+    public SettingsEvidenceSetting? Setting { get; init; }
+}
+
 /// <summary>
 /// The Settings evidence page (<c>GET /api/v4/loop-analysis/settings-evidence</c>) as a dataset:
 /// one row per figure, the basal per two-hour block and the ISF and carb ratio per time-of-day
@@ -14,19 +36,15 @@ namespace Nocturne.API.Reports.Datasets;
 /// history-clamped caller. Each figure is what the data showed beside the profile's value; the
 /// summary says so in those words and never what to set.
 /// </summary>
-internal sealed class SettingsEvidenceDataset : IReportDataset
+internal sealed class SettingsEvidenceDataset : ReportDataset<SettingsEvidenceParameters>
 {
-    public string Name => SettingsEvidenceParameters.Name;
+    public override string Label => "Settings evidence";
 
-    public string Label => "Settings evidence";
+    public override string Description => "The basal, ISF and carb ratio that your data shows, beside the values of your profile.";
 
-    public string Description => "The basal, ISF and carb ratio that your data shows, beside the values of your profile.";
+    public override string RequiredScope => Scope.GlucoseRead;
 
-    public Type ParametersType => typeof(SettingsEvidenceParameters);
-
-    public string RequiredScope => Scope.GlucoseRead;
-
-    public IReadOnlyList<ReportField> Fields { get; } =
+    public override IReadOnlyList<ReportField> Fields { get; } =
     [
         new("setting", "Setting", ReportFieldKind.Category, null, "basal, isf or carb_ratio."),
         new("block", "Block", ReportFieldKind.Category, null, "The local time block, HH:mm-HH:mm."),
@@ -46,32 +64,30 @@ internal sealed class SettingsEvidenceDataset : IReportDataset
         new("rejections", "Rejected by", ReportFieldKind.Category, null, "Each rule that rejected episodes, with its count."),
     ];
 
-    public ReportLayerBindings? DefaultBindings(ReportMark mark) => mark is ReportMark.Line or ReportMark.Points
+    public override ReportLayerBindings? DefaultBindings(ReportMark mark) => mark is ReportMark.Line or ReportMark.Points
         ? new ReportLayerBindings { X = "startMinute", Y = ["basalObserved", "basalProfile"] }
         : null;
 
-    public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
 
-    public IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Line, ReportMark.Points];
+    public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Line, ReportMark.Points];
 
-    public TimeSpan DefaultRange => TimeSpan.FromDays(30);
+    public override TimeSpan DefaultRange => TimeSpan.FromDays(30);
 
-    public TimeSpan MaxRange => LoopAnalysisDatasetRun.MaxRange;
+    public override TimeSpan MaxRange => LoopAnalysisDatasetRun.MaxRange;
 
-    public int PointBudget => 20;
+    public override int PointBudget => 20;
 
-    public IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters)
+    public override IEnumerable<(string Field, string Message)> Validate(SettingsEvidenceParameters p)
     {
-        var p = (SettingsEvidenceParameters)parameters;
         if (p.Setting is { } setting && !Enum.IsDefined(setting))
             yield return ("setting", "Send basal, isf or carb_ratio.");
         if (p.ProfileName is { Length: > LoopAnalysisDatasetParameters.MaxProfileNameLength })
             yield return ("profileName", $"Use {LoopAnalysisDatasetParameters.MaxProfileNameLength} characters or fewer.");
     }
 
-    public async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(SettingsEvidenceParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
-        var parameters = (SettingsEvidenceParameters)request.Parameters;
         var resolved = await ResolveAsync(request, parameters, null, cancellationToken);
 
         SettingsEvidenceWithheldReason? withheld =
@@ -89,9 +105,9 @@ internal sealed class SettingsEvidenceDataset : IReportDataset
         // records, so no count is given.
         if (report.Primary is not null)
         {
-            request.ReadLog.Record("glucose", 0);
-            request.ReadLog.Record("treatments", 0);
-            request.ReadLog.Record("profiles", 0);
+            request.ReadLog.Record(ReportReadCategory.Glucose, 0);
+            request.ReadLog.Record(ReportReadCategory.Treatments, 0);
+            request.ReadLog.Record(ReportReadCategory.Profiles, 0);
         }
 
         return new ReportDatasetOutput

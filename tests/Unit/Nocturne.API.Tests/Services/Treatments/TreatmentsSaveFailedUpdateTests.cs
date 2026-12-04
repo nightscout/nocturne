@@ -31,8 +31,9 @@ public class TreatmentsSaveFailedUpdateTests
 
     private readonly Mock<IV4ToLegacyProjectionService> _projection = new();
     private readonly Mock<IPerTreatmentDecomposer> _decomposer = new Mock<IPerTreatmentDecomposer>().AnswersBatchPerTreatment();
-    private readonly Mock<IBolusRepository> _bolusRepo = new();
-    private readonly Mock<ICarbIntakeRepository> _carbIntakeRepo = new();
+    private readonly Mock<IBolusRepository> _bolusRepo = new Mock<IBolusRepository>().HasNoTombstones<IBolusRepository, Bolus>();
+    private readonly Mock<ICarbIntakeRepository> _carbIntakeRepo =
+        new Mock<ICarbIntakeRepository>().HasNoTombstones<ICarbIntakeRepository, CarbIntake>();
     private readonly TreatmentsController _controller;
 
     public TreatmentsSaveFailedUpdateTests()
@@ -40,15 +41,16 @@ public class TreatmentsSaveFailedUpdateTests
         var store = new TreatmentReadService(
             _projection.Object,
             _decomposer.Object,
-            Mock.Of<ITempBasalRepository>(),
+            new Mock<ITempBasalRepository>().HasNoTombstones<ITempBasalRepository, TempBasal>().Object,
             _bolusRepo.Object,
             _carbIntakeRepo.Object,
-            Mock.Of<IBGCheckRepository>(),
-            Mock.Of<INoteRepository>(),
-            Mock.Of<IDeviceEventRepository>(),
-            Mock.Of<IBolusCalculationRepository>(),
-            Mock.Of<IProfileActivationRepository>(),
+            new Mock<IBGCheckRepository>().HasNoTombstones<IBGCheckRepository, BGCheck>().Object,
+            new Mock<INoteRepository>().HasNoTombstones<INoteRepository, Note>().Object,
+            new Mock<IDeviceEventRepository>().HasNoTombstones<IDeviceEventRepository, DeviceEvent>().Object,
+            new Mock<IBolusCalculationRepository>().HasNoTombstones<IBolusCalculationRepository, BolusCalculation>().Object,
+            new Mock<IProfileActivationRepository>().HasNoTombstones<IProfileActivationRepository, ProfileActivation>().Object,
             Mock.Of<IStateSpanService>(),
+            new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);
 
         var service = new TreatmentService(
@@ -71,6 +73,9 @@ public class TreatmentsSaveFailedUpdateTests
         _decomposer
             .Setup(d => d.DecomposeAsync(It.IsAny<Treatment>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DecompositionResult());
+        _projection
+            .Setup(p => p.GetStateSpanTombstonesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
     }
 
     [Fact]

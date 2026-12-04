@@ -98,6 +98,20 @@ public class ProfileProjectionServiceTests
         data.TargetHigh.Should().HaveCount(1);
     }
 
+    [Theory]
+    [InlineData(0.0, null)]
+    [InlineData(4.0, 4.0)]
+    public async Task GetCurrentProfileAsync_ADiaOfZeroIsNotSet_SoTheProfileHasNoDia(double stored, double? expected)
+    {
+        var correlationId = Guid.NewGuid();
+        SetupGetLatest(CreateTherapySettings(correlationId: correlationId, dia: stored));
+        SetupCorrelationLookups(correlationId);
+
+        var result = await _sut.GetCurrentProfileAsync();
+
+        result!.Store["Default"].Dia.Should().Be(expected);
+    }
+
     #endregion
 
     #region GetProfileByIdAsync

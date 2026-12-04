@@ -85,7 +85,7 @@ public class GlookoSettingsProfileMapper
     private Profile? MapSettingsToProfile(GlookoSsv2PumpSettings settings)
     {
         var store = new Dictionary<string, ProfileData>();
-        var dia = settings.ActiveInsulinTime > 0 ? settings.ActiveInsulinTime / 3600.0 : 3.0;
+        double? dia = settings.ActiveInsulinTime > 0 ? settings.ActiveInsulinTime / 3600.0 : null;
 
         if (settings.BasalSettings != null)
             foreach (var basal in ConnectorFaults.NonNullRecords(settings.BasalSettings, _logger, _connectorSource, "SSV2 basal setting"))
@@ -178,7 +178,7 @@ public class GlookoSettingsProfileMapper
         : !string.IsNullOrWhiteSpace(profileId) ? profileId!
         : "Default";
 
-    private static ProfileData GetOrCreateProfileData(Dictionary<string, ProfileData> store, string name, double dia)
+    private static ProfileData GetOrCreateProfileData(Dictionary<string, ProfileData> store, string name, double? dia)
     {
         if (store.TryGetValue(name, out var existing))
             return existing;

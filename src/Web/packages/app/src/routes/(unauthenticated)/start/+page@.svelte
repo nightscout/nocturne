@@ -29,10 +29,8 @@
     tenantInviteOptions,
     tenantInviteComplete,
   } from "#lib/api/generated/passkeys.generated.remote.js";
-  import {
-    getOidcProviders,
-    setAuthCookies,
-  } from "#routes/(unauthenticated)/auth/auth.remote.js";
+  import { getOidcProviders } from "#routes/(unauthenticated)/auth/auth.remote.js";
+  import { validateSession } from "#lib/components/auth/sign-in-result.js";
   import SetupChrome from "#routes/(unauthenticated)/setup/SetupChrome.svelte";
   import StepArtwork, { type StepArt } from "#routes/(unauthenticated)/setup/StepArtwork.svelte";
   import RecoveryCodes from "#lib/components/auth/RecoveryCodes.svelte";
@@ -46,6 +44,7 @@
     parseCeremonyOptions,
   } from "#lib/components/auth/passkey-errors.js";
   import { describeSubmitError } from "#lib/forms/index.js";
+  import { signInFailedError } from "#lib/forms/submit-messages.svelte.js";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { formatNumericDate } from "#lib/utils/formatting.js";
   import { createSlugAvailability } from "#lib/components/tenants/slug-availability.svelte.js";
@@ -160,16 +159,14 @@
         challengeToken: options.challengeToken ?? "",
       });
 
-      if (result.accessToken) {
-        await setAuthCookies({
-          accessToken: result.accessToken,
-          refreshToken: result.refreshToken ?? undefined,
-          expiresIn: result.expiresIn ?? undefined,
-        });
+      const issuedCodes = result.recoveryCodes ?? [];
+      if (!(await validateSession(result.accessToken, issuedCodes))) {
+        accountError = signInFailedError();
+        return;
       }
 
       signedInAfterRegistration = true;
-      recoveryCodes = result.recoveryCodes ?? [];
+      recoveryCodes = issuedCodes;
       siteAddress = result.tenant?.address ?? null;
       if (!result.tenant) {
         accountError = `We made your account, but not your site. ${result.tenantRefusal ?? ""} Select another address, then try again.`;

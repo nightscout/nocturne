@@ -2,7 +2,9 @@ using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Extensions;
 using Nocturne.API.Hubs;
+using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.API.Services.Realtime;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Controllers.V4.Identity;
@@ -36,7 +38,7 @@ public class RealtimeAdmissionController : ControllerBase
     [RequireScope(Scope.GlucoseRead)]
     [ProducesResponseType(typeof(RealtimeAdmission), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    public ActionResult<RealtimeAdmission> GetRealtimeAdmission()
+    public ActionResult<RealtimeAdmission> GetRealtimeAdmission([FromServices] IAuditContext audit)
     {
         if (HttpContext.GetTenantContext() is not { } tenant)
         {
@@ -44,6 +46,8 @@ public class RealtimeAdmissionController : ControllerBase
         }
 
         var authorization = HubAuthorizationState.FromRequest(HttpContext);
+        var mayAck = authorization is { CanJoinTenantRelay: true } && authorization.Satisfies(Scope.AlertsAcknowledge);
+        var classic = LegacySocketPermissions.Of(HttpContext.GetGrantedScopes(), HttpContext.IsAuthenticated());
         return Ok(new RealtimeAdmission(
             tenant.TenantId,
             authorization?.CanJoinTenantRelay ?? false,
@@ -52,7 +56,11 @@ public class RealtimeAdmissionController : ControllerBase
                 ? []
                 : [.. RealtimeCategories.All.Where(authorization.MayReceiveCategory)],
             authorization?.HistoryClamped ?? false,
-            authorization is { CanJoinTenantRelay: true } && authorization.Satisfies(Scope.AlertsAcknowledge)));
+            mayAck,
+            mayAck ? audit.GrantId() : null,
+            classic.Read,
+            classic.Write,
+            classic.WriteTreatment));
     }
 }
 
@@ -82,10 +90,31 @@ public class RealtimeAdmissionController : ControllerBase
 /// The bridge forwards an ack on its own AlarmHub connection, whose gate it always meets, so the
 /// bridge drops an ack from a subscriber without this.
 /// </param>
+/// <param name="GrantId">
+/// The OAuth grant the caller's credential authenticates under, which the bridge names with
+/// <paramref name="SubjectId"/> when it relays the caller's ack (<see cref="AlarmHub.AckFor"/>). Null
+/// when the caller may not ack or its credential has no grant.
+/// </param>
+/// <param name="Read">
+/// Whether the caller reads everything Nightscout's <c>api:*:read</c> grants, the <c>read</c> a classic
+/// socket's <c>authorize</c> ack reports. A classic socket gets the full data on <c>authorize</c> only with it.
+/// </param>
+/// <param name="Write">
+/// Whether the caller writes everything Nightscout's <c>api:*:create,update,delete</c> grants, the
+/// <c>write</c> the ack reports.
+/// </param>
+/// <param name="WriteTreatment">
+/// Whether the caller writes treatments, the <c>write_treatment</c> the ack reports. AAPS's legacy NSClient
+/// uploads only while both this and <paramref name="Write"/> are true.
+/// </param>
 public record RealtimeAdmission(
     Guid TenantId,
     bool TenantRelay,
     Guid? SubjectId,
     IReadOnlyList<string> Categories,
     bool HistoryClamped,
-    bool MayAck);
+    bool MayAck,
+    Guid? GrantId,
+    bool Read,
+    bool Write,
+    bool WriteTreatment);

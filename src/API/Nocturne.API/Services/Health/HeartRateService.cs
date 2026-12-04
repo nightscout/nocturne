@@ -43,8 +43,9 @@ public class HeartRateService(
 
     public Task<DateTime?> GetLatestTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default
-    ) => repository.GetLatestTimestampAsync(source, cancellationToken);
+    ) => repository.GetLatestTimestampAsync(source, notAfter, cancellationToken);
 
     public Task<HeartRate?> GetHeartRateByIdAsync(
         string id,

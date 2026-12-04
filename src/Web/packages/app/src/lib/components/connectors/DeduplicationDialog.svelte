@@ -1,6 +1,5 @@
 <script lang="ts">
   import { formatNumber } from "#lib/utils/formatting.js";
-  import { onDestroy } from "svelte";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { toast } from "svelte-sonner";
@@ -20,6 +19,7 @@
     type DeduplicationJobStatus,
   } from "@nocturne/api-client";
   import { fresh } from "#lib/api/fresh-query.js";
+  import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
 
   interface Props {
     open: boolean;
@@ -32,14 +32,10 @@
   let deduplicationStatus = $state<DeduplicationJobStatus | null>(null);
   let deduplicationError = $state<string | null>(null);
   let deduplicationStartTime = $state<Date | null>(null);
-  let deduplicationPollingInterval = $state<ReturnType<typeof setInterval> | null>(null);
-
-  onDestroy(() => {
-    stopDeduplicationPolling();
-  });
 
   async function startDeduplication() {
     isDeduplicating = true;
+    deduplicationJobId = null;
     deduplicationError = null;
     deduplicationStatus = null;
     deduplicationStartTime = new Date();
@@ -48,7 +44,6 @@
       const result = await startDeduplicationJob();
       if (result.jobId) {
         deduplicationJobId = result.jobId;
-        startDeduplicationPolling();
       } else {
         deduplicationError = "Failed to start deduplication job";
         isDeduplicating = false;
@@ -61,63 +56,62 @@
     }
   }
 
-  function startDeduplicationPolling() {
-    deduplicationPollingInterval = setInterval(async () => {
-      if (!deduplicationJobId) return;
+  async function pollDeduplicationStatus() {
+    if (!deduplicationJobId) return;
 
-      try {
-        const status = await fresh(getDeduplicationJobStatus(deduplicationJobId));
-        if (status) {
-          deduplicationStatus = status;
+    try {
+      const status = await fresh(getDeduplicationJobStatus(deduplicationJobId));
+      if (status) {
+        deduplicationStatus = status;
 
-          if (
-            status.state === DeduplicationJobState.Completed ||
-            status.state === DeduplicationJobState.Failed ||
-            status.state === DeduplicationJobState.Cancelled
-          ) {
-            stopDeduplicationPolling();
-            isDeduplicating = false;
+        if (
+          status.state === DeduplicationJobState.Completed ||
+          status.state === DeduplicationJobState.Failed ||
+          status.state === DeduplicationJobState.Cancelled
+        ) {
+          isDeduplicating = false;
 
-            if (status.state === DeduplicationJobState.Failed) {
-              deduplicationError = status.result?.errorMessage ?? "Job failed";
-            }
-
-            const elapsed = deduplicationStartTime
-              ? Date.now() - deduplicationStartTime.getTime()
-              : 0;
-            const twoMinutes = 2 * 60 * 1000;
-
-            if (!open || elapsed > twoMinutes) {
-              if (status.state === DeduplicationJobState.Completed) {
-                const processed = formatNumber(status.result?.totalRecordsProcessed);
-                const groups = formatNumber(status.result?.duplicateGroupsFound);
-                toast.success("Deduplication complete", {
-                  description: `Processed ${processed} records, found ${groups} duplicate groups`,
-                });
-              } else if (status.state === DeduplicationJobState.Failed) {
-                toast.error("Deduplication failed", {
-                  description: status.result?.errorMessage ?? "An unknown error occurred",
-                });
-              } else if (status.state === DeduplicationJobState.Cancelled) {
-                toast.info("Deduplication canceled");
-              }
-            }
-
-            deduplicationStartTime = null;
+          if (status.state === DeduplicationJobState.Failed) {
+            deduplicationError = status.result?.errorMessage ?? "Job failed";
           }
-        }
-      } catch (e) {
-        console.error("Failed to get deduplication status:", e);
-      }
-    }, 2000);
-  }
 
-  function stopDeduplicationPolling() {
-    if (deduplicationPollingInterval) {
-      clearInterval(deduplicationPollingInterval);
-      deduplicationPollingInterval = null;
+          const elapsed = deduplicationStartTime
+            ? Date.now() - deduplicationStartTime.getTime()
+            : 0;
+          const twoMinutes = 2 * 60 * 1000;
+
+          if (!open || elapsed > twoMinutes) {
+            if (status.state === DeduplicationJobState.Completed) {
+              const processed = formatNumber(
+                status.result?.totalRecordsProcessed
+              );
+              const groups = formatNumber(status.result?.duplicateGroupsFound);
+              toast.success("Deduplication complete", {
+                description: `Processed ${processed} records, found ${groups} duplicate groups`,
+              });
+            } else if (status.state === DeduplicationJobState.Failed) {
+              toast.error("Deduplication failed", {
+                description:
+                  status.result?.errorMessage ?? "An unknown error occurred",
+              });
+            } else if (status.state === DeduplicationJobState.Cancelled) {
+              toast.info("Deduplication canceled");
+            }
+          }
+
+          deduplicationStartTime = null;
+        }
+      }
+    } catch (e) {
+      console.error("Failed to get deduplication status:", e);
     }
   }
+
+  refreshOnVisible(
+    () => void pollDeduplicationStatus(),
+    2000,
+    () => deduplicationJobId !== null && isDeduplicating
+  );
 
   async function cancelDeduplication() {
     if (!deduplicationJobId) return;
@@ -125,7 +119,6 @@
     try {
       const result = await cancelDeduplicationJob(deduplicationJobId);
       if (result.cancelled) {
-        stopDeduplicationPolling();
         isDeduplicating = false;
       }
     } catch (e) {
@@ -136,7 +129,6 @@
   function closeDeduplicationDialog() {
     open = false;
     if (!isDeduplicating) {
-      stopDeduplicationPolling();
       deduplicationJobId = null;
       deduplicationStatus = null;
       deduplicationError = null;

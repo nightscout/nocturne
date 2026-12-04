@@ -1,7 +1,10 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -64,6 +67,14 @@ public abstract partial class BaseConnectorService<TConfig>
         WriteResumeStateAsync(new() { [key] = at }, cancellationToken);
 
     /// <summary>
+    ///     Applies <paramref name="changes"/> to the resume state in one write, as <see cref="SetResumeStampAsync"/>
+    ///     does each, so keys that only mean something together are never stored one without the other.
+    /// </summary>
+    protected Task SetResumeStampsAsync(
+        IReadOnlyDictionary<string, DateTime?> changes, CancellationToken cancellationToken) =>
+        WriteResumeStateAsync(new Dictionary<string, DateTime?>(changes), cancellationToken);
+
+    /// <summary>
     ///     The stamps this connector keeps through <see cref="SetResumeStampAsync"/>, each with the data
     ///     types whose sync it schedules. A cursor reset clears a stamp only when it re-pulls every one
     ///     of those types the tenant has switched on (<see cref="ResetClears"/>).
@@ -98,6 +109,53 @@ public abstract partial class BaseConnectorService<TConfig>
             ? state.SetVendorAsync(
                 ConnectorSource, key, value is null ? null : JsonSerializer.SerializeToNode(value), cancellationToken)
             : Task.CompletedTask;
+
+    /// <summary>
+    ///     Runs <paramref name="read"/> of connector state that the run can do without. A store that is
+    ///     down (<see cref="ConnectorStoreUnavailableException"/>) or that times out
+    ///     (<see cref="CallerCancellation.IsTimeout"/>) logs a warning and yields <paramref name="fallback"/>.
+    ///     Any other exception, and a cancellation <paramref name="cancellationToken"/> asked for, fails the run.
+    /// </summary>
+    /// <param name="description">What the read was for, as the end of "Could not ...".</param>
+    /// <param name="fallback">The value used when the store fails.</param>
+    /// <param name="read">The read to run.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    protected async Task<T> ReadStateBestEffortAsync<T>(
+        string description, T fallback, Func<Task<T>> read, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await read();
+        }
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
+        {
+            _logger.LogWarning(ex, "[{ConnectorSource}] Could not {Description}", ConnectorSource, description);
+            return fallback;
+        }
+    }
+
+    /// <summary>
+    ///     Runs <paramref name="write"/> of connector state that the run can do without, as
+    ///     <see cref="ReadStateBestEffortAsync{T}"/> does a read.
+    /// </summary>
+    /// <param name="description">What the write was for, as the end of "Could not ...".</param>
+    /// <param name="write">The write to run.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <returns>Whether the write was made.</returns>
+    protected async Task<bool> WriteStateBestEffortAsync(
+        string description, Func<Task> write, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await write();
+            return true;
+        }
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
+        {
+            _logger.LogWarning(ex, "[{ConnectorSource}] Could not {Description}", ConnectorSource, description);
+            return false;
+        }
+    }
 
     /// <summary>
     ///     Whether a cursor reset that re-pulls every data type the connector fetches also clears its

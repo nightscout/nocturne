@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Core.Models;
 
 namespace Nocturne.API.Controllers.V4.TenantAdmin;
@@ -125,7 +126,7 @@ public class DeduplicationController : ControllerBase
     {
         if (!Guid.TryParse(recordId, out var recordGuid))
         {
-            return Problem(detail: "Invalid record ID format", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Invalid record ID format");
         }
 
         var linkedRecord = await _deduplication.GetLinkedRecordAsync(

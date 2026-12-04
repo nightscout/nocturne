@@ -1,7 +1,5 @@
 <script lang="ts">
-  import { Button } from "#lib/components/ui/button/index.js";
-  import Star from "@lucide/svelte/icons/star";
-  import { FoodFields, type FoodCategoryMap } from "#lib/components/food/index.js";
+  import { FavoriteStar, FoodFields, type FoodCategoryMap } from "#lib/components/food/index.js";
   import type { Food } from "#lib/api/index.js";
 
   interface Props {
@@ -10,6 +8,7 @@
     favorites: Food[];
     categories: FoodCategoryMap;
     isCreatingNew: boolean;
+    favoriteBusy: boolean;
     onToggleFavorite: () => void;
     onsubmit?: (event: SubmitEvent) => void;
   }
@@ -20,6 +19,7 @@
     favorites,
     categories,
     isCreatingNew,
+    favoriteBusy,
     onToggleFavorite,
     onsubmit,
   }: Props = $props();
@@ -48,18 +48,11 @@
           </div>
         {/if}
       </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        onclick={onToggleFavorite}
-      >
-        <Star
-          class="h-4 w-4 {favorites.some((fav) => fav._id === selectedFood?._id)
-            ? 'text-favorite fill-favorite'
-            : 'text-muted-foreground'}"
-        />
-      </Button>
+      <FavoriteStar
+        favorite={favorites.some((fav) => fav._id === selectedFood?._id)}
+        busy={favoriteBusy}
+        ontoggle={onToggleFavorite}
+      />
     </div>
   {/if}
 

@@ -141,6 +141,7 @@ public class ControllerAuthorizationCoverageTests
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["DirectGrantController.Create"] = NoScope.OwnDelegation,
+            ["DirectGrantController.GetScopeOptions"] = NoScope.OwnCredentials,
             ["EmailConfirmationController.Send"] = NoScope.OwnCredentials,
             ["OAuthController.ApproveConsent"] = NoScope.OwnDelegation,
             ["OAuthController.DeviceApprove"] = NoScope.OwnDelegation,

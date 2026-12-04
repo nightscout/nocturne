@@ -126,27 +126,20 @@ public class V3CreateResponse
 }
 
 /// <summary>
-/// V3 API error response
+/// The body of a V3 error: Nightscout's <c>sendJSONStatus</c> answer, <c>description</c> only when one is given.
 /// </summary>
 public class V3ErrorResponse
 {
-    /// <summary>
-    /// Status of the response (typically "error")
-    /// </summary>
-    public string Status { get; set; } = "error";
+    [JsonPropertyName("status")]
+    public int Status { get; set; }
 
+    [JsonPropertyName("message")]
     public string Message { get; set; } = string.Empty;
 
-    /// <summary>
-    /// Error code (as string for V3 compatibility)
-    /// </summary>
-    public string? Code { get; set; }
-
-    public DateTimeOffset? Timestamp { get; set; }
-
-    public string? Path { get; set; }
-
-    public Dictionary<string, object>? Details { get; set; }
+    /// <summary>Why the request failed, in the caller's terms.</summary>
+    [JsonPropertyName("description")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Description { get; set; }
 }
 
 /// <summary>

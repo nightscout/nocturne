@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.SetupHub;
 using Nocturne.Core.Models.Authorization;
@@ -78,7 +79,7 @@ public class SetupTherapyController(ITherapySetupService therapy) : ControllerBa
         }
         catch (ArgumentException ex)
         {
-            return Problem(detail: ex.Message, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(ex.Message);
         }
         catch (InvalidOperationException ex)
         {

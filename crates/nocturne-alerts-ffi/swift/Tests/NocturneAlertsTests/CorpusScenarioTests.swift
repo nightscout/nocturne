@@ -73,4 +73,53 @@ final class CorpusScenarioTests: XCTestCase {
         XCTAssertTrue(transitions.contains("opened"))
         XCTAssertTrue(transitions.contains("closed"))
     }
+
+    /// Each lifecycle step is the tracker request it names with the tracker the previous response
+    /// returned; its snapshot is the transition, `malformed_policy`, and the tracker's state and
+    /// lifecycle (the corpus README).
+    func testLifecycleScenariosMatchTheirSnapshots() throws {
+        let directory = Self.corpusDirectory.appendingPathComponent("lifecycle")
+        let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+            .filter { $0.hasSuffix(".json") && !$0.hasSuffix(".expected.json") }
+            .sorted()
+        XCTAssertGreaterThanOrEqual(names.count, 20)
+
+        for name in names {
+            let scenario = try load("lifecycle/\(name)")
+            let expected = try load("lifecycle/\(name.replacingOccurrences(of: ".json", with: ".expected.json"))")
+            let steps = try XCTUnwrap(scenario["steps"] as? [[String: Any]])
+            let expectedSteps = try XCTUnwrap(expected["steps"] as? [NSDictionary])
+            XCTAssertEqual(steps.count, expectedSteps.count, name)
+
+            var tracker: Any = NSNull()
+            for (index, (step, expectedStep)) in zip(steps, expectedSteps).enumerated() {
+                var request = step
+                let call = try XCTUnwrap(request.removeValue(forKey: "call") as? String)
+                request["schema_version"] = 1
+                request["tracker"] = tracker
+                let json = try encode(request)
+                let raw: String
+                switch call {
+                case "tracker_process": raw = trackerProcess(requestJson: json)
+                case "tracker_force_close": raw = trackerForceClose(requestJson: json)
+                case "tracker_close_elapsed_hysteresis": raw = trackerCloseElapsedHysteresis(requestJson: json)
+                case "tracker_act": raw = trackerAct(requestJson: json)
+                default: return XCTFail("unknown call \(call) in \(name)")
+                }
+                let response = try decode(raw)
+                XCTAssertEqual(response["ok"] as? Bool, true, "\(name) step \(index): \(response)")
+
+                let returned = try XCTUnwrap(response["tracker"] as? [String: Any])
+                let projected = NSMutableDictionary()
+                if let flag = response["malformed_policy"] { projected["malformed_policy"] = flag }
+                projected["transition"] = try XCTUnwrap(response["transition"])
+                projected["tracker"] = returned.filter {
+                    ["state", "acknowledged_at", "snoozed_until", "snooze_count", "silenced_since",
+                     "renotify_count", "renotify_from"].contains($0.key)
+                }
+                XCTAssertEqual(projected, expectedStep, "\(name) step \(index)")
+                tracker = returned
+            }
+        }
+    }
 }

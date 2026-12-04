@@ -110,6 +110,7 @@ internal static class EngineTestHarness
         }
 
         var state = await trackerRepo.GetTrackerStateAsync(rule.Id, ct);
+        var silencedSince = trackerRepo.SilencedAt(state?.ActiveExcursionId);
 
         return new ExpectedRuleResult
         {
@@ -139,6 +140,11 @@ internal static class EngineTestHarness
                 : null,
             Transition = CorpusWire.TransitionWire(evaluation.Transition.Type),
             CloseReason = evaluation.Transition.CloseReason is { } reason ? CorpusWire.CloseReasonWire(reason) : null,
+            Silent = evaluation.Transition.Type == ExcursionTransitionType.ExcursionOpened
+                && evaluation.Transition.ExcursionId is { } opened
+                && trackerRepo.SilencedAt(opened) is not null
+                    ? true
+                    : null,
             Tracker = state is null
                 ? null
                 : new ExpectedTrackerState
@@ -148,6 +154,7 @@ internal static class EngineTestHarness
                     HysteresisStartedAt = state.HysteresisStartedAt,
                     AwaitingRearm = state.AwaitingRearm ? true : null,
                     HeldSince = state.HeldSince,
+                    SilencedSince = silencedSince,
                 },
             AutoResolved = evaluation.AutoResolved ? true : null,
             TimerOps = trackerRepo.Timers.DrainOps() is { Count: > 0 } ops ? ops : null,

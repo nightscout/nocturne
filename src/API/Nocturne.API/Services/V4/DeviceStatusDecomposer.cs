@@ -13,6 +13,8 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 
 using V4Models = Nocturne.Core.Models.V4;
 
@@ -107,9 +109,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             await RetractOverrideAsync(group, ct);
         }
 
-        return await DecomposeAsync(
-            [new BatchStatus(ds, group.LegacyId, group.CorrelationId, ResolveTimestamp(ds))], source: null, group, origin,
-            new DeviceStatusDecomposition(), ct);
+        BatchStatus status = new(ds, group.LegacyId, group.CorrelationId, ResolveTimestamp(ds));
+        var result = new DeviceStatusDecomposition { CorrelationId = status.CorrelationId };
+        result.Begin([status.CorrelationId]);
+        return await DecomposeAsync([status], source: null, group, origin, result, ct);
     }
 
     /// <inheritdoc />
@@ -153,7 +156,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// </summary>
     internal static PumpModeState? ParsePumpMode(string? value)
     {
-        if (TryParseDefinedName<PumpModeState>(value, out var mode)
+        if (EnumNames.TryParseDefined<PumpModeState>(value, out var mode)
             && mode is PumpModeState.Automatic or PumpModeState.Manual)
             return mode;
         return null;
@@ -171,15 +174,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     private static DateTime? DeclaredOverrideEnd(DeviceStatus ds, DateTime timestamp)
     {
         DateTime? end = ds.Override!.Duration is > 0
-            ? (ParseTimestampToDateTime(ds.Override.Timestamp) ?? timestamp)
-                .AddSeconds(ds.Override.Duration.Value)
+            ? RecordTime.AtMillisecond((ParseTimestampToDateTime(ds.Override.Timestamp) ?? timestamp)
+                .AddSeconds(ds.Override.Duration.Value))
             : null;
         return end > timestamp ? end : null;
     }
-
-    /// <summary>The end of a span, held back to the first later contrary observation or span start.</summary>
-    private static DateTime? BoundedEnd(DateTime? end, DateTime? firstLater) =>
-        firstLater < (end ?? DateTime.MaxValue) ? firstLater : end;
 
     private static StateSpan BuildOverrideSpan(DeviceStatus ds, DateTime timestamp, string? legacyId)
     {
@@ -223,9 +222,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// whose source happens to equal the device.
     /// </summary>
     private static bool IsUploaderSpan(StateSpan span, string? device) =>
-        span.Source == device
-        && span.Metadata.TryReadString(StateSpanMetadataExtensions.CollectionKey)
-            != StateSpanMetadataExtensions.TreatmentsCollection;
+        span.Source == device && !span.Metadata.IsFromTreatment();
 
     /// <summary>
     /// Moves a span's start to a status and keys the span to that status. Upserts match on
@@ -464,7 +461,135 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         var batch = statuses
             .Select(ds => new BatchStatus(ds, ds.Id, CorrelationIdFor(ds.Id, correlationIds), ResolveTimestamp(ds)))
             .ToList();
-        return await DecomposeAsync(batch, source, group: null, origin, into ?? new DeviceStatusDecomposition(), ct);
+        var result = into ?? new DeviceStatusDecomposition();
+        result.CorrelationId = batch[0].CorrelationId;
+        result.Begin([.. batch.Select(s => s.CorrelationId)]);
+
+        var writing = await SettleInvalidAsync(batch, source, origin, result, ct);
+        return writing.Count == 0 ? result : await DecomposeAsync(writing, source, group: null, origin, result, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<(DateTime At, Guid Id)>> ImportSeededAsync(
+        IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken ct = default)
+    {
+        if (statuses.Count == 0)
+            return [];
+
+        if (statuses.Any(s => s.Override is { Active: not null } || s.IsValid == false))
+            throw new ArgumentException(
+                "A status with an override, or sent invalid, settles against stored rows.", nameof(statuses));
+
+        foreach (var ds in statuses)
+            NormalizeMills(ds);
+        var batch = statuses
+            .Select(ds => new BatchStatus(ds, ds.Id, Guid.CreateVersion7(), ResolveTimestamp(ds)))
+            .ToList();
+        var devices = await ResolveDevicesAsync(batch, ct);
+        var links = await _deviceService.GetPatientDeviceLinksAsync(devices.Select(d => d.Pump), ct);
+
+        List<V4Models.ApsSnapshot> apsModels = [];
+        List<V4Models.PumpSnapshot> pumpModels = [];
+        List<V4Models.UploaderSnapshot> uploaderModels = [];
+        List<V4Models.DeviceStatusExtras> extrasModels = [];
+        List<V4Models.SensorStateReport> sensorStateModels = [];
+        foreach (var (status, i) in batch.Select((status, i) => (status, i)))
+        {
+            var models = BuildModels(status, source, devices[i].Pump, devices[i].Uploader, links, group: null);
+            if (models.Aps is { } aps) apsModels.Add(aps);
+            if (models.Pump is { } pump) pumpModels.Add(pump);
+            if (models.Uploader is { } uploader) uploaderModels.Add(uploader);
+            if (models.Extras is { } extras) extrasModels.Add(extras);
+            if (models.SensorState is { } sensorState) sensorStateModels.Add(sensorState);
+        }
+
+        var insertedAps = (await _apsRepo.BulkCreateAsync(apsModels, WriteOrigin.Backfill, ct)).ToList();
+        var insertedPumps = (await _pumpRepo.BulkCreateAsync(pumpModels, WriteOrigin.Backfill, ct)).ToList();
+        var insertedUploaders = (await _uploaderRepo.BulkCreateAsync(uploaderModels, WriteOrigin.Backfill, ct)).ToList();
+        await _closedLoop.AfterSnapshotsWrittenAsync(insertedAps, ct);
+
+        var groups = insertedAps.Select(a => a.CorrelationId)
+            .Concat(insertedPumps.Select(p => p.CorrelationId))
+            .Concat(insertedUploaders.Select(u => u.CorrelationId))
+            .OfType<Guid>()
+            .ToHashSet();
+        await _extrasRepo.BulkCreateAsync(
+            [.. extrasModels.Where(e => groups.Contains(e.CorrelationId))], WriteOrigin.Backfill, ct);
+        await _sensorStateRepo.BulkCreateAsync(
+            [.. sensorStateModels.Where(s => s.CorrelationId is { } id && groups.Contains(id))], WriteOrigin.Backfill, ct);
+
+        return [.. insertedPumps.Select(p => (p.Timestamp, p.Id))];
+    }
+
+    /// <summary>
+    /// Settles the statuses of <paramref name="batch"/> sent with <c>isValid: false</c> by
+    /// <see cref="InvalidUploads{TUpload}"/>: a status whose id holds a live group deletes it, and one
+    /// whose id holds none is stored as snapshots already deleted. A status is named only by its id.
+    /// </summary>
+    /// <remarks>
+    /// A status stored deleted keeps its snapshots alone: its extras and sensor state are read only
+    /// with a live snapshot, and resolving its devices would mark them in use.
+    /// </remarks>
+    /// <returns>The statuses that write as usual.</returns>
+    private async Task<IReadOnlyList<BatchStatus>> SettleInvalidAsync(
+        IReadOnlyList<BatchStatus> batch, string? source, WriteOrigin origin, DeviceStatusDecomposition result,
+        CancellationToken ct)
+    {
+        var ids = batch.Where(s => s.Status.IsValid == false).Select(s => s.LegacyId).OfType<string>()
+            .Distinct(StringComparer.Ordinal).ToList();
+        if (!batch.Any(s => s.Status.IsValid == false))
+            return batch;
+
+        var live = (await _apsRepo.GetByLegacyIdsAsync(ids, ct)).Select(r => r.LegacyId)
+            .Concat((await _pumpRepo.GetByLegacyIdsAsync(ids, ct)).Select(r => r.LegacyId))
+            .Concat((await _uploaderRepo.GetByLegacyIdsAsync(ids, ct)).Select(r => r.LegacyId))
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+
+        var indexed = batch.Select((status, index) => (Status: status, Index: index)).ToList();
+        var sorted = await InvalidUploads<(BatchStatus Status, int Index)>.SortAsync(indexed, indexed, new(
+            s => s.Status.LegacyId,
+            s => s.Index,
+            s => s.Status.Status.IsValid,
+            (s, valid) => s.Status.Status.IsValid = valid,
+            s => live.Contains(s.Status.LegacyId!),
+            _ => true,
+            async (unstored, token) =>
+            {
+                var deleted = new HashSet<string>(await _apsRepo.GetDeletedLegacyIdsAsync(unstored, token), StringComparer.Ordinal);
+                deleted.UnionWith(await _pumpRepo.GetDeletedLegacyIdsAsync(unstored, token));
+                deleted.UnionWith(await _uploaderRepo.GetDeletedLegacyIdsAsync(unstored, token));
+                return deleted;
+            }), ct);
+
+        using (SystemAttributedBatchWrites(_auditContext))
+        {
+            foreach (var (status, _) in sorted.Invalidating.DistinctBy(s => s.Status.LegacyId, StringComparer.Ordinal))
+            {
+                if (await DeleteStoredAsync(status.LegacyId!, origin, ct) > 0)
+                    result.AddInvalidated(status.Status);
+            }
+
+            var models = sorted.StoredDeleted
+                .Select(s => BuildModels(s.Status, source, pumpDeviceId: null, uploaderDeviceId: null, NoLinks.Instance, group: null))
+                .ToList();
+            if (models.Select(m => m.Aps).OfType<V4Models.ApsSnapshot>().ToList() is { Count: > 0 } aps)
+                await _apsRepo.StoreDeletedAsync(aps, ct);
+            if (models.Select(m => m.Pump).OfType<V4Models.PumpSnapshot>().ToList() is { Count: > 0 } pumps)
+                await _pumpRepo.StoreDeletedAsync(pumps, ct);
+            if (models.Select(m => m.Uploader).OfType<V4Models.UploaderSnapshot>().ToList() is { Count: > 0 } uploaders)
+                await _uploaderRepo.StoreDeletedAsync(uploaders, ct);
+        }
+
+        return [.. sorted.Writing.Select(s => s.Status)];
+    }
+
+    /// <summary>The links of a status that resolved no device.</summary>
+    private sealed class NoLinks : IPatientDeviceLinks
+    {
+        public static readonly NoLinks Instance = new();
+
+        public Guid? Resolve(Guid? deviceId, long mills) => null;
     }
 
     /// <summary>
@@ -524,12 +649,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         IReadOnlyList<BatchStatus> batch, string? source, StoredGroup? group, WriteOrigin origin,
         DeviceStatusDecomposition result, CancellationToken ct)
     {
-        result.CorrelationId = batch[0].CorrelationId;
-        result.Begin([.. batch.Select(s => s.CorrelationId)]);
-
         var devices = await ResolveDevicesAsync(batch, ct);
         var links = await _deviceService.GetPatientDeviceLinksAsync(devices.Select(d => d.Pump), ct);
-        var spans = await PreloadSpansAsync(batch, ct);
 
         var models = batch
             .Select((status, i) => BuildModels(status, source, devices[i].Pump, devices[i].Uploader, links, group))
@@ -537,12 +658,84 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
 
         await WriteSnapshotsAsync(models, group, result, origin, ct);
         await StampLoopAsync(result, ct);
+        var spans = await PreloadSpansAsync(batch, result, ct);
 
         await FoldOverridesAsync(batch, spans, result, result.SpanOwners, ct);
-        await FoldPumpModesAsync(spans, result, result.SpanOwners, ct);
+        await FoldPumpModesAsync(result.StoredRecords.OfType<V4Models.PumpSnapshot>(), spans, result.SpanOwners, ct);
         await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, ct);
         return result;
     }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The fold reads snapshots by when their source dated them, which a source clock behind the pump dates
+    /// before the pump's time for them.
+    /// </remarks>
+    public async Task<DateTime> PumpSuspensionWindowStartAsync(DateTime from, DateTime through, CancellationToken ct = default)
+    {
+        var openerIds = (await _stateSpanService.GetStateSpansAroundAsync(StateSpanCategory.PumpMode, from, through, [], 0, ct))
+            .Where(s => s.StartTimestamp >= from && s.StartTimestamp <= through)
+            .Select(OpenerId)
+            .OfType<Guid>()
+            .Distinct()
+            .ToList();
+        if (openerIds.Count == 0)
+            return from;
+
+        var openers = await _pumpRepo.GetByIdsAsync(openerIds, ct);
+        return openers.Select(p => p.Timestamp).Append(from).Min();
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
+        DateTime from, DateTime? storedAfter, int count, CancellationToken ct = default) =>
+        _pumpRepo.GetArrivalsAsync(from, storedAfter, count, ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
+        IReadOnlyCollection<Guid> snapshotIds, CancellationToken ct = default)
+    {
+        var pumps = await _pumpRepo.GetByIdsAsync(snapshotIds, ct);
+        if (pumps.Count == 0)
+            return new Dictionary<string, DateTime>();
+
+        var result = new DeviceStatusDecomposition();
+        var spans = new SpanState(await PumpModeSpansAroundAsync(pumps, ct));
+        await FoldPumpModesAsync(pumps, spans, result.SpanOwners, ct, storedBy: pumps.Max(p => p.CreatedAt));
+        await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, ct);
+        return spans.OpenedArrivals();
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// <see cref="FoldSuspension"/> and <see cref="FoldPumpMode"/> write nothing for a snapshot whose
+    /// suspension, and whose pump mode where it has one, are its prior's. The prior
+    /// <see cref="FoldPumpModesAsync"/> gives a snapshot folded again is one at the latest date before it among
+    /// those stored by then, so a snapshot whose every snapshot at the latest date before it was stored no
+    /// later and is in its state has a prior in its state, when the upload it is folded in holds the snapshots
+    /// it held when stored. The rest are left to the folds (<see cref="IPumpSnapshotRepository.GetStateChangesAsync"/>).
+    /// </remarks>
+    public Task<IReadOnlySet<Guid>> GetPumpModeTransitionsAsync(
+        DateTime from, DateTime? storedAfter, DateTime storedThrough, CancellationToken ct = default) =>
+        _pumpRepo.GetStateChangesAsync(from, storedAfter, storedThrough, ct);
+
+    /// <inheritdoc />
+    public async Task<(DateTime At, TimeSpan Offset)?> FindFirstMisdatedCareLinkClockAsync(CancellationToken ct = default)
+    {
+        TimeSpan? offset = null;
+        var first = await _pumpRepo.FindFirstByClockAsync(DataSources.CareLinkConnector, Misdated, ct);
+        return first is { } at && offset is { } by ? (at, by) : null;
+
+        bool Misdated(DateTime at, string clock)
+        {
+            offset = CareLinkPumpClocks.MisdatedBy(at, clock);
+            return offset is not null;
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<(Guid? LastId, int Written)> CorrectCareLinkClocksAsync(Guid afterId, int count, CancellationToken ct = default) =>
+        _pumpRepo.CorrectClocksAsync(DataSources.CareLinkConnector, afterId, count, CareLinkPumpClocks.Corrected, ct);
 
     /// <summary>
     /// The pump and uploader device of each status, resolved with its CGM in one call, so each device's
@@ -639,6 +832,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         var uploaderList = models.Select(m => m.Uploader).OfType<V4Models.UploaderSnapshot>().ToList();
         var extrasList = models.Select(m => m.Extras).OfType<V4Models.DeviceStatusExtras>().ToList();
         var sensorStates = models.Select(m => m.SensorState).OfType<V4Models.SensorStateReport>().ToList();
+        using var kept = KeptCorrelationIds.Open();
 
         if (group is not null)
         {
@@ -661,9 +855,18 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         }
 
         // A sensor state report is a part of its status's extras: written only with them, under the
-        // correlation id its repository holds a re-send off by.
+        // correlation id its repository holds a re-send off by. That is the id the group's stored
+        // snapshots kept when the history clamp hides them (KeptCorrelationIds).
         async Task WriteExtrasAsync(List<V4Models.DeviceStatusExtras> extras)
         {
+            foreach (var e in extras)
+                e.CorrelationId = kept.Resolve(e.CorrelationId);
+            foreach (var s in sensorStates)
+            {
+                if (s.CorrelationId is { } id)
+                    s.CorrelationId = kept.Resolve(id);
+            }
+
             await BulkCreateAsync(_extrasRepo, extras, result, origin, ct);
             var groups = extras.Select(e => e.CorrelationId).ToHashSet();
             await BulkCreateAsync(
@@ -712,8 +915,12 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// The spans the folds read, one query per category the batch observes: every open span, every span
     /// overlapping the batch's observations, and the first <see cref="OverrideQueryLimit"/> override spans
     /// after them from each observing device, which is as far as the next span of an observation is read.
+    /// The pump-mode observations are each stored pump snapshot's timestamp and its transition's
+    /// <see cref="PumpModeSpanClock.Transition.ReadAt"/>, which needs when the snapshot was stored, so the
+    /// spans are read once the snapshots are written.
     /// </summary>
-    private async Task<SpanState> PreloadSpansAsync(IReadOnlyList<BatchStatus> batch, CancellationToken ct)
+    private async Task<SpanState> PreloadSpansAsync(
+        IReadOnlyList<BatchStatus> batch, V4Models.DecompositionResult written, CancellationToken ct)
     {
         var observing = batch.Where(s => s.Status.Override is { Active: not null }).ToList();
         IReadOnlyList<StateSpan> overrides = observing.Count == 0
@@ -726,14 +933,23 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
                 OverrideQueryLimit,
                 ct);
 
-        var transitions = batch.Where(s => s.Status.Pump != null)
-            .SelectMany(s => ParseTimestampToDateTime(s.Status.Pump!.Clock) is { } clock ? [clock, s.Timestamp] : new[] { s.Timestamp })
-            .ToList();
-        IReadOnlyList<StateSpan> pumpModes = transitions.Count == 0
+        return new SpanState([.. overrides, .. await PumpModeSpansAroundAsync([.. written.StoredRecords.OfType<V4Models.PumpSnapshot>()], ct)]);
+    }
+
+    /// <summary>
+    /// The pump-mode spans open or overlapping the observations of <paramref name="pumps"/>, each one's
+    /// timestamp and its transition's <see cref="PumpModeSpanClock.Transition.ReadAt"/>, and the first
+    /// <see cref="PumpModeSpanClock.FollowingRead"/> after them from each of their pumps.
+    /// </summary>
+    private async Task<IReadOnlyList<StateSpan>> PumpModeSpansAroundAsync(
+        IReadOnlyCollection<V4Models.PumpSnapshot> pumps, CancellationToken ct)
+    {
+        var transitions = pumps.SelectMany(p => TransitionOf(p).ReadAt.Append(p.Timestamp)).ToList();
+        return transitions.Count == 0
             ? []
             : await _stateSpanService.GetStateSpansAroundAsync(
-                StateSpanCategory.PumpMode, transitions.Min(), transitions.Max(), [], 0, ct);
-        return new SpanState([.. overrides, .. pumpModes]);
+                StateSpanCategory.PumpMode, transitions.Min(), transitions.Max(),
+                [.. pumps.Select(p => p.Device).Distinct()], PumpModeSpanClock.FollowingRead, ct);
     }
 
     /// <summary>
@@ -793,8 +1009,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         var covered = false;
         var conflicted = false;
         var restated = new List<StateSpan>();
-        var containing = spans[StateSpanCategory.Override]
-            .Where(s => s.StartTimestamp <= at && (s.EndTimestamp == null || s.EndTimestamp >= at))
+        // A span that ended at this instant is still met: the loop below restates or leaves it as it ended.
+        var containing = spans[StateSpanCategory.Override].AsQueryable()
+            .ActiveAt(s => s.StartTimestamp, s => s.EndTimestamp, at, ActiveEnd.Inclusive)
             .ToList();
         foreach (var span in containing)
         {
@@ -840,7 +1057,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         {
             // A conflict decomposed at this instant ends the restated span here. An extension outlives the
             // status that made it, as a span it ended stays ended.
-            var end = BoundedEnd(DeclaredOverrideEnd(ds, at), firstLater);
+            var end = TimeBounds.Earlier(DeclaredOverrideEnd(ds, at), firstLater);
             foreach (var span in restated.Where(s => !conflicted && s.EndTimestamp is not null && (end is null || end > s.EndTimestamp)))
             {
                 span.EndTimestamp = end;
@@ -864,7 +1081,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             return touched;
         }
 
-        opened.EndTimestamp = BoundedEnd(opened.EndTimestamp, firstLater);
+        opened.EndTimestamp = TimeBounds.Earlier(opened.EndTimestamp, firstLater);
 
         spans.Open(opened);
         touched.Add(opened);
@@ -872,32 +1089,116 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     }
 
     /// <summary>
-    /// Folds each pump snapshot the batch stored, oldest first, into the
-    /// <see cref="StateSpanCategory.PumpMode"/> spans, each against the newest snapshot stored strictly
-    /// before it.
+    /// Folds each of <paramref name="stored"/>, oldest first, into the
+    /// <see cref="StateSpanCategory.PumpMode"/> spans, each against the newest snapshot dated strictly
+    /// before it (the first read of those dated alike).
     /// </summary>
     /// <remarks>
-    /// An unchanged snapshot is folded too: its spans may not have been written when it was, since the
+    /// <para>Given <paramref name="storedBy"/>, only the snapshots stored by then are priors: stored
+    /// snapshots folded again are judged against the prior their first fold had, as a snapshot stored after
+    /// them was not there. A live batch reads every stored snapshot, since one sent again keeps the time it
+    /// was first stored, which says nothing of what it is folded against now.</para>
+    /// <para>An unchanged snapshot is folded too: its spans may not have been written when it was, since the
     /// snapshots and the spans commit separately. The already-folded guards in
-    /// <see cref="FoldSuspension"/> and <see cref="FoldPumpMode"/> make a second fold write nothing.
+    /// <see cref="FoldSuspension"/> and <see cref="FoldPumpMode"/> make a second fold write nothing. They
+    /// look for the spans keyed to each snapshot and its prior, and for the spans a transition ended, which
+    /// are read by key and by the ends each transition can give (<see cref="PumpModeSpanClock.Transition.Ends"/>),
+    /// since <see cref="PumpModeSpanClock.OpensAt"/> can start one outside the window the fold reads.</para>
     /// </remarks>
     private async Task FoldPumpModesAsync(
-        SpanState spans, V4Models.DecompositionResult result, Dictionary<StateSpan, Guid> owners, CancellationToken ct)
+        IEnumerable<V4Models.PumpSnapshot> stored, SpanState spans, Dictionary<StateSpan, Guid> owners, CancellationToken ct,
+        DateTime? storedBy = null)
     {
-        var pumps = result.StoredRecords
-            .OfType<V4Models.PumpSnapshot>()
-            .OrderBy(p => p.Timestamp)
-            .ToList();
+        var pumps = stored.OrderBy(p => p.Timestamp).ToList();
         if (pumps.Count == 0)
             return;
 
         var timeline = await _pumpRepo.GetTimelineAsync(pumps[0].Timestamp, pumps[^1].Timestamp, ct);
+        var priors = timeline.Where(p => storedBy is not { } by || p.CreatedAt <= by).OrderBy(p => p.Timestamp).ToList();
+        var folds = new List<(V4Models.PumpSnapshot Pump, V4Models.PumpSnapshot? Prior)>(pumps.Count);
+        var next = 0;
+        V4Models.PumpSnapshot? prior = null;
         foreach (var pump in pumps)
         {
-            var prior = timeline.Where(p => p.Timestamp < pump.Timestamp).MaxBy(p => p.Timestamp);
-            foreach (var span in FoldSuspension(pump, prior, spans).Concat(FoldPumpMode(pump, prior, spans)))
+            for (; next < priors.Count && priors[next].Timestamp < pump.Timestamp; next++)
+            {
+                if (prior is null || priors[next].Timestamp > prior.Timestamp)
+                    prior = priors[next];
+            }
+
+            folds.Add((pump, prior));
+        }
+
+        await ReadGuardedSpansAsync(folds, spans, ct);
+        var openerOf = await OpenersAsync(spans, timeline, ct);
+        foreach (var (pump, before) in folds)
+        {
+            foreach (var span in FoldSuspension(pump, before, spans, openerOf).Concat(FoldPumpMode(pump, before, spans, openerOf)))
                 owners[span] = pump.CorrelationId ?? Guid.Empty;
         }
+    }
+
+    /// <summary>
+    /// Adds to <paramref name="spans"/> the stored pump-mode spans the already-folded guards look for that it
+    /// does not hold yet: those keyed to each snapshot of <paramref name="folds"/> and to its prior, and those
+    /// ending where its transition can end one. Also those ending where a span it holds starts, if that span
+    /// starts no earlier than the first of those ends, and in turn those the store ended where a span read
+    /// starts: a span a transition ends at its own start starts no earlier, and the store releases the chain of
+    /// spans it ended back to the real one (<see cref="PumpModeSpanClock.OpenAfterRelease"/>).
+    /// </summary>
+    /// <remarks>One read for the whole chain: a read per link would cost one per stored span between the batch
+    /// and the open span.</remarks>
+    private async Task ReadGuardedSpansAsync(
+        IReadOnlyList<(V4Models.PumpSnapshot Pump, V4Models.PumpSnapshot? Prior)> folds, SpanState spans, CancellationToken ct)
+    {
+        var pumpModes = spans[StateSpanCategory.PumpMode];
+        var heldKeys = pumpModes.Select(s => s.OriginalId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var keys = folds
+            .SelectMany(f => f.Prior is { } prior
+                ? new[] { $"{SuspendedSpanKey}{f.Pump.Id}", $"{ModeSpanKey}{f.Pump.Id}", $"{SuspendedSpanKey}{prior.Id}" }
+                : [$"{SuspendedSpanKey}{f.Pump.Id}", $"{ModeSpanKey}{f.Pump.Id}"])
+            .Where(key => !heldKeys.Contains(key))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var ends = folds.SelectMany(f => TransitionOf(f.Pump).Ends).ToHashSet();
+        var from = ends.Min();
+        ends.UnionWith(pumpModes.Select(s => s.StartTimestamp).Where(start => start >= from));
+        var heldIds = pumpModes.Select(s => s.Id).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var read = await _stateSpanService.GetStateSpansKeyedOrEndingAsync(StateSpanCategory.PumpMode, keys, [.. ends], ct);
+        pumpModes.AddRange(read.Where(s => s.Id is not { } id || !heldIds.Contains(id)));
+    }
+
+    /// <summary>
+    /// The transition of the snapshot that opened a pump-mode span, for the spans <paramref name="spans"/> holds
+    /// and those the batch opens, whose snapshots are in <paramref name="timeline"/>. <see cref="PumpModeSpanClock"/>
+    /// orders it against each transition. A span another source wrote has none.
+    /// </summary>
+    private async Task<Func<StateSpan, PumpModeSpanClock.Transition?>> OpenersAsync(
+        SpanState spans, IReadOnlyList<V4Models.PumpSnapshot> timeline, CancellationToken ct)
+    {
+        var openers = timeline.DistinctBy(p => p.Id).ToDictionary(p => p.Id);
+        var missing = spans[StateSpanCategory.PumpMode].Select(OpenerId).OfType<Guid>()
+            .Where(id => !openers.ContainsKey(id)).Distinct().ToList();
+        if (missing.Count > 0)
+        {
+            foreach (var opener in await _pumpRepo.GetByIdsAsync(missing, ct))
+                openers[opener.Id] = opener;
+        }
+
+        return span => OpenerId(span) is { } id && openers.TryGetValue(id, out var opener) ? TransitionOf(opener) : null;
+    }
+
+    private const string SuspendedSpanKey = PumpSuspensionSpanKeys.StatusPrefix;
+    private const string ModeSpanKey = PumpModeSpanKeys.Prefix;
+
+    /// <summary>The id of the snapshot whose transition opened <paramref name="span"/>, read off its key.</summary>
+    private static Guid? OpenerId(StateSpan span)
+    {
+        var key = span.OriginalId;
+        var id = key?.StartsWith(SuspendedSpanKey, StringComparison.Ordinal) == true ? key[SuspendedSpanKey.Length..]
+            : key?.StartsWith(ModeSpanKey, StringComparison.Ordinal) == true ? key[ModeSpanKey.Length..]
+            : null;
+        return Guid.TryParse(id, out var opener) ? opener : null;
     }
 
     /// <summary>
@@ -916,81 +1217,94 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// <para>Assumes a single insulin pump per tenant — the open-span lookup does not filter by
     /// <c>Source</c>, so a second pump's resume could close a first pump's open span. Out of scope
     /// per the alerting model (one tenant = one diabetic person).</para>
+    /// <para>A span that starts after the transition is judged by <see cref="PumpModeSpanClock"/>.</para>
     /// </remarks>
     /// <returns>The spans the transition opened or changed.</returns>
-    private List<StateSpan> FoldSuspension(V4Models.PumpSnapshot snapshot, V4Models.PumpSnapshot? prior, SpanState spans)
+    private List<StateSpan> FoldSuspension(
+        V4Models.PumpSnapshot snapshot, V4Models.PumpSnapshot? prior, SpanState spans,
+        Func<StateSpan, PumpModeSpanClock.Transition?> openerOf)
     {
         var priorSuspended = prior?.Suspended ?? false;
         var nowSuspended = snapshot.Suspended ?? false;
         if (priorSuspended == nowSuspended)
             return [];
 
-        // Prefer the pump's own clock for the transition; fall back to the ingestion timestamp.
-        var transitionAt = ParseTimestampToDateTime(snapshot.Clock) ?? snapshot.Timestamp;
+        var transition = TransitionOf(snapshot);
+        var transitionAt = transition.At;
         var suspended = PumpModeState.Suspended.ToString();
-        var open = spans[StateSpanCategory.PumpMode].Where(s => s.State == suspended && s.EndTimestamp == null).ToList();
+        var pumpModes = spans[StateSpanCategory.PumpMode];
 
         if (nowSuspended)
         {
+            // A span already keyed to this snapshot was opened by it, and upserting it again would
+            // reopen a suspension a later resume closed.
+            var key = $"{SuspendedSpanKey}{snapshot.Id}";
+            if (pumpModes.Any(s => s.OriginalId == key))
+                return [];
+
+            DateTime? Overtaken(StateSpan s) => PumpModeSpanClock.OvertakenEnd(s, transition, openerOf(s));
+            var reading = PumpModeSpanClock.OpenAfterRelease(pumpModes, PumpModeLines.IsSuspension, Overtaken);
+            var overtaken = End(reading, Overtaken, spans);
+
             // Guard against duplicate open spans. An uploader can emit two device statuses for the
             // same suspend event sharing the SAME ingest Timestamp but different pump clocks (e.g.
             // Trio uploads paired snapshots). Because the prior snapshot is read strictly before the
             // Timestamp, the second such snapshot cannot see its sibling as prior and reads
             // prior=not-suspended — a spurious false→true transition. Opening a second span here
             // leaves an orphan the single resume can't fully close, latching the pump "suspended"
-            // indefinitely. If a Suspended span is already open, this observation is already covered.
-            // A span already keyed to this snapshot was opened by it, and upserting it again would
-            // reopen a suspension a later resume closed.
-            var key = $"pump-suspended:{snapshot.Id}";
-            if (open.Count > 0 || spans[StateSpanCategory.PumpMode].Any(s => s.OriginalId == key))
-                return [];
+            // indefinitely. If a Suspended span is still open, this observation is already covered.
+            if (reading.Count > overtaken.Count)
+                return overtaken;
 
-            var span = PumpModeSpan(suspended, transitionAt, snapshot.Device, key);
+            var span = PumpModeSpan(
+                suspended, PumpModeSpanClock.OpensAt(transition, suspended, pumpModes, openerOf), snapshot.Device, key,
+                snapshot.CreatedAt);
             spans.Open(span);
-            return [span];
+            return [.. overtaken, span];
         }
 
-        // A Suspended span already ending at this transition means this resume was folded before; a
-        // span starting after it belongs to a later suspension, which an older resume must not end.
-        if (spans[StateSpanCategory.PumpMode].Any(s => s.State == suspended && s.EndTimestamp == transitionAt))
-            return [];
-        var closable = open.Where(s => s.StartTimestamp <= transitionAt).ToList();
+        // A Suspended span already ending where this transition ends one means this resume was folded before: it
+        // reaches only the open ones PumpModeSpanClock.ReachedAgain says.
+        var endedHere = PumpModeSpanClock.LatestEnded(pumpModes, PumpModeLines.IsSuspension, transition, openerOf);
 
-        if (closable.Count == 0)
+        // Every open span the resume reaches is ended, not just one: leftover duplicates (created
+        // before the open-guard above, or by concurrent decomposition) would keep the pump latched
+        // "suspended".
+        DateTime? EndAt(StateSpan s) =>
+            PumpModeSpanClock.ReachedAgain(s, transitionAt, endedHere)
+                ? PumpModeSpanClock.EndAt(s, transition, openerOf(s))
+                : null;
+        var ended = End(PumpModeSpanClock.OpenAfterRelease(pumpModes, PumpModeLines.IsSuspension, EndAt), EndAt, spans);
+        if (endedHere is not null)
+            return ended;
+
+        // One ended at its own start was overtaken, not resumed.
+        if (ended.Any(s => s.StartTimestamp <= transitionAt || s.EndTimestamp > s.StartTimestamp))
+            return ended;
+
+        // No open span exists: the suspended=true state predates the StateSpan feature or the
+        // opening snapshot was never decomposed. A retroactive closed span anchored at the prior
+        // snapshot's timestamp keeps the suspension timeline complete.
+        if (prior is null)
         {
-            // No open span exists — the suspended=true state predates the StateSpan feature or the
-            // opening snapshot was never decomposed. A retroactive closed span anchored at the prior
-            // snapshot's timestamp keeps the suspension timeline complete.
-            if (prior is null)
-            {
-                Logger.LogWarning(
-                    "PumpMode/Suspended transition true→false detected but no prior snapshot or open StateSpan (snapshot {SnapshotId})",
-                    snapshot.Id);
-                return [];
-            }
-
-            // A span keyed to the prior snapshot already records this suspension.
-            var backfillKey = $"pump-suspended:{prior.Id}";
-            if (spans[StateSpanCategory.PumpMode].Any(s => s.OriginalId == backfillKey))
-                return [];
-
-            var backfilled = PumpModeSpan(
-                suspended, ParseTimestampToDateTime(prior.Clock) ?? prior.Timestamp, snapshot.Device, backfillKey);
-            backfilled.EndTimestamp = transitionAt;
-            spans.Open(backfilled);
-            return [backfilled];
+            Logger.LogWarning(
+                "PumpMode/Suspended transition true→false detected but no prior snapshot or open StateSpan (snapshot {SnapshotId})",
+                snapshot.Id);
+            return ended;
         }
 
-        // Close ALL active Suspended spans, not just one: leftover duplicates (created before the
-        // open-guard above, or by concurrent decomposition) must all be closed on resume, otherwise an
-        // orphan keeps the pump latched "suspended".
-        foreach (var span in closable)
-        {
-            span.EndTimestamp = transitionAt;
-            spans.Change(span);
-        }
+        // A span keyed to the prior snapshot already records this suspension.
+        var backfillKey = $"{SuspendedSpanKey}{prior.Id}";
+        if (pumpModes.Any(s => s.OriginalId == backfillKey))
+            return ended;
 
-        return closable;
+        var backfilled = PumpModeSpan(suspended, TransitionOf(prior).At, snapshot.Device, backfillKey, prior.CreatedAt);
+        if (PumpModeSpanClock.EndAt(backfilled, transition, TransitionOf(prior)) is not { } backfilledEnd
+            || StateSpanSuccessionRule.EndsNothing(nameof(StateSpanCategory.PumpMode), backfilled.StartTimestamp, backfilledEnd))
+            return ended;
+        backfilled.EndTimestamp = backfilledEnd;
+        spans.Open(backfilled);
+        return [.. ended, backfilled];
     }
 
     /// <summary>
@@ -1001,48 +1315,90 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// <para>No-op unless the snapshot carries a <see cref="V4Models.PumpSnapshot.PumpMode"/> signal —
     /// only connectors that observe the pump's algorithm state (currently CareLink) populate it, so
     /// every other source leaves it null and emits no spans.</para>
-    /// <para>On a change (or first observation), closes any open span of the opposite mode and opens
-    /// one for the new mode. Steady-state (equal modes) is a no-op, so the open span spans the whole
-    /// period rather than fragmenting per snapshot.</para>
-    /// <para>Independent of <see cref="FoldSuspension"/>: both share the <c>PumpMode</c> category but
-    /// are filtered by <see cref="StateSpan.State"/>, so an Automatic/Manual span and a Suspended span
-    /// may legitimately overlap.</para>
+    /// <para>On a change (or first observation), closes every open span of another mode on the new mode's
+    /// line (<see cref="PumpModeLines"/>), whichever writer opened it, and opens one for the new mode.
+    /// Steady-state (equal modes) is a no-op, so the open span spans the whole period rather than
+    /// fragmenting per snapshot. An older transition opens nothing inside a span of another mode on its line
+    /// that a newer one opened, open or ended.</para>
+    /// <para>Independent of <see cref="FoldSuspension"/>: a suspension is on a line of its own, so an
+    /// Automatic/Manual span and a Suspended span may legitimately overlap.</para>
     /// <para>Idempotency: the open span carries a deterministic
     /// <c>OriginalId = "pump-mode:{snapshotId}"</c>, and the open-span guard prevents duplicates when
     /// the same device status is re-decomposed.</para>
+    /// <para>A span that starts after the transition is judged by <see cref="PumpModeSpanClock"/>.</para>
     /// </remarks>
     /// <returns>The spans the transition opened or changed.</returns>
-    private static List<StateSpan> FoldPumpMode(V4Models.PumpSnapshot snapshot, V4Models.PumpSnapshot? prior, SpanState spans)
+    private static List<StateSpan> FoldPumpMode(
+        V4Models.PumpSnapshot snapshot, V4Models.PumpSnapshot? prior, SpanState spans,
+        Func<StateSpan, PumpModeSpanClock.Transition?> openerOf)
     {
         if (ParsePumpMode(snapshot.PumpMode) is not { } mode || ParsePumpMode(prior?.PumpMode) == mode)
             return [];
 
-        var transitionAt = ParseTimestampToDateTime(snapshot.Clock) ?? snapshot.Timestamp;
-        var opposite = (mode == PumpModeState.Automatic ? PumpModeState.Manual : PumpModeState.Automatic).ToString();
-
-        // A span starting after the transition stays open, so re-decomposing an older snapshot can't
-        // invert a newer span's range.
-        var touched = spans[StateSpanCategory.PumpMode]
-            .Where(s => s.State == opposite && s.EndTimestamp == null && s.StartTimestamp <= transitionAt)
-            .ToList();
-        foreach (var span in touched)
-        {
-            span.EndTimestamp = transitionAt;
-            spans.Change(span);
-        }
+        var transition = TransitionOf(snapshot);
+        var state = mode.ToString();
+        bool LineMate(string? other) => PumpModeLines.ModeOf(other) != mode && PumpModeLines.OnOneLine(other, state);
+        var pumpModes = spans[StateSpanCategory.PumpMode];
 
         // A span already keyed to this snapshot was opened by it; upserting it again would reopen it.
-        var key = $"pump-mode:{snapshot.Id}";
-        if (spans[StateSpanCategory.PumpMode].Any(s => (s.State == mode.ToString() && s.EndTimestamp == null) || s.OriginalId == key))
+        var key = $"{ModeSpanKey}{snapshot.Id}";
+        var folded = pumpModes.Any(s => s.OriginalId == key);
+
+        // One read of the line: a span of this mode ended at its own start releases the line-mates it ended,
+        // which this transition then ends like any other.
+        DateTime? EndOf(StateSpan s) =>
+            LineMate(s.State) ? PumpModeSpanClock.EndAt(s, transition, openerOf(s))
+            : folded ? null
+            : PumpModeSpanClock.OvertakenEnd(s, transition, openerOf(s));
+        var line = PumpModeSpanClock.OpenAfterRelease(pumpModes, s => PumpModeLines.OnOneLine(s, state), EndOf);
+        var touched = End(line, EndOf, spans);
+        if (folded || pumpModes.Any(s => PumpModeLines.ModeOf(s.State) == mode && s.EndTimestamp == null))
             return touched;
 
-        var opened = PumpModeSpan(mode.ToString(), transitionAt, snapshot.Device, key);
+        // The store ends a span where the next of its line starts, so this span would end a newer mode. One a
+        // later transition ended after this span would start still overlaps it, so a fold run again skips too.
+        var opensAt = PumpModeSpanClock.OpensAt(transition, state, pumpModes, openerOf);
+        if (pumpModes.Any(s => LineMate(s.State) && s.StartTimestamp < opensAt
+                && (s.EndTimestamp is null || s.EndTimestamp > opensAt)
+                && PumpModeSpanClock.SentBefore(transition, openerOf(s))))
+            return touched;
+
+        var opened = PumpModeSpan(state, opensAt, snapshot.Device, key, snapshot.CreatedAt);
         spans.Open(opened);
         touched.Add(opened);
         return touched;
     }
 
-    private static StateSpan PumpModeSpan(string state, DateTime start, string? source, string originalId) => new()
+    /// <summary>Ends each of <paramref name="open"/> that <paramref name="endOf"/> gives an end, and returns those.</summary>
+    private static List<StateSpan> End(List<StateSpan> open, Func<StateSpan, DateTime?> endOf, SpanState spans)
+    {
+        var ended = new List<StateSpan>();
+        foreach (var span in open)
+        {
+            if (endOf(span) is not { } end)
+                continue;
+            span.EndTimestamp = end;
+            spans.Change(span);
+            ended.Add(span);
+        }
+
+        return ended;
+    }
+
+    /// <summary>
+    /// A snapshot's transition: the pump's own clock, else the ingestion timestamp, judged against when the
+    /// server stored the snapshot. The ingestion timestamp is the time the source dated the status, which
+    /// orders it.
+    /// </summary>
+    private static PumpModeSpanClock.Transition TransitionOf(V4Models.PumpSnapshot snapshot) =>
+        new(ParseTimestampToDateTime(snapshot.Clock) ?? snapshot.Timestamp, snapshot.CreatedAt, snapshot.Timestamp);
+
+    /// <summary>
+    /// A pump-mode span whose arrival, until it is stored, is <paramref name="arrivedAt"/>: when the snapshot
+    /// that opens it was stored (<see cref="PumpModeSpanClock"/>).
+    /// </summary>
+    private static StateSpan PumpModeSpan(
+        string state, DateTime start, string? source, string originalId, DateTime arrivedAt) => new()
     {
         Category = StateSpanCategory.PumpMode,
         State = state,
@@ -1050,6 +1406,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         EndTimestamp = null,
         Source = source,
         OriginalId = originalId,
+        CreatedAt = arrivedAt,
     };
 
     #endregion
@@ -1256,11 +1613,15 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         if (ParseTimestampToDateTime(ds.Loop?.Predicted?.StartDate) is { } predictedTime)
             return predictedTime;
 
-        return _time.GetUtcNow().UtcDateTime;
+        return RecordTime.AtMillisecond(_time.GetUtcNow().UtcDateTime);
     }
 
+    /// <summary>
+    /// An uploaded time as the store keeps a record time, so a fold compares it exactly with the spans it
+    /// reads back.
+    /// </summary>
     private static DateTime? ParseTimestampToDateTime(string? timestamp) =>
-        UploaderTimestamp.ParseUtcDateTime(timestamp);
+        UploaderTimestamp.ParseUtcDateTime(timestamp) is { } parsed ? RecordTime.AtMillisecond(parsed) : null;
 
     private static Dictionary<string, object> BuildOverrideMetadata(OverrideStatus overrideStatus)
     {

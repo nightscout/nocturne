@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { fade } from "svelte/transition";
-  import { prefersReducedMotion } from "water-ui";
+  import { artworkMotionReduced } from "#lib/stores/illustrations.svelte.js";
   import { deferredArtwork } from "#lib/watercolour-deferral.svelte.js";
   import FirstReadingEmptyStateLoader from "./FirstReadingEmptyStateLoader.svelte";
 
@@ -55,7 +55,7 @@
 <div class="relative" hidden={chartHidden} aria-hidden={chartHidden}>
   {@render chart(!chartHidden)}
 
-  {#if firstReadingArrived && arrivalShown && arrivalArtwork.component && !prefersReducedMotion()}
+  {#if firstReadingArrived && arrivalShown && arrivalArtwork.component && !artworkMotionReduced()}
     <div
       data-testid="first-reading-arrival"
       aria-hidden="true"

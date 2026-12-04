@@ -19,7 +19,7 @@ namespace Nocturne.API.Tests.Integration;
 /// second must wait on the first and then merge over what it wrote; without the row lock it merges
 /// over the row as it was before the first and writes it back, undoing the first change.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class UISettingsPatchConcurrencyTests : ApiIntegrationTestBase
 {
@@ -98,6 +98,23 @@ public class UISettingsPatchConcurrencyTests : ApiIntegrationTestBase
         await AssertProfileAndVolumeBothLandedAsync();
     }
 
+    [Fact]
+    public async Task SaveSettingsAsyncAfterAnUncommittedFirstPatch_WaitsAndLands()
+    {
+        await ClearSettingsAsync();
+
+        await RaceAsync(
+            service => service.PatchSectionAsync<FeatureSettings>(
+                UISettingsSections.Features, Parse("""{"display":{"focusHours":6}}""")),
+            service => service.SaveSettingsAsync(new UISettingsConfiguration
+            {
+                Features = new FeatureSettings { Display = new DisplaySettings { FocusHours = 9 } },
+            }));
+
+        var stored = await StoredAsync<FeatureSettings>(UISettingsSections.Features);
+        stored.Display.FocusHours.Should().Be(9);
+    }
+
     private async Task AssertProfileAndVolumeBothLandedAsync()
     {
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
@@ -126,11 +143,11 @@ public class UISettingsPatchConcurrencyTests : ApiIntegrationTestBase
                 await first(Service(new SuppliedContextFactory(() => held)));
 
                 secondTask = second(Service(new SuppliedContextFactory(() => racer)));
-                await WaitUntilBlockedOnALockAsync(racerPid, secondTask);
+                await PostgresLockWaits.UntilSessionBlockedAsync(Fixture.AppConnectionString, racerPid, secondTask);
 
                 await transaction.CommitAsync();
             });
-            await secondTask!.WaitAsync(TimeSpan.FromSeconds(30));
+            await secondTask!.WaitAsync(Eventually.DefaultPatience);
         }
         finally
         {
@@ -138,7 +155,7 @@ public class UISettingsPatchConcurrencyTests : ApiIntegrationTestBase
             {
                 try
                 {
-                    await secondTask.WaitAsync(TimeSpan.FromSeconds(30));
+                    await secondTask.WaitAsync(Eventually.DefaultPatience);
                 }
                 catch (Exception ex)
                 {
@@ -148,29 +165,6 @@ public class UISettingsPatchConcurrencyTests : ApiIntegrationTestBase
             await held.Database.CloseConnectionAsync();
             await racer.Database.CloseConnectionAsync();
         }
-    }
-
-    private async Task WaitUntilBlockedOnALockAsync(int pid, Task racing)
-    {
-        await using var probe = Fixture.CreateDbContext(Fixture.TenantId);
-        var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (DateTime.UtcNow < deadline)
-        {
-            if (racing.IsCompleted)
-                throw new InvalidOperationException("The second change finished while the first was uncommitted", racing.Exception);
-
-            var blocked = await probe.Database
-                .SqlQuery<bool>($"""
-                    SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = {pid} AND wait_event_type = 'Lock') AS "Value"
-                    """)
-                .SingleAsync();
-            if (blocked)
-                return;
-
-            await Task.Delay(20);
-        }
-
-        throw new TimeoutException("The second change never blocked on the first");
     }
 
     private async Task SeedFeaturesAsync()
@@ -184,7 +178,7 @@ public class UISettingsPatchConcurrencyTests : ApiIntegrationTestBase
     private async Task ClearSettingsAsync()
     {
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-        await db.Settings.ExecuteDeleteAsync();
+        await db.UISettings.ExecuteDeleteAsync();
     }
 
     private async Task<T> StoredAsync<T>(string section)
@@ -195,7 +189,7 @@ public class UISettingsPatchConcurrencyTests : ApiIntegrationTestBase
     }
 
     private static UISettingsService Service(INocturneDbContextFactory contexts) =>
-        new(contexts, TimeProvider.System, NullLogger<UISettingsService>.Instance);
+        new(contexts, NullLogger<UISettingsService>.Instance);
 
     private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement.Clone();
 

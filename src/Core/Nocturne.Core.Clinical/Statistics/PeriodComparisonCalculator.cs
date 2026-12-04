@@ -26,7 +26,8 @@ public static class PeriodComparisonCalculator
         PeriodComparisonMetric Key,
         Func<PeriodFigures, double?> Pick,
         Precision Precision,
-        bool IsGlucose = false);
+        bool IsGlucose = false,
+        bool FromReadings = true);
 
     private static readonly Precision MgDl = 0;
     private static readonly Precision Mmol = 1;
@@ -57,38 +58,48 @@ public static class PeriodComparisonCalculator
         new(PeriodComparisonMetric.Conga, p => p.Analysis.Analysis.GlycemicVariability?.ContinuousOverlappingNetGlycemicAction, MgDl, IsGlucose: true),
         new(PeriodComparisonMetric.Adrr, p => p.Analysis.Analysis.GlycemicVariability?.AverageDailyRiskRange, 1),
 
-        new(PeriodComparisonMetric.InsulinPerDay, p => WhenInsulin(p, i => i.Tdd), 1),
-        new(PeriodComparisonMetric.BasalPerDay, p => WhenInsulin(p, i => i.TotalBasalPerDay), 1),
-        new(PeriodComparisonMetric.BasalPercent, p => WhenInsulin(p, i => i.BasalPercent), 1),
-        new(PeriodComparisonMetric.BolusesPerDay, p => WhenInsulin(p, i => i.BolusesPerDay), 1),
-        new(PeriodComparisonMetric.CarbsPerDay, p => p.Insulin.CarbCount > 0 ? p.Insulin.CarbsPerDay : null, 0),
-        new(PeriodComparisonMetric.Icr, p => p.Insulin.IcRatio, 2),
+        new(PeriodComparisonMetric.InsulinPerDay, p => WhenInsulin(p, i => i.Tdd), 1, FromReadings: false),
+        new(PeriodComparisonMetric.BasalPerDay, p => WhenInsulin(p, i => i.TotalBasalPerDay), 1, FromReadings: false),
+        new(PeriodComparisonMetric.BasalPercent, p => WhenInsulin(p, i => i.BasalPercent), 1, FromReadings: false),
+        new(PeriodComparisonMetric.BolusesPerDay, p => WhenInsulin(p, i => i.BolusesPerDay), 1, FromReadings: false),
+        new(PeriodComparisonMetric.CarbsPerDay, p => p.Insulin.CarbCount > 0 ? p.Insulin.CarbsPerDay : null, 0, FromReadings: false),
+        new(PeriodComparisonMetric.Icr, p => p.Insulin.IcRatio, 2, FromReadings: false),
 
         new(PeriodComparisonMetric.CgmActivePercent, p => p.Analysis.Analysis.DataQuality.CgmActivePercent, 1),
-        new(PeriodComparisonMetric.DaysWithData, p => p.Analysis.Analysis.DataSufficiency.DaysWithData, 0),
-        new(PeriodComparisonMetric.ReadingsPerDay, p => p.Analysis.Analysis.DataSufficiency.AverageReadingsPerDay, 0),
+        new(PeriodComparisonMetric.DaysWithData, p => p.Analysis.Analysis.DataSufficiency.DaysWithData, 0, FromReadings: false),
+        new(PeriodComparisonMetric.ReadingsPerDay, p => p.Analysis.Analysis.DataSufficiency.AverageReadingsPerDay, 0, FromReadings: false),
     ];
+
+    private static readonly IReadOnlyDictionary<PeriodComparisonMetric, Metric> MetricsByKey = Metrics.ToDictionary(m => m.Key);
+
+    /// <summary>
+    /// One period's figure for <paramref name="metric"/>, as <see cref="Build"/> serves each side: null where the
+    /// metric has no value, or is read from the period's readings and it has none, else in <paramref name="units"/>
+    /// at the metric's precision.
+    /// </summary>
+    public static double? Value(PeriodFigures period, PeriodComparisonMetric metric, GlucoseUnit units) =>
+        Picked(MetricsByKey[metric], period) is { } value ? Shown(MetricsByKey[metric], value, units) : null;
+
+    /// <summary>Whether <paramref name="metric"/> is a glucose value, served in the units asked for.</summary>
+    public static bool IsGlucose(PeriodComparisonMetric metric) => MetricsByKey[metric].IsGlucose;
 
     /// <param name="a">The baseline period.</param>
     /// <param name="b">The period compared against it.</param>
     /// <param name="units">The units glucose metrics are served in. Everything is computed in mg/dL and converted for display.</param>
     public static PeriodComparison Build(PeriodFigures a, PeriodFigures b, GlucoseUnit units)
     {
-        var hasDataA = HasReadings(a);
-        var hasDataB = HasReadings(b);
-
         var comparison = new PeriodComparison
         {
             Units = units,
-            PeriodA = Period(a, hasDataA),
-            PeriodB = Period(b, hasDataB),
+            PeriodA = Period(a, HasReadings(a)),
+            PeriodB = Period(b, HasReadings(b)),
             TimeZoneUnavailableReason = a.Analysis.TimeZoneUnavailableReason ?? b.Analysis.TimeZoneUnavailableReason,
         };
 
         foreach (var metric in Metrics)
         {
-            var valueA = hasDataA ? metric.Pick(a) : null;
-            var valueB = hasDataB ? metric.Pick(b) : null;
+            var valueA = Picked(metric, a);
+            var valueB = Picked(metric, b);
             if (metric.Key == PeriodComparisonMetric.PersonalRangePercent && valueA is null && valueB is null)
                 continue;
 
@@ -99,6 +110,19 @@ public static class PeriodComparisonCalculator
     }
 
     private static bool HasReadings(PeriodFigures period) => period.Analysis.Analysis.BasicStats.Count > 0;
+
+    private static double? Picked(Metric metric, PeriodFigures period) =>
+        !metric.FromReadings || HasReadings(period) ? metric.Pick(period) : null;
+
+    private static bool InMmol(Metric metric, GlucoseUnit units) => metric.IsGlucose && units == GlucoseUnit.Mmol;
+
+    private static Precision PrecisionOf(Metric metric, GlucoseUnit units) => InMmol(metric, units) ? Mmol : metric.Precision;
+
+    private static double Display(Metric metric, double value, GlucoseUnit units) =>
+        InMmol(metric, units) ? value / GlucoseConstants.MgdlPerMmol : value;
+
+    private static double Shown(Metric metric, double value, GlucoseUnit units) =>
+        Round(Display(metric, value, units), PrecisionOf(metric, units).Value);
 
     private static ComparedPeriod Period(PeriodFigures period, bool hasData) => new()
     {
@@ -111,15 +135,13 @@ public static class PeriodComparisonCalculator
 
     private static MetricComparison Compare(Metric metric, double? valueA, double? valueB, GlucoseUnit units)
     {
-        var inMmol = metric.IsGlucose && units == GlucoseUnit.Mmol;
-        var precision = inMmol ? Mmol : metric.Precision;
-        double Display(double value) => inMmol ? value / GlucoseConstants.MgdlPerMmol : value;
+        var precision = PrecisionOf(metric, units);
 
         var comparison = new MetricComparison
         {
             Metric = metric.Key,
-            ValueA = valueA is { } a ? Round(Display(a), precision.Value) : null,
-            ValueB = valueB is { } b ? Round(Display(b), precision.Value) : null,
+            ValueA = valueA is { } a ? Shown(metric, a, units) : null,
+            ValueB = valueB is { } b ? Shown(metric, b, units) : null,
             ValueDecimals = precision.Value,
             DeltaDecimals = precision.Delta,
         };
@@ -127,7 +149,7 @@ public static class PeriodComparisonCalculator
         if (valueA is not { } from || valueB is not { } to)
             return comparison;
 
-        comparison.Delta = Round(Display(to - from), precision.Delta);
+        comparison.Delta = Round(Display(metric, to - from, units), precision.Delta);
         comparison.PercentChange = from == 0 ? null : (to - from) / Math.Abs(from) * 100;
         return comparison;
     }

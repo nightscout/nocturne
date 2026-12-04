@@ -27,8 +27,9 @@ internal static class ConditionTimerPaths
         if (!string.IsNullOrWhiteSpace(rule.AutoResolveParams))
             Add(paths, () => RustEnvelopeMapper.ParseJson(rule.AutoResolveParams), AlertConditionTypeNames.AutoResolvePathRoot);
 
-        if (SmartSnoozeConfig.Parse(rule.ClientConfiguration).Conditions is { } conditions)
-            Add(paths, () => SmartSnoozeConfig.ConditionTree(conditions), AlertConditionTypeNames.SnoozePathRoot);
+        if (SmartSnoozeConditions.StoredConditions(rule.ClientConfiguration) is { } conditions
+            && conditions.GetArrayLength() > 0)
+            Add(paths, () => SmartSnoozeConditions.ConditionTree(conditions), AlertConditionTypeNames.SnoozePathRoot);
 
         return paths;
     }

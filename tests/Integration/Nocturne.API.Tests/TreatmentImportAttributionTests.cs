@@ -20,7 +20,7 @@ namespace Nocturne.API.Tests.Integration;
 /// <summary>
 /// An import writes as the system, not as the user who started it, removals included.
 /// </summary>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class TreatmentImportAttributionTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)

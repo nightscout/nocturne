@@ -46,7 +46,7 @@ public interface IJwtService
     /// <param name="grantId">The OAuth grant this token was minted from. Access tokens are
     /// stateless, so this is what lets a grant revocation invalidate them: the authenticating
     /// handler rejects a token whose grant is revoked. Omit only for tokens that have no grant
-    /// behind them (platform access, recovery, connector link tokens).</param>
+    /// behind them (platform access, the CareLink desktop connect token).</param>
     string GenerateAccessToken(
         SubjectInfo subject,
         IEnumerable<string> permissions,

@@ -18,7 +18,7 @@ namespace Nocturne.API.Reports.Datasets;
 /// for the caller and the calculation are the endpoint's own. Drawn as <c>range_bands</c> its rows
 /// are each cohort's five-minute slots from the event; drawn as <c>table</c>, each event.
 /// </summary>
-internal sealed class EventResponseDataset : IReportDataset
+internal sealed class EventResponseDataset : ReportDataset<EventResponseParameters>
 {
     /// <summary>The most events a table carries; the summary counts every one.</summary>
     public const int MaxEvents = 2000;
@@ -33,15 +33,11 @@ internal sealed class EventResponseDataset : IReportDataset
 
     internal static ChartColor GroupHue(int group) => GroupHues[(group - 1) % GroupHues.Count];
 
-    public string Name => EventResponseParameters.Name;
+    public override string Label => "Meals and events";
 
-    public string Label => "Meals and events";
+    public override string Description => "Glucose after meals and other events, in up to six groups that you filter.";
 
-    public string Description => "Glucose after meals and other events, in up to six groups that you filter.";
-
-    public Type ParametersType => typeof(EventResponseParameters);
-
-    public string RequiredScope => Scope.GlucoseRead;
+    public override string RequiredScope => Scope.GlucoseRead;
 
     private static readonly IReadOnlyList<ReportField> SlotFields =
     [
@@ -90,12 +86,12 @@ internal sealed class EventResponseDataset : IReportDataset
         new("summary", "Summary", ReportFieldKind.Category, null, "One sentence that states what the event's figures show."),
     ];
 
-    public IReadOnlyList<ReportField> Fields { get; } = [.. SlotFields, .. EventFields];
+    public override IReadOnlyList<ReportField> Fields { get; } = [.. SlotFields, .. EventFields];
 
-    public IReadOnlyList<ReportField> FieldsFor(ReportPanelKind kind) =>
+    public override IReadOnlyList<ReportField> FieldsFor(ReportPanelKind kind) =>
         kind == ReportPanelKind.Table ? EventFields : SlotFields;
 
-    public ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
+    public override ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
     {
         ReportMark.Band => new ReportLayerBindings
         {
@@ -108,28 +104,27 @@ internal sealed class EventResponseDataset : IReportDataset
         _ => null,
     };
 
-    public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
 
-    public int SeriesCount(ReportDatasetParameters parameters) => ((EventResponseParameters)parameters).AppliedCohorts.Count;
+    public override int SeriesCount(EventResponseParameters parameters) => parameters.AppliedCohorts.Count;
 
-    public string? SeriesField => "cohort";
+    public override string? SeriesField => "cohort";
 
-    public string? SeriesParameter => "cohorts";
+    public override string? SeriesParameter => "cohorts";
 
-    public IEnumerable<IReadOnlyDictionary<string, object?>> SeriesRows(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, int series) =>
+    public override IEnumerable<IReadOnlyDictionary<string, object?>> SeriesRows(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, int series) =>
         rows.Where(r => Equals(r.GetValueOrDefault("cohort"), series) && Equals(r.GetValueOrDefault("range"), "primary"));
 
-    public IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Band, ReportMark.Line];
+    public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Band, ReportMark.Line];
 
-    public TimeSpan DefaultRange => TimeSpan.FromDays(30);
+    public override TimeSpan DefaultRange => TimeSpan.FromDays(30);
 
-    public TimeSpan MaxRange => LoopAnalysisDatasetRun.MaxRange;
+    public override TimeSpan MaxRange => LoopAnalysisDatasetRun.MaxRange;
 
-    public int PointBudget => MaxEvents;
+    public override int PointBudget => MaxEvents;
 
-    public IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters)
+    public override IEnumerable<(string Field, string Message)> Validate(EventResponseParameters p)
     {
-        var p = (EventResponseParameters)parameters;
         if (p.Cohorts is { Count: 0 or > EventResponseParameters.MaxGroups })
             yield return ("cohorts", $"Use 1 to {EventResponseParameters.MaxGroups} groups, or none for every meal.");
         if (!EventResponseDefinition.MinutesBeforeChoices.Contains(p.MinutesBefore))
@@ -262,7 +257,7 @@ internal sealed class EventResponseDataset : IReportDataset
     internal static string SharedReadKey(EventResponseParameters parameters) =>
         "events|" + System.Text.Json.JsonSerializer.Serialize(parameters, typeof(EventResponseParameters), SharedKeyOptions);
 
-    public string? SharedRead(ReportDatasetParameters parameters) => SharedReadKey((EventResponseParameters)parameters);
+    public override string? SharedRead(EventResponseParameters parameters) => SharedReadKey(parameters);
 
     /// <summary>
     /// Every event-group dataset's read: the groups the caller may see, as the endpoint computes them,
@@ -355,10 +350,10 @@ internal sealed class EventResponseDataset : IReportDataset
         return new EventRun(report, labels, number, notes, askedLabels, cohorts, askedWords) { Clock = request.Clock };
     }
 
-    public async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(EventResponseParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var useMmol = request.UseMmol;
-        var run = await ComputeAsync(request, (EventResponseParameters)request.Parameters, cancellationToken);
+        var run = await ComputeAsync(request, parameters, cancellationToken);
         var (report, labels, number, shared, _, _, _) = run;
         var notes = new List<string>(shared);
         var slotMinutes = EventResponseCalculator.SlotMinutes(report.Definition);
@@ -527,10 +522,10 @@ internal sealed class EventResponseDataset : IReportDataset
     /// <summary>The category each anchor's events are records of, as the read audit names it.</summary>
     internal static string AnchorCategory(EventAnchorKind anchor) => anchor switch
     {
-        EventAnchorKind.SensorStart or EventAnchorKind.SiteChange => "device_events",
-        EventAnchorKind.SleepStart or EventAnchorKind.Wake => "sleep_sessions",
-        EventAnchorKind.LowStart or EventAnchorKind.HighStart => "glucose",
-        _ => "treatments",
+        EventAnchorKind.SensorStart or EventAnchorKind.SiteChange => ReportReadCategory.DeviceEvents,
+        EventAnchorKind.SleepStart or EventAnchorKind.Wake => ReportReadCategory.SleepSession,
+        EventAnchorKind.LowStart or EventAnchorKind.HighStart => ReportReadCategory.Glucose,
+        _ => ReportReadCategory.Treatments,
     };
 
     /// <summary>
@@ -542,22 +537,22 @@ internal sealed class EventResponseDataset : IReportDataset
     internal static void RecordReads(ReportReadLog log, EventResponseReport report, bool ran, bool readFoodNames)
     {
         if (readFoodNames)
-            log.Record("foods", 0);
+            log.Record(ReportReadCategory.Foods, 0);
         if (!ran)
             return;
-        log.Record("glucose", 0);
+        log.Record(ReportReadCategory.Glucose, 0);
         var events = report.Primary.Events.Concat(report.Comparison?.Events ?? []).ToList();
         foreach (var anchor in report.Definition.Cohorts.Select(c => c.Anchor).Distinct())
         {
             var category = AnchorCategory(anchor);
-            log.Record(category, category == "glucose" ? 0 : events.Count(e => e.Anchor == anchor));
+            log.Record(category, category == ReportReadCategory.Glucose ? 0 : events.Count(e => e.Anchor == anchor));
         }
         if (events.Count > 0 && new[] { LoopAnalysisSeries.EventIob, LoopAnalysisSeries.EventCob, LoopAnalysisSeries.EventNetInsulin }
                 .Any(s => !report.WithheldSeries.Contains(s))
             || report.Definition.Cohorts.Any(c => c.HasMinutesSinceMeal || c.HasIob))
-            log.Record("treatments", 0);
+            log.Record(ReportReadCategory.Treatments, 0);
         if (report.Definition.Cohorts.Any(c => c.HasFoodFilter))
-            log.Record("foods", 0);
+            log.Record(ReportReadCategory.Foods, 0);
     }
 
     /// <summary>The names of the foods the cohorts filter on, by id, in one read, where the token reads foods.</summary>
@@ -756,7 +751,7 @@ internal sealed class EventResponseDataset : IReportDataset
     [
         .. events.Select(e => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>
         {
-            ["at"] = new DateTimeOffset(DateTime.SpecifyKind(e.At, DateTimeKind.Utc)).ToUnixTimeMilliseconds(),
+            ["at"] = ReportTime.Mills(e.At),
             ["anchor"] = e.Anchor.ToString(),
             ["grams"] = e.Grams,
             ["cohorts"] = string.Join(", ", e.Cohorts.Select(c => number.GetValueOrDefault(c, c))),
@@ -951,7 +946,7 @@ internal sealed class EventResponseDataset : IReportDataset
     private const string GlucoseFields =
         "glucoseP10|glucoseP25|glucoseP50|glucoseP75|glucoseP90|deltaP10|deltaP25|deltaP50|deltaP75|deltaP90";
 
-    public IReadOnlyList<string>? RowSentenceAbout => [GlucoseFields];
+    public override IReadOnlyList<string>? RowSentenceAbout => [GlucoseFields];
 
     internal static string WindowSentence(EventResponseDefinition definition) =>
         $"Each event from {definition.MinutesBefore} minutes before to {definition.MinutesAfter} minutes after it"

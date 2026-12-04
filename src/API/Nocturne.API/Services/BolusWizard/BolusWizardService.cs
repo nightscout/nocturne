@@ -130,7 +130,8 @@ public class BolusWizardService : IBolusWizardService
             return result;
         }
 
-        var iob = result.Iob = sandbox.Iob?.Iob ?? 0;
+        // CheckMissingInfo refused an unknown IOB.
+        var iob = result.Iob = sandbox.Iob!.Iob!.Value;
 
         // Calculate effect: IOB * sensitivity
         result.Effect = iob * profile.GetSensitivity(sandbox.Time);
@@ -243,7 +244,7 @@ public class BolusWizardService : IBolusWizardService
             errors.Add("Missing sens, target_high, or target_low treatment profile fields");
         }
 
-        if (sandbox.Iob == null)
+        if (sandbox.Iob?.Iob is null)
         {
             errors.Add("Missing IOB property");
         }

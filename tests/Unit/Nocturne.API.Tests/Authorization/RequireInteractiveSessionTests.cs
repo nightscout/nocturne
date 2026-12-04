@@ -32,6 +32,7 @@ public class RequireInteractiveSessionTests
     {
         { typeof(DirectGrantController), nameof(DirectGrantController.Create) },
         { typeof(DirectGrantController), nameof(DirectGrantController.List) },
+        { typeof(DirectGrantController), nameof(DirectGrantController.GetScopeOptions) },
         { typeof(DirectGrantController), nameof(DirectGrantController.Revoke) },
         { typeof(DirectGrantController), nameof(DirectGrantController.Keep) },
 
@@ -77,10 +78,28 @@ public class RequireInteractiveSessionTests
         { typeof(RecoveryEmailController), nameof(RecoveryEmailController.SetRecoveryEmail) },
         { typeof(RecoveryEmailController), nameof(RecoveryEmailController.DeleteRecoveryEmail) },
 
+        // A person's own flag rules, set from their own sign-in.
+        { typeof(FlagRulesController), nameof(FlagRulesController.GetFlagRules) },
+        { typeof(FlagRulesController), nameof(FlagRulesController.GetFlagRuleFacts) },
+        { typeof(FlagRulesController), nameof(FlagRulesController.CreateFlagRule) },
+        { typeof(FlagRulesController), nameof(FlagRulesController.UpdateFlagRule) },
+        { typeof(FlagRulesController), nameof(FlagRulesController.DeleteFlagRule) },
+        { typeof(FlagRulesController), nameof(FlagRulesController.GetTeamFlagRules) },
+        { typeof(FlagRulesController), nameof(FlagRulesController.PreviewFlagRule) },
+        { typeof(FlagRulesController), nameof(FlagRulesController.CreateTeamFlagRule) },
+        { typeof(FlagRulesController), nameof(FlagRulesController.UpdateTeamFlagRule) },
+        { typeof(FlagRulesController), nameof(FlagRulesController.DeleteTeamFlagRule) },
+        { typeof(PeopleViewsController), nameof(PeopleViewsController.GetPeopleViews) },
+        { typeof(PeopleViewsController), nameof(PeopleViewsController.CreatePeopleView) },
+        { typeof(PeopleViewsController), nameof(PeopleViewsController.UpdatePeopleView) },
+        { typeof(PeopleViewsController), nameof(PeopleViewsController.DeletePeopleView) },
+        { typeof(PeopleViewsController), nameof(PeopleViewsController.ReorderPeopleViews) },
+
         // A team is run by a person, never by a key or a device token.
         { typeof(TeamsController), nameof(TeamsController.GetMyTeams) },
         { typeof(TeamsController), nameof(TeamsController.CreateTeam) },
         { typeof(TeamsController), nameof(TeamsController.GetTeam) },
+        { typeof(TeamsController), nameof(TeamsController.GetTeamPersonStaff) },
         { typeof(TeamsController), nameof(TeamsController.RenameTeam) },
         { typeof(TeamsController), nameof(TeamsController.RemoveManager) },
         { typeof(TeamsController), nameof(TeamsController.CreateManagerInvite) },
@@ -96,6 +115,13 @@ public class RequireInteractiveSessionTests
         { typeof(TeamsController), nameof(TeamsController.AcceptStaffInvite) },
         { typeof(TeamsController), nameof(TeamsController.UpdateStaff) },
         { typeof(TeamsController), nameof(TeamsController.RemoveStaff) },
+        { typeof(TeamsController), nameof(TeamsController.CreateGroup) },
+        { typeof(TeamsController), nameof(TeamsController.RenameGroup) },
+        { typeof(TeamsController), nameof(TeamsController.DeleteGroup) },
+        { typeof(TeamsController), nameof(TeamsController.RemoveGroupPerson) },
+        { typeof(TeamsController), nameof(TeamsController.AddGroupMembers) },
+        { typeof(TeamsController), nameof(TeamsController.RemoveGroupStaff) },
+        { typeof(TeamsController), nameof(TeamsController.SetStaffReach) },
 
         // Giving a team access to a site is the owner's own decision, made in their own session.
         { typeof(TeamsController), nameof(TeamsController.GetAccessLinkInfo) },
@@ -161,6 +187,7 @@ public class RequireInteractiveSessionTests
             [AuthType.Guest] = false,
             [AuthType.InstanceKey] = false,
             [AuthType.PlatformAccess] = false,
+            [AuthType.RemoteSession] = false,
         };
 
     public static TheoryData<AuthType> CredentialTypes => new(Enum.GetValues<AuthType>());

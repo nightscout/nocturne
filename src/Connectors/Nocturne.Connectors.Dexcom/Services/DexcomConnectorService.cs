@@ -41,7 +41,7 @@ public class DexcomConnectorService
     ///     Fetches SensorGlucose records from the Dexcom Share API.
     /// </summary>
     private async Task<IEnumerable<SensorGlucose>> FetchSensorGlucoseAsync(
-        DexcomConnectorConfiguration config, TokenSession session, DateTime? since, CancellationToken cancellationToken)
+        DexcomConnectorConfiguration config, TokenSession session, DateTime since, CancellationToken cancellationToken)
     {
         var batchData = await FetchBatchDataAsync(config, session, since, cancellationToken);
         if (batchData == null) return [];
@@ -82,12 +82,12 @@ public class DexcomConnectorService
         try
         {
             var sensorGlucose = await FetchSensorGlucoseAsync(
-                config, session, WindowStart(request, ResumeFamily.Glucose), cancellationToken);
+                config, session, ConcreteWindowStart(request, ResumeFamily.Glucose), cancellationToken);
 
             await PublishRecordTypeAsync(result, activeTypes,
                 sensorGlucose.ToList(), config, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             RecordSyncError(result, ex);
         }
@@ -96,7 +96,7 @@ public class DexcomConnectorService
     }
 
     private async Task<DexcomEntry[]?> FetchBatchDataAsync(
-        DexcomConnectorConfiguration config, TokenSession session, DateTime? since, CancellationToken cancellationToken)
+        DexcomConnectorConfiguration config, TokenSession session, DateTime since, CancellationToken cancellationToken)
     {
         var fetched = await ExecuteWithRetryAsync(
             async () => await FetchRawDataCoreAsync(config, session.Token, since, cancellationToken),
@@ -124,16 +124,11 @@ public class DexcomConnectorService
         return result;
     }
 
-    internal static DateTime CalculateStartTime(DateTime? since, DateTime now) =>
-        since ?? now.AddDays(-2);
-
     private async Task<DexcomEntry[]?> FetchRawDataCoreAsync(
-        DexcomConnectorConfiguration config, string sessionId, DateTime? since, CancellationToken cancellationToken)
+        DexcomConnectorConfiguration config, string sessionId, DateTime since, CancellationToken cancellationToken)
     {
         var now = Clock.GetUtcNow().UtcDateTime;
-        var startTime = CalculateStartTime(since, now);
-
-        var timeDiff = now - startTime;
+        var timeDiff = now - since;
         var maxCount = Math.Ceiling(timeDiff.TotalMinutes / 5);
         var minutes = (int)(maxCount * 5);
 

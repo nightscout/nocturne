@@ -5,11 +5,22 @@ namespace Nocturne.Core.Contracts.Treatments;
 
 public interface ICobCalculator
 {
+    /// <summary>
+    /// Carbs on board at <paramref name="time"/>: a device's own value, else the calculation. Null when
+    /// the carb delay needs the activity of insulin whose IOB is unknown (<see cref="IobResult.Iob"/>).
+    /// </summary>
+    /// <param name="suspensions">As for <see cref="IIobCalculator.CalculateTotalAsync"/>.</param>
     /// <param name="live">As for <see cref="IIobCalculator.CalculateTotalAsync"/>.</param>
-    Task<CobResult> CalculateTotalAsync(
+    /// <param name="carbIntakes">Carb intakes that may still be absorbing at <paramref name="time"/>.</param>
+    /// <param name="boluses">Boluses that set the insulin activity behind the carb delay; null for none.</param>
+    /// <param name="tempBasals">Temp basals read beside the boluses; null for none.</param>
+    /// <param name="time">The instant COB is read at, in Unix milliseconds.</param>
+    /// <param name="ct">Cancels the calculation.</param>
+    Task<CobResult?> CalculateTotalAsync(
         List<CarbIntake> carbIntakes,
         List<Bolus>? boluses,
         List<TempBasal>? tempBasals,
+        PumpSuspensions suspensions,
         long time,
         bool live = false,
         CancellationToken ct = default);
@@ -19,15 +30,19 @@ public interface ICobCalculator
     /// carb ratio from the in-memory <paramref name="snapshot"/>, and derives insulin activity for
     /// the dynamic carb-delay calculation from the boluses and net basal via the snapshot-based IOB
     /// path, so no profile resolver or device-snapshot DB query is issued per carb per tick. See
-    /// IobCobSeries.
+    /// IobCobSeries. Null as for <see cref="CalculateTotalAsync"/>.
     /// </summary>
     /// <param name="tempBasals">Pieces, as for <see cref="IIobCalculator.FromTempBasals"/>.</param>
     /// <param name="scheduledUnder">As for <see cref="IIobCalculator.FromTempBasals"/>.</param>
-    CobResult FromCarbIntakes(
+    /// <param name="carbIntakes">Carb intakes that may still be absorbing at <paramref name="time"/>.</param>
+    /// <param name="boluses">Boluses that set the insulin activity behind the carb delay; null for none.</param>
+    /// <param name="snapshot">The therapy settings in force at <paramref name="time"/>.</param>
+    /// <param name="time">The instant COB is read at, in Unix milliseconds.</param>
+    CobResult? FromCarbIntakes(
         List<CarbIntake> carbIntakes,
         List<Bolus>? boluses,
         List<TempBasal>? tempBasals,
         TherapySnapshot snapshot,
-        Func<TempBasal, long, double> scheduledUnder,
+        Func<TempBasal, long, double?> scheduledUnder,
         long time);
 }

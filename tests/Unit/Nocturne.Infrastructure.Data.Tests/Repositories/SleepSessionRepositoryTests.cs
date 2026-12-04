@@ -732,6 +732,67 @@ public class SleepSessionRepositoryTests : IDisposable
             .Which.DeletedAt.Should().BeNull();
     }
 
+    private string SleepSessionsTable => _context.Model.FindEntityType(typeof(SleepSessionEntity))!.GetTableName()!;
+
+    private async Task BlockAsync(string table, string kind, string key, SleepSource source = SleepSource.Fitbit)
+    {
+        _context.RecreationBlocks.Add(new RecreationBlockEntity
+        {
+            TenantId = TenantA,
+            RecordTable = table,
+            KeyKind = kind,
+            Key = key,
+            DataSource = source.ToString(),
+            DeletedAt = DateTime.UtcNow,
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+    }
+
+    [Fact]
+    public async Task UpsertSessionAsync_refuses_a_session_whose_erased_original_id_is_blocked()
+    {
+        await BlockAsync(SleepSessionsTable, RecreationBlockKind.OriginalId, "fitbit-erased");
+
+        var upsert = () => _repository.UpsertSessionAsync(Session("fitbit-erased"));
+
+        await upsert.Should().ThrowAsync<RecreationBlockedException>();
+        (await _repository.CountSessionsAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task UpsertSessionAsync_refuses_a_session_whose_erased_id_is_blocked()
+    {
+        var id = Guid.CreateVersion7();
+        await BlockAsync(SleepSessionsTable, RecreationBlockKind.Id, id.ToString());
+        var session = Session("fitbit-new");
+        session.Id = id.ToString();
+
+        var upsert = () => _repository.UpsertSessionAsync(session);
+
+        await upsert.Should().ThrowAsync<RecreationBlockedException>();
+    }
+
+    [Fact]
+    public async Task UpsertSessionAsync_ignores_a_block_of_another_source()
+    {
+        await BlockAsync(SleepSessionsTable, RecreationBlockKind.OriginalId, "shared-id", SleepSource.Oura);
+
+        await _repository.UpsertSessionAsync(Session("shared-id"));
+
+        (await _repository.CountSessionsAsync()).Should().Be(1, "a session is its source's record, as its unique index reads it");
+    }
+
+    [Fact]
+    public async Task UpsertSessionAsync_ignores_a_block_of_another_table()
+    {
+        await BlockAsync("notes", RecreationBlockKind.OriginalId, "fitbit-free");
+
+        await _repository.UpsertSessionAsync(Session("fitbit-free"));
+
+        (await _repository.CountSessionsAsync()).Should().Be(1);
+    }
+
     private static SleepSession Session(string originalId) => new()
     {
         StartTime = new DateTime(2026, 1, 1, 22, 0, 0, DateTimeKind.Utc),

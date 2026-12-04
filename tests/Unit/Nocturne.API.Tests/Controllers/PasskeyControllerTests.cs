@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.Services.Identity;
 using Microsoft.Extensions.Caching.Memory;
 using Nocturne.API.Tests.TestDoubles;
 using FluentAssertions;
@@ -26,25 +27,15 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 using Nocturne.Infrastructure.Data.Repositories;
+using Npgsql;
 
 namespace Nocturne.API.Tests.Controllers;
 
 public class PasskeyControllerTests : IDisposable
 {
-    /// <summary>
-    /// Hands out contexts over the test's own SQLite connection, so the real
-    /// <see cref="TenantMemberService"/> sees the seeded rows.
-    /// </summary>
-    private sealed class SharedSqliteFactory(DbContextOptions<NocturneDbContext> options)
-        : IDbContextFactory<NocturneDbContext>
-    {
-        public NocturneDbContext CreateDbContext() => new(options);
-    }
-
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _dbContext;
     private readonly Mock<IPasskeyService> _passkeyService;
@@ -55,7 +46,7 @@ public class PasskeyControllerTests : IDisposable
     private readonly RecoverySession _recoverySession;
     private readonly Mock<ISessionService> _sessionService;
     private readonly Mock<ISubjectService> _subjectService;
-    private readonly Mock<ITenantAccessor> _tenantAccessor;
+    private readonly SettableTenantAccessor _tenantAccessor;
     private readonly Mock<ITenantService> _tenantService;
     private readonly Mock<IInAppNotificationService> _notifications = new();
     private readonly Mock<IAuthAuditService> _requestAudit = new();
@@ -81,20 +72,20 @@ public class PasskeyControllerTests : IDisposable
             .ReturnsAsync(SecondFactorRequirement.NotEnrolled);
         _recoveryCodeService = new Mock<IRecoveryCodeService>();
         _sessionService = new Mock<ISessionService>();
-        _subjectService = new Mock<ISubjectService>();
-        _tenantAccessor = MockTenantAccessor.Create(_tenantId);
+        _subjectService = new Mock<ISubjectService>().FindsLocalAccounts();
+        _tenantAccessor = SettableTenantAccessor.Resolved(_tenantId);
 
         var oidcOptions = Options.Create(FixtureCookieOptions());
 
         var jwtService = new Mock<IJwtService>();
         jwtService.Setup(j => j.GenerateRefreshToken()).Returns(() => Guid.NewGuid().ToString("N"));
-        _loginCodes = new LoginCodeService(jwtService.Object, new Mock<IAuthAuditService>().Object);
+        _loginCodes = new LoginCodeService(jwtService.Object, new Mock<IAuthAuditService>().Object, TimeProvider.System);
         // Login codes are tenant-scoped, so the session's contexts are on the request's tenant, as
         // the request pipeline hands them out.
         _recoverySession = new RecoverySession(
-            new SharedSqliteFactory(_db.Options).AsNocturneFactory(_tenantId), _loginCodes,
+            _db.ContextFactory.AsNocturneFactory(_tenantId), _loginCodes,
             new TenantMemberService(
-                new TenantMembershipRepository(new SharedSqliteFactory(_db.Options).AsNocturneFactory(_tenantId), AccountLinkRoutes.Off), TimeProvider.System),
+                new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(_tenantId), AccountLinkRoutes.Off), TimeProvider.System),
             oidcOptions, NullLogger<RecoverySession>.Instance);
 
         _tenantService = new Mock<ITenantService>();
@@ -103,7 +94,7 @@ public class PasskeyControllerTests : IDisposable
             _passkeyService.Object,
             new SignInCompletion(
                 _totpService.Object,
-                new TenantMemberService(new TenantMembershipRepository((new SharedSqliteFactory(_db.Options)).AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System),
+                new TenantMemberService(new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System),
                 _sessionService.Object,
                 _subjectService.Object,
                 _auditService.Object),
@@ -112,21 +103,24 @@ public class PasskeyControllerTests : IDisposable
             _recoverySession,
             _subjectService.Object,
             _auditService.Object,
-            _tenantAccessor.Object,
+            _tenantAccessor,
             _tenantService.Object,
             // The real service, not a mock: the enrolment probe's cross-tenant reach is the
             // property under test, and a mock would assert the mock.
-            new TenantMemberService(new TenantMembershipRepository((new SharedSqliteFactory(_db.Options)).AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System),
-            new SubjectRepository((new SharedSqliteFactory(_db.Options)).AsNocturneFactory(), AccountLinkRoutes.Off),
-            new TenantRepository((new SharedSqliteFactory(_db.Options)).AsNocturneFactory()),
-            new TenantMembershipRepository((new SharedSqliteFactory(_db.Options)).AsNocturneFactory(), AccountLinkRoutes.Off),
-            (new SharedSqliteFactory(_db.Options)).AsNocturneFactory(),
+            new TenantMemberService(new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System),
+            new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
+            new TenantRepository(_db.ContextFactory.AsNocturneFactory()),
+            new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
+            _db.ContextFactory.AsNocturneFactory(),
             oidcOptions,
             _logger.Object,
             TimeProvider.System);
 
         // Set up HttpContext with response cookies
-        var httpContext = new DefaultHttpContext();
+        var httpContext = new DefaultHttpContext
+        {
+            RequestServices = TestRequestServices.Build(clamped: false, s => s.AddActiveSubjects()),
+        };
         _controller.ControllerContext = new ControllerContext
         {
             HttpContext = httpContext,
@@ -198,14 +192,21 @@ public class PasskeyControllerTests : IDisposable
         await _dbContext.SaveChangesAsync();
     }
 
-    /// <summary>Puts an authenticated subject on the request, as the auth middleware would.</summary>
-    private void Authenticate(Guid? subjectId = null) =>
+    /// <summary>
+    /// Puts an authenticated subject on the request, as the auth middleware would, signed in with
+    /// <paramref name="sessionId"/>, a live session unless named otherwise.
+    /// </summary>
+    private void Authenticate(Guid? subjectId = null, string sessionId = LiveSession.Id) =>
         _controller.ControllerContext.HttpContext.Items["AuthContext"] = new AuthContext
         {
             IsAuthenticated = true,
+            AuthType = AuthType.SessionCookie,
             SubjectId = subjectId ?? _subjectId,
             TenantId = _tenantId,
+            SessionId = sessionId,
         };
+
+    private const string EndedSession = "ended-session";
 
     /// <summary>Mints a code of <paramref name="purpose"/> for the subject on this tenant.</summary>
     private async Task<string> IssueCodeAsync(
@@ -249,6 +250,143 @@ public class PasskeyControllerTests : IDisposable
         _passkeyService
             .Setup(s => s.GenerateRegistrationOptionsAsync(subjectId, username, PasskeyRegistrationFlow.OwnAccount))
             .ReturnsAsync(new PasskeyRegistrationOptions("{\"challenge\":\"abc\"}", "token-data"));
+
+    #region A factor is enrolled only from a live session
+
+    [Fact]
+    public async Task RegisterOptions_FromAnEndedSessionWithNoRecoverySession_IsAnsweredAsAnAnonymousCallerAndMintsNoChallenge()
+    {
+        var anonymous = await _controller.RegisterOptions(new PasskeyRegisterOptionsRequest { Username = "testuser" });
+        Authenticate(sessionId: EndedSession);
+        StubRegistrationOptions(_subjectId, "testuser");
+
+        var result = await _controller.RegisterOptions(new PasskeyRegisterOptionsRequest { Username = "testuser" });
+
+        result.Result.Should().BeOfType<ObjectResult>()
+            .Which.Should().BeEquivalentTo(anonymous.Result.Should().BeOfType<ObjectResult>().Subject);
+        _passkeyService.Verify(
+            s => s.GenerateRegistrationOptionsAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<PasskeyRegistrationFlow>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task RegisterComplete_FromAnEndedSessionWithNoRecoverySession_IsAnsweredAsAnAnonymousCallerAndStoresNothing()
+    {
+        var anonymous = await CompleteRegistrationAsync();
+        Authenticate(sessionId: EndedSession);
+        StubRegistration(_subjectId);
+
+        var result = await CompleteRegistrationAsync();
+
+        result.Result.Should().BeOfType<ObjectResult>()
+            .Which.Should().BeEquivalentTo(anonymous.Result.Should().BeOfType<ObjectResult>().Subject);
+        _passkeyService.Verify(
+            s => s.CompleteRegistrationAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PasskeyRegistrationFlow>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string?>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task RegisterOptions_FromAnEndedSessionWithARecoverySession_MintsTheChallengeForTheRecoverySubject()
+    {
+        var subjectId = await SeedMemberAsync("owner", withPasskey: true);
+        var session = await GiveRecoverySessionAsync(subjectId);
+        Authenticate(subjectId, EndedSession);
+        StubRegistrationOptions(subjectId, "owner");
+
+        var result = await _controller.RegisterOptions(new PasskeyRegisterOptionsRequest { Username = "owner" });
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<PasskeyOptionsResponse>()
+            .Which.ChallengeToken.Should().Be("token-data");
+        (await IsLiveAsync(session, LoginCodePurpose.RecoverySession)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task RegisterComplete_FromAnEndedSessionWithARecoverySession_EnrolsUnderTheRecoverySessionAndSpendsIt()
+    {
+        var subjectId = await SeedMemberAsync("owner", withPasskey: true);
+        var session = await GiveRecoverySessionAsync(subjectId);
+        Authenticate(subjectId, EndedSession);
+        var credentialId = Guid.CreateVersion7();
+        StubRegistration(subjectId, credentialId);
+
+        var result = await CompleteRegistrationAsync();
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<PasskeyRegisterCompleteResponse>()
+            .Which.CredentialId.Should().Be(credentialId);
+        (await IsLiveAsync(session, LoginCodePurpose.RecoverySession)).Should().BeFalse();
+        _controller.ControllerContext.HttpContext.Response.Headers.SetCookie
+            .Single(header => header!.StartsWith($"{RecoverySession.CookieName}=", StringComparison.Ordinal))
+            .Should().Contain("expires=Thu, 01 Jan 1970");
+    }
+
+    [Fact]
+    public async Task RegisterComplete_FromAnEndedSessionOfAnotherSubject_EnrolsOnlyTheRecoverySessionsSubject()
+    {
+        var recovering = await SeedMemberAsync("owner", withPasskey: true);
+        var session = await GiveRecoverySessionAsync(recovering);
+        Authenticate(_subjectId, EndedSession);
+        StubRegistration(recovering);
+
+        var result = await CompleteRegistrationAsync();
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<PasskeyRegisterCompleteResponse>()
+            .Which.SubjectId.Should().Be(recovering);
+        _passkeyService.Verify(
+            s => s.CompleteRegistrationAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PasskeyRegistrationFlow>(), It.IsAny<Guid>(), _subjectId, It.IsAny<string?>()),
+            Times.Never);
+        (await IsLiveAsync(session, LoginCodePurpose.RecoverySession)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RegenerateRecoveryCodes_FromAnEndedSession_IsChallengedAndMakesNoCodes()
+    {
+        Authenticate(sessionId: EndedSession);
+
+        var result = await _controller.RegenerateRecoveryCodes();
+
+        result.Result.Should().BeOfType<ChallengeResult>();
+        _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task RegenerateRecoveryCodes_FromALiveSession_ReturnsTheNewCodes()
+    {
+        Authenticate();
+        _recoveryCodeService.Setup(s => s.GenerateCodesAsync(_subjectId)).ReturnsAsync(["one", "two"]);
+
+        var result = await _controller.RegenerateRecoveryCodes();
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<RecoveryRegenerateResponse>()
+            .Which.Codes.Should().Equal("one", "two");
+    }
+
+    [Fact]
+    public async Task A_recovery_session_enrols_without_the_refusal_reading_any_signed_in_state()
+    {
+        var subjectId = await SeedMemberAsync("owner", withPasskey: true);
+        await GiveRecoverySessionAsync(subjectId);
+        StubRegistrationOptions(subjectId, "owner");
+        StubRegistration(subjectId);
+        _controller.HttpContext.RequestServices = new ServiceCollection().BuildServiceProvider();
+
+        var options = await _controller.RegisterOptions(new PasskeyRegisterOptionsRequest { Username = "owner" });
+        var completed = await CompleteRegistrationAsync();
+
+        options.Result.Should().BeOfType<OkObjectResult>();
+        completed.Result.Should().BeOfType<OkObjectResult>();
+        _passkeyService.Verify(
+            s => s.CompleteRegistrationAsync(
+                It.IsAny<string>(), It.IsAny<string>(), PasskeyRegistrationFlow.OwnAccount, It.IsAny<Guid>(), subjectId, It.IsAny<string?>()),
+            Times.Once);
+    }
+
+    #endregion
 
     #region Passkey enrolment is bound to the caller
 
@@ -560,6 +698,55 @@ public class PasskeyControllerTests : IDisposable
         response.SubjectId.Should().Be(subjectId);
     }
 
+    [Theory]
+    [MemberData(nameof(RefusedRegistrations))]
+    public async Task RegisterComplete_WhenSignedInAndTheRegistrationIsRefused_AnswersRegistrationFailed(Exception refusal)
+    {
+        var subjectId = await SeedMemberAsync("owner", withPasskey: true);
+        Authenticate(subjectId);
+        _passkeyService
+            .Setup(s => s.CompleteRegistrationAsync(
+                It.IsAny<string>(), It.IsAny<string>(), PasskeyRegistrationFlow.OwnAccount, It.IsAny<Guid>(), subjectId, It.IsAny<string?>()))
+            .ThrowsAsync(refusal);
+
+        var result = await CompleteRegistrationAsync();
+
+        var problem = Assert.IsType<ObjectResult>(result.Result);
+        problem.StatusCode.Should().Be(400);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be("Passkey registration failed");
+    }
+
+    [Fact]
+    public async Task RegisterComplete_WhenSignedInAndTheStoreTimesOut_IsAnErrorAndNotARefusal()
+    {
+        var subjectId = await SeedMemberAsync("owner", withPasskey: true);
+        Authenticate(subjectId);
+        _passkeyService
+            .Setup(s => s.CompleteRegistrationAsync(
+                It.IsAny<string>(), It.IsAny<string>(), PasskeyRegistrationFlow.OwnAccount, It.IsAny<Guid>(), subjectId, It.IsAny<string?>()))
+            .ThrowsAsync(new TimeoutException("the database did not answer"));
+
+        var act = () => CompleteRegistrationAsync();
+
+        await act.Should().ThrowAsync<TimeoutException>();
+    }
+
+    [Fact]
+    public async Task RegisterComplete_WhenARecoverySessionEnrolsAndTheStoreTimesOut_IsAnErrorAndLeavesTheSessionUsable()
+    {
+        var subjectId = await SeedMemberAsync("owner", withPasskey: true);
+        var session = await GiveRecoverySessionAsync(subjectId);
+        _passkeyService
+            .Setup(s => s.CompleteRegistrationAsync(
+                It.IsAny<string>(), It.IsAny<string>(), PasskeyRegistrationFlow.OwnAccount, It.IsAny<Guid>(), subjectId, It.IsAny<string?>()))
+            .ThrowsAsync(new TimeoutException("the database did not answer"));
+
+        var act = () => CompleteRegistrationAsync();
+
+        await act.Should().ThrowAsync<TimeoutException>();
+        (await IsLiveAsync(session, LoginCodePurpose.RecoverySession)).Should().BeTrue();
+    }
+
     [Fact]
     public async Task RegisterComplete_NoChallengeToken_ReturnsBadRequest()
     {
@@ -611,7 +798,7 @@ public class PasskeyControllerTests : IDisposable
     }
 
     private MemberRecoveryEligibility Eligibility() =>
-        new(new TenantMemberService(new TenantMembershipRepository(new SharedSqliteFactory(_db.Options).AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System), Delivery(configured: false));
+        new(new TenantMemberService(new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System), Delivery(configured: false));
 
     private Task<ActionResult<RecoveryModeRedeemResponse>> RedeemAsync(
         Mock<ILoginCodeService> loginCodes, string code = "issued-code") =>
@@ -772,14 +959,14 @@ public class PasskeyControllerTests : IDisposable
 
         // Login codes are tenant-scoped, so this needs contexts on the request's tenant, as the
         // request pipeline hands out.
-        var tenantContexts = new SharedSqliteFactory(_db.Options).AsNocturneFactory(_tenantId);
+        var tenantContexts = _db.ContextFactory.AsNocturneFactory(_tenantId);
         var controller = new PasskeyController(
             _passkeyService.Object,
             new SignInCompletion(_totpService.Object, new TenantMemberService(new TenantMembershipRepository(tenantContexts, AccountLinkRoutes.Off), TimeProvider.System),
                 _sessionService.Object, _subjectService.Object, new Mock<IAuthAuditService>().Object),
             _trustedDevices.Object, _recoveryCodeService.Object, _recoverySession,
             _subjectService.Object, new Mock<IAuthAuditService>().Object,
-            _tenantAccessor.Object, _tenantService.Object, new TenantMemberService(new TenantMembershipRepository(tenantContexts, AccountLinkRoutes.Off), TimeProvider.System),
+            _tenantAccessor, _tenantService.Object, new TenantMemberService(new TenantMembershipRepository(tenantContexts, AccountLinkRoutes.Off), TimeProvider.System),
             new SubjectRepository(tenantContexts, AccountLinkRoutes.Off), new TenantRepository(tenantContexts), new TenantMembershipRepository(tenantContexts, AccountLinkRoutes.Off),
             tenantContexts, Options.Create(new OidcOptions()), new Mock<ILogger<PasskeyController>>().Object, TimeProvider.System)
         {
@@ -811,7 +998,7 @@ public class PasskeyControllerTests : IDisposable
         var failingContexts = new Mock<INocturneDbContextFactory>();
         failingContexts
             .Setup(f => f.CreateAsync(It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("database unavailable"));
+            .ThrowsAsync(new NpgsqlException("database unavailable"));
         var controller = new PasskeyController(
             _passkeyService.Object,
             new SignInCompletion(_totpService.Object, new TenantMemberService(new TenantMembershipRepository(failingContexts.Object, AccountLinkRoutes.Off), TimeProvider.System),
@@ -819,7 +1006,7 @@ public class PasskeyControllerTests : IDisposable
             _trustedDevices.Object, _recoveryCodeService.Object,
             new RecoverySession(failingContexts.Object, _loginCodes, Mock.Of<ITenantMemberService>(), Options.Create(new OidcOptions()), NullLogger<RecoverySession>.Instance),
             _subjectService.Object, new Mock<IAuthAuditService>().Object,
-            _tenantAccessor.Object, _tenantService.Object, new TenantMemberService(new TenantMembershipRepository(failingContexts.Object, AccountLinkRoutes.Off), TimeProvider.System),
+            _tenantAccessor, _tenantService.Object, new TenantMemberService(new TenantMembershipRepository(failingContexts.Object, AccountLinkRoutes.Off), TimeProvider.System),
             new SubjectRepository(failingContexts.Object, AccountLinkRoutes.Off), new TenantRepository(failingContexts.Object), new TenantMembershipRepository(failingContexts.Object, AccountLinkRoutes.Off),
             failingContexts.Object, Options.Create(new OidcOptions()), new Mock<ILogger<PasskeyController>>().Object, TimeProvider.System)
         {
@@ -833,6 +1020,87 @@ public class PasskeyControllerTests : IDisposable
         });
 
         result.Result.Should().BeOfType<OkObjectResult>("the passkey was saved");
+    }
+
+    [Fact]
+    public async Task RegisterComplete_WhenSignedInAndVoidingRecoveryCodesHitsADefect_ReachesTheErrorHandlerNotARefusal()
+    {
+        var subjectId = await SeedMemberAsync("owner", withPasskey: true);
+        Authenticate(subjectId);
+        StubRegistration(subjectId);
+        var controller = ControllerWhereVoidingFails(new InvalidOperationException("defect"));
+
+        var act = () => controller.RegisterComplete(RegisterCompleteRequest());
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("defect");
+    }
+
+    [Fact]
+    public async Task RegisterComplete_WhenARecoverySessionEnrolsAndVoidingRecoveryCodesHitsADefect_ReachesTheErrorHandlerNotARefusal()
+    {
+        var subjectId = await SeedMemberAsync("owner", withPasskey: true);
+        await GiveRecoverySessionAsync(subjectId);
+        StubRegistration(subjectId);
+        var controller = ControllerWhereVoidingFails(new InvalidOperationException("defect"));
+
+        var act = () => controller.RegisterComplete(RegisterCompleteRequest());
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("defect");
+    }
+
+    private static PasskeyRegisterCompleteRequest RegisterCompleteRequest() => new()
+    {
+        AttestationResponseJson = "{}",
+        ChallengeToken = "token",
+    };
+
+    private PasskeyController ControllerWhereVoidingFails(Exception failure)
+    {
+        var tenantContexts = _db.ContextFactory.AsNocturneFactory(_tenantId);
+        var recoverySession = new RecoverySession(
+            tenantContexts, new VoidFailsLoginCodes(_loginCodes, failure),
+            new TenantMemberService(new TenantMembershipRepository(tenantContexts, AccountLinkRoutes.Off), TimeProvider.System),
+            Options.Create(FixtureCookieOptions()), NullLogger<RecoverySession>.Instance);
+        return new PasskeyController(
+            _passkeyService.Object,
+            new SignInCompletion(_totpService.Object, new TenantMemberService(new TenantMembershipRepository(tenantContexts, AccountLinkRoutes.Off), TimeProvider.System),
+                _sessionService.Object, _subjectService.Object, new Mock<IAuthAuditService>().Object),
+            _trustedDevices.Object, _recoveryCodeService.Object, recoverySession,
+            _subjectService.Object, new Mock<IAuthAuditService>().Object,
+            _tenantAccessor, _tenantService.Object, new TenantMemberService(new TenantMembershipRepository(tenantContexts, AccountLinkRoutes.Off), TimeProvider.System),
+            new SubjectRepository(tenantContexts, AccountLinkRoutes.Off), new TenantRepository(tenantContexts), new TenantMembershipRepository(tenantContexts, AccountLinkRoutes.Off),
+            tenantContexts, Options.Create(new OidcOptions()), new Mock<ILogger<PasskeyController>>().Object, TimeProvider.System)
+        {
+            ControllerContext = _controller.ControllerContext,
+        };
+    }
+
+    private sealed class VoidFailsLoginCodes(ILoginCodeService inner, Exception failure) : ILoginCodeService
+    {
+        public Task<LoginCode> IssueAsync(
+            NocturneDbContext dbContext, Guid subjectId, LoginCodePurpose purpose, string? ipAddress, string? userAgent,
+            AuthAuditActor actor, CancellationToken ct = default) =>
+            inner.IssueAsync(dbContext, subjectId, purpose, ipAddress, userAgent, actor, ct);
+
+        public Task<LoginCode?> IssueEmailedAsync(
+            NocturneDbContext dbContext, Guid subjectId, LoginCodePurpose purpose, string email, string? ipAddress,
+            string? userAgent, AuthAuditActor actor, CancellationToken ct = default) =>
+            inner.IssueEmailedAsync(dbContext, subjectId, purpose, email, ipAddress, userAgent, actor, ct);
+
+        public Task<RedeemedLoginCode?> FindLiveAsync(
+            NocturneDbContext dbContext, string code, IReadOnlyCollection<LoginCodePurpose> purposes,
+            Func<RedeemedLoginCode, CancellationToken, Task<bool>>? admits = null, CancellationToken ct = default) =>
+            inner.FindLiveAsync(dbContext, code, purposes, admits, ct);
+
+        public Task<RedeemedLoginCode?> RedeemAsync(
+            NocturneDbContext dbContext, string code, IReadOnlyCollection<LoginCodePurpose> purposes,
+            Func<RedeemedLoginCode, CancellationToken, Task<bool>>? admits,
+            Func<RedeemedLoginCode, CancellationToken, Task>? withSpend, string? ipAddress, string? userAgent,
+            CancellationToken ct = default) =>
+            inner.RedeemAsync(dbContext, code, purposes, admits, withSpend, ipAddress, userAgent, ct);
+
+        public Task VoidRecoveryCodesAsync(NocturneDbContext dbContext, Guid subjectId, CancellationToken ct = default) =>
+            Task.FromException(failure);
     }
 
     private async Task SeedMembershipAsync(Guid subjectId, Guid tenantId)
@@ -1274,7 +1542,7 @@ public class PasskeyControllerTests : IDisposable
             .Success.Should().BeTrue();
 
         (await _dbContext.Subjects.AsNoTracking().SingleAsync(s => s.Id == requestorId)).IsActive.Should().BeTrue();
-        (await new TenantMemberService(new TenantMembershipRepository(new SharedSqliteFactory(_db.Options).AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System)
+        (await new TenantMemberService(new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System)
             .IsMemberAsync(requestorId, _tenantId)).Should().BeTrue();
     }
 
@@ -1301,7 +1569,7 @@ public class PasskeyControllerTests : IDisposable
         var owner = await SeedOwnerAsync("owner");
         var ownerRole = (await _dbContext.TenantMemberRoles.AsNoTracking().FirstAsync()).TenantRoleId;
         var requestorId = await RequestAccessAsync("Sam Smith", "I am the school nurse");
-        var members = new TenantMemberService(new TenantMembershipRepository(new SharedSqliteFactory(_db.Options).AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System);
+        var members = new TenantMemberService(new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System);
         (await members.IsMemberAsync(requestorId, _tenantId)).Should().BeFalse();
 
         var request = (await MembershipRequests().GetPendingRequestsAsync(_tenantId)).Should().ContainSingle().Which;
@@ -1750,12 +2018,10 @@ public class PasskeyControllerTests : IDisposable
         (await MembershipRequests().GetPendingRequestsAsync(otherTenant)).Should().BeEmpty();
 
         var adminList = new AccessRequestController(
-            new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
             new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
             Mock.Of<ISubjectDeletion>(),
             new Mock<IAccessRequestService>().Object,
-            _tenantAccessor.Object,
-            new Mock<IInAppNotificationService>().Object,
+            _tenantAccessor,
             Mock.Of<ILogger<AccessRequestController>>());
         var listed = Assert.IsType<OkObjectResult>((await adminList.GetPendingRequests(CancellationToken.None)).Result);
 
@@ -2007,7 +2273,7 @@ public class PasskeyControllerTests : IDisposable
     /// <summary>The service owners decide requests through, over this test's database.</summary>
     private MembershipRequestService MembershipRequests()
     {
-        var contexts = new SharedSqliteFactory(_db.Options).AsNocturneFactory();
+        var contexts = _db.ContextFactory.AsNocturneFactory();
         return new MembershipRequestService(
             new TenantRepository(contexts),
             new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
@@ -2018,15 +2284,7 @@ public class PasskeyControllerTests : IDisposable
             _requestAudit.Object,
             TimeProvider.System,
             NullLogger<MembershipRequestService>.Instance, AccountLinkRoutes.Off,
-            new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()))));
-    }
-
-    private sealed class SettableTenantAccessor : ITenantAccessor
-    {
-        public TenantContext? Context { get; private set; }
-        public Guid TenantId => Context?.TenantId ?? Guid.Empty;
-        public bool IsResolved => Context is not null;
-        public void SetTenant(TenantContext context) => Context = context;
+            new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()))), InertTeamStaff.Announcer());
     }
 
     /// <summary>
@@ -3084,7 +3342,7 @@ public class PasskeyControllerTests : IDisposable
     public async Task LoginComplete_OnAHostWithNoTenant_AdmitsNoOne()
     {
         var subjectId = await SeedMemberAsync("rhys", withPasskey: true);
-        _tenantAccessor.Setup(a => a.TenantId).Returns(Guid.Empty);
+        _tenantAccessor.SetTenant(new TenantContext(Guid.Empty, "test-tenant", "Test Tenant", true, false));
         _passkeyService
             .Setup(s => s.CompleteAssertionAsync("{}", "assertion-token", Guid.Empty))
             .ReturnsAsync(new PasskeyAssertionResult(subjectId, "rhys", "rhys"));

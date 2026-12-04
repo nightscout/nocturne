@@ -8,6 +8,7 @@
       "name": "rule-1",
       "condition_type": "predicted",
       "condition_params": {
+        "schema_version": 2,
         "operator": "<",
         "value": 70,
         "within_minutes": 120,
@@ -18,7 +19,6 @@
           "zt"
         ]
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -26,12 +26,12 @@
       "name": "rule-2",
       "condition_type": "predicted",
       "condition_params": {
+        "schema_version": 2,
         "operator": "<",
         "value": 70,
         "within_minutes": 120,
         "curve": "cob"
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -39,11 +39,11 @@
       "name": "rule-3",
       "condition_type": "predicted",
       "condition_params": {
+        "schema_version": 2,
         "operator": "<",
         "value": 70,
         "within_minutes": 120
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     }
   ],

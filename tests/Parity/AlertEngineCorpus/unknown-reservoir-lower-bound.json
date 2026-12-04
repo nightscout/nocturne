@@ -1,17 +1,17 @@
 {
   "schema_version": 1,
   "name": "unknown-reservoir-lower-bound",
-  "description": "a lower-bound reservoir reading of 50 (at least 50) against 40, 50 and 60 for each operator (rules 1-3 \u003E, 4-6 \u003E=, 7-9 \u003C, 10-12 \u003C=, 13-15 ==): true or false wherever holding at least 50 decides the comparison, unknown otherwise",
+  "description": "a lower-bound reservoir reading of 50 (at least 50) against 40, 50 and 60 for each operator (rules 1-3 >, 4-6 >=, 7-9 <, 10-12 <=, 13-15 ==): true or false wherever holding at least 50 decides the comparison, unknown otherwise",
   "rules": [
     {
       "id": "00000000-0000-0000-0000-000000000001",
       "name": "rule-1",
       "condition_type": "reservoir",
       "condition_params": {
-        "operator": "\u003E",
+        "schema_version": 2,
+        "operator": ">",
         "value": 40
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -19,10 +19,10 @@
       "name": "rule-2",
       "condition_type": "reservoir",
       "condition_params": {
-        "operator": "\u003E",
+        "schema_version": 2,
+        "operator": ">",
         "value": 50
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -30,10 +30,10 @@
       "name": "rule-3",
       "condition_type": "reservoir",
       "condition_params": {
-        "operator": "\u003E",
+        "schema_version": 2,
+        "operator": ">",
         "value": 60
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -41,10 +41,10 @@
       "name": "rule-4",
       "condition_type": "reservoir",
       "condition_params": {
-        "operator": "\u003E=",
+        "schema_version": 2,
+        "operator": ">=",
         "value": 40
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -52,10 +52,10 @@
       "name": "rule-5",
       "condition_type": "reservoir",
       "condition_params": {
-        "operator": "\u003E=",
+        "schema_version": 2,
+        "operator": ">=",
         "value": 50
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -63,10 +63,10 @@
       "name": "rule-6",
       "condition_type": "reservoir",
       "condition_params": {
-        "operator": "\u003E=",
+        "schema_version": 2,
+        "operator": ">=",
         "value": 60
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -74,10 +74,10 @@
       "name": "rule-7",
       "condition_type": "reservoir",
       "condition_params": {
-        "operator": "\u003C",
+        "schema_version": 2,
+        "operator": "<",
         "value": 40
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -85,10 +85,10 @@
       "name": "rule-8",
       "condition_type": "reservoir",
       "condition_params": {
-        "operator": "\u003C",
+        "schema_version": 2,
+        "operator": "<",
         "value": 50
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -96,10 +96,10 @@
       "name": "rule-9",
       "condition_type": "reservoir",
       "condition_params": {
-        "operator": "\u003C",
+        "schema_version": 2,
+        "operator": "<",
         "value": 60
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -107,10 +107,10 @@
       "name": "rule-10",
       "condition_type": "reservoir",
       "condition_params": {
-        "operator": "\u003C=",
+        "schema_version": 2,
+        "operator": "<=",
         "value": 40
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -118,10 +118,10 @@
       "name": "rule-11",
       "condition_type": "reservoir",
       "condition_params": {
-        "operator": "\u003C=",
+        "schema_version": 2,
+        "operator": "<=",
         "value": 50
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -129,10 +129,10 @@
       "name": "rule-12",
       "condition_type": "reservoir",
       "condition_params": {
-        "operator": "\u003C=",
+        "schema_version": 2,
+        "operator": "<=",
         "value": 60
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -140,10 +140,10 @@
       "name": "rule-13",
       "condition_type": "reservoir",
       "condition_params": {
+        "schema_version": 2,
         "operator": "==",
         "value": 40
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -151,10 +151,10 @@
       "name": "rule-14",
       "condition_type": "reservoir",
       "condition_params": {
+        "schema_version": 2,
         "operator": "==",
         "value": 50
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -162,10 +162,10 @@
       "name": "rule-15",
       "condition_type": "reservoir",
       "condition_params": {
+        "schema_version": 2,
         "operator": "==",
         "value": 60
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     }
   ],

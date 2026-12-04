@@ -2,6 +2,7 @@ using Nocturne.API.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Core.Models.Identity;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Models.Responses;
@@ -69,7 +70,7 @@ public class ShareLinkController : ControllerBase
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<ShareLinkDto>> RevealShareLink(CancellationToken ct)
     {
-        if (HttpContext.IsCallerInactive())
+        if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
 
         if (HttpContext.CallerGrantCeiling() is null)
@@ -107,7 +108,7 @@ public class ShareLinkController : ControllerBase
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<ShareLinkDto>> RotateShareLink(CancellationToken ct)
     {
-        if (HttpContext.IsCallerInactive())
+        if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
 
         if (this.PublicSharingEndDateRefusal() is { } dated)
@@ -143,7 +144,7 @@ public class ShareLinkController : ControllerBase
     public async Task<ActionResult<ShareLinkDto>> SetShareLinkFullHistory(
         [FromBody] SetShareFullHistoryRequest request, CancellationToken ct)
     {
-        if (HttpContext.IsCallerInactive())
+        if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
 
         if (this.PublicSharingEndDateRefusal() is { } dated)
@@ -170,7 +171,7 @@ public class ShareLinkController : ControllerBase
     public async Task<ActionResult<ShareLinkDto>> SetShareLinkScopes(
         [FromBody] SetShareScopesRequest request, CancellationToken ct)
     {
-        if (HttpContext.IsCallerInactive())
+        if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
 
         if (this.PublicSharingEndDateRefusal() is { } dated)
@@ -188,9 +189,7 @@ public class ShareLinkController : ControllerBase
         }
         catch (ArgumentException)
         {
-            return Problem(
-                detail: "Some of the chosen sharing options aren't available. Reload the page and choose again.",
-                statusCode: 400);
+            return this.BadRequestProblem("Some of the chosen sharing options aren't available. Reload the page and choose again.");
         }
     }
 

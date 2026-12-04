@@ -66,17 +66,14 @@ public sealed class ReportSpecRepository(INocturneDbContextFactory contexts) : I
 
         // The row is locked for the compare and the write, so the transaction runs under the context's
         // retrying execution strategy, which refuses a transaction begun outside it.
-        return await db.ExecuteInTransactionAsync(
+        return await db.ExecuteInTransactionJudgedByCommitAsync(
             async token =>
             {
                 if (db.Database.IsNpgsql())
                     await db.Database.ExecuteSqlAsync($"SELECT 1 FROM report_specs WHERE id = {id} FOR UPDATE", token);
                 return await WriteAsync(db, id, name, specJson, version, expected, token);
             },
-            // A commit that reported failure but landed moved updatedAt, so a replay would answer Changed.
-            async (written, token) =>
-                written.Report is { } saved &&
-                await db.ReportSpecs.AsNoTracking().AnyAsync(r => r.Id == id && r.UpdatedAt == saved.UpdatedAt, token),
+            standsWithoutCheck: written => written.Report is null,
             ct: ct);
     }
 

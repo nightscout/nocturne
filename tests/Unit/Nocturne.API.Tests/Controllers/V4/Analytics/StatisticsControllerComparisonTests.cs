@@ -114,7 +114,7 @@ public partial class StatisticsControllerTests
     }
 
     [Fact]
-    public async Task GetPeriodComparison_APeriodWithNoReadings_HasNoDataAndEveryChangeIsNull()
+    public async Task GetPeriodComparison_APeriodWithNoReadings_HasNoData_NoReadingFigures_AndNoDaysWithData()
     {
         SetupGlucoseByPeriod(100, null);
 
@@ -123,8 +123,10 @@ public partial class StatisticsControllerTests
         comparison.PeriodA.HasData.Should().BeTrue();
         comparison.PeriodB.HasData.Should().BeFalse();
         comparison.PeriodB.TimeInRange.Should().BeNull();
-        comparison.Metrics.Should().OnlyContain(m =>
-            m.ValueB == null && m.Delta == null && m.PercentChange == null);
+        comparison.Metrics.Where(m => m.Metric is not (PeriodComparisonMetric.DaysWithData or PeriodComparisonMetric.ReadingsPerDay))
+            .Should().OnlyContain(m => m.ValueB == null && m.Delta == null && m.PercentChange == null);
+        Metric(comparison, PeriodComparisonMetric.DaysWithData).ValueB.Should().Be(0);
+        Metric(comparison, PeriodComparisonMetric.ReadingsPerDay).ValueB.Should().Be(0);
         Metric(comparison, PeriodComparisonMetric.Mean).ValueA.Should().Be(100);
     }
 

@@ -30,7 +30,7 @@ public static class TandemProcessorPortTests
     {
         // The fixture pump lives at UTC-4 (America/New_York in May).
         private static readonly TandemTimeResolver Time = new(-4);
-        private readonly TandemBasalMapper _mapper = new(NullLogger.Instance, Time);
+        private readonly TandemBasalMapper _mapper = new(NullLogger.Instance, TandemPumpClock.Of(Time, [], []));
 
         // A short consecutive Algorithm-sourced run (rates 1279/1000/994 milliunits).
         private static readonly TandemPumpEvent[] Run =
@@ -155,7 +155,7 @@ public static class TandemProcessorPortTests
         [Fact]
         public void Regular_bolus_reassembles_with_carbs_and_calculation()
         {
-            var result = new TandemBolusMapper(NullLogger.Instance, Est).Map(Regular);
+            var result = new TandemBolusMapper(NullLogger.Instance, TandemPumpClock.Of(Est, [], [])).Map(Regular);
 
             var bolus = result.Boluses.Should().ContainSingle().Subject;
             bolus.Timestamp.Should().Be(Utc(2025, 11, 27, 17, 47, 18));
@@ -179,7 +179,7 @@ public static class TandemProcessorPortTests
             // Upstream posts the extended portion separately (2.08 + 4.69 = 6.77u delivered);
             // Nocturne's single dual-wave record must carry the same totals, with the programmed
             // amount covering both portions (2.083 + 6.247 = 8.33u requested).
-            var result = new TandemBolusMapper(NullLogger.Instance, Est).Map(Extended);
+            var result = new TandemBolusMapper(NullLogger.Instance, TandemPumpClock.Of(Est, [], [])).Map(Extended);
 
             var bolus = result.Boluses.Should().ContainSingle().Subject;
             bolus.Timestamp.Should().Be(Utc(2025, 12, 13, 1, 57, 51));
@@ -202,7 +202,7 @@ public static class TandemProcessorPortTests
             // with the full totals, so the record self-corrects via upsert.
             var withoutBolex = Extended.Where(e => e.Id != 21).ToArray();
 
-            var result = new TandemBolusMapper(NullLogger.Instance, Est).Map(withoutBolex);
+            var result = new TandemBolusMapper(NullLogger.Instance, TandemPumpClock.Of(Est, [], [])).Map(withoutBolex);
 
             var bolus = result.Boluses.Should().ContainSingle().Subject;
             bolus.Delivered.Should().Be(2.08);
@@ -215,7 +215,7 @@ public static class TandemProcessorPortTests
         [Fact]
         public void Canceled_bolus_records_delivered_not_requested()
         {
-            var result = new TandemBolusMapper(NullLogger.Instance, Edt).Map(Canceled);
+            var result = new TandemBolusMapper(NullLogger.Instance, TandemPumpClock.Of(Edt, [], [])).Map(Canceled);
 
             var bolus = result.Boluses.Should().ContainSingle().Subject;
             bolus.Timestamp.Should().Be(Utc(2026, 5, 18, 14, 15, 39));
@@ -251,7 +251,7 @@ public static class TandemProcessorPortTests
         public void Reading_uses_egv_timestamp_not_store_time()
         {
             // pumpDateTime is 00:01:04 local but the embedded EGV timestamp is 00:01:01.
-            var records = new TandemCgmMapper(NullLogger.Instance, Edt).Map([G7[0]]);
+            var records = new TandemCgmMapper(NullLogger.Instance, TandemPumpClock.Of(Edt, [], [])).Map([G7[0]]);
 
             var sgv = records.Should().ContainSingle().Subject;
             sgv.Mgdl.Should().Be(249);
@@ -263,7 +263,7 @@ public static class TandemProcessorPortTests
         public void Diverse_glucose_range_reports_special_low_as_sentinel()
         {
             // The SpecialLow reading (raw display 38) is reported as the LOW sentinel 39.
-            var records = new TandemCgmMapper(NullLogger.Instance, Edt).Map(G7);
+            var records = new TandemCgmMapper(NullLogger.Instance, TandemPumpClock.Of(Edt, [], [])).Map(G7);
 
             records.Select(r => r.Mgdl).Should().Equal(249, 193, 118, 321, 39, 361);
         }
@@ -273,7 +273,7 @@ public static class TandemProcessorPortTests
         {
             // Pre-sentinel behavior skipped this reading entirely; upstream (and the Tandem
             // Source frontend) report LOW.
-            var records = new TandemCgmMapper(NullLogger.Instance, Est).Map([G6SpecialLowZero]);
+            var records = new TandemCgmMapper(NullLogger.Instance, TandemPumpClock.Of(Est, [], [])).Map([G6SpecialLowZero]);
 
             records.Should().ContainSingle().Which.Mgdl.Should().Be(39);
         }
@@ -283,7 +283,7 @@ public static class TandemProcessorPortTests
     public class Alarm
     {
         private static readonly TandemTimeResolver Est = new(-5);
-        private readonly TandemSystemEventMapper _mapper = new(NullLogger.Instance, Est);
+        private readonly TandemSystemEventMapper _mapper = new(NullLogger.Instance, TandemPumpClock.Of(Est, [], []));
 
         private static readonly TandemPumpEvent PumpReset =
             Ev("""{"eventCode": 5, "sequenceGroup": 0, "sequenceNumber": 2353636, "pumpDateTime": "2024-02-26T22:44:48", "eventProperties": {"alarmId": 3, "faultLocatorData": 8230, "param1": 0, "param2": 0}}""");
@@ -316,7 +316,7 @@ public static class TandemProcessorPortTests
     public class CgmAlert
     {
         private static readonly TandemTimeResolver Edt = new(-4);
-        private readonly TandemSystemEventMapper _mapper = new(NullLogger.Instance, Edt);
+        private readonly TandemSystemEventMapper _mapper = new(NullLogger.Instance, TandemPumpClock.Of(Edt, [], []));
 
         private static readonly TandemPumpEvent High =
             Ev("""{"eventCode": 369, "sequenceGroup": 0, "sequenceNumber": 443773, "pumpDateTime": "2026-05-14T19:26:34", "eventProperties": {"dalertId": 2, "sensorType": 3, "spareA2": 0, "faultLocatorData": 8468, "param1": 210, "param2": 200}}""");
@@ -353,7 +353,7 @@ public static class TandemProcessorPortTests
     public class SuspendResume
     {
         private static readonly TandemTimeResolver Edt = new(-4);
-        private readonly TandemDeviceEventMapper _mapper = new(NullLogger.Instance, Edt);
+        private readonly TandemDeviceEventMapper _mapper = new(NullLogger.Instance, TandemPumpClock.Of(Edt, [], []));
 
         private static readonly TandemPumpEvent Suspend =
             Ev("""{"eventCode": 11, "sequenceGroup": 0, "sequenceNumber": 447946, "pumpDateTime": "2026-05-15T23:39:19", "eventProperties": {"preSuspendState": 106, "insulinAmount": 55, "suspendReason": 0, "rpaTimeout": 15}}""");
@@ -396,7 +396,7 @@ public static class TandemProcessorPortTests
         [Fact]
         public void Exercise_start_stop_pairs_into_one_span()
         {
-            var spans = new TandemUserModeMapper(NullLogger.Instance, Edt).Map([ExerciseStart, ExerciseStop]);
+            var spans = new TandemUserModeMapper(NullLogger.Instance, TandemPumpClock.Of(Edt, [], [])).Map([ExerciseStart, ExerciseStop]);
 
             var span = spans.Should().ContainSingle().Subject;
             span.Category.Should().Be(StateSpanCategory.Exercise);

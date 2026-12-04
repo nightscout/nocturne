@@ -35,4 +35,10 @@ public static class TenantCacheFamily
     /// uploads by (<see cref="Alerts.ImportedHistory"/>).
     /// </summary>
     public const string GlucoseFirstArrivals = "glucose-first-arrivals";
+
+    /// <summary>
+    /// The tenant's goals as the People overview reads them (<see cref="Identity.TenantOverviewService"/>). Every goal
+    /// write clears it: the goals controller, and the daily judging when it records a goal reached.
+    /// </summary>
+    public const string Goals = "goals";
 }

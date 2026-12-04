@@ -1,8 +1,5 @@
-import { AlertLimitFact, ForecastCurve, GlucoseBucket, PumpModeState, SensorState, StateSpanCategory, TempBasalMetric, TransmitterBatteryMetric } from "@nocturne/api-client";
+import { AlertLimitFact, AlertWindowExtreme, ForecastCurve, GlucoseBucket, PumpModeState, SensorState, StateSpanCategory, TempBasalMetric, TransmitterBatteryMetric } from "@nocturne/api-client";
 import { isTrendBucket } from "./types";
-
-const RATE_DIRECTIONS = ["falling", "rising"] as const;
-export type RateDirection = (typeof RATE_DIRECTIONS)[number];
 
 export const ALERT_STATES = ["firing", "unacknowledged", "acknowledged"] as const;
 export type AlertState = (typeof ALERT_STATES)[number];
@@ -48,6 +45,18 @@ export function forecastCurveLabel(curve: ForecastCurve): string {
 	}
 }
 
+/** Which reading of a window a condition compares, as the editor's choice names it. */
+export function windowExtremeLabel(of: AlertWindowExtreme): string {
+	switch (of) {
+		case AlertWindowExtreme.Min:
+			return "Lowest";
+		case AlertWindowExtreme.Max:
+			return "Highest";
+		default:
+			return unknownValue(of);
+	}
+}
+
 /** The choices for where a glucose condition's limit comes from. */
 export function limitSourceLabel(source: "value" | AlertLimitFact): string {
 	switch (source) {
@@ -68,10 +77,13 @@ export function limitSourceLabel(source: "value" | AlertLimitFact): string {
 export function limitFactWords(fact: AlertLimitFact): string {
 	switch (fact) {
 		case AlertLimitFact.TargetLow:
+			// @wc-include
 			return "target low";
 		case AlertLimitFact.TargetHigh:
+			// @wc-include
 			return "target high";
 		case AlertLimitFact.LatestGlucose:
+			// @wc-include
 			return "latest glucose";
 		default:
 			return unknownValue(fact);
@@ -155,10 +167,6 @@ function isAlertState(value: string): value is AlertState {
 	return ALERT_STATES.some((state) => state === value);
 }
 
-function isRateDirection(value: string): value is RateDirection {
-	return RATE_DIRECTIONS.some((direction) => direction === value);
-}
-
 export function alertStateLabel(state: string): string {
 	if (!isAlertState(state)) return state;
 	switch (state) {
@@ -188,18 +196,6 @@ export function trendBucketLabel(bucket: string): string {
 			return "Rising fast";
 		default:
 			return unknownValue(bucket);
-	}
-}
-
-export function rateDirectionLabel(direction: string): string {
-	if (!isRateDirection(direction)) return direction;
-	switch (direction) {
-		case "falling":
-			return "Falling";
-		case "rising":
-			return "Rising";
-		default:
-			return unknownValue(direction);
 	}
 }
 

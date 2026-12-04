@@ -1,4 +1,4 @@
-import { formatLocale } from "#lib/utils/formatting.js";
+import { formatLocale, hourLabel } from "#lib/utils/formatting.js";
 
 function percent(value: number, digits: number): string {
   return value.toLocaleString(formatLocale(), {
@@ -7,6 +7,11 @@ function percent(value: number, digits: number): string {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   });
+}
+
+/** An hour of the day on the viewer's clock, as a time axis labels it. */
+export function hourOfDay(hour: number): string {
+  return hourLabel(new Date(2000, 0, 1, hour));
 }
 
 /** Shown where a figure is null. */

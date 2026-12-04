@@ -1,0 +1,285 @@
+using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.V4;
+
+namespace Nocturne.Core.Clinical.Tests.Statistics;
+
+public class PumpSuspensionDeliveryTests
+{
+    private static readonly DateTime Start = new(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    private const long Hour = 60 * 60 * 1000;
+    private static readonly long T0 = new DateTimeOffset(Start).ToUnixTimeMilliseconds();
+    private static readonly long Until = T0 + 24 * Hour;
+
+    private static StateSpan Span(double fromHours, double? toHours, string state = nameof(PumpModeState.Suspended),
+        StateSpanCategory category = StateSpanCategory.PumpMode, Guid? id = null) => new()
+        {
+            Id = (id ?? Guid.NewGuid()).ToString(),
+            Category = category,
+            State = state,
+            StartTimestamp = Start.AddHours(fromHours),
+            EndTimestamp = toHours is { } h ? Start.AddHours(h) : null,
+        };
+
+    private static TempBasal Temp(double fromHours, double toHours, double? rate, TempBasalOrigin origin) => new()
+    {
+        StartTimestamp = Start.AddHours(fromHours),
+        EndTimestamp = Start.AddHours(toHours),
+        Rate = rate,
+        Origin = origin,
+        Device = "pump",
+    };
+
+    private static List<(double From, double To, double? Rate, TempBasalOrigin Origin)> Shape(IEnumerable<TempBasal> pieces) =>
+        [.. pieces.Select(p => ((p.StartMills - T0) / (double)Hour, (p.EndMills!.Value - T0) / (double)Hour, p.Rate, p.Origin))];
+
+    private static List<TempBasal> Clip(IEnumerable<TempBasal> temps, params StateSpan[] spans) =>
+        StatisticsService.ClipOverlappingTempBasals(temps, PumpSuspensions.Of(spans), Until);
+
+    [Fact]
+    public void WithNoSuspension_ThePiecesAreTheTempBasals()
+    {
+        Shape(Clip([Temp(1, 2, 0.5, TempBasalOrigin.Algorithm), Temp(3, 4, 2.0, TempBasalOrigin.Manual)]))
+            .Should().Equal((1, 2, 0.5, TempBasalOrigin.Algorithm), (3, 4, 2.0, TempBasalOrigin.Manual));
+    }
+
+    [Fact]
+    public void ASuspensionNoTempBasalCovers_IsAZeroSuspendedPieceOfItsOwn()
+    {
+        var id = Guid.NewGuid();
+
+        var pieces = Clip([], Span(1, 2, id: id));
+
+        Shape(pieces).Should().Equal((1, 2, 0, TempBasalOrigin.Suspended));
+        pieces[0].Id.Should().Be(id);
+    }
+
+    [Fact]
+    public void ATempBasalOverPartOfASuspension_KeepsThatPart()
+    {
+        var pieces = Clip([Temp(1.5, 2, 0.5, TempBasalOrigin.Algorithm)], Span(1, 3));
+
+        Shape(pieces).Should().Equal(
+            (1, 1.5, 0, TempBasalOrigin.Suspended),
+            (1.5, 2, 0.5, TempBasalOrigin.Algorithm),
+            (2, 3, 0, TempBasalOrigin.Suspended));
+        pieces[2].RecordStartMills.Should().Be(T0 + Hour);
+    }
+
+    [Fact]
+    public void ASuspendedTempBasalAndTheSuspension_CountOnce()
+    {
+        var pieces = Clip([Temp(1, 2, 0, TempBasalOrigin.Suspended)], Span(1, 2));
+
+        Shape(pieces).Should().Equal((1, 2, 0, TempBasalOrigin.Suspended));
+        pieces[0].Device.Should().Be("pump");
+    }
+
+    [Fact]
+    public void AnOpenSuspension_RunsToUntilAndNoFurther()
+    {
+        Shape(StatisticsService.ClipOverlappingTempBasals([], PumpSuspensions.Of([Span(1, null)]), T0 + 3 * Hour))
+            .Should().Equal((1, 3, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public void OverlappingSuspensions_CoverTheirTimeOnce()
+    {
+        Shape(Clip([], Span(2, 4), Span(1, 3)))
+            .Should().Equal((1, 3, 0, TempBasalOrigin.Suspended), (3, 4, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public void ASuspensionOutsideTheWindow_DeliversNothingInIt()
+    {
+        StatisticsService.DeliveredWithin([], PumpSuspensions.Of([Span(1, 2)]), Start.AddHours(5), T0 + 6 * Hour)
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ASuspensionStraddlingTheWindowStart_CountsOnlyTheTimeInside()
+    {
+        Shape(StatisticsService.DeliveredWithin([], PumpSuspensions.Of([Span(1, 3)]), Start.AddHours(2), Until))
+            .Should().Equal((2, 3, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public async Task ReadPumpSuspensions_ReadsThePumpModeSpansFromWhereTheWindowsTempBasalsAreRead()
+    {
+        var store = new Mock<IStateSpanRepository>();
+        store
+            .Setup(s => s.GetByCategories(
+                It.Is<IEnumerable<StateSpanCategory>>(c => c.SequenceEqual(new[] { StateSpanCategory.PumpMode })),
+                Start.AddDays(-1), Start.AddDays(1), CancellationToken.None))
+            .ReturnsAsync(new Dictionary<StateSpanCategory, List<StateSpan>> { [StateSpanCategory.PumpMode] = [Span(1, 2)] });
+
+        var read = await StatisticsService.ReadPumpSuspensionsAsync(
+            store.Object, Mock.Of<ITempBasalRepository>(), Mock.Of<IBolusRepository>(), Start, Start.AddDays(1), CancellationToken.None);
+
+        Shape(read.Until(Until)).Should().Equal((1, 2, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public async Task ReadPumpSuspensions_WhereTheStoreAnswersWithoutThePumpModeCategory_IsNone()
+    {
+        var store = new Mock<IStateSpanRepository>();
+        store
+            .Setup(s => s.GetByCategories(
+                It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<StateSpanCategory, List<StateSpan>>());
+
+        var read = await StatisticsService.ReadPumpSuspensionsAsync(
+            store.Object, Mock.Of<ITempBasalRepository>(), Mock.Of<IBolusRepository>(), Start, Start.AddDays(1), CancellationToken.None);
+
+        read.Until(Until).Should().BeEmpty();
+    }
+
+    private static Mock<IStateSpanRepository> Holding(params StateSpan[] spans)
+    {
+        var store = new Mock<IStateSpanRepository>();
+        store
+            .Setup(s => s.GetByCategories(
+                It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<StateSpanCategory, List<StateSpan>> { [StateSpanCategory.PumpMode] = [.. spans] });
+        return store;
+    }
+
+    private static Mock<ITempBasalRepository> TempsAfterHourOne(params TempBasal[] temps)
+    {
+        var repository = new Mock<ITempBasalRepository>();
+        repository
+            .Setup(r => r.GetAsync(
+                Start.AddHours(1).AddMilliseconds(1), Start.AddHours(25), null, null,
+                It.IsAny<int>(), 0, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(temps);
+        return repository;
+    }
+
+    private static Mock<IBolusRepository> FirstBolusAfterHourOne(params double[] atHours)
+    {
+        var repository = new Mock<IBolusRepository>();
+        repository
+            .Setup(r => r.GetAsync(
+                Start.AddHours(1).AddMilliseconds(1), Start.AddHours(25), null, null,
+                1, 0, false, null, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. atHours.Select(h => new Bolus { Timestamp = Start.AddHours(h), Insulin = 1 })]);
+        return repository;
+    }
+
+    [Fact]
+    public async Task ReadPumpSuspensions_AnOpenSuspension_EndsAtTheFirstNonZeroTempBasalReadAfterItsStart()
+    {
+        var read = await StatisticsService.ReadPumpSuspensionsAsync(
+            Holding(Span(1, null)).Object,
+            TempsAfterHourOne(Temp(2, 3, 0, TempBasalOrigin.Algorithm), Temp(3, 4, 0.8, TempBasalOrigin.Algorithm)).Object,
+            FirstBolusAfterHourOne().Object,
+            Start, Start.AddDays(1), CancellationToken.None);
+
+        Shape(read.Until(Until)).Should().Equal((1, 3, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public async Task ReadPumpSuspensions_AnOpenSuspension_EndsAtTheFirstBolusReadAfterItsStart()
+    {
+        var read = await StatisticsService.ReadPumpSuspensionsAsync(
+            Holding(Span(1, null)).Object,
+            TempsAfterHourOne(Temp(3, 4, 0.8, TempBasalOrigin.Algorithm)).Object,
+            FirstBolusAfterHourOne(2.5).Object,
+            Start, Start.AddDays(1), CancellationToken.None);
+
+        Shape(read.Until(Until)).Should().Equal((1, 2.5, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Theory]
+    [InlineData(-49)]
+    [InlineData(-48)]
+    public async Task ReadPumpSuspensions_AnOpenSuspensionWhoseCapIsAtOrBeforeTheTempBasalReadStart_ReadsNoDeliveryAndStaysAtItsCap(
+        double startHours)
+    {
+        var temps = new Mock<ITempBasalRepository>(MockBehavior.Strict);
+        var boluses = new Mock<IBolusRepository>(MockBehavior.Strict);
+
+        var read = await StatisticsService.ReadPumpSuspensionsAsync(
+            Holding(Span(startHours, null)).Object, temps.Object, boluses.Object, Start, Start.AddDays(1), CancellationToken.None);
+
+        Shape(read.Until(Until)).Should().Equal((startHours, startHours + 24, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public async Task ReadPumpSuspensions_AnOpenSuspensionWhoseCapIsAfterTheTempBasalReadStart_ReadsItsDeliveries()
+    {
+        var temps = new Mock<ITempBasalRepository>();
+        temps
+            .Setup(r => r.GetAsync(
+                Start.AddHours(-47).AddMilliseconds(1), Start.AddHours(-23), null, null,
+                It.IsAny<int>(), 0, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Temp(-30, -29, 0.8, TempBasalOrigin.Algorithm)]);
+        var boluses = new Mock<IBolusRepository>();
+        boluses
+            .Setup(r => r.GetAsync(
+                Start.AddHours(-47).AddMilliseconds(1), Start.AddHours(-23), null, null,
+                1, 0, false, null, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var read = await StatisticsService.ReadPumpSuspensionsAsync(
+            Holding(Span(-47, null)).Object, temps.Object, boluses.Object, Start, Start.AddDays(1), CancellationToken.None);
+
+        Shape(read.Until(Until)).Should().Equal((-47, -30, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public async Task ReadPumpSuspensions_WithNoSuspensionOpen_ReadsNoDelivery()
+    {
+        var temps = new Mock<ITempBasalRepository>(MockBehavior.Strict);
+        var boluses = new Mock<IBolusRepository>(MockBehavior.Strict);
+
+        var read = await StatisticsService.ReadPumpSuspensionsAsync(
+            Holding(Span(1, 2)).Object, temps.Object, boluses.Object, Start, Start.AddDays(1), CancellationToken.None);
+
+        Shape(read.Until(Until)).Should().Equal((1, 2, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public void ClippingThePiecesAgain_ChangesNothing()
+    {
+        var suspensions = PumpSuspensions.Of([Span(1, 3)]);
+        var once = StatisticsService.ClipOverlappingTempBasals([Temp(1.5, 2, 0.5, TempBasalOrigin.Algorithm)], suspensions, Until);
+
+        Shape(StatisticsService.ClipOverlappingTempBasals(once, suspensions, Until)).Should().Equal(Shape(once));
+    }
+
+    [Fact]
+    public void BasalAnalysis_ReadsSuspendedTimeAsZeroRate_AndCountsOnlyRecordedTempBasals()
+    {
+        var analysis = new StatisticsService(TimeProvider.System).CalculateBasalAnalysis(
+            [Temp(0, 1, 1.0, TempBasalOrigin.Algorithm)],
+            PumpSuspensions.Of([Span(1, 2)]),
+            Start,
+            Start.AddDays(1),
+            T0 + 2 * Hour);
+
+        analysis.Stats.TotalDelivered.Should().Be(1.0);
+        analysis.Stats.AvgRate.Should().Be(0.5);
+        analysis.Stats.MinRate.Should().Be(0);
+        analysis.Stats.Count.Should().Be(1);
+        analysis.TempBasalInfo.Total.Should().Be(1);
+        analysis.TempBasalInfo.ZeroTemps.Should().Be(0);
+    }
+
+    [Fact]
+    public void InsulinDelivery_SuspendedTimeNoTempBasalCoversAddsNoBasal()
+    {
+        var stats = new StatisticsService(TimeProvider.System).CalculateInsulinDeliveryStatistics(
+            [], [],
+            [Temp(0, 2, 1.0, TempBasalOrigin.Scheduled)],
+            PumpSuspensions.Of([Span(1, 3)]),
+            [],
+            Start,
+            Start.AddDays(1),
+            T0 + 4 * Hour);
+
+        stats.TotalBasal.Should().Be(2.0);
+        stats.BasalCount.Should().Be(1);
+    }
+}

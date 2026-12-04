@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
@@ -70,7 +71,8 @@ public class SleepSessionRepository : ISleepSessionRepository
     {
         await using var lease = await OpenAsync(cancellationToken);
         return await lease.Context.SleepSessions.AsNoTracking()
-            .AnyAsync(e => e.StartTime < to && e.EndTime >= from, cancellationToken);
+            .OverlapsWindow(e => e.StartTime, e => e.EndTime, from, to, OverlapEdges.StartAtToExcluded)
+            .AnyAsync(cancellationToken);
     }
 
     /// <inheritdoc />
@@ -78,7 +80,8 @@ public class SleepSessionRepository : ISleepSessionRepository
     {
         await using var lease = await OpenAsync(cancellationToken);
         return await lease.Context.SleepStages.AsNoTracking()
-            .AnyAsync(e => e.StartTime < to && e.EndTime >= from, cancellationToken);
+            .OverlapsWindow(e => e.StartTime, e => e.EndTime, from, to, OverlapEdges.BothExcluded)
+            .AnyAsync(cancellationToken);
     }
 
     /// <inheritdoc />
@@ -183,7 +186,8 @@ public class SleepSessionRepository : ISleepSessionRepository
                 hidden = existing is not null;
             }
 
-            if (existing is { DeletedAt: not null } && ctx.BlocksRecreation(existing))
+            if ((existing is { DeletedAt: not null } && ctx.BlocksRecreation(existing))
+                || (existing is null && await IsBlockedAsync(ctx, entity, token)))
             {
                 throw new RecreationBlockedException(
                     "sleep session", $"original id '{entity.OriginalId}' from '{entity.Source}', which the user deleted");
@@ -233,6 +237,16 @@ public class SleepSessionRepository : ISleepSessionRepository
     private static Task LockSourceRecordAsync(NocturneDbContext ctx, SleepSessionEntity entity, CancellationToken ct) =>
         ctx.LockForTransactionAsync(SourceRecordLockClass, $"{ctx.TenantId}|{entity.Source}|{entity.OriginalId}", ct);
 
+    /// <summary>
+    /// Whether an erased session's block holds <paramref name="entity"/>'s source record, so it may not
+    /// be written again (<see cref="RecreationBlockStore"/>). A session is the source's record, so only a
+    /// block from the same source holds it, as the source-record lock and the unique index read it.
+    /// </summary>
+    private static async Task<bool> IsBlockedAsync(NocturneDbContext ctx, SleepSessionEntity entity, CancellationToken ct) =>
+        (!string.IsNullOrEmpty(entity.OriginalId)
+         && (await ctx.HeldKeysFromAsync<SleepSessionEntity>(RecreationBlockKind.OriginalId, [entity.OriginalId], entity.Source, ct)).Count > 0)
+        || (await ctx.HeldKeysFromAsync<SleepSessionEntity>(RecreationBlockKind.Id, [entity.Id.ToString()], entity.Source, ct)).Count > 0;
+
     /// <summary>The primary-key half of the sleep-session key lock, taken last.</summary>
     private static Task LockIdAsync(NocturneDbContext ctx, Guid id, CancellationToken ct) =>
         ctx.LockForTransactionAsync(IdLockClass, $"{ctx.TenantId}|{id}", ct);
@@ -273,6 +287,11 @@ public class SleepSessionRepository : ISleepSessionRepository
                     }
 
                     ctx.SleepSessions.Remove(holder);
+                }
+                else if (await IsBlockedAsync(ctx, entity, token))
+                {
+                    throw new RecreationBlockedException(
+                        "sleep session", $"original id '{entity.OriginalId}' from '{entity.Source}', which the user deleted");
                 }
             }
 
@@ -377,7 +396,7 @@ public class SleepSessionRepository : ISleepSessionRepository
         await using var lease = await OpenAsync(cancellationToken);
         var ctx = lease.Context;
         return await ctx.AuditedSoftDeleteAsync(
-            FromSourceApp(ctx, source, sourceApp), auditContext, scope, cancellationToken);
+            FromSourceApp(ctx, source, sourceApp), auditContext, scope, ct: cancellationToken);
     }
 
     /// <inheritdoc />
@@ -387,8 +406,11 @@ public class SleepSessionRepository : ISleepSessionRepository
     {
         await using var lease = await OpenAsync(cancellationToken);
         var ctx = lease.Context;
-        return await ctx.AuditedAllowReimportAsync(
+        var released = await ctx.AuditedAllowReimportAsync(
             FromSourceApp(ctx, source, sourceApp), auditContext, scope, cancellationToken);
+        // A block keeps the session's source but not its source app, so the release covers every app of the source.
+        await ctx.ReleaseAsync<SleepSessionEntity>(RecordSelector.ForSource(source.ToString()), cancellationToken);
+        return released;
     }
 
     private static IQueryable<SleepSessionEntity> FromSourceApp(
@@ -412,17 +434,7 @@ public class SleepSessionRepository : ISleepSessionRepository
     {
         var query = ctx.SleepSessions.AsNoTracking();
 
-        if (from.HasValue)
-        {
-            var fromValue = from.Value;
-            query = query.Where(e => e.EndTime >= fromValue);
-        }
-
-        if (to.HasValue)
-        {
-            var toValue = to.Value;
-            query = query.Where(e => e.StartTime <= toValue);
-        }
+        query = query.OverlapsWindow(e => e.StartTime, e => e.EndTime, from, to);
 
         if (type.HasValue)
         {

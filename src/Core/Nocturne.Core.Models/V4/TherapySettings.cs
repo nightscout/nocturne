@@ -46,9 +46,9 @@ public class TherapySettings : V4RecordBase, IProfileScoped
     public string? Units { get; set; }
 
     /// <summary>
-    /// Duration of Insulin Action in hours
+    /// Duration of Insulin Action in hours; 0 when it is not set
     /// </summary>
-    public double Dia { get; set; } = 3.0;
+    public double Dia { get; set; }
 
     /// <summary>
     /// Carb absorption rate in grams per hour

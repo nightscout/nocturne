@@ -160,8 +160,7 @@ public class PasskeyController : ControllerBase
         if (this.PasskeyHostRefusal(_passkeyService) is { } refusal)
             return refusal;
 
-        var subjectId = await ResolveRegistrationSubjectAsync();
-        if (subjectId == null)
+        if (await ResolveRegistrationSubjectAsync(HttpContext.RequestAborted) is not { } registering)
         {
             return Problem(detail: "Authentication required", statusCode: 401, title: "Unauthorized");
         }
@@ -172,7 +171,7 @@ public class PasskeyController : ControllerBase
         }
 
         var result = await _passkeyService.GenerateRegistrationOptionsAsync(
-            subjectId.Value, request.Username, PasskeyRegistrationFlow.OwnAccount);
+            registering.SubjectId, request.Username, PasskeyRegistrationFlow.OwnAccount);
 
         return Ok(new PasskeyOptionsResponse
         {
@@ -184,7 +183,10 @@ public class PasskeyController : ControllerBase
     /// <summary>
     /// Resolves which subject a registration ceremony is allowed to bind a credential to.
     /// </summary>
-    /// <returns>The subject to register against, or <see langword="null"/> when none qualifies.</returns>
+    /// <returns>
+    /// The subject to register against and whether the caller is signed in as it, or
+    /// <see langword="null"/> when none qualifies.
+    /// </returns>
     /// <remarks>
     /// <para>
     /// The request deliberately gets no say in this. The subject id is sealed into the challenge
@@ -199,15 +201,24 @@ public class PasskeyController : ControllerBase
     /// challenge minted here: each challenge is bound to the flow that minted it
     /// (<see cref="PasskeyRegistrationFlow"/>).
     /// </para>
+    /// <para>
+    /// A caller whose subject is inactive or whose session has ended is not signed in here
+    /// (<see cref="HttpContextExtensions.IsCallerSubjectInactiveAsync"/>): the request is read as
+    /// one with no session, so a recovery session it also carries still enrols.
+    /// </para>
     /// </remarks>
-    private async Task<Guid?> ResolveRegistrationSubjectAsync()
+    private async Task<RegistrationSubject?> ResolveRegistrationSubjectAsync(CancellationToken ct)
     {
-        var auth = HttpContext.GetAuthContext();
-        if (auth is { IsAuthenticated: true, SubjectId: not null })
-            return auth.SubjectId;
+        if (HttpContext.GetAuthContext() is { IsAuthenticated: true, SubjectId: { } signedIn }
+            && !await HttpContext.IsCallerSubjectInactiveAsync(ct))
+            return new RegistrationSubject(signedIn, SignedIn: true);
 
-        return await _recoverySession.ReadSubjectAsync(HttpContext, HttpContext.RequestAborted);
+        return await _recoverySession.ReadSubjectAsync(HttpContext, ct) is { } recovering
+            ? new RegistrationSubject(recovering, SignedIn: false)
+            : null;
     }
+
+    private readonly record struct RegistrationSubject(Guid SubjectId, bool SignedIn);
 
     /// <summary>
     /// Complete passkey registration with attestation response. The challenge must have been issued for the caller's own account. Under a recovery session this is the session's one enrolment: it issues no session, and the caller then signs in with the new passkey.
@@ -237,8 +248,8 @@ public class PasskeyController : ControllerBase
     public async Task<ActionResult<PasskeyRegisterCompleteResponse>> RegisterComplete(
         [FromBody] PasskeyRegisterCompleteRequest request)
     {
-        var subjectId = await ResolveRegistrationSubjectAsync();
-        if (subjectId == null)
+        var ct = HttpContext.RequestAborted;
+        if (await ResolveRegistrationSubjectAsync(ct) is not { } registering)
         {
             return Problem(detail: "Authentication required", statusCode: 401, title: "Unauthorized");
         }
@@ -249,38 +260,30 @@ public class PasskeyController : ControllerBase
         }
 
         var tenantId = _tenantAccessor.TenantId;
-        var ct = HttpContext.RequestAborted;
-        var signedIn = HttpContext.GetAuthContext() is { IsAuthenticated: true, SubjectId: not null };
 
-        PasskeyCredentialResult result;
-        try
+        Task<PasskeyCredentialResult?> CompleteAsync(Guid expectedSubjectId) =>
+            TryCompleteRegistrationAsync(
+                request.AttestationResponseJson, request.ChallengeToken, PasskeyRegistrationFlow.OwnAccount, tenantId,
+                expectedSubjectId, request.Label);
+
+        PasskeyCredentialResult? result;
+        if (registering.SignedIn)
         {
-            if (signedIn)
-            {
-                result = await _passkeyService.CompleteRegistrationAsync(
-                    request.AttestationResponseJson, request.ChallengeToken, PasskeyRegistrationFlow.OwnAccount, tenantId,
-                    expectedSubjectId: subjectId.Value, request.Label);
-                await _recoverySession.EndAsync(HttpContext, subjectId.Value, ct);
-            }
-            else
-            {
-                var enrolment = await _recoverySession.EnrolAsync(
-                    HttpContext,
-                    (sessionSubjectId, _) => _passkeyService.CompleteRegistrationAsync(
-                        request.AttestationResponseJson, request.ChallengeToken, PasskeyRegistrationFlow.OwnAccount, tenantId,
-                        expectedSubjectId: sessionSubjectId, request.Label),
-                    _ => true,
-                    ct);
-                if (enrolment.State != RecoveryEnrolmentState.Enrolled)
-                    return Problem(detail: "Authentication required", statusCode: 401, title: "Unauthorized");
-                result = enrolment.Result!;
-            }
+            result = await CompleteAsync(registering.SubjectId);
+            if (result is not null)
+                await _recoverySession.EndAsync(HttpContext, registering.SubjectId, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        else
         {
-            _logger.LogWarning(ex, "Passkey registration completion failed");
+            var enrolment = await _recoverySession.EnrolAsync(
+                HttpContext, (sessionSubjectId, _) => CompleteAsync(sessionSubjectId), outcome => outcome is not null, ct);
+            if (enrolment.State == RecoveryEnrolmentState.NoSession)
+                return Problem(detail: "Authentication required", statusCode: 401, title: "Unauthorized");
+            result = enrolment.Result;
+        }
+
+        if (result is null)
             return Problem(detail: "Passkey registration failed", statusCode: 400, title: "Bad Request");
-        }
 
         return Ok(new PasskeyRegisterCompleteResponse
         {
@@ -568,7 +571,7 @@ public class PasskeyController : ControllerBase
                 TotpRequired = true,
                 StepUpToken = required.StepUpToken,
             }),
-            SignInOutcome.Refused { Reason: SignInRefusal.NotAMember } =>
+            SignInOutcome.Refused =>
                 await RefuseLoginAsync(PasskeyService.OwnerNotAMemberMessage, ip, ua),
             _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null),
         };
@@ -734,6 +737,9 @@ public class PasskeyController : ControllerBase
         {
             return Problem(detail: "Authentication required", statusCode: 401, title: "Unauthorized");
         }
+
+        if (await HttpContext.IsCallerSubjectInactiveAsync(HttpContext.RequestAborted))
+            return Challenge();
 
         var codes = await _recoveryCodeService.GenerateCodesAsync(auth.SubjectId.Value);
 
@@ -1115,7 +1121,7 @@ public class PasskeyController : ControllerBase
                 });
             case SignInOutcome.SecondFactorRequired:
                 return Ok(new PasskeyRegistrationResponse { Success = true, RecoveryCodes = recoveryCodes });
-            case SignInOutcome.Refused { Reason: SignInRefusal.NotAMember }:
+            case SignInOutcome.Refused:
                 return Problem(
                     detail: "The invite was accepted, but the account is no longer a member.",
                     statusCode: 400, title: "Invite Error");
@@ -1129,37 +1135,32 @@ public class PasskeyController : ControllerBase
     /// attestation is refused.
     /// </summary>
     /// <remarks>
-    /// The types caught are the refusals <see cref="IPasskeyService.CompleteRegistrationAsync"/>
-    /// names, and so also anything of those types the store raises, which rolls back and leaves
-    /// only the spent challenge. Anything else is not a refusal and is left to the error handler.
+    /// Refusals are those <see cref="IsRegistrationRefusal"/> names. Anything else is not a refusal
+    /// and is left to the error handler.
     /// </remarks>
     private async Task<PasskeyCredentialResult?> TryCompleteRegistrationAsync(
         string attestationResponseJson, string challengeToken, PasskeyRegistrationFlow flow, Guid tenantId,
-        Guid enrollingSubjectId)
+        Guid enrollingSubjectId, string? label = null)
     {
         try
         {
             return await _passkeyService.CompleteRegistrationAsync(
-                attestationResponseJson, challengeToken, flow, tenantId, expectedSubjectId: enrollingSubjectId);
+                attestationResponseJson, challengeToken, flow, tenantId, expectedSubjectId: enrollingSubjectId, label);
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (IsRegistrationRefusal(ex))
         {
-            LogRegistrationRefused(ex, flow);
+            _logger.LogWarning(ex, "Passkey registration for {Flow} was refused", flow);
+            return null;
         }
-        catch (JsonException ex)
-        {
-            LogRegistrationRefused(ex, flow);
-        }
-        catch (PasskeyRegistrationRefusedException ex)
-        {
-            LogRegistrationRefused(ex, flow);
-        }
-
-        return null;
     }
 
-    private void LogRegistrationRefused(Exception ex, PasskeyRegistrationFlow flow) =>
-        _logger.LogWarning(ex, "Passkey registration for {Flow} was refused", flow);
+    /// <summary>
+    /// The refusals <see cref="IPasskeyService.CompleteRegistrationAsync"/> names, and so also
+    /// anything of those types the store raises, which rolls back and leaves only the spent
+    /// challenge.
+    /// </summary>
+    private static bool IsRegistrationRefusal(Exception ex) =>
+        ex is InvalidOperationException or JsonException or PasskeyRegistrationRefusedException;
 
     /// <summary>
     /// Generate passkey registration options for someone without an account who holds a tenant
@@ -1344,7 +1345,7 @@ public class PasskeyController : ControllerBase
                 Tenant = created.Value,
                 TenantRefusal = created.Refusal?.Message,
             }),
-            SignInOutcome.Refused { Reason: SignInRefusal.NotAMember } =>
+            SignInOutcome.Refused =>
                 Problem(detail: "Passkey registration failed", statusCode: 400, title: "Registration Failed"),
             _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null),
         };

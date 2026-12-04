@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using Nocturne.Core.Constants;
 
 namespace Nocturne.Infrastructure.Data.Entities;
 
@@ -50,8 +51,16 @@ public class AlertExcursionEntity : ITenantScoped, IAuditable
     /// Who acknowledged the excursion (subject display name or external identifier).
     /// </summary>
     [Column("acknowledged_by")]
-    [MaxLength(256)]
+    [MaxLength(ColumnLengths.AlertExcursion.AcknowledgedBy)]
     public string? AcknowledgedBy { get; set; }
+
+    /// <summary>
+    /// Since when the engine has found the open excursion silent: another rule that supersedes its
+    /// rule is open (docs/alerts/engine-semantics.md §6.5.6). Nothing is sent for it while set. A
+    /// release clears it only while it still holds the value the engine read.
+    /// </summary>
+    [Column("silenced_at")]
+    public DateTime? SilencedAt { get; set; }
 
     /// <summary>
     /// When hysteresis countdown began (condition cleared but waiting for hysteresis window).
@@ -60,9 +69,18 @@ public class AlertExcursionEntity : ITenantScoped, IAuditable
     public DateTime? HysteresisStartedAt { get; set; }
 
     /// <summary>
+    /// Where the repeat interval runs from, as the engine last returned it
+    /// (docs/alerts/engine-semantics.md §6.5.7); null while the excursion has no repeat clock.
+    /// </summary>
+    [Column("renotify_from")]
+    public DateTime? RenotifyFrom { get; set; }
+
+    /// <summary>
     /// Set only on the row of a notice about the rule: for a notice that its stored condition cannot
     /// be evaluated, the version of the condition the notice was sent for
-    /// (<c>UnevaluableRuleNotice.VersionOf</c>); for a notice that its hold reached the bound, which
+    /// (<c>UnevaluableRuleNotice.VersionOf</c>), or of its auto-resolve and snooze trees for a notice
+    /// that only those cannot (<c>UnevaluableRuleNotice.PartsVersionOf</c>); for a notice that its
+    /// hold reached the bound, which
     /// also has <see cref="HeldSince"/>, <c>held:</c> and that instant. Its instance stays unresolved
     /// while the notice stands. Null on every excursion of a condition;
     /// <see cref="Extensions.AlertExcursionQueries"/> tells the two apart.
@@ -87,14 +105,17 @@ public class AlertExcursionEntity : ITenantScoped, IAuditable
     /// written with the row, in the transaction that opens it, and cleared once that work is done.
     /// The value is when the work was last taken up, which a later taker reads as a lease
     /// (<c>AlertSweepJob.OwedTransitionLease</c>). Null on a row written before the column existed,
-    /// so an upgrade owes nothing for it, and on a notice once it is resolved.
+    /// so an upgrade owes nothing for it. A notice keeps it when it is resolved, until its dispatch or
+    /// the sweep settles it, so a run that dies in the dispatch has its close run again by the sweep.
+    /// A snooze's re-notification sets it while it sends, when it is not set, for the same reason.
     /// </summary>
     [Column("opened_owed_at")]
     public DateTime? OpenedOwedAt { get; set; }
 
     /// <summary>
     /// As <see cref="OpenedOwedAt"/>, for the work the excursion's close calls for
-    /// (<c>IExcursionResolutionHandler</c>), written in the transaction that closes it.
+    /// (<c>IExcursionResolutionHandler</c>), written in the transaction that closes it, or that ends a
+    /// notice.
     /// </summary>
     [Column("closed_owed_at")]
     public DateTime? ClosedOwedAt { get; set; }

@@ -2,7 +2,7 @@ import { isRecord, stringField, type Payload } from './payload.js';
 
 /**
  * The classic `dataUpdate` delta a Nightscout socket client expects once it has authorized:
- * `{ delta: true, sgvs?, mbgs?, cals?, treatments?, devicestatus?, profiles? }`, as upstream's
+ * `{ delta: true, sgvs?, mbgs?, cals?, treatments?, devicestatus?, profiles?, food? }`, as upstream's
  * `lib/data/calcdelta.js` builds it. The API broadcasts one storage event per record instead, so
  * the bridge folds those into deltas here.
  *
@@ -13,9 +13,9 @@ import { isRecord, stringField, type Payload } from './payload.js';
  */
 
 /** A v1 collection, which names the room a delta is delivered to. */
-export type LegacyFamily = 'entries' | 'treatments' | 'devicestatus' | 'profiles';
+export type LegacyFamily = 'entries' | 'treatments' | 'devicestatus' | 'profiles' | 'food';
 
-type DeltaKey = 'sgvs' | 'mbgs' | 'cals' | 'treatments' | 'devicestatus' | 'profiles';
+export type DeltaKey = 'sgvs' | 'mbgs' | 'cals' | 'treatments' | 'devicestatus' | 'profiles' | 'food';
 
 type StorageEventType = 'create' | 'update' | 'delete';
 
@@ -33,16 +33,24 @@ const FAMILY_OF_CATEGORY: Record<string, LegacyFamily> = {
   device: 'devicestatus',
   profiles: 'profiles',
   therapy: 'profiles',
+  // NIGHTSCOUT-COMPAT: upstream's delta never carries `food`, so its clients see a food change only on
+  // their next full load. Its web client merges a `food` delta as it merges treatments, by `_id` and
+  // `action`, which is how the bridge sends one.
+  food: 'food',
 };
 
-const V1_COLLECTIONS: Record<string, true> = { entries: true, treatments: true, devicestatus: true, profiles: true };
+const V1_COLLECTIONS: Record<string, true> = { entries: true, treatments: true, devicestatus: true, profiles: true, food: true };
 
 const DEFAULT_KEY: Record<LegacyFamily, DeltaKey> = {
   entries: 'sgvs',
   treatments: 'treatments',
   devicestatus: 'devicestatus',
   profiles: 'profiles',
+  food: 'food',
 };
+
+/** The keys whose documents a client merges by `_id`, reading `action` for an update or a removal. */
+const MERGED_BY_ID: Partial<Record<DeltaKey, true>> = { treatments: true, food: true };
 
 /** The V4 record types a v1 client reads from another collection than their category's. */
 const V4_RECORD_KEY: Record<string, DeltaKey> = {
@@ -84,6 +92,16 @@ function ddataDocument(key: DeltaKey, doc: Payload): Payload {
   };
 }
 
+/** Oldest first, as upstream's ddata keeps every collection. */
+function byMills(a: Payload, b: Payload): number {
+  return Number(a.mills ?? 0) - Number(b.mills ?? 0);
+}
+
+/** v1 documents read from the API, shaped and ordered as upstream's ddata holds them under `key`. */
+export function ddataDocuments(key: DeltaKey, docs: readonly unknown[]): Payload[] {
+  return docs.filter(isRecord).map((doc) => ddataDocument(key, doc)).sort(byMills);
+}
+
 interface DeltaEntry {
   family: LegacyFamily;
   key: DeltaKey;
@@ -107,16 +125,16 @@ export function deltaEntry(eventType: StorageEventType, event: Payload): DeltaEn
     : DEFAULT_KEY[family];
 
   if (eventType === 'delete') {
-    // Upstream reports a removal for treatments alone.
+    // Upstream reports a removal only where its client merges by id.
     const id = stringField(doc, '_id') ?? stringField(event, 'identifier');
-    return key === 'treatments' && id
+    return MERGED_BY_ID[key] && id
       ? { family, key, doc: { _id: id, action: 'remove', ...(doc && millsOf(doc) !== undefined ? { mills: millsOf(doc) } : {}) } }
       : { family, key };
   }
 
   if (!doc) return { family, key };
   const document = ddataDocument(key, doc);
-  return { family, key, doc: key === 'treatments' && eventType === 'update' ? { ...document, action: 'update' } : document };
+  return { family, key, doc: MERGED_BY_ID[key] && eventType === 'update' ? { ...document, action: 'update' } : document };
 }
 
 /**
@@ -171,7 +189,7 @@ export class LegacyDeltaBuffer {
 
     const delta: Payload = { delta: true };
     for (const [key, records] of Object.entries(pending.records)) {
-      delta[key] = records.sort((a, b) => Number(a.mills ?? 0) - Number(b.mills ?? 0));
+      delta[key] = records.sort(byMills);
     }
     this.emit(pending.tenantSlug, pending.family, delta);
   }

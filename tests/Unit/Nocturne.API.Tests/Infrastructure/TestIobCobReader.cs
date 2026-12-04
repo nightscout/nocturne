@@ -1,6 +1,4 @@
-using Moq;
 using Nocturne.Core.Contracts.Treatments;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Tests.Infrastructure;
@@ -16,10 +14,10 @@ public static class TestIobCobReader
             .ReturnsAsync(() => NoInputs());
         reader
             .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => new IobCobReading(new IobResult(), new CobResult(), NoInputs()));
+            .ReturnsAsync(() => new IobCobReading(new IobResult { Iob = 0 }, new CobResult(), NoInputs()));
         return reader.Object;
     }
 
     private static IobCobInputs NoInputs() =>
-        new(new List<Bolus>(), new List<TempBasal>(), new List<CarbIntake>());
+        new(new List<Bolus>(), new List<TempBasal>(), new List<CarbIntake>(), PumpSuspensions.None);
 }

@@ -19,7 +19,7 @@ use uuid::Uuid;
 use nocturne_alerts_core::context::SensorContext;
 use nocturne_alerts_core::engine::{OnUnknown, Rule};
 use nocturne_alerts_core::eval::DEFAULT_GLUCOSE_FRESHNESS;
-use nocturne_alerts_core::model::ConditionKind;
+use nocturne_alerts_core::model::{CURRENT_SCHEMA, ConditionKind, SCHEMA_VERSION};
 use nocturne_alerts_core::next_change::RESOLUTION;
 use nocturne_alerts_core::replay::{
     ReplayError, ReplayEventKind, ReplayOptions, ReplayRuleState, ReplayTick, replay,
@@ -34,22 +34,29 @@ fn id(n: u128) -> Uuid {
     Uuid::from_u128(n)
 }
 
+/// `doc` as a stored tree's root, naming schema 2 (engine-semantics.md §1.2).
+fn rooted(mut doc: Value) -> Value {
+    doc[SCHEMA_VERSION] = json!(CURRENT_SCHEMA);
+    doc
+}
+
 fn rule(n: u128, kind: ConditionKind, params: Value) -> Rule {
     Rule {
         id: id(n),
         condition_type: kind,
-        condition_params: params,
-        hysteresis_minutes: 0,
+        condition_params: rooted(params),
         auto_resolve_enabled: false,
         auto_resolve_params: None,
         on_unknown: OnUnknown::Hold,
         glucose_freshness: DEFAULT_GLUCOSE_FRESHNESS,
         enabled_at: None,
+        supersedes: Vec::new(),
+        renotify: None,
     }
 }
 
 fn below(value: i32) -> Value {
-    json!({ "direction": "below", "value": value })
+    json!({ "operator": "<", "value": value })
 }
 
 fn firing_of(parent: u128) -> Value {
@@ -171,7 +178,7 @@ fn a_continuous_fire_is_one_excursion_and_a_false_child_restarts_the_sustained_r
         reading(5, 60),  // 5 of 10
         reading(10, 60), // held: opens
         reading(15, 60), // continues
-        reading(20, 90), // hysteresis of 0 minutes, closed by the sweep at once
+        reading(20, 90), // hysteresis, closed by the sweep at once
         reading(25, 60), // run starts again: not a fire
         reading(30, 60),
         reading(35, 60), // held again: opens
@@ -188,37 +195,6 @@ fn a_continuous_fire_is_one_excursion_and_a_false_child_restarts_the_sustained_r
         ]
     );
     assert_eq!(out.events[2].at, t(20) + RESOLUTION);
-}
-
-#[test]
-fn a_hysteresis_window_keeps_a_brief_recovery_inside_one_excursion() {
-    let mut r = rule(1, ConditionKind::Threshold, below(70));
-    r.hysteresis_minutes = 15;
-    let ticks = [
-        reading(0, 60),  // opens
-        reading(5, 80),  // window starts
-        reading(10, 60), // resumes the same excursion
-        reading(15, 80), // window starts again
-        reading(20, 80),
-        reading(25, 80),
-    ];
-    let out = replay(&[r], ticks, until(60)).unwrap();
-
-    assert_eq!(
-        kinds(&out.events),
-        vec![
-            (0, id(1), ReplayEventKind::Fired),
-            (5, id(1), ReplayEventKind::HysteresisStarted),
-            (10, id(1), ReplayEventKind::HysteresisResumed),
-            (15, id(1), ReplayEventKind::HysteresisStarted),
-            (30, id(1), ReplayEventKind::Closed),
-        ]
-    );
-    assert_eq!(
-        out.events[4].at,
-        t(30),
-        "the window closes at its end, between readings"
-    );
 }
 
 #[test]
@@ -302,7 +278,9 @@ fn a_sample_evaluates_a_rule_that_reads_another_fact() {
 fn an_auto_resolve_true_on_the_opening_tick_fires_and_resolves_it_once_until_rearmed() {
     let mut r = rule(1, ConditionKind::Threshold, below(70));
     r.auto_resolve_enabled = true;
-    r.auto_resolve_params = Some(json!({ "type": "threshold", "threshold": below(100) }));
+    r.auto_resolve_params = Some(rooted(
+        json!({ "type": "threshold", "threshold": below(100) }),
+    ));
     let ticks = [
         reading(0, 60),
         reading(5, 60),  // still met: awaits re-arm
@@ -334,11 +312,11 @@ fn an_auto_resolve_true_on_the_opening_tick_fires_and_resolves_it_once_until_rea
 fn an_auto_resolved_rule_fires_again_when_its_resolve_tree_goes_false_while_its_body_holds() {
     let mut r = rule(1, ConditionKind::Threshold, below(70));
     r.auto_resolve_enabled = true;
-    r.auto_resolve_params = Some(json!({
+    r.auto_resolve_params = Some(rooted(json!({
         "type": "sustained",
         "sustained": { "minutes": 10, "child": {
-            "type": "threshold", "threshold": { "direction": "above", "value": 60 } } },
-    }));
+            "type": "threshold", "threshold": { "operator": ">", "value": 60 } } },
+    })));
     let ticks = [
         reading(0, 65),
         reading(5, 65),
@@ -362,11 +340,11 @@ fn an_auto_resolved_rule_fires_again_when_its_resolve_tree_goes_false_while_its_
 fn an_auto_resolve_that_keeps_holding_keeps_its_timer_and_never_fires_again() {
     let mut r = rule(1, ConditionKind::Threshold, below(70));
     r.auto_resolve_enabled = true;
-    r.auto_resolve_params = Some(json!({
+    r.auto_resolve_params = Some(rooted(json!({
         "type": "sustained",
         "sustained": { "minutes": 10, "child": {
-            "type": "threshold", "threshold": { "direction": "above", "value": 60 } } },
-    }));
+            "type": "threshold", "threshold": { "operator": ">", "value": 60 } } },
+    })));
     let ticks = (0..=24).map(|n| reading(n * 5, 65));
     let out = replay(&[r], ticks, with_ticks()).unwrap();
 
@@ -381,16 +359,21 @@ fn an_auto_resolve_that_keeps_holding_keeps_its_timer_and_never_fires_again() {
 
 #[test]
 fn an_unevaluable_body_is_skipped_on_every_tick() {
-    let rules = [rule(
+    let missing_operator = rule(
         1,
         ConditionKind::Threshold,
-        json!({ "direction": null, "value": 70 }),
-    )];
-    let out = replay(&rules, [reading(0, 60)], with_ticks()).unwrap();
+        json!({ "operator": null, "value": 70 }),
+    );
+    let mut unnamed = rule(1, ConditionKind::Threshold, below(70));
+    unnamed.condition_params = below(70);
+    for r in [missing_operator, unnamed] {
+        let out = replay(&[r], [reading(0, 60), reading(5, 60)], with_ticks()).unwrap();
 
-    assert!(out.events.is_empty());
-    assert!(out.leaf_transitions.is_empty());
-    assert_eq!(out.ticks.unwrap()[0].rules[0].state, None);
+        assert!(out.events.is_empty());
+        assert!(out.leaf_transitions.is_empty());
+        let ticks = out.ticks.unwrap();
+        assert!(ticks.iter().all(|t| t.rules[0].state.is_none()));
+    }
 }
 
 #[test]

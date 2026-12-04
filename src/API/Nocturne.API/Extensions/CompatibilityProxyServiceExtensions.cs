@@ -1,7 +1,11 @@
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Options;
+using Nocturne.Connectors.Core.Extensions;
+using Nocturne.Connectors.Nightscout;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
+using Nocturne.Core.Constants;
 using Nocturne.API.Configuration;
 using Nocturne.API.Services.Compatibility;
 
@@ -66,28 +70,30 @@ public static class CompatibilityProxyServiceExtensions
                 .Get<CompatibilityProxyConfiguration>() ?? new CompatibilityProxyConfiguration();
 
         // Requests carry absolute URIs built by NightscoutAddress from the connector URL.
-        services
-            .AddHttpClient(
-                "NightscoutClient",
-                client =>
-                {
-                    client.Timeout = TimeSpan.FromSeconds(proxyConfig.TimeoutSeconds);
-                    client.DefaultRequestHeaders.Add(
-                        "User-Agent",
-                        "Nocturne-CompatibilityProxy/1.0"
-                    );
-                }
-            )
-            .AddStandardResilienceHandler();
-
-        services.AddHttpClient(
-            ManualTestHttpClientName,
+        var nightscout = services.AddHttpClient(
+            "NightscoutClient",
             client =>
             {
-                client.Timeout = TimeSpan.FromSeconds(30);
-                client.DefaultRequestHeaders.Add("User-Agent", "Nocturne-CompatibilityProxy/1.0");
+                client.Timeout = TimeSpan.FromSeconds(proxyConfig.TimeoutSeconds);
+                client.DefaultRequestHeaders.Add(
+                    "User-Agent",
+                    "Nocturne-CompatibilityProxy/1.0"
+                );
             }
         );
+        nightscout.AddForwardingResilience(TimeSpan.FromSeconds(proxyConfig.TimeoutSeconds));
+        nightscout.KeepNightscoutPathOutOfTelemetry();
+
+        services
+            .AddHttpClient(
+                ManualTestHttpClientName,
+                client =>
+                {
+                    client.Timeout = TimeSpan.FromSeconds(30);
+                    client.DefaultRequestHeaders.Add("User-Agent", "Nocturne-CompatibilityProxy/1.0");
+                }
+            )
+            .KeepNightscoutPathOutOfTelemetry();
 
         // Discrepancy Forwarding HTTP client
         var forwardingConfig = proxyConfig.DiscrepancyForwarding;
@@ -107,10 +113,27 @@ public static class CompatibilityProxyServiceExtensions
                     );
                 }
             )
-            .AddStandardResilienceHandler();
+            .AddForwardingResilience(TimeSpan.FromSeconds(forwardingConfig.TimeoutSeconds));
 
         return services;
     }
+
+    /// <summary>
+    /// The standard resilience handler with an attempt timeout of <paramref name="timeout"/>, the
+    /// same bound <c>HttpClient.Timeout</c> puts on the whole call, and a retry only for a
+    /// <see cref="RepeatableRequest"/>: a forwarded write is never marked, so it goes out once.
+    /// </summary>
+    private static IHttpStandardResiliencePipelineBuilder AddForwardingResilience(
+        this IHttpClientBuilder builder,
+        TimeSpan timeout
+    ) =>
+        builder.AddStandardResilienceHandler(options =>
+        {
+            options.Retry.ShouldHandle = RepeatableRequest.ShouldRetry;
+            options.AttemptTimeout.Timeout = timeout;
+            options.TotalRequestTimeout.Timeout = timeout;
+            options.CircuitBreaker.SamplingDuration = timeout * 2;
+        });
 }
 
 /// <summary>
@@ -205,10 +228,9 @@ public class CompatibilityProxyHealthCheck : IHealthCheck
             using var client = _httpClientFactory.CreateClient(clientName);
             client.Timeout = TimeSpan.FromSeconds(5); // Short timeout for health checks
 
-            using var response = await client.SendAsync(
-                new HttpRequestMessage(HttpMethod.Head, probe),
-                cancellationToken
-            );
+            using var head = new HttpRequestMessage(HttpMethod.Head, probe);
+            head.Options.Set(OutboundTelemetry.DisplayUrl, address.ShownBase);
+            using var response = await client.SendAsync(head, cancellationToken);
 
             return response.IsSuccessStatusCode;
         }

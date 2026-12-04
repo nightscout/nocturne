@@ -69,7 +69,7 @@ describe("buildAppNavigation", () => {
   it("withholds every owner surface from a public share", () => {
     const visible = titles(REPORTING_SHARE);
 
-    for (const owned of [...OWNER_ONLY, "People"]) {
+    for (const owned of [...OWNER_ONLY, "People", "Goals"]) {
       expect(visible).not.toContain(owned);
     }
   });
@@ -145,6 +145,15 @@ describe("buildAppNavigation", () => {
     expect(titles({ ...MEMBER, grantedScopes: ["reports.read"] })).toContain("Reports");
   });
 
+  it("offers Goals, after Reports, to a member holding reports.read, and to no one else", () => {
+    const visible = titles(MEMBER);
+    expect(visible.indexOf("Goals")).toBe(visible.indexOf("Reports") + 1);
+    expect(buildAppNavigation(MEMBER).find((item) => item.id === "goals")?.href).toBe("/goals");
+
+    expect(titles({ ...MEMBER, grantedScopes: ["glucose.read", "alerts.read"] })).not.toContain("Goals");
+    expect(titles(GUEST)).not.toContain("Goals");
+  });
+
   it("offers the platform group only to a platform admin", () => {
     expect(titles(MEMBER)).not.toContain("Platform");
     expect(titles({ ...MEMBER, isPlatformAdmin: true })).toContain("Platform");
@@ -169,8 +178,8 @@ describe("buildAppNavigation", () => {
     ]);
   });
 
-  it("leaves Teams out of the settings for the demo visitor", () => {
-    const hrefs = buildAppNavigation({ ...MEMBER, refusedAsDemoSubject: true })
+  it("leaves Teams out of the settings for a viewer who may not read teams", () => {
+    const hrefs = buildAppNavigation({ ...MEMBER, canReadTeams: false })
       .flatMap((item) => item.children ?? [])
       .map((child) => child.href);
 

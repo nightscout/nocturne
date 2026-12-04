@@ -29,6 +29,11 @@ import TeamsPage from "./+page.svelte";
 
 const teamId = "11111111-1111-1111-1111-111111111111";
 
+async function openCreate() {
+  await page.getByRole("button", { name: "Create team" }).click();
+  await expect.element(page.getByLabelText("Team name")).toHaveFocus();
+}
+
 describe("teams page", () => {
   beforeEach(() => {
     mocks.teams = { items: [{ id: teamId, name: "Clinic", kind: "manager" }], canCreate: true };
@@ -42,8 +47,19 @@ describe("teams page", () => {
     render(TeamsPage);
 
     const link = page.getByRole("link", { name: /Clinic/ });
-    await expect.element(link).toHaveAttribute("href", `/settings/teams/${teamId}`);
+    await expect.element(link).toHaveAttribute("href", `/people/teams/${teamId}`);
     await expect.element(page.getByText("Manager", { exact: true })).toBeVisible();
+  });
+
+  it("lists a team the person is staff of, with the staff badge", async () => {
+    mocks.teams = { items: [{ id: teamId, name: "Clinic", kind: "staff" }], canCreate: true };
+    render(TeamsPage);
+
+    await expect
+      .element(page.getByRole("link", { name: /Clinic/ }))
+      .toHaveAttribute("href", `/people/teams/${teamId}`);
+    await expect.element(page.getByText("Staff", { exact: true })).toBeVisible();
+    expect(page.getByText("Manager", { exact: true }).elements()).toHaveLength(0);
   });
 
   it("shows the kind the API sends, not a fixed one", async () => {
@@ -63,11 +79,43 @@ describe("teams page", () => {
     expect(page.getByRole("button", { name: "Create team" }).elements()).toHaveLength(0);
   });
 
+  it("lists the teams of the clinic persona of the demo", async () => {
+    pageState.data = {
+      refusedAsDemoSubject: true,
+      refusedStaffWritesAsDemoSubject: false,
+      demoPersona: "clinic",
+    };
+    mocks.teams = { items: [{ id: teamId, name: "Clinic", kind: "staff" }], canCreate: false };
+    render(TeamsPage);
+
+    await expect
+      .element(page.getByRole("link", { name: /Clinic/ }))
+      .toHaveAttribute("href", `/people/teams/${teamId}`);
+  });
+
   it("says so when the person is in no team", async () => {
     mocks.teams = { items: [], canCreate: true };
     render(TeamsPage);
 
-    await expect.element(page.getByText("You are not a member of a team.")).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "You are not a member of a team" })).toBeVisible();
+  });
+
+  it("opens the create form from the empty state", async () => {
+    mocks.teams = { items: [], canCreate: true };
+    render(TeamsPage);
+
+    await openCreate();
+    expect(page.getByRole("heading", { name: "You are not a member of a team" }).elements()).toHaveLength(0);
+  });
+
+  it("closes the create form on cancel", async () => {
+    render(TeamsPage);
+
+    await openCreate();
+    await page.getByRole("button", { name: "Cancel" }).click();
+
+    expect(page.getByLabelText("Team name").elements()).toHaveLength(0);
+    await expect.element(page.getByRole("button", { name: "Create team" })).toBeVisible();
   });
 
   it("offers the create control when the API says the person can create", async () => {
@@ -92,6 +140,7 @@ describe("teams page", () => {
     mocks.createTeam.mockResolvedValue({ id: "22222222-2222-2222-2222-222222222222", name: "Ward" });
     render(TeamsPage);
 
+    await openCreate();
     const create = page.getByRole("button", { name: "Create team" });
     await expect.element(create).toBeDisabled();
     await page.getByLabelText("Team name").fill("  Ward  ");
@@ -99,7 +148,7 @@ describe("teams page", () => {
 
     await vi.waitFor(() => expect(mocks.createTeam).toHaveBeenCalledWith({ name: "Ward" }));
     await vi.waitFor(() =>
-      expect(mocks.goto).toHaveBeenCalledWith("/settings/teams/22222222-2222-2222-2222-222222222222"),
+      expect(mocks.goto).toHaveBeenCalledWith("/people/teams/22222222-2222-2222-2222-222222222222"),
     );
   });
 
@@ -107,6 +156,7 @@ describe("teams page", () => {
     mocks.createTeam.mockImplementation(async () => error(429, "Too many requests"));
     render(TeamsPage);
 
+    await openCreate();
     await page.getByLabelText("Team name").fill("Ward");
     await page.getByRole("button", { name: "Create team" }).click();
 
@@ -121,6 +171,7 @@ describe("teams page", () => {
     });
     render(TeamsPage);
 
+    await openCreate();
     await page.getByLabelText("Team name").fill("Ward");
     await page.getByRole("button", { name: "Create team" }).click();
 

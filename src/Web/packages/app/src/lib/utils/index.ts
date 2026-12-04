@@ -2,19 +2,13 @@
 export {
   cn,
   copyToClipboard,
+  copyDeferredToClipboard,
   type WithoutChild,
   type WithoutChildren,
   type WithoutChildrenOrChild,
   type WithElementRef,
   type Prettify,
 } from "@nocturne/ui/utils";
-
-export interface DateRange {
-  /** ISO 8601 */
-  start: string;
-  /** ISO 8601 */
-  end: string;
-}
 
 /**
  * Base64-encode a string of any content.

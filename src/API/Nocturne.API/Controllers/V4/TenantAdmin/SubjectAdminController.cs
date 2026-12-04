@@ -1,8 +1,9 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Authorization;
-using Nocturne.Core.Contracts.Auth;
+using Nocturne.API.Extensions;
 using Nocturne.Core.Models.Authorization;
+using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Controllers.V4.TenantAdmin;
 
@@ -32,10 +33,14 @@ public class SubjectAdminController : ControllerBase
     /// Blocks self-demotion if the caller is the last platform admin.
     /// </summary>
     [HttpPut("{id:guid}/platform-admin")]
+    [RemoteCommand]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> SetPlatformAdmin(Guid id, [FromBody] SetPlatformAdminRequest request)
     {
         var subject = await _subjects.GetAsync(id, HttpContext.RequestAborted);
-        if (subject is null) return NotFound();
+        if (subject is null || !AccountOfThisServer.Is(subject.Kind)) return NotFound();
 
         if (!request.IsPlatformAdmin)
         {
@@ -43,11 +48,11 @@ public class SubjectAdminController : ControllerBase
             var adminCount = await _subjects.CountPlatformAdminsAsync(HttpContext.RequestAborted);
             if (adminCount <= 1 && subject.IsPlatformAdmin)
             {
-                return Conflict(new
-                {
-                    error = "last_platform_admin",
-                    message = "Cannot demote the last platform admin. Promote another user first."
-                });
+                return this.ProblemWithCode(
+                    "last_platform_admin",
+                    "Cannot demote the last platform admin. Promote another user first.",
+                    StatusCodes.Status409Conflict,
+                    "Conflict");
             }
         }
 

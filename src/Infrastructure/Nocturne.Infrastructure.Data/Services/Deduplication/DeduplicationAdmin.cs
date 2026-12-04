@@ -230,6 +230,7 @@ public sealed class DeduplicationAdmin(
                 run.Status.JobId, totals.Processed, totals.Groups, totals.Linked, totals.Duplicates);
             return null;
         }
+        // A fault once the job is stopping is not recorded, so the shutdown does not mark the run failed.
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             logger.LogError(ex, "Deduplication run {RunId} failed", run.Status.JobId);

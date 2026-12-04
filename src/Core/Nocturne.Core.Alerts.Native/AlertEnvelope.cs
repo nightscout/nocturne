@@ -78,9 +78,6 @@ public sealed record RustAlertRule
     [JsonPropertyName("condition_params")]
     public required JsonElement ConditionParams { get; init; }
 
-    [JsonPropertyName("hysteresis_minutes")]
-    public int HysteresisMinutes { get; init; }
-
     [JsonPropertyName("auto_resolve_enabled")]
     public bool AutoResolveEnabled { get; init; }
 
@@ -106,6 +103,46 @@ public sealed record RustAlertRule
     /// <summary>When the rule was last enabled (docs/alerts/engine-semantics.md §3).</summary>
     [JsonPropertyName("enabled_at")]
     public DateTime? EnabledAt { get; init; }
+
+    /// <summary>
+    /// The rules this one silences while it is open (docs/alerts/engine-semantics.md §6.5.6).
+    /// Replay reads it; an evaluation reads <see cref="RustEvaluateRequest.Supersession"/>.
+    /// </summary>
+    public List<Guid>? Supersedes { get; init; }
+
+    /// <summary>
+    /// How often the open alert is sent again, and the level each repeat reaches
+    /// (docs/alerts/engine-semantics.md §6.5.7); null repeats nothing. An invalid one is an
+    /// envelope error.
+    /// </summary>
+    public RustRenotify? Renotify { get; init; }
+}
+
+/// <summary>A rule's <c>renotify</c> in the engine's wire shape (docs/alerts/engine-semantics.md §6.5.7).</summary>
+public sealed record RustRenotify
+{
+    [JsonPropertyName("interval_minutes")]
+    public required int IntervalMinutes { get; init; }
+
+    public List<RustEscalationStep>? Steps { get; init; }
+}
+
+/// <summary>From the <c>after</c>th interval repeat on, the excursion is at <c>level</c>.</summary>
+public sealed record RustEscalationStep(
+    [property: JsonPropertyName("after")] int After,
+    [property: JsonPropertyName("level")] int Level);
+
+/// <summary>
+/// The stored <c>supersedes</c> relation and the rules with an excursion open, from which the
+/// engine decides whether a rule is silent (docs/alerts/engine-semantics.md §6.5.6).
+/// </summary>
+public sealed record RustSupersession
+{
+    /// <summary>Each rule's stored <c>supersedes</c>, keyed by the rule that declares it.</summary>
+    public required Dictionary<Guid, List<Guid>> Supersedes { get; init; }
+
+    /// <summary>The rules with an excursion open, active or in hysteresis.</summary>
+    public required List<Guid> Open { get; init; }
 }
 
 /// <summary>
@@ -152,6 +189,42 @@ public sealed record RustTrackerState
     /// </summary>
     [JsonPropertyName("held_since")]
     public DateTime? HeldSince { get; init; }
+
+    /// <summary>
+    /// The open excursion's first acknowledgement (docs/alerts/engine-semantics.md §6.5); present
+    /// only while one is open and acknowledged.
+    /// </summary>
+    [JsonPropertyName("acknowledged_at")]
+    public DateTime? AcknowledgedAt { get; init; }
+
+    /// <summary>The open excursion's snooze end, exclusive; present only while one is snoozed.</summary>
+    [JsonPropertyName("snoozed_until")]
+    public DateTime? SnoozedUntil { get; init; }
+
+    /// <summary>The open excursion's snoozes and extensions; the wire carries it only when above zero.</summary>
+    [JsonPropertyName("snooze_count")]
+    public int SnoozeCount { get; init; }
+
+    /// <summary>
+    /// Since when the engine has found the open excursion silent
+    /// (docs/alerts/engine-semantics.md §6.5.6); present only while it is.
+    /// </summary>
+    [JsonPropertyName("silenced_since")]
+    public DateTime? SilencedSince { get; init; }
+
+    /// <summary>
+    /// The open excursion's interval repeats (docs/alerts/engine-semantics.md §6.5.7); the wire
+    /// carries it only when above zero.
+    /// </summary>
+    [JsonPropertyName("renotify_count")]
+    public int RenotifyCount { get; init; }
+
+    /// <summary>
+    /// The instant the open excursion's next repeat is counted from: its last notification, or a
+    /// later resume from hysteresis. Present only while it has one.
+    /// </summary>
+    [JsonPropertyName("renotify_from")]
+    public DateTime? RenotifyFrom { get; init; }
 }
 
 /// <summary>Request envelope for <c>nocturne_alerts_evaluate</c>.</summary>
@@ -182,6 +255,9 @@ public sealed record RustEvaluateRequest
     /// </summary>
     [JsonPropertyName("include_leaves")]
     public bool IncludeLeaves { get; init; }
+
+    /// <summary>The relation and the open set an opening reads; null, no rule is silent.</summary>
+    public RustSupersession? Supersession { get; init; }
 }
 
 /// <summary>The fields every nocturne_alerts response envelope carries, success or error.</summary>
@@ -268,6 +344,20 @@ public sealed record RustRuleResult
     /// <summary>Present exactly when <see cref="Transition"/> is <see cref="RustTransition.Closed"/>.</summary>
     [JsonPropertyName("close_reason")]
     public RustCloseReason? CloseReason { get; init; }
+
+    /// <summary>
+    /// The opening was silent (docs/alerts/engine-semantics.md §6.5.6), so it is settled without a
+    /// send; the wire carries it only when true.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Silent { get; init; }
+
+    /// <summary>
+    /// The interval repeat this evaluation found due (docs/alerts/engine-semantics.md §6.5.7), a
+    /// <see cref="RustLifecycleOutcome.Renotify"/> with <see cref="RustLifecycleTransition.Interval"/>;
+    /// omitted when none was.
+    /// </summary>
+    public RustLifecycleTransition? Renotify { get; init; }
 
     /// <summary>
     /// This evaluation's hold reached the engine's bound, once per hold
@@ -610,6 +700,7 @@ public enum RustReplayEventKind
 {
     [JsonStringEnumMemberName("fired")] Fired,
     [JsonStringEnumMemberName("suppressed_by_dnd")] SuppressedByDnd,
+    [JsonStringEnumMemberName("superseded")] Superseded,
     [JsonStringEnumMemberName("hysteresis_started")] HysteresisStarted,
     [JsonStringEnumMemberName("hysteresis_resumed")] HysteresisResumed,
     [JsonStringEnumMemberName("closed")] Closed,

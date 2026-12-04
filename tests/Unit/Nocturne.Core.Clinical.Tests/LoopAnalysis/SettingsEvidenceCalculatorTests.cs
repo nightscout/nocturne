@@ -1,13 +1,11 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
-using Nocturne.Core.Clinical.Tests.Treatments;
 using Nocturne.Core.Clinical.Treatments;
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.Core.Clinical.Tests.LoopAnalysis;
 
@@ -34,12 +32,11 @@ public class SettingsEvidenceCalculatorTests
         return SettingsEvidenceCalculator.Calculate(inputs, mask, from, to, listEpisodes);
     }
 
-    private static TherapyTimeline Therapy(long from, long to, double isf = 40, double carbRatio = 10, double basal = 1, double dia = 4) =>
+    private static TherapyTimeline Therapy(long from, long to, double isf = 40, double carbRatio = 10, double dia = 4) =>
         new([new TherapySegment(from, to, new TherapySnapshot(
             dia, 30, Sydney, null, 0,
             [new ScheduleEntry { TimeAsSeconds = 0, Value = isf }],
-            [new ScheduleEntry { TimeAsSeconds = 0, Value = carbRatio }],
-            [new ScheduleEntry { TimeAsSeconds = 0, Value = basal }]))]);
+            [new ScheduleEntry { TimeAsSeconds = 0, Value = carbRatio }]))]);
 
     #region Recovery from a simulated loop
 
@@ -383,7 +380,9 @@ public class SettingsEvidenceCalculatorTests
                 Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), Mock.Of<IBasalSegmentService>(),
                 Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(), MockStateSpans.Empty().Object);
             var iob = IobCobSeries.Build(
-                    calculator, Mock.Of<ICobCalculator>(), boluses, [], temps, Timeline(), new ScheduledBasal(Timeline().BasalSegments(), []), null,
+                    calculator, Mock.Of<ICobCalculator>(), boluses, [], temps, PumpSuspensions.None, Timeline(),
+                    new ScheduledBasal(MockBasalSegments.Over(From - Day, To + Day, [new ScheduleEntry { TimeAsSeconds = 0, Value = 1 }], timeZoneId: Sydney.Id), []),
+                    null,
                     start, end, end, 5 * Minute)
                 .ToDictionary(t => t.Mills, t => t.Iob);
             Iob = t => iob[t];

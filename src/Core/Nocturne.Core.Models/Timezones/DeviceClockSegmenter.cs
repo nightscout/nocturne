@@ -122,12 +122,10 @@ public static class DeviceClockSegmenter
             return;
 
         var from = run.Min(o => o.CoversFromUtc ?? o.ObservedAtUtc);
-        if (preRunFloor is { } floor && from < floor)
-            from = floor;
+        from = TimeBounds.Later(from, preRunFloor);
 
         var lookbackCap = run[0].ObservedAtUtc.AddHours(-MaxCoversLookbackHours);
-        if (from < lookbackCap)
-            from = lookbackCap;
+        from = TimeBounds.Later(lookbackCap, from);
 
         var estimates = run.Where(o => o.IsEstimate).Select(o => o.OffsetMinutes).OrderBy(v => v).ToList();
         // Estimates carry the true value, so their median wins; a bound-only run corrects with its

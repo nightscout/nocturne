@@ -1,4 +1,5 @@
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Models;
 
 namespace Nocturne.API.Services.Alerts.Engines;
 
@@ -25,7 +26,7 @@ internal sealed class NotTrueRecordingFloor(TimeProvider time)
     {
         NotTrue = timers.NotTrue.ToDictionary(
             kv => kv.Key,
-            kv => kv.Value < Since ? Since : kv.Value,
+            kv => TimeBounds.Later(kv.Value, Since),
             StringComparer.Ordinal),
     };
 }

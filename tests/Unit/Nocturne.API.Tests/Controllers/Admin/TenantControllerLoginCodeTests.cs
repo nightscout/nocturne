@@ -72,7 +72,8 @@ public class TenantControllerLoginCodeTests : IDisposable
                 _auditContext.AsFactory(),
                 new HttpContextAccessor { HttpContext = httpContext },
                 new AuditContext(),
-                new Mock<ILogger<AuthAuditService>>().Object));
+                new Mock<ILogger<AuthAuditService>>().Object),
+            TimeProvider.System);
 
         _tenantService
             .Setup(s => s.GetByIdAsync(_tenantId, It.IsAny<CancellationToken>()))
@@ -213,6 +214,7 @@ public class TenantControllerLoginCodeTests : IDisposable
                 TenantId = _tenantId,
                 SubjectId = _memberSubjectId,
                 CodeHash = "consumed",
+                Purpose = LoginCodePurpose.Login,
                 ExpiresAt = DateTime.UtcNow.AddMinutes(5),
                 ConsumedAt = DateTime.UtcNow,
             },
@@ -222,6 +224,7 @@ public class TenantControllerLoginCodeTests : IDisposable
                 TenantId = _tenantId,
                 SubjectId = _memberSubjectId,
                 CodeHash = "expired",
+                Purpose = LoginCodePurpose.Login,
                 ExpiresAt = DateTime.UtcNow.AddMinutes(-1),
             });
         await _tenantContext.SaveChangesAsync();

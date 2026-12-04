@@ -18,7 +18,7 @@ namespace Nocturne.API.Tests.Integration;
 /// <c>/api/v1/entries</c> with the SHA1 of the secret in <c>api-secret</c>, and read with
 /// <c>fetchGlucose</c>'s <c>find[dateString]</c> range.
 /// </summary>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class LoopEntriesUploadIntegrationTests : ApiIntegrationTestBase
 {
@@ -29,9 +29,8 @@ public class LoopEntriesUploadIntegrationTests : ApiIntegrationTestBase
     {
         const string secret = "loop-uploader-secret";
         var hashed = Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(secret)));
-        await using (var conn = new NpgsqlConnection(await GetPostgresConnectionStringAsync()))
+        await using (var conn = await OpenPostgresAsync())
         {
-            await conn.OpenAsync();
             await AuthTestHelpers.SeedApiSecretGrantAsync(conn, Fixture.TenantId, Fixture.OwnerSubjectId, hashed);
         }
 

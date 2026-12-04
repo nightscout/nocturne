@@ -3,23 +3,23 @@
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import { onMount, onDestroy } from "svelte";
-  import {
-    getCompatibilityData,
-    getCompatibilityMetrics,
-    getCompatibilityAnalyses,
-  } from "./data.remote";
+  import { onMount } from "svelte";
+  import { getCompatibilityData } from "./data.remote";
   import { formatDateTimeCompact } from "#lib/utils/formatting.js";
-  import { formatElapsedMs } from "#lib/utils/duration.js";
-  import type { AnalysisListItemDto } from "#lib/api/index.js";
+  import { formatElapsedMs } from "#lib/utils/duration.svelte.js";
   import { getMatchTypeDisplay } from "#lib/utils/compatibility-match.js";
+  import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
+  import * as Card from "#lib/components/ui/card/index.js";
+  import { Label } from "#lib/components/ui/label/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
+  import * as Table from "#lib/components/ui/table/index.js";
 
-  // Get filter params from URL
+  const POLL_INTERVAL_MS = 5000;
+
   const urlParams = $derived({
     requestPath: page.url.searchParams.get("requestPath") || undefined,
     overallMatch: page.url.searchParams.get("overallMatch")
@@ -30,10 +30,8 @@
     skip: parseInt(page.url.searchParams.get("skip") || "0", 10),
   });
 
-  // Fetch data using remote function
   const compatibilityQuery = $derived(getCompatibilityData(urlParams));
 
-  // Use derived values for the fetched data to maintain reactivity
   const analyses = $derived(compatibilityQuery.current?.analyses ?? []);
   const metrics = $derived(
     compatibilityQuery.current?.metrics ?? {
@@ -46,19 +44,16 @@
   const config = $derived(compatibilityQuery.current?.config ?? { nightscoutUrl: "" });
   const filters = $derived(compatibilityQuery.current?.filters ?? { requestPath: "", requestMethod: "", overallMatch: "" });
 
-  // Mutable state
   let isPolling = $state(true);
-  let lastUpdate = $state(new Date());
-  let nocturneUrl = $state(""); // Auto-detected URL
+  let lastUpdate = $state<Date | null>(null);
+  let nocturneUrl = $state("");
 
-  // Local override for analyses when polling
-  let polledAnalyses = $state<AnalysisListItemDto[] | null>(null);
-  let polledMetrics = $state<typeof metrics | null>(null);
+  $effect(() => {
+    if (compatibilityQuery.current) lastUpdate = new Date();
+  });
 
-  // Polling interval (5 seconds)
-  let pollInterval: ReturnType<typeof setInterval> | null = null;
+  refreshOnVisible(() => void compatibilityQuery.refresh(), POLL_INTERVAL_MS, () => isPolling);
 
-  // Filter state - initialized from derived fetchedData
   let filterPath = $state("");
   let filterMethod = $state("");
   let filterMatch = $state("");
@@ -69,75 +64,29 @@
     { value: "2", label: "Major differences" },
     { value: "3", label: "Critical" },
   ];
-  let showCompatible = $state(false); // Hide compatible by default
+  let showCompatible = $state(false);
 
-  // Initialize filter state from fetched data
+  // The inputs take the filters the server accepted once per address. A refetch of the same address
+  // must not overwrite what the person has typed since.
+  let seededFor: string | undefined;
   $effect(() => {
+    const address = page.url.search;
+    if (!compatibilityQuery.current || address === seededFor) return;
+    seededFor = address;
     filterPath = filters.requestPath || "";
     filterMethod = filters.requestMethod || "";
     filterMatch = filters.overallMatch || "";
   });
 
-  // Helper to determine if analysis is compatible
   function isCompatible(matchType: number | undefined) {
     if (matchType === undefined) return false;
-    return matchType === 0 || matchType === 1; // Perfect or Minor Differences
+    return matchType === 0 || matchType === 1;
   }
 
-  // Poll for new data
-  async function pollData() {
-    try {
-      const filters = {
-        ...filterPath && { requestPath: filterPath },
-        ...filterMethod && { requestMethod: filterMethod },
-        ...filterMatch && { overallMatch: parseInt(filterMatch) },
-        count: 100,
-        skip: 0,
-      };
-
-      const [metricsResult, analysesResult] = await Promise.all([
-        getCompatibilityMetrics(),
-        getCompatibilityAnalyses(filters),
-      ]);
-
-      polledMetrics = metricsResult;
-      polledAnalyses = analysesResult;
-      lastUpdate = new Date();
-    } catch (err) {
-      console.error("Error polling data:", err);
-    }
-  }
-
-  // Start/stop polling
   onMount(() => {
-    // Auto-detect the Nocturne URL from the browser
-    if (typeof window !== "undefined") {
-      nocturneUrl = `${window.location.protocol}//${window.location.host}`;
-    }
-
-    if (isPolling) {
-      pollInterval = setInterval(pollData, 5000); // Poll every 5 seconds
-    }
+    nocturneUrl = `${window.location.protocol}//${window.location.host}`;
   });
 
-  onDestroy(() => {
-    if (pollInterval) {
-      clearInterval(pollInterval);
-    }
-  });
-
-  // Toggle polling
-  function togglePolling() {
-    isPolling = !isPolling;
-    if (isPolling) {
-      pollInterval = setInterval(pollData, 5000);
-    } else if (pollInterval) {
-      clearInterval(pollInterval);
-      pollInterval = null;
-    }
-  }
-
-  // Apply filters
   function applyFilters() {
     const params = new URLSearchParams(
       Object.entries({
@@ -149,7 +98,6 @@
     goto(resolve(`compatibility?${params.toString()}`));
   }
 
-  // Clear filters
   function clearFilters() {
     filterPath = "";
     filterMethod = "";
@@ -157,43 +105,40 @@
     goto(resolve('compatibility'));
   }
 
-  // Filtered analyses based on showCompatible
-  // Use polled data if available, otherwise use the derived fetched data
-  const activeAnalyses = $derived(polledAnalyses ?? analyses);
-  const activeMetrics = $derived(polledMetrics ?? metrics);
-
   let filteredAnalyses = $derived(
     showCompatible
-      ? activeAnalyses
-      : activeAnalyses.filter((a) => !isCompatible(a.overallMatch))
+      ? analyses
+      : analyses.filter((a) => !isCompatible(a.overallMatch))
   );
 
 </script>
 
 <div class="@container container mx-auto p-3 @md:p-6 space-y-6">
-  <!-- Header -->
   <div class="flex flex-col gap-3 @lg:flex-row @lg:justify-between @lg:items-center">
     <div class="flex items-center gap-3">
       <Link class="size-6 text-primary" />
       <h1 class="text-3xl font-bold">Compatibility testing</h1>
     </div>
     <div class="flex flex-wrap gap-2 items-center">
-      <span class="text-sm text-muted-foreground">
-        Last update: {formatDateTimeCompact(lastUpdate.toISOString())}
-      </span>
+      {#if lastUpdate}
+        <span class="text-sm text-muted-foreground">
+          Last update: {formatDateTimeCompact(lastUpdate.toISOString())}
+        </span>
+      {/if}
       <Button
         variant={isPolling ? "default" : "secondary"}
-        onclick={togglePolling}
+        onclick={() => (isPolling = !isPolling)}
       >
         {isPolling ? "Polling active" : "Polling paused"}
       </Button>
     </div>
   </div>
 
-  <!-- Configuration Card -->
-  <div class="bg-card rounded-lg shadow p-6">
-    <h2 class="text-xl font-semibold mb-4">Configuration</h2>
-    <div class="grid grid-cols-1 @lg:grid-cols-2 gap-4">
+  <Card.Root>
+    <Card.Header>
+      <Card.Title><h2 class="text-xl font-semibold">Configuration</h2></Card.Title>
+    </Card.Header>
+    <Card.Content class="grid grid-cols-1 @lg:grid-cols-2 gap-4">
       <div>
         <p class="text-sm text-muted-foreground">Nightscout URL</p>
         <p class="font-mono text-sm break-all">
@@ -204,107 +149,90 @@
         <p class="text-sm text-muted-foreground">Nocturne URL</p>
         <p class="font-mono text-sm break-all">{nocturneUrl || "Auto-detecting..."}</p>
       </div>
-    </div>
-  </div>
+    </Card.Content>
+  </Card.Root>
 
-  <!-- Metrics Cards -->
   <div class="grid grid-cols-1 @xl:grid-cols-2 @5xl:grid-cols-4 gap-4">
-    <div class="bg-card rounded-lg shadow p-6">
-      <h3 class="text-sm text-muted-foreground mb-2">
-        Total requests
-      </h3>
-      <p class="text-3xl font-bold">{activeMetrics.totalRequests || 0}</p>
-    </div>
-    <div class="bg-card rounded-lg shadow p-6">
-      <h3 class="text-sm text-muted-foreground mb-2">
-        Compatibility score
-      </h3>
+    <Card.Root size="sm">
+      <Card.Title variant="muted"><h3 class="text-sm font-normal">Total requests</h3></Card.Title>
+      <p class="text-3xl font-bold">{metrics.totalRequests || 0}</p>
+    </Card.Root>
+    <Card.Root size="sm">
+      <Card.Title variant="muted"><h3 class="text-sm font-normal">Compatibility score</h3></Card.Title>
       <p class="text-3xl font-bold">
-        {(activeMetrics.compatibilityScore || 0).toFixed(1)}%
+        {(metrics.compatibilityScore || 0).toFixed(1)}%
       </p>
-    </div>
-    <div class="bg-card rounded-lg shadow p-6">
-      <h3 class="text-sm text-muted-foreground mb-2">
-        Critical issues
-      </h3>
+    </Card.Root>
+    <Card.Root size="sm">
+      <Card.Title variant="muted"><h3 class="text-sm font-normal">Critical issues</h3></Card.Title>
       <p class="text-3xl font-bold text-destructive">
-        {activeMetrics.criticalDifferences || 0}
+        {metrics.criticalDifferences || 0}
       </p>
-    </div>
-    <div class="bg-card rounded-lg shadow p-6">
-      <h3 class="text-sm text-muted-foreground mb-2">
-        Avg response time
-      </h3>
+    </Card.Root>
+    <Card.Root size="sm">
+      <Card.Title variant="muted"><h3 class="text-sm font-normal">Avg response time</h3></Card.Title>
       <p class="text-3xl font-bold">
-        {formatElapsedMs(activeMetrics.averageNocturneResponseTime || 0)}
+        {formatElapsedMs(metrics.averageNocturneResponseTime || 0)}
       </p>
-    </div>
+    </Card.Root>
   </div>
 
-  <!-- Filters -->
-  <div class="bg-card rounded-lg shadow p-6">
-    <h2 class="text-xl font-semibold mb-4">Filters</h2>
-    <div class="grid grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-4 gap-4">
-      <div>
-        <label for="filterPath" class="block text-sm font-medium mb-1">
-          Request path
-        </label>
-        <Input
-          type="text"
-          id="filterPath"
-          bind:value={filterPath}
-          placeholder="/api/v1/entries"
-        />
+  <Card.Root>
+    <Card.Header>
+      <Card.Title><h2 class="text-xl font-semibold">Filters</h2></Card.Title>
+    </Card.Header>
+    <Card.Content class="space-y-4">
+      <div class="grid grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-4 gap-4">
+        <div>
+          <Label for="filterPath" class="mb-1">Request path</Label>
+          <Input
+            type="text"
+            id="filterPath"
+            bind:value={filterPath}
+            placeholder="/api/v1/entries"
+          />
+        </div>
+        <div>
+          <Label for="filterMethod" class="mb-1">Method</Label>
+          <Select.Root type="single" bind:value={filterMethod}>
+            <Select.Trigger id="filterMethod" class="w-full">
+              {filterMethod || "All"}
+            </Select.Trigger>
+            <Select.Content>
+              <Select.Item value="" label="All" />
+              <Select.Item value="GET" label="GET" />
+              <Select.Item value="POST" label="POST" />
+              <Select.Item value="PUT" label="PUT" />
+              <Select.Item value="DELETE" label="DELETE" />
+            </Select.Content>
+          </Select.Root>
+        </div>
+        <div>
+          <Label for="filterMatch" class="mb-1">Match type</Label>
+          <Select.Root type="single" bind:value={filterMatch}>
+            <Select.Trigger id="filterMatch" class="w-full">
+              {matchOptions.find((o) => o.value === filterMatch)?.label ?? "All"}
+            </Select.Trigger>
+            <Select.Content>
+              {#each matchOptions as option (option.value)}
+                <Select.Item value={option.value} label={option.label} />
+              {/each}
+            </Select.Content>
+          </Select.Root>
+        </div>
+        <div class="flex items-end gap-2">
+          <Button onclick={applyFilters}>Apply</Button>
+          <Button variant="secondary" onclick={clearFilters}>Clear</Button>
+        </div>
       </div>
-      <div>
-        <label for="filterMethod" class="block text-sm font-medium mb-1">
-          Method
-        </label>
-        <Select.Root type="single" bind:value={filterMethod}>
-          <Select.Trigger id="filterMethod" class="w-full">
-            {filterMethod || "All"}
-          </Select.Trigger>
-          <Select.Content>
-            <Select.Item value="" label="All" />
-            <Select.Item value="GET" label="GET" />
-            <Select.Item value="POST" label="POST" />
-            <Select.Item value="PUT" label="PUT" />
-            <Select.Item value="DELETE" label="DELETE" />
-          </Select.Content>
-        </Select.Root>
-      </div>
-      <div>
-        <label for="filterMatch" class="block text-sm font-medium mb-1">
-          Match type
-        </label>
-        <Select.Root type="single" bind:value={filterMatch}>
-          <Select.Trigger id="filterMatch" class="w-full">
-            {matchOptions.find((o) => o.value === filterMatch)?.label ?? "All"}
-          </Select.Trigger>
-          <Select.Content>
-            {#each matchOptions as option (option.value)}
-              <Select.Item value={option.value} label={option.label} />
-            {/each}
-          </Select.Content>
-        </Select.Root>
-      </div>
-      <div class="flex items-end gap-2">
-        <Button onclick={applyFilters}>Apply</Button>
-        <Button variant="secondary" onclick={clearFilters}>Clear</Button>
-      </div>
-    </div>
-    <div class="mt-4">
-      <label class="flex items-center gap-2">
+      <Label variant="option">
         <Checkbox bind:checked={showCompatible} />
-        <span class="text-sm">
-          Show compatible requests (perfect & minor differences)
-        </span>
-      </label>
-    </div>
-  </div>
+        Show compatible requests (perfect & minor differences)
+      </Label>
+    </Card.Content>
+  </Card.Root>
 
-  <!-- Analyses Table -->
-  <div class="bg-card rounded-lg shadow overflow-hidden">
+  <Card.Root size="flush">
     <div class="px-6 py-4 border-b">
       <h2 class="text-xl font-semibold">
         Recent requests ({filteredAnalyses.length}{showCompatible
@@ -312,114 +240,83 @@
           : " incompatible"})
       </h2>
     </div>
-    <div class="overflow-x-auto">
-      <table class="w-full">
-        <thead class="bg-muted/50">
-          <tr>
-            <th
-              class="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase"
-            >
-              Time
-            </th>
-            <th
-              class="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase"
-            >
-              Method
-            </th>
-            <th
-              class="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase"
-            >
-              Path
-            </th>
-            <th
-              class="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase"
-            >
-              Status
-            </th>
-            <th
-              class="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase"
-            >
-              Match
-            </th>
-            <th
-              class="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase"
-            >
-              Issues
-            </th>
-            <th
-              class="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase"
-            >
-              Response time
-            </th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-border">
-          {#each filteredAnalyses as analysis (analysis.id)}
-            {@const matchType = getMatchTypeDisplay(analysis.overallMatch)}
-            {@const compatible = isCompatible(analysis.overallMatch)}
-            <tr
-              class="hover:bg-muted/50 cursor-pointer transition {compatible ? 'opacity-60' : ''}"
-              onclick={() => goto(resolve(`compatibility/${analysis.id}`))}
-            >
-              <td class="px-6 py-4 whitespace-nowrap text-sm">{formatDateTimeCompact(analysis.analysisTimestamp)}</td>
+    <Table.Root>
+      <Table.Header>
+        <Table.Row>
+          <Table.Head>Time</Table.Head>
+          <Table.Head>Method</Table.Head>
+          <Table.Head>Path</Table.Head>
+          <Table.Head>Status</Table.Head>
+          <Table.Head>Match</Table.Head>
+          <Table.Head>Issues</Table.Head>
+          <Table.Head>Response time</Table.Head>
+        </Table.Row>
+      </Table.Header>
+      <Table.Body>
+        {#each filteredAnalyses as analysis (analysis.id)}
+          {@const matchType = getMatchTypeDisplay(analysis.overallMatch)}
+          {@const cellVariant = isCompatible(analysis.overallMatch) ? "muted" : "default"}
+          {@const href = resolve(`compatibility/${analysis.id}`)}
+          <Table.Row
+            class="cursor-pointer"
+            onclick={(e) => {
+              if (e.target instanceof Element && e.target.closest("a")) return;
+              goto(href);
+            }}
+          >
+            <Table.Cell variant={cellVariant}>
+              <a {href} class="hover:underline">{formatDateTimeCompact(analysis.analysisTimestamp)}</a>
+            </Table.Cell>
+            <Table.Cell variant={cellVariant} class="font-mono">{analysis.requestMethod}</Table.Cell>
+            <Table.Cell variant={cellVariant} class="max-w-md truncate font-mono">{analysis.requestPath}</Table.Cell>
+            <Table.Cell variant={cellVariant}>
+              <span class="font-mono">{analysis.nightscoutStatusCode || "N/A"}</span>
 
-              <td
-                class="px-6 py-4 whitespace-nowrap text-sm font-mono"
-              >{analysis.requestMethod}</td>
-
-              <td
-                class="px-6 py-4 text-sm font-mono truncate max-w-md"
-              >{analysis.requestPath}</td>
-
-              <td class="px-6 py-4 whitespace-nowrap text-sm">
-                <span class="font-mono">{analysis.nightscoutStatusCode || "N/A"}</span>
-
-                {#if analysis.nightscoutStatusCode !== analysis.nocturneStatusCode}
-                  <span class="text-destructive">≠</span>
-                  <span class="font-mono">
-                    {analysis.nocturneStatusCode || "N/A"}
-                  </span>
-                {/if}
-              </td>
-              <td class="px-6 py-4 whitespace-nowrap">
-                <span
-                  class="px-2 py-1 text-xs font-semibold rounded-full {matchType.class}"
-                >
-                  {matchType.label}
+              {#if analysis.nightscoutStatusCode !== analysis.nocturneStatusCode}
+                <span class="text-destructive">≠</span>
+                <span class="font-mono">
+                  {analysis.nocturneStatusCode || "N/A"}
                 </span>
-              </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm">
-                {#if (analysis.criticalDiscrepancyCount ?? 0) > 0}
-                  <span class="text-destructive font-semibold">
-                    {analysis.criticalDiscrepancyCount} critical
-                  </span>
-                {:else if (analysis.majorDiscrepancyCount ?? 0) > 0}
-                  <span class="text-warning font-semibold">
-                    {analysis.majorDiscrepancyCount} major
-                  </span>
-                {:else if (analysis.minorDiscrepancyCount ?? 0) > 0}
-                  <span class="text-info">
-                    {analysis.minorDiscrepancyCount} minor
-                  </span>
-                {:else}
-                  <span class="text-success">None</span>
-                {/if}
-              </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm font-mono">
-                <div class="flex gap-2">
-                  <span title="Nightscout">
-                    NS: {formatElapsedMs(analysis.nightscoutResponseTimeMs || 0)}
-                  </span>
-                  <span title="Nocturne">
-                    NC: {formatElapsedMs(analysis.nocturneResponseTimeMs || 0)}
-                  </span>
-                </div>
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
+              {/if}
+            </Table.Cell>
+            <Table.Cell variant={cellVariant}>
+              <span
+                class="px-2 py-1 text-xs font-semibold rounded-full {matchType.class}"
+              >
+                {matchType.label}
+              </span>
+            </Table.Cell>
+            <Table.Cell variant={cellVariant}>
+              {#if (analysis.criticalDiscrepancyCount ?? 0) > 0}
+                <span class="text-destructive font-semibold">
+                  {analysis.criticalDiscrepancyCount} critical
+                </span>
+              {:else if (analysis.majorDiscrepancyCount ?? 0) > 0}
+                <span class="text-warning font-semibold">
+                  {analysis.majorDiscrepancyCount} major
+                </span>
+              {:else if (analysis.minorDiscrepancyCount ?? 0) > 0}
+                <span class="text-info">
+                  {analysis.minorDiscrepancyCount} minor
+                </span>
+              {:else}
+                <span class="text-success">None</span>
+              {/if}
+            </Table.Cell>
+            <Table.Cell variant={cellVariant} class="font-mono">
+              <div class="flex gap-2">
+                <span title="Nightscout">
+                  NS: {formatElapsedMs(analysis.nightscoutResponseTimeMs || 0)}
+                </span>
+                <span title="Nocturne">
+                  NC: {formatElapsedMs(analysis.nocturneResponseTimeMs || 0)}
+                </span>
+              </div>
+            </Table.Cell>
+          </Table.Row>
+        {/each}
+      </Table.Body>
+    </Table.Root>
     {#if filteredAnalyses.length === 0}
       <!-- Outside the scrolling table, so the text wraps to the card's width. -->
       <EmptyState
@@ -428,5 +325,5 @@
         body="Make sure the compatibility proxy service is running and receiving traffic."
       />
     {/if}
-  </div>
+  </Card.Root>
 </div>

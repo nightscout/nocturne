@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Options;
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Jobs;
@@ -21,7 +22,8 @@ namespace Nocturne.API.Services.Jobs;
 /// process has are claimed, so during a rolling deploy each version runs only the jobs it knows.
 /// </para>
 /// <para>
-/// A run that throws keeps its cursor and is due again after <see cref="Backoff"/>. A run that throws
+/// A run that throws keeps its cursor and is due again after <see cref="Backoff"/>, or, once it has failed
+/// <see cref="IScheduledJob.MaxAttempts"/> times, is not due again until requested. A run that throws
 /// once shutdown has begun, whatever it throws, is not a failure: it releases its lease and keeps its
 /// due time and cursor, so the next holder resumes at once.
 /// Each run gets a scope of its own for its row's tenant, reading as no one and system-attributed as
@@ -101,9 +103,9 @@ public sealed class JobScheduler : BackgroundService
     /// </summary>
     internal static TimeSpan Backoff(int attempts, TimeSpan cap)
     {
-        var limit = cap < IScheduledJob.DefaultMaxBackoff ? cap : IScheduledJob.DefaultMaxBackoff;
+        var limit = TimeBounds.Shorter(cap, IScheduledJob.DefaultMaxBackoff);
         var wait = FirstBackoff * Math.Pow(2, Math.Clamp(attempts - 1, 0, 30));
-        return wait < limit ? wait : limit;
+        return TimeBounds.Shorter(wait, limit);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -127,7 +129,7 @@ public sealed class JobScheduler : BackgroundService
 
                     await PollAsync(stoppingToken);
                 }
-                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+                catch (Exception ex) when (CallerCancellation.IsNot(ex, stoppingToken))
                 {
                     _logger.LogError(ex, "The job scheduler could not read the job ledger");
                 }
@@ -180,6 +182,7 @@ public sealed class JobScheduler : BackgroundService
 
         var room = new Dictionary<string, int>(StringComparer.Ordinal);
         var groups = new Dictionary<string, string>(StringComparer.Ordinal);
+        var activeTenantsOnly = new HashSet<string>(StringComparer.Ordinal);
         foreach (var job in _jobs.Values)
         {
             var left = job.MaxConcurrency - _runningByGroup.GetValueOrDefault(job.ConcurrencyGroup);
@@ -187,13 +190,15 @@ public sealed class JobScheduler : BackgroundService
                 continue;
             room[job.Name] = left;
             groups[job.Name] = job.ConcurrencyGroup;
+            if (job.SkipsInactiveTenants)
+                activeTenantsOnly.Add(job.Name);
         }
 
         if (room.Count == 0)
             return 0;
 
         var now = _time.GetUtcNow();
-        var leases = await _ledger.ClaimDueAsync(Holder, room, groups, free, now, now + LeaseLength, ct);
+        var leases = await _ledger.ClaimDueAsync(Holder, room, groups, activeTenantsOnly, free, now, now + LeaseLength, ct);
         Volatile.Write(
             ref _backlog,
             leases.Count == free
@@ -265,12 +270,24 @@ public sealed class JobScheduler : BackgroundService
             }
             else if (thrown is not null)
             {
-                _logger.LogWarning(thrown, "Scheduled job {Job} failed for tenant {TenantId}", lease.Job, lease.Tenant?.TenantId);
+                var attempts = lease.Attempts + 1;
+                var givesUp = attempts >= job.MaxAttempts;
+                if (givesUp)
+                {
+                    _logger.LogError(
+                        thrown, "Scheduled job {Job} failed {Attempts} times for tenant {TenantId}; giving its row up",
+                        lease.Job, attempts, lease.Tenant?.TenantId);
+                }
+                else
+                {
+                    _logger.LogWarning(thrown, "Scheduled job {Job} failed for tenant {TenantId}", lease.Job, lease.Tenant?.TenantId);
+                }
+
                 var error = $"{thrown.GetType().Name}: {thrown.Message}";
                 await _ledger.FailAsync(
                     lease,
                     error.Length > MaxErrorLength ? error[..MaxErrorLength] : error,
-                    _time.GetUtcNow() + Backoff(lease.Attempts + 1, job.MaxBackoff),
+                    givesUp ? null : _time.GetUtcNow() + Backoff(attempts, job.MaxBackoff),
                     CancellationToken.None);
             }
             else
@@ -314,6 +331,7 @@ public sealed class JobScheduler : BackgroundService
                 if (await _ledger.ExtendLeaseAsync(lease, _time.GetUtcNow() + LeaseLength, ct))
                     continue;
             }
+            // After the run ends a fault is expected and not worth a warning; the clause below returns quietly.
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 _logger.LogWarning(ex, "Could not renew the lease of scheduled job {Job}; retrying at the next beat", lease.Job);
