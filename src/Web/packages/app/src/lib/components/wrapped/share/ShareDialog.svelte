@@ -383,7 +383,8 @@
    */
   function holdKeys(event: KeyboardEvent) {
     if (!open) return;
-    // The More menu opens outside the view and handles its own keys: Escape closes only the menu.
+    // The More menu opens outside the view and handles its own keys (Escape closes only the menu);
+    // it holds the rest back at its root, as the view does.
     if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
     if (event.key === KEY_CLOSE) {
       event.preventDefault();
@@ -520,7 +521,7 @@
                     </Button>
                   {/snippet}
                 </DropdownMenu.Trigger>
-                <DropdownMenu.Content portalProps={{ to: theme }} align="end" onCloseAutoFocus={afterMenu}>
+                <DropdownMenu.Content portalProps={{ to: theme }} align="end" onCloseAutoFocus={afterMenu} onkeydown={holdInside}>
                   <DropdownMenu.Group>
                     <DropdownMenu.GroupHeading>Post the link on</DropdownMenu.GroupHeading>
                     {#each intents as intent (intent.platform)}

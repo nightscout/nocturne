@@ -517,7 +517,7 @@ describe("ShareDialog: the public link", () => {
     }
   });
 
-  it("leaves the More menu its keys: Escape closes only the menu, and Space chooses", async () => {
+  it("leaves the More menu its keys and keeps the story's from the story: Escape closes only the menu, and Space chooses", async () => {
     const opened = vi.spyOn(window, "open").mockReturnValue(null);
     drawn.links = [linkOf()];
     render(ShareDialog, { entry: kit, story });
@@ -531,6 +531,10 @@ describe("ShareDialog: the public link", () => {
     await expect.element(dialog()).toBeVisible();
 
     await more.click();
+    storyKeys = [];
+    for (const key of ["{ArrowRight}", "{ArrowLeft}", "{PageDown}", "{PageUp}"]) await userEvent.keyboard(key);
+    expect(storyKeys).toEqual([]);
+    await expect.element(page.getByRole("menu")).toBeVisible();
     (page.getByRole("menuitem", { name: "Bluesky" }).element() as HTMLElement).focus();
     await userEvent.keyboard(" ");
     expect(opened).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("bsky.app"), "_blank", "noopener,noreferrer");
