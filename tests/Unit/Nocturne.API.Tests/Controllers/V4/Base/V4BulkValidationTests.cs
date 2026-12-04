@@ -286,7 +286,7 @@ public class V4BulkValidationTests
 
         Rejected(result.Result, "Bulk operations are limited to 1000 activity records per request");
         service.Verify(
-            s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()),
+            s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -299,7 +299,7 @@ public class V4BulkValidationTests
 
         Rejected(result.Result, "Activity data is required");
         service.Verify(
-            s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()),
+            s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -546,7 +546,7 @@ public class V4BulkValidationTests
 
         Rejected(result.Result, "Activity at index 0 is invalid: Type: The length of 'Type' must be 100 characters or fewer. You entered 101 characters.");
         service.Verify(
-            s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()),
+            s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 

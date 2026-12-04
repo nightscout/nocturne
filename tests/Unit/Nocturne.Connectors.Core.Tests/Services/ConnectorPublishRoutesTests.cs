@@ -68,7 +68,7 @@ public class ConnectorPublishRoutesTests
         new(typeof(Entry), PublishOriginFamily.Glucose, "PublishRecentEntriesAsync"),
         new(typeof(Treatment), PublishOriginFamily.Treatment, "PublishRecentTreatmentsAsync"),
         new(typeof(DeviceStatus), PublishOriginFamily.Device, "PublishRecentDeviceStatusAsync"),
-        new(typeof(Activity), PublishOriginFamily.Live, "PublishRecentActivityAsync"),
+        new(typeof(Activity), PublishOriginFamily.Activity, "PublishRecentActivityAsync"),
     ];
 
     private static readonly Expected[] Expectations =
@@ -90,7 +90,7 @@ public class ConnectorPublishRoutesTests
         new(typeof(Profile), [SyncDataType.Profiles], PublishOriginFamily.Live, "PublishProfilesAsync"),
         new(typeof(Food), [SyncDataType.Food], PublishOriginFamily.Live, "PublishFoodAsync"),
         new(typeof(ConnectorFoodEntryImport), [SyncDataType.Food], PublishOriginFamily.Live, "PublishConnectorFoodEntriesAsync"),
-        new(typeof(Activity), [SyncDataType.Activity], PublishOriginFamily.Live, "PublishActivityAsync"),
+        new(typeof(Activity), [SyncDataType.Activity], PublishOriginFamily.Activity, "PublishActivityAsync"),
         new(typeof(StateSpan), [SyncDataType.StateSpans], PublishOriginFamily.Live, "PublishStateSpansAsync"),
         new(typeof(ProfileActivation), [SyncDataType.StateSpans], PublishOriginFamily.Live, "PublishProfileActivationsAsync"),
         new(typeof(BodyWeight), [SyncDataType.BodyWeight], PublishOriginFamily.Activity, "PublishBodyWeightsAsync"),
@@ -406,9 +406,11 @@ public class ConnectorPublishRoutesTests
     }
 
     [Theory]
+    [InlineData(typeof(Activity), "PublishActivityAsync", false, WriteOrigin.Backfill)]
     [InlineData(typeof(BodyWeight), "PublishBodyWeightsAsync", false, WriteOrigin.Backfill)]
     [InlineData(typeof(StepCount), "PublishStepCountsAsync", false, WriteOrigin.Backfill)]
     [InlineData(typeof(HeartRate), "PublishHeartRatesAsync", false, WriteOrigin.Backfill)]
+    [InlineData(typeof(Activity), "PublishActivityAsync", true, WriteOrigin.Live)]
     [InlineData(typeof(BodyWeight), "PublishBodyWeightsAsync", true, WriteOrigin.Live)]
     [InlineData(typeof(StepCount), "PublishStepCountsAsync", true, WriteOrigin.Live)]
     [InlineData(typeof(HeartRate), "PublishHeartRatesAsync", true, WriteOrigin.Live)]
