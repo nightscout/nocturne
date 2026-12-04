@@ -67,6 +67,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         await using var db = await contexts.CreateAsync(ct);
         return await LinkedRecordTypes.UnderWriteLockAsync(db, async token =>
         {
+            await db.PlanForEachArrayAsync(records.Count, token);
             // The stream lock before the first glucose link is written: the order GlucoseStreamFlags states.
             if (recordType == RecordType.SensorGlucose)
                 await GlucoseStreamFlags.LockAsync(db, token);
