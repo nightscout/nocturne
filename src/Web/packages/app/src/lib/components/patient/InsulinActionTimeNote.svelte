@@ -66,6 +66,10 @@
       board and predictions. Once a rapid-acting insulin is set in Devices, its
       action time is used instead.
     {/if}
+  {:else if insulin && actionTime.insulinNotPrimary}
+    {insulin} is not the primary insulin, so Nocturne cannot calculate insulin on
+    board or predictions. Make {insulin} the primary insulin in Devices to use its
+    action time.
   {:else if insulin}
     {insulin} has no action time, so Nocturne cannot calculate insulin on board or
     predictions. Set its action time in Devices.
