@@ -795,6 +795,17 @@ public static class Scope
     }
 
     /// <summary>
+    /// Every scope in <see cref="ValidRequestScopes"/> that <see cref="ValidateDelegation"/> lets a
+    /// holder of <paramref name="heldScopes"/> delegate.
+    /// </summary>
+    /// <param name="heldScopes">The resolved scopes the scopes are judged against.</param>
+    public static List<string> DelegableWithin(IEnumerable<string> heldScopes)
+    {
+        var held = heldScopes.ToHashSet(StringComparer.Ordinal);
+        return ValidRequestScopes.Where(scope => ValidateDelegation([scope], held) is null).ToList();
+    }
+
+    /// <summary>
     /// The part of a client's request an approver can delegate. Unlike
     /// <see cref="ValidateDelegation"/> this narrows instead of refusing: the scope list on a consent
     /// is the client's ask, not the approver's, and approving it grants what the approver holds.

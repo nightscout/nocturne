@@ -54,6 +54,12 @@ vi.mock("#lib/api/generated/directGrants.generated.remote.js", () => ({
   create: mocks.createToken,
   revoke: mocks.revokeToken,
   keep: vi.fn(),
+  getScopeOptions: () => ({
+    current: {
+      delegableScopes: ["health.read", "health.readwrite"],
+      coverage: [],
+    },
+  }),
 }));
 vi.mock("#lib/api/generated/clientDevices.generated.remote.js", () => ({
   getDevices: () => ({ current: [] }),
