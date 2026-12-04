@@ -1,10 +1,9 @@
-using System.Data.Common;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Configuration;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 
@@ -98,6 +97,46 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
         statements.FindLastIndex(IsArrayFilter).Should().BeGreaterThan(plan, "the member info read follows the setting");
     }
 
+    [Fact]
+    public async Task ALinkerChunkOfAHashedArrayOfRecords_PlansBeforeItsFirstArrayFilter()
+    {
+        var statements = await LinkerStatementsAsync(ArrayFilterPlans.HashedArrayLength + 3);
+
+        var firstArrayFilter = statements.FindIndex(IsArrayFilter);
+        firstArrayFilter.Should().BeGreaterThan(-1, "the chunk asks which of its records are already linked");
+        var plan = statements.FindIndex(IsPlanSetting);
+        plan.Should().BeGreaterThan(-1).And.BeLessThan(firstArrayFilter);
+    }
+
+    [Fact]
+    public async Task ALinkerChunkOfFewerRecordsThanAHashedArray_SetsNoPlan()
+    {
+        var statements = await LinkerStatementsAsync(ArrayFilterPlans.HashedArrayLength - 1);
+
+        statements.Should().Contain(s => IsArrayFilter(s));
+        statements.Should().NotContain(s => IsPlanSetting(s));
+    }
+
+    private async Task<List<string>> LinkerStatementsAsync(int records)
+    {
+        var tenant = Guid.NewGuid();
+        await db.SeedAsync(tenant, records);
+        await using var source = RuntimePool();
+        await using var conn = await OpenAsync(source, tenant);
+        var recorder = new StatementRecorder();
+        var options = new DbContextOptionsBuilder<NocturneDbContext>().UseNpgsql(conn).AddInterceptors(recorder).Options;
+        await using var ctx = new NocturneDbContext(options) { TenantId = tenant };
+        var stored = await ctx.SensorGlucose.AsNoTracking().Where(g => g.DataSource == "source-a").ToListAsync();
+        var inputs = stored
+            .Select(g => new DeduplicationInput(g.Id, g.Timestamp.ToMills(), g.DataSource!, MatchCriteriaMapper.From(g)))
+            .ToList();
+        inputs.Should().HaveCount(records);
+        recorder.Clear();
+
+        await DeduplicationModules.Linker(ctx.AsFactory()).DeduplicateBatchAsync(RecordType.SensorGlucose, inputs);
+        return recorder.All.ToList();
+    }
+
     private async Task<List<string>> FullRunStatementsAsync(int groups, RecordType recordType)
     {
         var tenant = Guid.NewGuid();
@@ -111,7 +150,7 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
             .Options) { TenantId = tenant };
 
         await DeduplicationModules.Reconciler(ctx.AsFactory()).MergeAllAsync(recordType, default);
-        return recorder.Statements;
+        return recorder.All.ToList();
     }
 
     private static bool IsPlanSetting(string statement) =>
@@ -119,35 +158,6 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
 
     private static bool IsArrayFilter(string statement) =>
         statement.Contains("= ANY (", StringComparison.Ordinal) || statement.Contains("unnest(", StringComparison.Ordinal);
-
-    private sealed class StatementRecorder : DbCommandInterceptor
-    {
-        public List<string> Statements { get; } = [];
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default)
-        {
-            Statements.Add(command.CommandText);
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
-
-        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
-            CancellationToken cancellationToken = default)
-        {
-            Statements.Add(command.CommandText);
-            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
-        }
-
-        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<object> result,
-            CancellationToken cancellationToken = default)
-        {
-            Statements.Add(command.CommandText);
-            return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
-        }
-    }
 
     [Theory]
     [InlineData(true)]
