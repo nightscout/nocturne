@@ -41,20 +41,20 @@ You must have a paid Apple Developer Program membership.
 Apple groups a Services ID under a primary App ID. If you already have an App ID with Sign in
 with Apple, use it and go to step 3.
 
-1. Go to **Certificates, Identifiers & Profiles > Identifiers** and click **+**.
+1. Go to **Certificates, Identifiers & Profiles > Identifiers** and select **+**.
 2. Select **App IDs**, then **App**.
 3. Type a description and a bundle ID, for example `com.example.nocturne`.
 4. Under **Capabilities**, select **Sign in with Apple**.
-5. Click **Continue**, then **Register**.
+5. Select **Continue**, then **Register**.
 
 ## 3. Make a Services ID
 
 The Services ID is the client ID that Nocturne gives to Apple.
 
-1. In **Identifiers**, click **+**, select **Services IDs** and click **Continue**.
+1. In **Identifiers**, select **+**, then **Services IDs**, then **Continue**.
 2. Type a description and an identifier, for example `com.example.nocturne.signin`.
-3. Click **Continue**, then **Register**.
-4. Open the new Services ID. Select **Sign in with Apple** and click **Configure**.
+3. Select **Continue**, then **Register**.
+4. Open the new Services ID. Select **Sign in with Apple**, then **Configure**.
 5. Set **Primary App ID** to the App ID from step 2.
 6. Under **Domains and Subdomains**, add your Nocturne domain, for example `your-instance.com`.
 7. Under **Return URLs**, add:
@@ -63,7 +63,7 @@ The Services ID is the client ID that Nocturne gives to Apple.
 https://your-instance.com/api/auth/oidc/apple/callback
 ```
 
-8. Click **Next**, then **Done**, then **Save**.
+8. Select **Next**, then **Done**, then **Save**.
 
 <Callout type="tip" title="One URL for all tenants">
 
@@ -74,12 +74,12 @@ https://your-instance.com/api/auth/oidc/apple/callback
 
 ## 4. Make a private key
 
-1. Go to **Keys** and click **+**.
-2. Type a key name and select **Sign in with Apple**. Click **Configure** and select the App ID
+1. Go to **Keys** and select **+**.
+2. Type a key name and select **Sign in with Apple**. Select **Configure** and select the App ID
    from step 2.
-3. Click **Continue**, then **Register**.
+3. Select **Continue**, then **Register**.
 4. Write down the **Key ID**. It has 10 characters.
-5. Click **Download** to get the `.p8` file. You can download it only one time. Keep it safe.
+5. Select **Download** to get the `.p8` file. You can download it only one time. Keep it safe.
 
 ## 5. Add the server-to-server notification endpoint
 
@@ -87,14 +87,14 @@ Apple tells Nocturne when a user stops using Sign in with Apple with your app, o
 Apple Account. Nocturne then ends that user's sessions.
 
 1. Go to **Identifiers** and open the App ID from step 2.
-2. Next to **Sign in with Apple**, click **Edit** (or **Configure**).
+2. Next to **Sign in with Apple**, select **Edit** (or **Configure**).
 3. Under **Server-to-Server Notification Endpoint**, type:
 
 ```
 https://your-instance.com/api/auth/oidc/apple/notifications
 ```
 
-4. Click **Save**.
+4. Select **Save**.
 
 Apple addresses notifications to the App ID, not to the Services ID. Set **Primary App ID** in
 step 6. If you do not, Nocturne refuses the notifications.
@@ -107,7 +107,7 @@ step 6. If you do not, Nocturne refuses the notifications.
 
 1. Sign in to your Nocturne instance as a platform admin.
 2. Go to **Settings > Administration** (`/settings/admin`) and open the **Identity Providers** tab.
-3. Click **Add Provider** and set **Type** to **Sign in with Apple**. Nocturne fills in the
+3. Select **Add Provider** and set **Type** to **Sign in with Apple**. Nocturne fills in the
    issuer, scopes, icon and button color.
 4. Fill in:
 
@@ -120,7 +120,7 @@ step 6. If you do not, Nocturne refuses the notifications.
 | **Primary App ID** | The bundle ID of the App ID from step 2 |
 | **Private key** | All of the `.p8` file from step 4, including the `BEGIN` and `END` lines |
 
-5. Click **Save**.
+5. Select **Save**.
 
 ### Option B: configuration
 
@@ -156,8 +156,8 @@ Oidc__Providers__0__ClientSecret="$(cat AuthKey_F6G7H8I9J0.p8)"
 
 ## 7. Test it
 
-1. Open your Nocturne login page in a private window.
-2. Click **Sign in with Apple**.
+1. Open your Nocturne sign-in page in a private window.
+2. Select **Sign in with Apple**.
 3. Sign in with your Apple Account. Apple asks if it can share your name and email.
 4. If that Apple Account already has a Nocturne account, Apple sends you back to Nocturne and you are signed in.
 
