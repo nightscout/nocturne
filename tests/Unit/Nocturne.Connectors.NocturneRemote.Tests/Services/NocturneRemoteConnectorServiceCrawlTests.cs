@@ -207,6 +207,43 @@ public class NocturneRemoteConnectorServiceCrawlTests
     }
 
     /// <summary>
+    /// A crawled bolus reaches the publisher keyed by the remote's id and holding none of the remote's
+    /// links, under a local id, so the publish writes no foreign key to a row this instance lacks.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_PublishesABolusWithoutTheRemotesIds()
+    {
+        var remoteId = Guid.CreateVersion7();
+        var correlationId = Guid.CreateVersion7();
+        var handler = new RemoteFakeHandler()
+            .Serve(NocturneRemoteConstants.Boluses,
+                RemoteFakeHandler.Json($$"""
+                    {"data":[{"id":"{{remoteId}}","timestamp":"2026-01-03T09:00:00Z","insulin":1.5,
+                      "correlationId":"{{correlationId}}",
+                      "patientDeviceId":"{{Guid.CreateVersion7()}}","deviceId":"{{Guid.CreateVersion7()}}",
+                      "bolusCalculationId":"{{Guid.CreateVersion7()}}","apsSnapshotId":"{{Guid.CreateVersion7()}}",
+                      "insulinContext":{"patientInsulinId":"{{Guid.CreateVersion7()}}","insulinName":"Fiasp","dia":4.5,"peak":55,"curve":"ultra-rapid","concentration":100} }],
+                     "pagination":{"limit":2,"offset":0,"total":1} }
+                    """));
+        var fixture = new ServiceFixture(handler);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Boluses] }, fixture.Config, CancellationToken.None);
+
+        var bolus = fixture.PublishedBoluses.Should().ContainSingle().Subject;
+        bolus.Id.Should().NotBe(remoteId, "the connector stamps a local id in place of the one cleared");
+        bolus.LegacyId.Should().Be(remoteId.ToString());
+        bolus.CorrelationId.Should().Be(correlationId);
+        bolus.PatientDeviceId.Should().BeNull();
+        bolus.DeviceId.Should().BeNull();
+        bolus.BolusCalculationId.Should().BeNull();
+        bolus.ApsSnapshotId.Should().BeNull();
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(Guid.Empty);
+        bolus.InsulinContext.InsulinName.Should().Be("Fiasp");
+        bolus.Insulin.Should().Be(1.5);
+    }
+
+    /// <summary>
     /// Each data type crawls its own endpoint, so one endpoint failing must cost only that type. A
     /// failed run withholds the connector's last-successful-sync stamp and shows the tenant a red
     /// connector, which has to name what actually broke. The glucose crawl fails on its second page,
