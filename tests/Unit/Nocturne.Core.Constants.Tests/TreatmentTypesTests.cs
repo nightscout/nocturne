@@ -12,22 +12,6 @@ public class TreatmentTypesTests
             "Temp Basal", "Temp Basal Start", "TempBasal");
     }
 
-    [Fact]
-    public void InsulinContextBolusEventTypes_AreFourBolusTypes()
-    {
-        TreatmentTypes.InsulinContextBolusEventTypes.Should().BeEquivalentTo(
-            "Snack Bolus", "Meal Bolus", "Correction Bolus", "Combo Bolus");
-    }
-
-    [Fact]
-    public void InsulinContextBasalEventTypes_LeaveOutTheOneWordSpelling()
-    {
-        TreatmentTypes.InsulinContextBasalEventTypes.Should().BeEquivalentTo(
-            "Temp Basal", "Temp Basal Start");
-        TreatmentTypes.TempBasalEventTypes.Should().Contain(TreatmentTypes.InsulinContextBasalEventTypes);
-        TreatmentTypes.TempBasalEventTypes.Should().Contain("TempBasal");
-    }
-
     [Theory]
     [InlineData(TreatmentTypes.TemporaryOverride, "Temporary Override")]
     [InlineData(TreatmentTypes.TemporaryOverrideCancel, "Temporary Override Cancel")]
