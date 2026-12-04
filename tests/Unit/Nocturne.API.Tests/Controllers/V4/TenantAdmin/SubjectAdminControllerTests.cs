@@ -17,31 +17,30 @@ public sealed class SubjectAdminControllerTests
         ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
     };
 
-    private Guid Arrange(bool isPlatformAdmin, int platformAdmins, SubjectKind kind = SubjectKind.Local)
+    private Guid Arrange(bool isPlatformAdmin, SubjectChange update, SubjectKind kind = SubjectKind.Local)
     {
         var id = Guid.CreateVersion7();
         _subjects.Setup(s => s.GetAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(new SubjectRecord(
             id, "admin", "admin", null, null, null, true, false, false, kind, isPlatformAdmin, "approved", null, null,
             null, null, DateTime.UtcNow, DateTime.UtcNow, null, []));
-        _subjects.Setup(s => s.CountPlatformAdminsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(platformAdmins);
+        _subjects.Setup(s => s.UpdateAsync(id, It.IsAny<SubjectEdit>(), It.IsAny<CancellationToken>())).ReturnsAsync(update);
         return id;
     }
 
     [Fact]
-    public async Task Demoting_the_last_platform_admin_is_a_409_carrying_last_platform_admin()
+    public async Task Demoting_the_last_active_platform_admin_is_a_409_carrying_last_platform_admin()
     {
-        var id = Arrange(isPlatformAdmin: true, platformAdmins: 1);
+        var id = Arrange(isPlatformAdmin: true, new SubjectChange.LastActivePlatformAdmin());
 
         var result = await Controller().SetPlatformAdmin(id, new SetPlatformAdminRequest(false));
 
         result.ShouldBeProblem(StatusCodes.Status409Conflict, "last_platform_admin");
-        _subjects.Verify(s => s.UpdateAsync(It.IsAny<Guid>(), It.IsAny<SubjectEdit>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
     public async Task Demoting_one_of_several_platform_admins_is_allowed()
     {
-        var id = Arrange(isPlatformAdmin: true, platformAdmins: 2);
+        var id = Arrange(isPlatformAdmin: true, new SubjectChange.Changed());
 
         var result = await Controller().SetPlatformAdmin(id, new SetPlatformAdminRequest(false));
 
@@ -54,7 +53,7 @@ public sealed class SubjectAdminControllerTests
     [InlineData(false)]
     public async Task A_remote_account_is_not_found_and_its_flag_is_not_written(bool isPlatformAdmin)
     {
-        var id = Arrange(isPlatformAdmin: false, platformAdmins: 1, SubjectKind.Remote);
+        var id = Arrange(isPlatformAdmin: false, new SubjectChange.Changed(), SubjectKind.Remote);
 
         var result = await Controller().SetPlatformAdmin(id, new SetPlatformAdminRequest(isPlatformAdmin));
 

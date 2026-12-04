@@ -571,18 +571,25 @@ public class RemoteAccountPostgresTests(RemoteAccountPostgresTests.Database data
         var accounts = Accounts();
         var remote = await accounts.FindOrCreateAsync(await SeedPeerAsync("flagged"), Guid.CreateVersion7(), "Flagged Follower", Ct);
         var subjects = new SubjectRepository(new SuppliedContextFactory(() => Context(Guid.Empty)), AccountLinkRoutes.Off);
-        var before = await subjects.CountPlatformAdminsAsync(Ct);
+        var before = await CountActivePlatformAdminsAsync();
 
         await using (var conn = await NpgsqlTestCommands.OpenAsync(database.MigratorConnectionString))
             await conn.ExecuteAsync("UPDATE subjects SET is_platform_admin = true WHERE id = @id;", ("id", remote));
         (await subjects.GrantPlatformAdminAsync([remote], Ct)).Should().Be(0, "only an account of this server is granted it");
 
-        (await subjects.CountPlatformAdminsAsync(Ct)).Should().Be(before);
+        (await CountActivePlatformAdminsAsync()).Should().Be(before);
         if (before == 0)
         {
             (await subjects.AnyPlatformAdminAsync(Ct)).Should().BeFalse();
             (await subjects.EveryPlatformAdminIsStrandedAsync(Ct)).Should().BeFalse("no account of this server is a platform admin");
         }
+    }
+
+    /// <summary>The subjects the last-active-platform-admin guard counts (<see cref="PlatformAdminFilter.ActivePlatformAdmins"/>).</summary>
+    private async Task<int> CountActivePlatformAdminsAsync()
+    {
+        await using var db = Context(Guid.Empty);
+        return await db.Subjects.AsNoTracking().ActivePlatformAdmins().CountAsync(Ct);
     }
 
     private static async Task Refused(Func<Task> write) =>
