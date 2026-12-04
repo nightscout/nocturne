@@ -1,4 +1,5 @@
 import type { LayoutServerLoad } from "./$types";
+import { PUBLIC_DEFAULT_LANGUAGE } from "$app/env/public";
 import type { UserDisplayPreferences } from "#lib/api/index.js";
 import { resolvePermissions } from "#lib/server/resolve-permissions.js";
 import { displayPreferenceLayers, displayPreferenceSources } from "#lib/server/display-preference-layers.js";
@@ -43,7 +44,7 @@ export const load: LayoutServerLoad = async ({ locals, request, cookies, depends
 
   // The wrapped host has no tenant, no session and no owner whose presentation to show, so this
   // load asks the API nothing there.
-  if (locals.isWrappedHost) return anonymousLayoutData(cookies);
+  if (locals.isWrappedHost) return anonymousLayoutData();
 
   // Tenant identity is resolved here, from the request host against BASE_DOMAIN,
   // so the browser never has to guess it by counting hostname labels. A share
@@ -108,11 +109,14 @@ export const load: LayoutServerLoad = async ({ locals, request, cookies, depends
   };
 };
 
-/** The root layout's data with no viewer, tenant or presentation behind it. */
-function anonymousLayoutData(cookies: { get(name: string): string | undefined }) {
+/**
+ * The root layout's data with no viewer, tenant or presentation behind it. It reads no cookie: the
+ * wrapped host's page is cached publicly, so it is the same for every viewer.
+ */
+function anonymousLayoutData() {
   return {
     displayPreferences: [],
-    displayLanguage: resolveLanguage(null, cookies.get(LANGUAGE_COOKIE_NAME)),
+    displayLanguage: resolveLanguage(PUBLIC_DEFAULT_LANGUAGE),
     serverPreferences: null,
     tenantPreferences: null,
     user: null,

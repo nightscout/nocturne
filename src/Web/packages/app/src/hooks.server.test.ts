@@ -6,10 +6,15 @@ import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
 import { clearSessionCache } from "#lib/server/session-cache.js";
 import type { ServerHttpClientOptions } from "#lib/server/api-client-factory.js";
 
+const renderedWith = vi.hoisted(() => ({ locales: [] as string[], rootClassCookies: [] as (string | undefined)[] }));
+
 // The real loaders read catalogs that only a wuchale build compiles.
 vi.mock("wuchale/load-utils/server", () => ({
   loadLocales: async () => {},
-  runWithLocale: (_locale: string, fn: () => unknown) => fn(),
+  runWithLocale: (locale: string, fn: () => unknown) => {
+    renderedWith.locales.push(locale);
+    return fn();
+  },
 }));
 vi.mock("../../../locales/main.loader.server.svelte.js", () => ({
   key: "main",
@@ -24,6 +29,13 @@ vi.mock("../../../locales/js.loader.server.js", () => ({
 vi.mock("../../../locales/data.js", () => ({ locales: ["en"] }));
 vi.mock("#lib/stores/appearance-store.svelte.js", () => ({
   LANGUAGE_COOKIE_NAME: "nocturne-language",
+  resolveLanguage: (...candidates: (string | null | undefined)[]) => candidates.find(Boolean) ?? "en",
+}));
+vi.mock("#lib/server/root-class-html.js", () => ({
+  renderRootClasses: (html: string, cookies: { get(name: string): string | undefined }) => {
+    renderedWith.rootClassCookies.push(cookies.get("nocturne-prefs"));
+    return html;
+  },
 }));
 
 const env = vi.hoisted(() => ({
@@ -152,6 +164,8 @@ beforeEach(() => {
   getSession.mockResolvedValue({ isAuthenticated: true, subjectId: "s1", name: "Sam" });
   clientOptions.length = 0;
   cookieWrites.length = 0;
+  renderedWith.locales.length = 0;
+  renderedWith.rootClassCookies.length = 0;
   env.instanceKey = undefined;
   env.devAutoLogin = undefined;
 });
@@ -410,6 +424,63 @@ describe("hooks — the wrapped host", () => {
       expect(response.status, `${method} ${path}`).toBe(404);
     }
     expect(upstream).not.toHaveBeenCalled();
+  });
+
+  /**
+   * A remote call as SvelteKit 3.1 hands it to `handle`: `request.url` is the endpoint, while
+   * `event.url` and `event.route` come from the client's `x-sveltekit-pathname` header, and
+   * `reroute` does not run.
+   */
+  function remoteCall(claimedPath: string, claimedRoute: string | null, method = "POST") {
+    const event = requestEvent(WRAPPED, claimedPath, {}, claimedRoute);
+    return Object.assign(event, {
+      isRemoteRequest: true,
+      request: new Request(`https://${WRAPPED}/_app/remote/abc123/markSetupComplete`, {
+        method,
+        headers: { "x-forwarded-host": WRAPPED, origin: `https://${WRAPPED}`, "x-sveltekit-pathname": claimedPath },
+      }),
+    });
+  }
+
+  it("answers a remote call with an empty 404 whatever path its header claims", async () => {
+    getStatus.mockResolvedValue(ready);
+    for (const [path, route, method] of [
+      [`/wrapped-link/${TOKEN}`, PAGE_ROUTE, "POST"],
+      ["/_app/x", null, "POST"],
+      [`/wrapped-link/${TOKEN}`, PAGE_ROUTE, "GET"],
+    ] as const) {
+      const page = vi.fn(() => new Response("ran"));
+      const { response } = await run(remoteCall(path, route, method), page);
+      expect(response.status, `${method} ${path}`).toBe(404);
+      expect(await response.text(), `${method} ${path}`).toBe("");
+      expect(page, `${method} ${path}`).not.toHaveBeenCalled();
+    }
+  });
+
+  it("renders the same page whatever language and look the viewer's cookies and headers ask for", async () => {
+    const viewer = { "nocturne-language": "fr", "nocturne-prefs": "{\"colorScheme\":\"light\"}" };
+    const at = (host: string) => {
+      const event = requestEvent(host, `/${TOKEN}`, viewer, PAGE_ROUTE);
+      return Object.assign(event, {
+        request: new Request(`https://${host}/${TOKEN}`, { headers: { "x-forwarded-host": host, "accept-language": "de" } }),
+      });
+    };
+    const rendering = async (event: RequestEvent) => {
+      const state = { tracing: { record_span: ({ fn }: { fn: (span: unknown) => unknown }) => fn({}) } };
+      await withRequestStore({ event, state }, () =>
+        handle({
+          event,
+          resolve: async (_event, opts) => {
+            await opts?.transformPageChunk?.({ html: "<html>", done: true });
+            return new Response("page");
+          },
+        })
+      );
+    };
+
+    await rendering(at(WRAPPED));
+    expect(renderedWith.locales).toEqual(["en"]);
+    expect(renderedWith.rootClassCookies).toEqual([undefined]);
   });
 
   it("serves the public route and the public prefix on no other host", async () => {

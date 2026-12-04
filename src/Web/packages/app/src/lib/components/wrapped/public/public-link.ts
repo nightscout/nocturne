@@ -7,7 +7,7 @@ import {
   type WrappedSlide,
   type WrappedStory,
 } from "@nocturne/api-client";
-import type { StorySlide } from "../engine/story.js";
+import type { SlideEntry, StorySlide } from "../engine/story.js";
 
 /** The snapshot shapes this player knows. A link of any other version shows as not working. */
 export const PLAYABLE_FORMAT_VERSIONS: readonly number[] = [1];
@@ -39,19 +39,46 @@ export function playableLink(link: WrappedPublicLink | null | undefined): Playab
   if (!link || link.formatVersion === undefined || !PLAYABLE_FORMAT_VERSIONS.includes(link.formatVersion)) {
     return null;
   }
-  const referralLink = link.referralLink || null;
+  const referralLink = httpsOrNull(link.referralLink);
   if (link.kind === WrappedLinkKind.Story && link.story?.slides?.length) {
-    return { kind: WrappedLinkKind.Story, year: link.year ?? link.story.year ?? 0, story: link.story, referralLink };
+    const story = { ...link.story, slides: link.story.slides.map(withoutNames) };
+    return { kind: WrappedLinkKind.Story, year: link.year ?? link.story.year ?? 0, story, referralLink };
   }
   const card = link.card;
   if (link.kind === WrappedLinkKind.Card && card?.slide) {
-    return { kind: WrappedLinkKind.Card, year: link.year ?? card.year ?? 0, card: { ...card, slide: card.slide }, referralLink };
+    return {
+      kind: WrappedLinkKind.Card,
+      year: link.year ?? card.year ?? 0,
+      card: { ...card, slide: withoutNames(card.slide) },
+      referralLink,
+    };
   }
   return null;
 }
 
+/** The referral link when it is an https address; any other scheme gives no call to action. */
+function httpsOrNull(value: string | null | undefined): string | null {
+  if (!value || !URL.canParse(value)) return null;
+  return new URL(value).protocol === "https:" ? value : null;
+}
+
+/**
+ * A slide with no person's name in it. The crew keeps its counts and loses the people and the
+ * alert hero, so the page data a stranger loads names nobody even if the API sent a name.
+ */
+function withoutNames(slide: WrappedSlide): WrappedSlide {
+  if (!slide.crew) return slide;
+  const { people, total, alerts } = slide.crew;
+  return { ...slide, crew: { total: Math.max(total ?? 0, people?.length ?? 0), alerts, people: [] } };
+}
+
 export function isCallToAction(slide: PublicSlide): slide is CallToActionSlide {
   return slide.kind === CALL_TO_ACTION_KIND;
+}
+
+/** Whether an entry holds one of the story's own slides. Narrows in place: a slide keys on the entry's identity. */
+export function isStoryEntry(entry: SlideEntry<PublicSlide>): entry is SlideEntry<WrappedSlide> {
+  return !isCallToAction(entry.slide);
 }
 
 /**

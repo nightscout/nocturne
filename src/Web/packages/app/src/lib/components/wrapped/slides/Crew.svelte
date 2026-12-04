@@ -39,7 +39,7 @@
         {/each}
       </ul>
     {/if}
-    {#if crew.hero}
+    {#if crew.hero?.name}
       <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
         <strong>{crew.hero.name}</strong> answered {numberText(crew.hero.times ?? 0)} of your alerts, typically
         in {plural(crew.hero.medianSeconds ?? 0, ["# second", "# seconds"])}.

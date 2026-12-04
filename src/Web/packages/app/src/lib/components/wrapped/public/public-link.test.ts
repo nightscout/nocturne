@@ -47,6 +47,41 @@ describe("playableLink", () => {
     );
     expect(playableLink({ ...storyLink, referralLink: "" })?.referralLink).toBeNull();
   });
+
+  it("drops a referral link that is not an https address", () => {
+    for (const referralLink of [
+      "javascript:alert(1)",
+      "JavaScript:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "http://nocturne.run/r/k3x9",
+      "//nocturne.run/r/k3x9",
+      "/r/k3x9",
+      "not a url",
+    ]) {
+      expect(playableLink({ ...storyLink, referralLink })?.referralLink, referralLink).toBeNull();
+      expect(playableLink({ ...cardLink, referralLink })?.referralLink, referralLink).toBeNull();
+    }
+  });
+
+  it("keeps the crew's counts and drops every name, in a story and in a card", () => {
+    const crew = {
+      kind: WrappedSlideKind.Crew,
+      chapter: "Crew",
+      seconds: 8,
+      crew: { total: 2, people: [{ name: "Alex" }, { name: "Sam" }, { name: "Jo" }], alerts: 12, hero: { name: "Alex", times: 9, medianSeconds: 40 } },
+    } as unknown as WrappedSlide;
+
+    const story = playableLink({ ...storyLink, story: { year: 2026, slides: [crew] } });
+    const card = playableLink({ ...cardLink, card: { ...cardLink.card!, slide: crew } });
+    const shown = [
+      story?.kind === WrappedLinkKind.Story ? story.story.slides![0] : undefined,
+      card?.kind === WrappedLinkKind.Card ? card.card.slide : undefined,
+    ];
+    for (const slide of shown) {
+      expect(slide?.crew).toEqual({ total: 3, alerts: 12, people: [] });
+      expect(JSON.stringify(slide)).not.toMatch(/Alex|Sam|Jo/);
+    }
+  });
 });
 
 describe("publicSlides", () => {

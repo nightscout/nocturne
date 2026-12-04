@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { WrappedChapter, WrappedLinkKind, WrappedSlideKind, WrappedUnit, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
-import type { PlayableLink } from "#lib/components/wrapped/public/public-link.js";
+import { playableLink, type PlayableLink } from "#lib/components/wrapped/public/public-link.js";
 
 vi.mock("water-ui", async () => {
   const fake = await import("#lib/test-stubs/Watercolour.test-stub.svelte");
@@ -65,6 +65,23 @@ describe("the public story", () => {
     await expect.element(page.getByText("3 people")).toBeVisible();
     await expect.element(page.getByText("You did not do this alone.", { exact: false })).toBeVisible();
     expect(document.querySelector("ul.people")).toBeNull();
+  });
+
+  it("names nobody on the crew slide, even when the published story carries names", async () => {
+    const named: WrappedStory = {
+      ...story,
+      slides: story.slides!.map((s) =>
+        s.kind === WrappedSlideKind.Crew
+          ? { ...s, crew: { total: 3, people: [{ name: "Alex Rivers" }, { name: "Sam Lee" }], alerts: 12, hero: { name: "Alex Rivers", times: 9, medianSeconds: 40 } } }
+          : s,
+      ),
+    };
+    renderLink(playableLink({ kind: WrappedLinkKind.Story, formatVersion: 1, year: 2026, story: named })!);
+    await next(2);
+
+    await expect.element(page.getByText("3 people")).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/Alex Rivers|Sam Lee/);
+    expect(page.getByText("answered", { exact: false }).query()).toBeNull();
   });
 
   it("ends on a call to action that links to the referral, after the coda", async () => {

@@ -26,7 +26,15 @@ export const GET: RequestHandler = async (event) => {
   if (ifNoneMatch) headers.set("If-None-Match", ifNoneMatch);
 
   const url = new URL(`${WRAPPED_PUBLIC_API_PREFIX}${token}/images/${WRAPPED_IMAGES[image]}`, apiBaseUrl);
-  const upstream = await fetch(url, { headers, redirect: "manual", signal: event.request.signal });
+  let upstream: Response;
+  try {
+    upstream = await fetch(url, { headers, redirect: "manual", signal: event.request.signal });
+  } catch (cause) {
+    if (cause instanceof TypeError || (cause instanceof DOMException && cause.name === "AbortError")) {
+      return new Response(null, { status: 502 });
+    }
+    throw cause;
+  }
   if (upstream.status !== 200 && upstream.status !== 304) {
     await upstream.body?.cancel();
     return new Response(null, { status: 404 });

@@ -47,7 +47,7 @@ import { locales } from '../../../locales/data.js'
 import supportedLocales from '../../../supportedLocales.json';
 import { renderRootClasses } from "#lib/server/root-class-html.js";
 import { dropModulepreloads } from "#lib/server/link-header.js";
-import { LANGUAGE_COOKIE_NAME } from "#lib/stores/appearance-store.svelte.js";
+import { LANGUAGE_COOKIE_NAME, resolveLanguage } from "#lib/stores/appearance-store.svelte.js";
 
 // Await so no request can render before catalogs are registered: a lookup
 // against an unloaded runtime silently renders every message as ''.
@@ -523,6 +523,9 @@ function parseAcceptLanguage(header: string | null, supported: Set<string>): str
  * 6. Ultimate fallback: 'en'
  */
 function resolveLocale(event: Parameters<Handle>[0]["event"]): string {
+  // The wrapped host's page is cached publicly by URL alone, so nothing a viewer sends may change it.
+  if (event.locals.isWrappedHost) return resolveLanguage(PUBLIC_DEFAULT_LANGUAGE);
+
   const supported = new Set(supportedLocales);
 
   // 1. Query param override
@@ -610,10 +613,14 @@ const securityHeadersHandle: Handle = async ({ event, resolve }) => {
   return response;
 };
 
+const NO_COOKIES = { get: () => undefined };
+
 // The head keeps its modulepreload tags; only the header is trimmed, so Early Hints carry CSS and fonts.
 const rootClassHandle: Handle = async ({ event, resolve }) => {
+  // The wrapped host renders the default look for every viewer; see resolveLocale.
+  const cookies = event.locals.isWrappedHost ? NO_COOKIES : event.cookies;
   const response = await resolve(event, {
-    transformPageChunk: ({ html }) => renderRootClasses(html, event.cookies, event.locals),
+    transformPageChunk: ({ html }) => renderRootClasses(html, cookies, event.locals),
   });
   const link = response.headers.get("link");
   if (link === null) return response;
@@ -640,8 +647,9 @@ const healthHandle: Handle = async ({ event, resolve }) => {
 const wrappedHostHandle: Handle = async ({ event, resolve }) => {
   const allowed = wrappedHostAllows({
     isWrappedHost: event.locals.isWrappedHost,
-    pathname: event.url.pathname,
+    requestPathname: new URL(event.request.url).pathname,
     routeId: event.route.id,
+    isRemoteRequest: event.isRemoteRequest,
     method: event.request.method,
   });
   return allowed ? resolve(event) : new Response(null, { status: 404 });

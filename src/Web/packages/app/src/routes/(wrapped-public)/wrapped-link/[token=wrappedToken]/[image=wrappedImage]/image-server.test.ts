@@ -81,4 +81,13 @@ describe("the public image route", () => {
     expect(response.status).toBe(404);
     expect(await response.text()).toBe("");
   });
+
+  it("answers an unreachable API or an aborted request with an empty 502", async () => {
+    for (const failure of [new TypeError("fetch failed"), new DOMException("aborted", "AbortError")]) {
+      upstream.mockRejectedValue(failure);
+      const response = await call(request("card.png"));
+      expect(response.status, failure.name).toBe(502);
+      expect(await response.text(), failure.name).toBe("");
+    }
+  });
 });

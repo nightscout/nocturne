@@ -3,7 +3,7 @@
   "your"; the top bar names it as a shared year in review.
 -->
 <script lang="ts">
-  import type { WrappedSlide, WrappedStory } from "@nocturne/api-client";
+  import type { WrappedStory } from "@nocturne/api-client";
   import StoryPlayer from "../engine/StoryPlayer.svelte";
   import { chapterTitle } from "../engine/chapter-titles.svelte.js";
   import type { FieldDot } from "../engine/dot-field.svelte.js";
@@ -12,7 +12,7 @@
   import SlideBody from "../slides/SlideBody.svelte";
   import { slideLabel } from "../slides/names.svelte.js";
   import CallToAction from "./CallToAction.svelte";
-  import { isCallToAction, publicSlides, type PublicSlide } from "./public-link.js";
+  import { isCallToAction, isStoryEntry, publicSlides, type PublicSlide } from "./public-link.js";
 
   let { story, referralLink, title }: { story: WrappedStory; referralLink: string | null; title: string } = $props();
 
@@ -47,8 +47,8 @@
       <SlideBody class="items-center justify-center pb-16">
         <CallToAction href={entry.slide.href} class="wrapped-rise" />
       </SlideBody>
-    {:else}
-      <Slide entry={entry as SlideEntry<WrappedSlide>} {story} {chapters} />
+    {:else if isStoryEntry(entry)}
+      <Slide {entry} {story} {chapters} />
     {/if}
   {/snippet}
 </StoryPlayer>
