@@ -29,7 +29,9 @@ namespace Nocturne.Connectors.NocturneRemote.Configurations;
         SyncDataType.Profiles,
         SyncDataType.DeviceStatus,
         SyncDataType.Activity,
-        SyncDataType.Food
+        SyncDataType.Food,
+        SyncDataType.HeartRate,
+        SyncDataType.Sleep
     ]
 )]
 public class NocturneRemoteConnectorConfiguration : BaseConnectorConfiguration
@@ -56,6 +58,12 @@ public class NocturneRemoteConnectorConfiguration : BaseConnectorConfiguration
     /// </summary>
     [ConnectorProperty(ConnectorPropertyKey.MaxCount, DefaultValue = "500", MinValue = 50, MaxValue = 5000)]
     public int MaxCount { get; set; } = 500;
+
+    [ConnectorProperty(ConnectorPropertyKey.SyncHeartRate, DefaultValue = "true")]
+    public bool SyncHeartRate { get; set; } = true;
+
+    [ConnectorProperty(ConnectorPropertyKey.SyncSleep, DefaultValue = "true")]
+    public bool SyncSleep { get; set; } = true;
 
     /// <summary>
     ///     <inheritdoc cref="ConnectorUrl.ResolveBase" path="/summary"/> A method, not a property,

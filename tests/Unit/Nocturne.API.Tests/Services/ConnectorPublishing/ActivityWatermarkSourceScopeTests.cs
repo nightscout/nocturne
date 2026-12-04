@@ -125,6 +125,7 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
             Mock.Of<IBodyWeightService>(),
             Mock.Of<IStepCountService>(),
             Mock.Of<IHeartRateService>(),
+            Mock.Of<ISleepService>(),
             Mock.Of<ITenantOwnerResolver>(),
             new SettableTenantAccessor(),
             new ActivityDedupRepository(_context.AsFactory()),

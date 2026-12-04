@@ -1603,6 +1603,8 @@ public class TandemE2eSyncTests
             Task.FromResult(true);
         public Task<bool> PublishHeartRatesAsync(IEnumerable<HeartRate> records, string source, CancellationToken ct = default) =>
             Task.FromResult(true);
+        public Task<bool> PublishSleepSessionsAsync(IEnumerable<SleepSession> records, string source, CancellationToken ct = default) =>
+            Task.FromResult(true);
         public Task<DateTime?> GetLatestActivityTimestampAsync(string source, DateTime notAfter, CancellationToken ct = default) =>
             Task.FromResult<DateTime?>(null);
         public Task<DateTime?> GetLatestStateSpanTimestampAsync(string source, DateTime notAfter, CancellationToken ct = default) =>

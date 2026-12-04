@@ -14,6 +14,7 @@ using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -222,6 +223,7 @@ public class RecentActivityPublishTests : IDisposable
         Mock.Of<IBodyWeightService>(),
         Mock.Of<IStepCountService>(),
         Mock.Of<IHeartRateService>(),
+        Mock.Of<ISleepService>(),
         Mock.Of<ITenantOwnerResolver>(),
         new SettableTenantAccessor(),
         new ActivityDedupRepository(_context.AsFactory()),

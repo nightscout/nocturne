@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
+using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -36,6 +37,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     private readonly IBodyWeightService _bodyWeightService;
     private readonly IStepCountService _stepCountService;
     private readonly IHeartRateService _heartRateService;
+    private readonly ISleepService _sleepService;
     private readonly ITenantOwnerResolver _tenantOwnerResolver;
     private readonly IActivityDedupRepository _activityDedup;
     private readonly IProfileActivationRepository _profileActivations;
@@ -52,6 +54,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         IBodyWeightService bodyWeightService,
         IStepCountService stepCountService,
         IHeartRateService heartRateService,
+        ISleepService sleepService,
         ITenantOwnerResolver tenantOwnerResolver,
         ITenantAccessor tenantAccessor,
         IActivityDedupRepository activityDedup,
@@ -74,6 +77,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         _bodyWeightService = bodyWeightService ?? throw new ArgumentNullException(nameof(bodyWeightService));
         _stepCountService = stepCountService ?? throw new ArgumentNullException(nameof(stepCountService));
         _heartRateService = heartRateService ?? throw new ArgumentNullException(nameof(heartRateService));
+        _sleepService = sleepService ?? throw new ArgumentNullException(nameof(sleepService));
         _tenantOwnerResolver = tenantOwnerResolver ?? throw new ArgumentNullException(nameof(tenantOwnerResolver));
         _activityDedup = activityDedup ?? throw new ArgumentNullException(nameof(activityDedup));
     }
@@ -395,6 +399,47 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
             await _heartRateService.CreateHeartRatesAsync(list, cancellationToken);
 
             Logger.LogDebug("Published {Count} HeartRate records for {Source}", list.Count, source);
+            return true;
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            LogPublishFailure(ex, list, source);
+            return false;
+        }
+    }
+
+    /// <remarks>
+    /// The sessions are written one by one through <see cref="ISleepService.UpsertSessionAsync"/>, the
+    /// write the Oura and Google Health imports use, which finds an earlier copy by source and
+    /// original id.
+    /// </remarks>
+    public async Task<bool> PublishSleepSessionsAsync(
+        IEnumerable<SleepSession> records,
+        string source,
+        CancellationToken cancellationToken = default)
+    {
+        var list = records.ToList();
+        try
+        {
+            if (list.Count == 0) return true;
+
+            var skippedDeleted = 0;
+            using (PushSystemAudit())
+            {
+                foreach (var session in list)
+                {
+                    try
+                    {
+                        await _sleepService.UpsertSessionAsync(session, cancellationToken);
+                    }
+                    catch (RecreationBlockedException)
+                    {
+                        skippedDeleted++;
+                    }
+                }
+            }
+
+            RecordSkippedDeleted(skippedDeleted);
             return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
