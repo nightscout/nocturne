@@ -247,6 +247,17 @@ internal static class DuplicateGroupPrimaries
     private static async Task<Guid[]> GroupMatesAsync(
         NocturneDbContext ctx, RecordType recordType, Guid[] ids, CancellationToken ct)
     {
+        var own = ids.ToHashSet();
+        return [.. (await GroupLinksAsync(ctx, recordType, ids, ct))
+            .Select(l => l.RecordId)
+            .Where(id => !own.Contains(id))
+            .Distinct()];
+    }
+
+    /// <summary>Every link of the duplicate groups <paramref name="ids"/> are linked into, theirs included.</summary>
+    internal static async Task<List<(Guid CanonicalId, Guid RecordId)>> GroupLinksAsync(
+        NocturneDbContext ctx, RecordType recordType, Guid[] ids, CancellationToken ct)
+    {
         if (ids.Length == 0)
             return [];
 
@@ -259,11 +270,11 @@ internal static class DuplicateGroupPrimaries
         if (canonicals.Length == 0)
             return [];
 
-        return await ctx.LinkedRecords.AsNoTracking()
-            .Where(lr => lr.RecordType == key && canonicals.Contains(lr.CanonicalId) && !ids.Contains(lr.RecordId))
-            .Select(lr => lr.RecordId)
-            .Distinct()
-            .ToArrayAsync(ct);
+        return [.. (await ctx.LinkedRecords.AsNoTracking()
+                .Where(lr => lr.RecordType == key && canonicals.Contains(lr.CanonicalId))
+                .Select(lr => new { lr.CanonicalId, lr.RecordId })
+                .ToListAsync(ct))
+            .Select(l => (l.CanonicalId, l.RecordId))];
     }
 
     /// <summary>

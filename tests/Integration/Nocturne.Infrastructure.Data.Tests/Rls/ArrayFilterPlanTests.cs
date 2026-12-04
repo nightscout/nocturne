@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
@@ -116,6 +117,70 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
         statements.Should().Contain(s => IsArrayFilter(s));
         statements.Should().NotContain(s => IsPlanSetting(s));
     }
+
+    [Fact]
+    public async Task AnUploadEndingAHashedArrayOfLinkedSpans_PlansBeforeReadingTheirGroups()
+    {
+        var tenant = Guid.NewGuid();
+        await NpgsqlTestCommands.SeedTenantAsync(db.MigratorConnectionString, tenant);
+        await using var source = RuntimePool();
+        await using var conn = await OpenAsync(source, tenant);
+        var start = DateTime.UtcNow.Date;
+        var ending = new List<StateSpan>();
+        await using (var seed = Context(conn, tenant))
+        {
+            for (var i = 0; i < ArrayFilterPlans.HashedArrayLength; i++)
+            {
+                var shown = Illness($"shown-{i}", "source-a", start.AddHours(-i));
+                var copy = Illness($"copy-{i}", "source-b", start.AddHours(-i));
+                var canonical = Guid.CreateVersion7();
+                seed.StateSpans.AddRange(shown, copy);
+                seed.LinkedRecords.AddRange(SpanLink(canonical, shown, true), SpanLink(canonical, copy, false));
+                var ended = StateSpanMapper.ToDomainModel(shown);
+                ended.EndTimestamp = start.AddHours(-i).AddMinutes(30);
+                ending.Add(ended);
+            }
+
+            await seed.SaveChangesAsync();
+        }
+
+        var recorder = new StatementRecorder();
+        var options = new DbContextOptionsBuilder<NocturneDbContext>().UseNpgsql(conn).AddInterceptors(recorder).Options;
+        await using var ctx = new NocturneDbContext(options) { TenantId = tenant };
+        var repository = new StateSpanRepository(
+            ctx.AsFactory(), DeduplicationModules.Linker(ctx.AsFactory()), SystemAuditContext.ForService("test"),
+            NullLogger<StateSpanRepository>.Instance);
+
+        await repository.UpdateStateSpansAsync(ending);
+
+        var statements = recorder.All.ToList();
+        var plan = statements.FindIndex(IsPlanSetting);
+        plan.Should().BeGreaterThan(-1, "the upload ends a hashed array of spans");
+        statements.FindIndex(s => IsArrayFilter(s) && s.Contains("linked_records", StringComparison.Ordinal))
+            .Should().BeGreaterThan(plan);
+        (await ctx.StateSpans.AsNoTracking().CountAsync(s => s.EndTimestamp == null)).Should().Be(0);
+    }
+
+    private static StateSpanEntity Illness(string originalId, string source, DateTime start) =>
+        StateSpanMapper.ToEntity(new StateSpan
+        {
+            Category = StateSpanCategory.Illness,
+            State = "Active",
+            StartTimestamp = start,
+            Source = source,
+            OriginalId = originalId,
+        });
+
+    private static LinkedRecordEntity SpanLink(Guid canonicalId, StateSpanEntity span, bool isPrimary) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        CanonicalId = canonicalId,
+        RecordType = RecordTypeKeys.Key(RecordType.StateSpan),
+        RecordId = span.Id,
+        SourceTimestamp = span.StartTimestamp.ToMills(),
+        DataSource = span.Source!,
+        IsPrimary = isPrimary,
+    };
 
     private async Task<List<string>> LinkerStatementsAsync(int records)
     {

@@ -596,6 +596,38 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
         ]);
     }
 
+    /// <summary>
+    /// Two uploaders' suspends at one instant are linked, and the resume ends both. The second uploader then sends
+    /// its suspend again on its own, which the fold reads no stored span for, since its copy is hidden.
+    /// </summary>
+    [Fact]
+    public async Task ALinkedSuspensionEndedByAResume_SentAgainOnItsOwn_StaysEnded_AndTheRepairKeepsThePumpRunning()
+    {
+        await using var dedupContext = _db.CreateContext();
+        var linker = DeduplicationModules.Linker(dedupContext.AsFactory());
+        var spans = new StateSpanRepository(_factory, linker, _audit, NullLogger<StateSpanRepository>.Instance);
+        var decomposer = TreatmentDecomposerDoubles.Stored(
+            _factory, linker, _audit,
+            stateSpans: new StateSpanService(spans, NullLogger<StateSpanService>.Instance),
+            time: _clock);
+        Task DecomposeLinkedAsync(params Treatment[] treatments) =>
+            decomposer.DecomposeBatchAsync([.. treatments], WriteOrigin.Live, default, new TreatmentDecomposition());
+
+        await DecomposeLinkedAsync(PumpEvent("suspend-a", "Pump Suspend", Now));
+        await DecomposeLinkedAsync(PumpEvent("suspend-b", "Pump Suspend", Now));
+        (await _context.StateSpans.AsNoTracking().CountAsync(s => s.IsDuplicate)).Should().Be(1);
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddHours(1)));
+        await DecomposeLinkedAsync(PumpEvent("resume", "Pump Resume", Now.AddHours(1)));
+
+        await DecomposeLinkedAsync(PumpEvent("suspend-b", "Pump Suspend", Now));
+        await DeduplicationModules.Reconciler(dedupContext.AsFactory()).RepairStateSpanPrimariesAsync();
+
+        (await _context.StateSpans.AsNoTracking().Select(s => s.EndTimestamp).ToListAsync())
+            .Should().Equal(Now.AddHours(1), Now.AddHours(1));
+        (await spans.GetActiveAtAsync(StateSpanCategory.PumpMode, PumpModeState.Suspended.ToString(), Now.AddHours(2)))
+            .Should().BeNull();
+    }
+
     private async Task StoreSuspensionEndedAtItsOwnStartAsync(DateTime at)
     {
         _clock.SetUtcNow(new DateTimeOffset(at));
