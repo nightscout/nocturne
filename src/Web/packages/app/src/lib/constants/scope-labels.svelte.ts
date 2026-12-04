@@ -123,6 +123,13 @@ export function scopeCategories(): ScopeCategory[] {
       readwrite: "food.readwrite",
     },
     {
+      label: "Data sources",
+      description: "Apps and services that send data to your record",
+      group: "record",
+      read: "connectors.read",
+      readwrite: "connectors.readwrite",
+    },
+    {
       label: "Reports",
       description: `Generated reports and data exports, and statistics: time in range, ${a1cLabel(true)} estimates, and averages`,
       group: "record",

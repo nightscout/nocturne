@@ -31,6 +31,7 @@ public class RequireInteractiveSessionTests
     {
         { typeof(DirectGrantController), nameof(DirectGrantController.Create) },
         { typeof(DirectGrantController), nameof(DirectGrantController.List) },
+        { typeof(DirectGrantController), nameof(DirectGrantController.GetScopeOptions) },
         { typeof(DirectGrantController), nameof(DirectGrantController.Revoke) },
         { typeof(DirectGrantController), nameof(DirectGrantController.Keep) },
 

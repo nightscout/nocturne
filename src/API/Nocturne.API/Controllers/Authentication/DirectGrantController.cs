@@ -104,6 +104,48 @@ public class DirectGrantController : ControllerBase
     }
 
     /// <summary>
+    /// The scopes the caller may put in a token, and the scopes each requestable scope already
+    /// grants, so a picker can show both before <see cref="Create"/> is called.
+    /// </summary>
+    /// <remarks>
+    /// Both lists come from <see cref="Scope.DelegableWithin"/>, which applies
+    /// <see cref="Scope.ValidateDelegation"/>, the check <see cref="Create"/> refuses by: the first
+    /// list against the caller's scopes, the second against what each scope expands to.
+    /// </remarks>
+    [HttpGet("scope-options")]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(DirectGrantScopeOptions), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<DirectGrantScopeOptions>> GetScopeOptions()
+    {
+        var auth = HttpContext.GetAuthContext();
+        if (auth == null || !auth.IsAuthenticated || auth.SubjectId == null)
+        {
+            return Problem(detail: "Authentication required", statusCode: 401, title: "Unauthorized");
+        }
+
+        if (await HttpContext.IsCallerInactiveAsync(HttpContext.RequestAborted))
+        {
+            return Challenge();
+        }
+
+        var coverage = Scope.ValidRequestScopes
+            .Select(scope => new ScopeCoverage
+            {
+                Scope = scope,
+                Covers = Scope.DelegableWithin(Scope.Normalize([scope])).Where(s => s != scope).ToList(),
+            })
+            .Where(c => c.Covers.Count > 0)
+            .ToList();
+
+        return Ok(new DirectGrantScopeOptions
+        {
+            DelegableScopes = Scope.DelegableWithin(HttpContext.GetGrantedScopes()),
+            Coverage = coverage,
+        });
+    }
+
+    /// <summary>
     /// List all active direct grants for the authenticated user.
     /// Never returns the token itself.
     /// </summary>
@@ -267,6 +309,27 @@ public class CreateDirectGrantRequest
     /// Whether the grant may read only the last 24 hours of time-series data.
     /// </summary>
     public bool LimitTo24Hours { get; set; }
+}
+
+/// <summary>
+/// What <see cref="DirectGrantController.GetScopeOptions"/> returns.
+/// </summary>
+public class DirectGrantScopeOptions
+{
+    /// <summary>The requestable scopes the caller may put in a token.</summary>
+    public List<string> DelegableScopes { get; set; } = [];
+
+    /// <summary>Each requestable scope that grants other requestable scopes, with those scopes.</summary>
+    public List<ScopeCoverage> Coverage { get; set; } = [];
+}
+
+/// <summary>
+/// The requestable scopes, other than <see cref="Scope"/> itself, that holding <see cref="Scope"/> grants.
+/// </summary>
+public class ScopeCoverage
+{
+    public string Scope { get; set; } = string.Empty;
+    public List<string> Covers { get; set; } = [];
 }
 
 #endregion
