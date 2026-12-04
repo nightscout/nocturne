@@ -309,14 +309,22 @@ public class ActivityService : IActivityService
             if (sensorDataActivities.Count + sleepActivities.Count > 0)
             {
                 // Sensor activities come first, so their indexes in the batch are their own.
+                List<Activity> batch = [.. sensorDataActivities, .. sleepActivities];
                 var decomposed = await _activityDecomposer.DecomposeBatchAsync(
-                    [.. sensorDataActivities, .. sleepActivities], origin, cancellationToken);
+                    batch, origin, cancellationToken);
                 var wrote = decomposed.Wrote;
                 var sleepGroups = decomposed.Groups.Skip(sensorDataActivities.Count).ToHashSet();
                 var storedSleep = decomposed.CreatedRecords
                     .Where(r => decomposed.GroupOf(r) is { } group && sleepGroups.Contains(group))
                     .Cast<Activity>()
                     .ToList();
+                // The write-back sink tells a connector's own activities by the data source, which a
+                // stored session keeps none of.
+                var inputOf = new Dictionary<Guid, int>();
+                for (var index = 0; index < decomposed.Groups.Count; index++)
+                    inputOf.TryAdd(decomposed.Groups[index], index);
+                foreach (var session in storedSleep)
+                    session.DataSource = batch[inputOf[decomposed.GroupOf(session)!.Value]].DataSource;
                 results.AddRange(sensorDataActivities.Where((_, index) => !decomposed.IsDeletedByUser(index)));
                 results.AddRange(storedSleep);
                 announced.AddRange(sensorDataActivities.Where((_, index) => wrote[index]));

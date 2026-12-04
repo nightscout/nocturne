@@ -16,5 +16,6 @@ public class FoodValidator : AbstractValidator<Food>
         RuleFor(x => x.Subcategory).MaximumLength(ColumnLengths.Food.Subcategory);
         RuleFor(x => x.Name).MaximumLength(ColumnLengths.Food.Name);
         RuleFor(x => x.Unit).MaximumLength(ColumnLengths.Food.Unit);
+        RuleFor(x => x.DataSource).MaximumLength(ColumnLengths.Food.ExternalSource);
     }
 }

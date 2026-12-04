@@ -1277,6 +1277,61 @@ public class ActivityServiceTests
         events.Verify(e => e.OnCreatedAsync(It.IsAny<IReadOnlyList<Activity>>(), It.IsAny<CancellationToken>()), times);
     }
 
+    /// <summary>
+    /// A stored session keeps no source, so the announcement takes each sleep activity's from the
+    /// activity it was published as; the write-back sink then skips the Nightscout connector's own.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task CreateActivitiesAsync_ASleepActivity_IsAnnouncedWithTheSourceItWasPublishedWith_SoTheSinkSkipsAPulledOne()
+    {
+        var heartRate = new Activity { Id = "5f0c0c0c0c0c0c0c0c0c0c02", Type = "heartrate", Mills = 1_780_000_000_001, AdditionalProperties = new() { ["bpm"] = 60 } };
+        var pulled = new Activity { Id = "5f0c0c0c0c0c0c0c0c0c0c01", Type = "sleep", Mills = 1_780_000_000_000, Duration = 420, DataSource = Nocturne.Core.Constants.DataSources.NightscoutConnector };
+        var uploaded = new Activity { Id = "5f0c0c0c0c0c0c0c0c0c0c06", Type = "nap", Mills = 1_780_000_000_005, Duration = 60 };
+        var otherConnector = new Activity { Id = "5f0c0c0c0c0c0c0c0c0c0c07", Type = "sleep", Mills = 1_780_000_000_006, Duration = 30, DataSource = "glooko-connector" };
+        _mockDocumentProcessingService
+            .Setup(x => x.ProcessDocuments(It.IsAny<IEnumerable<Activity>>()))
+            .Returns(new List<Activity> { pulled, heartRate, uploaded, otherConnector });
+        _mockActivityDecomposer
+            .Setup(d => d.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Activity>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<Activity> batch, WriteOrigin _, CancellationToken _) => Decomposed(batch));
+        var events = new Mock<IDataEventSink<Activity>>();
+        IReadOnlyList<Activity>? announced = null;
+        events
+            .Setup(e => e.OnCreatedAsync(It.IsAny<IReadOnlyList<Activity>>(), It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyList<Activity> a, CancellationToken _) => announced = a);
+
+        await ServiceWithEvents(events.Object).CreateActivitiesAsync([pulled, heartRate, uploaded, otherConnector], WriteOrigin.Live, CancellationToken.None);
+
+        var sleep = announced!.Where(a => a != heartRate).ToList();
+        sleep.Select(a => a.Mills).Should().Equal(pulled.Mills, uploaded.Mills, otherConnector.Mills);
+        sleep.Select(a => a.DataSource).Should().Equal(
+            Nocturne.Core.Constants.DataSources.NightscoutConnector, null, "glooko-connector");
+
+        var upstream = new Nocturne.Tests.Shared.Connectors.FakeHttpHandler(_ => new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK));
+        var loader = new Mock<Nocturne.Connectors.Core.Interfaces.IConnectorConfigurationLoader<Nocturne.Connectors.Nightscout.Configurations.NightscoutConnectorConfiguration>>();
+        loader
+            .Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Nocturne.Connectors.Nightscout.Configurations.NightscoutConnectorConfiguration
+            {
+                Url = "https://nightscout.example.com",
+                ApiSecret = "test-secret-12345",
+                WriteBackEnabled = true,
+                WriteBackBatchSize = 50,
+            });
+        var sink = new Nocturne.Connectors.Nightscout.Services.WriteBack.NightscoutActivityWriteBackSink(
+            new HttpClient(upstream),
+            loader.Object,
+            new Nocturne.Connectors.Nightscout.Services.WriteBack.NightscoutCircuitBreaker(new Microsoft.Extensions.Time.Testing.FakeTimeProvider()),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Nocturne.Connectors.Nightscout.Services.WriteBack.NightscoutActivityWriteBackSink>.Instance);
+
+        await sink.OnCreatedAsync(sleep);
+
+        upstream.Requests.Should().ContainSingle();
+        upstream.Requests[0].Body.Should().NotContain(Nocturne.Core.Constants.DataSources.NightscoutConnector);
+        upstream.Requests[0].Body.Should().Contain("glooko-connector");
+    }
+
     [Theory]
     [Trait("Category", "Unit")]
     [InlineData("restaurant")]
