@@ -394,13 +394,15 @@ function fieldProxy(
 
 /**
  * The input kit's `convert_formdata` builds from a submitted form: an `n:` or `b:` name prefix
- * types the value, and dots and `[n]` nest it.
+ * types the value, dots and `[n]` nest it, and a file control gives its File.
  */
 function formInput(data: FormData): Record<string, unknown> {
   const input: Record<string, unknown> = {};
 
   for (const name of new Set(data.keys())) {
-    const values = data.getAll(name).filter((v): v is string => typeof v === "string");
+    const all = data.getAll(name);
+    const files = all.filter((v): v is File => v instanceof File && v.size > 0);
+    const values = all.filter((v): v is string => typeof v === "string");
     const [, type, field] = /^(?:([nb]):)?(.*)$/.exec(name)!;
     const isArray = field.endsWith("[]");
     const keys = (isArray ? field.slice(0, -2) : field).split(/\.|\[|\]/).filter(Boolean);
@@ -411,7 +413,8 @@ function formInput(data: FormData): Record<string, unknown> {
     keys.slice(0, -1).forEach((key, i) => {
       target = (target[key] ??= /^\d+$/.test(keys[i + 1]) ? [] : {}) as Record<string, unknown>;
     });
-    target[keys.at(-1)!] = isArray ? values.map(coerce) : coerce(values[0]);
+    if (files.length > 0 && values.length === 0) target[keys.at(-1)!] = isArray ? files : files[0];
+    else target[keys.at(-1)!] = isArray ? values.map(coerce) : coerce(values[0]);
   }
 
   return input;

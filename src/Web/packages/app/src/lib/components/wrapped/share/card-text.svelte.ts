@@ -446,6 +446,11 @@ export function cardTitle(year: number): string {
   return `Your ${year} in review`;
 }
 
+/** The words a public link is posted with. They hold no figure and no name. */
+export function shareText(year: number): string {
+  return `My ${year} in review`;
+}
+
 /** The card's top line, as the story's. */
 export function yourYear(year: number): string {
   return `Your ${year}`;
