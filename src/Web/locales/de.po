@@ -5270,7 +5270,6 @@ msgstr "Kein Profil zum Bearbeiten ausgewählt."
 
 #: src/lib/components/rbac/PermissionCategorySelector.svelte
 #: src/lib/components/rbac/permission-categories.svelte.ts
-#: src/lib/components/settings/TokenScopeSelector.svelte
 msgid "No access"
 msgstr "Kein Zugriff"
 
@@ -15379,9 +15378,8 @@ msgstr "Von {0}"
 msgid "{0} - Nocturne Blog"
 msgstr "{0} - Nocturne-Blog"
 
-#: src/lib/components/settings/TokenScopeSelector.svelte
-msgid "Covered by Health"
-msgstr "Durch Gesundheitsdaten abgedeckt"
+#~ msgid "Covered by Health"
+#~ msgstr "Durch Gesundheitsdaten abgedeckt"
 
 #: src/routes/(authenticated)/+layout.svelte
 msgid "An unexpected error occurred"
@@ -20451,7 +20449,9 @@ msgstr "Bericht aus {0} Basalereignissen zwischen {1} und {2}"
 #~ msgstr ""
 
 #. 0: range
+#. 0: bgEdges(s.targetLow, s.targetHigh)
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+#: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 msgid "Target {0}"
 msgstr "Zielwert {0}"
 
@@ -26836,10 +26836,8 @@ msgstr "Aktiver Zielbereich"
 msgid "Target range hidden: your access does not include it"
 msgstr "Zielbereich ausgeblendet: Du hast keinen Zugriff darauf"
 
-#. 0: bg(s.targetLow); 1: bg(s.targetHigh)
-#: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
-msgid "Target {0}–{1}"
-msgstr "Ziel {0}–{1}"
+#~ msgid "Target {0}–{1}"
+#~ msgstr "Ziel {0}–{1}"
 
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 msgid "No basal delivery in this range"
@@ -28767,10 +28765,8 @@ msgstr "Die Glukose fiel unter {0} {1}"
 msgid "Another meal, correction or rise in the window"
 msgstr "Eine weitere Mahlzeit, Korrektur oder ein weiterer Anstieg im Zeitfenster"
 
-#. 0: bg(rules?.startLowMgdl ?? 0); 1: bg(rules?.startHighMgdl ?? 0); 2: bgLabel()
-#: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
-msgid "Glucose was outside {0}–{1} {2} at the start"
-msgstr "Die Glukose lag zu Beginn außerhalb von {0}–{1} {2}"
+#~ msgid "Glucose was outside {0}–{1} {2} at the start"
+#~ msgstr "Die Glukose lag zu Beginn außerhalb von {0}–{1} {2}"
 
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 msgid "Glucose was moving at the start"
@@ -55609,4 +55605,39 @@ msgstr ""
 #. 0: insulin; 1: insulin
 #: src/lib/components/patient/InsulinActionTimeNote.svelte
 msgid "{0} is not the primary insulin, so Nocturne cannot calculate insulin on board or predictions. Make {1} the primary insulin in Devices to use its action time."
+msgstr ""
+
+#: src/lib/constants/scope-labels.svelte.ts
+msgid "Data sources"
+msgstr ""
+
+#: src/lib/constants/scope-labels.svelte.ts
+msgid "Apps and services that send data to your record"
+msgstr ""
+
+#: src/lib/components/settings/ApiTokenCreateDialog.svelte
+msgid "Some permissions are above your own access. Set them lower to create the token."
+msgstr ""
+
+#: src/lib/components/settings/ApiTokenCreateDialog.svelte
+msgid "Cannot load the permissions. Close this window and try again."
+msgstr ""
+
+#: src/lib/components/settings/ApiTokenCreateDialog.svelte
+msgid "Loading permissions"
+msgstr ""
+
+#. 0: parent
+#: src/lib/components/settings/TokenScopeSelector.svelte
+msgid "Covered by {0}"
+msgstr ""
+
+#: src/lib/components/settings/TokenScopeSelector.svelte
+#: src/lib/components/settings/TokenScopeSelector.svelte
+msgid "You do not have this access."
+msgstr ""
+
+#. 0: bgRange(rules?.startLowMgdl ?? 0, rules?.startHighMgdl ?? 0)
+#: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
+msgid "Glucose was outside {0} at the start"
 msgstr ""

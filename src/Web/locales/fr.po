@@ -5270,7 +5270,6 @@ msgstr ""
 
 #: src/lib/components/rbac/PermissionCategorySelector.svelte
 #: src/lib/components/rbac/permission-categories.svelte.ts
-#: src/lib/components/settings/TokenScopeSelector.svelte
 msgid "No access"
 msgstr ""
 
@@ -15382,9 +15381,8 @@ msgstr ""
 msgid "{0} - Nocturne Blog"
 msgstr ""
 
-#: src/lib/components/settings/TokenScopeSelector.svelte
-msgid "Covered by Health"
-msgstr ""
+#~ msgid "Covered by Health"
+#~ msgstr ""
 
 #: src/routes/(authenticated)/+layout.svelte
 msgid "An unexpected error occurred"
@@ -20454,7 +20452,9 @@ msgstr ""
 #~ msgstr ""
 
 #. 0: range
+#. 0: bgEdges(s.targetLow, s.targetHigh)
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+#: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 msgid "Target {0}"
 msgstr ""
 
@@ -26839,10 +26839,8 @@ msgstr ""
 msgid "Target range hidden: your access does not include it"
 msgstr ""
 
-#. 0: bg(s.targetLow); 1: bg(s.targetHigh)
-#: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
-msgid "Target {0}–{1}"
-msgstr ""
+#~ msgid "Target {0}–{1}"
+#~ msgstr ""
 
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 msgid "No basal delivery in this range"
@@ -28770,10 +28768,8 @@ msgstr ""
 msgid "Another meal, correction or rise in the window"
 msgstr ""
 
-#. 0: bg(rules?.startLowMgdl ?? 0); 1: bg(rules?.startHighMgdl ?? 0); 2: bgLabel()
-#: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
-msgid "Glucose was outside {0}–{1} {2} at the start"
-msgstr ""
+#~ msgid "Glucose was outside {0}–{1} {2} at the start"
+#~ msgstr ""
 
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 msgid "Glucose was moving at the start"
@@ -55612,4 +55608,39 @@ msgstr ""
 #. 0: insulin; 1: insulin
 #: src/lib/components/patient/InsulinActionTimeNote.svelte
 msgid "{0} is not the primary insulin, so Nocturne cannot calculate insulin on board or predictions. Make {1} the primary insulin in Devices to use its action time."
+msgstr ""
+
+#: src/lib/constants/scope-labels.svelte.ts
+msgid "Data sources"
+msgstr ""
+
+#: src/lib/constants/scope-labels.svelte.ts
+msgid "Apps and services that send data to your record"
+msgstr ""
+
+#: src/lib/components/settings/ApiTokenCreateDialog.svelte
+msgid "Some permissions are above your own access. Set them lower to create the token."
+msgstr ""
+
+#: src/lib/components/settings/ApiTokenCreateDialog.svelte
+msgid "Cannot load the permissions. Close this window and try again."
+msgstr ""
+
+#: src/lib/components/settings/ApiTokenCreateDialog.svelte
+msgid "Loading permissions"
+msgstr ""
+
+#. 0: parent
+#: src/lib/components/settings/TokenScopeSelector.svelte
+msgid "Covered by {0}"
+msgstr ""
+
+#: src/lib/components/settings/TokenScopeSelector.svelte
+#: src/lib/components/settings/TokenScopeSelector.svelte
+msgid "You do not have this access."
+msgstr ""
+
+#. 0: bgRange(rules?.startLowMgdl ?? 0, rules?.startHighMgdl ?? 0)
+#: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
+msgid "Glucose was outside {0} at the start"
 msgstr ""
