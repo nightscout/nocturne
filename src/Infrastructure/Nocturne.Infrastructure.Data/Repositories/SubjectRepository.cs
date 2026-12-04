@@ -1217,6 +1217,7 @@ public class SubjectRepository : ISubjectRepository
         yield return db.TeamSiteBlocks.Where(b => b.TenantId == tenantId && (b.SubjectId == subjectId || b.CreatedBySubjectId == subjectId)).Select(b => b.Id);
         yield return db.Goals.IgnoreQueryFilters().Where(g => g.TenantId == tenantId && (g.ProposedBy == subjectId || g.AgreedBy == subjectId)).Select(g => g.Id);
         yield return db.GoalEvents.IgnoreQueryFilters().Where(e => e.TenantId == tenantId && e.SubjectId == subjectId).Select(e => e.Id);
+        yield return db.WrappedLinks.IgnoreQueryFilters().Where(l => l.TenantId == tenantId && (l.CreatedBySubjectId == subjectId || l.RevokedBySubjectId == subjectId)).Select(l => l.Id);
     }
 
     /// <inheritdoc/>

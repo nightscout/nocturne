@@ -142,5 +142,8 @@ public static class PageRouteIds
         "/(unauthenticated)/share/unavailable",
         "/(unauthenticated)/start",
         "/(unauthenticated)/tenant/inactive",
+        // Listed because every page is. Its viewers send no beacon: the root layout reports no view
+        // on the wrapped host, and that host refuses every remote call.
+        "/(wrapped-public)/wrapped-link/[token=wrappedToken]",
     ], StringComparer.Ordinal);
 }

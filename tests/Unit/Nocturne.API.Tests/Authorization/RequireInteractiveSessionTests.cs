@@ -82,6 +82,8 @@ public class RequireInteractiveSessionTests
         { typeof(WrappedLinksController), nameof(WrappedLinksController.CreateStoryLink) },
         { typeof(WrappedLinksController), nameof(WrappedLinksController.CreateCardLink) },
         { typeof(WrappedLinksController), nameof(WrappedLinksController.DeleteLink) },
+        // The snapshot a create would publish, read only to draw that create's uploads.
+        { typeof(WrappedLinksController), nameof(WrappedLinksController.GetSnapshot) },
 
         // A person's own flag rules, set from their own sign-in.
         { typeof(FlagRulesController), nameof(FlagRulesController.GetFlagRules) },

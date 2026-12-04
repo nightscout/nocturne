@@ -36,6 +36,13 @@ describe("wrappedHostAllows on the wrapped host", () => {
     expect(remote("/_app/remote/abc/markSetupComplete", PAGE_ROUTE)).toBe(false);
     expect(remote("/_app/remote/abc/getStory", PAGE_ROUTE, "GET")).toBe(false);
   });
+
+  // The public page's route id is in the API's PageRouteIds.All only because every page is; its
+  // viewers are not counted.
+  it("refuses the page-view beacon, from the public page or a direct post", () => {
+    expect(remote("/_app/remote/abc/recordPageView", PAGE_ROUTE)).toBe(false);
+    expect(at(true, "/api/v4/telemetry/page-view", null, "POST")).toBe(false);
+  });
 });
 
 describe("wrappedHostAllows on any other host", () => {
