@@ -9,7 +9,7 @@ namespace Nocturne.Tests.Shared.Infrastructure;
 public static class RepoTree
 {
     /// <summary>The checkout's root, found by walking up from the test binaries to the directory holding <c>tests/Unit</c>.</summary>
-    public static string Root { get; } = FindRoot();
+    public static string Root { get; } = RootAbove(AppContext.BaseDirectory);
 
     private static readonly HashSet<string> PrunedDirectories =
         new(["node_modules", ".pnpm-store", "bin", "obj"], StringComparer.OrdinalIgnoreCase);
@@ -30,9 +30,10 @@ public static class RepoTree
             ShouldRecursePredicate = (ref FileSystemEntry entry) => !PrunedDirectories.Contains(entry.FileName.ToString()),
         };
 
-    private static string FindRoot()
+    /// <summary>The root of the checkout that holds <paramref name="start"/>: the nearest directory above it holding <c>tests/Unit</c>.</summary>
+    public static string RootAbove(string start)
     {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        var directory = new DirectoryInfo(start);
 
         while (directory is not null)
         {
@@ -42,6 +43,6 @@ public static class RepoTree
             directory = directory.Parent;
         }
 
-        throw new DirectoryNotFoundException($"No tests/Unit directory above {AppContext.BaseDirectory}.");
+        throw new DirectoryNotFoundException($"No tests/Unit directory above {start}.");
     }
 }
