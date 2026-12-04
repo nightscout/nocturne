@@ -24,6 +24,8 @@
     keyOnScreen?: boolean;
     /** Compact mode - smaller text and tighter spacing */
     compact?: boolean;
+    /** Draw the tight range inside in-range (default: true) */
+    tightRange?: boolean;
     /**
      * Overlay marking where the tenant's personal target range falls, alongside the clinical
      * bands. Unlike tightTarget, a personal range isn't a subset of any single clinical band
@@ -48,6 +50,7 @@
     showLabels = true,
     keyOnScreen = false,
     compact = false,
+    tightRange = true,
     personalRange,
   }: Props = $props();
 
@@ -63,14 +66,18 @@
   ]);
 
   // Tight range (70-140 mg/dL) is a subset of in-range, not a sibling band.
-  const inset = $derived({
-    within: "target",
-    value: percentages?.tightTarget ?? 0,
-    label: "Tight range",
-    keyText: (value: number) => `${Math.round(value)}% in tight range`,
-    color: "var(--glucose-tight-range)",
-    pattern: "tight-range" as const,
-  });
+  const inset = $derived(
+    tightRange
+      ? {
+          within: "target",
+          value: percentages?.tightTarget ?? 0,
+          label: "Tight range",
+          keyText: (value: number) => `${Math.round(value)}% in tight range`,
+          color: "var(--glucose-tight-range)",
+          pattern: "tight-range" as const,
+        }
+      : null
+  );
 
   const markers = $derived(
     personalRange?.belowPercent === undefined || personalRange.abovePercent === undefined

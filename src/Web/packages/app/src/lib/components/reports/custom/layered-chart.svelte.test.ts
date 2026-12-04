@@ -3,7 +3,11 @@ import { page, userEvent } from "vitest/browser";
 import { describe, expect, it } from "vitest";
 import { LayeredChart } from "@nocturne/charts";
 import { readReport, type ReportPanel } from "@nocturne/charts/core";
-import { glucoseChartPanel, scatterPanel } from "#lib/server/report-image/report-image.fixtures.js";
+import {
+  bandsPanel,
+  glucoseChartPanel,
+  scatterPanel,
+} from "#lib/server/report-image/report-image.fixtures.js";
 
 const format = { locale: "en-GB", hour12: false, timeZone: "UTC" };
 
@@ -214,6 +218,90 @@ describe("a layered chart on the page", () => {
     expect(svg.querySelectorAll('[data-testid="report-layer-span"]').length).toBe(2);
     expect(svg.textContent).toContain("40");
     await expect.element(page.getByTestId("report-legend")).toHaveTextContent("COB (g)");
+  });
+
+  it("marks a glucose axis at the glucose limits only, and the other axes at even steps", async () => {
+    render(LayeredChart, { panel: panelOf(glucoseChartPanel), format });
+
+    const svg = page.getByTestId("report-layered-chart").element();
+    await expect
+      .poll(() => svg.querySelectorAll(".lc-axis.placement-left").length)
+      .toBeGreaterThan(1);
+    const limits = ["54", "70", "180", "250"];
+    const [basal, glucose] = [
+      ...svg.querySelectorAll(".lc-axis.placement-left"),
+    ].map((axis) =>
+      [...axis.querySelectorAll("text")]
+        .map((text) => text.textContent?.trim() ?? "")
+        .filter(Boolean)
+    );
+    expect(glucose).toContain("180");
+    expect(glucose.every((label) => limits.includes(label))).toBe(true);
+    expect(basal.length).toBeGreaterThan(0);
+    expect(basal.some((label) => limits.includes(label))).toBe(false);
+  });
+
+  it("marks the glucose limits on a band side whose edges are not glucose-scaled, as the AGP's is", async () => {
+    render(LayeredChart, { panel: panelOf(bandsPanel), format });
+
+    const svg = page.getByTestId("report-layered-chart").element();
+    await expect
+      .poll(() => svg.querySelectorAll(".lc-axis.placement-left text").length)
+      .toBeGreaterThan(0);
+    const labels = [...svg.querySelectorAll(".lc-axis.placement-left text")]
+      .map((text) => text.textContent?.trim() ?? "")
+      .filter(Boolean);
+    expect(labels).toContain("180");
+    expect(
+      labels.every((label) => ["54", "70", "180", "250"].includes(label))
+    ).toBe(true);
+  });
+
+  it("marks a glucose axis at even steps when it also plots a change in glucose", async () => {
+    const glucose = glucoseChartPanel.tracks.find((t) => t.id === "glucose")!;
+    const line = glucose.layers.find((l) => l.id === "glucose")!;
+    const withChange = {
+      ...glucoseChartPanel,
+      tracks: [
+        {
+          ...glucose,
+          layers: [
+            ...glucose.layers,
+            {
+              ...line,
+              id: "change",
+              title: "Change",
+              bindings: { x: "time", y: ["change"] },
+              fields: [
+                line.fields[0],
+                {
+                  name: "change",
+                  label: "Glucose change",
+                  kind: "number",
+                  unit: "mg/dL",
+                },
+              ],
+              rows: line.rows.map((row, i) => ({
+                time: row.time,
+                change: 40 * Math.sin(i / 10) - 20,
+              })),
+            },
+          ],
+        },
+      ],
+    };
+    render(LayeredChart, { panel: panelOf(withChange), format });
+
+    const svg = page.getByTestId("report-layered-chart").element();
+    await expect
+      .poll(() => svg.querySelectorAll(".lc-axis.placement-left text").length)
+      .toBeGreaterThan(0);
+    const labels = [...svg.querySelectorAll(".lc-axis.placement-left text")]
+      .map((text) => text.textContent?.trim() ?? "")
+      .filter(Boolean);
+    expect(
+      labels.some((label) => !["54", "70", "180", "250"].includes(label))
+    ).toBe(true);
   });
 
   it("lists each layer's row at the slot under the pointer in one tooltip", async () => {

@@ -15,6 +15,7 @@ import {
   getDailyBasalBolusRatios,
   getHourlyInsulinDelivery,
   getInsulinDeliveryStatistics,
+  getPunchCardData,
 } from "#lib/api/generated/statistics.generated.remote.js";
 
 export type { DateRangeInput } from "./report-range";
@@ -43,6 +44,21 @@ export const getReportRange = query(DateRangeSchema, async (input) => {
   const { startDate, endDate } = await resolveReportRange(input);
   return { startDate, endDate };
 });
+
+/**
+ * Each day's glucose over the days {@link getReportsAnalysis} resolves for the
+ * same input, so a per-day view covers the days the analysis counts.
+ */
+export const getReportDays = query(
+  DateRangeSchema.optional(),
+  async (input) => {
+    const { days } = await resolveReportRange(input);
+    return getPunchCardData({
+      startDate: days[0],
+      endDate: days[days.length - 1],
+    });
+  }
+);
 
 /** Basal delivery statistics, temp basal counts and hourly percentiles over the patient's days. */
 export const getBasalAnalysisReport = query(DateRangeSchema, async (input) => {

@@ -63,6 +63,8 @@ public class ReportTemplateTests
         spec.Panels[1].Tracks![0].Layers.Select(l => (l.Id, l.Title, l.Mark, l.XKind)).Should().Equal(
             ("target", "Consensus target range", ReportMark.Band, ReportXKind.TimeOfDay), ("bands", null, ReportMark.Band, ReportXKind.TimeOfDay));
         spec.Panels[1].Tracks![0].Layers[0].Bindings!.Edges.Should().Equal("targetLow", "targetHigh");
+        spec.Panels[1].Tracks![0].Layers[1].Bindings!.Edges.Should().Equal(["glucoseP5", "glucoseP25", "glucoseP75", "glucoseP95"],
+            "the AGP standard draws the 25th to 75th and the 5th to 95th percentiles");
         spec.Panels.Should().OnlyContain(p => p.Range!.Hours == 14 * 24);
         spec.Panels[2].Tracks![0].Layers[0].Bindings.Should().BeEquivalentTo(new ReportLayerBindings
         {
@@ -124,6 +126,9 @@ public class ReportTemplateTests
         target.Rows.Should().NotBeEmpty().And.OnlyContain(r => Equals(r["targetLow"], low) && Equals(r["targetHigh"], high));
         target.Fields.Should().Contain(f => f.Name == "targetLow" && f.Color == ChartColor.MutedForeground);
         result.Panels[1].Sentence.Should().Be(layers[1].Sentence, "the profile, not the shading, leads the panel");
+        layers[1].Spans.Select(s => s.Label).Should().Equal("Glucose P25–P75", "Glucose P5–P95");
+        layers[1].Rows.Should().Contain(r => r["glucoseP5"] != null && r["glucoseP95"] != null)
+            .And.OnlyContain(r => r["glucoseP5"] == null || (double)r["glucoseP5"]! <= (double)r["glucoseP25"]! && (double)r["glucoseP95"]! >= (double)r["glucoseP75"]!);
     }
 
     [Fact]

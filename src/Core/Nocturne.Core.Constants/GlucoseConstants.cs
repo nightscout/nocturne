@@ -59,6 +59,12 @@ public static class GlucoseConstants
     public const double A1cTargetPercent = 7;
 
     /// <summary>
+    /// Mean glucose in mg/dL below which the AGP report counts the goal as met: the mean whose GMI is
+    /// <see cref="A1cTargetPercent"/>.
+    /// </summary>
+    public const double MeanGlucoseTargetMgdl = 154;
+
+    /// <summary>
     /// Coefficient of variation in percent at or below which glucose counts as stable.
     /// </summary>
     public const double CoefficientOfVariationTargetPercent = 36;

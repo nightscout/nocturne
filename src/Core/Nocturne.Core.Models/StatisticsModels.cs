@@ -1140,6 +1140,12 @@ public class ClinicalTargets
     /// <summary>Target range upper bound (mg/dL)</summary>
     public double TargetHigh { get; set; }
 
+    /// <summary>Mean glucose (mg/dL) below which the goal is met; null where the consensus sets no goal for the population</summary>
+    public double? TargetMeanGlucose { get; set; }
+
+    /// <summary>GMI (percent) below which the goal is met; null where the consensus sets no goal for the population</summary>
+    public double? TargetGmi { get; set; }
+
     /// <summary>
     /// Returns the evidence-based clinical targets for the specified <see cref="DiabetesPopulation"/>.
     /// Based on International Consensus on Time in Range (2019) and subsequent updates.
@@ -1149,7 +1155,7 @@ public class ClinicalTargets
     {
         return population switch
         {
-            DiabetesPopulation.Type1Adult or DiabetesPopulation.Type2Adult => new ClinicalTargets
+            DiabetesPopulation.Type1Adult or DiabetesPopulation.Type2Adult or DiabetesPopulation.Type1Pediatric => new ClinicalTargets
             {
                 TargetTIR = 70,
                 MaxTBR = 4,
@@ -1159,17 +1165,8 @@ public class ClinicalTargets
                 TargetCV = GlucoseConstants.CoefficientOfVariationTargetPercent,
                 TargetLow = GlucoseConstants.TargetBottomMgdl,
                 TargetHigh = GlucoseConstants.TargetTopMgdl,
-            },
-            DiabetesPopulation.Type1Pediatric => new ClinicalTargets
-            {
-                TargetTIR = 70,
-                MaxTBR = 4,
-                MaxTBRVeryLow = 1,
-                MaxTAR = 25,
-                MaxTARVeryHigh = 5,
-                TargetCV = GlucoseConstants.CoefficientOfVariationTargetPercent,
-                TargetLow = GlucoseConstants.TargetBottomMgdl,
-                TargetHigh = GlucoseConstants.TargetTopMgdl,
+                TargetMeanGlucose = GlucoseConstants.MeanGlucoseTargetMgdl,
+                TargetGmi = GlucoseConstants.A1cTargetPercent,
             },
             DiabetesPopulation.Elderly => new ClinicalTargets
             {
@@ -1182,18 +1179,7 @@ public class ClinicalTargets
                 TargetLow = GlucoseConstants.TargetBottomMgdl,
                 TargetHigh = GlucoseConstants.TargetTopMgdl,
             },
-            DiabetesPopulation.Pregnancy => new ClinicalTargets
-            {
-                TargetTIR = 70,
-                MaxTBR = 4,
-                MaxTBRVeryLow = 1,
-                MaxTAR = 25,
-                MaxTARVeryHigh = 5,
-                TargetCV = GlucoseConstants.CoefficientOfVariationTargetPercent,
-                TargetLow = 63,
-                TargetHigh = 140,
-            },
-            DiabetesPopulation.PregnancyType1 => new ClinicalTargets
+            DiabetesPopulation.Pregnancy or DiabetesPopulation.PregnancyType1 => new ClinicalTargets
             {
                 TargetTIR = 70,
                 MaxTBR = 4,

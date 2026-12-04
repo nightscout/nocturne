@@ -137,3 +137,46 @@ describe("GlucoseSparkline thresholds", () => {
 		expect(offset).toBeCloseTo(fallbackOffset(80, 240), 2);
 	});
 });
+
+describe("GlucoseSparkline range band", () => {
+  it("shades the range from the low to the high threshold behind the trace", async () => {
+    const { container } = render(Harness, {
+      entries,
+      thresholds: {
+        veryLow: 54,
+        low: 70,
+        high: 180,
+        veryHigh: 250,
+        glucoseYMax: 300,
+      },
+      rangeBand: true,
+    });
+
+    await expect
+      .poll(() =>
+        container.querySelector('[data-testid="sparkline-range-band"]')
+      )
+      .not.toBeNull();
+    const band = container
+      .querySelector('[data-testid="sparkline-range-band"]')!
+      .getBoundingClientRect();
+    const plot = container.querySelector("svg")!.getBoundingClientRect();
+    const plotHeight = plot.height - 2;
+    expect(band.top - plot.top - 1).toBeCloseTo(
+      plotHeight * (1 - 180 / 300),
+      0
+    );
+    expect(band.height).toBeCloseTo(plotHeight * ((180 - 70) / 300), 0);
+  });
+
+  it("shades nothing unless asked", async () => {
+    const { container } = render(Harness, { entries });
+
+    await expect
+      .poll(() => container.querySelectorAll("linearGradient").length)
+      .toBeGreaterThan(0);
+    expect(
+      container.querySelector('[data-testid="sparkline-range-band"]')
+    ).toBeNull();
+  });
+});
