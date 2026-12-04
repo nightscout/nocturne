@@ -37,6 +37,7 @@
   import InitialReadsPrefetch from "#lib/components/layout/InitialReadsPrefetch.svelte";
   import GuestBanner from "#lib/components/layout/GuestBanner.svelte";
   import BackupSignInPrompt from "#lib/components/layout/BackupSignInPrompt.svelte";
+  import WrappedAnnouncement from "#lib/components/wrapped/entry/WrappedAnnouncement.svelte";
   import RecoveryEmailPrompt from "#lib/components/layout/RecoveryEmailPrompt.svelte";
   import ImportInBackgroundBanner from "#lib/components/migration/ImportInBackgroundBanner.svelte";
   import ImportInBackgroundNotice from "#lib/components/migration/ImportInBackgroundNotice.svelte";
@@ -378,6 +379,9 @@
         {#if satisfiesScope(data.effectivePermissions ?? [], "alerts.read")}
           <AlertSurfaces />
         {/if}
+      {/if}
+      {#if !tenantless && data.user && !data.isGuestSession && !data.isDemo}
+        <WrappedAnnouncement allowed={satisfiesScope(data.effectivePermissions ?? [], "reports.read")} />
       {/if}
       <main id="main-content" tabindex="-1" class="@container/main flex-1 overflow-x-clip focus:outline-none">
         {#if joinWelcome.component}

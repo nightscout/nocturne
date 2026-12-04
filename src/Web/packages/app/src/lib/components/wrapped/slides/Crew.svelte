@@ -46,11 +46,11 @@
       </p>
     {/if}
     {#if (crew.alerts ?? 0) > 0}
-      <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise follow" style:--d="2200ms">
+      <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise follow" style:--d="2200ms">
         Your alerts got an answer {plural(crew.alerts ?? 0, ["# time", "# times"])}. You did not do this alone.
       </p>
     {:else}
-      <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise follow" style:--d="2200ms">You did not do this alone.</p>
+      <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise follow" style:--d="2200ms">You did not do this alone.</p>
     {/if}
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Lineup && slide.lineup}
@@ -73,7 +73,7 @@
     </ul>
     {#if lineup.since}
       {@const since = parseIsoDate(lineup.since)}
-      <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise since" style:--d="1900ms">
+      <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise since" style:--d="1900ms">
         With Nocturne since {since.getFullYear() === view.year ? dayMonthText(since) : dayMonthYearText(since)}. Every reading
         and every dose in one place.
       </p>

@@ -68,7 +68,7 @@
   .year {
     display: block;
     position: relative;
-    width: 250px;
+    width: min(250px, 100%);
     height: 92px;
     margin-top: 4px;
   }
@@ -89,7 +89,7 @@
   }
   .tonight li {
     display: grid;
-    grid-template-columns: 58px 1fr;
+    grid-template-columns: 58px minmax(0, 1fr);
     align-items: baseline;
     padding: 6px 0;
     border-bottom: 1px solid color-mix(in oklab, var(--story-ink) 11%, transparent);

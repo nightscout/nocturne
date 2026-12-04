@@ -154,6 +154,18 @@ describe("buildAppNavigation", () => {
     expect(titles(GUEST)).not.toContain("Goals");
   });
 
+  it("offers Wrapped, marked new, just above Goals while the year in review is open", () => {
+    const open = { ...MEMBER, wrappedAvailable: true };
+    const visible = titles(open);
+    expect(visible.indexOf("Wrapped")).toBe(visible.indexOf("Goals") - 1);
+    expect(buildAppNavigation(open).find((item) => item.id === "wrapped")).toMatchObject({ href: "/wrapped", badge: "new" });
+
+    expect(titles(MEMBER)).not.toContain("Wrapped");
+    expect(titles({ ...open, grantedScopes: ["glucose.read"] })).not.toContain("Wrapped");
+    expect(titles({ ...GUEST, wrappedAvailable: true })).not.toContain("Wrapped");
+    expect(titles({ ...open, tenantless: true })).not.toContain("Wrapped");
+  });
+
   it("offers the platform group only to a platform admin", () => {
     expect(titles(MEMBER)).not.toContain("Platform");
     expect(titles({ ...MEMBER, isPlatformAdmin: true })).toContain("Platform");

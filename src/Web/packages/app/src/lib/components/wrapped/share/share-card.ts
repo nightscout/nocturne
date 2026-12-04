@@ -3,6 +3,7 @@
 import { WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
 import { registry as sharedRegistry, type Build, type FieldDot, type Registry } from "../engine/dot-field.svelte.js";
 import { readPaints } from "../engine/paints.js";
+import { sectionOf } from "../engine/slide-sections.js";
 import type { SlideEntry } from "../engine/story.js";
 import { calendar } from "../formations/formations.js";
 import { growthWaffle } from "../formations/growth-formations.js";
@@ -12,9 +13,11 @@ import {
   layoutPreviewCard,
   layoutSlideCard,
   layoutSummaryCard,
+  type CardLabel,
   type CardLayout,
   type CardPlot,
   type CardSize,
+  type Tone,
 } from "./card-layout.js";
 import { cardFileName, cardText, summaryText, yourYear } from "./card-text.svelte.js";
 
@@ -36,7 +39,60 @@ function cardBuild(slide: WrappedSlide, story: WrappedStory): Build | null {
   return null;
 }
 
-/** The slide's chart: the formation it registered, or its card's, and the box it fills on screen. */
+/**
+ * Marks what a slide gives its card beyond the words `cardText` writes: `data-card-note` on the
+ * words under its chart, and `data-card-labels` on a chart label or a group of them, valued
+ * `accent` where the slide sets them in the chapter accent. A slide marks nothing that names
+ * another person.
+ */
+export const CARD_NOTE = "data-card-note";
+export const CARD_LABELS = "data-card-labels";
+
+/** The slide on screen that shows `entry`: the one holding its chart, or else its section. */
+function slideRoot(entry: SlideEntry<WrappedSlide>, registry: Registry): Element | null {
+  return registry.for(entry)?.el.closest("[data-story-slide]") ?? sectionOf(entry);
+}
+
+const flatText = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
+
+/** The labels the slide marks, placed in the pixels of the chart's box. */
+function labelsOf(root: Element, box: DOMRect): CardLabel[] {
+  const labels: CardLabel[] = [];
+  for (const group of root.querySelectorAll(`[${CARD_LABELS}]`)) {
+    const tone: Tone = group.getAttribute(CARD_LABELS) === "accent" ? "accent" : "muted";
+    const texts = [group, ...group.querySelectorAll("*")].filter((el) =>
+      [...el.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim()),
+    );
+    // A label is the outermost element that holds text of its own, with any words set inside it.
+    const leaves = texts.filter((el) => !texts.some((outer) => outer !== el && outer.contains(el)));
+    for (const leaf of leaves) {
+      const text = flatText(leaf);
+      const rect = leaf.getBoundingClientRect();
+      if (!text || rect.width <= 0) continue;
+      const style = getComputedStyle(leaf);
+      const size = parseFloat(style.fontSize) || 12;
+      labels.push({
+        text,
+        x: rect.left - box.left,
+        y: rect.top - box.top + (rect.height - size) / 2 + size * 0.8,
+        size,
+        weight: parseInt(style.fontWeight, 10) || 500,
+        tone,
+      });
+    }
+  }
+  return labels;
+}
+
+/** The words the slide marks as its note, in reading order. */
+export function noteOf(entry: SlideEntry<WrappedSlide>, registry: Registry = sharedRegistry): string | null {
+  const root = slideRoot(entry, registry);
+  if (!root) return null;
+  const note = [...root.querySelectorAll(`[${CARD_NOTE}]`)].map(flatText).filter(Boolean).join(" ");
+  return note || null;
+}
+
+/** The slide's chart: the formation it registered, or its card's, the box it fills on screen and its labels. */
 export function plotOf(
   entry: SlideEntry<WrappedSlide>,
   story: WrappedStory,
@@ -46,7 +102,12 @@ export function plotOf(
   const reg = registry.for(entry);
   const box = reg?.el.getBoundingClientRect();
   if (!reg || !box || box.width <= 0 || box.height <= 0) return null;
-  return { build: cardBuild(slide, story) ?? reg.build, box: { w: box.width, h: box.height } };
+  const root = slideRoot(entry, registry);
+  return {
+    build: cardBuild(slide, story) ?? reg.build,
+    box: { w: box.width, h: box.height },
+    labels: root ? labelsOf(root, box) : [],
+  };
 }
 
 /**
@@ -69,7 +130,8 @@ function sameSlide(shown: WrappedSlide, published: WrappedSlide): boolean {
 
 /**
  * The card of `entry` at `size`. With `published`, its words, dots and days come from that alone,
- * and the chart on screen stands only when the published slide is the one shown.
+ * and the chart, its labels and the note on screen stand only when the published slide is the one
+ * shown.
  */
 export function layoutFor(
   entry: SlideEntry<WrappedSlide>,
@@ -82,11 +144,14 @@ export function layoutFor(
   const slide = published?.slide ?? entry.slide;
   const story = published?.story ?? shownStory;
   const year = story.year ?? 0;
+  // What the slide on screen shows stands on the card only when it is the slide being drawn.
+  const shown = !published || sameSlide(entry.slide, slide);
   const base = {
     size,
     title: yourYear(year),
     chapter: entry.chapter,
-    plot: published && !sameSlide(entry.slide, slide) ? null : plotOf(entry, story, registry, slide),
+    plot: shown ? plotOf(entry, story, registry, slide) : null,
+    note: shown ? noteOf(entry, registry) : null,
     dots: storyDots(story),
     days: story.days?.length ?? 0,
     range: { low: story.rangeLowMgdl ?? 70, high: story.rangeHighMgdl ?? 180 },

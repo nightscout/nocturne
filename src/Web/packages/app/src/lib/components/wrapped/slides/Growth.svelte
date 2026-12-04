@@ -58,16 +58,16 @@
           <span class="state-label text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise">{later ? "Last 90 days" : "First 90 days"}</span>
         {/key}
       </div>
-      <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="2600ms">
+      <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="2600ms">
         Each dot is 1% of your time.
         {growth.better === WrappedDirection.Up ? "More time where you want to be." : "Less time out of range."} You did that.
       </p>
     {:else}
-      <div class="pair text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1600ms">
+      <div data-card-labels class="pair text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1600ms">
         <span>First 90 days</span>
         <span>Last 90 days</span>
       </div>
-      <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="2600ms">
+      <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="2600ms">
         {per === 10 ? "Each dot is 0.1%." : "Each dot is 1%."} Lower is better, and you got it lower. You did that.
       </p>
     {/if}
@@ -79,7 +79,7 @@
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">Lows happen. You came back from <em>{numberText(back.lows ?? 0)}</em> of them.</p>
     <div class="plot back" use:plot={{ slide: entry, build: recoveries(back.recoveries ?? []) }}>
       <div class="typical wrapped-rise left-(--left)" style:--d="2200ms" style:--left="{backX(median) * 100}%"><span>{minutesText(median)}</span></div>
-      <div class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
+      <div data-card-labels class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
         {#each [0, 30, 60, 90] as m (m)}
           <span class="left-(--left)" style:--left="{backX(m) * 100}%">{minutesText(m, m === BACK.max)}</span>
         {/each}

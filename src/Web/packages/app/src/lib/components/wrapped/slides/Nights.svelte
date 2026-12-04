@@ -39,7 +39,7 @@
 </script>
 
 {#snippet nightAxis()}
-  <div class="night-axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
+  <div data-card-labels class="night-axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
     {#each NIGHT_TICKS as tick (tick.hour)}
       <span class="left-(--left)" style:--left="{tick.at * 100}%">{hourText(tick.hour, view.hour12)}</span>
     {/each}
@@ -52,7 +52,7 @@
     <div class="pointer-events-none absolute inset-0" use:plot={{ slide: entry, build: litStars(count) }}></div>
     <span class="text-wrapped-fig font-bold tabular-nums wrapped-rise" use:countUp={{ to: count, ms: 1800, delay: 200 }}>{numberText(count)}</span>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise" style:--d="200ms">times your sensor probably read low from pressure at night.</p>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise sky-note" style:--d="1400ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise sky-note" style:--d="1400ms">
       Each bright star is one of them. A sensor under you can read low when you are not.
     </p>
   </SlideBody>
@@ -69,7 +69,7 @@
       ></div>
       {@render nightAxis()}
     </div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1900ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1900ms">
       From {hourText(22, view.hour12)} to {hourText(7, view.hour12)}, glucose was in range
       {numberText(night.tirPercent ?? 0)}% of the time.
     </p>
@@ -82,7 +82,7 @@
     <div class="plot columns" use:plot={{ slide: entry, build: hourColumns(hour) }}>
       {#each sleepSpans(sleep.asleepFromMinute ?? 0, sleep.asleepToMinute ?? 0) as span, i (i)}
         <div class="sleep wrapped-rise left-(--left) w-(--width)" style:--d="1500ms" style:--left="{span.left * 100}%" style:--width="{span.width * 100}%">
-          {#if i === 0}<span class="text-wrapped-caption font-medium text-(--story-ink)/64">Asleep, most nights</span>{/if}
+          {#if i === 0}<span data-card-labels="accent" class="text-wrapped-caption font-medium text-(--story-ink)/64">Asleep, most nights</span>{/if}
         </div>
       {/each}
       <div
@@ -91,11 +91,11 @@
         style:--top="{(1 - level(view.range.high, HOURS.lo, HOURS.hi)) * 100}%"
         style:--bottom="{level(view.range.low, HOURS.lo, HOURS.hi) * 100}%"
       ></div>
-      <div class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
+      <div data-card-labels class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
         {#each [0, 6, 12, 18, 24] as h (h)}<span>{hourText(h, view.hour12)}</span>{/each}
       </div>
     </div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
       Each column is one hour of the day, with a sample of the readings from that hour. The calmest is
       {hourText(hour, view.hour12)} to {hourText(hour + 1, view.hour12)}, while you were asleep.
     </p>
@@ -107,11 +107,11 @@
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">On <em>{weekdayDateText(parseIsoDate(busy.date))}</em>, your loop worked all night.</p>
     <div class="plot busy" use:plot={{ slide: entry, build: busyNight(busy.trace ?? [], changes) }}>
       <div class="split wrapped-rise top-(--top)" style:--d="1500ms" style:--top="{NIGHT.changesTop * 100}%">
-        <span class="text-wrapped-caption font-medium text-(--story-ink)/64">{numberText(changes.length)} changes to your insulin</span>
+        <span data-card-labels class="text-wrapped-caption font-medium text-(--story-ink)/64">{numberText(changes.length)} changes to your insulin</span>
       </div>
       {@render nightAxis()}
     </div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
       It changed course <strong>{numberText(changes.length)} times</strong> overnight. You woke up at
       {glucoseText(busy.wakeMgdl ?? 0, view.unit)} {view.unitLabel}.
     </p>

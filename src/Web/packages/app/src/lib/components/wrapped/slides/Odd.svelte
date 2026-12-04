@@ -77,11 +77,11 @@
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">Your glucose's favorite number was <em>{shownText(fav.value ?? 0, view.unit)} {view.unitLabel}</em>.</p>
     <div class="plot hist" use:plot={{ slide: entry, build: countHistogram(scale, fav, toMgdl, [fav.value ?? 0]) }}>
-      <div class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
+      <div data-card-labels class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
         {#each ticksOn(scale, FAVOURITE_TICKS[mgdl ? "mgdl" : "mmol"]) as v (v)}<span class="left-(--left)" style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>{/each}
       </div>
     </div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1700ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1700ms">
       It came up <strong>{numberText(fav.times ?? 0)} times</strong>, more than any other number.
       {#if (scale.fold ?? 1) > 1}
         Each column is {shownText(columnWidth(scale), view.unit)} {view.unitLabel} wide, as tall as the count of readings in it.
@@ -108,10 +108,10 @@
       </svg>
       <div class="centre wrapped-rise" style:--d="1700ms">
         <span class="match">{shownText(example.value, view.unit)}</span>
-        <span class="text-wrapped-caption font-medium text-(--story-ink)/64">at {time}</span>
+        <span data-card-labels class="text-wrapped-caption font-medium text-(--story-ink)/64">at {time}</span>
       </div>
     </div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1900ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1900ms">
       {#if mgdl}
         Like {shownText(example.value, view.unit)} {view.unitLabel} at {time}: the same digits as the time.
       {:else}
@@ -134,11 +134,11 @@
       use:plot={{ slide: entry, build: trace(flat.trace ?? [], 36, 252, { dim: (k) => k < startIndex || k >= startIndex + 12 }) }}
     >
       <div class="window wrapped-rise left-(--left) w-(--width)" style:--d="1500ms" style:--left="{(startIndex / 287) * 100}%" style:--width="{(12 / 287) * 100}%"></div>
-      <div class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
+      <div data-card-labels class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
         {#each [0, 12, 24] as hour (hour)}<span>{hourText(hour, view.hour12)}</span>{/each}
       </div>
     </div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1700ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1700ms">
       In that hour, your glucose moved only <strong>{glucoseText(flat.movedMgdl ?? 0, view.unit)} {view.unitLabel}</strong>. That
       is almost as flat as a sensor can see.
     </p>
@@ -151,11 +151,11 @@
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">Your favorite carb number was <em>{numberText(carbs.grams ?? 0)} g</em>.</p>
     <div class="plot amounts" use:plot={{ slide: entry, build: amountHistogram(amounts, total, CARBS, carbs.grams ?? 0, per, "carbs") }}>
-      <div class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
+      <div data-card-labels class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
         {#each [10, 30, 50, 75] as g (g)}<span class="left-(--left)" style:--left="{amountX(CARBS, g) * 100}%">{g} g</span>{/each}
       </div>
     </div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1700ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1700ms">
       You entered it <strong>{numberText(carbs.times ?? 0)} times</strong>.
       {per === 1 ? "Each dot is one carb entry, stacked by size." : `Each dot is about ${numberText(per)} carb entries, stacked by size.`}
     </p>
@@ -171,11 +171,11 @@
       class="plot amounts"
       use:plot={{ slide: entry, build: amountHistogram(sizes, total, BOLUS_SIZES, dose.units ?? 0, per, "insulin") }}
     >
-      <div class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
+      <div data-card-labels class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
         {#each [1, 2.5, 5, 7.5] as u (u)}<span class="left-(--left)" style:--left="{amountX(BOLUS_SIZES, u) * 100}%">{decimalText(u, 1)} U</span>{/each}
       </div>
     </div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1700ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1700ms">
       You gave it <strong>{numberText(dose.times ?? 0)} times</strong>, more than any other dose.
       {per === 1 ? "Each dot is one dose you gave, stacked by size." : `Each dot is about ${numberText(per)} doses you gave, stacked by size.`}
     </p>
@@ -193,9 +193,9 @@
       <svg viewBox="0 0 100 100" aria-hidden="true" class="wrapped-rise" style:--d="1600ms">
         <path d={vesselPath} class="cup-line" />
       </svg>
-      <span class="brim text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise top-(--top)" style:--d="1700ms" style:--top="{VESSEL.top * 100}%">{name}, {numberText(held.ml)} mL</span>
+      <span data-card-labels class="brim text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise top-(--top)" style:--d="1700ms" style:--top="{VESSEL.top * 100}%">{name}, {numberText(held.ml)} mL</span>
     </div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
       {#if ml > held.ml}
         That is more than {name} holds.
       {:else if percent >= 100}
@@ -222,7 +222,7 @@
         <span>{towerText(metres)} m</span>
       </div>
     </div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="2100ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="2100ms">
       That is taller than {landmark}. All {numberText(t.readings ?? 0)} of them, one on top of the next.
     </p>
   </SlideBody>
@@ -237,7 +237,7 @@
         <span class="place to wrapped-rise" style:--d="1900ms">{route.to}</span>
       {/if}
     </div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="2000ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="2000ms">
       That is about {numberText(steps.km ?? 0)} km, more than {route.phrase} ({numberText(steps.routeKm ?? 0)} km). Each dot is one
       day, placed by how far you walked to that day. Larger dots are days with more steps.
     </p>
@@ -249,15 +249,15 @@
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">Your glucose went to <em>{numberText(zones.count ?? rows.length)} time zones</em> with you.</p>
     <div class="plot zones" use:plot={{ slide: entry, build: zoneYear(rows, zones.home ?? "", zones.trips ?? []) }}>
       {#each rows as zone, i (zone)}
-        <span class="zone text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise top-(--top)" style:--d="1500ms" style:--top="{((i + 0.5) / rows.length) * 100}%">
+        <span data-card-labels class="zone text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise top-(--top)" style:--d="1500ms" style:--top="{((i + 0.5) / rows.length) * 100}%">
           {zone === zones.home ? "Home" : zonePlace(zone)}
         </span>
       {/each}
-      <div class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
+      <div data-card-labels class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
         {#each quarterStarts.filter((q) => q.at < view.days.length) as q (q.at)}<span class="left-(--left)" style:--left="{(q.at / Math.max(1, view.days.length)) * 100}%">{q.label}</span>{/each}
       </div>
     </div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
       Each dot is a reading, in the time zone you were in that day. Your sensor kept up all the way.
     </p>
   </SlideBody>
@@ -266,7 +266,7 @@
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">Your watch counted about <em>{compactText(beats.total ?? 0)} heartbeats</em> this year.</p>
     <div class="plot beats" use:plot={{ slide: entry, build: heartbeats(beats.perReading ?? 0) }}></div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1700ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1700ms">
       In the hours with heart rate data, that is about <strong>{numberText(beats.perReading ?? 0)} beats</strong> from one glucose
       reading to the next. Here they are.
     </p>
@@ -294,8 +294,9 @@
     transform: translateX(-50%);
     white-space: nowrap;
   }
+  /* Narrower than the slide, so the hour labels outside the ring stay on a phone's screen. */
   .clock {
-    width: min(100%, 320px);
+    width: min(84%, 320px);
     aspect-ratio: 1;
     margin: 22px auto 14px;
   }

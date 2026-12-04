@@ -102,10 +102,24 @@ export interface CardLayout {
 /** The width of `text` set in `font` (a CSS font shorthand). */
 export type Measure = (text: string, font: string) => number;
 
-/** The slide's formation and the size of the box it was drawn in on screen. */
+/**
+ * A label the slide sets on or beside its chart, such as an axis's hours, in the pixels of the
+ * chart's box on screen: `x` is its left edge and `y` its baseline, from the box's top left corner.
+ */
+export interface CardLabel {
+  text: string;
+  x: number;
+  y: number;
+  size: number;
+  weight: number;
+  tone: Tone;
+}
+
+/** The slide's formation, the size of the box it was drawn in on screen, and the labels on it. */
 export interface CardPlot {
   build: Build;
   box: { w: number; h: number };
+  labels?: readonly CardLabel[];
 }
 
 export interface CardBase {
@@ -118,6 +132,8 @@ export interface CardBase {
   days: number;
   range: { low: number; high: number };
   measure: Measure;
+  /** The words the slide sets under its chart, as the slide reads. */
+  note?: string | null;
 }
 
 export interface SlideCardInput extends CardBase {
@@ -294,6 +310,7 @@ const FIGURE: RunStyle = { size: 200, weight: 700, family: "body", tone: "ink" }
 const FIGURE_UNIT: RunStyle = { size: 56, weight: 600, family: "body", tone: "ink" };
 const LABEL: RunStyle = { size: 42, weight: 500, family: "body", tone: "muted" };
 const OVER: RunStyle = { size: 52, weight: 220, family: "brand", tone: "muted" };
+const NOTE: RunStyle = { size: 40, weight: 400, family: "body", tone: "muted" };
 
 /** `style` at a card's type scale. */
 const typed = (style: RunStyle, type: number): RunStyle => ({ ...style, size: Math.round(style.size * type) });
@@ -367,11 +384,52 @@ function wordmarkDot(lines: readonly CardLine[]): CardDot {
   return { x: mark.x - 26, y: mark.y - 13, r: 9, c: "accent", a: 1 };
 }
 
-/** The scale and size of the slide's chart box fitted into `room`. */
-function fitPlot(plot: CardPlot | null, room: { w: number; h: number }): { s: number; w: number; h: number } | null {
+/** Below this size on the card a chart's labels cannot be read, so the card leaves them out. */
+const MIN_LABEL_SIZE = 18;
+
+/** The chart's box with its labels, fitted: the scale, the size of both, and where the box sits in it. */
+interface PlotFit {
+  s: number;
+  w: number;
+  h: number;
+  dx: number;
+  dy: number;
+  labels: readonly CardLabel[];
+}
+
+/** The slide's chart box and the labels around it, scaled to fit `room`. */
+function fitPlot(plot: CardPlot | null, room: { w: number; h: number }, measure: Measure): PlotFit | null {
   if (!plot || plot.box.w <= 0 || plot.box.h <= 0 || room.h < MIN_PLOT_HEIGHT) return null;
-  const s = Math.min(room.w / plot.box.w, room.h / plot.box.h, MAX_PLOT_SCALE);
-  return { s, w: plot.box.w * s, h: plot.box.h * s };
+  const fitted = (labels: readonly CardLabel[]): PlotFit => {
+    let left = 0;
+    let top = 0;
+    let right = plot.box.w;
+    let bottom = plot.box.h;
+    for (const label of labels) {
+      left = Math.min(left, label.x);
+      right = Math.max(right, label.x + measure(label.text, fontOf({ ...label, family: "body" })));
+      top = Math.min(top, label.y - label.size * 0.8);
+      bottom = Math.max(bottom, label.y + label.size * 0.25);
+    }
+    const w = right - left;
+    const h = bottom - top;
+    const s = Math.min(room.w / w, room.h / h, MAX_PLOT_SCALE);
+    return { s, w: w * s, h: h * s, dx: -left * s, dy: -top * s, labels };
+  };
+  const labels = plot.labels ?? [];
+  const fit = fitted(labels);
+  if (labels.length === 0 || Math.min(...labels.map((l) => l.size)) * fit.s >= MIN_LABEL_SIZE) return fit;
+  return fitted([]);
+}
+
+/** The chart box placed with its labels' area at (`x`, `y`), and the labels as lines of the card. */
+function placePlot(fit: PlotFit, plot: CardPlot, x: number, y: number, measure: Measure): { rect: Rect; lines: CardLine[] } {
+  const rect = { x: x + fit.dx, y: y + fit.dy, w: plot.box.w * fit.s, h: plot.box.h * fit.s };
+  const lines = fit.labels.map((label): CardLine => {
+    const r = run(label.text, { size: Math.round(label.size * fit.s), weight: label.weight, family: "body", tone: label.tone }, measure);
+    return { runs: [r], x: Math.min(rect.x + label.x * fit.s, x + fit.w - r.width), y: rect.y + label.y * fit.s, width: r.width };
+  });
+  return { rect, lines };
 }
 
 /**
@@ -410,13 +468,13 @@ export function placeDots(input: CardBase, rect: Rect | null, scale: number): Ca
   return out;
 }
 
-/** The card around its body: the top line, the wordmark, and the dots. */
-function framed(input: CardBase, body: CardLine[], rect: Rect | null, scale: number): CardLayout {
+/** The card around its body: the top line, the wordmark, the chart's labels and the dots. */
+function framed(input: CardBase, body: CardLine[], rect: Rect | null, scale: number, labels: CardLine[] = []): CardLayout {
   const chrome = frame(input.title, input.chapter, input.measure, input.size);
   return {
     size: input.size,
     chapter: input.chapter,
-    lines: [...chrome, ...body],
+    lines: [...chrome, ...body, ...labels],
     text: `${input.title}. ${spoken(body)}`,
     plot: rect,
     dots: [...placeDots(input, rect, scale), wordmarkDot(chrome)],
@@ -430,13 +488,32 @@ interface SlideWords {
   height: number;
 }
 
+/** The slide's note, set under its chart and its figures. */
+function noteBlock(note: string | null | undefined, width: number, measure: Measure, type: number): Block {
+  if (!note) return emptyBlock();
+  return paragraph([{ text: note, style: typed(NOTE, type) }], width, measure, {
+    lineHeight: 1.3,
+    maxLines: 6,
+    scales: [1, 0.9, 0.8],
+    align: "left",
+  });
+}
+
 /** A slide's words in `width`, the lead made smaller until they fit `space` if they alone overrun it. */
-function slideWords(text: CardText, width: number, space: number, measure: Measure, size: CardSize): SlideWords {
+function slideWords(
+  text: CardText,
+  note: string | null | undefined,
+  width: number,
+  space: number,
+  measure: Measure,
+  size: CardSize,
+): SlideWords {
   const figures = figureBlock(text.figures, width, measure, size.type);
+  const under = noteBlock(note, width, measure, size.type);
   const words = (scales: readonly number[]): SlideWords => {
     const lead = leadBlock(text, width, measure, size.type, scales);
     const above = text.figureFirst ? stack([figures, lead], 24 * size.type) : lead;
-    const below = text.figureFirst ? emptyBlock() : figures;
+    const below = stack(text.figureFirst ? [under] : [figures, under], size.gap);
     const height = above.height + (below.height > 0 ? size.gap + below.height : 0);
     return { above, below, height };
   };
@@ -510,23 +587,23 @@ export function layoutSlideCard(input: SlideCardInput): CardLayout {
   const inner = size.w - size.pad * 2;
   const space = size.bottom - size.top;
   // The chart only takes the room the words leave, so only the words alone can overrun the card.
-  const set = fitType(size, space, (typed) => slideWords(input.text, inner, space, input.measure, typed));
+  const set = fitType(size, space, (typed) => slideWords(input.text, input.note, inner, space, input.measure, typed));
   const { above, below } = set;
   const room = space - above.height - below.height - size.gap * 2;
-  const fit = fitPlot(input.plot, { w: inner, h: room });
+  const fit = fitPlot(input.plot, { w: inner, h: room }, input.measure);
   const total = set.height + (fit ? size.gap + fit.h : 0);
 
   let y = size.top + Math.max(0, (space - total) / 2);
   const lines = offset(above, size.pad, y);
   y += above.height;
-  let rect: Rect | null = null;
-  if (fit) {
+  let placed: ReturnType<typeof placePlot> | null = null;
+  if (fit && input.plot) {
     y += size.gap;
-    rect = { x: size.pad + (inner - fit.w) / 2, y, w: fit.w, h: fit.h };
+    placed = placePlot(fit, input.plot, size.pad + (inner - fit.w) / 2, y, input.measure);
     y += fit.h;
   }
   if (below.height > 0) lines.push(...offset(below, size.pad, y + size.gap));
-  return framed(input, lines, rect, fit?.s ?? 1);
+  return framed(input, lines, placed?.rect ?? null, fit?.s ?? 1, placed?.lines);
 }
 
 /** The coda's card: the year ring, the archetype and the story's headline facts. */
@@ -537,19 +614,19 @@ export function layoutSummaryCard(input: SummaryCardInput): CardLayout {
   const { name, facts } = fitType(size, space, (typed) => summaryWords(input.summary, inner, input.measure, typed));
 
   const room = space - name.height - facts.height - size.gap * 2;
-  const fit = fitPlot(input.plot, { w: inner * 0.8, h: room });
+  const fit = fitPlot(input.plot, { w: inner * 0.8, h: room }, input.measure);
   const total = (fit ? fit.h + size.gap : 0) + name.height + size.gap + facts.height;
 
   let y = size.top + Math.max(0, (space - total) / 2);
-  let rect: Rect | null = null;
-  if (fit) {
-    rect = { x: (size.w - fit.w) / 2, y, w: fit.w, h: fit.h };
+  let placed: ReturnType<typeof placePlot> | null = null;
+  if (fit && input.plot) {
+    placed = placePlot(fit, input.plot, (size.w - fit.w) / 2, y, input.measure);
     y += fit.h + size.gap;
   }
   const lines = offset(name, size.pad, y);
   y += name.height + size.gap;
   lines.push(...offset(facts, size.pad, y));
-  return framed(input, lines, rect, fit?.s ?? 1);
+  return framed(input, lines, placed?.rect ?? null, fit?.s ?? 1, placed?.lines);
 }
 
 /**
@@ -563,7 +640,7 @@ export function layoutPreviewCard(input: SlideCardInput | SummaryCardInput): Car
   const space = size.bottom - size.top;
   const wordsW = Math.round(inner * PREVIEW_WORDS);
   const plotW = inner - wordsW - size.gap;
-  const fit = fitPlot(input.plot, { w: plotW, h: space });
+  const fit = fitPlot(input.plot, { w: plotW, h: space }, measure);
   const width = fit ? wordsW : inner;
 
   const body = fitType(size, space, (typed): Block => {
@@ -571,15 +648,17 @@ export function layoutPreviewCard(input: SlideCardInput | SummaryCardInput): Car
       const { name, facts } = summaryWords(input.summary, width, measure, typed);
       return stack([name, facts], size.gap);
     }
-    const { above, below } = slideWords(input.text, width, space, measure, typed);
+    // The preview is small where other sites show it: it leaves the note to the card.
+    const { above, below } = slideWords(input.text, null, width, space, measure, typed);
     return stack([above, below], size.gap);
   });
 
   const lines = offset(body, size.pad, size.top + Math.max(0, (space - body.height) / 2));
-  const rect: Rect | null = fit
-    ? { x: size.pad + wordsW + size.gap + (plotW - fit.w) / 2, y: size.top + (space - fit.h) / 2, w: fit.w, h: fit.h }
-    : null;
-  return framed(input, lines, rect, fit?.s ?? 1);
+  const placed =
+    fit && input.plot
+      ? placePlot(fit, input.plot, size.pad + wordsW + size.gap + (plotW - fit.w) / 2, size.top + (space - fit.h) / 2, measure)
+      : null;
+  return framed(input, lines, placed?.rect ?? null, fit?.s ?? 1, placed?.lines);
 }
 
 /** The calls a card makes on a 2D context. */
