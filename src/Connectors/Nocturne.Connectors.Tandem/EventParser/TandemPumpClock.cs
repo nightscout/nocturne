@@ -298,36 +298,55 @@ public sealed class TandemPumpClock
     /// on, so a clock fix earlier the same day, or a date slip set right, leaves the hour set to be
     /// found. The events read between the sets do not part them. That time, read in the zone, can be
     /// off by the move itself, so the day searched is widened by the shift tried either side.</para>
+    /// <para>Sets of the day that add up to within <see cref="DeviceClockSkew.Tolerance"/> of nothing,
+    /// those beyond it all made within an hour of each other, are a mistake undone, not the zone's move,
+    /// whatever run of them matches it.</para>
     /// <para>A set of the zone's size made within the day before its move is taken for it even when the
     /// clock was that far wrong: one genuine set of an hour the evening before, or two genuine sets that
-    /// add up to it. The dry run shows such a stretch as ahead of the zone by the move. A trip and a move
-    /// of the zone in the same day are not matched.</para>
+    /// add up to it. The dry run shows such a stretch as ahead of the zone by the move. A drift fix of
+    /// more than the tolerance made after the hour set hides it. A real set of the zone's size the other
+    /// way within that hour cancels it the same way. Drift fixes of the day that add up to more than the
+    /// tolerance stop a mistake undone from adding up to nothing, so it is taken for the zone's move. A
+    /// trip and a move of the zone in the same day are not matched.</para>
     /// </remarks>
     private static (TimeSpan Offset, DateTime Until)? MoveSetEarly(
         TandemTimeResolver zone, List<TandemPumpEvent> span, int anchorStart)
     {
         DateTime? last = null;
+        DateTime? firstSet = null;
+        DateTime? lastSet = null;
+        (TimeSpan, DateTime)? moved = null;
         var shift = TimeSpan.Zero;
         for (var i = anchorStart - 1; i >= 0; i--)
         {
             if (!IsClockChange(span[i]))
                 continue;
 
-            shift += ShiftOf(span[i])!.Value;
-            var set = zone.Resolve(TandemTimeResolver.WallClock(span[i].RawTimestampSeconds) + shift).Utc;
+            var total = shift + ShiftOf(span[i])!.Value;
+            var set = zone.Resolve(TandemTimeResolver.WallClock(span[i].RawTimestampSeconds) + total).Utc;
             last ??= set;
             if ((last.Value - set).Duration() > TimeSpan.FromDays(1))
-                return null;
+                break;
+
+            shift = total;
+            if (ShiftOf(span[i])!.Value.Duration() > DeviceClockSkew.Tolerance)
+            {
+                lastSet ??= set;
+                firstSet = set;
+            }
+
+            if (moved is not null)
+                continue;
 
             var from = last.Value - shift.Duration();
             var until = from + TimeSpan.FromDays(1) + 2 * shift.Duration();
             var before = zone.OffsetAt(from);
             var after = zone.OffsetAt(until);
             if (before != after && (shift - (after - before)).Duration() <= DeviceClockSkew.Tolerance)
-                return (after, until);
+                moved = (after, until);
         }
 
-        return null;
+        return shift.Duration() > DeviceClockSkew.Tolerance || lastSet - firstSet > TimeSpan.FromHours(1) ? moved : null;
     }
 
     private static void ReadSpan(
