@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ALPHA_STEPS, DotBatches, restingColours, settleAt } from "./dot-batch.js";
+import { ALPHA_STEPS, COLOUR_STEPS, DotBatches, colourAt, flightColours, settleAt } from "./dot-batch.js";
 import { FADE_MS, FLIGHT_MS, type DotState, type Flight } from "./field.js";
 
 const state = (c: [number, number, number]): DotState => ({ x: 0, y: 0, r: 1, c, a: 1 });
@@ -19,9 +19,18 @@ describe("a field at rest", () => {
   });
 
   it("keeps one string per colour", () => {
-    const { colours, index } = restingColours([flight(0, [1, 2, 3]), flight(0, [4, 5, 6]), flight(0, [1, 2, 3])]);
-    expect(colours).toEqual(["rgb(1 2 3)", "rgb(4 5 6)"]);
-    expect([...index]).toEqual([0, 1, 0]);
+    const table = flightColours([flight(0, [1, 2, 3]), flight(0, [4, 5, 6]), flight(0, [1, 2, 3])]);
+    const resting = [0, 1, 2].map((i) => table.colours[colourAt(table, i, 1)]);
+    expect(resting).toEqual(["rgb(1 2 3)", "rgb(4 5 6)", "rgb(1 2 3)"]);
+    expect(new Set(table.colours).size).toBe(table.colours.length);
+  });
+
+  it("moves a flying dot's colour on in steps from its old colour to its new one", () => {
+    const table = flightColours([flight(0, [160, 80, 0])]);
+    expect(table.colours[colourAt(table, 0, 0)]).toBe("rgb(0 0 0)");
+    expect(table.colours[colourAt(table, 0, 0.5)]).toBe("rgb(80 40 0)");
+    expect(table.colours[colourAt(table, 0, 1)]).toBe("rgb(160 80 0)");
+    expect(table.colours[colourAt(table, 0, 0.49 / COLOUR_STEPS)]).toBe("rgb(0 0 0)");
   });
 
   it("draws one group per colour and alpha step, and leaves out dots too faint to see", () => {
