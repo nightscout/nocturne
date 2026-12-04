@@ -7814,6 +7814,7 @@ msgstr "Zatím žádné ciferníky"
 msgid "Updated {0}"
 msgstr "Aktualizováno {0}"
 
+#: src/lib/components/wrapped/entry/WrappedAnnouncement.svelte
 #: src/routes/(authenticated)/clock/+page.svelte
 msgid "Open"
 msgstr "Otevřít"
@@ -42716,6 +42717,7 @@ msgstr ""
 #: src/lib/components/reports/custom/workspace/BlockEditors.svelte
 #: src/lib/components/reports/custom/workspace/SignalChips.svelte
 #: src/lib/components/reports/custom/workspace/SinceCarbsEditor.svelte
+#: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "<0/> More"
 msgstr ""
 
@@ -55896,7 +55898,9 @@ msgstr ""
 msgid "Your {0} in review is ready"
 msgstr ""
 
+#. 0: wrapped.year
 #. 0: year
+#: src/lib/components/wrapped/entry/WrappedAnnouncement.svelte
 #: src/lib/components/wrapped/entry/WrappedEntryPrompt.svelte
 msgid "See what went well in {0}."
 msgstr ""
@@ -58223,9 +58227,8 @@ msgstr ""
 msgid "Ask the person who shared it for a new link."
 msgstr ""
 
-#: src/lib/components/wrapped/share/ShareDialog.svelte
-msgid "Making the link"
-msgstr ""
+#~ msgid "Making the link"
+#~ msgstr ""
 
 #: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "The link is ready"
@@ -58360,7 +58363,6 @@ msgid "Post the link on"
 msgstr ""
 
 #: src/lib/components/wrapped/share/ShareDialog.svelte
-#: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "Mastodon"
 msgstr ""
 
@@ -58383,17 +58385,15 @@ msgstr ""
 msgid "The link stops working on {0}."
 msgstr ""
 
-#: src/lib/components/wrapped/share/ShareDialog.svelte
-msgid "Loading your links"
-msgstr ""
+#~ msgid "Loading your links"
+#~ msgstr ""
 
 #: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "Could not get what the link shows. Try again later."
 msgstr ""
 
-#: src/lib/components/wrapped/share/ShareDialog.svelte
-msgid "Loading what the link shows"
-msgstr ""
+#~ msgid "Loading what the link shows"
+#~ msgstr ""
 
 #: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "Make a link that anyone can open, then post it."
@@ -58469,4 +58469,36 @@ msgstr ""
 
 #: src/lib/components/wrapped/public/CallToAction.svelte
 msgid "Get Nocturne"
+msgstr ""
+
+#: src/lib/navigation/app-navigation.svelte.ts
+msgid "Wrapped"
+msgstr ""
+
+#: src/lib/components/layout/AppSidebar.svelte
+msgid "New"
+msgstr ""
+
+#: src/lib/components/wrapped/entry/WrappedAnnouncement.svelte
+msgid "Your year in review is ready"
+msgstr ""
+
+#: src/lib/components/wrapped/entry/WrappedAnnouncement.svelte
+msgid "Not now"
+msgstr ""
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Making the link: drawing its images"
+msgstr ""
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Making the link: sending its images"
+msgstr ""
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "<0/> Loading your links"
+msgstr ""
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "<0/> Loading what the link shows"
 msgstr ""
