@@ -25,9 +25,15 @@ public class GlookoConnectorInstaller()
             .ConfigureConnectorClient(
                 null, userAgent: GlookoConstants.UserAgent, timeout: GlookoConstants.RegionLookupTimeout);
 
-        // Glooko XT (Server = XT): the Socket.IO data client and the sign-in client the connect
-        // controller drives. Same outbound guard as every connector client.
+        // Glooko XT (Server = XT): the Socket.IO data client, the connector client its socket
+        // sends through, and the sign-in client the connect controller drives.
         services.TryAddSingleton<IGlookoXtDataClient, GlookoXtSocketDataClient>();
+        services.AddHttpClient(GlookoXtConstants.RealtimeHttpClientName)
+            .ConfigureConnectorClient(
+                null,
+                timeout: GlookoXtConstants.RequestTimeout,
+                connectTimeout: TimeSpan.FromSeconds(15),
+                addResilience: false);
         services.AddHttpClient<GlookoXtLoginClient>()
             .ConfigureConnectorClient(
                 null,

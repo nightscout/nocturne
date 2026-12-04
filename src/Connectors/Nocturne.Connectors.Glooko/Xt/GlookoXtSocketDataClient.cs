@@ -1,8 +1,11 @@
 using System.Collections.Specialized;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using SocketIOClient;
 using SocketIOClient.Common;
+using SocketIOClient.Protocol.WebSocket;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Models;
 
@@ -12,9 +15,15 @@ namespace Nocturne.Connectors.Glooko.Xt;
 ///     <see cref="IGlookoXtDataClient"/> over the real Socket.IO endpoint: websocket transport only,
 ///     Engine.IO v4, the JWT in the handshake query, no auto-reconnect — a sync opens a session,
 ///     drains its windows and closes it, and a dropped socket is a failed sync to retry next cycle
-///     rather than a background reconnect loop per tenant.
+///     rather than a background reconnect loop per tenant. The socket connects only through the
+///     <see cref="GlookoXtConstants.RealtimeHttpClientName"/> connector client
+///     (<see cref="ConnectorClientHandler.Guarded"/>): with any other under that name, the connect
+///     fails before a request leaves.
 /// </summary>
-public class GlookoXtSocketDataClient(ILogger<GlookoXtSocketDataClient> logger) : IGlookoXtDataClient
+public class GlookoXtSocketDataClient(
+    IHttpClientFactory clients,
+    IHttpMessageHandlerFactory handlers,
+    ILogger<GlookoXtSocketDataClient> logger) : IGlookoXtDataClient
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -30,7 +39,7 @@ public class GlookoXtSocketDataClient(ILogger<GlookoXtSocketDataClient> logger) 
             Query = new NameValueCollection { ["token"] = token },
         };
 
-        var socket = new SocketIO(new Uri(serverUrl), options);
+        var socket = NewClient(new Uri(serverUrl), options, clients, handlers);
         var rejected = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         socket.OnError += (_, error) => rejected.TrySetResult(error ?? "unknown error");
 
@@ -62,6 +71,29 @@ public class GlookoXtSocketDataClient(ILogger<GlookoXtSocketDataClient> logger) 
 
         return new Session(socket, logger);
     }
+
+    /// <summary>
+    ///     A Socket.IO client whose WebSocket and any polling request go through the handlers of the
+    ///     <see cref="GlookoXtConstants.RealtimeHttpClientName"/> connector client, with its default
+    ///     headers (<see cref="ConnectorClientWebSocket"/>).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    ///     The client under that name is not a connector client; thrown when the socket connects.
+    /// </exception>
+    internal static SocketIO NewClient(
+        Uri server,
+        SocketIOOptions options,
+        IHttpClientFactory clients,
+        IHttpMessageHandlerFactory handlers) =>
+        new(server, options, services =>
+        {
+            services.AddSingleton(_ => ConnectorClientHandler.GuardedClient(
+                clients, handlers, GlookoXtConstants.RealtimeHttpClientName));
+            services.AddScoped<IWebSocketClient>(provider => new ConnectorClientWebSocket(
+                handlers,
+                GlookoXtConstants.RealtimeHttpClientName,
+                provider.GetRequiredService<HttpClient>().DefaultRequestHeaders));
+        });
 
     /// <summary>
     ///     The acknowledgement of <c>GET_COLLECTED_DATA</c> has arrived in three shapes across

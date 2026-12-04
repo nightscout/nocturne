@@ -24,5 +24,6 @@
         <PackageReference Include="Microsoft.AspNetCore.SignalR.Client"/>
         <PackageReference Include="Microsoft.Extensions.Http.Resilience"/>
         <PackageReference Include="Polly"/>
+        <PackageReference Include="SocketIOClient"/>
     </ItemGroup>
 </Project>

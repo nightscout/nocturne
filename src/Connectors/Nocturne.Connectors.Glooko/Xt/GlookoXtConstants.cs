@@ -10,6 +10,9 @@ public static class GlookoXtConstants
     /// <summary>REST and Socket.IO share this host; the web front end at my.glookoxt.com rejects API calls.</summary>
     public const string ServerUrl = "https://srv.glookoxt.com";
 
+    /// <summary>The connector client the Socket.IO session sends through.</summary>
+    public const string RealtimeHttpClientName = "GlookoXtRealtime";
+
     /// <summary>
     ///     The app sends this header on every sign-in request; the server rejects a request
     ///     without it.
