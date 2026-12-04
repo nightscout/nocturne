@@ -89,4 +89,35 @@ describe("InsulinActionTimeNote", () => {
       );
     await expect.element(note).not.toHaveTextContent(/No insulin is set/);
   });
+
+  it.each([{ kind: "self" } as const, sam, { kind: "neutral" } as const])(
+    "says an insulin with an action time is not primary, not that no insulin is set",
+    async (voice) => {
+      render(InsulinActionTimeNote, {
+        actionTime: {
+          source: InsulinActionTimeSource.Unset,
+          primaryInsulinName: "Fiasp",
+          insulinNotPrimary: true,
+        },
+        voice,
+      });
+
+      const note = page.getByTestId("action-time");
+      await expect
+        .element(note)
+        .toHaveTextContent(
+          /Fiasp is not the primary insulin, so Nocturne cannot calculate insulin on board/
+        );
+      await expect
+        .element(note)
+        .toHaveTextContent(
+          /Make Fiasp the primary insulin in Devices to use its action time/
+        );
+      await expect
+        .element(note)
+        .not.toHaveTextContent(
+          /has no action time|not set an insulin|No insulin is set/
+        );
+    }
+  );
 });
