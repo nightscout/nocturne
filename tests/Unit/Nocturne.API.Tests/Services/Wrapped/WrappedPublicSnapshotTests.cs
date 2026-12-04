@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Reflection;
 using Nocturne.API.Services.Wrapped;
 using Nocturne.Core.Models.Wrapped;
 
@@ -85,7 +87,8 @@ public class WrappedPublicSnapshotTests
     [Fact]
     public void ACardCarriesItsStrippedSlideAndNoDots()
     {
-        var card = WrappedPublicSnapshot.Card(Story(Cover, Readings, Crew, Coda), WrappedSlideKind.Crew)!;
+        var card = WrappedPublicSnapshot.CardOf(
+            WrappedPublicSnapshot.Strip(Story(Cover, Readings, Crew, Coda)), WrappedSlideKind.Crew)!;
 
         card.Slide.Crew!.People.Should().BeEmpty();
         card.Slide.Crew.Hero.Should().BeNull();
@@ -99,7 +102,91 @@ public class WrappedPublicSnapshotTests
     {
         var story = Story(Cover, Readings, TimeZones, Coda);
 
-        WrappedPublicSnapshot.Card(story, WrappedSlideKind.TimeZones).Should().BeNull();
-        WrappedPublicSnapshot.Card(story, WrappedSlideKind.BestDay).Should().BeNull();
+        WrappedPublicSnapshot.CardOf(WrappedPublicSnapshot.Strip(story), WrappedSlideKind.TimeZones).Should().BeNull();
+        WrappedPublicSnapshot.CardOf(story, WrappedSlideKind.TimeZones).Should().BeNull();
+        WrappedPublicSnapshot.CardOf(WrappedPublicSnapshot.Strip(story), WrappedSlideKind.BestDay).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(3_000, WrappedRoute.LisbonToBerlin)]
+    [InlineData(1_300, WrappedRoute.CaminoFrances)]
+    [InlineData(10, WrappedRoute.Marathon)]
+    public void TheStepsSlideTakesARouteOfNoRegion(int km, WrappedRoute expected)
+    {
+        var steps = new WrappedSlide
+        {
+            Kind = WrappedSlideKind.Steps,
+            Chapter = WrappedChapter.Odd,
+            Steps = new WrappedStepsPayload(km * 1_300L, km, WrappedRoute.SydneyToMelbourne, 878, []),
+        };
+
+        var stripped = WrappedPublicSnapshot.Strip(Story(Cover, steps, Coda)).Slides.Single(s => s.Kind == WrappedSlideKind.Steps).Steps!;
+
+        stripped.Route.Should().Be(expected);
+        stripped.RouteKm.Should().Be(WrappedOtherFacts.RouteKm[expected]);
+        stripped.Km.Should().Be(km);
+        WrappedOtherFacts.RoutesFor("ZZ").Should().Contain(stripped.Route, "a route of no region is one any region gets");
+    }
+
+    /// <summary>The strings a kept slide may carry, as a path from the slide: what is named is a product, not a person or place.</summary>
+    private static readonly HashSet<string> AllowedStrings = ["Lineup.Devices[].Name"];
+
+    [Fact]
+    public void NoKeptSlideOrDailyDataCarriesAStringButTheOnesAllowed()
+    {
+        var found = new List<string>();
+        var slideProperties = typeof(WrappedSlide).GetProperties().ToDictionary(p => p.Name);
+        foreach (var kind in WrappedPublicSnapshot.Rules.Where(r => r.Value == PublicSlideRule.Keep).Select(r => r.Key))
+        {
+            slideProperties.Should().ContainKey(kind.ToString(), "a slide's payload is the property named after its kind");
+            StringsIn(slideProperties[kind.ToString()].PropertyType, kind.ToString(), found, []);
+        }
+        StringsIn(typeof(WrappedDay), nameof(WrappedDay), found, []);
+        StringsIn(typeof(WrappedDot), nameof(WrappedDot), found, []);
+
+        found.Except(AllowedStrings).Should().BeEmpty(
+            "a string in a slide served as composed can name a person or a place; strip the slide or allow the field deliberately");
+    }
+
+    [Fact]
+    public void TheStringGuardSeesAStringInAPayload()
+    {
+        var found = new List<string>();
+
+        StringsIn(typeof(WrappedTimeZonesPayload), "TimeZones", found, []);
+
+        found.Should().Contain(["TimeZones.Home", "TimeZones.Zones[].Zone", "TimeZones.Trips[].Zone"]);
+    }
+
+    private static void StringsIn(Type type, string path, List<string> found, HashSet<Type> seen)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (type == typeof(string))
+        {
+            found.Add(path);
+            return;
+        }
+        if (type.IsPrimitive || type.IsEnum || type == typeof(decimal) || type == typeof(DateOnly) || type == typeof(TimeOnly)
+            || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan) || type == typeof(Guid))
+            return;
+        if (type.IsArray)
+        {
+            StringsIn(type.GetElementType()!, path + "[]", found, seen);
+            return;
+        }
+        if (typeof(IEnumerable).IsAssignableFrom(type))
+        {
+            foreach (var argument in type.GetGenericArguments())
+                StringsIn(argument, path + "[]", found, seen);
+            return;
+        }
+        if (!seen.Add(type))
+            return;
+        foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (property.GetIndexParameters().Length == 0 && property.Name != "EqualityContract")
+                StringsIn(property.PropertyType, $"{path}.{property.Name}", found, seen);
+        }
+        seen.Remove(type);
     }
 }

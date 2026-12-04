@@ -256,7 +256,8 @@ public sealed class ScalarAuthProvider
 
         // A share grants anonymous read-only access, so it must not be handed an OAuth client
         // or a token. Shared with TenantResolutionMiddleware so both agree what a share host is.
-        if (slug is not null && SubdomainParser.TryExtractShareToken(slug, out _))
+        // The public year-in-review host carries no tenant either.
+        if (slug is not null && (SubdomainParser.TryExtractShareToken(slug, out _) || SubdomainParser.IsWrappedHost(slug)))
             return null;
 
         // Apex. Single-tenant installs serve everything from it; anything that is not the
@@ -290,6 +291,18 @@ public sealed class ScalarAuthProvider
         _cache.Set(cacheKey, resolved, ClientCacheTtl);
 
         return resolved;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="requestHost"/> is the public year-in-review host, which has no documentation: its
+    /// requests go on to tenant resolution's 404.
+    /// </summary>
+    public bool IsWrappedHost(HostString requestHost)
+    {
+        var (baseHost, _) = _baseDomain.SplitHostPort();
+        if (baseHost is null || string.IsNullOrEmpty(requestHost.Host))
+            return false;
+        return SubdomainParser.Extract(requestHost.Host, baseHost) is { } slug && SubdomainParser.IsWrappedHost(slug);
     }
 
     private static string TenantCacheKey(string? slug) => $"scalar-tenant:{slug ?? "__apex__"}";

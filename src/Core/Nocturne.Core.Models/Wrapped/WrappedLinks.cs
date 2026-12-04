@@ -48,8 +48,9 @@ public sealed class WrappedLinkDto
 
     /// <summary>
     /// The public page, <c>https://wrapped.{baseDomain}/{token}</c>. A create response always carries it. In the
-    /// list it is null when the instance stores no copy of the token (no secret encryption configured), and for a
-    /// link that is revoked or expired.
+    /// list it is set only on the caller's own links (<see cref="IsMine"/>), since it is the bearer of the link:
+    /// null for another person's link, for one that is revoked or expired, when the instance stores no copy of the
+    /// token (no secret encryption configured).
     /// </summary>
     public string? Url { get; init; }
 
@@ -77,13 +78,34 @@ public sealed class WrappedLinkList
     public IReadOnlyList<WrappedLinkDto> Links { get; init; } = [];
 
     /// <summary>
-    /// Null when the caller may make a link; else the problem code a create would get from the caller alone, before
-    /// any upload: <see cref="WrappedLinkProblemCodes.PublicShare"/>, <see cref="WrappedLinkProblemCodes.DemoMember"/>,
-    /// <c>caller_access_from_team</c>, <see cref="WrappedLinkProblemCodes.AccessEnds"/>,
-    /// <see cref="WrappedLinkProblemCodes.HistoryLimited"/> or <c>missing_scope</c>. A create can still be refused for
-    /// the story itself.
+    /// Null when the caller may make a link; else the problem a create would get from the caller alone, before any
+    /// upload: <see cref="WrappedLinkProblem.PublicShare"/>,
+    /// <see cref="WrappedLinkProblem.DemoMember"/>, <see cref="WrappedLinkProblem.AccessFromTeam"/>,
+    /// <see cref="WrappedLinkProblem.AccessEnds"/>, <see cref="WrappedLinkProblem.HistoryLimited"/>,
+    /// <see cref="WrappedLinkProblem.MissingScope"/> or <see cref="WrappedLinkProblem.NoGlucoseAccess"/>. A create
+    /// can still be refused for the story itself.
     /// </summary>
-    public string? CreateRefusal { get; init; }
+    public WrappedLinkProblem? CreateRefusal { get; init; }
+}
+
+/// <summary>
+/// What a link would store if the caller made it now, composed exactly as a create composes it, for the browser to
+/// draw the link's two images from: never from the story the caller sees, which may hold names and data they may
+/// not give. Either <see cref="Refusal"/> is set, or <see cref="Story"/> is, and <see cref="Card"/> too for a card.
+/// </summary>
+public sealed class WrappedLinkSnapshot
+{
+    /// <summary>
+    /// The stripped story: what a story link stores, and the story a card link's slide is cut from. Its slides are
+    /// the only ones a link can be made to.
+    /// </summary>
+    public WrappedStory? Story { get; init; }
+
+    /// <summary>What a card link stores; null for a story link.</summary>
+    public WrappedPublicCard? Card { get; init; }
+
+    /// <summary>Why a create would be refused; null when the caller may make the link.</summary>
+    public WrappedLinkProblem? Refusal { get; init; }
 }
 
 /// <summary>
@@ -168,6 +190,8 @@ public enum WrappedLinkProblem
     [JsonStringEnumMemberName(WrappedLinkProblemCodes.SnapshotTooLarge)] SnapshotTooLarge,
     [JsonStringEnumMemberName(WrappedLinkProblemCodes.AccessEnds)] AccessEnds,
     [JsonStringEnumMemberName(WrappedLinkProblemCodes.DemoMember)] DemoMember,
+    [JsonStringEnumMemberName(WrappedLinkProblemCodes.AccessFromTeam)] AccessFromTeam,
+    [JsonStringEnumMemberName(WrappedLinkProblemCodes.MissingScope)] MissingScope,
 }
 
 /// <summary>
@@ -203,6 +227,22 @@ public static class WrappedLinkProblemCodes
     /// <see cref="WrappedLinkList.CreateRefusal"/>: a create by it is refused before the action with a bare 403.
     /// </summary>
     public const string DemoMember = "wrapped_demo_member";
+
+    /// <summary>The shared refusal of anything a caller whose access comes only from a team gives.</summary>
+    public const string AccessFromTeam = "caller_access_from_team";
+
+    /// <summary>The shared refusal of a caller without a scope the action needs: here, reports read.</summary>
+    public const string MissingScope = "missing_scope";
+
+    private static readonly IReadOnlyDictionary<string, WrappedLinkProblem> Problems =
+        Enum.GetValues<WrappedLinkProblem>().ToDictionary(
+            p => typeof(WrappedLinkProblem).GetField(p.ToString())!
+                .GetCustomAttributes(typeof(JsonStringEnumMemberNameAttribute), false)
+                .Cast<JsonStringEnumMemberNameAttribute>().Single().Name,
+            p => p);
+
+    /// <summary>The problem whose code is <paramref name="code"/>.</summary>
+    public static WrappedLinkProblem ProblemOf(string code) => Problems[code];
 
     /// <summary>The problem code of <paramref name="reason"/>.</summary>
     public static string Of(WrappedUnavailableReason reason) => reason switch

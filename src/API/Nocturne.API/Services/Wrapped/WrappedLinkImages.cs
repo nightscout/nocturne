@@ -19,6 +19,12 @@ public static class WrappedLinkImages
     /// <summary>The largest upload of one image.</summary>
     public const int MaxBytes = 2 * 1024 * 1024;
 
+    /// <summary>
+    /// The largest PNG the server's own encoding of an image may come to and still be stored. Its pixels are bounded
+    /// by the exact size, but noise encodes far larger than a card does.
+    /// </summary>
+    public const int MaxStoredBytes = 3 * 1024 * 1024;
+
     public static (int Width, int Height) SizeOf(WrappedCardFormat format) => format switch
     {
         WrappedCardFormat.Card => (1080, 1350),
@@ -52,6 +58,8 @@ public static class WrappedLinkImages
             return null;
 
         var png = encoded.ToArray();
+        if (png.Length > MaxStoredBytes)
+            return null;
         return new CheckedWrappedImage(png, Convert.ToHexString(SHA256.HashData(png)).ToLowerInvariant());
     }
 }

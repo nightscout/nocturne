@@ -22,7 +22,8 @@ public enum PublicSlideRule
 /// <remarks>
 /// The public story keeps its dots, its daily time in range by date and the traces of the chosen days, which the
 /// consent text says. It loses the tenant's timezone (it names the home region), the time-zones slide (its zones name
-/// places and its trips give travel dates) and every name on the crew slide.
+/// places and its trips give travel dates), every name on the crew slide, and the regional route of the steps slide,
+/// which takes a route of no region in its place.
 /// </remarks>
 public static class WrappedPublicSnapshot
 {
@@ -60,7 +61,8 @@ public static class WrappedPublicSnapshot
             [WrappedSlideKind.SignatureBolus] = PublicSlideRule.Keep,
             [WrappedSlideKind.Teacup] = PublicSlideRule.Keep,
             [WrappedSlideKind.Tower] = PublicSlideRule.Keep,
-            [WrappedSlideKind.Steps] = PublicSlideRule.Keep,
+            // The route is picked from the person's region, so it names their country; the public one is not.
+            [WrappedSlideKind.Steps] = PublicSlideRule.Strip,
             [WrappedSlideKind.TimeZones] = PublicSlideRule.Drop,
             [WrappedSlideKind.Heartbeats] = PublicSlideRule.Keep,
             [WrappedSlideKind.Compression] = PublicSlideRule.Keep,
@@ -109,14 +111,13 @@ public static class WrappedPublicSnapshot
     }
 
     /// <summary>
-    /// The card of the <paramref name="kind"/> slide of <paramref name="story"/>, stripped as the public story would
-    /// strip it, or null when the story has no such slide or the kind is never served.
+    /// The card of the <paramref name="kind"/> slide of <paramref name="stripped"/>, a story <see cref="Strip"/>
+    /// returned, or null when it has no such slide or the kind is never served.
     /// </summary>
-    public static WrappedPublicCard? Card(WrappedStory story, WrappedSlideKind kind)
+    public static WrappedPublicCard? CardOf(WrappedStory stripped, WrappedSlideKind kind)
     {
         if (RuleOf(kind) == PublicSlideRule.Drop)
             return null;
-        var stripped = Strip(story);
         if (stripped.Slides.FirstOrDefault(s => s.Kind == kind) is not { } slide)
             return null;
         return new WrappedPublicCard
@@ -138,10 +139,17 @@ public static class WrappedPublicSnapshot
             slide with { Cover = new WrappedCoverPayload([.. cover.Chapters.Where(chapters.Contains)]) },
         WrappedSlideKind.Crew when slide.Crew is { } crew =>
             slide with { Crew = crew with { People = [], Hero = null } },
+        WrappedSlideKind.Steps when slide.Steps is { } steps => slide with { Steps = WorldSteps(steps) },
         WrappedSlideKind.Coda when slide.Coda is { } coda =>
             slide with { Coda = coda with { Headlines = [.. coda.Headlines.Where(kinds.Contains)] } },
         _ => slide,
     };
+
+    private static WrappedStepsPayload WorldSteps(WrappedStepsPayload steps)
+    {
+        var route = WrappedOtherFacts.WorldRoute(steps.Km);
+        return steps with { Route = route, RouteKm = WrappedOtherFacts.RouteKm[route] };
+    }
 
     /// <summary>
     /// The runtime of <paramref name="slides"/> as <see cref="WrappedComposer"/> counts it: every timed slide, and a

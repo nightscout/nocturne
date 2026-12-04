@@ -45,7 +45,7 @@ public sealed class TenantResolutionMiddlewareWrappedHostTests : TenantResolutio
     [Fact]
     public async Task AHeadOfItsOwnEndpointPasses()
     {
-        var (_, nextCalled) = await InvokeAsync(WrappedHost, "/api/v4/public/wrapped/" + Token, HttpMethods.Head);
+        var (_, nextCalled) = await InvokeAsync(WrappedHost, "/api/v4/public/wrapped/" + Token + "/images/preview", HttpMethods.Head);
 
         nextCalled.Should().BeTrue();
     }

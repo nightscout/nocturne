@@ -31,13 +31,35 @@ public sealed record WrappedLinkResult(WrappedLinkDto? Link, bool Created, strin
     public static WrappedLinkResult Refused(string code) => new(null, false, code);
 }
 
+/// <summary>
+/// What a link of one kind would store, composed from the caller's story as a create composes it; or the problem
+/// code of the refusal.
+/// </summary>
+/// <param name="Composed">The caller's story as composed, before the strip: its zone and whether it is final.</param>
+/// <param name="Story">The stripped story: what a story link stores, and what a card is cut from.</param>
+/// <param name="Card">What a card link stores; null for a story link.</param>
+/// <param name="Payload">The JSON the link stores.</param>
+public sealed record WrappedLinkComposition(
+    WrappedStory? Composed, WrappedStory? Story, WrappedPublicCard? Card, string? Payload, string? Refusal)
+{
+    public static WrappedLinkComposition Refused(string code) => new(null, null, null, null, code);
+}
+
 public interface IWrappedLinkService
 {
     /// <summary>
     /// Every link of the request's tenant, newest first, including links deleted in the last
-    /// <see cref="WrappedLinkService.DeletedRetention"/>; those <paramref name="caller"/> made are marked theirs.
+    /// <see cref="WrappedLinkService.DeletedRetention"/>; those <paramref name="caller"/> made are marked theirs, and only
+    /// those carry their URL.
     /// </summary>
     Task<WrappedLinkList> ListAsync(Guid? caller, CancellationToken ct);
+
+    /// <summary>
+    /// The snapshot a link to the caller's story of <paramref name="year"/>, or to its <paramref name="slideKind"/>
+    /// card, would store, through the same composition as <see cref="CreateAsync"/>, without saving anything.
+    /// </summary>
+    Task<WrappedLinkComposition> ComposeAsync(
+        WrappedLinkKind kind, int year, WrappedSlideKind? slideKind, WrappedCaller caller, CancellationToken ct);
 
     /// <summary>
     /// Makes a public link to the caller's own story of <paramref name="year"/>, or to its <paramref name="slideKind"/>
@@ -54,17 +76,19 @@ public interface IWrappedLinkService
 /// The tenant's public year-in-review links. A link serves a snapshot the server composes from the caller's own
 /// story (<see cref="IWrappedService"/>) and strips (<see cref="WrappedPublicSnapshot"/>) when the link is made; no
 /// part of it comes from the request but the two images, which are checked and re-encoded
-/// (<see cref="WrappedLinkImages"/>).
+/// (<see cref="WrappedLinkImages"/>). The browser draws those images from the same composition
+/// (<see cref="ComposeAsync"/>), never from the story the person sees.
 /// </summary>
 /// <remarks>
 /// A person has one live link per story and per slide (<c>ux_wrapped_links_live</c>): making it again returns that
 /// one, unless the instance kept no copy of its token, when it is replaced, since a create always hands back a URL.
-/// The link, its images and its route are written in one save, and a delete removes the route and the images and
-/// nulls the snapshot in one transaction before evicting the route kept in memory.
+/// The link, its images and its route are written in one transaction, which counts the tenant's live links under a
+/// per-tenant lock, and a delete removes the route and the images and nulls the snapshot in one transaction before
+/// evicting the route kept in memory.
 /// <para>
 /// The referral link is asked for once, when a link is made, and stored, so a public view never reaches the
 /// operator. A live link returned without one is asked again, so a failed call does not leave it without one for
-/// good.
+/// good. The operator is asked outside any transaction, so its timeout never holds a connection.
 /// </para>
 /// </remarks>
 public sealed class WrappedLinkService(
@@ -88,6 +112,9 @@ public sealed class WrappedLinkService(
 
     /// <summary>How long a deleted or expired link stays in the list.</summary>
     public static readonly TimeSpan DeletedRetention = TimeSpan.FromDays(30);
+
+    /// <summary>Serialises the creates of one tenant, so the count of its live links holds to the insert.</summary>
+    private const int CreateLockClass = 0x4E57_4C4B;
 
     private const int MaxTokenAttempts = 5;
 
@@ -115,11 +142,37 @@ public sealed class WrappedLinkService(
             [
                 .. rows.Select(r => ToDto(
                     r with { CreatedByName = names.GetValueOrDefault(r.CreatedBy) },
-                    r.Works(now) ? Decrypt(r.TokenEncrypted) : null,
+                    r.CreatedBy == caller && r.Works(now) ? Decrypt(r.TokenEncrypted) : null,
                     now,
                     caller)),
             ],
         };
+    }
+
+    public async Task<WrappedLinkComposition> ComposeAsync(
+        WrappedLinkKind kind, int year, WrappedSlideKind? slideKind, WrappedCaller caller, CancellationToken ct)
+    {
+        if ((kind == WrappedLinkKind.Card) != slideKind.HasValue)
+            throw new ArgumentException("A card link names a slide and a story link does not.", nameof(slideKind));
+
+        var story = await wrapped.GetStoryAsync(year, caller, ct);
+        if (story.Reason is { } reason)
+            return WrappedLinkComposition.Refused(WrappedLinkProblemCodes.Of(reason));
+
+        var stripped = WrappedPublicSnapshot.Strip(story);
+        WrappedPublicCard? card = null;
+        if (slideKind is { } cardKind)
+        {
+            card = WrappedPublicSnapshot.CardOf(stripped, cardKind);
+            if (card is null)
+                return WrappedLinkComposition.Refused(WrappedLinkProblemCodes.SlideNotInStory);
+        }
+
+        var payload = card is null ? WrappedLinkPayload.Write(stripped) : WrappedLinkPayload.Write(card);
+        if (Encoding.UTF8.GetByteCount(payload) > MaxPayloadBytes)
+            return WrappedLinkComposition.Refused(WrappedLinkProblemCodes.SnapshotTooLarge);
+
+        return new WrappedLinkComposition(story, stripped, card, payload, null);
     }
 
     public async Task<WrappedLinkResult> CreateAsync(
@@ -131,12 +184,10 @@ public sealed class WrappedLinkService(
         CancellationToken ct)
     {
         var subject = caller.SubjectId ?? throw new InvalidOperationException("A public link is made by a person.");
-        if ((kind == WrappedLinkKind.Card) != slideKind.HasValue)
-            throw new ArgumentException("A card link names a slide and a story link does not.", nameof(slideKind));
-
-        var story = await wrapped.GetStoryAsync(year, caller, ct);
-        if (story.Reason is { } reason)
-            return WrappedLinkResult.Refused(WrappedLinkProblemCodes.Of(reason));
+        var composed = await ComposeAsync(kind, year, slideKind, caller, ct);
+        if (composed.Refusal is { } refusal)
+            return WrappedLinkResult.Refused(refusal);
+        var story = composed.Composed!;
 
         var key = new LinkKey(subject, year, WrappedLinkMapper.ToColumn(kind), slideKind is { } s ? WrappedLinkMapper.ToColumn(s) : null);
         if (await ReuseAsync(key, ct) is { } live)
@@ -147,24 +198,9 @@ public sealed class WrappedLinkService(
         if (card is null || preview is null)
             return WrappedLinkResult.Refused(WrappedLinkProblemCodes.InvalidImage);
 
-        string payload;
-        if (kind == WrappedLinkKind.Story)
-            payload = WrappedLinkPayload.Write(WrappedPublicSnapshot.Strip(story));
-        else if (WrappedPublicSnapshot.Card(story, slideKind!.Value) is { } publicCard)
-            payload = WrappedLinkPayload.Write(publicCard);
-        else
-            return WrappedLinkResult.Refused(WrappedLinkProblemCodes.SlideNotInStory);
-        if (Encoding.UTF8.GetByteCount(payload) > MaxPayloadBytes)
-            return WrappedLinkResult.Refused(WrappedLinkProblemCodes.SnapshotTooLarge);
-
-        await using var db = await contexts.CreateAsync(ct);
-        var now = Now;
-        if (await db.WrappedLinks.CountAsync(l => l.RevokedAt == null && l.ExpiresAt > now, ct) >= MaxLiveLinks)
-            return WrappedLinkResult.Refused(WrappedLinkProblemCodes.TooManyLinks);
-
         var tenantId = tenant.TenantId;
         var referral = await referrals.GetLinkAsync(tenantId, tenant.Context?.Slug ?? string.Empty, ct);
-        var token = await UniqueTokenAsync(db, ct);
+        var now = Now;
         var link = new WrappedLinkEntity
         {
             Id = Guid.CreateVersion7(),
@@ -175,26 +211,41 @@ public sealed class WrappedLinkService(
             SlideKind = key.SlideKind,
             Final = story.Final,
             FormatVersion = WrappedLinkEntity.CurrentFormatVersion,
-            Payload = payload,
+            Payload = composed.Payload,
             ReferralLink = referral,
-            TokenEncrypted = Encrypt(token),
             CreatedAt = now,
             ExpiresAt = ExpiresAt(year, story.TimeZone),
         };
         link.Images.Add(Image(link, WrappedLinkImageEntity.CardFormat, card));
         link.Images.Add(Image(link, WrappedLinkImageEntity.PreviewFormat, preview));
-        db.WrappedLinks.Add(link);
-        db.WrappedLinkRoutes.Add(new WrappedLinkRouteEntity
-        {
-            TokenHash = CredentialHash.ShareToken(token),
-            TenantId = tenantId,
-            LinkId = link.Id,
-            ExpiresAt = link.ExpiresAt,
-        });
 
+        string? token;
         try
         {
-            await db.SaveChangesAsync(ct);
+            await using var unit = await DbUnitOfWork.OpenAsync(contexts, ct);
+            token = await unit.CommitAsync(
+                async t =>
+                {
+                    var db = unit.Context;
+                    await db.LockForTransactionAsync(CreateLockClass, tenantId, t);
+                    if (await db.WrappedLinks.CountAsync(l => l.RevokedAt == null && l.ExpiresAt > now, t) >= MaxLiveLinks)
+                        return null;
+
+                    var minted = await UniqueTokenAsync(db, t);
+                    link.TokenEncrypted = Encrypt(minted);
+                    db.WrappedLinks.Add(link);
+                    db.WrappedLinkRoutes.Add(new WrappedLinkRouteEntity
+                    {
+                        TokenHash = CredentialHash.ShareToken(minted),
+                        TenantId = tenantId,
+                        LinkId = link.Id,
+                        ExpiresAt = link.ExpiresAt,
+                    });
+                    await db.SaveChangesAsync(t);
+                    return minted;
+                },
+                detachBeforeEachAttempt: e => e is WrappedLinkEntity or WrappedLinkImageEntity or WrappedLinkRouteEntity,
+                ct: ct);
         }
         catch (DbUpdateException ex) when (ex.IsUniqueViolation())
         {
@@ -203,6 +254,9 @@ public sealed class WrappedLinkService(
                 return WrappedLinkResult.Existing(raced);
             throw;
         }
+
+        if (token is null)
+            return WrappedLinkResult.Refused(WrappedLinkProblemCodes.TooManyLinks);
 
         return WrappedLinkResult.New(ToDto(
             new LinkRow(link.Id, link.Kind, link.Year, link.SlideKind, link.Final, link.TokenEncrypted, link.CreatedAt,
@@ -255,40 +309,57 @@ public sealed class WrappedLinkService(
     /// </summary>
     private async Task<WrappedLinkDto?> ReuseAsync(LinkKey key, CancellationToken ct)
     {
-        await using var unit = await DbUnitOfWork.OpenAsync(contexts, ct);
-        var reuse = await unit.CommitAsync(async t =>
+        Reuse reuse;
+        await using (var unit = await DbUnitOfWork.OpenAsync(contexts, ct))
         {
-            var link = await unit.Context.WrappedLinks.FirstOrDefaultAsync(l =>
-                l.CreatedBySubjectId == key.Subject && l.Year == key.Year && l.Kind == key.Kind
-                && l.SlideKind == key.SlideKind && l.RevokedAt == null, t);
-            if (link is null)
-                return new Reuse(null, null, []);
-
-            if (link.ExpiresAt > Now && Decrypt(link.TokenEncrypted) is { } token)
+            reuse = await unit.CommitAsync(async t =>
             {
-                if (link.ReferralLink is null
-                    && await referrals.GetLinkAsync(link.TenantId, tenant.Context?.Slug ?? string.Empty, t) is { } referral)
-                {
-                    link.ReferralLink = referral;
-                    await unit.Context.SaveChangesAsync(t);
-                }
-                return new Reuse(link, token, []);
-            }
+                var link = await unit.Context.WrappedLinks.FirstOrDefaultAsync(l =>
+                    l.CreatedBySubjectId == key.Subject && l.Year == key.Year && l.Kind == key.Kind
+                    && l.SlideKind == key.SlideKind && l.RevokedAt == null, t);
+                if (link is null)
+                    return new Reuse(null, null, []);
 
-            return new Reuse(null, null, await RevokeAsync(unit.Context, link, key.Subject, t));
-        }, ct: ct);
+                if (link.ExpiresAt > Now && Decrypt(link.TokenEncrypted) is { } token)
+                    return new Reuse(link, token, []);
+
+                return new Reuse(null, null, await RevokeAsync(unit.Context, link, key.Subject, t));
+            }, ct: ct);
+        }
 
         foreach (var hash in reuse.Hashes)
             WrappedPublicReader.Evict(cache, hash);
-        if (reuse is not { Link: { } l, Token: { } token })
+        if (reuse is not { Link: { } l, Token: { } liveToken })
             return null;
 
+        var hasReferral = l.ReferralLink is not null || await StoreReferralAsync(l, ct);
         return ToDto(
             new LinkRow(l.Id, l.Kind, l.Year, l.SlideKind, l.Final, l.TokenEncrypted, l.CreatedAt, l.ExpiresAt, null,
-                l.CreatedBySubjectId, await NameOfAsync(l.CreatedBySubjectId, ct), l.ReferralLink is not null),
-            token,
+                l.CreatedBySubjectId, await NameOfAsync(l.CreatedBySubjectId, ct), hasReferral),
+            liveToken,
             Now,
             key.Subject);
+    }
+
+    /// <summary>
+    /// Asks the operator again for the referral link of a live link made without one, and stores it unless one was
+    /// stored meanwhile; true when the link has one now.
+    /// </summary>
+    private async Task<bool> StoreReferralAsync(WrappedLinkEntity link, CancellationToken ct)
+    {
+        if (await referrals.GetLinkAsync(link.TenantId, tenant.Context?.Slug ?? string.Empty, ct) is not { } referral)
+            return false;
+
+        await using var db = await contexts.CreateAsync(ct);
+        var row = await db.WrappedLinks.FirstOrDefaultAsync(l => l.Id == link.Id && l.RevokedAt == null, ct);
+        if (row is null)
+            return false;
+        if (row.ReferralLink is null)
+        {
+            row.ReferralLink = referral;
+            await db.SaveChangesAsync(ct);
+        }
+        return true;
     }
 
     private sealed record Reuse(WrappedLinkEntity? Link, string? Token, IReadOnlyList<string> Hashes);

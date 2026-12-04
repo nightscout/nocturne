@@ -5,6 +5,7 @@ import { error } from "@sveltejs/kit";
 import { page as pageState } from "$app/state";
 import {
   WrappedLinkKind,
+  WrappedLinkProblem,
   WrappedSlideKind,
   WrappedUnit,
   type WrappedLinkDto,
@@ -21,6 +22,8 @@ const drawn = vi.hoisted(() => ({
   links: [] as WrappedLinkDto[],
   /** The list's `createRefusal`: the code a create would get for who the caller is. */
   refusal: undefined as string | undefined,
+  /** What `getSnapshot` answers for its arguments: what the link would publish. */
+  snapshot: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -37,6 +40,7 @@ vi.mock("#lib/api/wrapped-links.remote.js", async () => {
 
 vi.mock("#lib/api/generated/wrappedLinks.generated.remote.js", () => ({
   getLinks: () => remoteQuery(() => ({ links: drawn.links, createRefusal: drawn.refusal })),
+  getSnapshot: (args: unknown) => remoteQuery(() => drawn.snapshot(args)),
 }));
 
 vi.mock("svelte-sonner", () => ({ toast: { success: drawn.toastSuccess, error: drawn.toastError } }));
@@ -59,6 +63,13 @@ const kit = entryOf({ kind: WrappedSlideKind.Kit, seconds: 7, kit: { sensors: 36
 const coda = entryOf({ kind: WrappedSlideKind.Coda, seconds: 7, coda: { readings: 98_765 } } as WrappedSlide);
 
 const URL_OF_LINK = "https://wrapped.nocturne.test/ABCDEFGH23456789";
+
+/** What the server would publish: the story stripped, and the card of the slide asked for. */
+function published(args: { kind: WrappedLinkKind; slideKind?: WrappedSlideKind }, slides: WrappedSlide[] = [kit.slide, coda.slide]) {
+  const stripped = { ...story, slides };
+  const slide = slides.find((s) => s.kind === args.slideKind);
+  return { story: stripped, card: args.kind === WrappedLinkKind.Card && slide ? { slide } : undefined };
+}
 
 const card = (size: CardSize) => ({
   file: new File([new Uint8Array([1, 2, 3])], `nocturne-2026-Kit-${size.id}.png`, { type: "image/png" }),
@@ -112,6 +123,7 @@ beforeEach(() => {
   storyKeys = [];
   drawn.links = [];
   drawn.refusal = undefined;
+  drawn.snapshot.mockReset().mockImplementation((args) => published(args));
   drawn.render.mockReset().mockImplementation(async (_e: unknown, _s: unknown, _h: unknown, size: CardSize) => card(size));
   drawn.create.mockReset().mockImplementation(async () => linkOf());
   drawn.toastSuccess.mockReset();
@@ -572,6 +584,48 @@ describe("ShareDialog: the public link", () => {
     } finally {
       undo();
     }
+  });
+
+  it("draws a crew card's uploads from what the link publishes, so they carry counts and no name", async () => {
+    const names = [{ name: "Alex Example" }, { name: "Sam Sample" }];
+    const crew = entryOf({ kind: WrappedSlideKind.Crew, seconds: 7, crew: { people: names, total: 2 } } as WrappedSlide);
+    const strippedCrew = { ...crew.slide, crew: { people: [], total: 2 } } as WrappedSlide;
+    drawn.snapshot.mockImplementation((args) => published(args, [strippedCrew]));
+    drawn.create.mockImplementation(async () => linkOf({ slideKind: WrappedSlideKind.Crew }));
+    render(ShareDialog, { entry: crew, story: { ...story, slides: [crew.slide] } });
+    await trigger().click();
+    await makeLink().click();
+
+    await confirm().click();
+
+    await expect.element(dialog().getByText(URL_OF_LINK)).toBeVisible();
+    expect(drawn.snapshot).toHaveBeenCalledWith({ year: 2026, kind: WrappedLinkKind.Card, slideKind: WrappedSlideKind.Crew });
+    const uploads = drawn.render.mock.calls.filter((call) => ["feed", "preview"].includes((call[3] as CardSize).id));
+    expect(uploads.map((call) => (call[3] as CardSize).id).sort()).toEqual(["feed", "preview"]);
+    for (const call of uploads) {
+      expect(call[5]).toMatchObject({ slide: { kind: WrappedSlideKind.Crew, crew: { people: [], total: 2 } } });
+      for (const { name } of names) expect(JSON.stringify(call[5])).not.toContain(name);
+    }
+  });
+
+  it("offers no link to a slide the published story does not have, and says why", async () => {
+    drawn.snapshot.mockImplementation((args) => published(args, [coda.slide]));
+    render(ShareDialog, { entry: kit, story });
+    await trigger().click();
+
+    await expect.element(dialog().getByText("This slide cannot have a public link.")).toBeVisible();
+    await expect.element(makeLink()).not.toBeInTheDocument();
+  });
+
+  it("says why the link cannot be made when the snapshot is refused", async () => {
+    drawn.snapshot.mockImplementation(() => ({ refusal: WrappedLinkProblem.NoGlucoseAccess }));
+    render(ShareDialog, { entry: kit, story });
+    await trigger().click();
+
+    await expect
+      .element(dialog().getByText("You cannot see glucose data, so you cannot make a public link."))
+      .toBeVisible();
+    await expect.element(makeLink()).not.toBeInTheDocument();
   });
 
   it("says why the server refused the link", async () => {

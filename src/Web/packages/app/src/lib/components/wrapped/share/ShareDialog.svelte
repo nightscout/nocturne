@@ -1,11 +1,19 @@
 <!--
   Share for one story entry. The image actions share, copy or save the entry's card as a 9:16 story
   or a 4:5 post and never make a link. A public link is made only after the person agrees to what it
-  shows: the dialog then uploads the 4:5 card and the 1200 x 630 preview, and offers the link to
-  copy, to the device's share sheet and to other sites. Renders nothing for an entry with no card.
+  shows: the dialog then uploads the 4:5 card and the 1200 x 630 preview, drawn from what the link
+  would publish (getSnapshot) rather than from the story on screen, and offers the link to copy, to
+  the device's share sheet and to other sites. Renders nothing for an entry with no card.
 -->
 <script lang="ts">
-  import { WrappedLinkKind, WrappedSlideKind, type WrappedLinkDto, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
+  import {
+    WrappedLinkKind,
+    WrappedLinkProblem,
+    WrappedSlideKind,
+    type WrappedLinkDto,
+    type WrappedSlide,
+    type WrappedStory,
+  } from "@nocturne/api-client";
   import ClipboardCopy from "@lucide/svelte/icons/clipboard-copy";
   import Copy from "@lucide/svelte/icons/copy";
   import Download from "@lucide/svelte/icons/download";
@@ -15,7 +23,7 @@
   import { onDestroy } from "svelte";
   import { toast } from "svelte-sonner";
   import { page } from "$app/state";
-  import { getLinks } from "#lib/api/generated/wrappedLinks.generated.remote.js";
+  import { getLinks, getSnapshot } from "#lib/api/generated/wrappedLinks.generated.remote.js";
   import { createWrappedLink } from "#lib/api/wrapped-links.remote.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
@@ -33,7 +41,7 @@
   import { FEED, PREVIEW, STORY, type CardSize } from "./card-layout.js";
   import { cardText, cardTitle, shareText } from "./card-text.svelte.js";
   import { mastodonHost, mastodonIntent, platformIntents, saveMastodonHost, savedMastodonHost } from "./intents.js";
-  import { LINK_PROBLEM, linkEndDay, linkImageUrl, liveLinkFor, type LinkTarget } from "./links.js";
+  import { linkEndDay, linkImageUrl, liveLinkFor, publishedCard, type LinkTarget } from "./links.js";
   import { isShareCancel, renderShareCard, type ShareCard } from "./share-card.js";
 
   interface Props {
@@ -118,6 +126,18 @@
   const refusal = $derived(linksQuery?.current?.createRefusal ?? null);
   const link = $derived(made ?? liveLinkFor(linksQuery?.current?.links, target));
   const offerYear = $derived(canMakeLink && (handedOff || (listed && (!refusal || !!link?.url))));
+  /** What the link would publish, asked once the view could offer to make it. */
+  const snapshotQuery = $derived(
+    open && canMakeLink && !handedOff && listed && !refusal && !link?.url
+      ? getSnapshot({ year, kind: target.kind, slideKind: target.slideKind })
+      : null,
+  );
+  const snapshot = $derived(snapshotQuery?.current);
+  const snapshotFailed = $derived(snapshot === undefined && !!snapshotQuery?.error);
+  /** Why the link cannot be made from what it would publish: the slide is not in it, say. */
+  const publishRefusal = $derived(
+    snapshot?.refusal ?? (snapshot && !publishedCard(snapshot, target) ? WrappedLinkProblem.SlideNotInStory : null),
+  );
   const endDay = $derived(dayMonthYearText(parseIsoDate(linkEndDay(year))));
   /** What the view's one status line says: the link's progress, else the image's. */
   const status = $derived(
@@ -134,26 +154,26 @@
   const intents = $derived(link?.url ? platformIntents(link.url, words) : []);
   const mastodonLink = $derived(link?.url && mastodon ? mastodonIntent(mastodon, link.url, words) : null);
 
-  const linkProblems: ProblemCodeMessages = {
-    [LINK_PROBLEM.tooManyLinks]: "Your site has 100 links that work. Delete a link in the settings, then try again.",
-    [LINK_PROBLEM.slideNotInStory]: "This slide cannot have a public link.",
-    [LINK_PROBLEM.invalidImage]: "The server did not accept the images.",
-    [LINK_PROBLEM.snapshotTooLarge]: "Your year in review is too large for a public link.",
-    [LINK_PROBLEM.notInWindow]: "Your year in review is not open now.",
-    [LINK_PROBLEM.notEnoughData]: "There is not enough data for a year in review.",
-    [LINK_PROBLEM.historyLimited]: "Your access shows only the last 24 hours, so you cannot make a public link.",
-    [LINK_PROBLEM.publicShare]: "You cannot make a public link from a shared link.",
-    [LINK_PROBLEM.noGlucoseAccess]: "You cannot see glucose data, so you cannot make a public link.",
-    [LINK_PROBLEM.noTimeZone]: "Set a time zone in the settings, then try again.",
-    [LINK_PROBLEM.accessEnds]: "Your access to this site ends on a date, so you cannot make a public link.",
-    [LINK_PROBLEM.accessFromTeam]: "You have access to this site only through a team, so you cannot make a public link.",
-    [LINK_PROBLEM.demoMember]: "The demo cannot make public links.",
-    [LINK_PROBLEM.missingScope]: "You cannot see reports, so you cannot make a public link.",
-  };
+  const linkProblems = {
+    [WrappedLinkProblem.TooManyLinks]: "Your site has 100 links that work. Delete a link in the settings, then try again.",
+    [WrappedLinkProblem.SlideNotInStory]: "This slide cannot have a public link.",
+    [WrappedLinkProblem.InvalidImage]: "The server did not accept the images.",
+    [WrappedLinkProblem.SnapshotTooLarge]: "Your year in review is too large for a public link.",
+    [WrappedLinkProblem.NotInWindow]: "Your year in review is not open now.",
+    [WrappedLinkProblem.NotEnoughData]: "There is not enough data for a year in review.",
+    [WrappedLinkProblem.HistoryLimited]: "Your access shows only the last 24 hours, so you cannot make a public link.",
+    [WrappedLinkProblem.PublicShare]: "You cannot make a public link from a shared link.",
+    [WrappedLinkProblem.NoGlucoseAccess]: "You cannot see glucose data, so you cannot make a public link.",
+    [WrappedLinkProblem.NoTimeZone]: "Set a time zone in the settings, then try again.",
+    [WrappedLinkProblem.AccessEnds]: "Your access to this site ends on a date, so you cannot make a public link.",
+    [WrappedLinkProblem.AccessFromTeam]: "You have access to this site only through a team, so you cannot make a public link.",
+    [WrappedLinkProblem.DemoMember]: "The demo cannot make public links.",
+    [WrappedLinkProblem.MissingScope]: "You cannot see reports, so you cannot make a public link.",
+  } satisfies Record<WrappedLinkProblem, string> & ProblemCodeMessages;
 
   /** Why the caller cannot make a link, said before they try. */
   function refusalText(code: string): string {
-    return linkProblems[code] ?? "You cannot make a public link.";
+    return (linkProblems as ProblemCodeMessages)[code] ?? "You cannot make a public link.";
   }
 
   /** The step last shown, so focus moves only when the step changes. */
@@ -275,13 +295,23 @@
     input.files = files.files;
   }
 
-  /** Draws the 4:5 card and the preview, then submits them to make the link. */
+  /** The link's image at `size`, drawn from what the link would publish. */
+  async function publishedAt(size: CardSize): Promise<ShareCard> {
+    const published = publishedCard(snapshot, target);
+    if (!trigger || !published) throw new Error("There is nothing to publish.");
+    const mine = drawing;
+    const card = await renderShareCard(entry, story, trigger, size, undefined, published);
+    if (mine !== drawing) throw new DOMException("The view closed.", "AbortError");
+    return card;
+  }
+
+  /** Draws the 4:5 card and the preview from the snapshot, then submits them to make the link. */
   async function makeLink() {
     if (!uploadForm || !cardInput || !previewInput) return;
     step = "making";
     linkError = null;
     try {
-      const [card, preview] = await Promise.all([cardAt(FEED), cardAt(PREVIEW)]);
+      const [card, preview] = await Promise.all([publishedAt(FEED), publishedAt(PREVIEW)]);
       putFile(cardInput, card.file);
       putFile(previewInput, preview.file);
       uploadForm.requestSubmit();
@@ -420,7 +450,7 @@
         <section class="space-y-3 border-t pt-4" aria-labelledby="{uid}-link-heading">
           <h3 id="{uid}-link-heading" class="text-sm font-semibold" tabindex="-1" bind:this={linkHeading}>Public link</h3>
           {#if demo}
-            <p class="text-sm text-muted-foreground">{refusalText(LINK_PROBLEM.demoMember)}</p>
+            <p class="text-sm text-muted-foreground">{refusalText(WrappedLinkProblem.DemoMember)}</p>
           {:else if handedOff}
             <SignInGate reason="Sign in again to make a public link." onrequest={() => setOpen(false)} />
           {:else if link?.url}
@@ -493,6 +523,12 @@
             <p class="text-sm text-muted-foreground">{refusalText(refusal)}</p>
           {:else if !listed}
             <LoaderCircle class="size-5 animate-spin text-muted-foreground" aria-label="Loading your links" />
+          {:else if snapshotFailed}
+            <p class="text-sm text-destructive" role="alert">Could not get what the link shows. Try again later.</p>
+          {:else if !snapshot}
+            <LoaderCircle class="size-5 animate-spin text-muted-foreground" aria-label="Loading what the link shows" />
+          {:else if publishRefusal}
+            <p class="text-sm text-muted-foreground">{refusalText(publishRefusal)}</p>
           {:else}
             <p class="text-sm text-muted-foreground">Make a link that anyone can open, then post it.</p>
             <Button variant="outline" bind:ref={makeButton} onclick={() => ((step = "consent"), (linkError = null))}>

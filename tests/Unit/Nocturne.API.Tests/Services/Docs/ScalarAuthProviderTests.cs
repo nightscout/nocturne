@@ -190,6 +190,20 @@ public class ScalarAuthProviderTests : IDisposable
     }
 
     [Fact]
+    public async Task TryPrepareAsync_DoesNothing_OnTheWrappedHost()
+    {
+        // A tenant row under the reserved label would be prepared if the host were read as a slug.
+        _fixture.SeedTenant("wrapped", isDemo: true, withDemoMember: true);
+        var context = DocsTenantFixture.BuildContext("wrapped.nocturne.run");
+
+        await _fixture.BuildProvider().TryPrepareAsync(context);
+
+        Auth(context).Should().BeNull("the public year-in-review host carries no tenant");
+        await using var db = _fixture.Db();
+        (await db.OAuthClients.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task TryPrepareAsync_DoesNothing_ForAnUnknownSlug()
     {
         _fixture.SeedTenant("demo", isDemo: true, withDemoMember: true);

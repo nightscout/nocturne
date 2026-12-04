@@ -4,6 +4,7 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Multitenancy;
 using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Wrapped;
@@ -33,7 +34,8 @@ namespace Nocturne.API.Controllers.V4.Wrapped;
 /// limited, public share, access that ends, no glucose access); 409 for the rest. Team staff get the shared
 /// caller-access-from-team problem (409), a caller without <see cref="Scope.ReportsRead"/> the missing-scope problem,
 /// and a credential that is not the person's own sign-in or the demo member a bare 403 from the class attributes.
-/// The list carries the refusal a create would get from the caller alone (<see cref="WrappedLinkList.CreateRefusal"/>).
+/// The list carries the refusal a create would get from the caller alone (<see cref="WrappedLinkList.CreateRefusal"/>),
+/// and <see cref="GetSnapshot"/> the snapshot a create would store, which the browser draws the uploads from.
 /// </para>
 /// </remarks>
 [ApiController]
@@ -66,7 +68,42 @@ public class WrappedLinksController(
     {
         Response.Headers.CacheControl = "private, no-store";
         var list = await links.ListAsync(HttpContext.GetSubjectId(), cancellationToken);
-        return Ok(new WrappedLinkList { Links = list.Links, CreateRefusal = await CreateRefusalAsync() });
+        var refusal = await CreateRefusalAsync(cancellationToken);
+        return Ok(new WrappedLinkList
+        {
+            Links = list.Links,
+            CreateRefusal = refusal is null ? null : WrappedLinkProblemCodes.ProblemOf(refusal),
+        });
+    }
+
+    /// <summary>
+    /// The snapshot a link to the caller's story of <paramref name="year"/>, or to its <paramref name="slideKind"/>
+    /// card, would store if they made it now, composed exactly as the create composes it and saved nowhere; or why
+    /// the create would be refused. The browser draws the link's card and preview from it.
+    /// </summary>
+    [HttpGet("snapshot")]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(WrappedLinkSnapshot), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<WrappedLinkSnapshot>> GetSnapshot(
+        [FromQuery] int year,
+        [FromQuery] WrappedLinkKind kind,
+        [FromQuery] WrappedSlideKind? slideKind = null,
+        CancellationToken cancellationToken = default)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        if ((kind == WrappedLinkKind.Card) != slideKind.HasValue)
+            return BadRequest();
+        if (HttpContext.GetSubjectId() is not { } subject)
+            return Challenge();
+        if (await CreateRefusalAsync(cancellationToken) is { } refusal)
+            return Ok(new WrappedLinkSnapshot { Refusal = WrappedLinkProblemCodes.ProblemOf(refusal) });
+
+        var composed = await links.ComposeAsync(kind, year, slideKind, CallerOf(subject), cancellationToken);
+        return Ok(composed.Refusal is { } code
+            ? new WrappedLinkSnapshot { Refusal = WrappedLinkProblemCodes.ProblemOf(code) }
+            : new WrappedLinkSnapshot { Story = composed.Story, Card = composed.Card });
     }
 
     /// <summary>
@@ -143,16 +180,14 @@ public class WrappedLinksController(
     {
         if (HttpContext.GetSubjectId() is not { } subject || await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
-        if (await CreateRefusalAsync() is { } refusal)
+        if (await CreateRefusalAsync(ct) is { } refusal)
             return RefusalOf(refusal);
 
-        var ceiling = HttpContext.CallerGrantCeiling()!;
         if (card.Length > WrappedLinkImages.MaxBytes || preview.Length > WrappedLinkImages.MaxBytes)
             return Refuse(WrappedLinkProblemCodes.InvalidImage);
 
-        var caller = new WrappedCaller(subject, ceiling.Scopes, !DenyNoAccountViewerAttribute.Refuses(HttpContext), HistoryClamped: false);
         var uploads = new WrappedLinkUploads(await ReadAsync(card, ct), await ReadAsync(preview, ct));
-        var result = await links.CreateAsync(kind, year, slideKind, uploads, caller, ct);
+        var result = await links.CreateAsync(kind, year, slideKind, uploads, CallerOf(subject), ct);
         if (result.Refusal is { } code)
             return Refuse(code);
 
@@ -165,11 +200,21 @@ public class WrappedLinksController(
     }
 
     /// <summary>
+    /// The caller as a link's story is composed for: the scopes of what they may give
+    /// (<see cref="HttpContextExtensions.CallerGrantCeiling"/>), which <see cref="CreateRefusalAsync"/> has found.
+    /// </summary>
+    private WrappedCaller CallerOf(Guid subject) => new(
+        subject, HttpContext.CallerGrantCeiling()!.Scopes, HasAccount, HistoryClamped: false);
+
+    private bool HasAccount => !DenyNoAccountViewerAttribute.Refuses(HttpContext);
+
+    /// <summary>
     /// The problem code a create would get from the caller alone, or null when they may make a link. A link gives its
     /// snapshot to anyone, so it reads what the caller may give (<see cref="HttpContextExtensions.CallerGrantCeiling"/>):
-    /// a caller with no direct reason (team staff), one whose access ends, or one limited to 24 hours makes none.
+    /// a caller with no direct reason (team staff), one whose access ends, or one limited to 24 hours makes none, and
+    /// one who may give no glucose data has no story to give.
     /// </summary>
-    private async Task<string?> CreateRefusalAsync()
+    private async Task<string?> CreateRefusalAsync(CancellationToken ct)
     {
         if (readContext.IsShare)
             return WrappedLinkProblemCodes.PublicShare;
@@ -183,6 +228,8 @@ public class WrappedLinksController(
             return WrappedLinkProblemCodes.HistoryLimited;
         if (!Scope.Satisfies(ceiling.Scopes, Scope.ReportsRead))
             return ScopeForbiddenResult.MissingScopeCode;
+        if (!WrappedAccess.Of(ceiling.Scopes, HasAccount).Glucose)
+            return WrappedLinkProblemCodes.NoGlucoseAccess;
         return null;
     }
 
@@ -218,6 +265,8 @@ public class WrappedLinksController(
         [WrappedLinkProblemCodes.SnapshotTooLarge] = "The year in review is too large for a public link.",
         [WrappedLinkProblemCodes.AccessEnds] = "Your access ends on a date, so you cannot make a public link.",
         [WrappedLinkProblemCodes.DemoMember] = "The demo account cannot make a public link.",
+        [WrappedLinkProblemCodes.AccessFromTeam] = "Your access to this site comes only from a team.",
+        [WrappedLinkProblemCodes.MissingScope] = "You cannot see reports.",
     };
 
     private static async Task<byte[]> ReadAsync(IFormFile file, CancellationToken ct)

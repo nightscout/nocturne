@@ -193,6 +193,13 @@ public static class WrappedOtherFacts
     public static IReadOnlyList<int?> Rounded(IEnumerable<double?> daily) =>
         [.. daily.Select(d => d is { } v ? (int?)Math.Round(v, MidpointRounding.AwayFromZero) : null)];
 
+    /// <summary>
+    /// The longest route of no region that <paramref name="km"/> covers, for a public link, whose route may not name
+    /// the person's country. Every region's routes start at the marathon, so one is always covered.
+    /// </summary>
+    public static WrappedRoute WorldRoute(int km) =>
+        WorldRoutes.Where(r => RouteKm[r] <= km).DefaultIfEmpty(WrappedRoute.Marathon).MaxBy(r => RouteKm[r]);
+
     /// <summary>The routes of <paramref name="region"/>, shortest first.</summary>
     public static IReadOnlyList<WrappedRoute> RoutesFor(string? region) =>
         region is not null && RegionRoutes.TryGetValue(region, out var routes) ? routes : WorldRoutes;

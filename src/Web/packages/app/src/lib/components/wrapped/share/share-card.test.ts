@@ -166,3 +166,40 @@ describe("layoutFor", () => {
     expect(summary.plot!.x).toBeGreaterThan(PREVIEW.w / 2);
   });
 });
+
+describe("layoutFor a public link's images", () => {
+  const people = [{ name: "Alex Example" }, { name: "Sam Sample" }];
+  const shownCrew = entryOf({ kind: K.Crew, crew: { people, total: 2, alerts: 4, hero: { name: "Alex Example" } } });
+  const publishedCrew = { ...shownCrew.slide, crew: { people: [], total: 2, alerts: 4 } } as WrappedSlide;
+  const publishedStory: WrappedStory = { ...story, slides: [publishedCrew] };
+
+  it("draws a crew card from the published slide: counts only, no name and no chart built from the names", () => {
+    for (const size of [FEED, PREVIEW]) {
+      const layout = layoutFor(shownCrew, story, measure, size, registered(shownCrew, lone), {
+        slide: publishedCrew,
+        story: publishedStory,
+      })!;
+
+      expect(layout.text).toContain("2 people followed along");
+      for (const { name } of people) expect(JSON.stringify(layout)).not.toContain(name);
+      expect(layout.plot).toBeNull();
+    }
+  });
+
+  it("keeps the chart on screen when the published slide is the one shown", () => {
+    const kit = entryOf({ kind: K.Kit, kit: { sensors: 36, sites: 120 } });
+    const published = { slide: { ...kit.slide }, story: { ...story, slides: [kit.slide] } };
+    expect(layoutFor(kit, story, measure, FEED, registered(kit, lone), published)?.plot).not.toBeNull();
+  });
+
+  it("takes the published story's dots and days, not the ones on screen", () => {
+    const kit = entryOf({ kind: K.Kit, kit: { sensors: 36, sites: 120 } });
+    const published = { slide: kit.slide, story: { ...story, year: 2025, dots: [], days: [] } };
+    const layout = layoutFor(kit, story, measure, FEED, registered(kit, lone), published)!;
+
+    const shown = layoutFor(kit, story, measure, FEED, registered(kit, lone))!;
+
+    expect(layout.text).toBe("Your 2025. You changed 36 sensors and 120 sites.");
+    expect(layout.dots.length).toBeLessThan(shown.dots.length);
+  });
+});

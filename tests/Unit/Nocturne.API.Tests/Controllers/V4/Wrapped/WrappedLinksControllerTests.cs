@@ -198,6 +198,7 @@ public class WrappedLinksControllerTests
         { "ends", WrappedLinkProblemCodes.AccessEnds },
         { "clamped", WrappedLinkProblemCodes.HistoryLimited },
         { "no-reports", ScopeForbiddenResult.MissingScopeCode },
+        { "no-glucose", WrappedLinkProblemCodes.NoGlucoseAccess },
     };
 
     [Theory]
@@ -212,6 +213,10 @@ public class WrappedLinksControllerTests
             "ends" => Controller(configure: c => c.SetGrantCeiling(new GrantCeiling(
                 new HashSet<string> { Scope.SharingManage, Scope.ReportsRead, Scope.GlucoseRead }, DateTime.UtcNow.AddDays(30), false))),
             "clamped" => WithClamp(),
+            // Glucose read reaches the caller only through a team: the sum has it, what they may give does not.
+            "no-glucose" => Controller(
+                new HashSet<string> { Scope.SharingManage, Scope.ReportsRead, Scope.GlucoseRead },
+                c => c.SetGrantCeiling(new GrantCeiling(new HashSet<string> { Scope.SharingManage, Scope.ReportsRead }, null, false))),
             _ => Controller(new HashSet<string> { Scope.SharingManage, Scope.GlucoseRead }),
         };
 
@@ -219,9 +224,10 @@ public class WrappedLinksControllerTests
         var created = await For().CreateStoryLink(2026, File(), File());
 
         list.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<WrappedLinkList>()
-            .Which.CreateRefusal.Should().Be(code);
+            .Which.CreateRefusal.Should().Be(WrappedLinkProblemCodes.ProblemOf(code));
         var refused = created.Result.Should().BeAssignableTo<ObjectResult>().Subject;
-        refused.StatusCode.Should().Be(code == CallerAccessFromTeam.Code ? StatusCodes.Status409Conflict : StatusCodes.Status403Forbidden);
+        refused.StatusCode.Should().Be(
+            code == CallerAccessFromTeam.Code ? StatusCodes.Status409Conflict : StatusCodes.Status403Forbidden);
         if (refused is not ScopeForbiddenResult)
             refused.Value.Should().BeAssignableTo<ProblemDetails>().Which.Extensions.Should().Contain("code", code);
         NothingWasMade();
@@ -243,6 +249,70 @@ public class WrappedLinksControllerTests
     {
         _readContext.ClampMemberHistory();
         return Controller();
+    }
+
+    [Fact]
+    public void TheSharedCodesAreTheOnesTheirOwnProblemsCarry()
+    {
+        WrappedLinkProblemCodes.AccessFromTeam.Should().Be(CallerAccessFromTeam.Code);
+        WrappedLinkProblemCodes.MissingScope.Should().Be(ScopeForbiddenResult.MissingScopeCode);
+    }
+
+    [Fact]
+    public async Task TheSnapshotIsTheCompositionACreateWouldStore()
+    {
+        var stripped = new WrappedStory { Year = 2026, Slides = [] };
+        var card = new WrappedPublicCard { Year = 2026, Slide = new WrappedSlide { Kind = WrappedSlideKind.Crew } };
+        _links.Setup(l => l.ComposeAsync(WrappedLinkKind.Card, 2026, WrappedSlideKind.Crew, It.IsAny<WrappedCaller>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new WrappedLinkComposition(stripped, stripped, card, "{}", null));
+        var direct = new HashSet<string> { Scope.SharingManage, Scope.ReportsRead, Scope.GlucoseRead };
+
+        var result = await Controller(
+                new HashSet<string> { Scope.SharingManage, Scope.ReportsRead, Scope.GlucoseRead, Scope.HeartRateRead },
+                c => c.SetGrantCeiling(new GrantCeiling(direct, null, HistoryClamped: false)))
+            .GetSnapshot(2026, WrappedLinkKind.Card, WrappedSlideKind.Crew);
+
+        var snapshot = result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<WrappedLinkSnapshot>().Subject;
+        snapshot.Story.Should().BeSameAs(stripped);
+        snapshot.Card.Should().BeSameAs(card);
+        snapshot.Refusal.Should().BeNull();
+        _links.Verify(l => l.ComposeAsync(
+            WrappedLinkKind.Card, 2026, WrappedSlideKind.Crew,
+            It.Is<WrappedCaller>(c => c.Scopes.SetEquals(direct) && c.SubjectId == _subject), It.IsAny<CancellationToken>()));
+        NothingWasMade();
+    }
+
+    [Fact]
+    public async Task TheSnapshotCarriesTheRefusalOfTheCallerAndComposesNothing()
+    {
+        _readContext.ClampMemberHistory();
+
+        var result = await Controller().GetSnapshot(2026, WrappedLinkKind.Story);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<WrappedLinkSnapshot>()
+            .Which.Should().BeEquivalentTo(new WrappedLinkSnapshot { Refusal = WrappedLinkProblem.HistoryLimited });
+        _links.Verify(l => l.ComposeAsync(
+            It.IsAny<WrappedLinkKind>(), It.IsAny<int>(), It.IsAny<WrappedSlideKind?>(), It.IsAny<WrappedCaller>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task TheSnapshotCarriesTheRefusalOfTheStory()
+    {
+        _links.Setup(l => l.ComposeAsync(WrappedLinkKind.Card, 2026, WrappedSlideKind.TimeZones, It.IsAny<WrappedCaller>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(WrappedLinkComposition.Refused(WrappedLinkProblemCodes.SlideNotInStory));
+
+        var result = await Controller().GetSnapshot(2026, WrappedLinkKind.Card, WrappedSlideKind.TimeZones);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<WrappedLinkSnapshot>()
+            .Which.Refusal.Should().Be(WrappedLinkProblem.SlideNotInStory);
+    }
+
+    [Fact]
+    public async Task ASnapshotOfACardMustNameItsSlideAndAStoryMustNot()
+    {
+        (await Controller().GetSnapshot(2026, WrappedLinkKind.Card)).Result.Should().BeOfType<BadRequestResult>();
+        (await Controller().GetSnapshot(2026, WrappedLinkKind.Story, WrappedSlideKind.Kit)).Result.Should().BeOfType<BadRequestResult>();
     }
 
     [Fact]

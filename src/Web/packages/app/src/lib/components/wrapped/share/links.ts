@@ -1,28 +1,11 @@
 // What the share dialog and the settings list need to know about public year-in-review links.
-import { WrappedLinkKind, type WrappedLinkDto, type WrappedSlideKind } from "@nocturne/api-client";
-
-/**
- * The `code` of a refused create, and of the list's `createRefusal`, as `WrappedLinkProblemCodes`
- * names them on the server; every code the dialog words is here.
- */
-export const LINK_PROBLEM = {
-  notInWindow: "wrapped_not_in_window",
-  notEnoughData: "wrapped_not_enough_data",
-  historyLimited: "wrapped_history_limited",
-  publicShare: "wrapped_public_share",
-  noGlucoseAccess: "wrapped_no_glucose_access",
-  noTimeZone: "wrapped_no_time_zone",
-  tooManyLinks: "wrapped_too_many_links",
-  slideNotInStory: "wrapped_slide_not_in_story",
-  invalidImage: "wrapped_invalid_image",
-  snapshotTooLarge: "wrapped_snapshot_too_large",
-  accessEnds: "wrapped_link_access_ends",
-  demoMember: "wrapped_demo_member",
-  /** The shared refusal of anything a caller whose access comes only from a team gives. */
-  accessFromTeam: "caller_access_from_team",
-  /** The shared refusal of a caller without a scope the action needs: here, reports.read. */
-  missingScope: "missing_scope",
-} as const;
+import {
+  WrappedLinkKind,
+  WrappedSlideKind,
+  type WrappedLinkDto,
+  type WrappedLinkSnapshot,
+} from "@nocturne/api-client";
+import type { PublishedCard } from "./share-card.js";
 
 /** What a link serves: the whole story, or the card of one slide. */
 export interface LinkTarget {
@@ -62,4 +45,19 @@ export function linkImageUrl(url: string, format: "card" | "preview"): string {
  */
 export function linkEndDay(year: number): string {
   return `${year + 1}-02-01`;
+}
+
+/**
+ * What the link to `target` would publish, as the server composed it (`getSnapshot`): the card's
+ * slide, or for the whole story the coda whose card it uploads, with the story it is cut from.
+ * Null while there is no snapshot or it was refused, and for a slide the snapshot does not have.
+ */
+export function publishedCard(snapshot: WrappedLinkSnapshot | undefined, target: LinkTarget): PublishedCard | null {
+  const story = snapshot?.story;
+  if (!story || snapshot?.refusal) return null;
+  const slide =
+    target.kind === WrappedLinkKind.Story
+      ? story.slides?.find((s) => s.kind === WrappedSlideKind.Coda)
+      : snapshot.card?.slide;
+  return slide ? { slide, story } : null;
 }

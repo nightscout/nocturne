@@ -62,6 +62,16 @@ describe("the public link page load", () => {
     });
   });
 
+  it("takes the scheme from BASE_SCHEME, never from the forwarded proto", async () => {
+    expect(await run(async () => story, "http").result).toMatchObject({ pageUrl: `https://wrapped.nocturne.run/${TOKEN}` });
+
+    vi.stubEnv("BASE_SCHEME", "http");
+    expect(await run(async () => story, "https").result).toMatchObject({
+      pageUrl: `http://wrapped.nocturne.run/${TOKEN}`,
+      previewUrl: `http://wrapped.nocturne.run/${TOKEN}/preview.png`,
+    });
+  });
+
   it("is cached briefly in public, kept out of search and sends no referrer", async () => {
     const { result, setHeaders } = run(async () => story);
     await result;

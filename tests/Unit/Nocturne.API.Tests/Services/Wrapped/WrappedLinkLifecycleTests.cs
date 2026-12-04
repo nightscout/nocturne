@@ -1,9 +1,13 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Controllers.V4.Wrapped;
+using Nocturne.API.Extensions;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Wrapped;
@@ -89,6 +93,17 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
     private WrappedPublicReader Reader() => new(
         _db.CreateContext(Guid.Empty).AsFactory(), new TenantRepository(_db.CreateContext(Guid.Empty).AsFactory()), _cache, _time);
 
+    /// <summary>The public controller over <see cref="Reader"/>, on the wrapped host unless <paramref name="wrappedHost"/> is false.</summary>
+    private WrappedPublicController Public(bool wrappedHost = true, string? ifNoneMatch = null)
+    {
+        var http = new DefaultHttpContext();
+        if (wrappedHost)
+            http.SetWrappedPublicAccess();
+        if (ifNoneMatch is not null)
+            http.Request.Headers.IfNoneMatch = ifNoneMatch;
+        return new WrappedPublicController(Reader()) { ControllerContext = new ControllerContext { HttpContext = http } };
+    }
+
     private WrappedCaller Caller() => new(_subject, new HashSet<string> { Scope.ReportsRead, Scope.GlucoseRead }, true, false);
 
     private Task<WrappedLinkResult> CreateStoryAsync(byte[]? card = null) => Service().CreateAsync(
@@ -161,7 +176,26 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
     }
 
     [Fact]
-    public async Task ADeleteStopsTheReadAtOnceEvenWithTheRouteKept()
+    public async Task ARevokeStopsTheReadAtOnceEvenWithTheRouteKept()
+    {
+        var link = (await CreateStoryAsync()).Link!;
+        (await Reader().ReadAsync(TokenOf(link), CancellationToken.None)).Should().NotBeNull();
+        await using (var db = _db.CreateContext())
+        {
+            // A revoke alone: the payload, the images, the route row and the kept route all stay.
+            (await db.WrappedLinks.SingleAsync()).RevokedAt = _time.GetUtcNow().UtcDateTime;
+            await db.SaveChangesAsync();
+        }
+
+        (await Reader().ReadAsync(TokenOf(link), CancellationToken.None)).Should().BeNull();
+        (await Reader().ReadImageAsync(TokenOf(link), WrappedCardFormat.Preview, [], CancellationToken.None)).Should().BeNull();
+        await using var check = _db.CreateContext();
+        (await check.WrappedLinkImages.CountAsync()).Should().Be(2);
+        (await check.WrappedLinkRoutes.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ADeleteStopsTheReadAndForgetsThePayloadTheImagesAndTheRoute()
     {
         var link = (await CreateStoryAsync()).Link!;
         (await Reader().ReadAsync(TokenOf(link), CancellationToken.None)).Should().NotBeNull();
@@ -187,6 +221,18 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
         (await Service().ListAsync(_subject, CancellationToken.None)).Links.Single().IsMine.Should().BeTrue();
         (await Service().ListAsync(Guid.CreateVersion7(), CancellationToken.None)).Links.Single().IsMine.Should().BeFalse();
         (await Service().ListAsync(null, CancellationToken.None)).Links.Single().IsMine.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task OnlyItsMakerIsGivenTheUrl()
+    {
+        var made = (await CreateStoryAsync()).Link!;
+
+        (await Service().ListAsync(_subject, CancellationToken.None)).Links.Single().Url.Should().Be(made.Url);
+        var other = (await Service().ListAsync(Guid.CreateVersion7(), CancellationToken.None)).Links.Single();
+        other.Url.Should().BeNull();
+        other.Id.Should().Be(made.Id);
+        (await Service().ListAsync(null, CancellationToken.None)).Links.Single().Url.Should().BeNull();
     }
 
     [Fact]
@@ -301,7 +347,89 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
     [Fact]
     public async Task AMalformedTokenIsNotLookedUp()
     {
-        (await Reader().ReadAsync("not-a-token!", CancellationToken.None)).Should().BeNull();
-        (await Reader().ReadAsync("ilou0000ilou0000", CancellationToken.None)).Should().BeNull();
+        // Strict mocks: any read of the database or the tenants throws.
+        var reader = new WrappedPublicReader(
+            new Mock<INocturneDbContextFactory>(MockBehavior.Strict).Object,
+            new Mock<ITenantRepository>(MockBehavior.Strict).Object, _cache, _time);
+
+        (await reader.ReadAsync("not-a-token!", CancellationToken.None)).Should().BeNull();
+        (await reader.ReadAsync("ilou0000ilou0000", CancellationToken.None)).Should().BeNull();
+        (await reader.ReadImageAsync("short", WrappedCardFormat.Card, [], CancellationToken.None)).Should().BeNull();
     }
+
+    [Fact]
+    public async Task ThePublicSnapshotIsServedNoStoreAndUnindexed()
+    {
+        var link = (await CreateStoryAsync()).Link!;
+        var controller = Public();
+
+        var result = await controller.GetPublicLink(TokenOf(link));
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<WrappedPublicLink>()
+            .Which.Story.Should().NotBeNull();
+        controller.Response.Headers.CacheControl.ToString().Should().Be("private, no-store");
+        controller.Response.Headers["X-Robots-Tag"].ToString().Should().Be(WrappedPublicController.RobotsTag);
+    }
+
+    [Fact]
+    public async Task AnImageIsPublicWithItsHashAsTheETagAndA304ForThatTag()
+    {
+        var link = (await CreateStoryAsync()).Link!;
+        var first = Public();
+
+        var image = (await first.GetImage(TokenOf(link), WrappedCardFormat.Card)).Should().BeOfType<FileContentResult>().Subject;
+
+        image.ContentType.Should().Be("image/png");
+        first.Response.Headers.CacheControl.ToString().Should().Be(WrappedPublicController.ImageCacheControl);
+        first.Response.Headers["X-Robots-Tag"].ToString().Should().Be(WrappedPublicController.RobotsTag);
+        var etag = first.Response.Headers.ETag.ToString();
+        etag.Should().MatchRegex("^\"[0-9a-f]{64}\"$");
+
+        foreach (var tag in new[] { etag, "W/" + etag, "\"other\", " + etag })
+        {
+            var again = Public(ifNoneMatch: tag);
+            (await again.GetImage(TokenOf(link), WrappedCardFormat.Card)).Should().BeOfType<StatusCodeResult>()
+                .Which.StatusCode.Should().Be(StatusCodes.Status304NotModified);
+            again.Response.Headers.ETag.ToString().Should().Be(etag);
+        }
+
+        (await Public(ifNoneMatch: "\"other\"").GetImage(TokenOf(link), WrappedCardFormat.Card)).Should().BeOfType<FileContentResult>();
+    }
+
+    [Fact]
+    public async Task EveryMissIsTheSameEmptyNoStore404()
+    {
+        var link = (await CreateStoryAsync()).Link!;
+        var deleted = (await Service().CreateAsync(
+            WrappedLinkKind.Card, 2026, WrappedSlideKind.Crew, new WrappedLinkUploads(CardPng, PreviewPng), Caller(),
+            CancellationToken.None)).Link!;
+        await Service().DeleteAsync(deleted.Id, _subject, CancellationToken.None);
+
+        var misses = new (string Token, bool WrappedHost)[]
+        {
+            ("not-a-token!", true),
+            ("abcdefgh23456789", true),
+            (TokenOf(deleted), true),
+            (TokenOf(link), false),
+        };
+        foreach (var (token, wrappedHost) in misses)
+        {
+            var read = Public(wrappedHost);
+            (await read.GetPublicLink(token)).Result.Should().BeOfType<EmptyResult>();
+            read.Response.StatusCode.Should().Be(StatusCodes.Status404NotFound);
+            read.Response.Headers.CacheControl.ToString().Should().Be("private, no-store");
+            read.Response.Headers.ContainsKey("X-Robots-Tag").Should().BeFalse();
+
+            var image = Public(wrappedHost);
+            (await image.GetImage(token, WrappedCardFormat.Preview)).Should().BeOfType<EmptyResult>();
+            image.Response.StatusCode.Should().Be(StatusCodes.Status404NotFound);
+            image.Response.Headers.CacheControl.ToString().Should().Be("private, no-store");
+            image.Response.Headers.ContainsKey("ETag").Should().BeFalse();
+        }
+    }
+
+    [Fact]
+    public void AnImageAnswersAHead() =>
+        typeof(WrappedPublicController).GetMethod(nameof(WrappedPublicController.GetImage))!
+            .GetCustomAttributes(typeof(HttpHeadAttribute), false).Should().ContainSingle();
 }
