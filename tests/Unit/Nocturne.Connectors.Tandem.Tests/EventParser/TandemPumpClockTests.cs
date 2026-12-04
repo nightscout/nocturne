@@ -430,6 +430,74 @@ public class TandemPumpClockTests
     }
 
     [Fact]
+    public void An_hour_set_forward_by_mistake_and_back_the_evening_before_daylight_saving_ends_moves_no_event()
+    {
+        List<TandemPumpEvent> events =
+        [
+            Basal(100, "2026-10-10T12:00:00"),
+            TimeChanged(101, "2026-10-31T20:00:00", Clock(20, 0, 0), Clock(21, 0, 0)),
+            TimeChanged(102, "2026-10-31T21:05:00", Clock(21, 5, 0), Clock(20, 5, 0)),
+            Basal(103, "2026-10-31T22:00:00"),
+        ];
+
+        var clock = ClockOf(events);
+
+        new[] { events[0], events[3] }.Select(clock.ToUtc).Should().Equal(Utc(10, 10, 16, 0), Utc(11, 1, 2, 0));
+        new[] { events[0], events[3] }.Select(clock.ReadingOf).Should().OnlyContain(r => r == TandemClockReading.Zone);
+    }
+
+    [Fact]
+    public void Sets_of_the_evening_before_daylight_saving_ends_that_add_up_to_the_tolerance_move_no_event()
+    {
+        List<TandemPumpEvent> events =
+        [
+            Basal(100, "2026-10-10T12:00:00"),
+            TimeChanged(101, "2026-10-31T20:00:00", Clock(20, 0, 0), Clock(21, 0, 0)),
+            TimeChanged(102, "2026-10-31T21:05:00", Clock(21, 5, 0), Clock(20, 5, 0) + DeviceClockSkew.Tolerance),
+            Basal(103, "2026-10-31T22:00:00"),
+        ];
+
+        var clock = ClockOf(events);
+
+        new[] { events[0], events[3] }.Select(clock.ToUtc).Should().Equal(Utc(10, 10, 16, 0), Utc(11, 1, 2, 0));
+    }
+
+    [Fact]
+    public void Sets_an_hour_apart_that_undo_each_other_the_evening_before_daylight_saving_ends_move_no_event()
+    {
+        List<TandemPumpEvent> events =
+        [
+            Basal(100, "2026-10-10T12:00:00"),
+            TimeChanged(101, "2026-10-31T20:00:00", Clock(20, 0, 0), Clock(21, 0, 0)),
+            TimeChanged(102, "2026-10-31T22:00:00", Clock(22, 0, 0), Clock(21, 0, 0)),
+            Basal(103, "2026-10-31T21:30:00"),
+        ];
+
+        var clock = ClockOf(events);
+
+        new[] { events[0], events[3] }.Select(clock.ToUtc).Should().Equal(Utc(10, 10, 16, 0), Utc(11, 1, 1, 30));
+    }
+
+    [Fact]
+    public void A_set_of_an_earlier_day_does_not_stop_a_mistake_undone_the_evening_before_daylight_saving_ends_moving_no_event()
+    {
+        List<TandemPumpEvent> events =
+        [
+            Basal(100, "2026-10-01T12:00:00"),
+            TimeChanged(101, "2026-10-05T12:00:00", Clock(12, 0, 0), Clock(13, 0, 0)),
+            Basal(102, "2026-10-10T12:00:00"),
+            TimeChanged(103, "2026-10-31T20:00:00", Clock(20, 0, 0), Clock(21, 0, 0)),
+            TimeChanged(104, "2026-10-31T21:05:00", Clock(21, 5, 0), Clock(20, 5, 0)),
+            Basal(105, "2026-10-31T22:00:00"),
+        ];
+
+        var clock = ClockOf(events);
+
+        new[] { events[0], events[2], events[5] }.Select(clock.ToUtc).Should().Equal(
+            Utc(10, 1, 17, 0), Utc(10, 10, 16, 0), Utc(11, 1, 2, 0));
+    }
+
+    [Fact]
     public void A_set_back_the_evening_before_daylight_saving_ends_in_sydney_is_read_up_to_the_zones_change()
     {
         var sydney = new TandemTimeResolver(0, "Australia/Sydney");
@@ -448,6 +516,60 @@ public class TandemPumpClockTests
             Utc(4, 4, 10, 30), Utc(4, 4, 11, 5), Utc(4, 4, 15, 30), Utc(4, 4, 23, 0));
     }
 
+    [Fact]
+    public void A_mistake_undone_and_then_the_set_back_the_evening_before_daylight_saving_ends_is_taken_for_the_zones_change()
+    {
+        List<TandemPumpEvent> events =
+        [
+            Basal(100, "2026-10-10T12:00:00"),
+            TimeChanged(101, "2026-10-31T20:00:00", Clock(20, 0, 0), Clock(21, 0, 0)),
+            TimeChanged(102, "2026-10-31T21:05:00", Clock(21, 5, 0), Clock(20, 5, 0)),
+            TimeChanged(103, "2026-10-31T22:00:00", Clock(22, 0, 0), Clock(21, 0, 0)),
+            Basal(104, "2026-10-31T21:05:00"),
+        ];
+
+        var clock = ClockOf(events);
+
+        new[] { events[0], events[4] }.Select(clock.ToUtc).Should().Equal(Utc(10, 10, 16, 0), Utc(11, 1, 2, 5));
+        clock.ReadingOf(events[4]).Should().Be(TandemClockReading.ClockChange);
+    }
+
+    [Fact]
+    public void A_drift_fix_of_the_tolerance_the_morning_of_a_mistake_undone_the_evening_before_daylight_saving_ends_moves_no_event()
+    {
+        List<TandemPumpEvent> events =
+        [
+            Basal(100, "2026-10-10T12:00:00"),
+            TimeChanged(101, "2026-10-31T08:00:00", Clock(8, 0, 0), Clock(8, 0, 0) + DeviceClockSkew.Tolerance),
+            TimeChanged(102, "2026-10-31T20:00:00", Clock(20, 0, 0), Clock(21, 0, 0)),
+            TimeChanged(103, "2026-10-31T21:05:00", Clock(21, 5, 0), Clock(20, 5, 0)),
+            Basal(104, "2026-10-31T22:00:00"),
+        ];
+
+        var clock = ClockOf(events);
+
+        new[] { events[0], events[4] }.Select(clock.ToUtc).Should().Equal(Utc(10, 10, 16, 0), Utc(11, 1, 2, 0));
+        new[] { events[0], events[4] }.Select(clock.ReadingOf).Should().OnlyContain(r => r == TandemClockReading.Zone);
+    }
+
+    [Fact]
+    public void A_drift_fix_after_a_mistake_undone_the_evening_before_daylight_saving_ends_moves_no_event()
+    {
+        List<TandemPumpEvent> events =
+        [
+            Basal(100, "2026-10-10T12:00:00"),
+            TimeChanged(101, "2026-10-31T20:00:00", Clock(20, 0, 0), Clock(21, 0, 0)),
+            TimeChanged(102, "2026-10-31T21:05:00", Clock(21, 5, 0), Clock(20, 5, 0)),
+            TimeChanged(103, "2026-10-31T21:30:00", Clock(21, 30, 0), Clock(21, 31, 0)),
+            Basal(104, "2026-10-31T22:00:00"),
+        ];
+
+        var clock = ClockOf(events);
+
+        new[] { events[0], events[4] }.Select(clock.ToUtc).Should().Equal(Utc(10, 10, 16, 0), Utc(11, 1, 2, 0));
+        new[] { events[0], events[4] }.Select(clock.ReadingOf).Should().OnlyContain(r => r == TandemClockReading.Zone);
+    }
+
     /// <summary>
     /// A pump an hour behind New York, set forward an hour at 08:00 on 2026-10-31, then back an hour at
     /// 22:00 for the zone's change.
@@ -463,6 +585,36 @@ public class TandemPumpClockTests
     ];
 
     [Fact]
+    public void An_hour_set_forward_in_the_morning_does_not_cancel_the_set_back_the_evening_before_daylight_saving_ends()
+    {
+        var events = SetRightInTheMorningAndBackTheEveningBeforeDaylightSavingEnds();
+
+        var clock = ClockOf(events);
+
+        events.Where(e => e.Name == "LID_BASAL_DELIVERY").Select(clock.ToUtc).Should().Equal(
+            Utc(10, 10, 17, 0), Utc(10, 31, 16, 0), Utc(11, 1, 2, 5), Utc(11, 1, 6, 30));
+    }
+
+    /// <summary>The same sets after a trip to Chicago from 2026-10-20 that ends at 09:00 on 2026-10-31.</summary>
+    [Fact]
+    public void An_hour_set_forward_coming_home_does_not_cancel_the_set_back_the_evening_before_daylight_saving_ends()
+    {
+        var history = new TimezoneTimeline(
+        [
+            new TimezoneTimelineEntry { EffectiveFrom = DateTime.MinValue, Timezone = NewYork },
+            new TimezoneTimelineEntry { EffectiveFrom = new DateTime(2026, 10, 20, 0, 0, 0), Timezone = "America/Chicago" },
+            new TimezoneTimelineEntry { EffectiveFrom = new DateTime(2026, 10, 31, 9, 0, 0), Timezone = NewYork },
+        ]);
+        var zone = new TandemTimeResolver(0, null, null, history, Utc(12, 1, 0, 0));
+        var events = SetRightInTheMorningAndBackTheEveningBeforeDaylightSavingEnds();
+
+        var clock = ClockOf(events, zone);
+
+        events.Where(e => e.Name == "LID_BASAL_DELIVERY").Select(clock.ToUtc).Should().Equal(
+            Utc(10, 10, 17, 0), Utc(10, 31, 16, 0), Utc(11, 1, 2, 5), Utc(11, 1, 6, 30));
+    }
+
+    [Fact]
     public void An_event_months_after_a_set_back_the_evening_before_daylight_saving_ends_is_read_in_the_zone_when_read_alone()
     {
         var set = TimeChanged(102, "2026-10-31T22:00:00", Clock(22, 0, 0), Clock(21, 0, 0));
@@ -472,6 +624,42 @@ public class TandemPumpClockTests
 
         clock.ToUtc(march).Should().Be(new DateTime(2027, 3, 20, 16, 0, 0, DateTimeKind.Utc));
         clock.ReadingOf(march).Should().Be(TandemClockReading.Zone);
+    }
+
+    [Fact]
+    public void A_set_undone_by_an_earlier_day_does_not_stop_the_set_back_the_evening_before_daylight_saving_ends_being_taken_for_the_zones_change()
+    {
+        List<TandemPumpEvent> events =
+        [
+            Basal(100, "2026-10-01T12:00:00"),
+            TimeChanged(101, "2026-10-05T12:00:00", Clock(12, 0, 0), Clock(13, 0, 0)),
+            Basal(102, "2026-10-10T12:00:00"),
+            TimeChanged(103, "2026-10-31T22:00:00", Clock(22, 0, 0), Clock(21, 0, 0)),
+            Basal(104, "2026-10-31T21:05:00"),
+        ];
+
+        var clock = ClockOf(events);
+
+        new[] { events[0], events[2], events[4] }.Select(clock.ToUtc).Should().Equal(
+            Utc(10, 1, 17, 0), Utc(10, 10, 16, 0), Utc(11, 1, 2, 5));
+    }
+
+    [Fact]
+    public void An_hour_set_back_by_mistake_and_forward_the_evening_before_daylight_saving_begins_moves_no_event()
+    {
+        List<TandemPumpEvent> events =
+        [
+            Basal(200, "2027-02-20T12:00:00"),
+            TimeChanged(201, "2027-03-13T20:00:00", Clock(20, 0, 0), Clock(19, 0, 0)),
+            TimeChanged(202, "2027-03-13T19:05:00", Clock(19, 5, 0), Clock(20, 5, 0)),
+            Basal(203, "2027-03-13T21:00:00"),
+        ];
+
+        var clock = ClockOf(events);
+
+        new[] { events[0], events[3] }.Select(clock.ToUtc).Should().Equal(
+            new DateTime(2027, 2, 20, 17, 0, 0, DateTimeKind.Utc), new DateTime(2027, 3, 14, 2, 0, 0, DateTimeKind.Utc));
+        new[] { events[0], events[3] }.Select(clock.ReadingOf).Should().OnlyContain(r => r == TandemClockReading.Zone);
     }
 
     /// <summary>
