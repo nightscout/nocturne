@@ -1718,11 +1718,11 @@ public class TandemE2eSyncTests
             Task.FromResult(true);
         public Task<bool> PublishPatientDevicesAsync(IEnumerable<PatientDevice> devices, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
-        public Task<bool> PublishBodyWeightsAsync(IEnumerable<BodyWeight> records, string source, CancellationToken ct = default) =>
+        public Task<bool> PublishBodyWeightsAsync(IEnumerable<BodyWeight> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
-        public Task<bool> PublishStepCountsAsync(IEnumerable<StepCount> records, string source, CancellationToken ct = default) =>
+        public Task<bool> PublishStepCountsAsync(IEnumerable<StepCount> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
-        public Task<bool> PublishHeartRatesAsync(IEnumerable<HeartRate> records, string source, CancellationToken ct = default) =>
+        public Task<bool> PublishHeartRatesAsync(IEnumerable<HeartRate> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
         public Task<bool> PublishSleepSessionsAsync(IEnumerable<SleepSession> records, string source, CancellationToken ct = default) =>
             Task.FromResult(true);

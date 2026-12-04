@@ -3,6 +3,7 @@ using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 
 namespace Nocturne.API.Tests.Services.Seeding;
@@ -20,13 +21,13 @@ public class SampleDataHistoryWriterTests
         var createdSteps = new List<(int Count, bool ByArrays)>();
         var heartRateService = new Mock<IHeartRateService>();
         heartRateService
-            .Setup(s => s.CreateHeartRatesAsync(It.IsAny<IEnumerable<HeartRate>>(), It.IsAny<CancellationToken>()))
-            .Callback<IEnumerable<HeartRate>, CancellationToken>((batch, _) => createdHeartRates.Add((batch.Count(), ArrayInsertScope.IsOpen)))
+            .Setup(s => s.CreateHeartRatesAsync(It.IsAny<IEnumerable<HeartRate>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<HeartRate>, WriteOrigin, CancellationToken>((batch, _, _) => createdHeartRates.Add((batch.Count(), ArrayInsertScope.IsOpen)))
             .ReturnsAsync([]);
         var stepService = new Mock<IStepCountService>();
         stepService
-            .Setup(s => s.CreateStepCountsAsync(It.IsAny<IEnumerable<StepCount>>(), It.IsAny<CancellationToken>()))
-            .Callback<IEnumerable<StepCount>, CancellationToken>((batch, _) => createdSteps.Add((batch.Count(), ArrayInsertScope.IsOpen)))
+            .Setup(s => s.CreateStepCountsAsync(It.IsAny<IEnumerable<StepCount>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<StepCount>, WriteOrigin, CancellationToken>((batch, _, _) => createdSteps.Add((batch.Count(), ArrayInsertScope.IsOpen)))
             .ReturnsAsync([]);
         var writer = new SampleDataHistoryWriter(
             Mock.Of<IEntryService>(), Mock.Of<IDeviceStatusService>(), Mock.Of<ITreatmentService>(),

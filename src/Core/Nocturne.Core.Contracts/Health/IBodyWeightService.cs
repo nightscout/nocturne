@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Contracts.Health;
@@ -18,9 +19,13 @@ public interface IBodyWeightService
     /// <summary>Returns a single body weight record by ID, or null if not found.</summary>
     Task<BodyWeight?> GetBodyWeightByIdAsync(string id, CancellationToken cancellationToken = default);
 
-    /// <summary>Creates one or more body weight records and returns the created entries.</summary>
+    /// <summary>
+    /// Creates one or more body weight records and returns the created entries. A
+    /// <see cref="WriteOrigin.Backfill"/> create is not broadcast.
+    /// </summary>
     Task<IEnumerable<BodyWeight>> CreateBodyWeightsAsync(
         IEnumerable<BodyWeight> bodyWeights,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default
     );
 
