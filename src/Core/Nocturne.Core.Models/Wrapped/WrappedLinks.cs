@@ -1,0 +1,178 @@
+using System.Text.Json.Serialization;
+
+namespace Nocturne.Core.Models.Wrapped;
+
+/// <summary>What a public year-in-review link serves.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<WrappedLinkKind>))]
+public enum WrappedLinkKind
+{
+    /// <summary>The whole story, played by the public player.</summary>
+    [JsonStringEnumMemberName("story")] Story,
+
+    /// <summary>One slide's card, as an image with its words.</summary>
+    [JsonStringEnumMemberName("card")] Card,
+}
+
+/// <summary>
+/// An image a link stores. The browser renders both and uploads them when the link is made; the
+/// 9:16 story card is never uploaded.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<WrappedCardFormat>))]
+public enum WrappedCardFormat
+{
+    /// <summary>The 4:5 card, a 1080x1350 PNG, served at <c>/{token}/card.png</c>.</summary>
+    [JsonStringEnumMemberName("card")] Card,
+
+    /// <summary>The link preview (<c>og:image</c>), a 1200x630 PNG, served at <c>/{token}/preview.png</c>.</summary>
+    [JsonStringEnumMemberName("preview")] Preview,
+}
+
+/// <summary>
+/// One of the tenant's public year-in-review links, as its owners see it. A link stays in the list as
+/// deleted (<see cref="RevokedAt"/>) for 30 days after it is revoked or expires.
+/// </summary>
+public sealed class WrappedLinkDto
+{
+    public Guid Id { get; init; }
+
+    public WrappedLinkKind Kind { get; init; }
+
+    /// <summary>The calendar year the link's story covers.</summary>
+    public int Year { get; init; }
+
+    /// <summary>The slide a <see cref="WrappedLinkKind.Card"/> link shows; null for a story link.</summary>
+    public WrappedSlideKind? SlideKind { get; init; }
+
+    /// <summary>The snapshot covers the whole year; false when it was made from the year to date.</summary>
+    public bool Final { get; init; }
+
+    /// <summary>
+    /// The public page, <c>https://wrapped.{baseDomain}/{token}</c>. A create response always carries it. In the
+    /// list it is null when the instance stores no copy of the token (no secret encryption configured), and for a
+    /// link that is revoked or expired.
+    /// </summary>
+    public string? Url { get; init; }
+
+    public DateTimeOffset CreatedAt { get; init; }
+
+    /// <summary>When the link stops working: 1 February 00:00 in the tenant's timezone, after the window closes.</summary>
+    public DateTimeOffset ExpiresAt { get; init; }
+
+    /// <summary>When the link was deleted, by a person or by expiry; null while it works.</summary>
+    public DateTimeOffset? RevokedAt { get; init; }
+
+    /// <summary>The display name of the person who made the link; null when they have none.</summary>
+    public string? CreatedByName { get; init; }
+
+    /// <summary>The public page shows a call to action with the operator's referral link.</summary>
+    public bool HasReferral { get; init; }
+}
+
+/// <summary>Every public year-in-review link of the tenant, newest first, whoever made it.</summary>
+public sealed class WrappedLinkList
+{
+    public IReadOnlyList<WrappedLinkDto> Links { get; init; } = [];
+}
+
+/// <summary>
+/// What a public link serves: a frozen snapshot the server composed and stripped when the link was made. It
+/// never carries live data, the person's name, the site's slug or the tenant's timezone. Exactly one of
+/// <see cref="Story"/> and <see cref="Card"/> is set, the one <see cref="Kind"/> names.
+/// </summary>
+public sealed class WrappedPublicLink
+{
+    public WrappedLinkKind Kind { get; init; }
+
+    /// <summary>
+    /// The version of the snapshot's shape, starting at 1. A player that does not know the version shows the
+    /// link as not working rather than guessing at the shape.
+    /// </summary>
+    public int FormatVersion { get; init; }
+
+    public int Year { get; init; }
+
+    /// <summary>The snapshot covers the whole year; false when it was made from the year to date.</summary>
+    public bool Final { get; init; }
+
+    public DateTimeOffset ExpiresAt { get; init; }
+
+    /// <summary>
+    /// The stripped story of a <see cref="WrappedLinkKind.Story"/> link; null for a card. Its
+    /// <see cref="WrappedStory.TimeZone"/> and <see cref="WrappedStory.Reason"/> are null, it has no time-zones
+    /// slide, and its crew slide carries counts only.
+    /// </summary>
+    public WrappedStory? Story { get; init; }
+
+    /// <summary>The card of a <see cref="WrappedLinkKind.Card"/> link; null for a story.</summary>
+    public WrappedPublicCard? Card { get; init; }
+
+    /// <summary>
+    /// The operator's referral link for the tenant, taken when the link was made; null when the instance has no
+    /// referral webhook or the webhook gave none, and then the page shows no call to action.
+    /// </summary>
+    public string? ReferralLink { get; init; }
+}
+
+/// <summary>
+/// One slide of a story with only what its card's words need. It holds no dots, no days and no other slide, so a
+/// card link cannot reveal the story.
+/// </summary>
+public sealed class WrappedPublicCard
+{
+    public int Year { get; init; }
+
+    public WrappedUnit Unit { get; init; }
+
+    /// <inheritdoc cref="WrappedStory.Hour12"/>
+    public bool? Hour12 { get; init; }
+
+    public double RangeLowMgdl { get; init; }
+
+    public double RangeHighMgdl { get; init; }
+
+    /// <summary>The number of days the story covers, <see cref="WrappedStory.From"/> to <see cref="WrappedStory.To"/>.</summary>
+    public int DayCount { get; init; }
+
+    /// <summary>The stripped slide, taken from the story the server composed, never from the request.</summary>
+    public required WrappedSlide Slide { get; init; }
+}
+
+/// <summary>
+/// The <c>code</c> of a problem response from the link endpoints. A refusal that comes from the story itself
+/// carries the code of its <see cref="WrappedUnavailableReason"/> (<see cref="Of"/>).
+/// </summary>
+public static class WrappedLinkProblemCodes
+{
+    public const string NotInWindow = "wrapped_not_in_window";
+    public const string NotEnoughData = "wrapped_not_enough_data";
+    public const string HistoryLimited = "wrapped_history_limited";
+    public const string PublicShare = "wrapped_public_share";
+    public const string NoGlucoseAccess = "wrapped_no_glucose_access";
+    public const string NoTimeZone = "wrapped_no_time_zone";
+
+    /// <summary>The tenant has 100 links that work, the most it may hold.</summary>
+    public const string TooManyLinks = "wrapped_too_many_links";
+
+    /// <summary>The caller's story has no slide of the asked kind, or that kind is never made public.</summary>
+    public const string SlideNotInStory = "wrapped_slide_not_in_story";
+
+    /// <summary>An upload is not a PNG of its format's exact size, or is too large.</summary>
+    public const string InvalidImage = "wrapped_invalid_image";
+
+    /// <summary>The composed snapshot is larger than the limit for one link.</summary>
+    public const string SnapshotTooLarge = "wrapped_snapshot_too_large";
+
+    /// <summary>The problem code of <paramref name="reason"/>.</summary>
+    public static string Of(WrappedUnavailableReason reason) => reason switch
+    {
+        WrappedUnavailableReason.NotInWindow => NotInWindow,
+        WrappedUnavailableReason.NotEnoughData => NotEnoughData,
+        WrappedUnavailableReason.HistoryLimited => HistoryLimited,
+        WrappedUnavailableReason.PublicShare => PublicShare,
+        WrappedUnavailableReason.NoGlucoseAccess => NoGlucoseAccess,
+        WrappedUnavailableReason.NoTimeZone => NoTimeZone,
+        WrappedUnavailableReason.TooManyLinks => TooManyLinks,
+        WrappedUnavailableReason.SlideNotInStory => SlideNotInStory,
+        _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, null),
+    };
+}

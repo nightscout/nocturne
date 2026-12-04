@@ -212,6 +212,11 @@ public class V4WriteScopeGatingTests
             ["SessionsController"] = NotDataCategory.IdentityAndDelegation,
             ["ShareLinkController"] = NotDataCategory.IdentityAndDelegation,
 
+            // Public year-in-review links, share state under sharing.manage like the share link, and
+            // only from the person's own sign-in. Making one also needs reports.read and glucose read,
+            // checked in the action.
+            ["WrappedLinksController"] = NotDataCategory.IdentityAndDelegation,
+
             ["MyFitnessPalSettingsController"] = NotDataCategory.TenantSettingsScope,
             ["WebhookSettingsController"] = NotDataCategory.TenantSettingsScope,
 

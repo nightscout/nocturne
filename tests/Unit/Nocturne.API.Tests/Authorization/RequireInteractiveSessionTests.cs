@@ -12,6 +12,7 @@ using Nocturne.API.Controllers.Authentication;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Controllers.V4.Platform;
+using Nocturne.API.Controllers.V4.Wrapped;
 using Nocturne.Core.Models.Authorization;
 using Xunit;
 
@@ -75,6 +76,12 @@ public class RequireInteractiveSessionTests
         { typeof(RecoveryEmailController), nameof(RecoveryEmailController.GetRecoveryEmail) },
         { typeof(RecoveryEmailController), nameof(RecoveryEmailController.SetRecoveryEmail) },
         { typeof(RecoveryEmailController), nameof(RecoveryEmailController.DeleteRecoveryEmail) },
+
+        // A public year-in-review link publishes health data to anyone who holds it, like the share link.
+        { typeof(WrappedLinksController), nameof(WrappedLinksController.GetLinks) },
+        { typeof(WrappedLinksController), nameof(WrappedLinksController.CreateStoryLink) },
+        { typeof(WrappedLinksController), nameof(WrappedLinksController.CreateCardLink) },
+        { typeof(WrappedLinksController), nameof(WrappedLinksController.DeleteLink) },
 
         // A person's own flag rules, set from their own sign-in.
         { typeof(FlagRulesController), nameof(FlagRulesController.GetFlagRules) },

@@ -29,6 +29,12 @@ public static class SubdomainParser
         return string.IsNullOrEmpty(subdomain) ? null : subdomain;
     }
 
+    /// <summary>
+    /// The single reserved label of the public year-in-review host, <c>wrapped.{baseDomain}</c>, which carries the
+    /// link token in its path. The host has no tenant.
+    /// </summary>
+    public const string WrappedHostLabel = "wrapped";
+
     /// <summary>The label that marks a public-share host: <c>{token}.share.{baseDomain}</c>.</summary>
     public const string ShareSubdomainLabel = "share";
 

@@ -22,6 +22,15 @@ public enum WrappedUnavailableReason
 
     /// <summary>The tenant has no timezone, so its local year has no start or end.</summary>
     NoTimeZone,
+
+    /// <summary>Only a refusal to make a public link: the tenant holds the most links that work. A story never carries it.</summary>
+    TooManyLinks,
+
+    /// <summary>
+    /// Only a refusal to make a public card link: the story has no slide of the asked kind, or that kind is never
+    /// made public. A story never carries it.
+    /// </summary>
+    SlideNotInStory,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<WrappedUnit>))]
