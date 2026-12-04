@@ -55605,3 +55605,8 @@ msgstr ""
 #: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 msgid "{0}: typically worn for {1} and {2}"
 msgstr ""
+
+#. 0: insulin; 1: insulin
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "{0} is not the primary insulin, so Nocturne cannot calculate insulin on board or predictions. Make {1} the primary insulin in Devices to use its action time."
+msgstr ""
