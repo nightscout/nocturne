@@ -33,6 +33,7 @@ export function platformIntents(url: string, text: string): PlatformIntent[] {
  * A DNS host name of two labels or more, each 1 to 63 letters, digits or hyphens that neither
  * starts nor ends with a hyphen. No scheme, user, port, path, query or fragment can pass.
  */
+// eslint-disable-next-line security/detect-unsafe-regex -- linear: each repetition ends with a literal ".", and the lookahead caps the length.
 const HOST = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /** The Mastodon server `input` names as a bare host name, in lower case, or null for anything else. */

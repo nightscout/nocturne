@@ -19,7 +19,11 @@ type WrappedLinkFormInput = {
   preview: File;
 };
 
-const SLIDE_KINDS = new Set<string>(Object.values(WrappedSlideKind));
+const SLIDE_KINDS: ReadonlySet<string> = new Set<string>(Object.values(WrappedSlideKind));
+
+function isSlideKind(value: string): value is WrappedSlideKind {
+  return SLIDE_KINDS.has(value);
+}
 
 /** Files arrive as SvelteKit's lazy proxies; undici's multipart encoder needs real ones. */
 async function materialise(file: File | undefined): Promise<File> {
@@ -30,7 +34,7 @@ async function materialise(file: File | undefined): Promise<File> {
 /** A string field of a problem body NSwag threw, parsed or not. */
 function field(err: unknown, name: "detail" | "title"): string | undefined {
   if (!err || typeof err !== "object" || !(name in err)) return undefined;
-  const value = (err as Record<string, unknown>)[name];
+  const value: unknown = Reflect.get(err, name);
   return typeof value === "string" ? value : undefined;
 }
 
@@ -74,8 +78,8 @@ export const createWrappedLink = form("unchecked", async (data: WrappedLinkFormI
   try {
     if (data.kind === "story") {
       link = await apiClient.wrappedLinks.createStoryLink(year, card, preview);
-    } else if (data.kind === "card" && data.slideKind && SLIDE_KINDS.has(data.slideKind)) {
-      link = await apiClient.wrappedLinks.createCardLink(year, data.slideKind as WrappedSlideKind, card, preview);
+    } else if (data.kind === "card" && data.slideKind && isSlideKind(data.slideKind)) {
+      link = await apiClient.wrappedLinks.createCardLink(year, data.slideKind, card, preview);
     } else {
       throw error(400, "The link kind is not valid.");
     }

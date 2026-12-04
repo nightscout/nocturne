@@ -104,7 +104,7 @@
   const canCopyImage = $derived(
     typeof ClipboardItem !== "undefined" &&
       typeof navigator.clipboard?.write === "function" &&
-      (ClipboardItem as { supports?: (type: string) => boolean }).supports?.("image/png") !== false,
+      (typeof ClipboardItem.supports !== "function" || ClipboardItem.supports("image/png")),
   );
   const canShareLink = $derived(typeof navigator.share === "function");
 
@@ -113,7 +113,7 @@
       ? { year, kind: WrappedLinkKind.Story }
       : { year, kind: WrappedLinkKind.Card, slideKind: entry.slide.kind },
   );
-  const granted = $derived<string[]>((page.data.effectivePermissions as string[] | undefined) ?? []);
+  const granted = $derived<string[]>(page.data.effectivePermissions ?? []);
   /** Holds the permission that makes public links; the demo's visitor holds it too, and is refused. */
   const managesSharing = $derived(satisfiesScope(granted, "sharing.manage"));
   const demo = $derived(page.data.refusedAsDemoSubject === true);
@@ -154,7 +154,7 @@
   const intents = $derived(link?.url ? platformIntents(link.url, words) : []);
   const mastodonLink = $derived(link?.url && mastodon ? mastodonIntent(mastodon, link.url, words) : null);
 
-  const linkProblems = {
+  const linkProblems: ProblemCodeMessages = {
     [WrappedLinkProblem.TooManyLinks]: "Your site has 100 links that work. Delete a link in the settings, then try again.",
     [WrappedLinkProblem.SlideNotInStory]: "This slide cannot have a public link.",
     [WrappedLinkProblem.InvalidImage]: "The server did not accept the images.",
@@ -173,7 +173,7 @@
 
   /** Why the caller cannot make a link, said before they try. */
   function refusalText(code: string): string {
-    return (linkProblems as ProblemCodeMessages)[code] ?? "You cannot make a public link.";
+    return linkProblems[code] ?? "You cannot make a public link.";
   }
 
   /** The step last shown, so focus moves only when the step changes. */
@@ -604,7 +604,9 @@
       {#if target.slideKind}
         <input {...linkForm.fields.slideKind.as("hidden", target.slideKind)} />
       {/if}
+      <!-- eslint-disable-next-line no-restricted-syntax -- hidden file input the dialog fills with the rendered card -->
       <input bind:this={cardInput} type="file" name={linkForm.fields.card.as("file").name} />
+      <!-- eslint-disable-next-line no-restricted-syntax -- hidden file input the dialog fills with the rendered preview -->
       <input bind:this={previewInput} type="file" name={linkForm.fields.preview.as("file").name} />
     </form>
   </Dialog.Content>
