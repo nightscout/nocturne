@@ -11,6 +11,7 @@ using Nocturne.API.Controllers.V4.Health;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Health;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Xunit;
 
@@ -149,8 +150,8 @@ public class HealthRecordResponseContractTests
     {
         var taken = new DateTimeOffset(2026, 6, 16, 12, 0, 0, TimeSpan.FromHours(10));
         _heartRates
-            .Setup(s => s.CreateHeartRatesAsync(It.IsAny<IEnumerable<HeartRate>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<HeartRate> models, CancellationToken _) => models);
+            .Setup(s => s.CreateHeartRatesAsync(It.IsAny<IEnumerable<HeartRate>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<HeartRate> models, WriteOrigin _, CancellationToken _) => models);
 
         var result = await HeartRate().CreateHeartRates([
             new UpsertHeartRateRequest { Timestamp = taken, UtcOffset = 600, Bpm = 61, Accuracy = 2, App = "prelude" },
@@ -175,7 +176,7 @@ public class HealthRecordResponseContractTests
 
         Problem(result.Result, 400).Detail.Should().Be("Step count data is required");
         _stepCounts.Verify(
-            s => s.CreateStepCountsAsync(It.IsAny<IEnumerable<StepCount>>(), It.IsAny<CancellationToken>()),
+            s => s.CreateStepCountsAsync(It.IsAny<IEnumerable<StepCount>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -277,8 +278,8 @@ public class HealthRecordResponseContractTests
     {
         List<BodyWeight> written = [];
         _bodyWeights
-            .Setup(s => s.CreateBodyWeightsAsync(It.IsAny<IEnumerable<BodyWeight>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<BodyWeight> models, CancellationToken _) =>
+            .Setup(s => s.CreateBodyWeightsAsync(It.IsAny<IEnumerable<BodyWeight>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<BodyWeight> models, WriteOrigin _, CancellationToken _) =>
             {
                 written = models.ToList();
                 return written;

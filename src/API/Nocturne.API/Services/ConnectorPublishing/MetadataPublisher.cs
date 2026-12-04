@@ -345,14 +345,14 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     public async Task<bool> PublishBodyWeightsAsync(
         IEnumerable<BodyWeight> records,
         string source,
-        CancellationToken cancellationToken = default)
+        WriteOrigin origin, CancellationToken cancellationToken = default)
     {
         var list = records.ToList();
         try
         {
             if (list.Count == 0) return true;
 
-            await _bodyWeightService.CreateBodyWeightsAsync(list, cancellationToken);
+            await _bodyWeightService.CreateBodyWeightsAsync(list, origin, cancellationToken);
 
             Logger.LogDebug("Published {Count} BodyWeight records for {Source}", list.Count, source);
             return true;
@@ -367,14 +367,14 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     public async Task<bool> PublishStepCountsAsync(
         IEnumerable<StepCount> records,
         string source,
-        CancellationToken cancellationToken = default)
+        WriteOrigin origin, CancellationToken cancellationToken = default)
     {
         var list = records.ToList();
         try
         {
             if (list.Count == 0) return true;
 
-            await _stepCountService.CreateStepCountsAsync(list, cancellationToken);
+            await _stepCountService.CreateStepCountsAsync(list, origin, cancellationToken);
 
             Logger.LogDebug("Published {Count} StepCount records for {Source}", list.Count, source);
             return true;
@@ -389,14 +389,14 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     public async Task<bool> PublishHeartRatesAsync(
         IEnumerable<HeartRate> records,
         string source,
-        CancellationToken cancellationToken = default)
+        WriteOrigin origin, CancellationToken cancellationToken = default)
     {
         var list = records.ToList();
         try
         {
             if (list.Count == 0) return true;
 
-            await _heartRateService.CreateHeartRatesAsync(list, cancellationToken);
+            await _heartRateService.CreateHeartRatesAsync(list, origin, cancellationToken);
 
             Logger.LogDebug("Published {Count} HeartRate records for {Source}", list.Count, source);
             return true;

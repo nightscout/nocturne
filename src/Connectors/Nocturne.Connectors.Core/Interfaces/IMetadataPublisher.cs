@@ -82,7 +82,7 @@ public interface IMetadataPublisher
     Task<bool> PublishBodyWeightsAsync(
         IEnumerable<BodyWeight> records,
         string source,
-        CancellationToken cancellationToken = default);
+        WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Upserts step-count records. A record matches a stored one by its sync identifier, else by its
@@ -91,7 +91,7 @@ public interface IMetadataPublisher
     Task<bool> PublishStepCountsAsync(
         IEnumerable<StepCount> records,
         string source,
-        CancellationToken cancellationToken = default);
+        WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Upserts heart-rate records. A record matches a stored one by its sync identifier, else by its
@@ -100,7 +100,7 @@ public interface IMetadataPublisher
     Task<bool> PublishHeartRatesAsync(
         IEnumerable<HeartRate> records,
         string source,
-        CancellationToken cancellationToken = default);
+        WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Upserts sleep sessions, keyed by <see cref="SleepSession.Source"/> and

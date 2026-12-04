@@ -2,6 +2,7 @@ using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 
 namespace Nocturne.API.Services.Health;
@@ -32,8 +33,9 @@ public class BodyWeightService(
 
     public Task<IEnumerable<BodyWeight>> CreateBodyWeightsAsync(
         IEnumerable<BodyWeight> bodyWeights,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default
-    ) => _series.CreateAsync(bodyWeights, cancellationToken);
+    ) => _series.CreateAsync(bodyWeights, origin, cancellationToken);
 
     public Task<BodyWeight?> UpdateBodyWeightAsync(
         string id,
