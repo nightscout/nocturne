@@ -39,6 +39,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     private WriteOrigin? _glucosePublishOrigin;
     private WriteOrigin? _treatmentPublishOrigin;
     private WriteOrigin? _devicePublishOrigin;
+    private WriteOrigin? _activityPublishOrigin;
 
     // Carried on the instance rather than through PerformSyncInternalAsync's callees so the shared
     // publish path can report without every connector threading it; safe for the same reason the
@@ -678,6 +679,17 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     }
 
     /// <summary>
+    ///     The broadcast origin for this run's activity-family publishes: activity spans, heart rate, steps
+    ///     and body weight. Backfill on the source's first-ever activity sync, else Live. Memoized for the run.
+    /// </summary>
+    protected async Task<WriteOrigin> ActivityPublishOriginAsync()
+    {
+        _activityPublishOrigin ??= await ResolvePublishOriginAsync(
+            () => _publisher!.Metadata.GetLatestActivityTimestampAsync(ConnectorSource, WatermarkCeiling()));
+        return _activityPublishOrigin.Value;
+    }
+
+    /// <summary>
     ///     Resolves a publish origin from a resume watermark: Backfill when no prior data exists (initial
     ///     full-history sync), else Live. When the publisher is unavailable the publish will fail anyway,
     ///     so the origin is irrelevant and defaults to Live.
@@ -821,6 +833,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             PublishOriginFamily.Glucose => await GlucosePublishOriginAsync(),
             PublishOriginFamily.Treatment => await TreatmentPublishOriginAsync(),
             PublishOriginFamily.Device => await DevicePublishOriginAsync(),
+            PublishOriginFamily.Activity => await ActivityPublishOriginAsync(),
             _ => WriteOrigin.Live,
         };
         return await publish(publisher, origin);

@@ -13,8 +13,8 @@ namespace Nocturne.API.Tests.Controllers.V3;
 /// <summary>
 /// Who may list, read and write the v3 settings collection, decided by the scope each action of
 /// <see cref="SettingsController"/> declares and the scopes each seeded role and Nightscout token kind
-/// resolves to. Listing needs <see cref="Scope.SettingsAdmin"/>, as upstream's search needs
-/// <c>api:settings:admin</c>: the collection holds AAPS client-control pairing secrets.
+/// resolves to. Listing and the history need <see cref="Scope.SettingsAdmin"/>, as upstream's search
+/// and history need <c>api:settings:admin</c>: the collection holds AAPS client-control pairing secrets.
 /// </summary>
 public class SettingsScopeTests
 {
@@ -62,6 +62,7 @@ public class SettingsScopeTests
     [
         nameof(SettingsController.CreateSettings),
         nameof(SettingsController.UpdateSettings),
+        nameof(SettingsController.PatchSettings),
         nameof(SettingsController.DeleteSettings),
     ];
 
@@ -98,6 +99,11 @@ public class SettingsScopeTests
     [MemberData(nameof(Search))]
     public void Search_needs_settings_admin(string credential, bool allowed) =>
         Decide(nameof(SettingsController.GetSettings), credential).Should().Be(allowed ? 200 : 403);
+
+    [Theory]
+    [MemberData(nameof(Search))]
+    public void History_needs_settings_admin(string credential, bool allowed) =>
+        Decide(nameof(SettingsController.GetSettingsHistory), credential).Should().Be(allowed ? 200 : 403);
 
     [Theory]
     [MemberData(nameof(ReadById))]

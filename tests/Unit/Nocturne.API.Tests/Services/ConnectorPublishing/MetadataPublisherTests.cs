@@ -14,6 +14,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Profiles;
+using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Identity;
@@ -36,6 +37,8 @@ public class MetadataPublisherTests
     private readonly Mock<IStateSpanService> _mockStateSpanService;
     private readonly Mock<INoteRepository> _mockNoteRepository;
     private readonly Mock<ISystemEventRepository> _mockSystemEventRepository;
+    private readonly Mock<ISleepService> _mockSleepService;
+    private readonly PublishSkipTally _skips = new();
     private readonly Mock<ITenantOwnerResolver> _mockTenantOwnerResolver;
     private readonly SettableTenantAccessor _tenantAccessor;
 
@@ -51,6 +54,7 @@ public class MetadataPublisherTests
         _mockStateSpanService = new Mock<IStateSpanService>();
         _mockNoteRepository = new Mock<INoteRepository>();
         _mockSystemEventRepository = new Mock<ISystemEventRepository>();
+        _mockSleepService = new Mock<ISleepService>();
 
         _tenantAccessor = SettableTenantAccessor.Resolved(TenantId);
 
@@ -60,7 +64,8 @@ public class MetadataPublisherTests
             .ReturnsAsync(OwnerSubjectId);
     }
 
-    private MetadataPublisher CreatePublisher()
+    private MetadataPublisher CreatePublisher(
+        IBodyWeightService? bodyWeights = null, IStepCountService? stepCounts = null, IHeartRateService? heartRates = null)
     {
         var contexts = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
             .UseInMemoryDatabase($"metadata-publisher-{Guid.NewGuid():N}").Options).AsFactory();
@@ -72,16 +77,17 @@ public class MetadataPublisherTests
             _mockStateSpanService.Object,
             _mockSystemEventRepository.Object,
             _mockNoteRepository.Object,
-            Mock.Of<IBodyWeightService>(),
-            Mock.Of<IStepCountService>(),
-            Mock.Of<IHeartRateService>(),
+            bodyWeights ?? Mock.Of<IBodyWeightService>(),
+            stepCounts ?? Mock.Of<IStepCountService>(),
+            heartRates ?? Mock.Of<IHeartRateService>(),
+            _mockSleepService.Object,
             _mockTenantOwnerResolver.Object,
             _tenantAccessor,
             new ActivityDedupRepository(contexts),
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
             Mock.Of<IAuditContext>(),
-            new PublishSkipTally(),
+            _skips,
             NullLogger<MetadataPublisher>.Instance
         );
     }
@@ -188,17 +194,19 @@ public class MetadataPublisherTests
         );
     }
 
-    [Fact]
-    public async Task PublishActivityAsync_DelegatesToActivityService()
+    [Theory]
+    [InlineData(WriteOrigin.Backfill)]
+    [InlineData(WriteOrigin.Live)]
+    public async Task PublishActivityAsync_WritesWithTheOriginItIsGiven(WriteOrigin origin)
     {
         var activities = new List<Activity> { new() };
 
         var publisher = CreatePublisher();
-        var result = await publisher.PublishActivityAsync(activities, "test-source", WriteOrigin.Live);
+        var result = await publisher.PublishActivityAsync(activities, "test-source", origin);
 
         result.Should().BeTrue();
         _mockActivityService.Verify(
-            s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()),
+            s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), origin, It.IsAny<CancellationToken>()),
             Times.Once
         );
     }
@@ -246,4 +254,117 @@ public class MetadataPublisherTests
         (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(defect);
     }
 
+    [Fact]
+    public async Task PublishSleepSessionsAsync_UpsertsEachSession_ThroughTheSleepService()
+    {
+        var sessions = new List<SleepSession>
+        {
+            new() { OriginalId = "a" },
+            new() { OriginalId = "b" },
+        };
+
+        var result = await CreatePublisher().PublishSleepSessionsAsync(sessions, "test-source");
+
+        result.Should().BeTrue();
+        _mockSleepService.Verify(s => s.UpsertSessionAsync(sessions[0], It.IsAny<CancellationToken>()), Times.Once);
+        _mockSleepService.Verify(s => s.UpsertSessionAsync(sessions[1], It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task PublishSleepSessionsAsync_WithNoSessions_WritesNothing()
+    {
+        var result = await CreatePublisher().PublishSleepSessionsAsync([], "test-source");
+
+        result.Should().BeTrue();
+        _mockSleepService.Verify(
+            s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task PublishSleepSessionsAsync_WhenTheUserDeletedASession_LeavesItOutAndWritesTheRest()
+    {
+        var deleted = new SleepSession { OriginalId = "deleted" };
+        var kept = new SleepSession { OriginalId = "kept" };
+        _mockSleepService
+            .Setup(s => s.UpsertSessionAsync(deleted, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new RecreationBlockedException("sleep session", "original id 'deleted'"));
+
+        var result = await CreatePublisher().PublishSleepSessionsAsync([deleted, kept], "test-source");
+
+        result.Should().BeTrue();
+        _mockSleepService.Verify(s => s.UpsertSessionAsync(kept, It.IsAny<CancellationToken>()), Times.Once);
+        _skips.SkippedDeleted.Should().Be(1);
+    }
+
+    [Theory]
+    [MemberData(nameof(StoreFailureTests.StoreFailures), MemberType = typeof(StoreFailureTests))]
+    public async Task PublishSleepSessionsAsync_ReturnsFalse_OnAStoreFailure(Exception failure)
+    {
+        _mockSleepService
+            .Setup(s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(failure);
+
+        var result = await CreatePublisher().PublishSleepSessionsAsync([new SleepSession()], "test-source");
+
+        result.Should().BeFalse();
+    }
+
+    [Theory]
+    [MemberData(nameof(StoreFailureTests.Defects), MemberType = typeof(StoreFailureTests))]
+    public async Task PublishSleepSessionsAsync_Propagates_ADefect(Exception defect)
+    {
+        _mockSleepService
+            .Setup(s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(defect);
+        var publisher = CreatePublisher();
+
+        var act = () => publisher.PublishSleepSessionsAsync([new SleepSession()], "test-source");
+
+        (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(defect);
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Backfill)]
+    [InlineData(WriteOrigin.Live)]
+    public async Task PublishHeartRatesAsync_WritesWithTheOriginItIsGiven(WriteOrigin origin)
+    {
+        var service = new Mock<IHeartRateService>();
+        var heartRates = new List<HeartRate> { new() { Bpm = 60 } };
+
+        (await CreatePublisher(heartRates: service.Object).PublishHeartRatesAsync(heartRates, "test-source", origin)).Should().BeTrue();
+
+        service.Verify(
+            s => s.CreateHeartRatesAsync(It.IsAny<IEnumerable<HeartRate>>(), origin, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Backfill)]
+    [InlineData(WriteOrigin.Live)]
+    public async Task PublishStepCountsAsync_WritesWithTheOriginItIsGiven(WriteOrigin origin)
+    {
+        var service = new Mock<IStepCountService>();
+        var stepCounts = new List<StepCount> { new() { Metric = 100 } };
+
+        (await CreatePublisher(stepCounts: service.Object).PublishStepCountsAsync(stepCounts, "test-source", origin)).Should().BeTrue();
+
+        service.Verify(
+            s => s.CreateStepCountsAsync(It.IsAny<IEnumerable<StepCount>>(), origin, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Backfill)]
+    [InlineData(WriteOrigin.Live)]
+    public async Task PublishBodyWeightsAsync_WritesWithTheOriginItIsGiven(WriteOrigin origin)
+    {
+        var service = new Mock<IBodyWeightService>();
+        var bodyWeights = new List<BodyWeight> { new() { WeightKg = 70m } };
+
+        (await CreatePublisher(bodyWeights: service.Object).PublishBodyWeightsAsync(bodyWeights, "test-source", origin)).Should().BeTrue();
+
+        service.Verify(
+            s => s.CreateBodyWeightsAsync(It.IsAny<IEnumerable<BodyWeight>>(), origin, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
 }

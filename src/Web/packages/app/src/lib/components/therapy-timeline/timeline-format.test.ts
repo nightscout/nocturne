@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { ProfileAttribute } from "#lib/api/index.js";
 import {
   attributeLabel,
@@ -10,6 +10,15 @@ import {
   spanLength,
   versionLabel,
 } from "./timeline-format";
+
+vi.mock("mode-watcher", () => ({
+  setMode: vi.fn(),
+  mode: { current: "light" },
+  userPrefersMode: { current: "system" },
+}));
+
+const { applyPreferences } =
+  await import("#lib/stores/appearance-store.svelte.js");
 
 const hour = 3_600_000;
 
@@ -41,6 +50,20 @@ describe("timeline format", () => {
     expect(attributeValue(ProfileAttribute.Sensitivity, 40)).not.toBe("");
     expect(attributeValue(ProfileAttribute.CarbRatio, 10)).toContain("10");
     expect(attributeValue(undefined, 3)).toBe("3");
+  });
+
+  describe("a target range", () => {
+    afterEach(() => applyPreferences({ glucoseUnits: "mg/dl" }));
+
+    it("keeps the unit's fixed digit on both edges", () => {
+      expect(attributeValue(ProfileAttribute.TargetRange, 90, 120)).toBe(
+        "90–120"
+      );
+      applyPreferences({ glucoseUnits: "mmol" });
+      expect(attributeValue(ProfileAttribute.TargetRange, 70, 180)).toBe(
+        "3.9–10.0"
+      );
+    });
   });
 
   it("adds the percentage and time shift only when they change the schedules", () => {

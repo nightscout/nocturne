@@ -32,7 +32,6 @@ public class TreatmentServiceBulkDeleteTests
     {
         _service = new TreatmentService(
             _store.Object, _decomposer.Object, _cache.Object, _events.Object,
-            new Mock<IPatientInsulinRepository>().Object,
             NullLogger<TreatmentService>.Instance);
     }
 

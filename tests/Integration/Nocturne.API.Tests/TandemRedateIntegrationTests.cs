@@ -1,7 +1,10 @@
+using System.Globalization;
 using System.Net;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Text;
+using System.Text.Json;
+using System.Web;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -34,8 +37,10 @@ namespace Nocturne.API.Tests.Integration;
 /// on 2026-11-03: a sync that did not read the set stored the hour before it an hour late, so the basal
 /// span before the set ran past the one after it. The second had its date set a month ahead on
 /// 2026-11-03 and back again five hours later: a sync that did not read the sets stored that stretch a
-/// month ahead, beside one pump snapshot without an id per sync. The re-date reads the log again with
-/// the sets and moves the stored rows in place.
+/// month ahead, beside one pump snapshot without an id per sync. The third had its date set 64 days
+/// ahead on 2026-10-28 and back on 2026-11-01, as the hosted pump did: the log is read by pump date and
+/// holds about two sequence numbers in five. The re-date reads the log again with the sets and moves the
+/// stored rows in place.
 /// </summary>
 [Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
@@ -89,6 +94,33 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
 
     private static readonly string StrayCgm = Cgm(320, "2026-11-03T10:00:31", "2026-11-03T10:00:28", 160);
 
+    private const string SixtyFourDaysPumperJson = """
+        {"pumps": [{"assignmentId": "redate-assignment", "serialNumber": "1111111", "modelNumber": "0", "modelName": "Tandem Mobi", "softwareVersion": "1.0", "maxDateOfEvents": "2027-01-04T20:00:00", "availableDataRange": {"start": "2026-10-28T00:00:00", "end": "2027-01-04T20:00:00"}}]}
+        """;
+
+    private static readonly string[] SixtyFourDaySets =
+    [
+        Event(14, 251212, "2026-10-28T21:53:10", DateSet(new DateOnly(2026, 10, 28), new DateOnly(2026, 12, 31))),
+        Event(13, 251213, "2026-12-31T21:53:28", TimeSet(new TimeSpan(0, 21, 53, 28, 75), new TimeSpan(21, 51, 0))),
+        Event(14, 265385, "2027-01-04T19:52:00", DateSet(new DateOnly(2027, 1, 4), new DateOnly(2026, 11, 1))),
+        Event(13, 265386, "2026-11-01T19:52:00", TimeSet(new TimeSpan(19, 52, 0), new TimeSpan(0, 18, 55, 5, 73))),
+    ];
+
+    private static readonly string[] SixtyFourDayEvents =
+    [
+        Basal(236029, "2026-10-28T20:00:00"),
+        Cgm(251197, "2026-10-28T21:51:31", "2026-10-28T21:51:28", 120),
+        Basal(251230, "2026-12-31T21:56:00"),
+        Cgm(251240, "2026-12-31T22:01:31", "2026-12-31T22:01:28", 140),
+        Cgm(265374, "2027-01-04T19:48:31", "2027-01-04T19:48:28", 150),
+        Basal(265389, "2026-11-01T18:56:00"),
+        Cgm(265409, "2026-11-01T19:05:31", "2026-11-01T19:05:28", 130),
+        Basal(391600, "2026-12-04T06:00:00"),
+    ];
+
+    private static readonly FakeTimeProvider AfterTheSixtyFourDays = new(new DateTimeOffset(2027, 1, 10, 0, 0, 0, TimeSpan.Zero));
+    private static readonly FakeTimeProvider OnTheDryRunDay = new(new DateTimeOffset(2026, 12, 4, 12, 0, 0, TimeSpan.Zero));
+
     private static readonly DateOnly From = new(2026, 11, 2);
     private static readonly DateOnly To = new(2026, 11, 4);
 
@@ -106,6 +138,12 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
 
     private static string Event(int code, uint seq, string wall, string properties) =>
         $$"""{"eventCode": {{code}}, "sequenceGroup": 7, "sequenceNumber": {{seq}}, "pumpDateTime": "{{wall}}", "eventProperties": {{properties}}}""";
+
+    private static string DateSet(DateOnly prior, DateOnly after) =>
+        $$"""{"datePrior": {{prior.DayNumber - DateOnly.FromDateTime(TandemEpoch).DayNumber}}, "dateAfter": {{after.DayNumber - DateOnly.FromDateTime(TandemEpoch).DayNumber}}}""";
+
+    private static string TimeSet(TimeSpan prior, TimeSpan after) =>
+        $$"""{"timePrior": {{(long)prior.TotalMilliseconds}}, "timeAfter": {{(long)after.TotalMilliseconds}}}""";
 
     private static string DailyBasal(uint seq, string wall) =>
         Event(81, seq, wall,
@@ -135,9 +173,9 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         "test:tandem-redate");
 
     private static TandemConnectorService Connector(
-        string pumpLogs, string pumper, TimeProvider? clock = null, IConnectorPublisher? publisher = null) =>
+        HttpMessageHandler source, TimeProvider? clock = null, IConnectorPublisher? publisher = null) =>
         new(
-            new HttpClient(new TandemSource(pumper, pumpLogs)),
+            new HttpClient(source),
             new ConnectorServerResolver<TandemConnectorConfiguration>(null, null, null),
             NullLogger<TandemConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
@@ -158,7 +196,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         publisher.Setup(p => p.Metadata).Returns(store.Metadata);
         publisher.Setup(p => p.State).Returns(new InMemoryConnectorStateStore());
 
-        var result = await Connector(pumpLogs, pumper, clock, publisher.Object).SyncDataAsync(
+        var result = await Connector(new TandemSource(pumper, pumpLogs), clock, publisher.Object).SyncDataAsync(
             new SyncRequest { From = from.ToDateTime(TimeOnly.MinValue), To = to.ToDateTime(TimeOnly.MinValue) },
             _config, CancellationToken.None);
         result.Success.Should().BeTrue();
@@ -198,6 +236,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         string pumper = PumperJson,
         TimeProvider? clock = null,
         Func<ITempBasalRepository, ITempBasalRepository>? tempBasals = null,
+        HttpMessageHandler? source = null,
         CancellationToken stop = default)
     {
         await using var scope = OpenScope();
@@ -207,7 +246,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         var basals = services.GetRequiredService<ITempBasalRepository>();
 
         var redate = new TandemRedate(
-            Connector(pumpLogs ?? SetBackLog(withClockChange: true), pumper, clock),
+            Connector(source ?? new TandemSource(pumper, pumpLogs ?? SetBackLog(withClockChange: true)), clock),
             configurations.Object,
             services.GetRequiredService<ISensorGlucoseRepository>(),
             services.GetRequiredService<IBolusRepository>(),
@@ -223,7 +262,9 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             services.GetRequiredService<IBasalRateResolver>(),
             clock ?? TimeProvider.System);
 
-        var outcome = await redate.RunAsync(options, stop, CancellationToken.None);
+        var outcome = await redate.RunAsync(
+            options, window => Output.WriteLine($"Read pump dates {window.From} to {window.To}: {window.Events} events"),
+            stop, CancellationToken.None);
         if (outcome.Report is { } report)
         {
             var writer = new StringWriter();
@@ -401,11 +442,11 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
 
         report.Applied.Should().BeFalse();
         Table(report, "temp_basals").Should().Match<TandemRedateTable>(t =>
-            t.Stored == 5 && t.Changed == 2 && t.OutsideRuns == 0 && t.Unmatched == 0 && t.Written == 0);
+            t.Stored == 5 && t.Clock.Count == 2 && t.Zone.Count == 0 && t.Unmatched == 0 && t.Written == 0);
         Table(report, "sensor_glucose").Should().Match<TandemRedateTable>(t => t.Changed == 1 && t.Unmatched == 1);
         Table(report, "device_events").Changed.Should().Be(1);
         Table(report, "pump_snapshots").Changed.Should().Be(1);
-        Table(report, "temp_basals").First.Should().Be(new TandemRedateMove(Utc(12, 0), Utc(11, 0)));
+        Table(report, "temp_basals").Clock.First.Should().Be(new TandemRedateMove(Utc(12, 0), Utc(11, 0)));
         (await AllRowsAsync()).Should().BeEquivalentTo(before);
     }
 
@@ -631,7 +672,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             t.AheadBefore == 4 && t.AheadAfter == 0 && t.Changed == 4 && t.Written == 4);
         Table(report, "sensor_glucose").Should().Match<TandemRedateTable>(t => t.AheadBefore == 1 && t.AheadAfter == 0);
         Table(report, "temp_basals").Should().Match<TandemRedateTable>(t => t.AheadBefore == 1 && t.AheadAfter == 0);
-        report.Tables.Should().AllSatisfy(t => t.OutsideRuns.Should().Be(0));
+        report.Tables.Should().AllSatisfy(t => t.Zone.Count.Should().Be(0));
 
         var after = await AllRowsAsync();
         after["pump_snapshots"].Should().HaveCount(4).And.AllSatisfy(s => s.At.Should().Be(Utc(12, 50)));
@@ -648,30 +689,179 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         (await AllRowsAsync()).Should().BeEquivalentTo(after);
     }
 
-    [Fact]
-    public async Task An_unbounded_apply_that_would_move_rows_outside_the_clock_change_runs_is_refused()
+    /// <summary>Stores the month-ahead log with the stray reading moved off the zone's 15:00:28, to 10:00:28 unless <paramref name="at"/> is given.</summary>
+    private async Task<StoredRow> SyncTheBlockAheadWithAStrayOffTheZoneAsync(DateTime? at = null)
     {
         await SyncTheBlockAheadAsync(stray: true);
         var stray = (await RowsAsync("sensor_glucose")).Single(g => g.At == Utc(15, 0, 28));
         await ExecuteAsync("UPDATE sensor_glucose SET \"timestamp\" = @at WHERE id = @id",
-            ("at", Utc(15, 30, 28)), ("id", stray.Id));
-        var before = await AllRowsAsync();
+            ("at", at ?? Utc(10, 0, 28)), ("id", stray.Id));
+        return stray;
+    }
+
+    private Task<TandemRedateOutcome> RedateTheBlockWithTheStrayAsync(bool apply, bool rezone = false) =>
+        RunRedateAsync(new TandemRedateOptions(null, null, null, apply, rezone), AheadLog(stray: true), AheadPumperJson, BeforeTheBlock);
+
+    [Fact]
+    public async Task An_apply_writes_the_clock_moves_and_leaves_the_zone_moves_to_rezone()
+    {
+        await SyncTheBlockAheadWithAStrayOffTheZoneAsync();
 
         var dryRun = await RedateTheBlockAsync(apply: false, stray: true);
-        var refused = await RunRedateAsync(new TandemRedateOptions(null, null, null, Apply: true),
-            AheadLog(stray: true), AheadPumperJson, BeforeTheBlock);
+        var applied = await RedateTheBlockWithTheStrayAsync(apply: true);
 
-        Table(dryRun, "sensor_glucose").OutsideRuns.Should().Be(1);
+        Table(dryRun, "sensor_glucose").Should().Match<TandemRedateTable>(t =>
+            t.Clock.Count == 1 && t.Zone.Count == 1 && t.Zone.First == new TandemRedateMove(Utc(10, 0, 28), Utc(15, 0, 28)));
+        applied.Problem.Should().BeNull();
+        applied.Report!.Should().Match<TandemRedateReport>(r => r.Applied && !r.Rezone && r.ZoneSkipped == 1);
+        Table(applied.Report, "sensor_glucose").Written.Should().Be(1);
+        (await RowsAsync("sensor_glucose")).Select(g => g.At).Should().Equal(Utc(10, 0, 28), Utc(12, 41, 28));
+        var output = new StringWriter();
+        TandemRedateCommand.Write(applied.Report, ApiIntegrationTestFixture.TenantSlug, output);
+        output.ToString().Split(Environment.NewLine).Should().Contain("Zone moves not written: 1; rows left deleted that --rezone restores: 0.");
+
+        var rezoned = await RedateTheBlockWithTheStrayAsync(apply: true, rezone: true);
+
+        rezoned.Problem.Should().BeNull();
+        rezoned.Report!.Should().Match<TandemRedateReport>(r => r.Rezone && r.ZoneSkipped == 0);
+        Table(rezoned.Report, "sensor_glucose").Written.Should().Be(1);
+        var settled = await AllRowsAsync();
+        settled["sensor_glucose"].Select(g => g.At).Should().Equal(Utc(12, 41, 28), Utc(15, 0, 28));
+
+        var again = await RedateTheBlockWithTheStrayAsync(apply: true, rezone: true);
+
+        again.Report!.Tables.Should().AllSatisfy(t => t.Should().Match<TandemRedateTable>(x => x.Changed == 0 && x.Written == 0));
+        (await AllRowsAsync()).Should().BeEquivalentTo(settled);
+    }
+
+    [Fact]
+    public async Task A_row_the_system_deleted_that_only_the_zone_moves_is_restored_only_with_rezone()
+    {
+        var stray = await SyncTheBlockAheadWithAStrayOffTheZoneAsync();
+        await ClearAuditLogAsync();
+        await DeleteAsync("sensor_glucose", stray.Id, byUser: false);
+
+        var dryRun = await RedateTheBlockWithTheStrayAsync(apply: false);
+        var applied = await RedateTheBlockWithTheStrayAsync(apply: true);
+
+        Table(dryRun.Report!, "sensor_glucose").Should().Match<TandemRedateTable>(t =>
+            t.Restorable == 0 && t.RestorableZone == 1 && t.NotStored == 0);
+        dryRun.Report!.ZoneLeftDeleted.Should().Be(0, "a dry run leaves nothing deleted that an apply would not");
+        applied.Report!.Should().Match<TandemRedateReport>(r => r.Restored == 0 && r.ZoneSkipped == 0 && r.ZoneLeftDeleted == 1);
+        var output = new StringWriter();
+        TandemRedateCommand.Write(applied.Report, ApiIntegrationTestFixture.TenantSlug, output);
+        output.ToString().Split(Environment.NewLine).Should().Contain("Zone moves not written: 0; rows left deleted that --rezone restores: 1.");
+        (await RowsAsync("sensor_glucose")).Single(g => g.Id == stray.Id).DeletedAt.Should().NotBeNull();
+
+        var rezoned = await RedateTheBlockWithTheStrayAsync(apply: true, rezone: true);
+
+        rezoned.Report!.Should().Match<TandemRedateReport>(r => r.Restored == 1 && r.ZoneLeftDeleted == 0);
+        (await RowsAsync("sensor_glucose")).Single(g => g.Id == stray.Id)
+            .Should().Match<StoredRow>(g => g.DeletedAt == null && g.At == Utc(15, 0, 28));
+    }
+
+    [Fact]
+    public async Task Rows_left_ahead_count_the_zone_moves_only_when_rezone_writes_them()
+    {
+        await SyncTheBlockAheadWithAStrayOffTheZoneAsync(new DateTime(2026, 12, 20, 15, 0, 28, DateTimeKind.Utc));
+
+        var dryRun = await RedateTheBlockWithTheStrayAsync(apply: false);
+        var rezoned = await RedateTheBlockWithTheStrayAsync(apply: false, rezone: true);
+
+        Table(dryRun.Report!, "sensor_glucose").Should().Match<TandemRedateTable>(t =>
+            t.Zone.Count == 1 && t.AheadBefore == 2 && t.AheadAfter == 1);
+        Table(rezoned.Report!, "sensor_glucose").Should().Match<TandemRedateTable>(t => t.AheadBefore == 2 && t.AheadAfter == 0);
+    }
+
+    /// <summary>Stores the 64-day log as a sync that read no clock change did: every time in the zone, the stretch 64 days ahead.</summary>
+    private Task SyncSixtyFourDaysAheadAsync() =>
+        SyncAsync(PumpLogs(SixtyFourDayEvents, []), SixtyFourDaysPumperJson,
+            new DateOnly(2026, 10, 27), new DateOnly(2027, 1, 6), AfterTheSixtyFourDays);
+
+    private Task<TandemRedateOutcome> RedateTheSixtyFourDaysAsync(bool apply, DateOnly? to = null) =>
+        RunRedateAsync(
+            new TandemRedateOptions(null, new DateOnly(2026, 10, 27), to ?? new DateOnly(2026, 12, 4), apply),
+            pumper: SixtyFourDaysPumperJson, clock: OnTheDryRunDay,
+            source: new ByPumpDate(SixtyFourDaysPumperJson, [.. SixtyFourDayEvents, .. SixtyFourDaySets], SixtyFourDaySets));
+
+    [Fact]
+    public async Task A_dry_run_over_the_real_dates_reads_a_stretch_dated_64_days_ahead_under_its_pump_dates_and_moves_it_back()
+    {
+        await SyncSixtyFourDaysAheadAsync();
+        var stored = await AllRowsAsync();
+        stored["sensor_glucose"].Select(g => g.At).Should().Contain(new DateTime(2027, 1, 5, 0, 48, 28, DateTimeKind.Utc));
+
+        var outcome = await RedateTheSixtyFourDaysAsync(apply: false);
+
+        outcome.Problem.Should().BeNull();
+        var report = outcome.Report!;
+        report.PumpDates.Should().Equal(
+            (new DateOnly(2026, 10, 27), new DateOnly(2026, 12, 4)), (new DateOnly(2026, 12, 30), new DateOnly(2027, 1, 5)));
+        Table(report, "sensor_glucose").Should().Match<TandemRedateTable>(t =>
+            t.AheadBefore == 2 && t.AheadAfter == 0 && t.Clock.Count == 2 && t.Zone.Count == 0
+            && t.Clock.First == new TandemRedateMove(new DateTime(2027, 1, 1, 3, 1, 28, DateTimeKind.Utc), new DateTime(2026, 10, 29, 2, 4, 33, 73, DateTimeKind.Utc)));
+        Table(report, "temp_basals").Should().Match<TandemRedateTable>(t => t.AheadBefore == 1 && t.AheadAfter == 0 && t.Zone.Count == 0);
+        report.Stretches.Should().Contain(s =>
+            s.First == 251230 && s.Last == 265374 && s.Events == 3 && s.Ahead == TimeSpan.FromDays(64) - new TimeSpan(0, 0, 3, 5, 73)
+            && s.AheadAtLast == TimeSpan.FromDays(64) + new TimeSpan(0, 0, 56, 54, 927));
+        var output = new StringWriter();
+        TandemRedateCommand.Write(report, ApiIntegrationTestFixture.TenantSlug, output);
+        output.ToString().Split(Environment.NewLine).Should().Contain(line =>
+            line.StartsWith("  group 7 seq 251230..265374: 3 events,", StringComparison.Ordinal)
+            && line.EndsWith(
+                "pump clock ahead of the zone by +64d -00:03:05.0730000 at its first event, "
+                + "+64d +00:56:54.9270000 at its last (the zone changed its offset within it)",
+                StringComparison.Ordinal));
+        report.AfterNewest.Should().BeEmpty();
+        (await AllRowsAsync()).Should().BeEquivalentTo(stored);
+    }
+
+    [Fact]
+    public async Task An_apply_puts_the_stretch_dated_64_days_ahead_between_its_neighbours_and_a_second_run_changes_nothing()
+    {
+        await SyncSixtyFourDaysAheadAsync();
+        var before = await AllRowsAsync();
+
+        var applied = await RedateTheSixtyFourDaysAsync(apply: true);
+
+        applied.Problem.Should().BeNull();
+        var after = await AllRowsAsync();
+        foreach (var (table, rows) in after)
+            rows.Select(r => r.Id).Should().BeEquivalentTo(before[table].Select(r => r.Id), "{0} is re-dated in place", table);
+        after["sensor_glucose"].Select(g => g.At).Should().Equal(
+            new DateTime(2026, 10, 29, 1, 51, 28, DateTimeKind.Utc),
+            new DateTime(2026, 10, 29, 2, 4, 33, 73, DateTimeKind.Utc),
+            new DateTime(2026, 11, 1, 23, 51, 33, 73, DateTimeKind.Utc),
+            new DateTime(2026, 11, 2, 0, 5, 28, DateTimeKind.Utc));
+        var basals = after["temp_basals"];
+        basals.Select(b => b.PumpRecordId).Should().Equal("236029", "251230", "265389", "391600");
+        basals.Zip(basals.Skip(1)).Should().AllSatisfy(pair => pair.First.End.Should().Be(pair.Second.At));
+
+        var again = await RedateTheSixtyFourDaysAsync(apply: true);
+
+        again.Report!.Tables.Should().AllSatisfy(t => t.Should().Match<TandemRedateTable>(x => x.Changed == 0 && x.Written == 0));
+        (await AllRowsAsync()).Should().BeEquivalentTo(after);
+    }
+
+    [Fact]
+    public async Task An_apply_whose_dates_end_before_a_later_set_is_refused_and_a_dry_run_names_the_set()
+    {
+        await SyncSixtyFourDaysAheadAsync();
+        var before = await AllRowsAsync();
+        var to = new DateOnly(2026, 10, 30);
+
+        var dryRun = await RedateTheSixtyFourDaysAsync(apply: false, to);
+        var refused = await RedateTheSixtyFourDaysAsync(apply: true, to);
+
+        dryRun.Problem.Should().BeNull();
+        dryRun.Report!.AfterNewest.Select(c => (c.SequenceNumber, c.PumpTime)).Should().Equal(
+            (265385u, new DateTime(2027, 1, 4, 19, 52, 0)), (265386u, new DateTime(2026, 11, 1, 19, 52, 0)));
         refused.Should().Match<TandemRedateOutcome>(o => o.Refused && o.Report != null && !o.Report.Applied);
-        refused.Problem.Should().Contain("--from and --to");
+        refused.Problem.Should().Contain("--to").And.Contain("Nothing was written.");
+        var output = new StringWriter();
+        TandemRedateCommand.Write(refused.Report!, ApiIntegrationTestFixture.TenantSlug, output);
+        output.ToString().Should().Contain("seq 265386, pump 2026-11-01 19:52:00, comes after the newest event read");
         (await AllRowsAsync()).Should().BeEquivalentTo(before);
-
-        var bounded = await RunRedateAsync(
-            new TandemRedateOptions(null, new DateOnly(2026, 11, 2), new DateOnly(2026, 12, 5), Apply: true),
-            AheadLog(stray: true), AheadPumperJson, BeforeTheBlock);
-
-        bounded.Problem.Should().BeNull();
-        (await RowsAsync("sensor_glucose")).Select(g => g.At).Should().Equal(Utc(12, 41, 28), Utc(15, 0, 28));
     }
 
     /// <summary>Forwards to the real repository, and deletes the first row it is asked to update just before updating it.</summary>
@@ -711,9 +901,38 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         }
     }
 
-    private sealed class TandemSource(string pumper, string pumpLogs) : HttpMessageHandler
+    /// <summary>
+    /// Serves the pump-logs API as it answers: the events whose pump date lies in the dates asked for,
+    /// and every clock change the pump logged, whatever the dates.
+    /// </summary>
+    private sealed class ByPumpDate(string pumper, IReadOnlyList<string> events, IReadOnlyList<string> clockChanges)
+        : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            if (!path.Contains("/api/reports/bff/pump-logs/", StringComparison.OrdinalIgnoreCase))
+                return new TandemSource(pumper, string.Empty).Serve(request);
+
+            var query = HttpUtility.ParseQueryString(request.RequestUri!.Query);
+            var from = DateOnly.FromDateTime(DateTime.Parse(query["startDate"]!, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal));
+            var to = DateOnly.FromDateTime(DateTime.Parse(query["endDate"]!, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal));
+            var inside = events.Where(e =>
+                DateOnly.FromDateTime(DateTime.Parse(JsonDocument.Parse(e).RootElement.GetProperty("pumpDateTime").GetString()!, CultureInfo.InvariantCulture))
+                    is var day && day >= from && day <= to);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(PumpLogs(inside, clockChanges), Encoding.UTF8, "application/json"),
+            });
+        }
+    }
+
+    private sealed class TandemSource(string pumper, string pumpLogs) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Serve(request);
+
+        public Task<HttpResponseMessage> Serve(HttpRequestMessage request)
         {
             var path = request.RequestUri?.AbsolutePath ?? string.Empty;
             var body = path.Contains("/api/reports/bff/pumper/", StringComparison.OrdinalIgnoreCase) ? pumper

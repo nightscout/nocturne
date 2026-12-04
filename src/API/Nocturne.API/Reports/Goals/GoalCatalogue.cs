@@ -168,6 +168,10 @@ internal sealed class GoalCatalogue(IReportDatasetRegistry registry, ReportSpecV
             [(CompressionLowsParameters.Name, "compressionLowsPerDay")] = 2,
             [(HeartRateParameters.Name, "meanHeartRate")] = 120,
             [(HeartRateParameters.Name, HeartRateDataset.CoverageField)] = 100,
+            [(MealHabitsParameters.Name, MealHabitsDataset.CoverageField)] = 100,
+            [(MealHabitsParameters.Name, MealHabitsDataset.SteadyField)] = 100,
+            [(MealHabitsParameters.Name, MealHabitsDataset.PreBolusField)] = 100,
+            [(MealHabitsParameters.Name, MealHabitsDataset.WalkField)] = 100,
         };
 
     /// <summary>The top of <paramref name="condition"/>'s pin bar: its entry in <see cref="ScaleMaxes"/>, else 100 for a percent.</summary>

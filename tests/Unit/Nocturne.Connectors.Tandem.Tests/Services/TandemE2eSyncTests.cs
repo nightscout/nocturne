@@ -1301,7 +1301,7 @@ public class TandemE2eSyncTests
     }
 
     [Fact]
-    public async Task A_filtered_sync_reads_the_clock_over_the_whole_log_when_the_filter_breaks_the_run()
+    public async Task A_filtered_sync_reads_the_clock_across_the_gaps_the_filter_leaves()
     {
         var log = SetBackJson.Replace(
             """{"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": 279, "sequenceGroup": 0, "sequenceNumber": 441312, "pumpDateTime": "2026-05-14T01:30:00", "eventProperties": {"commandedRateSource": 3, "commandedRate": 1000, "profileBasalRate": 1000, "algorithmRate": 1000, "tempRate": 65535}}""",
@@ -1314,10 +1314,131 @@ public class TandemE2eSyncTests
 
         result.Success.Should().BeTrue();
         fixture.Requests.Where(r => r.Path.Contains("/pump-logs/"))
-            .Select(r => r.Path.Contains("eventCodes=229", StringComparison.Ordinal)).Should().Equal(true, false);
+            .Select(r => r.Path.Contains("eventCodes=229", StringComparison.Ordinal)).Should().Equal(true);
         fixture.Publisher.TempBasals.Select(b => (b.StartTimestamp, b.UtcOffset)).Should().Equal(
             (Utc(2026, 5, 14, 4, 0, 0), -180),
             (Utc(2026, 5, 14, 5, 10, 0), -240));
+    }
+
+    private static string PumpEvent(int code, int seq, string wall, string properties) =>
+        $$"""{"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": {{code}}, "sequenceGroup": 0, "sequenceNumber": {{seq}}, "pumpDateTime": "{{wall}}", "eventProperties": {{properties}}}""";
+
+    private static string Basal(int seq, string wall) =>
+        PumpEvent(279, seq, wall, """{"commandedRateSource": 3, "commandedRate": 800, "profileBasalRate": 800, "algorithmRate": 800, "tempRate": 65535}""");
+
+    /// <summary>A pump in New York whose range runs from <paramref name="first"/> to <paramref name="newest"/>, read at <paramref name="now"/>.</summary>
+    private static Fixture InNewYork(string first, string newest, DateTimeOffset now, IEnumerable<string> events, string set) =>
+        new(
+            pumperJson: PumperJson.Replace("2026-05-18T10:19:55", newest, StringComparison.Ordinal)
+                .Replace("2026-05-14T00:01:00", first, StringComparison.Ordinal),
+            pumpLogsJson: $$"""{"events": [{{string.Join(",", events)}}], "clockChanges": [{{set}}]}""",
+            clock: new FakeTimeProvider(now),
+            timeZoneId: "America/New_York");
+
+    [Fact]
+    public async Task A_sync_reads_a_set_back_the_evening_before_daylight_saving_ends_as_the_zones_change()
+    {
+        var fixture = InNewYork("2026-10-01T00:00:00", "2026-11-02T13:00:00", new DateTimeOffset(2026, 11, 3, 12, 0, 0, TimeSpan.Zero),
+            [
+                Basal(100, "2026-10-10T12:00:00"), Basal(101, "2026-10-31T21:50:00"), Basal(103, "2026-10-31T21:05:00"),
+                Basal(104, "2026-11-01T00:59:00"), Basal(105, "2026-11-01T01:30:00"), Basal(106, "2026-11-02T12:00:00"),
+            ],
+            PumpEvent(13, 102, "2026-10-31T22:00:00", """{"timePrior": 79200000, "timeAfter": 75600000}"""));
+
+        var result = await fixture.RunAsync(new SyncRequest { From = Utc(2026, 10, 1, 0, 0, 0) });
+
+        result.Success.Should().BeTrue();
+        fixture.Publisher.TempBasals.Select(b => (b.StartTimestamp, b.UtcOffset)).Should().Equal(
+            (Utc(2026, 10, 10, 16, 0, 0), -240),
+            (Utc(2026, 11, 1, 1, 50, 0), -240),
+            (Utc(2026, 11, 1, 2, 5, 0), -300),
+            (Utc(2026, 11, 1, 5, 59, 0), -300),
+            (Utc(2026, 11, 1, 6, 30, 0), -300),
+            (Utc(2026, 11, 2, 17, 0, 0), -300));
+    }
+
+    [Fact]
+    public async Task A_sync_that_starts_after_a_set_back_the_evening_before_daylight_saving_ends_reads_it_as_the_zones_change()
+    {
+        var fixture = InNewYork("2025-03-01T00:00:00", "2026-11-01T12:00:00", new DateTimeOffset(2026, 11, 1, 18, 0, 0, TimeSpan.Zero),
+            [Basal(403, "2026-11-01T00:30:00"), Basal(404, "2026-11-01T01:30:00"), Basal(405, "2026-11-01T12:00:00")],
+            string.Join(",",
+                PumpEvent(14, 10, "2008-01-01T00:05:00", """{"datePrior": 0, "dateAfter": 6269}"""),
+                PumpEvent(13, 11, "2025-03-01T00:05:30", """{"timePrior": 330000, "timeAfter": 32400000}"""),
+                PumpEvent(13, 402, "2026-10-31T22:00:00", """{"timePrior": 79200000, "timeAfter": 75600000}""")));
+
+        var result = await fixture.RunAsync(new SyncRequest { From = Utc(2026, 11, 1, 4, 0, 0) });
+
+        result.Success.Should().BeTrue();
+        fixture.Publisher.TempBasals.Select(b => (b.StartTimestamp, b.UtcOffset)).Should().Equal(
+            (Utc(2026, 11, 1, 5, 30, 0), -300),
+            (Utc(2026, 11, 1, 6, 30, 0), -300),
+            (Utc(2026, 11, 1, 17, 0, 0), -300));
+    }
+
+    [Fact]
+    public async Task A_sync_reads_a_set_forward_the_evening_before_daylight_saving_begins_as_the_zones_change()
+    {
+        var fixture = InNewYork("2027-02-01T00:00:00", "2027-03-15T13:00:00", new DateTimeOffset(2027, 3, 16, 12, 0, 0, TimeSpan.Zero),
+            [
+                Basal(200, "2027-02-20T12:00:00"), Basal(202, "2027-03-13T23:30:00"), Basal(203, "2027-03-14T02:30:00"),
+                Basal(204, "2027-03-14T03:30:00"), Basal(205, "2027-03-15T12:00:00"),
+            ],
+            PumpEvent(13, 201, "2027-03-13T22:00:00", """{"timePrior": 79200000, "timeAfter": 82800000}"""));
+
+        var result = await fixture.RunAsync(new SyncRequest { From = Utc(2027, 2, 1, 0, 0, 0) });
+
+        result.Success.Should().BeTrue();
+        fixture.Publisher.TempBasals.Select(b => (b.StartTimestamp, b.UtcOffset)).Should().Equal(
+            (Utc(2027, 2, 20, 17, 0, 0), -300),
+            (Utc(2027, 3, 14, 3, 30, 0), -240),
+            (Utc(2027, 3, 14, 6, 30, 0), -240),
+            (Utc(2027, 3, 14, 7, 30, 0), -240),
+            (Utc(2027, 3, 15, 16, 0, 0), -240));
+    }
+
+    private static Fixture SixtyFourDaysAhead()
+    {
+        var events = string.Join(",", Basal(236029, "2026-10-25T08:00:00"), Basal(251197, "2026-10-28T21:51:00"),
+            Basal(251230, "2026-12-31T21:56:00"), Basal(265374, "2027-01-04T19:48:00"),
+            Basal(265409, "2026-11-01T19:05:00"), Basal(391622, "2026-12-04T06:00:00"));
+        var sets = string.Join(",",
+            PumpEvent(14, 251212, "2026-10-28T21:53:10", """{"datePrior": 6875, "dateAfter": 6939}"""),
+            PumpEvent(13, 251213, "2026-12-31T21:53:28", """{"timePrior": 78808075, "timeAfter": 78660000}"""),
+            PumpEvent(14, 265385, "2027-01-04T19:52:00", """{"datePrior": 6943, "dateAfter": 6879}"""),
+            PumpEvent(13, 265386, "2026-11-01T19:52:00", """{"timePrior": 71520000, "timeAfter": 68105073}"""));
+        return new Fixture(pumpLogsJson: $$"""{"events": [{{events}}], "clockChanges": [{{sets}}]}""", timeZoneId: "America/New_York");
+    }
+
+    [Fact]
+    public async Task A_history_read_also_reads_the_pump_dates_a_stretch_was_logged_under_with_its_date_set_wrong()
+    {
+        var fixture = SixtyFourDaysAhead();
+        var windows = new List<TandemWindowRead>();
+
+        var history = await fixture.ReadHistoryAsync([(new DateOnly(2026, 10, 25), new DateOnly(2026, 12, 4))], windows.Add);
+
+        history!.PumpDates.Should().Equal(
+            (new DateOnly(2026, 10, 25), new DateOnly(2026, 12, 4)), (new DateOnly(2026, 12, 30), new DateOnly(2027, 1, 5)));
+        windows.Should().Contain(new TandemWindowRead(new DateOnly(2026, 12, 30), new DateOnly(2027, 1, 5), 2));
+        windows.Sum(window => window.Events).Should().Be(6);
+        var block = history.Events.Single(e => e.SeqNum == 251230);
+        history.Clock.ToUtc(block).Should().Be(new DateTime(2026, 10, 29, 1, 59, 5, 73, DateTimeKind.Utc));
+    }
+
+    [Fact]
+    public async Task Pump_dates_already_asked_for_are_not_read_again_for_a_stretch_logged_under_them()
+    {
+        var fixture = SixtyFourDaysAhead();
+        var windows = new List<TandemWindowRead>();
+        (DateOnly, DateOnly)[] asked =
+            [(new DateOnly(2026, 10, 25), new DateOnly(2026, 12, 4)), (new DateOnly(2026, 12, 30), new DateOnly(2027, 1, 5))];
+
+        var history = await fixture.ReadHistoryAsync(asked, windows.Add);
+
+        history!.PumpDates.Should().Equal(asked);
+        windows.Where(window => window.From == new DateOnly(2026, 12, 30)).Should().ContainSingle();
+        history.Events.Should().ContainSingle(e => e.SeqNum == 251230);
     }
 
     private static DateTime Utc(int y, int mo, int d, int h, int mi, int s) =>
@@ -1597,11 +1718,13 @@ public class TandemE2eSyncTests
             Task.FromResult(true);
         public Task<bool> PublishPatientDevicesAsync(IEnumerable<PatientDevice> devices, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
-        public Task<bool> PublishBodyWeightsAsync(IEnumerable<BodyWeight> records, string source, CancellationToken ct = default) =>
+        public Task<bool> PublishBodyWeightsAsync(IEnumerable<BodyWeight> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
-        public Task<bool> PublishStepCountsAsync(IEnumerable<StepCount> records, string source, CancellationToken ct = default) =>
+        public Task<bool> PublishStepCountsAsync(IEnumerable<StepCount> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
-        public Task<bool> PublishHeartRatesAsync(IEnumerable<HeartRate> records, string source, CancellationToken ct = default) =>
+        public Task<bool> PublishHeartRatesAsync(IEnumerable<HeartRate> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
+            Task.FromResult(true);
+        public Task<bool> PublishSleepSessionsAsync(IEnumerable<SleepSession> records, string source, CancellationToken ct = default) =>
             Task.FromResult(true);
         public Task<DateTime?> GetLatestActivityTimestampAsync(string source, DateTime notAfter, CancellationToken ct = default) =>
             Task.FromResult<DateTime?>(null);
@@ -1699,6 +1822,10 @@ public class TandemE2eSyncTests
         }
 
         public void ServePumper(string pumperJson) => _responses["/api/reports/bff/pumper/"] = pumperJson;
+
+        public Task<TandemPumpHistory?> ReadHistoryAsync(
+            IReadOnlyList<(DateOnly From, DateOnly To)> pumpDates, Action<TandemWindowRead> windowRead) =>
+            _service.ReadPumpHistoryAsync(_config, pumpDates, windowRead, CancellationToken.None);
 
         public Task<SyncResult> RunScheduledAsync() =>
             _service.SyncDataAsync(_config, _cancellation?.Token ?? CancellationToken.None);

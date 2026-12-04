@@ -203,6 +203,7 @@
 <ChartLegend
   omitted={omittedTracks}
   {glucoseUnits}
+  locale={format.locale}
   {labels}
   {printing}
   glucoseData={view.glucoseData}

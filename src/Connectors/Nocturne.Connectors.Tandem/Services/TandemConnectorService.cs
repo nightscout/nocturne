@@ -271,16 +271,6 @@ public class TandemConnectorService
             region, pumperId, device.AssignmentId, windows, eventIdsFilter, config, session, cancellationToken);
         var clock = TandemPumpClock.Of(time, allEvents, clockChanges);
 
-        // The filter leaves gaps in the sequence, and a clock change is used only across an unbroken
-        // run, so a log with a change is read whole for the clock and filtered again for the mapping.
-        if (eventIdsFilter is not null && clock.Changes.Count > 0)
-        {
-            var (whole, wholeChanges) = await FetchEventsAsync(
-                region, pumperId, device.AssignmentId, windows, eventIdsFilter: null, config, session, cancellationToken);
-            clock = TandemPumpClock.Of(time, whole, wholeChanges);
-            allEvents = [.. whole.Where(e => eventIdsFilter.Contains(e.Id))];
-        }
-
         var latestCredible = DeviceClockSkew.LatestCredible(now);
         var ahead = allEvents.RemoveAll(e => clock.ToUtc(e) > latestCredible);
         if (ahead > 0)
@@ -310,14 +300,21 @@ public class TandemConnectorService
     /// </summary>
     /// <remarks>
     /// The sync fetches by the dates it expects the events at, which stops at now. A stretch the pump
-    /// logged with its clock ahead is under the dates that clock read, so it is read here by those dates.
+    /// logged with its clock ahead is under the dates that clock read, so it is read here by those dates,
+    /// and so is each stretch whose real dates <paramref name="pumpDates"/> cover but whose pump dates the
+    /// clock changes put elsewhere (<see cref="TandemPumpClock.ShiftedPumpDates"/>).
     /// </remarks>
+    /// <param name="config">The connector's configuration.</param>
+    /// <param name="pumpDates">The pump dates to read.</param>
+    /// <param name="windowRead">Told of each window of pump dates as it is read.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
     /// The history, or <c>null</c> when the source refused the sign-in or the account has no such pump.
     /// </returns>
     public async Task<TandemPumpHistory?> ReadPumpHistoryAsync(
         TandemConnectorConfiguration config,
-        IReadOnlyList<(DateOnly From, DateOnly To)> pumpDates, CancellationToken cancellationToken)
+        IReadOnlyList<(DateOnly From, DateOnly To)> pumpDates, Action<TandemWindowRead>? windowRead,
+        CancellationToken cancellationToken)
     {
         if (await SignInAsync(config, cancellationToken) is not { } session)
             return null;
@@ -333,11 +330,25 @@ public class TandemConnectorService
             return null;
 
         var time = await ReadTimeAsync(config, cancellationToken);
-        var windows = pumpDates
-            .SelectMany(range => Chunk(range.From.ToDateTime(TimeOnly.MinValue), range.To.ToDateTime(TimeOnly.MinValue)));
         var (events, clockChanges) = await FetchEventsAsync(
-            region, pumperId, device.AssignmentId, windows, eventIdsFilter: null, config, session, cancellationToken);
+            region, pumperId, device.AssignmentId, Windows(pumpDates), eventIdsFilter: null, config, session,
+            cancellationToken, windowRead);
         var clock = TandemPumpClock.Of(time, events, clockChanges);
+
+        List<(DateOnly From, DateOnly To)> shifted =
+        [
+            .. pumpDates.SelectMany(range => clock.ShiftedPumpDates(range.From, range.To)).Distinct()
+                .Where(range => !pumpDates.Any(read => read.From <= range.From && range.To <= read.To)),
+        ];
+        if (shifted.Count > 0)
+        {
+            var (more, moreChanges) = await FetchEventsAsync(
+                region, pumperId, device.AssignmentId, Windows(shifted), eventIdsFilter: null, config, session,
+                cancellationToken, windowRead);
+            events = [.. events.Concat(more).DistinctBy(e => (e.SequenceGroup, e.SeqNum))];
+            clockChanges = [.. clockChanges.Concat(moreChanges).DistinctBy(e => (e.SequenceGroup, e.SeqNum))];
+            clock = TandemPumpClock.Of(time, events, clockChanges);
+        }
 
         var ceiling = TimeBounds.Earlier(Clock.GetUtcNow().UtcDateTime, ParseWallClockUtc(device.MaxDateOfEvents, time));
         var fetchedThrough = pumpDates.Count > 0 && pumpDates.Max(range => range.To).ToDateTime(TimeOnly.MinValue) >= ceiling.Date
@@ -351,7 +362,14 @@ public class TandemConnectorService
                 new TandemDailyStatus(status, time.ToUtc(e.RawTimestampSeconds), TandemDeviceStatusMapper.IdWithoutPump(e))))
             .ToList();
 
-        return new TandemPumpHistory(device, clock, events, MapEvents(device, events, clock, fetchedThrough, config), dailyStatuses);
+        return new TandemPumpHistory(
+            device, clock, [.. pumpDates, .. shifted], events,
+            MapEvents(device, events, clock, fetchedThrough, config),
+            MapEvents(device, events, TandemPumpClock.Of(time, [], []), fetchedThrough, config),
+            dailyStatuses);
+
+        IEnumerable<(DateTime Start, DateTime End)> Windows(IEnumerable<(DateOnly From, DateOnly To)> ranges) =>
+            ranges.SelectMany(range => Chunk(range.From.ToDateTime(TimeOnly.MinValue), range.To.ToDateTime(TimeOnly.MinValue)));
     }
 
     /// <summary>
@@ -361,7 +379,8 @@ public class TandemConnectorService
     private async Task<(List<TandemPumpEvent> Events, List<TandemPumpEvent> ClockChanges)> FetchEventsAsync(
         TandemConstants.RegionUrls region, string pumperId, string deviceAssignmentId,
         IEnumerable<(DateTime Start, DateTime End)> windows, int[]? eventIdsFilter,
-        TandemConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken)
+        TandemConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken,
+        Action<TandemWindowRead>? windowRead = null)
     {
         var events = new List<TandemPumpEvent>();
         var clockChanges = new List<TandemPumpEvent>();
@@ -380,6 +399,8 @@ public class TandemConnectorService
             foreach (var logEvent in response?.ClockChanges ?? [])
                 if (seenChanges.Add((logEvent.SequenceGroup, logEvent.SequenceNumber)))
                     clockChanges.Add(TandemEventDecoder.Decode(logEvent, _logger));
+            windowRead?.Invoke(new TandemWindowRead(
+                DateOnly.FromDateTime(windowStart), DateOnly.FromDateTime(windowEnd), response?.Events.Count ?? 0));
         }
 
         return (events, clockChanges);

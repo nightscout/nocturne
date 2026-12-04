@@ -30,7 +30,7 @@ public class TreatmentServiceUpstreamDeleteTests
 
     private TreatmentService Service(ITreatmentUpstreamDeletion? upstream) => new(
         _store.Object, _decomposer.Object, new Mock<ITreatmentCache>().Object, _events.Object,
-        new Mock<IPatientInsulinRepository>().Object, NullLogger<TreatmentService>.Instance,
+        NullLogger<TreatmentService>.Instance,
         upstreamDeletion: upstream);
 
     private static Treatment Served(string id) => new() { Id = id, LegacyId = id, EventType = "Correction Bolus", Insulin = 1 };

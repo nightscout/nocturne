@@ -124,7 +124,7 @@ public class TreatmentClientIdRoundTripTests : IDisposable
 
         _service = new TreatmentService(
             store, decomposer, Mock.Of<ITreatmentCache>(), Mock.Of<IDataEventSink<Treatment>>(),
-            Mock.Of<IPatientInsulinRepository>(), NullLogger<TreatmentService>.Instance);
+            NullLogger<TreatmentService>.Instance);
     }
 
     public void Dispose()

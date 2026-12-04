@@ -48,10 +48,11 @@ public class ConnectorPublishRoutesTests
             => PublishByRouteForResultAsync<T, TResult>(records, new TestConfig(), CancellationToken.None);
 
         public Task<bool> Counted<T>(
-            SyncResult result, HashSet<SyncDataType> active, List<T> records, SyncDataType? dataType = null)
+            SyncResult result, HashSet<SyncDataType> active, List<T> records, SyncDataType? dataType = null,
+            WriteOrigin? origin = null)
             where T : class
             => PublishRecordTypeAsync(result, active, records, new TestConfig(), CancellationToken.None,
-                dataType: dataType);
+                dataType: dataType, origin: origin);
     }
 
     private sealed record Expected(
@@ -67,7 +68,7 @@ public class ConnectorPublishRoutesTests
         new(typeof(Entry), PublishOriginFamily.Glucose, "PublishRecentEntriesAsync"),
         new(typeof(Treatment), PublishOriginFamily.Treatment, "PublishRecentTreatmentsAsync"),
         new(typeof(DeviceStatus), PublishOriginFamily.Device, "PublishRecentDeviceStatusAsync"),
-        new(typeof(Activity), PublishOriginFamily.Live, "PublishRecentActivityAsync"),
+        new(typeof(Activity), PublishOriginFamily.Activity, "PublishRecentActivityAsync"),
     ];
 
     private static readonly Expected[] Expectations =
@@ -89,12 +90,13 @@ public class ConnectorPublishRoutesTests
         new(typeof(Profile), [SyncDataType.Profiles], PublishOriginFamily.Live, "PublishProfilesAsync"),
         new(typeof(Food), [SyncDataType.Food], PublishOriginFamily.Live, "PublishFoodAsync"),
         new(typeof(ConnectorFoodEntryImport), [SyncDataType.Food], PublishOriginFamily.Live, "PublishConnectorFoodEntriesAsync"),
-        new(typeof(Activity), [SyncDataType.Activity], PublishOriginFamily.Live, "PublishActivityAsync"),
+        new(typeof(Activity), [SyncDataType.Activity], PublishOriginFamily.Activity, "PublishActivityAsync"),
         new(typeof(StateSpan), [SyncDataType.StateSpans], PublishOriginFamily.Live, "PublishStateSpansAsync"),
         new(typeof(ProfileActivation), [SyncDataType.StateSpans], PublishOriginFamily.Live, "PublishProfileActivationsAsync"),
-        new(typeof(BodyWeight), [SyncDataType.BodyWeight], PublishOriginFamily.Live, "PublishBodyWeightsAsync"),
-        new(typeof(StepCount), [SyncDataType.Steps], PublishOriginFamily.Live, "PublishStepCountsAsync"),
-        new(typeof(HeartRate), [SyncDataType.HeartRate], PublishOriginFamily.Live, "PublishHeartRatesAsync"),
+        new(typeof(BodyWeight), [SyncDataType.BodyWeight], PublishOriginFamily.Activity, "PublishBodyWeightsAsync"),
+        new(typeof(StepCount), [SyncDataType.Steps], PublishOriginFamily.Activity, "PublishStepCountsAsync"),
+        new(typeof(HeartRate), [SyncDataType.HeartRate], PublishOriginFamily.Activity, "PublishHeartRatesAsync"),
+        new(typeof(SleepSession), [SyncDataType.Sleep], PublishOriginFamily.Live, "PublishSleepSessionsAsync"),
     ];
 
     /// <summary>Accepts every publish and answers every resume watermark with no prior data.</summary>
@@ -153,6 +155,7 @@ public class ConnectorPublishRoutesTests
         [nameof(PublishOriginFamily.Glucose)] = "Glucose.GetLatestEntryTimestampAsync",
         [nameof(PublishOriginFamily.Treatment)] = "Treatments.GetLatestTreatmentTimestampAsync",
         [nameof(PublishOriginFamily.Device)] = "Device.GetLatestDeviceStatusTimestampAsync",
+        [nameof(PublishOriginFamily.Activity)] = "Metadata.GetLatestActivityTimestampAsync",
     };
 
     private static object? RecentDelegateOf(PublishRoute route) =>
@@ -367,7 +370,7 @@ public class ConnectorPublishRoutesTests
             publishes.Should().ContainSingle(because).Which.Member.Should().Be(expected.Member, because);
 
             var origins = publishes[0].Arguments.OfType<WriteOrigin>().ToList();
-            if (expected.Member is "PublishBodyWeightsAsync" or "PublishStepCountsAsync" or "PublishHeartRatesAsync")
+            if (expected.Member is "PublishSleepSessionsAsync")
                 origins.Should().BeEmpty($"{because}, a member that takes no origin");
             else
                 origins.Should().Equal(
@@ -381,6 +384,81 @@ public class ConnectorPublishRoutesTests
             else
                 watermarkReads.Should().Equal([WatermarkReaders[expected.Origin.ToString()]], because);
         }
+    }
+
+    [Theory]
+    [InlineData(typeof(BodyWeight), SyncDataType.BodyWeight, "PublishBodyWeightsAsync")]
+    [InlineData(typeof(StepCount), SyncDataType.Steps, "PublishStepCountsAsync")]
+    [InlineData(typeof(HeartRate), SyncDataType.HeartRate, "PublishHeartRatesAsync")]
+    public async Task AHealthSeriesBatch_IsPublishedUnderTheOriginTheConnectorGives(
+        Type recordType, SyncDataType dataType, string member)
+    {
+        var publisher = new RecordingPublisher();
+        var service = new TestConnectorService(publisher.Object);
+        var active = new HashSet<SyncDataType> { dataType };
+
+        await InvokeCountedAsync(service, recordType, active, WriteOrigin.Backfill);
+        await InvokeCountedAsync(service, recordType, active, WriteOrigin.Live);
+
+        publisher.Calls().Where(c => c.Member == member)
+            .Select(c => c.Arguments.OfType<WriteOrigin>().Single())
+            .Should().Equal(WriteOrigin.Backfill, WriteOrigin.Live);
+    }
+
+    [Theory]
+    [InlineData(typeof(Activity), "PublishActivityAsync", false, WriteOrigin.Backfill)]
+    [InlineData(typeof(BodyWeight), "PublishBodyWeightsAsync", false, WriteOrigin.Backfill)]
+    [InlineData(typeof(StepCount), "PublishStepCountsAsync", false, WriteOrigin.Backfill)]
+    [InlineData(typeof(HeartRate), "PublishHeartRatesAsync", false, WriteOrigin.Backfill)]
+    [InlineData(typeof(Activity), "PublishActivityAsync", true, WriteOrigin.Live)]
+    [InlineData(typeof(BodyWeight), "PublishBodyWeightsAsync", true, WriteOrigin.Live)]
+    [InlineData(typeof(StepCount), "PublishStepCountsAsync", true, WriteOrigin.Live)]
+    [InlineData(typeof(HeartRate), "PublishHeartRatesAsync", true, WriteOrigin.Live)]
+    public async Task AnActivityFamilyBatch_IsABackfillOnlyWhenTheSourceHasNoActivityYet(
+        Type recordType, string member, bool hasActivity, WriteOrigin expected)
+    {
+        var publisher = new RecordingPublisher();
+        if (hasActivity)
+            publisher.Metadata.Setup(m => m.GetLatestActivityTimestampAsync(
+                    "test", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(DateTime.UtcNow.AddDays(-1));
+        var service = new TestConnectorService(publisher.Object);
+
+        await PublishByRoute(service, recordType);
+
+        publisher.Calls().Where(c => c.Member == member)
+            .Select(c => c.Arguments.OfType<WriteOrigin>().Single())
+            .Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task TheActivityOrigin_IsResolvedOncePerRunSoAFirstSyncStaysABackfill()
+    {
+        var publisher = new RecordingPublisher();
+        publisher.Metadata
+            .SetupSequence(m => m.GetLatestActivityTimestampAsync(
+                "test", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime?)null)
+            .ReturnsAsync(DateTime.UtcNow.AddMinutes(-1));
+        var service = new TestConnectorService(publisher.Object);
+
+        await PublishByRoute(service, typeof(HeartRate));
+        await PublishByRoute(service, typeof(StepCount));
+
+        publisher.Calls().Where(c => c.Member is "PublishHeartRatesAsync" or "PublishStepCountsAsync")
+            .Select(c => c.Arguments.OfType<WriteOrigin>().Single())
+            .Should().Equal(WriteOrigin.Backfill, WriteOrigin.Backfill);
+        publisher.Calls().Count(c => c.Member == "GetLatestActivityTimestampAsync").Should().Be(1);
+    }
+
+    private static Task InvokeCountedAsync(
+        TestConnectorService service, Type recordType, HashSet<SyncDataType> active, WriteOrigin origin)
+    {
+        var typed = (System.Collections.IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(recordType))!;
+        typed.Add(Activator.CreateInstance(recordType));
+        return (Task)typeof(TestConnectorService).GetMethod(nameof(TestConnectorService.Counted))!
+            .MakeGenericMethod(recordType)
+            .Invoke(service, [new SyncResult(), active, typed, null, origin])!;
     }
 
     [Fact]

@@ -1078,6 +1078,9 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ILoopAnalysisService, LoopAnalysisService>();
         services.AddScoped<IExerciseAdjustmentService, ExerciseAdjustmentService>();
         services.AddScoped<IDataOverviewService, DataOverviewService>();
+        services.AddScoped<Nocturne.API.Services.Wrapped.WrappedCalendar>();
+        services.AddScoped<Nocturne.API.Services.Wrapped.WrappedDataReader>();
+        services.AddScoped<Nocturne.API.Services.Wrapped.IWrappedService, Nocturne.API.Services.Wrapped.WrappedService>();
 
         return services;
     }

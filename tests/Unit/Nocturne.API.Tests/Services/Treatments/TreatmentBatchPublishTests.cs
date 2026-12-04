@@ -66,7 +66,6 @@ public class TreatmentBatchPublishTests
             _decomposer.Object,
             Mock.Of<ITreatmentCache>(),
             Mock.Of<IDataEventSink<Treatment>>(),
-            Mock.Of<IPatientInsulinRepository>(),
             NullLogger<TreatmentService>.Instance);
 
         _publisher = new TreatmentPublisher(

@@ -58,7 +58,6 @@ public class TreatmentsSaveFailedUpdateTests
             _decomposer.Object,
             Mock.Of<ITreatmentCache>(),
             Mock.Of<IDataEventSink<Treatment>>(),
-            Mock.Of<IPatientInsulinRepository>(),
             NullLogger<TreatmentService>.Instance);
 
         _controller = new TreatmentsController(

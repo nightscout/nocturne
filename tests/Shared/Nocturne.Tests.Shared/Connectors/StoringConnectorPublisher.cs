@@ -16,7 +16,8 @@ namespace Nocturne.Tests.Shared.Connectors;
 ///     skip on and is listed in <see cref="Unkeyed"/>. A record type with none of the three (entries
 ///     and profiles, for example) is only counted in <see cref="NotDeduplicated"/>, because its real
 ///     key is not modelled. A patient device is keyed on its <see cref="PatientDevice.Id"/>, the way
-///     the store upserts it, and one without an id is unkeyed. <see cref="Offered"/> counts every
+///     the store upserts it, and one without an id is unkeyed. A heart rate with no sync identifier is
+///     keyed on its <see cref="HeartRate.Id"/>, the way the store matches it. <see cref="Offered"/> counts every
 ///     record handed over, kept or skipped, so a sync that fetched nothing is not mistaken for one
 ///     that skipped everything. The connector's state between runs is <see cref="State"/>, an
 ///     <see cref="InMemoryConnectorStateStore"/> unless the test hands it another.
@@ -97,6 +98,8 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                 string? key;
                 if (record is PatientDevice device)
                     key = device.Id == Guid.Empty ? null : device.Id.ToString();
+                else if (record is HeartRate { SyncIdentifier: null or "" } heartRate)
+                    key = heartRate.Id;
                 else if (keyProperties.Count == 0)
                 {
                     _notDeduplicated[typeof(T).Name] = _notDeduplicated.GetValueOrDefault(typeof(T).Name) + 1;
@@ -170,9 +173,10 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<bool> PublishProfileActivationsAsync(IEnumerable<ProfileActivation> activations, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(activations);
     public Task<bool> PublishSystemEventsAsync(IEnumerable<SystemEvent> systemEvents, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(systemEvents);
     public Task<bool> PublishNotesAsync(IEnumerable<Note> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
-    public Task<bool> PublishBodyWeightsAsync(IEnumerable<BodyWeight> records, string source, CancellationToken cancellationToken = default) => Keep(records);
-    public Task<bool> PublishStepCountsAsync(IEnumerable<StepCount> records, string source, CancellationToken cancellationToken = default) => Keep(records);
-    public Task<bool> PublishHeartRatesAsync(IEnumerable<HeartRate> records, string source, CancellationToken cancellationToken = default) => Keep(records);
+    public Task<bool> PublishBodyWeightsAsync(IEnumerable<BodyWeight> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
+    public Task<bool> PublishStepCountsAsync(IEnumerable<StepCount> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
+    public Task<bool> PublishHeartRatesAsync(IEnumerable<HeartRate> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
+    public Task<bool> PublishSleepSessionsAsync(IEnumerable<SleepSession> records, string source, CancellationToken cancellationToken = default) => Keep(records);
     public Task<DateTime?> GetLatestActivityTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
     public Task<DateTime?> GetLatestStateSpanTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
 }
