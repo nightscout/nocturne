@@ -40,8 +40,9 @@ public sealed record WrappedTherapyInputs
 
     /// <summary>
     /// Whether <see cref="TempBasals"/> and <see cref="BasalInjections"/> hold all the basal delivered: false when the
-    /// schedule over the time the records leave to it is not known. The facts that total insulin (teacup, shared work)
-    /// are then left out rather than counted short, as they are when <see cref="WrappedLoop.AlgorithmTempsMissing"/>.
+    /// schedule over the time the records leave to it is not known. Shared work is then left out rather than split
+    /// wrongly, as it is when <see cref="WrappedLoop.AlgorithmTempsMissing"/>. The teacup is kept: it totals the insulin
+    /// that is known, and is a playful figure, not a split between the person and the loop.
     /// </summary>
     public bool BasalComplete { get; init; } = true;
 
@@ -107,7 +108,7 @@ public static class WrappedTherapy
             WrappedMeals.Walks(meals),
             WrappedTherapyCounts.CarbNumber(inputs.Carbs, inputs.From, inputs.To),
             WrappedTherapyCounts.SignatureBolus(inputs.Doses, inputs.From, inputs.To),
-            basalComplete ? WrappedTherapyCounts.Teacup(insulin, inputs.BasalInjections, inputs.From, inputs.To) : null,
+            WrappedTherapyCounts.Teacup(insulin, inputs.BasalInjections, inputs.From, inputs.To),
             meals.Summary);
     }
 }
