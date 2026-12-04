@@ -96,25 +96,43 @@ export function flightProgress(flight: Flight, elapsed: number, motion: Motion):
   return clamp01((elapsed - flight.delay) / length);
 }
 
+/** Where a dot is drawn and how bright, without its colour. */
+export interface DotPlace {
+  x: number;
+  y: number;
+  r: number;
+  a: number;
+}
+
 /**
- * Where a flying dot is drawn. A flight bows through its control point and takes on the new
- * colour as it goes; a fade dims the dot where it was, then brings it up where it goes.
+ * Where a flying dot is drawn, written into `out`. A flight bows through its control point; a fade
+ * dims the dot where it was, then brings it up where it goes. Returns how far the dot's colour has
+ * moved from its old colour to its new one, 0 to 1.
  */
-export function stateAt(flight: Flight, elapsed: number, motion: Motion): DotState {
+export function placeAt(out: DotPlace, flight: Flight, elapsed: number, motion: Motion): number {
   const t = flightProgress(flight, elapsed, motion);
   const { from, to } = flight;
   if (motion === "fade") {
-    if (t < 0.5) return { ...from, a: from.a * (1 - t * 2) };
-    return { ...to, a: to.a * (t * 2 - 1) };
+    const end = t < 0.5 ? from : to;
+    out.x = end.x;
+    out.y = end.y;
+    out.r = end.r;
+    out.a = t < 0.5 ? from.a * (1 - t * 2) : to.a * (t * 2 - 1);
+    return t < 0.5 ? 0 : 1;
   }
   const e = ease(t);
-  return {
-    x: bezier(from.x, flight.cx, to.x, e),
-    y: bezier(from.y, flight.cy, to.y, e),
-    r: from.r + (to.r - from.r) * e,
-    c: mixRgb(from.c, to.c, e),
-    a: from.a + (to.a - from.a) * e,
-  };
+  out.x = bezier(from.x, flight.cx, to.x, e);
+  out.y = bezier(from.y, flight.cy, to.y, e);
+  out.r = from.r + (to.r - from.r) * e;
+  out.a = from.a + (to.a - from.a) * e;
+  return e;
+}
+
+/** Where a flying dot is drawn, with the colour it has taken on so far. */
+export function stateAt(flight: Flight, elapsed: number, motion: Motion): DotState {
+  const place = { x: 0, y: 0, r: 0, a: 0 };
+  const mix = placeAt(place, flight, elapsed, motion);
+  return { ...place, c: mixRgb(flight.from.c, flight.to.c, mix) };
 }
 
 /** A flight from where a dot is to its next place, bowing further the further it goes. */

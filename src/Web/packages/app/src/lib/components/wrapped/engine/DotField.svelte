@@ -6,8 +6,9 @@
 <script lang="ts">
   import { prefersReducedMotion } from "svelte/motion";
   import { registry as sharedRegistry, type BuildContext, type FieldDot, type Registry, type Target } from "./dot-field.svelte.js";
-  import { DotBatches, RESTING_FRAME_MS, restingColours, rgbText, settleAt } from "./dot-batch.js";
-  import { makeStars, planFlight, stateAt, type DotState, type Flight, type Motion, type Rgb } from "./field.js";
+  import { DotBatches, RESTING_FRAME_MS, colourAt, flightColours, settleAt } from "./dot-batch.js";
+  import { makeStars, placeAt, planFlight, stateAt, type DotPlace, type DotState, type Flight, type Motion, type Rgb } from "./field.js";
+  import { FrameBudget } from "./frame-budget.js";
   import { readPaints, type Paint } from "./paints.js";
 
   interface Props {
@@ -44,11 +45,14 @@
   let flights: Flight[] = [];
   let startedAt = 0;
   let restsAt = 0;
-  let resting = restingColours([]);
+  let colours = flightColours([]);
   let flightMotion: Motion = "fly";
   let paints: Partial<Record<Paint, Rgb>> = {};
   /** Starts the draw loop again after it stopped at rest. */
   let wake = () => {};
+  const budget = new FrameBudget();
+  /** Once a device falls behind: the canvas at 1x and the field at rest drawn less often, for the rest of the story. */
+  let cheap = false;
 
   function starState(i: number): DotState {
     const s = stars[i]!;
@@ -91,7 +95,7 @@
     flights = next;
     startedAt = now;
     restsAt = now + settleAt(next, motion);
-    resting = restingColours(next);
+    colours = flightColours(next);
     flightMotion = motion;
     wake();
   }
@@ -123,16 +127,21 @@
     const starFade = Math.max(0, 1 - light * 1.25);
     let frame = 0;
 
+    // Setting a canvas's size clears it and its context even when the size is the same.
     const resize = () => {
-      const dpr = Math.min(2, devicePixelRatio || 1);
-      cv.width = Math.round(innerWidth * dpr);
-      cv.height = Math.round(innerHeight * dpr);
+      const dpr = cheap ? 1 : Math.min(2, devicePixelRatio || 1);
+      const width = Math.round(innerWidth * dpr);
+      const height = Math.round(innerHeight * dpr);
+      if (cv.width !== width || cv.height !== height) {
+        cv.width = width;
+        cv.height = height;
+      }
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
 
     /** Where and how bright a dot is drawn this frame; one object, reused for every dot. */
     const at = { a: 0, x: 0, y: 0 };
-    const breathe = (i: number, flight: Flight, time: number, st: DotState) => {
+    const breathe = (i: number, flight: Flight, time: number, st: DotPlace) => {
       const s = stars[i]!;
       at.a = st.a;
       at.x = st.x;
@@ -147,50 +156,53 @@
       return at;
     };
 
+    const batches = new DotBatches();
+    // One fill per dot: the GPU draws a lone circle quickly, but one path of many circles slowly.
+    const fill = () => {
+      batches.forEach((colour, alpha, xyr) => {
+        g.globalAlpha = alpha;
+        g.fillStyle = colours.colours[colour]!;
+        for (let k = 0; k < xyr.length; k += 3) {
+          g.beginPath();
+          g.arc(xyr[k]!, xyr[k + 1]!, xyr[k + 2]!, 0, Math.PI * 2);
+          g.fill();
+        }
+      });
+    };
+
+    const place: DotPlace = { x: 0, y: 0, r: 0, a: 0 };
     const drawFlying = (time: number, elapsed: number) => {
+      batches.reset(colours.colours.length);
       for (let i = 0; i < flights.length; i++) {
         if (!stars[i]) continue;
         const flight = flights[i]!;
-        const st = stateAt(flight, elapsed, flightMotion);
-        const { a, x, y } = breathe(i, flight, time, st);
-        if (a < 0.01) continue;
-        g.globalAlpha = a;
-        g.fillStyle = rgbText(st.c);
-        g.beginPath();
-        g.arc(x, y, Math.max(0.3, st.r), 0, Math.PI * 2);
-        g.fill();
+        const mix = placeAt(place, flight, elapsed, flightMotion);
+        const { a, x, y } = breathe(i, flight, time, place);
+        batches.add(colourAt(colours, i, mix), a, x, y, Math.max(0.3, place.r));
       }
+      fill();
     };
 
-    const batches = new DotBatches();
     const drawResting = (time: number) => {
-      batches.reset(resting.colours.length);
+      batches.reset(colours.colours.length);
       for (let i = 0; i < flights.length; i++) {
         if (!stars[i]) continue;
         const flight = flights[i]!;
         const { a, x, y } = breathe(i, flight, time, flight.to);
-        batches.add(resting.index[i] ?? 0, a, x, y, Math.max(0.3, flight.to.r));
+        batches.add(colourAt(colours, i, 1), a, x, y, Math.max(0.3, flight.to.r));
       }
-      batches.forEach((colour, alpha, xyr) => {
-        g.globalAlpha = alpha;
-        g.fillStyle = resting.colours[colour]!;
-        g.beginPath();
-        for (let k = 0; k < xyr.length; k += 3) {
-          const x = xyr[k]!;
-          const y = xyr[k + 1]!;
-          const r = xyr[k + 2]!;
-          g.moveTo(x + r, y);
-          g.arc(x, y, r, 0, Math.PI * 2);
-        }
-        g.fill();
-      });
+      fill();
     };
 
     let drawnAt = -Infinity;
     const draw = (now: number) => {
       frame = 0;
+      if (!cheap && budget.frame(now)) {
+        cheap = true;
+        resize();
+      }
       const atRest = now >= restsAt;
-      if (atRest && !reduced && now - drawnAt < RESTING_FRAME_MS) {
+      if (atRest && !reduced && now - drawnAt < (cheap ? RESTING_FRAME_MS * 2 : RESTING_FRAME_MS)) {
         frame = requestAnimationFrame(draw);
         return;
       }

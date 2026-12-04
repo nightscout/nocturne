@@ -75,6 +75,8 @@
   const current = $derived(Math.max(0, Math.min(index, entries.length - 1)));
   const entry = $derived(entries[current]);
   const look = $derived(CHAPTERS[entry?.chapter ?? "Cover"]);
+  /** The story's horizon palettes in the order its chapters come. */
+  const palettes = $derived([...new Set(entries.map((e) => CHAPTERS[e.chapter].palette))]);
 
   let progress = $state(0);
   let held = $state(false);
@@ -189,7 +191,7 @@
 <svelte:document onvisibilitychange={() => (hidden = document.hidden)} />
 
 <div class="wrapped-story dark" data-sky={look.sky.light >= 0.25 ? "dawn" : "night"} style:--chapter-accent={look.accent}>
-  <Sky chapter={entry?.chapter ?? "Cover"} />
+  <Sky chapter={entry?.chapter ?? "Cover"} ahead={palettes} />
   <DotField slide={entry} {dots} {days} {rangeLowMgdl} {rangeHighMgdl} light={look.sky.light} {registry} />
 
   <main class="frame" bind:this={root} tabindex="-1" aria-label="Your {year}">
