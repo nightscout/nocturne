@@ -344,6 +344,84 @@ describe("hooks — the status probe", () => {
   });
 });
 
+describe("hooks — the wrapped host", () => {
+  const WRAPPED = "wrapped.nocturne.test";
+  const PAGE_ROUTE = "/(wrapped-public)/wrapped-link/[token=wrappedToken]";
+  const TOKEN = "0123456789abcdef";
+
+  beforeEach(() => vi.stubEnv("BASE_DOMAIN", "nocturne.test"));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("serves its public page with no session check, no status probe and no credential", async () => {
+    getStatus.mockResolvedValue(ready);
+    const event = requestEvent(WRAPPED, `/${TOKEN}`, signedIn, PAGE_ROUTE);
+    const { response } = await run(event);
+
+    expect(await response.text()).toBe("page");
+    expect(getSession).not.toHaveBeenCalled();
+    expect(event.locals.statusProbe).toBeUndefined();
+    const pageClient = clientOptions.at(-1);
+    expect(pageClient?.accessToken).toBeUndefined();
+    expect(pageClient?.refreshToken).toBeUndefined();
+    expect(pageClient?.extraHeaders?.["X-Forwarded-Host"]).toBe(WRAPPED);
+    expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
+  });
+
+  it("answers every app page and remote function with an empty 404 and asks the API nothing", async () => {
+    for (const [path, route] of [
+      ["/", "/(authenticated)"],
+      ["/settings/sharing", "/(authenticated)/settings/sharing"],
+      ["/auth/login", "/(unauthenticated)/auth/login"],
+      ["/_app/remote/x/getStory", null],
+    ] as const) {
+      const { response } = await run(requestEvent(WRAPPED, path, signedIn, route));
+      expect(response.status, path).toBe(404);
+      expect(await response.text(), path).toBe("");
+    }
+    expect(getSession).not.toHaveBeenCalled();
+    expect(getStatus).not.toHaveBeenCalled();
+  });
+
+  it("proxies only reads of the public prefix, without the cookie or the Authorization header", async () => {
+    const upstream = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", upstream);
+    const withCredentials = (path: string, method = "GET") => {
+      const event = requestEvent(WRAPPED, path, signedIn, null);
+      return Object.assign(event, {
+        request: new Request(`https://${WRAPPED}${path}`, {
+          method,
+          headers: { "x-forwarded-host": WRAPPED, cookie: "nocturne-at=secret", authorization: "Bearer secret" },
+        }),
+      });
+    };
+
+    const read = await run(withCredentials(`/api/v4/public/wrapped/${TOKEN}`));
+    expect(read.response.status).toBe(200);
+    const [url, init] = upstream.mock.calls[0]! as unknown as [string, RequestInit];
+    expect(url).toBe(`http://api.test/api/v4/public/wrapped/${TOKEN}`);
+    const sent = new Headers(init.headers);
+    expect(sent.has("cookie")).toBe(false);
+    expect(sent.has("authorization")).toBe(false);
+    expect(sent.get("x-forwarded-host")).toBe(WRAPPED);
+
+    upstream.mockClear();
+    for (const [path, method] of [["/api/v4/entries", "GET"], ["/api/v1/entries.json", "GET"], [`/api/v4/public/wrapped/${TOKEN}`, "POST"]]) {
+      const { response } = await run(withCredentials(path!, method));
+      expect(response.status, `${method} ${path}`).toBe(404);
+    }
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("serves the public route and the public prefix on no other host", async () => {
+    getStatus.mockResolvedValue(ready);
+    const page = await run(requestEvent(freshHost(), `/${TOKEN}`, signedIn, PAGE_ROUTE));
+    expect(page.response.status).toBe(404);
+
+    const share = await run(requestEvent(`${TOKEN}.share.nocturne.test`, `/api/v4/public/wrapped/${TOKEN}`, {}, null));
+    expect(share.response.status).toBe(404);
+  });
+});
+
 describe("hooks — response headers", () => {
   it("puts the security headers on a page and on a redirect", async () => {
     getStatus.mockResolvedValue(ready);

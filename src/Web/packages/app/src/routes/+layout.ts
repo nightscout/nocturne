@@ -14,6 +14,7 @@ import {
     type SupportedLocale,
 } from '#lib/stores/appearance-store.svelte.js'
 import { updateDisplayPreferences } from '#lib/api/user-preferences.remote.js'
+import { authInterceptorState } from '#lib/api/auth-interceptor.js'
 // so that the loaders are registered, only here, not required in nested ones (below)
 import '../../../../locales/main.loader.svelte.js'
 import '../../../../locales/js.loader.js'
@@ -33,10 +34,12 @@ export const load: LayoutLoad = async ({ url, data }) => {
     if (browser) {
         // The cookie domain is not registered on a share host. The preference cookie spans the
         // base domain, and the appearance rendered there is the link owner's rather than the
-        // viewer's, so a widened write would push it onto the viewer's own tenant.
-        if (!data?.isShareHost) {
+        // viewer's, so a widened write would push it onto the viewer's own tenant. The wrapped
+        // host is the same: its viewer's cookies belong to the viewer's own sites.
+        if (!data?.isShareHost && !data?.isWrappedHost) {
             registerPreferenceCookieDomain(data?.baseDomain)
         }
+        authInterceptorState.setBaseDomain(data?.baseDomain)
         // Only a viewer with an account has a subject for the backend to save to; a layout
         // reload that loses the account withdraws the callback rather than leaving it behind.
         registerPreferencesWriteThrough(

@@ -41,6 +41,10 @@ async function resolveTenantPresentation(
 export const load: LayoutServerLoad = async ({ locals, request, cookies, depends }) => {
   depends(SHELL_DATA_KEY);
 
+  // The wrapped host has no tenant, no session and no owner whose presentation to show, so this
+  // load asks the API nothing there.
+  if (locals.isWrappedHost) return anonymousLayoutData(cookies);
+
   // Tenant identity is resolved here, from the request host against BASE_DOMAIN,
   // so the browser never has to guess it by counting hostname labels. A share
   // host carries a token rather than a slug, so it has no tenant to name, and a
@@ -100,5 +104,34 @@ export const load: LayoutServerLoad = async ({ locals, request, cookies, depends
     // Read here rather than from document.cookie so the login form renders its "Last used" badge
     // in the server markup, and the buttons don't reorder under the visitor on hydration.
     lastSignIn: parseLastSignIn(cookies.get(AUTH_COOKIE_NAMES.lastSignIn)),
+    isWrappedHost: false,
   };
 };
+
+/** The root layout's data with no viewer, tenant or presentation behind it. */
+function anonymousLayoutData(cookies: { get(name: string): string | undefined }) {
+  return {
+    displayPreferences: [],
+    displayLanguage: resolveLanguage(null, cookies.get(LANGUAGE_COOKIE_NAME)),
+    serverPreferences: null,
+    tenantPreferences: null,
+    user: null,
+    isAuthenticated: false,
+    hasAccount: false,
+    isShareHost: false,
+    effectivePermissions: [],
+    limitTo24Hours: false,
+    refusedAsDemoSubject: false,
+    refusedStaffWritesAsDemoSubject: false,
+    demoPersona: null,
+    isPlatformAdmin: false,
+    isPlatformAccessGrant: false,
+    isHandedOffSession: false,
+    tenantSlug: null,
+    tenantless: false,
+    baseDomain: process.env.BASE_DOMAIN ?? null,
+    dashboardSlugs: [],
+    lastSignIn: null,
+    isWrappedHost: true,
+  };
+}
