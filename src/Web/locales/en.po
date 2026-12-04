@@ -402,6 +402,7 @@ msgstr "N"
 #: src/lib/components/reports/print/ReportPrintHeader.svelte
 #: src/lib/components/trackers/ReservoirReportDialog.svelte
 #: src/lib/components/wrapped/engine/CodaLayout.svelte
+#: src/lib/components/wrapped/public/PublicCard.svelte
 #: src/routes/(authenticated)/compatibility/+page.svelte
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
@@ -581,6 +582,7 @@ msgstr "Verification code"
 #: src/lib/components/treatments/TreatmentFoodSelectorDialog.svelte
 #: src/lib/components/ui/confirm-dialog/confirm-dialog.svelte
 #: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
+#: src/lib/components/wrapped/share/ShareDialog.svelte
 #: src/lib/forms/FormActions.svelte
 #: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
 #: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
@@ -20148,6 +20150,7 @@ msgstr "Failed to load preview"
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 #: src/lib/components/members/GuestLinksSection.svelte
+#: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "Copy link"
 msgstr "Copy link"
 
@@ -21297,6 +21300,7 @@ msgid "No stage data recorded for this session."
 msgstr "No stage data recorded for this session."
 
 #: src/routes/(authenticated)/AuthenticatedLayoutHarness.test.svelte
+#: src/routes/RootLayoutHarness.test.svelte
 msgid "page content"
 msgstr "page content"
 
@@ -30920,6 +30924,7 @@ msgid "Critical alert"
 msgstr "Critical alert"
 
 #: src/routes/(unauthenticated)/setup/(guided)/[item]/+page.ts
+#: src/routes/(wrapped-public)/wrapped-link/[token=wrappedToken]/+page.server.ts
 msgid "Not found"
 msgstr "Not found"
 
@@ -39151,6 +39156,7 @@ msgid "Could not save the setting. Try again."
 msgstr "Could not save the setting. Try again."
 
 #: src/lib/components/teams/InviteDialog.svelte
+#: src/lib/components/wrapped/share/ShareDialog.svelte
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
 msgid "Could not make the link. Try again."
 msgstr "Could not make the link. Try again."
@@ -42370,7 +42376,7 @@ msgid "<0/> Open the matching report"
 msgstr "<0/> Open the matching report"
 
 #: src/lib/components/reports/custom/CustomReportRun.svelte
-#: src/lib/components/wrapped/share/ShareButton.svelte
+#: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "Making the image"
 msgstr "Making the image"
 
@@ -42589,6 +42595,7 @@ msgstr "<0/> Edit a copy"
 msgid "More actions"
 msgstr "More actions"
 
+#: src/lib/components/members/WrappedLinksSection.svelte
 #: src/routes/(authenticated)/reports/custom/[id]/+page.svelte
 msgid "<0/> Copy link"
 msgstr "<0/> Copy link"
@@ -52853,6 +52860,7 @@ msgid "not OK, so Nocturne does not use the glucose value"
 msgstr "not OK, so Nocturne does not use the glucose value"
 
 #: src/lib/components/alerts/receipts.svelte.ts
+#: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "Public link"
 msgstr "Public link"
 
@@ -55827,8 +55835,6 @@ msgstr "Slide {0} of {1}: {2}"
 
 #. 0: year
 #. 0: year
-#. 0: year
-#: src/lib/components/wrapped/engine/StoryPlayer.svelte
 #: src/lib/components/wrapped/engine/StoryPlayer.svelte
 #: src/lib/components/wrapped/share/card-text.svelte.ts
 msgid "Your {0}"
@@ -55899,48 +55905,48 @@ msgstr "See what went well in {0}."
 msgid "Dismiss year in review"
 msgstr "Dismiss year in review"
 
-#: src/lib/components/wrapped/share/ShareButton.svelte
+#: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "Could not make the image. Try again."
 msgstr "Could not make the image. Try again."
 
-#: src/lib/components/wrapped/share/ShareButton.svelte
+#: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "Image shared."
 msgstr "Image shared."
 
-#: src/lib/components/wrapped/share/ShareButton.svelte
+#: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "Could not share the image. Save it, then share it from your files."
 msgstr "Could not share the image. Save it, then share it from your files."
 
-#: src/lib/components/wrapped/share/ShareButton.svelte
+#: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "<0/> Share your card"
 msgstr "<0/> Share your card"
 
-#: src/lib/components/wrapped/share/ShareButton.svelte
-#: src/lib/components/wrapped/share/ShareButton.svelte
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+#: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "Share this slide"
 msgstr "Share this slide"
 
-#: src/lib/components/wrapped/share/ShareButton.svelte
+#: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "Share your card"
 msgstr "Share your card"
 
-#: src/lib/components/wrapped/share/ShareButton.svelte
+#: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "The image shows only what this card shows."
 msgstr "The image shows only what this card shows."
 
-#: src/lib/components/wrapped/share/ShareButton.svelte
+#: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "The image shows only what this slide shows."
 msgstr "The image shows only what this slide shows."
 
-#: src/lib/components/wrapped/share/ShareButton.svelte
+#: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "The image is ready"
 msgstr "The image is ready"
 
-#: src/lib/components/wrapped/share/ShareButton.svelte
+#: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "<0/> Share"
 msgstr "<0/> Share"
 
-#: src/lib/components/wrapped/share/ShareButton.svelte
+#: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "<0/> Save image"
 msgstr "<0/> Save image"
 
@@ -56261,7 +56267,9 @@ msgstr "{0} followed along this year."
 msgid "Your setup, {0}"
 msgstr "Your setup, {0}"
 
+#. 0: link.year
 #. 0: year
+#: src/lib/components/members/WrappedLinksSection.svelte
 #: src/lib/components/wrapped/share/card-text.svelte.ts
 msgid "Your {0} in review"
 msgstr "Your {0} in review"
@@ -58118,3 +58126,347 @@ msgstr "Compared range: {0}, {1}."
 #: src/routes/(authenticated)/reports/loop-analysis/recurring-events/+page.svelte
 msgid "Cannot load the recurring events"
 msgstr "Cannot load the recurring events"
+
+#: src/lib/components/members/WrappedLinksSection.svelte
+msgid "One slide"
+msgstr "One slide"
+
+#: src/lib/components/members/WrappedLinksSection.svelte
+msgid "Could not delete the link. Try again."
+msgstr "Could not delete the link. Try again."
+
+#: src/lib/components/members/WrappedLinksSection.svelte
+msgid "Sign in again to see the year in review links."
+msgstr "Sign in again to see the year in review links."
+
+#: src/lib/components/members/WrappedLinksSection.svelte
+#: src/lib/components/members/WrappedLinksSection.svelte
+msgid "<0/> Year in review links"
+msgstr "<0/> Year in review links"
+
+#: src/lib/components/members/WrappedLinksSection.svelte
+msgid "Anyone with one of these links can see what it shows."
+msgstr "Anyone with one of these links can see what it shows."
+
+#: src/lib/components/members/WrappedLinksSection.svelte
+msgid "Could not load the year in review links."
+msgstr "Could not load the year in review links."
+
+#: src/lib/components/members/WrappedLinksSection.svelte
+msgid "Full story"
+msgstr "Full story"
+
+#: src/lib/components/members/WrappedLinksSection.svelte
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Image"
+msgstr "Image"
+
+#: src/lib/components/members/WrappedLinksSection.svelte
+msgid "Ended"
+msgstr "Ended"
+
+#: src/lib/components/members/WrappedLinksSection.svelte
+msgid "Deleted"
+msgstr "Deleted"
+
+#. 0: formatMediumDate(link.createdAt); 1: link.createdByName
+#: src/lib/components/members/WrappedLinksSection.svelte
+msgid "Made on {0} by {1}"
+msgstr "Made on {0} by {1}"
+
+#. 0: formatMediumDate(link.createdAt)
+#: src/lib/components/members/WrappedLinksSection.svelte
+msgid "Made on {0}"
+msgstr "Made on {0}"
+
+#. 0: formatMediumDate(parseIsoDate(link.endsOn))
+#: src/lib/components/members/WrappedLinksSection.svelte
+msgid "Ended on {0}"
+msgstr "Ended on {0}"
+
+#. 0: formatMediumDate(link.revokedAt)
+#: src/lib/components/members/WrappedLinksSection.svelte
+msgid "Deleted on {0}"
+msgstr "Deleted on {0}"
+
+#. 0: formatMediumDate(parseIsoDate(link.endsOn))
+#: src/lib/components/members/WrappedLinksSection.svelte
+msgid "Stops working on {0}"
+msgstr "Stops working on {0}"
+
+#: src/lib/components/members/WrappedLinksSection.svelte
+#: src/lib/components/members/WrappedLinksSection.svelte
+msgid "Delete link"
+msgstr "Delete link"
+
+#: src/lib/components/members/WrappedLinksSection.svelte
+msgid "<0/> Delete link"
+msgstr "<0/> Delete link"
+
+#: src/lib/components/members/WrappedLinksSection.svelte
+msgid "Delete this link? The link stops working within 10 minutes. Sites where people posted the link can keep showing their copy of the image."
+msgstr "Delete this link? The link stops working within 10 minutes. Sites where people posted the link can keep showing their copy of the image."
+
+#: src/routes/(wrapped-public)/wrapped-link/[token=wrappedToken]/+error.svelte
+msgid "Link not working"
+msgstr "Link not working"
+
+#: src/routes/(wrapped-public)/wrapped-link/[token=wrappedToken]/+error.svelte
+msgid "This link is not working"
+msgstr "This link is not working"
+
+#: src/routes/(wrapped-public)/wrapped-link/[token=wrappedToken]/+error.svelte
+msgid "Possible causes: the person who shared the link deleted it, or the link is past its end date. The service can also be temporarily unavailable."
+msgstr "Possible causes: the person who shared the link deleted it, or the link is past its end date. The service can also be temporarily unavailable."
+
+#: src/routes/(wrapped-public)/wrapped-link/[token=wrappedToken]/+error.svelte
+msgid "Ask the person who shared it for a new link."
+msgstr "Ask the person who shared it for a new link."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Making the link"
+msgstr "Making the link"
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "The link is ready"
+msgstr "The link is ready"
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Your site has 100 links that work. Delete a link in the settings, then try again."
+msgstr "Your site has 100 links that work. Delete a link in the settings, then try again."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "This slide cannot have a public link."
+msgstr "This slide cannot have a public link."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "The server did not accept the images."
+msgstr "The server did not accept the images."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Your year in review is too large for a public link."
+msgstr "Your year in review is too large for a public link."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Your year in review is not open now."
+msgstr "Your year in review is not open now."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "There is not enough data for a year in review."
+msgstr "There is not enough data for a year in review."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Your access shows only the last 24 hours, so you cannot make a public link."
+msgstr "Your access shows only the last 24 hours, so you cannot make a public link."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "You cannot make a public link from a shared link."
+msgstr "You cannot make a public link from a shared link."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "You cannot see glucose data, so you cannot make a public link."
+msgstr "You cannot see glucose data, so you cannot make a public link."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Set a time zone in the settings, then try again."
+msgstr "Set a time zone in the settings, then try again."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Your access to this site ends on a date, so you cannot make a public link."
+msgstr "Your access to this site ends on a date, so you cannot make a public link."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "You have access to this site only through a team, so you cannot make a public link."
+msgstr "You have access to this site only through a team, so you cannot make a public link."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "The demo cannot make public links."
+msgstr "The demo cannot make public links."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "You cannot see reports, so you cannot make a public link."
+msgstr "You cannot see reports, so you cannot make a public link."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "The images are too large for a public link."
+msgstr "The images are too large for a public link."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "You cannot make a public link."
+msgstr "You cannot make a public link."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Image copied."
+msgstr "Image copied."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Could not copy the image. Save it instead."
+msgstr "Could not copy the image. Save it instead."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Could not share the link. Copy it instead."
+msgstr "Could not share the link. Copy it instead."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Could not make the images. Try again."
+msgstr "Could not make the images. Try again."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Enter only the name of the server, for example mastodon.social."
+msgstr "Enter only the name of the server, for example mastodon.social."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "<0/> Share your whole year"
+msgstr "<0/> Share your whole year"
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Share your year in review"
+msgstr "Share your year in review"
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Image format"
+msgstr "Image format"
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Story (9:16)"
+msgstr "Story (9:16)"
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Post (4:5)"
+msgstr "Post (4:5)"
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "<0/> Copy image"
+msgstr "<0/> Copy image"
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Sign in again to make a public link."
+msgstr "Sign in again to make a public link."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "The preview that other sites show for the link"
+msgstr "The preview that other sites show for the link"
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Link copied"
+msgstr "Link copied"
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "<0/> Share link"
+msgstr "<0/> Share link"
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Post the link on"
+msgstr "Post the link on"
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Mastodon"
+msgstr "Mastodon"
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Change Mastodon server"
+msgstr "Change Mastodon server"
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Your Mastodon server"
+msgstr "Your Mastodon server"
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Post on Mastodon"
+msgstr "Post on Mastodon"
+
+#. 0: dayMonthYearText(parseIsoDate(linkEndDay(link.year ?? year)))
+#. 0: endDay
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "The link stops working on {0}."
+msgstr "The link stops working on {0}."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Loading your links"
+msgstr "Loading your links"
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Could not get what the link shows. Try again later."
+msgstr "Could not get what the link shows. Try again later."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Loading what the link shows"
+msgstr "Loading what the link shows"
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Make a link that anyone can open, then post it."
+msgstr "Make a link that anyone can open, then post it."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "<0/> Make a public link"
+msgstr "<0/> Make a public link"
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Make a public link to your year in review"
+msgstr "Make a public link to your year in review"
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Make a public link to this image"
+msgstr "Make a public link to this image"
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Anyone with the link can play your full year in review."
+msgstr "Anyone with the link can play your full year in review."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "Anyone with the link can see this image. It shows only what this slide shows."
+msgstr "Anyone with the link can see this image. It shows only what this slide shows."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "It shows glucose values, insulin and meal counts, the devices you use, and dates and times from your year. It also shows your steps, heart rate and sleep times, and how many people help you and answer your alerts."
+msgstr "It shows glucose values, insulin and meal counts, the devices you use, and dates and times from your year. It also shows your steps, heart rate and sleep times, and how many people help you and answer your alerts."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "It does not show your name or the names of the people who help you."
+msgstr "It does not show your name or the names of the people who help you."
+
+#. 0: endDay
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "The link stops working on {0}. You can delete it before then."
+msgstr "The link stops working on {0}. You can delete it before then."
+
+#: src/lib/components/wrapped/share/ShareDialog.svelte
+msgid "<0/> Make public link"
+msgstr "<0/> Make public link"
+
+#: src/lib/components/wrapped/public/public-text.svelte.ts
+msgid "A shared year in review"
+msgstr "A shared year in review"
+
+#. 0: year
+#: src/lib/components/wrapped/public/public-text.svelte.ts
+msgid "A year in review: {0}"
+msgstr "A year in review: {0}"
+
+#: src/lib/components/wrapped/public/public-text.svelte.ts
+msgid "See a year of glucose data as a short story."
+msgstr "See a year of glucose data as a short story."
+
+#: src/lib/components/wrapped/public/public-text.svelte.ts
+msgid "A card from a year in review."
+msgstr "A card from a year in review."
+
+#. 0: year
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "My {0} in review"
+msgstr "My {0} in review"
+
+#: src/lib/components/wrapped/public/CallToAction.svelte
+#: src/lib/components/wrapped/public/PublicStory.svelte
+msgid "Make your own year in review"
+msgstr "Make your own year in review"
+
+#: src/lib/components/wrapped/public/CallToAction.svelte
+msgid "Nocturne keeps your glucose data and makes a review of each year."
+msgstr "Nocturne keeps your glucose data and makes a review of each year."
+
+#: src/lib/components/wrapped/public/CallToAction.svelte
+msgid "Get Nocturne"
+msgstr "Get Nocturne"
