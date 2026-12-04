@@ -36,6 +36,7 @@
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { rangeSummaryResources } from "#lib/hooks/range-summary-resources.js";
   import { bg, bgLabel, bgRange, formatMediumDateTime, formatNumber } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
 
   // Format a nullable mg/dL value in the user's preferred units, or em dash if absent.
@@ -103,7 +104,7 @@
           { label: "Above range", value: (tir?.aboveRange ?? 0).toFixed(1), unit: "%", note: goals.note(STRIP_FACTS.timeAbove, analysisResource.date, "Target: <25%") },
           { label: a1cLabel(true), value: formatA1cValue(variability?.estimatedA1cDisplay), unit: a1cUnitLabel(), note: variability?.a1cTarget ? `Target: <${formatA1c(variability.a1cTarget)}` : undefined, },
           { label: "CV", value: variability?.coefficientOfVariation?.toFixed(0) ?? "–", unit: "%", note: goals.note(STRIP_FACTS.cv, analysisResource.date, variability?.coefficientOfVariationTarget != null ? `Target: ≤${variability.coefficientOfVariationTarget}%` : undefined) },
-          { label: "Average", value: String(bgOr(stats?.mean)), unit: bgLabel(), note: goals.note(STRIP_FACTS.mean, analysisResource.date, `Over ${dayCount} days`) },
+          { label: "Average", value: String(bgOr(stats?.mean)), unit: bgLabel(), note: goals.note(STRIP_FACTS.mean, analysisResource.date, plural(dayCount, ["Over # day", "Over # days"])) },
         ]}
       />
 

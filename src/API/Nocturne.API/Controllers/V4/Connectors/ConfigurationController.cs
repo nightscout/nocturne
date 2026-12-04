@@ -343,13 +343,11 @@ public class ConfigurationController : ControllerBase
     }
 
     private ActionResult ValidationRefusal(IEnumerable<(string Field, string Message)> errors) =>
-        ValidationProblem(new ValidationProblemDetails(errors
-            .GroupBy(error => error.Field)
-            .ToDictionary(group => group.Key, group => group.Select(error => error.Message).ToArray()))
-        {
-            Title = "Configuration validation failed",
-            Status = StatusCodes.Status400BadRequest,
-        });
+        this.BadRequestValidationProblem(
+            errors
+                .GroupBy(error => error.Field)
+                .ToDictionary(group => group.Key, group => group.Select(error => error.Message).ToArray()),
+            "Configuration validation failed");
 
     /// <summary>
     /// Validates the configuration against the connector's schema, as each refused field and why.
@@ -596,7 +594,7 @@ public class ConfigurationController : ControllerBase
         catch (SecretEncryptionNotConfiguredException ex)
         {
             _logger.LogWarning(ex, "Failed to save secrets - encryption not configured");
-            return this.BadRequestProblem("Secrets cannot be saved until secret encryption is configured.");
+            return this.SecretEncryptionNotConfiguredProblem();
         }
     }
 

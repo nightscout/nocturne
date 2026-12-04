@@ -377,7 +377,7 @@ public sealed class ExternalNotificationServiceTests : IDisposable
 
     private static TenantMemberRecord Member(Guid subjectId, string role) => new(
         Guid.NewGuid(), Tenant, subjectId, role, role, SubjectIsActive: true, IsSystemSubject: false,
-        IsDemoSubject: false, IsPlatformAdmin: false, HasConfirmedEmail: false,
+        IsDemoSubject: false, SubjectKind: Nocturne.Core.Models.Authorization.SubjectKind.Local, HomeServer: null, IsPlatformAdmin: false, HasConfirmedEmail: false,
         Roles: [new TenantMemberRoleRecord(Guid.NewGuid(), role, role, RoleSeeds.Permissions[role])],
         DirectPermissions: null, Label: null, Username: null, LimitTo24Hours: false, AccessEndsAt: null,
         LastUsedAt: null, CreatedFromInviteId: null, SysCreatedAt: DateTime.UtcNow, Reasons: []);

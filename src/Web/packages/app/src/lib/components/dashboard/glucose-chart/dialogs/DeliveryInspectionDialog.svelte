@@ -27,6 +27,7 @@
     profileName?: string;
     activityStates?: string[];
     iob?: number;
+    noInsulinActionTime?: boolean;
     isStaleBasal: boolean;
     dataSource?: string;
     glucoseData: { time: Date; sgv: number; color: string }[];
@@ -52,6 +53,7 @@
     profileName,
     activityStates,
     iob,
+    noInsulinActionTime = false,
     isStaleBasal,
     dataSource,
     glucoseData,
@@ -244,6 +246,11 @@
       <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
         <span class="text-muted-foreground">IOB</span>
         <span class="font-medium">{iob.toFixed(2)} U</span>
+      </div>
+    {:else if noInsulinActionTime}
+      <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
+        <span class="text-muted-foreground">IOB</span>
+        <span class="font-medium">No insulin action time</span>
       </div>
     {/if}
 

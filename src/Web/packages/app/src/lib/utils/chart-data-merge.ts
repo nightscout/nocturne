@@ -119,7 +119,6 @@ export function mergeChartData(
 		// glucoseYMax, which the server sizes to the max SGV it was asked for — the
 		// streamed half can carry a higher excursion, and the chart's yDomain clips
 		// anything above it.
-		defaultBasalRate: initial.defaultBasalRate,
 		thresholds: {
 			...initial.thresholds,
 			glucoseYMax: Math.max(
@@ -129,10 +128,11 @@ export function mergeChartData(
 		},
 
 		// Take the max values from either dataset
-		maxIob: Math.max(initial.maxIob ?? 0, historical.maxIob ?? 0),
-		minIob: Math.min(initial.minIob ?? 0, historical.minIob ?? 0),
-		maxCob: Math.max(initial.maxCob ?? 0, historical.maxCob ?? 0),
-		maxBasalRate: Math.max(initial.maxBasalRate ?? 0, historical.maxBasalRate ?? 0),
+		maxIob: Math.max(initial.maxIob, historical.maxIob),
+		minIob: Math.min(initial.minIob, historical.minIob),
+		maxCob: Math.max(initial.maxCob, historical.maxCob),
+		noInsulinActionTime: initial.noInsulinActionTime || historical.noInsulinActionTime,
+		maxBasalRate: Math.max(initial.maxBasalRate, historical.maxBasalRate),
 	};
 }
 
@@ -260,11 +260,11 @@ export function replaceWindow(
 		tempBasalSpans: swapSpans(current.tempBasalSpans, recent.tempBasalSpans),
 		basalDeliverySpans: swapSpans(current.basalDeliverySpans, recent.basalDeliverySpans),
 		lastPumpSyncMills: latestOf(current.lastPumpSyncMills, recent.lastPumpSyncMills),
-		defaultBasalRate: current.defaultBasalRate,
 		thresholds: { ...current.thresholds, glucoseYMax },
-		maxIob: peak(recent.maxIob ?? 0, iobSeries.map((p) => p.value)),
-		minIob: trough(recent.minIob ?? 0, iobSeries.map((p) => p.value)),
-		maxCob: peak(recent.maxCob ?? 0, cobSeries.map((p) => p.value)),
-		maxBasalRate: peak(recent.maxBasalRate ?? 0, basalSeries.map((p) => p.rate ?? undefined)),
+		maxIob: peak(recent.maxIob, iobSeries.map((p) => p.value)),
+		minIob: trough(recent.minIob, iobSeries.map((p) => p.value)),
+		maxCob: peak(recent.maxCob, cobSeries.map((p) => p.value)),
+		noInsulinActionTime: iobSeries.some((p) => p.value === null),
+		maxBasalRate: peak(recent.maxBasalRate, basalSeries.map((p) => p.rate ?? undefined)),
 	};
 }

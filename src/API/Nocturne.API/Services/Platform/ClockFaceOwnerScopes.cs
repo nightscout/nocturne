@@ -34,7 +34,7 @@ public static class ClockFaceOwnerScopes
         return GrantCeiling.Of(
                 sum,
                 membership.Direct,
-                MemberScopeResolver.Resolve(sum.EffectivePermissions, AuthType.SessionCookie, noCredentialLimit),
+                MemberScopeResolver.ResolveForMember(sum.EffectivePermissions),
                 MemberScopeResolver.IsHistoryClamped(
                     credentialLimitTo24Hours: false, sum.LimitTo24Hours, sum.EffectivePermissions),
                 AuthType.SessionCookie,

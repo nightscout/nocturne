@@ -1356,14 +1356,16 @@ public class StateSpanRepository : IStateSpanRepository
     /// <inheritdoc />
     public Task<DateTime?> GetLatestActivityTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default
-    ) => GetLatestStartAsync(source, ActivityCategories, cancellationToken);
+    ) => GetLatestStartAsync(source, ActivityCategories, notAfter, cancellationToken);
 
     /// <inheritdoc />
     public Task<DateTime?> GetLatestNonActivityTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default
-    ) => GetLatestStartAsync(source, NonActivityCategories, cancellationToken);
+    ) => GetLatestStartAsync(source, NonActivityCategories, notAfter, cancellationToken);
 
     /// <summary>
     /// One <c>max</c> probe per category, because an <c>IN</c> list cannot use the min/max index
@@ -1373,6 +1375,7 @@ public class StateSpanRepository : IStateSpanRepository
     private async Task<DateTime?> GetLatestStartAsync(
         string source,
         IReadOnlyList<string> categories,
+        DateTime notAfter,
         CancellationToken cancellationToken
     )
     {
@@ -1380,10 +1383,10 @@ public class StateSpanRepository : IStateSpanRepository
         var arms = categories.Select((_, i) => $$"""
             SELECT max(s.start_timestamp) AS v FROM state_spans s
             WHERE s.tenant_id = {0} AND s.deleted_at IS NULL
-              AND s.source = {1} AND s.category = {{{i + 2}}}
+              AND s.source = {1} AND s.start_timestamp <= {2} AND s.category = {{{i + 3}}}
             """);
         var sql = $"SELECT max(p.v) AS \"Value\" FROM ({string.Join(" UNION ALL ", arms)}) p";
-        object[] parameters = [ctx.TenantId, source, .. categories];
+        object[] parameters = [ctx.TenantId, source, notAfter, .. categories];
         return await ctx.Database
             .SqlQueryRaw<DateTime?>(sql, parameters)
             .SingleAsync(cancellationToken);

@@ -4,6 +4,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 
 namespace Nocturne.Infrastructure.Data.Services;
 
@@ -142,8 +143,12 @@ internal static class TeamReasons
     /// change: a member who holds no team reason has their row for a direct reason, since a row with no
     /// reason is adopted and a lone direct reason that differs from the row is re-synced from it.
     /// </summary>
+    /// <remarks>
+    /// The row holds every role its reasons give, so a membership whose direct reason holds the owner
+    /// role owns the tenant by the one rule (<see cref="TenantOwnerFilter.Owning"/>).
+    /// </remarks>
     private static Task<bool> OwnsAsync(NocturneDbContext db, Guid tenantId, Guid subjectId, DateTime now, CancellationToken ct) =>
-        db.TenantMembers.AsNoTracking().AnyAsync(m =>
+        db.TenantMembers.AsNoTracking().Owning().AnyAsync(m =>
             m.TenantId == tenantId
             && m.SubjectId == subjectId
             && (m.Reasons.Any(r => r.Kind == MembershipReasonKind.Team)
@@ -151,8 +156,7 @@ internal static class TeamReasons
                     r.Kind == MembershipReasonKind.Direct
                     && (r.AccessEndsAt == null || r.AccessEndsAt > now)
                     && r.ReasonRoles.Any(rr => rr.TenantRole.Slug == RoleSeeds.Owner))
-                : (m.AccessEndsAt == null || m.AccessEndsAt > now)
-                    && m.MemberRoles.Any(mr => mr.TenantRole.Slug == RoleSeeds.Owner)),
+                : m.AccessEndsAt == null || m.AccessEndsAt > now),
             ct);
 
     /// <summary>

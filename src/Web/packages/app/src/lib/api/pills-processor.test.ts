@@ -95,8 +95,8 @@ describe("processPillsData – IOB from APS snapshot", () => {
 		expect(result.iob!.source).toBe("AAPS");
 	});
 
-	it("labels Rockit correctly", () => {
-		const snap = makeSnapshot({ aidAlgorithm: AidAlgorithm.Rockit }, NOW, 3);
+	it("labels Rockit's oref snapshots by its data source", () => {
+		const snap = makeSnapshot({ aidAlgorithm: AidAlgorithm.OpenAps, dataSource: "rockit" }, NOW, 3);
 		const result = processPillsData(EMPTY, [snap], EMPTY, EMPTY, null, { now: NOW });
 		expect(result.iob!.source).toBe("Rockit");
 	});

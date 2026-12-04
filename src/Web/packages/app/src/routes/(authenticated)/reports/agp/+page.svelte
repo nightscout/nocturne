@@ -30,6 +30,7 @@
   import { STRIP_FACTS } from "#lib/components/reports/goal-note.svelte.js";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
   import { bg, bgLabel, bgRange, formatMediumDateTime, formatNumber, formatNumericDate } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { rangeSummaryResources } from "#lib/hooks/range-summary-resources.js";
 
@@ -89,7 +90,7 @@
         {formatNumericDate(startDate)} – {formatNumericDate(endDate)}
       </span>
       <span class="text-muted-foreground/50 print:hidden">•</span>
-      <span class="print:hidden">{dayCount} days</span>
+      <span class="print:hidden">{plural(dayCount, ["# day", "# days"])}</span>
       <span class="text-muted-foreground/50 print:hidden">•</span>
       <span>{formatNumber(readingCount)} readings</span>
     </div>

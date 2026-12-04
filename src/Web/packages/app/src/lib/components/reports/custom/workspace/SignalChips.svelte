@@ -26,9 +26,9 @@
   import { signalSwatch } from "./result-colors.js";
   import Swatch from "./Swatch.svelte";
   import type { SignalId } from "./catalogue-vocabulary.js";
+  import { minutesText } from "#lib/utils/count-phrases.svelte.js";
   import {
     comboLabel,
-    minutesText,
     type Workspace,
   } from "./workspace.svelte.js";
 

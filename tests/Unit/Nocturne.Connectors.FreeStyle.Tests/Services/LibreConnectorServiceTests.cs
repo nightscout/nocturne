@@ -68,7 +68,7 @@ public class LibreConnectorServiceTests
 
         result.Success.Should().BeTrue(string.Join("; ", result.Errors));
         fixture.Glucose.Verify(
-            g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Never);
         fixture.Glucose.Verify(
             g => g.PublishSensorGlucoseAsync(
@@ -160,7 +160,7 @@ public class LibreConnectorServiceTests
             graphJson: GraphWithSensor("{\"deviceId\":\"d1\",\"sn\":\"0M0001ABCD\",\"a\":1760000000,\"w\":60,\"pt\":4}"));
         List<DeviceEvent> published = [];
         fixture.Publisher
-            .Setup(p => p.Treatments.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Treatments.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DateTime.UtcNow.AddDays(-1));
         fixture.Publisher
             .Setup(p => p.Device.PublishDeviceEventsAsync(
@@ -227,7 +227,7 @@ public class LibreConnectorServiceTests
                 (records, _, _, _) => glucose.AddRange(records))
             .ReturnsAsync(true);
         fixture.Publisher
-            .Setup(p => p.Treatments.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Treatments.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(clock.GetUtcNow().UtcDateTime.AddDays(-1));
         fixture.Publisher
             .Setup(p => p.Device.PublishDeviceEventsAsync(
@@ -257,7 +257,7 @@ public class LibreConnectorServiceTests
                        + "\"graphData\":[{\"factoryTimestamp\":\"2/28/2026 11:40:00 PM\",\"valueInMgPerDl\":100,\"trendArrow\":3},"
                        + "{\"factoryTimestamp\":\"3/1/2026 11:52:00 AM\",\"valueInMgPerDl\":105,\"trendArrow\":3}]}}",
             clock: clock);
-        fixture.Glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        fixture.Glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DateTime(2026, 3, 1, 11, 50, 0, DateTimeKind.Utc));
         IEnumerable<SensorGlucose>? published = null;
         fixture.Glucose
@@ -293,7 +293,7 @@ public class LibreConnectorServiceTests
             clock: clock);
         DateTime? newest = null;
         var runs = new List<List<SensorGlucose>>();
-        fixture.Glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        fixture.Glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => newest);
         fixture.Glucose
             .Setup(g => g.PublishSensorGlucoseAsync(

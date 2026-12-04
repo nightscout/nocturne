@@ -271,9 +271,14 @@
                   step="0.5"
                   min="0"
                   max="10"
-                  value={storeData.dia ?? 4}
+                  value={storeData.dia ?? ""}
                   onchange={(e: Event & { currentTarget: HTMLInputElement }) =>
-                    updateStoreField("dia", Number(e.currentTarget.value))}
+                    updateStoreField(
+                      "dia",
+                      e.currentTarget.value === ""
+                        ? undefined
+                        : Number(e.currentTarget.value)
+                    )}
                 />
               </div>
 

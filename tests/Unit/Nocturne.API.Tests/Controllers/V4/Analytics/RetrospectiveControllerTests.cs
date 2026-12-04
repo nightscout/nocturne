@@ -545,7 +545,31 @@ public class RetrospectiveControllerTests
 
         var response = (RetrospectiveDataResponse)((OkObjectResult)result.Result!).Value!;
         response.Iob!.Total.Should().BeNull();
+        response.NoInsulinActionTime.Should().BeTrue();
         response.Cob.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetRetrospectiveData_AKnownIob_GivesNoReasonForAnUnknownOne()
+    {
+        SetupTimelineDependencies();
+        _iobCalculatorMock
+            .Setup(s => s.CalculateTotalAsync(
+                It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(),
+                It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IobResult { Iob = 1.2 });
+        _cobCalculatorMock
+            .Setup(s => s.CalculateTotalAsync(
+                It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(),
+                It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((CobResult?)null);
+
+        var result = await CreateController().GetRetrospectiveData(
+            new DateTimeOffset(2024, 1, 15, 7, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds());
+
+        var response = (RetrospectiveDataResponse)((OkObjectResult)result.Result!).Value!;
+        response.Iob!.Total.Should().Be(1.2);
+        response.NoInsulinActionTime.Should().BeFalse();
     }
 
     [Fact]

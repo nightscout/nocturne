@@ -29,15 +29,15 @@ all five pages.
 | **Unrecorded delivery** | Periods when the loop operated but there is no record of the pump delivery. |
 | **Algorithm zero temps** | Time when the loop set basal to zero, as a percentage of the time with known delivery. Suspends and manual zero temps are separate. |
 | **At max basal** | Time when the temp basals of the loop were at the highest rate that it can set. |
-| **At max IOB** | Time when insulin on board was at max IOB, as a percentage of loop time with a recorded reason (AAPS, Trio, iAPS, Rockit, OpenAPS). |
+| **At max IOB** | Time when insulin on board was at max IOB, as a percentage of loop time with a recorded reason (AAPS, Trio, iAPS, OpenAPS). |
 | **Automatic boluses a day** | The number and the size of automatic boluses. |
-| **Requested, not done** | Changes that the loop requested but did not make, for example because the pump did not reply (AAPS, Trio, iAPS, Rockit, OpenAPS). |
+| **Requested, not done** | Changes that the loop requested but did not make, for example because the pump did not reply (AAPS, Trio, iAPS, OpenAPS). |
 | **Max basal rate setting of the Loop app** and **Max IOB** | The limits that your loop reported. |
 
 ## At max basal and "max basal known"
 
 For **Loop**, a temp is at its limit when it is at your maximum basal rate
-setting. For **AAPS, Trio, iAPS, Rockit and OpenAPS**, the limit is a safety limit that
+setting. For **AAPS, Trio, iAPS and OpenAPS**, the limit is a safety limit that
 the algorithm calculates each time. Only the reason that the loop gives tells
 when the temp was at that limit. **Max basal known** is the percentage of the temp
 time of the algorithm where Nocturne can tell. **At max basal** uses only that

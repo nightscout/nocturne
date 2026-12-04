@@ -51,10 +51,14 @@ public class SubjectEntity : IEntityTimestamped
     /// <see cref="EmailConfirmedAt"/>: the confirmation was for the old address and says nothing
     /// about the new one. The same address (<see cref="EmailAddresses.AreSame"/>) keeps it. Every write of the address
     /// goes through here. Returns whether the address changed, in which case the caller's save
-    /// must write both columns as a pair.
+    /// must write both columns as a pair. A remote account (<see cref="Kind"/>) stores none: an
+    /// address confirmed here is a way to be sent a recovery link.
     /// </summary>
     public bool SetEmail(string? email)
     {
+        if (!AccountOfThisServer.Is(Kind))
+            return false;
+
         var changed = !EmailAddresses.AreSame(Email, email);
         if (changed)
             EmailConfirmedAt = null;
@@ -103,6 +107,25 @@ public class SubjectEntity : IEntityTimestamped
     /// </remarks>
     [Column("is_demo_subject")]
     public bool IsDemoSubject { get; set; }
+
+    /// <summary>
+    /// Which server the account belongs to. Written with the row and never changed; only
+    /// <see cref="NewRemote"/> makes a remote account.
+    /// </summary>
+    [MaxLength(16)]
+    [Column("kind")]
+    public SubjectKind Kind { get; private set; }
+
+    /// <summary>Where a remote account's home is; null for a local account.</summary>
+    public RemoteAccountEntity? RemoteAccount { get; set; }
+
+    /// <summary>
+    /// A remote account named <paramref name="name"/>: active, with no username, address or
+    /// credential. Only <c>RemoteAccountRepository</c> stores one, with its
+    /// <see cref="RemoteAccountEntity"/>.
+    /// </summary>
+    public static SubjectEntity NewRemote(Guid id, string name) =>
+        new() { Id = id, Name = name, Kind = SubjectKind.Remote };
 
     /// <summary>
     /// System tracking: when record was created

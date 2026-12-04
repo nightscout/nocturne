@@ -141,16 +141,20 @@ internal sealed class StateSpansDataset : ReportDataset<StateSpansParameters>
     internal static ChartColor ColorOf(ReportSpanKind kind, string? state) => kind switch
     {
         ReportSpanKind.TemporaryTarget => ChartColor.Chart3,
-        ReportSpanKind.PumpConnectivity => state switch
+        ReportSpanKind.PumpConnectivity => ConnectivityOf(state) switch
         {
-            nameof(PumpConnectivityState.Connected) => ChartColor.PumpModeAutomatic,
-            nameof(PumpConnectivityState.Removed) => ChartColor.PumpModeOff,
-            nameof(PumpConnectivityState.BluetoothOff) => ChartColor.SystemEventWarning,
+            PumpConnectivityState.Connected => ChartColor.PumpModeAutomatic,
+            PumpConnectivityState.Removed => ChartColor.PumpModeOff,
+            PumpConnectivityState.BluetoothOff => ChartColor.SystemEventWarning,
             _ => ChartColor.PumpModeSuspended,
         },
         ReportSpanKind.Motion => ChartColor.Steps,
         _ => ChartColor.MutedForeground,
     };
+
+    /// <summary>A stored pump-connectivity state in any case; null when it names no state.</summary>
+    private static PumpConnectivityState? ConnectivityOf(string? state) =>
+        EnumNames.TryParseDefined<PumpConnectivityState>(state, out var c) ? c : null;
 
     internal static string Words(ReportSpanKind kind) => kind switch
     {
@@ -259,7 +263,10 @@ internal sealed class StateSpansDataset : ReportDataset<StateSpansParameters>
         return spans;
     }
 
-    /// <summary>The stored spans of <paramref name="kinds"/> (kinds the chart does not draw), each cut to the range as <see cref="Spans"/> cuts them.</summary>
+    /// <summary>
+    /// The stored spans of <paramref name="kinds"/> (kinds the chart does not draw), each cut to the range as
+    /// <see cref="Spans"/> cuts them. A cancelled temporary target is a cancel, stored with no end, not a target.
+    /// </summary>
     internal static IEnumerable<Span> Stored(IEnumerable<StateSpan> read, IReadOnlyCollection<ReportSpanKind> kinds, long from, long to)
     {
         foreach (var s in read)
@@ -268,6 +275,8 @@ internal sealed class StateSpansDataset : ReportDataset<StateSpansParameters>
             if (matched.Count == 0)
                 continue;
             var kind = matched[0];
+            if (kind == ReportSpanKind.TemporaryTarget && TemporaryTargetStates.IsCancelled(s.State))
+                continue;
             var start = Math.Max(s.StartMills, from);
             var end = Math.Min(s.EndMills ?? to, to);
             if (end > start)
@@ -279,8 +288,8 @@ internal sealed class StateSpansDataset : ReportDataset<StateSpansParameters>
     private static string StoredLabel(ReportSpanKind kind, string? state) => (kind, state) switch
     {
         (_, null or "") => Words(kind),
-        (ReportSpanKind.PumpConnectivity, nameof(PumpConnectivityState.BluetoothOff)) => "Bluetooth off",
-        (ReportSpanKind.TemporaryTarget, nameof(TemporaryTargetState.Active)) => "Temporary target",
+        (ReportSpanKind.PumpConnectivity, _) when ConnectivityOf(state) is PumpConnectivityState.BluetoothOff => "Bluetooth off",
+        (ReportSpanKind.TemporaryTarget, _) when TemporaryTargetStates.Of(state) is TemporaryTargetState.Active => "Temporary target",
         _ => state,
     };
 }

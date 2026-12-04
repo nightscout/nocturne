@@ -98,10 +98,11 @@ public interface IObservedHealthSeriesRepository<T> : IHealthSeriesRepository<T>
         DateTime from, DateTime to, int? count, int skip, CancellationToken ct = default);
 
     /// <summary>
-    /// The latest timestamp written by <paramref name="source"/> (a connector's resume watermark), or
-    /// <see langword="null"/> when that source has written none.
+    /// The latest timestamp written by <paramref name="source"/> at or before <paramref name="notAfter"/>
+    /// (a connector's resume watermark, <see cref="DeviceClockSkew.LatestCredible"/>), or <see langword="null"/>
+    /// when that source has written none at or before <paramref name="notAfter"/>.
     /// </summary>
-    Task<DateTime?> GetLatestTimestampAsync(string source, CancellationToken ct = default);
+    Task<DateTime?> GetLatestTimestampAsync(string source, DateTime notAfter, CancellationToken ct = default);
 }
 
 /// <summary><see cref="IHealthSeriesRepository{T}"/> for body weight.</summary>

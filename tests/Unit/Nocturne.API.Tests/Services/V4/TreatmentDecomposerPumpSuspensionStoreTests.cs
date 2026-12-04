@@ -544,16 +544,56 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
 
     /// <summary>
     /// A suspension that starts at the instant of a new one is not before it, so the new one does not end it
-    /// and the resume ends the one that came first.
+    /// and both stay open until the resume, which ends them both.
     /// </summary>
     [Fact]
-    public async Task ASuspensionStartingAtTheInstantOfANewOne_IsNotEndedByIt()
+    public async Task ASuspensionStartingAtTheInstantOfANewOne_IsNotEndedByIt_AndTheResumeEndsBoth()
     {
         await DecomposeAsync(PumpEvent("first", "Pump Suspend", Now));
         _clock.SetUtcNow(new DateTimeOffset(Now.AddHours(1)));
         await DecomposeAsync(PumpEvent("same", "Pump Suspend", Now), PumpEvent("resume", "Pump Resume", Now.AddHours(1)));
 
-        (await SuspensionsAsync()).Should().ContainEquivalentOf(("pump-suspended-tx:first", Now, (DateTime?)Now.AddHours(1)));
+        (await SuspensionsAsync()).Should().BeEquivalentTo(
+        [
+            ("pump-suspended-tx:first", Now, (DateTime?)Now.AddHours(1)),
+            ("pump-suspended-tx:same", Now, (DateTime?)Now.AddHours(1)),
+        ]);
+    }
+
+    /// <summary>
+    /// A second uploader's suspension at the instant of the first's, stored after the first's resume was folded,
+    /// is ended by its own resume under another id, although a suspension already ends at that instant.
+    /// </summary>
+    [Fact]
+    public async Task ASuspensionAtTheInstantOfOneAResumeAlreadyEnded_IsEndedByASecondResume()
+    {
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddHours(1)));
+        await DecomposeAsync(PumpEvent("first", "Pump Suspend", Now), PumpEvent("resume", "Pump Resume", Now.AddHours(1)));
+        await DecomposeAsync(PumpEvent("same", "Pump Suspend", Now), PumpEvent("resume-b", "Pump Resume", Now.AddHours(1)));
+
+        (await SuspensionsAsync()).Should().BeEquivalentTo(
+        [
+            ("pump-suspended-tx:first", Now, (DateTime?)Now.AddHours(1)),
+            ("pump-suspended-tx:same", Now, (DateTime?)Now.AddHours(1)),
+        ]);
+    }
+
+    /// <summary>
+    /// A second uploader dates the same suspension a second after the first, which the linker still takes for one
+    /// event, and its own resume ends it although a suspension already ends at that instant.
+    /// </summary>
+    [Fact]
+    public async Task ASuspensionASecondAfterOneAResumeAlreadyEnded_IsEndedByASecondResume()
+    {
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddHours(1)));
+        await DecomposeAsync(PumpEvent("first", "Pump Suspend", Now), PumpEvent("resume", "Pump Resume", Now.AddHours(1)));
+        await DecomposeAsync(PumpEvent("same", "Pump Suspend", Now.AddSeconds(1)), PumpEvent("resume-b", "Pump Resume", Now.AddHours(1)));
+
+        (await SuspensionsAsync()).Should().BeEquivalentTo(
+        [
+            ("pump-suspended-tx:first", Now, (DateTime?)Now.AddHours(1)),
+            ("pump-suspended-tx:same", Now.AddSeconds(1), (DateTime?)Now.AddHours(1)),
+        ]);
     }
 
     private async Task StoreSuspensionEndedAtItsOwnStartAsync(DateTime at)

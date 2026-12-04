@@ -339,7 +339,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     private async Task<DateTime?> CalculateSinceTimestampAsync(TConfig config)
     {
         var latestEntryTimestamp = await FetchLatestWatermarkAsync(
-            "entry", () => _publisher!.Glucose.GetLatestEntryTimestampAsync(ConnectorSource));
+            "entry", () => _publisher!.Glucose.GetLatestEntryTimestampAsync(ConnectorSource, WatermarkCeiling()));
 
         return CalculateSinceFromTimestamp(latestEntryTimestamp, "entries", config);
     }
@@ -351,7 +351,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     private async Task<DateTime?> CalculateTreatmentSinceTimestampAsync(TConfig config)
     {
         var latestTreatmentTimestamp = await FetchLatestWatermarkAsync(
-            "treatment", () => _publisher!.Treatments.GetLatestTreatmentTimestampAsync(ConnectorSource));
+            "treatment", () => _publisher!.Treatments.GetLatestTreatmentTimestampAsync(ConnectorSource, WatermarkCeiling()));
 
         return CalculateSinceFromTimestamp(latestTreatmentTimestamp, "treatments", config);
     }
@@ -364,7 +364,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     private async Task<DateTime?> CalculateDeviceStatusCatchUpSinceAsync(TConfig config)
     {
         var latest = await FetchLatestWatermarkAsync(
-            "device status", () => _publisher!.Device.GetLatestDeviceStatusTimestampAsync(ConnectorSource));
+            "device status", () => _publisher!.Device.GetLatestDeviceStatusTimestampAsync(ConnectorSource, WatermarkCeiling()));
         return TryCalculateCatchUpSince(latest, "device status") ?? HistoryStart(config);
     }
 
@@ -375,7 +375,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     private async Task<DateTime?> CalculateActivityCatchUpSinceAsync(TConfig config)
     {
         var latest = await FetchLatestWatermarkAsync(
-            "activity", () => _publisher!.Metadata.GetLatestActivityTimestampAsync(ConnectorSource));
+            "activity", () => _publisher!.Metadata.GetLatestActivityTimestampAsync(ConnectorSource, WatermarkCeiling()));
         return TryCalculateCatchUpSince(latest, "activity") ?? HistoryStart(config);
     }
 
@@ -387,7 +387,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     private async Task<DateTime?> CalculateTreatmentSinceTimestampAsync(TConfig config, SyncDataType type)
     {
         var latest = await FetchLatestWatermarkAsync(
-            type.ToString(), () => _publisher!.Treatments.GetLatestTreatmentTimestampAsync(type, ConnectorSource));
+            type.ToString(), () => _publisher!.Treatments.GetLatestTreatmentTimestampAsync(type, ConnectorSource, WatermarkCeiling()));
 
         return CalculateSinceFromTimestamp(latest, type.ToString(), config);
     }
@@ -400,10 +400,13 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     private async Task<DateTime?> CalculateStateSpanSinceTimestampAsync(TConfig config)
     {
         var latest = await FetchLatestWatermarkAsync(
-            "state span", () => _publisher!.Metadata.GetLatestStateSpanTimestampAsync(ConnectorSource));
+            "state span", () => _publisher!.Metadata.GetLatestStateSpanTimestampAsync(ConnectorSource, WatermarkCeiling()));
 
         return CalculateSinceFromTimestamp(latest, "state spans", config);
     }
+
+    /// <summary>The bound every resume watermark is read under: <see cref="DeviceClockSkew.LatestCredible"/>.</summary>
+    private DateTime WatermarkCeiling() => DeviceClockSkew.LatestCredible(Clock.GetUtcNow().UtcDateTime);
 
     /// <summary>
     ///     Reads one resume watermark of <paramref name="family"/>. A failed read propagates rather than
@@ -646,7 +649,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     protected async Task<WriteOrigin> GlucosePublishOriginAsync()
     {
         _glucosePublishOrigin ??= await ResolvePublishOriginAsync(
-            () => _publisher!.Glucose.GetLatestEntryTimestampAsync(ConnectorSource));
+            () => _publisher!.Glucose.GetLatestEntryTimestampAsync(ConnectorSource, WatermarkCeiling()));
         return _glucosePublishOrigin.Value;
     }
 
@@ -658,7 +661,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     protected async Task<WriteOrigin> TreatmentPublishOriginAsync()
     {
         _treatmentPublishOrigin ??= await ResolvePublishOriginAsync(
-            () => _publisher!.Treatments.GetLatestTreatmentTimestampAsync(ConnectorSource));
+            () => _publisher!.Treatments.GetLatestTreatmentTimestampAsync(ConnectorSource, WatermarkCeiling()));
         return _treatmentPublishOrigin.Value;
     }
 
@@ -670,7 +673,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     protected async Task<WriteOrigin> DevicePublishOriginAsync()
     {
         _devicePublishOrigin ??= await ResolvePublishOriginAsync(
-            () => _publisher!.Device.GetLatestDeviceStatusTimestampAsync(ConnectorSource));
+            () => _publisher!.Device.GetLatestDeviceStatusTimestampAsync(ConnectorSource, WatermarkCeiling()));
         return _devicePublishOrigin.Value;
     }
 

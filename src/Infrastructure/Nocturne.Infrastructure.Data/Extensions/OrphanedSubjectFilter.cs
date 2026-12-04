@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
@@ -23,7 +24,9 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// direct grant on <c>oauth_grants</c> issued to somebody else's subject, so it never reaches this
 /// query. A demo tenant's visitor is credential-less by design and stands for nobody, so it is
 /// excluded here rather than relying on callers to check <c>IsDemo</c> first: a filter that is only
-/// correct because an unrelated early return happens to run before it is not correct.
+/// correct because an unrelated early return happens to run before it is not correct. A remote
+/// account (<see cref="SubjectKind.Remote"/>) is credential-less by design too, and excluded the
+/// same way: offered recovery, it would be given a passkey on a server it has no account on.
 /// </para>
 /// </remarks>
 public static class OrphanedSubjectFilter
@@ -104,13 +107,15 @@ public static class OrphanedSubjectFilter
             .Where(s => !stuck.Any(o => o.Id == s.Id));
     }
 
-    private static readonly Expression<Func<SubjectEntity, bool>> HoldsStanding =
-        s => s.IsActive && !s.IsSystemSubject && !s.IsDemoSubject;
-
     /// <summary>
-    /// Whether a loaded subject is an active account of a person: the standing rule that
-    /// <see cref="WhoCannotSignIn"/> and <see cref="WhoCanSignIn"/> apply in SQL.
+    /// The SQL form of <see cref="SubjectStanding.Holds"/>: an active account of a person who signs
+    /// in on this server. A remote account signs in on its home server, so it is neither locked out
+    /// here nor able to sign in here.
     /// </summary>
+    private static readonly Expression<Func<SubjectEntity, bool>> HoldsStanding =
+        s => s.IsActive && !s.IsSystemSubject && !s.IsDemoSubject && AccountOfThisServer.Is(s.Kind);
+
+    /// <summary>Whether a loaded subject holds standing: <see cref="HoldsStanding"/>, compiled.</summary>
     public static readonly Func<SubjectEntity, bool> IsStanding = HoldsStanding.Compile();
 
     /// <summary>

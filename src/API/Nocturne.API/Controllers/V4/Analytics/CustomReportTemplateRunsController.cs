@@ -31,8 +31,10 @@ public class CustomReportTemplateRunsController(ICustomReportRunner runner) : Co
     /// <summary>
     /// Runs the template <paramref name="id"/> over the last <paramref name="hours"/>, or <paramref name="from"/> to
     /// <paramref name="to"/> (neither keeps the template's own range), with glucose in <paramref name="units"/>
-    /// (<c>mg/dl</c> or <c>mmol</c>; the tenant's when absent). A range or unit the run cannot take is refused in the
-    /// response's errors, as a spec's are.
+    /// (<c>mg/dl</c> or <c>mmol</c>; the tenant's when absent). A template that compares two periods compares
+    /// <paramref name="preset"/>'s, or <paramref name="aFrom"/> to <paramref name="aTo"/> against <paramref name="bFrom"/>
+    /// to <paramref name="bTo"/> (local days, both counted, each with an optional name), in place of its own. A range,
+    /// period or unit the run cannot take is refused in the response's errors, as a spec's are.
     /// </summary>
     [HttpGet("{id}/run")]
     [EnableRateLimiting(ServiceRegistrationExtensions.CustomReportRunRateLimitPolicy)]
@@ -47,8 +49,24 @@ public class CustomReportTemplateRunsController(ICustomReportRunner runner) : Co
         [FromQuery] DateTimeOffset? from,
         [FromQuery] DateTimeOffset? to,
         [FromQuery] string? units,
-        CancellationToken cancellationToken) =>
-        await runner.RunTemplateAsync(id, new CustomReportTemplateRun(hours, from, to, units), cancellationToken) is { } response
-            ? Ok(response)
-            : NotFound();
+        [FromQuery] string? preset,
+        [FromQuery] DateOnly? aFrom,
+        [FromQuery] DateOnly? aTo,
+        [FromQuery] string? aLabel,
+        [FromQuery] DateOnly? bFrom,
+        [FromQuery] DateOnly? bTo,
+        [FromQuery] string? bLabel,
+        CancellationToken cancellationToken)
+    {
+        static CustomReportTemplatePeriod? Period(DateOnly? from, DateOnly? to, string? label) =>
+            from is { } f && to is { } t ? new CustomReportTemplatePeriod(f, t, label) : null;
+
+        var a = Period(aFrom, aTo, aLabel);
+        var b = Period(bFrom, bTo, bLabel);
+        var run = new CustomReportTemplateRun(hours, from, to, units)
+        {
+            Periods = preset is not null || a is not null || b is not null ? new CustomReportTemplatePeriods(preset, a, b) : null,
+        };
+        return await runner.RunTemplateAsync(id, run, cancellationToken) is { } response ? Ok(response) : NotFound();
+    }
 }

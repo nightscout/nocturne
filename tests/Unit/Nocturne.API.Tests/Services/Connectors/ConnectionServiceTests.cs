@@ -104,7 +104,7 @@ public class ConnectionServiceTests
         _members.Setup(m => m.ListPeopleAsync(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(
         [
             new TenantMemberRecord(
-                Guid.NewGuid(), TenantId, subjectId, name, null, true, false, false, false, true, [], null,
+                Guid.NewGuid(), TenantId, subjectId, name, null, true, false, false, Nocturne.Core.Models.Authorization.SubjectKind.Local, null, false, true, [], null,
                 null, null, false, Now.UtcDateTime.AddDays(5), null, null, Now.UtcDateTime.AddDays(-30), []),
         ]);
 

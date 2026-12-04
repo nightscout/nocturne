@@ -33,11 +33,14 @@ public static class DevSnapshotMemberships
 
     /// <summary>
     /// Restores <paramref name="member"/>, which carries only its row-only state, with a direct reason
-    /// that gives <paramref name="direct"/>. It takes no membership lock: it reads no reasons, and the
-    /// import restores only into a tenant whose memberships it has just removed.
+    /// that gives <paramref name="direct"/>. It takes no membership lock of its own: it reads no reasons,
+    /// and the import restores only into a tenant whose memberships it has just removed.
+    /// <see cref="MembershipReasons.AddNewMemberAsync"/> takes one when it gives a role to a subject not of
+    /// this server or with no row.
     /// </summary>
-    public static void Restore(
-        NocturneDbContext db, TenantMemberEntity member, MembershipGrant direct, Guid? createdFromInviteId) =>
-        MembershipReasons.AddMember(
-            db, member, direct, createdFromInviteId, MembershipJoinHow.System, by: null, source: null);
+    public static Task RestoreAsync(
+        NocturneDbContext db, TenantMemberEntity member, MembershipGrant direct, Guid? createdFromInviteId,
+        CancellationToken ct) =>
+        MembershipReasons.AddNewMemberAsync(
+            db, member, direct, createdFromInviteId, MembershipJoinHow.System, by: null, source: null, ct);
 }

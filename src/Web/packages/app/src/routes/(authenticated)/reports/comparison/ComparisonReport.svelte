@@ -9,18 +9,16 @@
   import * as Popover from "#lib/components/ui/popover/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import GlucoseRangeCalendarPicker from "#lib/components/alerts/GlucoseRangeCalendarPicker.svelte";
-  import TIRStackedChart from "#lib/components/reports/TIRStackedChart.svelte";
-  import { ComparisonRow } from "@nocturne/charts";
-  import { COMPARISON_BAR_CAP, comparisonBar } from "@nocturne/charts/core";
+  import TemplateChart from "#lib/components/reports/TemplateChart.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
+  import { openAsCustomQuery } from "#lib/components/reports/custom/workspace/open-as-custom.js";
   import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
   import { getV4ApiLimits } from "#lib/api/generated/metadatas.generated.remote.js";
-  import { getReportsComparison, type DateRangeInput } from "#lib/api/reports.remote.js";
-  import { GlucoseUnit, PeriodComparisonMetric, type MetricComparison } from "#lib/api/index.js";
-  import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { bgLabel, formatInsulinToCarbRatio, formatShortDate } from "#lib/utils/formatting.js";
-  import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
-  import { contextResource } from "#lib/hooks/resource-context.svelte.js";
+  import { TimeZoneUnavailableReason } from "#lib/api/index.js";
+  import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
+  import { formatShortDate } from "#lib/utils/formatting.js";
+  import { page } from "$app/state";
+  import { resolve } from "$app/paths";
   import { parseDate } from "@internationalized/date";
   import { untrack } from "svelte";
   import { useSearchParams } from "runed/kit";
@@ -175,22 +173,28 @@
     commit(computePreset(p), p);
   }
 
-  /**
-   * Swapping is a relabelling of two windows that are already loaded, so it
-   * applies straight away rather than waiting for Load.
-   */
+  /** Swapping exchanges the two committed periods, so it applies straight away rather than waiting for Load. */
   function swap() {
     commit({ a: committed.b, b: committed.a }, "custom");
   }
 
-  /** A label is display-only, so it commits on its own without reloading. */
+  /**
+   * A name commits on its own, without Load, once the member leaves the field: the report names its periods, so each
+   * keystroke would run it again.
+   */
   function setLabel(side: Side, label: string) {
     draft = { ...draft, [side]: { ...draft[side], label } };
     urlParams.update(side === "a" ? { aLabel: label } : { bLabel: label });
   }
 
-  const inputA = $derived<DateRangeInput>({ from: committed.a.from, to: committed.a.to });
-  const inputB = $derived<DateRangeInput>({ from: committed.b.from, to: committed.b.to });
+  /** The member's builder takes the periods compared here, and their names. */
+  const canOpenAsCustom = $derived(!!page.data.user && satisfiesAllScopes(page.data.effectivePermissions ?? [], ["reports.read"]));
+  const openAsCustomHref = $derived(resolve("/(authenticated)/reports/custom/new") + openAsCustomQuery("comparison", {}, committed));
+
+  /** The run's reason for having no time zone, when it is one the note knows. */
+  function timeZoneReason(reason: string | null | undefined): TimeZoneUnavailableReason | null {
+    return Object.values(TimeZoneUnavailableReason).find((known) => known === reason) ?? null;
+  }
 
   // Only the compared windows need reloading; labels are excluded.
   const isDirty = $derived(
@@ -200,235 +204,8 @@
     draft.b.to !== committed.b.to
   );
 
-  // The comparison is one request, so a failure surfaces once and Retry refetches both periods.
-  const comparisonQuery = contextResource(
-    () =>
-      getReportsComparison({
-        a: inputA,
-        b: inputB,
-        units: glucoseUnits.current === "mmol" ? GlucoseUnit.Mmol : GlucoseUnit.MgDl,
-      }),
-    { errorTitle: "Error loading comparison" }
-  );
-
   const limits = getV4ApiLimits();
-  const comparison = $derived(comparisonQuery.current);
-  const timeZoneUnavailableReason = $derived(comparison?.timeZoneUnavailableReason);
-  const unitLabel = $derived(bgLabel(comparison?.units === GlucoseUnit.Mmol ? "mmol" : "mg/dl"));
 
-  type MetricFormat = {
-    value: (v: number, decimals: number) => string;
-    delta: (d: number, decimals: number) => string;
-  };
-
-  function signed(value: number, decimals: number): string {
-    if (value === 0) return "±0";
-    return `${value > 0 ? "+" : "−"}${Math.abs(value).toFixed(decimals)}`;
-  }
-
-  function signedDuration(minutes: number): string {
-    if (minutes === 0) return "±0m";
-    return `${minutes > 0 ? "+" : "−"}${formatMinutesDuration(Math.abs(minutes))}`;
-  }
-
-  const percent: MetricFormat = {
-    value: (v, d) => `${v.toFixed(d)}%`,
-    delta: (v, d) => `${signed(v, d)} pp`,
-  };
-
-  const figure = (unit = ""): MetricFormat => ({
-    value: (v, d) => `${v.toFixed(d)}${unit}`,
-    delta: (v, d) => `${signed(v, d)}${unit}`,
-  });
-
-  const minutes: MetricFormat = {
-    value: (v) => formatMinutesDuration(v),
-    delta: (v) => signedDuration(v),
-  };
-
-  const glucose = (unit: string): MetricFormat => ({
-    value: (v, d) => `${v.toFixed(d)} ${unit}`,
-    delta: (v, d) => `${signed(v, d)} ${unit}`,
-  });
-
-  const labels: Record<PeriodComparisonMetric, string> = {
-    [PeriodComparisonMetric.TirTarget]: "Time in range",
-    [PeriodComparisonMetric.Gmi]: "GMI",
-    [PeriodComparisonMetric.Cv]: "Variability (CV)",
-    [PeriodComparisonMetric.Gri]: "Glycemic risk index",
-    [PeriodComparisonMetric.Mean]: "Mean glucose",
-    [PeriodComparisonMetric.HyperMinutesPerDay]: "Hyper time / day",
-    [PeriodComparisonMetric.HyperEventsPerDay]: "Hyper events / day",
-    [PeriodComparisonMetric.HypoMinutesPerDay]: "Hypo time / day",
-    [PeriodComparisonMetric.HypoEventsPerDay]: "Hypo events / day",
-    [PeriodComparisonMetric.VeryLowPercent]: "Time Very Low (%)",
-    [PeriodComparisonMetric.LowPercent]: "Time Low (%)",
-    [PeriodComparisonMetric.HighPercent]: "Time High (%)",
-    [PeriodComparisonMetric.VeryHighPercent]: "Time Very High (%)",
-    [PeriodComparisonMetric.PersonalRangePercent]: "Time in personal range",
-    [PeriodComparisonMetric.Sd]: "Standard deviation",
-    [PeriodComparisonMetric.Median]: "Median glucose",
-    [PeriodComparisonMetric.Lbgi]: "LBGI",
-    [PeriodComparisonMetric.Hbgi]: "HBGI",
-    [PeriodComparisonMetric.Mage]: "MAGE",
-    [PeriodComparisonMetric.Conga]: "CONGA",
-    [PeriodComparisonMetric.Adrr]: "ADRR",
-    [PeriodComparisonMetric.InsulinPerDay]: "Total insulin / day",
-    [PeriodComparisonMetric.BasalPerDay]: "Basal / day",
-    [PeriodComparisonMetric.BasalPercent]: "Basal share of insulin",
-    [PeriodComparisonMetric.BolusesPerDay]: "Manual boluses / day",
-    [PeriodComparisonMetric.CarbsPerDay]: "Carbs / day",
-    [PeriodComparisonMetric.Icr]: "ICR",
-    [PeriodComparisonMetric.CgmActivePercent]: "CGM active time",
-    [PeriodComparisonMetric.DaysWithData]: "Days with data",
-    [PeriodComparisonMetric.ReadingsPerDay]: "Readings / day",
-  };
-
-  const formats = $derived<Record<PeriodComparisonMetric, MetricFormat>>({
-    [PeriodComparisonMetric.TirTarget]: percent,
-    [PeriodComparisonMetric.Gmi]: percent,
-    [PeriodComparisonMetric.Cv]: percent,
-    [PeriodComparisonMetric.Gri]: figure(),
-    [PeriodComparisonMetric.Mean]: glucose(unitLabel),
-    [PeriodComparisonMetric.HyperMinutesPerDay]: minutes,
-    [PeriodComparisonMetric.HyperEventsPerDay]: figure(),
-    [PeriodComparisonMetric.HypoMinutesPerDay]: minutes,
-    [PeriodComparisonMetric.HypoEventsPerDay]: figure(),
-    [PeriodComparisonMetric.VeryLowPercent]: percent,
-    [PeriodComparisonMetric.LowPercent]: percent,
-    [PeriodComparisonMetric.HighPercent]: percent,
-    [PeriodComparisonMetric.VeryHighPercent]: percent,
-    [PeriodComparisonMetric.PersonalRangePercent]: percent,
-    [PeriodComparisonMetric.Sd]: glucose(unitLabel),
-    [PeriodComparisonMetric.Median]: glucose(unitLabel),
-    [PeriodComparisonMetric.Lbgi]: figure(),
-    [PeriodComparisonMetric.Hbgi]: figure(),
-    [PeriodComparisonMetric.Mage]: glucose(unitLabel),
-    [PeriodComparisonMetric.Conga]: glucose(unitLabel),
-    [PeriodComparisonMetric.Adrr]: figure(),
-    [PeriodComparisonMetric.InsulinPerDay]: figure(" U"),
-    [PeriodComparisonMetric.BasalPerDay]: figure(" U"),
-    [PeriodComparisonMetric.BasalPercent]: percent,
-    [PeriodComparisonMetric.BolusesPerDay]: figure(),
-    [PeriodComparisonMetric.CarbsPerDay]: figure(" g"),
-    [PeriodComparisonMetric.Icr]: { ...figure(), value: (v) => formatInsulinToCarbRatio(v) },
-    [PeriodComparisonMetric.CgmActivePercent]: percent,
-    [PeriodComparisonMetric.DaysWithData]: figure(),
-    [PeriodComparisonMetric.ReadingsPerDay]: figure(),
-  });
-
-  const metricGroups: { title: string; keys: PeriodComparisonMetric[] }[] = [
-    {
-      title: "Overview",
-      keys: [
-        PeriodComparisonMetric.TirTarget,
-        PeriodComparisonMetric.Gmi,
-        PeriodComparisonMetric.Cv,
-        PeriodComparisonMetric.Gri,
-        PeriodComparisonMetric.Mean,
-        PeriodComparisonMetric.HyperMinutesPerDay,
-        PeriodComparisonMetric.HyperEventsPerDay,
-        PeriodComparisonMetric.HypoMinutesPerDay,
-        PeriodComparisonMetric.HypoEventsPerDay,
-      ],
-    },
-    {
-      title: "Range detail",
-      keys: [
-        PeriodComparisonMetric.VeryLowPercent,
-        PeriodComparisonMetric.LowPercent,
-        PeriodComparisonMetric.HighPercent,
-        PeriodComparisonMetric.VeryHighPercent,
-        PeriodComparisonMetric.PersonalRangePercent,
-      ],
-    },
-    {
-      title: "Variability and risk",
-      keys: [
-        PeriodComparisonMetric.Sd,
-        PeriodComparisonMetric.Median,
-        PeriodComparisonMetric.Lbgi,
-        PeriodComparisonMetric.Hbgi,
-        PeriodComparisonMetric.Mage,
-        PeriodComparisonMetric.Conga,
-        PeriodComparisonMetric.Adrr,
-      ],
-    },
-    {
-      title: "Insulin and carbs",
-      keys: [
-        PeriodComparisonMetric.InsulinPerDay,
-        PeriodComparisonMetric.BasalPerDay,
-        PeriodComparisonMetric.BasalPercent,
-        PeriodComparisonMetric.BolusesPerDay,
-        PeriodComparisonMetric.CarbsPerDay,
-        PeriodComparisonMetric.Icr,
-      ],
-    },
-    {
-      title: "Data quality",
-      keys: [
-        PeriodComparisonMetric.CgmActivePercent,
-        PeriodComparisonMetric.DaysWithData,
-        PeriodComparisonMetric.ReadingsPerDay,
-      ],
-    },
-  ];
-
-
-  type DiffRow = {
-    key: PeriodComparisonMetric;
-    label: string;
-    av: string;
-    bv: string;
-    bar: "flat" | "up" | "down";
-    barWidth: number;
-    deltaText: string;
-  };
-
-  function valueText(
-    key: PeriodComparisonMetric,
-    metric: MetricComparison,
-    value: number | null | undefined
-  ): string {
-    if (value == null) return "No data";
-    return formats[key].value(value, metric.valueDecimals ?? 0);
-  }
-
-  // The bar carries the sign of the change: it grows right when the second period is higher and
-  // left when it is lower. A change off a zero baseline has no percent and fills its half of the bar.
-  function diffRow(key: PeriodComparisonMetric, metric: MetricComparison): DiffRow {
-    const row = {
-      key,
-      label: labels[key],
-      av: valueText(key, metric, metric.valueA),
-      bv: valueText(key, metric, metric.valueB),
-    };
-    const { delta, percentChange } = metric;
-    if (delta == null) return { ...row, bar: "flat", barWidth: 0, deltaText: "—" };
-
-    const deltaText = formats[key].delta(delta, metric.deltaDecimals ?? 0);
-    if (delta === 0) return { ...row, bar: "flat", barWidth: 0, deltaText };
-
-    return {
-      ...row,
-      ...comparisonBar(percentChange ?? Math.sign(delta) * COMPARISON_BAR_CAP, false),
-      deltaText,
-    };
-  }
-
-  const diffGroups = $derived(
-    metricGroups.map(({ title, keys }) => ({
-      title,
-      rows: keys.flatMap((key) => {
-        const metric = comparison?.metrics?.find((m) => m.metric === key);
-        return metric ? [diffRow(key, metric)] : [];
-      }),
-    }))
-  );
-
-  const tirA = $derived(comparison?.periodA?.timeInRange);
-  const tirB = $derived(comparison?.periodB?.timeInRange);
   const presetLabel = $derived(
     presetOptions.find((p) => p.value === preset)?.label ?? "Custom"
   );
@@ -437,23 +214,6 @@
     { side: "a" as const, color: "var(--muted-foreground)" },
     { side: "b" as const, color: "var(--glucose-in-range)" },
   ];
-
-  const tirColumns = $derived([
-    {
-      tir: tirA,
-      periodLabel: committed.a.label,
-      range: rangeDisplay(committed.a.from, committed.a.to),
-      accent: "var(--muted-foreground)",
-      key: "a",
-    },
-    {
-      tir: tirB,
-      periodLabel: committed.b.label,
-      range: rangeDisplay(committed.b.from, committed.b.to),
-      accent: "var(--glucose-in-range)",
-      key: "b",
-    },
-  ]);
 </script>
 
 <div class="@container space-y-6">
@@ -509,7 +269,7 @@
               ></span>
               <Input
                 value={p.label}
-                oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
+                onchange={(e: Event & { currentTarget: HTMLInputElement }) =>
                   setLabel(cfg.side, e.currentTarget.value)}
                 size="sm"
                 variant="title"
@@ -581,47 +341,26 @@
           <ArrowRight class="mx-1 inline h-3 w-3" />
           {rangeDisplay(committed.b.from, committed.b.to)}
         </span>
+        {#if canOpenAsCustom}
+          <Button href={openAsCustomHref} variant="outline" size="sm" data-testid="open-as-custom-report">
+            Open as custom report
+          </Button>
+        {/if}
       </div>
 
-      <div class="divide-y divide-border">
-        <div
-          class="hidden gap-4 px-3 text-xs font-medium text-muted-foreground print:grid print:[grid-template-columns:minmax(140px,1fr)_90px_90px_minmax(120px,2fr)_100px]"
-        >
-          <div>Metric</div>
-          <div class="text-right">{committed.a.label}</div>
-          <div class="text-right">{committed.b.label}</div>
-          <div></div>
-          <div class="text-right">Change</div>
-        </div>
-        {#each diffGroups as group (group.title)}
-          <div
-            role="heading"
-            aria-level="3"
-            class="px-3 pt-4 pb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-          >
-            {group.title}
-          </div>
-          {#each group.rows as row (row.key)}
-            <ComparisonRow
-              label={row.label}
-              aText={row.av}
-              bText={row.bv}
-              deltaText={row.deltaText}
-              bar={row.bar}
-              barWidth={row.barWidth}
-            />
-          {/each}
-        {/each}
-      </div>
-
-      {#if timeZoneUnavailableReason}
-        <p class="text-sm text-muted-foreground">
-          <TimeZoneNote reason={timeZoneUnavailableReason}>
-            The average daily risk range (ADRR) is not shown for either period, and days with data
-            are counted on UTC days.
-          </TimeZoneNote>
-        </p>
-      {/if}
+      <TemplateChart template="comparison" panels={["comparison"]} periods={committed}>
+        {#snippet children(report)}
+          {@const reason = timeZoneReason(report.timeZoneUnavailableReason)}
+          {#if reason}
+            <p class="text-sm text-muted-foreground" data-testid="comparison-time-zone-note">
+              <TimeZoneNote {reason}>
+                The average daily risk range (ADRR) is not shown for either period, and days with data
+                are counted on UTC days.
+              </TimeZoneNote>
+            </p>
+          {/if}
+        {/snippet}
+      </TemplateChart>
 
       <div class="flex justify-between gap-2 text-xs text-muted-foreground">
         <span class="inline-flex items-center gap-1">
@@ -633,42 +372,6 @@
           Higher in {committed.b.label}
           <ArrowRight class="h-3 w-3" aria-hidden="true" />
         </span>
-      </div>
-    </Card.Content>
-  </Card.Root>
-
-  <Card.Root>
-    <Card.Header>
-      <Card.Title>Time in range: stacked comparison</Card.Title>
-      <Card.Description>
-        Vertical stacked bars showing the full TIR breakdown for each period.
-      </Card.Description>
-    </Card.Header>
-    <Card.Content>
-      <div class="grid gap-6 @xl:grid-cols-2">
-        {#each tirColumns as col (col.key)}
-          <div class="flex flex-col">
-            <div class="mb-3 flex items-center gap-2">
-              <span
-                class="inline-block h-2 w-2 rounded-full bg-(--dot) print:hidden"
-                style:--dot={col.accent}
-              ></span>
-              <span class="text-sm font-semibold">{col.periodLabel}</span>
-              <span class="ml-auto text-xs text-muted-foreground tabular-nums">
-                {col.range}
-              </span>
-            </div>
-            <div class="h-80 w-full print:h-56">
-              {#if col.tir}
-                <TIRStackedChart percentages={col.tir} />
-              {:else}
-                <div class="flex h-full items-center justify-center text-sm text-muted-foreground">
-                  No data
-                </div>
-              {/if}
-            </div>
-          </div>
-        {/each}
       </div>
     </Card.Content>
   </Card.Root>

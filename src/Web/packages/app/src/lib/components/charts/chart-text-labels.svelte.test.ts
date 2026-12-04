@@ -1,7 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { describe, it, expect, vi } from "vitest";
 import Harness from "./ChartTextLabelHarness.test.svelte";
-import BasalRateChart from "#lib/components/reports/BasalRateChart.svelte";
 import GlucoseResponseChart from "#lib/components/dashboard/glucose-chart/dialogs/GlucoseResponseChart.svelte";
 import type { PredictionData } from "#lib/api/predictions.remote.js";
 import { PREDICTIONS_UNAVAILABLE } from "#lib/api/predictions-messages.js";
@@ -68,58 +67,6 @@ describe("prediction overlay labels", () => {
 		// A thrown Error carries no server-written reason, so the boundary falls
 		// back to the shared sentence rather than the exception text.
 		await textsIn(container, PREDICTIONS_UNAVAILABLE);
-	});
-});
-
-describe("BasalRateChart labels", () => {
-	const xDomain: [Date, Date] = [
-		new Date("2026-01-01T00:00:00Z"),
-		new Date("2026-01-01T06:00:00Z"),
-	];
-	const data = [
-		{ time: xDomain[0], rate: 0.6 },
-		{ time: new Date("2026-01-01T03:00:00Z"), rate: 1.2 },
-	];
-
-	it("renders the BASAL label and the default-rate readout", async () => {
-		const { container } = render(BasalRateChart, {
-			data,
-			xDomain,
-			defaultRate: 0.85,
-			showDefaultLine: true,
-		});
-
-		await textsIn(container, "BASAL");
-		await textsIn(container, "0.85 U/hr");
-	});
-
-	it("drops the default-rate readout when the reference line is hidden", async () => {
-		const { container } = render(BasalRateChart, {
-			data,
-			xDomain,
-			defaultRate: 0.85,
-			showDefaultLine: false,
-		});
-
-		await textsIn(container, "BASAL");
-		expect(texts(container)).not.toContain("0.85 U/hr");
-	});
-
-	it("positions the default-rate readout inside the plot area", async () => {
-		// The label used to take the raw rate as a pixel y, which pinned it a
-		// fraction of a pixel from the chart top regardless of the y-domain.
-		const { container } = render(BasalRateChart, {
-			data,
-			xDomain,
-			defaultRate: 0.85,
-			showDefaultLine: true,
-		});
-
-		await textsIn(container, "0.85 U/hr");
-		const label = Array.from(container.querySelectorAll("text")).find(
-			(t) => t.textContent?.trim() === "0.85 U/hr",
-		);
-		expect(Number(label?.getAttribute("y"))).toBeGreaterThan(10);
 	});
 });
 

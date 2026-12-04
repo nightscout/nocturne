@@ -485,7 +485,7 @@ public class NightscoutBackfillReconcileTests
         {
             var glucose = new Mock<IGlucosePublisher>();
             glucose
-                .Setup(p => p.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Setup(p => p.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(From);
             glucose
                 .Setup(p => p.PublishEntriesAsync(
@@ -514,7 +514,7 @@ public class NightscoutBackfillReconcileTests
 
             var device = new Mock<IDevicePublisher>();
             device
-                .Setup(p => p.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Setup(p => p.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(Now);
             device
                 .Setup(p => p.PublishDeviceStatusAsync(
@@ -530,7 +530,7 @@ public class NightscoutBackfillReconcileTests
 
             var metadata = new Mock<IMetadataPublisher>();
             metadata
-                .Setup(p => p.GetLatestActivityTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Setup(p => p.GetLatestActivityTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(Now);
             metadata
                 .Setup(p => p.PublishActivityAsync(

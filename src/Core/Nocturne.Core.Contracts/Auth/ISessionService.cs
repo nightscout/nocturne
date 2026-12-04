@@ -11,6 +11,7 @@ public interface ISessionService
     /// </summary>
     /// <param name="context">Contextual metadata for the session.</param>
     /// <exception cref="SubjectNotFoundException">No subject has <paramref name="subjectId"/>.</exception>
+    /// <exception cref="RemoteAccountSessionException">The subject is a remote account.</exception>
     Task<SessionTokenPair> IssueSessionAsync(
         Guid subjectId, SessionContext context, CancellationToken ct = default);
 
@@ -39,6 +40,13 @@ public interface ISessionService
 /// </summary>
 public sealed class SubjectNotFoundException(Guid subjectId)
     : InvalidOperationException($"Subject {subjectId} not found.");
+
+/// <summary>
+/// <see cref="ISessionService.IssueSessionAsync"/> was asked for a session of a remote account. No
+/// sign-in on this server gives one: every caller refuses the account before it asks.
+/// </summary>
+public sealed class RemoteAccountSessionException(Guid subjectId)
+    : InvalidOperationException($"Subject {subjectId} is a remote account and signs in on its home server.");
 
 /// <summary>
 /// The subject, roles and permissions an access token is minted from.

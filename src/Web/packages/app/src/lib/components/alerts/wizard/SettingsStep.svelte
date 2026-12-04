@@ -13,6 +13,7 @@
     convertRateFromDisplayUnits,
     convertRateToDisplayUnits,
   } from "#lib/utils/formatting.js";
+  import { minutesText } from "#lib/utils/count-phrases.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import AdvancedSection from "../AdvancedSection.svelte";
   import RuleBuilder from "../RuleBuilder.svelte";
@@ -26,7 +27,6 @@
     lifespanText,
     rateMagnitude,
     signedRate,
-    minutesText,
     trackerLeaf,
     type AlertDraft,
   } from "./templates.svelte";

@@ -267,6 +267,12 @@ public class GlookoV4TreatmentMapperManualInsulinTests
     [InlineData("Humulin® N", "Humulin® N")]
     [InlineData("Semglee®", "Semglee®")]
     [InlineData("Custom", "Custom")]
+    [InlineData("Humalog Mix75/25", "Humalog Mix75/25")]
+    [InlineData("Humalog Mix 50/50", "Humalog Mix 50/50")]
+    [InlineData("Humalog®MIX75/25", "Humalog®MIX75/25")]
+    [InlineData("NovoLog Mix 70/30", "NovoLog Mix 70/30")]
+    [InlineData("Fiaspart", "Fiaspart")]
+    [InlineData("Lantusa", "Lantusa")]
     public void MapV3ManualInsulin_AnInsulinNotInTheCatalog_KeepsItsNameWithNoCurve(string glookoName, string expectedName)
     {
         var graphData = BuildGraphData(
@@ -310,6 +316,16 @@ public class GlookoV4TreatmentMapperManualInsulinTests
     [InlineData("NovoRapid", "NovoRapid (Insulin Aspart)", 4.0, 100)]
     [InlineData("Humalog", "Humalog (Insulin Lispro)", 4.0, 100)]
     [InlineData("Fiasp®", "Fiasp (Faster Aspart)", 3.5, 100)]
+    [InlineData("HumalogU200", "Humalog U200 (Insulin Lispro)", 4.0, 200)]
+    [InlineData("Humalog KwikPen", "Humalog (Insulin Lispro)", 4.0, 100)]
+    [InlineData("Tresiba U100", "Tresiba (Insulin Degludec)", 42.0, 100)]
+    [InlineData("Humulin R", "Humulin R (Regular)", 5.0, 100)]
+    [InlineData("Humulin R U-500", "Humulin R U500 (Regular)", 5.0, 500)]
+    [InlineData("Humalog U-200 KwikPen", "Humalog U200 (Insulin Lispro)", 4.0, 200)]
+    [InlineData("HUMALOGU200", "Humalog U200 (Insulin Lispro)", 4.0, 200)]
+    [InlineData("HumalogU10", "Humalog U10 (Insulin Lispro)", 4.0, 10)]
+    [InlineData("NovoRapidU40", "NovoRapid U40 (Insulin Aspart)", 4.0, 40)]
+    [InlineData("HumalogU200KwikPen", "Humalog U200 (Insulin Lispro)", 4.0, 200)]
     public void MapV3ManualInsulin_KnownInsulins_MatchCorrectly(
         string glookoName, string expectedCatalogName, double expectedDia, int expectedConcentration)
     {

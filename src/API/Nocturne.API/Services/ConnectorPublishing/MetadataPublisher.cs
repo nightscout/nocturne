@@ -407,12 +407,14 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     /// <inheritdoc />
     public Task<DateTime?> GetLatestActivityTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default)
-        => _activityService.GetLatestTimestampAsync(source, cancellationToken);
+        => _activityService.GetLatestTimestampAsync(source, notAfter, cancellationToken);
 
     /// <inheritdoc />
     public Task<DateTime?> GetLatestStateSpanTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default)
-        => _stateSpanService.GetLatestNonActivityTimestampAsync(source, cancellationToken);
+        => _stateSpanService.GetLatestNonActivityTimestampAsync(source, notAfter, cancellationToken);
 }

@@ -126,6 +126,7 @@ public class ChatIdentityController : ControllerBase
     /// </remarks>
     [HttpPost("links/claim")]
     [RequireInteractiveSession]
+    [OpenToRemoteSession(RemoteSessionOpening.ChatLinkClaim)]
     [RemoteCommand(Invalidates = ["GetLinks"])]
     [ProducesResponseType(typeof(ChatIdentityLinkResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]

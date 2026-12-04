@@ -198,6 +198,7 @@ public class ActivityService : IActivityService
     /// <inheritdoc />
     public async Task<DateTime?> GetLatestTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default
     )
     {
@@ -205,9 +206,9 @@ public class ActivityService : IActivityService
         // when that is all of them.
         var candidates = new[]
         {
-            await _stateSpanService.GetLatestActivityTimestampAsync(source, cancellationToken),
-            await _heartRateService.GetLatestTimestampAsync(source, cancellationToken),
-            await _stepCountService.GetLatestTimestampAsync(source, cancellationToken),
+            await _stateSpanService.GetLatestActivityTimestampAsync(source, notAfter, cancellationToken),
+            await _heartRateService.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            await _stepCountService.GetLatestTimestampAsync(source, notAfter, cancellationToken),
         };
 
         return candidates.Max();

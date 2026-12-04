@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Linq.Expressions;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.V4;
@@ -789,7 +790,7 @@ internal static class LegacyTreatmentTables
             {
                 EventType = metadata.TryReadString(UploadedEventTypeKey) ?? TreatmentTypes.TemporaryTarget,
                 Duration = UploadedDuration(metadata)
-                    ?? (s.State == nameof(TemporaryTargetState.Cancelled) ? 0 : DurationMinutes(s)),
+                    ?? (TemporaryTargetStates.IsCancelled(s.State) ? 0 : DurationMinutes(s)),
                 DurationIsUploaded = UploadedDuration(metadata) is not null,
                 TargetTop = (double?)metadata.TryReadDecimal("targetTop"),
                 TargetBottom = (double?)metadata.TryReadDecimal("targetBottom"),
@@ -854,14 +855,23 @@ internal static class LegacyTreatmentTables
     /// uploaded indefinite and given no duration since, whatever end a later override closed them at.
     /// An indefinite upload keeps a duration of zero.
     /// </summary>
-    internal static IQueryable<StateSpanEntity> OpenStateSpansFromSource(NocturneDbContext context, string source) =>
-        ServedStateSpansFromSource(context, source).Where(s =>
-            (s.EndTimestamp == null && s.State != CancelledTemporaryTarget)
-            || (EF.Functions.JsonContains(s.MetadataJson!, IndefiniteOverrideJson)
-                && (!EF.Functions.JsonExists(s.MetadataJson!, StateSpanMetadataExtensions.UploadedDurationKey)
-                    || EF.Functions.JsonContains(s.MetadataJson!, NoUploadedDurationJson))));
+    internal static IQueryable<StateSpanEntity> OpenStateSpansFromSource(NocturneDbContext context, string source)
+    {
+        Expression<Func<StateSpanEntity, bool>> running = s => s.EndTimestamp == null;
+        Expression<Func<StateSpanEntity, bool>> indefinite = s =>
+            EF.Functions.JsonContains(s.MetadataJson!, IndefiniteOverrideJson)
+            && (!EF.Functions.JsonExists(s.MetadataJson!, StateSpanMetadataExtensions.UploadedDurationKey)
+                || EF.Functions.JsonContains(s.MetadataJson!, NoUploadedDurationJson));
 
-    private const string CancelledTemporaryTarget = nameof(TemporaryTargetState.Cancelled);
+        var span = running.Parameters[0];
+        var cancelled = TemporaryTargetStates.IsCancelledExpression;
+        var notCancelled = Expression.Not(ReplacingExpressionVisitor.Replace(
+            cancelled.Parameters[0], Expression.Property(span, nameof(StateSpanEntity.State)), cancelled.Body));
+        var open = Expression.OrElse(
+            Expression.AndAlso(running.Body, notCancelled),
+            ReplacingExpressionVisitor.Replace(indefinite.Parameters[0], span, indefinite.Body));
+        return ServedStateSpansFromSource(context, source).Where(Expression.Lambda<Func<StateSpanEntity, bool>>(open, span));
+    }
 
     private const string IndefiniteOverrideJson = """{"durationType":"indefinite"}""";
 

@@ -115,6 +115,21 @@ export function findNearestPoint<T extends ActogramPoint>(
 	return minDist <= maxDistanceHours ? nearest : undefined;
 }
 
+/**
+ * The tooltip's header time must label the glucose/data value it displays,
+ * not the pointer position: findNearestPoint tolerates matches up to
+ * maxDistanceHours away, so the cursor's time can disagree with the time of
+ * the reading actually shown (e.g. a reading from 14:29 shown while hovering
+ * at 16:24). Prefer the matched point's own timestamp; fall back to the
+ * pointer time only when nothing matched.
+ */
+export function resolveTooltipTime<T extends ActogramPoint>(
+	d: ActogramTooltipData<T>,
+): Date {
+	const mills = d.bgPoint?.point.mills ?? d.dataPoint?.point.mills;
+	return mills !== undefined ? new Date(mills) : d.time;
+}
+
 /** Points whose `mills` fall inside the inclusive window. */
 export function pointsInRange<T extends ActogramPoint>(points: T[], from: number, to: number): T[] {
 	return points.filter((point) => point.mills >= from && point.mills <= to);

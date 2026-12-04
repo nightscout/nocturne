@@ -154,6 +154,46 @@ describe("a report view", () => {
       expect(full).toContain(text);
   });
 
+  it("writes a comparison's figures in the host's words where it gives them, and its own elsewhere", () => {
+    const field = (name: string, label: string, kind: "category" | "number") => ({ name, label, kind });
+    const comparison: ReportPanel = {
+      id: "comparison",
+      title: "Comparison",
+      kind: "comparison",
+      status: "ok",
+      window: { from: 0, to: 1 },
+      tracks: [],
+      fields: [
+        field("metric", "Metric", "category"),
+        field("group", "Group", "category"),
+        field("label", "Figure", "category"),
+        field("a", "Before", "number"),
+        field("b", "After", "number"),
+        field("delta", "Change", "number"),
+      ],
+      rows: [
+        { metric: "icr", group: "Insulin and carbs", label: "Carb ratio", a: 10, b: 12.5, delta: 2.5, unit: "g/U", direction: "neither" },
+        { metric: "mean", group: "Overview", label: "Mean glucose", a: 150.25, b: 140, delta: -10.25, unit: "mg/dL", direction: "down" },
+        { metric: "inRange", group: "Overview", label: "In range", a: 60, b: 65.5, delta: 5.5, unit: "%", direction: "up" },
+      ],
+      summary: "",
+    };
+    const seen: string[] = [];
+
+    const body = html({
+      report: report([comparison]),
+      comparisonFigureText: (figure) => {
+        seen.push(`${figure.metric} ${figure.unit} ${figure.a} ${figure.b} ${figure.delta}`);
+        return figure.metric === "icr" ? { a: "1:10", b: "1:12.5", delta: "+0.2 U/10g" } : undefined;
+      },
+    });
+
+    expect(seen).toEqual(["icr g/U 10 12.5 2.5", "mean mg/dL 150.25 140 -10.25", "inRange % 60 65.5 5.5"]);
+    for (const text of ["1:10", "1:12.5", "+0.2 U/10g", "150.25 mg/dL", "140 mg/dL", "−10.25 mg/dL", "65.5%", "+5.5 pp", "Before", "After"])
+      expect(body).toContain(text);
+    expect(body).not.toContain("10 g/U");
+  });
+
   it("heads each panel with the host's words in place of the engine's title", () => {
     const panels = report([panel("engine name", [layer("g", [100])])]);
     const heading = createRawSnippet((p: () => ReportPanel) => ({ render: () => `<span>Group A: ${p().id.length} letters</span>` }));

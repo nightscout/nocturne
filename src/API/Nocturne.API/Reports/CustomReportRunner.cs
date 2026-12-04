@@ -77,6 +77,8 @@ internal sealed class CustomReportRunner(
             if (run.To is { } to) range["to"] = to;
             node["range"] = range;
         }
+        if (run.Periods is { } periods)
+            ComparePeriods(node, periods);
         var spec = JsonSerializer.SerializeToElement(node);
         if (run.Units is not null && run.UseMmol is null)
         {
@@ -92,6 +94,36 @@ internal sealed class CustomReportRunner(
             return Refused(spec, [.. ReportSpecStore.Errors(validation)]);
         }
         return await RenderAsync(validation.Spec!, useMmol, TemplateAuditEndpoint, cancellationToken);
+    }
+
+    /// <summary>
+    /// Puts <paramref name="periods"/> in place of the periods each period comparison panel of a template's spec names;
+    /// the validator then checks them as it checks any spec's.
+    /// </summary>
+    internal static void ComparePeriods(JsonObject spec, CustomReportTemplatePeriods periods)
+    {
+        static JsonObject Period(CustomReportTemplatePeriod period)
+        {
+            var day = new JsonObject
+            {
+                ["from"] = period.From.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                ["to"] = period.To.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            };
+            if (period.Label is { } label) day["label"] = label;
+            return day;
+        }
+
+        foreach (var panel in spec["panels"]?.AsArray().OfType<JsonObject>() ?? [])
+        {
+            if (panel["dataset"] is not JsonObject dataset || (string?)dataset["name"] != Datasets.PeriodComparisonParameters.Name)
+                continue;
+            dataset.Remove("preset");
+            dataset.Remove("a");
+            dataset.Remove("b");
+            if (periods.Preset is { } preset) dataset["preset"] = preset;
+            if (periods.A is { } a) dataset["a"] = Period(a);
+            if (periods.B is { } b) dataset["b"] = Period(b);
+        }
     }
 
     /// <summary>Runs a valid spec and audits what it read, whether it finished or failed.</summary>

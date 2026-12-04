@@ -42,8 +42,12 @@ public class SampleDataSeederNewestFirstTests : IDisposable
         chunks.Sum(c => c.Entries.Count).Should().Be(result.Entries, "no step falls between the newest day and the rest");
         chunks.Sum(c => c.Treatments.Count).Should().Be(result.Treatments);
         chunks.Sum(c => c.Statuses.Count).Should().Be(result.DeviceStatuses);
+        _harness.History.HeartRates.Should().HaveCount(result.HeartRates);
+        _harness.History.Steps.Should().HaveCount(result.StepCounts);
         result.Treatments.Should().BePositive();
         result.DeviceStatuses.Should().BePositive();
+        result.HeartRates.Should().BePositive();
+        result.StepCounts.Should().BePositive();
     }
 
     [Fact]
@@ -68,11 +72,13 @@ public class SampleDataSeederNewestFirstTests : IDisposable
     {
         using var cancel = new CancellationTokenSource();
         var seeder = _harness.CreateSeeder();
-        _harness.History.BeforeChunk = (index, _) =>
+        _harness.History.BeforeChunk = async (index, _) =>
         {
-            if (index == 1)
-                cancel.Cancel();
-            return Task.CompletedTask;
+            if (index != 1)
+                return;
+            // Long enough for the generation to have the next chunk waiting, which the seed must not write either.
+            await Task.Delay(TimeSpan.FromSeconds(1));
+            await cancel.CancelAsync();
         };
 
         var seeding = () => seeder.SeedAsync(Tenant, Days, ownerSubjectId: null, ct: cancel.Token);

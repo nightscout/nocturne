@@ -1,5 +1,6 @@
 using Nocturne.Core.Constants;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Extensions;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.LoopAnalysis;
 
@@ -243,4 +244,36 @@ public static class V4Problems
     /// <summary>The 400 problem a V4 action answers a refused request with.</summary>
     public static ObjectResult BadRequestProblem(this ControllerBase controller, string? detail) =>
         controller.Problem(detail: detail, statusCode: 400, title: "Bad Request");
+
+    /// <summary>
+    /// The 400 problem a V4 action answers refused fields with, each field's reasons under its name.
+    /// A null title keeps <see cref="ValidationProblemDetails"/>'s own.
+    /// </summary>
+    public static ActionResult BadRequestValidationProblem(
+        this ControllerBase controller,
+        IEnumerable<KeyValuePair<string, string[]>> errors,
+        string? title = null,
+        IReadOnlyDictionary<string, object?>? extensions = null)
+    {
+        var problem = new ValidationProblemDetails(errors.ToDictionary()) { Status = StatusCodes.Status400BadRequest };
+        if (title is not null)
+            problem.Title = title;
+        foreach (var (key, value) in extensions ?? new Dictionary<string, object?>())
+            problem.Extensions[key] = value;
+        return controller.ValidationProblem(problem);
+    }
+
+    /// <summary>The <see cref="ProblemCodeExtensions.CodeExtension"/> a client tells this refusal apart by, whatever the detail says.</summary>
+    public const string SecretEncryptionNotConfiguredCode = "secret_encryption_not_configured";
+
+    /// <summary>
+    /// The 400 a V4 action answers a <see cref="SecretEncryptionNotConfiguredException"/> with. The
+    /// detail is fixed, since the exception's message is written for the operator.
+    /// </summary>
+    public static ObjectResult SecretEncryptionNotConfiguredProblem(this ControllerBase controller) =>
+        controller.ProblemWithCode(
+            SecretEncryptionNotConfiguredCode,
+            "Secrets cannot be saved until secret encryption is configured.",
+            StatusCodes.Status400BadRequest,
+            "Bad Request");
 }

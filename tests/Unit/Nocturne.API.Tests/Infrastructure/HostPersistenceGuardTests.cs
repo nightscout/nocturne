@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Nocturne.API.Extensions;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Infrastructure;
 
@@ -172,14 +173,12 @@ public class HostPersistenceGuardTests
     [Fact]
     public void NoHostFileNamesAnEntityOrDbSetOfAConcept()
     {
-        var root = RepositoryRoot();
-        var namers = HostFiles(root)
-            .Select(path => (path, text: File.ReadAllText(Path.Combine(root, path))))
+        var namers = RepoSources.Under(Host)
             .SelectMany(file => Concepts
-                .Where(concept => !concept.Exempts(file.path))
+                .Where(concept => !concept.Exempts(file.Path))
                 .SelectMany(concept => concept.Patterns)
-                .Where(pattern => pattern.IsMatch(file.text))
-                .Select(pattern => $"{file.path}({pattern})"))
+                .Where(pattern => pattern.IsMatch(file.Text))
+                .Select(pattern => $"{file.Path}({pattern})"))
             .ToList();
 
         namers.Should().BeEmpty("the host reaches a ported concept's rows through its repository contract, not its entities or DbSets");
@@ -220,7 +219,7 @@ public class HostPersistenceGuardTests
     [Fact]
     public void EveryExemptFileExistsAndUsesItsConcept()
     {
-        var root = RepositoryRoot();
+        var root = RepoTree.Root;
         var exemptions = Concepts.SelectMany(c => c.Exemptions.Select(e => (Concept: c, Exemption: e))).ToList();
 
         exemptions.Should().NotBeEmpty();
@@ -276,26 +275,5 @@ public class HostPersistenceGuardTests
             return type.GetGenericArguments().SelectMany(EntitiesIn);
 
         return type.Assembly == Data ? [type.Name] : [];
-    }
-
-    private static IEnumerable<string> HostFiles(string root) =>
-        Directory.EnumerateFiles(Path.Combine(root, Host), "*.cs", SearchOption.AllDirectories)
-            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
-                           && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
-            .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'));
-
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-
-        while (directory is not null)
-        {
-            if (Directory.Exists(Path.Combine(directory.FullName, "tests", "Unit")))
-                return directory.FullName;
-
-            directory = directory.Parent;
-        }
-
-        throw new DirectoryNotFoundException($"No tests/Unit directory above {AppContext.BaseDirectory}.");
     }
 }

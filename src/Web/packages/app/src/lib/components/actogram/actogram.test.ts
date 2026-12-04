@@ -4,9 +4,11 @@ import {
 	sliceBgIntoRows,
 	findNearestPoint,
 	hasShiftedHourMarks,
+	resolveTooltipTime,
 	MS_PER_HOUR,
 	resolveTargetRange,
 	type ActogramPoint,
+	type ActogramTooltipData,
 	type GlucosePoint,
 	type RowDataPoint,
 } from './actogram';
@@ -172,6 +174,47 @@ describe('sliceBgIntoRows', () => {
 		expect(apr20Row?.bgData).toHaveLength(1);
 		expect(apr20Row?.bgData[0].hoursFromStart).toBeCloseTo(38);
 		expect(apr20Row?.bgData[0].isExtended).toBe(true);
+	});
+});
+
+describe('resolveTooltipTime', () => {
+	function bgPoint(mills: number): RowDataPoint<GlucosePoint> {
+		return { point: { mills, sgv: 78, color: 'red' }, hoursFromStart: 0, isExtended: false };
+	}
+
+	it('labels the matched reading with its own timestamp, not the cursor position', () => {
+		// Reproduces the reported mismatch: cursor hovers at 16:24 but the
+		// nearest glucose reading (within findNearestPoint's tolerance) was
+		// actually taken at 14:29. The tooltip must show 14:29 — the time
+		// the 4.3 mmol/L value belongs to — not the cursor's 16:24.
+		const cursorTime = new Date('2026-12-02T15:24:00Z'); // 16:24 Europe/Berlin
+		const readingMills = new Date('2026-12-02T13:29:37Z').getTime(); // 14:29 Europe/Berlin
+		const d: ActogramTooltipData<GlucosePoint> = { time: cursorTime, bgPoint: bgPoint(readingMills) };
+
+		const result = resolveTooltipTime(d);
+
+		expect(result.getTime()).toBe(readingMills);
+		expect(result.getTime()).not.toBe(cursorTime.getTime());
+	});
+
+	it('prefers the bg reading time over a dataPoint time when both are present', () => {
+		const cursorTime = new Date('2026-12-02T15:24:00Z');
+		const bgMills = new Date('2026-12-02T13:29:37Z').getTime();
+		const dataMills = new Date('2026-12-02T13:00:00Z').getTime();
+		const d: ActogramTooltipData<GlucosePoint> = {
+			time: cursorTime,
+			bgPoint: bgPoint(bgMills),
+			dataPoint: { point: { mills: dataMills, sgv: 0, color: 'blue' }, hoursFromStart: 0, isExtended: false },
+		};
+
+		expect(resolveTooltipTime(d).getTime()).toBe(bgMills);
+	});
+
+	it('falls back to the cursor time when nothing matched', () => {
+		const cursorTime = new Date('2026-12-02T15:24:00Z');
+		const d: ActogramTooltipData<GlucosePoint> = { time: cursorTime };
+
+		expect(resolveTooltipTime(d).getTime()).toBe(cursorTime.getTime());
 	});
 });
 

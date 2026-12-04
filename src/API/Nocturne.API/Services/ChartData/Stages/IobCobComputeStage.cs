@@ -29,9 +29,8 @@ namespace Nocturne.API.Services.ChartData.Stages;
 /// Basal series construction is delegated to <see cref="IBasalSeriesBuilder"/>, which uses
 /// v4 <see cref="TempBasal"/> records as the source of truth and fills any gaps with
 /// <see cref="ScheduledBasal"/> at its exact boundaries. When no TempBasal records
-/// exist the entire series is inferred from it. The y-axis maximum is clamped to at least
-/// 2.5× the scheduled basal rate, or <see cref="UnscheduledBasalAxisMax"/> with no schedule, so the
-/// chart always shows meaningful scale.
+/// exist the entire series is inferred from it. The y-axis maximum is <see cref="BasalAxis.MaxRate"/>,
+/// so the chart always shows meaningful scale.
 /// </para>
 /// <para>
 /// The IOB axis maximum is at least 3 U and the COB maximum at least 30 g, so the chart axes are
@@ -51,8 +50,6 @@ internal sealed class IobCobComputeStage(
 ) : IChartDataStage
 {
     private static readonly TimeSpan IobCobCacheExpiration = TimeSpan.FromMinutes(1);
-
-    private const double UnscheduledBasalAxisMax = 2.5;
 
     public async Task<ChartDataContext> ExecuteAsync(ChartDataContext context, CancellationToken cancellationToken)
     {
@@ -82,11 +79,6 @@ internal sealed class IobCobComputeStage(
             cancellationToken
         );
 
-        var maxBasalRate = Math.Max(
-            defaultBasalRate * 2.5 ?? UnscheduledBasalAxisMax,
-            basalSeries.Any() ? basalSeries.Max(b => b.Rate) : 0
-        );
-
         return context with
         {
             IobSeries = iobSeries,
@@ -95,7 +87,7 @@ internal sealed class IobCobComputeStage(
             MaxIob = Math.Max(3, maxIob),
             MaxCob = Math.Max(30, maxCob),
             BasalSeries = basalSeries,
-            MaxBasalRate = maxBasalRate,
+            MaxBasalRate = BasalAxis.MaxRate(defaultBasalRate, basalSeries),
         };
     }
 
@@ -184,7 +176,7 @@ internal sealed class IobCobComputeStage(
     /// <remarks>
     /// The therapy part covers each segment's whole snapshot, the boundaries between segments and
     /// every scheduled basal segment, not the values at the ticks: the calculation also reads them
-    /// between ticks, e.g. DIA at the window end and the scheduled basal rate under every chunk of a
+    /// between ticks, e.g. the longest DIA over the window and the scheduled basal rate under every chunk of a
     /// temp basal.
     /// </remarks>
     private static string GenerateIobCobCacheKey(

@@ -106,4 +106,27 @@ public class PatientInsulin
     /// When this record was last modified (UTC).
     /// </summary>
     public DateTime ModifiedAt { get; set; }
+
+    /// <summary>
+    /// Whether this insulin, about to be recorded, becomes primary without being asked: it is
+    /// current, has an action time, and no current primary in <paramref name="recorded"/> shares its
+    /// role. The primary bolus insulin gives insulin on board its DIA, so one with none never takes it.
+    /// </summary>
+    public bool TakesPrimaryAmong(IEnumerable<PatientInsulin> recorded) =>
+        IsCurrent && Dia > 0 && !recorded.Any(i => i.IsCurrent && i.IsPrimary && SharesRoleWith(i));
+
+    /// <summary>
+    /// Whether this insulin, linked to no formulation, holds one of the action times an earlier
+    /// release invented for a Glooko insulin the catalogue did not hold: Humalog's for a bolus
+    /// insulin, Lantus's for a basal one. Such a curve was never the person's, so nothing copies it
+    /// onto a record. The <c>RetireInventedGlookoInsulinCurves</c> migration clears the insulins that
+    /// still hold one and that nobody has touched since.
+    /// </summary>
+    public bool HoldsAnInventedGlookoCurve() =>
+        FormulationId is null && Concentration == 100 &&
+        ((Dia == 4.0 && Peak == 75 && Curve == "rapid-acting") ||
+         (Dia == 24.0 && Peak == 480 && Curve == "bilinear"));
+
+    private bool SharesRoleWith(PatientInsulin other) =>
+        Role == other.Role || Role == InsulinRole.Both || other.Role == InsulinRole.Both;
 }

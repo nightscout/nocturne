@@ -151,7 +151,7 @@ public class OidcControllerSessionTests
     {
         var subjects = new Mock<ISubjectRepository>();
         subjects.Setup(s => s.GetSignInStateAsync(SubjectId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SubjectSignInState(IsActive: active, IsPlatformAdmin: false));
+            .ReturnsAsync(new SubjectSignInState(IsActive: active, IsPlatformAdmin: false, Nocturne.Core.Models.Authorization.SubjectKind.Local));
         return subjects.Object;
     }
 

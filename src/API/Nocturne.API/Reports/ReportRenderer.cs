@@ -35,7 +35,8 @@ internal sealed class ReportRenderer(
         var http = httpContextAccessor.HttpContext
             ?? throw new InvalidOperationException("A report ran outside an HTTP request.");
         var mmol = useMmol ?? await UsesMmolAsync(cancellationToken);
-        var tenantZone = (await tenantClock.ResolveAsync(cancellationToken)).Zone;
+        var clock = await tenantClock.ResolveAsync(cancellationToken);
+        var tenantZone = clock.Zone;
         var look = await appearance.GetTenantAppearanceAsync(tenant.TenantId, cancellationToken);
         var own = await CallerPreferencesAsync(http, cancellationToken);
         var timeFormat = own?.TimeFormat ?? look.TimeFormat;
@@ -54,6 +55,7 @@ internal sealed class ReportRenderer(
         {
             TimeZone = zone is null ? null
                 : TimeZoneInfo.TryConvertWindowsIdToIanaId(zone, out var iana) ? iana : zone,
+            TimeZoneUnavailableReason = zone is null ? clock.Reason : null,
             Panels = [.. report.Panels.Select((panel, i) => panel.Status == ReportPanelStatus.Ok
                 ? panel with { Link = ReportLinks.For(origin, spec.Panels[i], panel, zone) }
                 : panel)],

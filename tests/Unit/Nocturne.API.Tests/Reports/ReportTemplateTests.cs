@@ -89,6 +89,24 @@ public class ReportTemplateTests
         readLog.RecordCount.Should().Be(14 * 288);
     }
 
+    [Fact]
+    public void A_template_run_puts_its_periods_in_place_of_the_comparison_templates()
+    {
+        var spec = System.Text.Json.JsonSerializer.SerializeToNode(ReportTemplates.ComparisonSpec())!.AsObject();
+        CustomReportRunner.ComparePeriods(spec, new CustomReportTemplatePeriods(null,
+            new CustomReportTemplatePeriod(new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 14), "Before"),
+            new CustomReportTemplatePeriod(new DateOnly(2026, 9, 15), new DateOnly(2026, 9, 28), null)));
+
+        var dated = (PeriodComparisonParameters)ReportTemplates.Normalise(Validator, spec, false).Panels[0].Dataset;
+        dated.Preset.Should().BeNull("periods take the preset's place");
+        (dated.A!.From, dated.A.To, dated.A.Label).Should().Be((new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 14), "Before"));
+        dated.B!.Label.Should().BeNull();
+
+        CustomReportRunner.ComparePeriods(spec, new CustomReportTemplatePeriods("last30-prior30", null, null));
+        var preset = (PeriodComparisonParameters)ReportTemplates.Normalise(Validator, spec, false).Panels[0].Dataset;
+        (preset.Preset, preset.A, preset.B).Should().Be((ReportComparisonPreset.Last30Prior30, null, null));
+    }
+
     [Theory]
     [InlineData(false, 70, 180)]
     [InlineData(true, 3.9, 10.0)]
