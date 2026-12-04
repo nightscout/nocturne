@@ -10,6 +10,7 @@ import {
 import { Registry, type Build, type BuildContext, type FieldDot } from "../engine/dot-field.svelte.js";
 import type { SlideEntry } from "../engine/story.js";
 import { calendar, waffle100 } from "../formations/formations.js";
+import { FEED, PREVIEW, STORY } from "./card-layout.js";
 import { layoutFor, plotOf } from "./share-card.js";
 
 // Numbers are formatted in the viewer's locale; the expectations here are written in en-US.
@@ -116,7 +117,7 @@ describe("plotOf", () => {
 describe("layoutFor", () => {
   it("lays out a slide's card in its chapter, with its chart", () => {
     const kit = entryOf({ kind: K.Kit, kit: { sensors: 36, sites: 120 } });
-    const layout = layoutFor(kit, story, measure, registered(kit, lone));
+    const layout = layoutFor(kit, story, measure, STORY, registered(kit, lone));
 
     expect(layout?.chapter).toBe("Numbers");
     expect(layout?.plot).not.toBeNull();
@@ -125,7 +126,7 @@ describe("layoutFor", () => {
 
   it("lays out the words alone when the slide has no chart", () => {
     const kit = entryOf({ kind: K.Kit, kit: { sensors: 36, sites: 120 } });
-    const layout = layoutFor(kit, story, measure, new Registry());
+    const layout = layoutFor(kit, story, measure, STORY, new Registry());
 
     expect(layout?.plot).toBeNull();
     expect(layout?.lines.length).toBeGreaterThan(0);
@@ -133,18 +134,35 @@ describe("layoutFor", () => {
 
   it("lays out the coda's summary", () => {
     const coda = entryOf({ kind: K.Coda, coda: { archetype: WrappedArchetype.SteadyHand, readings: 98_765, headlines: [] } });
-    const layout = layoutFor(coda, story, measure, new Registry());
+    const layout = layoutFor(coda, story, measure, STORY, new Registry());
 
     expect(layout?.text).toContain("Readings");
     expect(layout?.text).toContain("98,765");
   });
 
   it("lays out the coda's summary when it has no payload", () => {
-    expect(layoutFor(entryOf({ kind: K.Coda }), story, measure, new Registry())).not.toBeNull();
+    expect(layoutFor(entryOf({ kind: K.Coda }), story, measure, STORY, new Registry())).not.toBeNull();
   });
 
   it("has no card for a slide with no payload, or of a kind it does not know", () => {
-    expect(layoutFor(entryOf({ kind: K.Readings }), story, measure, new Registry())).toBeNull();
-    expect(layoutFor(entryOf({ kind: "Unknown" as WrappedSlideKind }), story, measure, new Registry())).toBeNull();
+    expect(layoutFor(entryOf({ kind: K.Readings }), story, measure, STORY, new Registry())).toBeNull();
+    expect(layoutFor(entryOf({ kind: "Unknown" as WrappedSlideKind }), story, measure, STORY, new Registry())).toBeNull();
+  });
+
+  it("lays out every size, the preview with its words and chart side by side", () => {
+    const kit = entryOf({ kind: K.Kit, kit: { sensors: 36, sites: 120 } });
+    for (const size of [STORY, FEED, PREVIEW]) {
+      const layout = layoutFor(kit, story, measure, size, registered(kit, lone));
+      expect(layout?.size).toBe(size);
+      expect(layout?.text).toBe("Your 2026. You changed 36 sensors and 120 sites.");
+    }
+    const wide = layoutFor(kit, story, measure, PREVIEW, registered(kit, lone))!;
+    const body = wide.lines.slice(3);
+    expect(Math.max(...body.map((l) => l.x + l.width))).toBeLessThanOrEqual(wide.plot!.x);
+
+    const coda = entryOf({ kind: K.Coda, coda: { archetype: WrappedArchetype.SteadyHand, readings: 98_765, headlines: [] } });
+    const summary = layoutFor(coda, story, measure, PREVIEW, registered(coda, lone))!;
+    expect(summary.text).toContain("98,765");
+    expect(summary.plot!.x).toBeGreaterThan(PREVIEW.w / 2);
   });
 });

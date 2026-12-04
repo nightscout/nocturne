@@ -17,10 +17,14 @@ import type { Build, FieldDot } from "../engine/dot-field.svelte.js";
 import { mixRgb, type Rgb } from "../engine/field.js";
 import { litStars, sensors, waffles, yearRing } from "../formations/formations.js";
 import {
-  CARD,
+  CARD_SIZES,
+  FEED,
   INK,
   MUTED_ALPHA,
+  PREVIEW,
+  STORY,
   drawCard,
+  layoutPreviewCard,
   layoutSlideCard,
   layoutSummaryCard,
   markParts,
@@ -28,6 +32,9 @@ import {
   type CardCanvas,
   type CardLayout,
   type CardPlot,
+  type CardSize,
+  type SlideCardInput,
+  type SummaryCardInput,
 } from "./card-layout.js";
 import { cardText, summaryText, yourYear } from "./card-text.svelte.js";
 
@@ -141,6 +148,7 @@ const spread: Build = ({ w, h, dots: all }) =>
   all.map((_, i) => (i % 5 === 0 ? null : { x: ((i * 37) % (w + 40)) - 20, y: ((i * 53) % (h + 40)) - 20, r: 2, c: "range", a: 1 }));
 
 const base = {
+  size: STORY,
   title: yourYear(2026),
   chapter: "Odd" as const,
   dots,
@@ -155,35 +163,51 @@ const words = (layout: CardLayout) => layout.lines.map((line) => line.runs.map((
 /** The title, the chapter's hour and the wordmark, which sit outside the card's body. */
 const FRAME_LINES = 3;
 
-function expectInsideCard(layout: CardLayout) {
-  expect(layout.width).toBe(1080);
-  expect(layout.height).toBe(1920);
+/** A slide's card at `size`, by the placer that size takes. */
+const slideCard = (input: SlideCardInput) => (input.size === PREVIEW ? layoutPreviewCard(input) : layoutSlideCard(input));
+const summaryCard = (input: SummaryCardInput) => (input.size === PREVIEW ? layoutPreviewCard(input) : layoutSummaryCard(input));
+
+function expectInsideCard(layout: CardLayout, size: CardSize = STORY) {
+  const { w, h, pad, top, bottom } = size;
+  expect(layout.size).toBe(size);
   for (const line of layout.lines) {
-    const size = Math.max(...line.runs.map((r) => r.size));
+    const type = Math.max(...line.runs.map((r) => r.size));
     expect(line.x).toBeGreaterThanOrEqual(0);
-    expect(line.x + line.width).toBeLessThanOrEqual(CARD.w + 0.5);
-    expect(line.y - size * 0.8).toBeGreaterThanOrEqual(0);
-    expect(line.y).toBeLessThanOrEqual(CARD.h);
+    expect(line.x + line.width).toBeLessThanOrEqual(w + 0.5);
+    expect(line.y - type * 0.8).toBeGreaterThanOrEqual(0);
+    expect(line.y).toBeLessThanOrEqual(h);
   }
   for (const line of layout.lines.slice(FRAME_LINES)) {
-    const size = Math.max(...line.runs.map((r) => r.size));
-    expect(line.y - size * 0.8).toBeGreaterThanOrEqual(CARD.top - 0.5);
-    expect(line.y).toBeLessThanOrEqual(CARD.bottom + 0.5);
-    expect(line.x).toBeGreaterThanOrEqual(CARD.pad - 0.5);
-    expect(line.x + line.width).toBeLessThanOrEqual(CARD.w - CARD.pad + 0.5);
+    const type = Math.max(...line.runs.map((r) => r.size));
+    expect(line.y - type * 0.8).toBeGreaterThanOrEqual(top - 0.5);
+    expect(line.y).toBeLessThanOrEqual(bottom + 0.5);
+    expect(line.x).toBeGreaterThanOrEqual(pad - 0.5);
+    expect(line.x + line.width).toBeLessThanOrEqual(w - pad + 0.5);
+    if (layout.plot && size === PREVIEW) expect(line.x + line.width).toBeLessThanOrEqual(layout.plot.x + 0.5);
   }
   for (const dot of layout.dots) {
     expect(dot.x).toBeGreaterThanOrEqual(0);
-    expect(dot.x).toBeLessThanOrEqual(CARD.w);
+    expect(dot.x).toBeLessThanOrEqual(w);
     expect(dot.y).toBeGreaterThanOrEqual(0);
-    expect(dot.y).toBeLessThanOrEqual(CARD.h);
+    expect(dot.y).toBeLessThanOrEqual(h);
     expect(dot.r).toBeGreaterThan(0);
   }
   if (layout.plot) {
-    expect(layout.plot.x).toBeGreaterThanOrEqual(0);
-    expect(layout.plot.y).toBeGreaterThanOrEqual(CARD.top - 0.5);
-    expect(layout.plot.x + layout.plot.w).toBeLessThanOrEqual(CARD.w);
-    expect(layout.plot.y + layout.plot.h).toBeLessThanOrEqual(CARD.bottom + 0.5);
+    expect(layout.plot.x).toBeGreaterThanOrEqual(pad - 0.5);
+    expect(layout.plot.y).toBeGreaterThanOrEqual(top - 0.5);
+    expect(layout.plot.x + layout.plot.w).toBeLessThanOrEqual(w - pad + 0.5);
+    expect(layout.plot.y + layout.plot.h).toBeLessThanOrEqual(bottom + 0.5);
+  }
+}
+
+/** Every word of the lead and every figure is on the card, whole and in order. */
+function expectEveryWord(layout: CardLayout, text: NonNullable<ReturnType<typeof cardText>>) {
+  const flat = (s: string) => s.replace(/\s+/g, " ").trim();
+  const body = flat(layout.lines.slice(FRAME_LINES).map((line) => line.runs.map((r) => r.text).join("")).join(" "));
+  expect(body).toContain(flat(text.lead));
+  for (const figure of text.figures.slice(0, 2)) {
+    expect(body).toContain(figure.value);
+    if (figure.label) expect(body).toContain(flat(figure.label));
   }
 }
 
@@ -199,20 +223,38 @@ describe("slide cards", () => {
     for (const kind of SLIDE_KINDS) expect(PAYLOADS[kind], kind).toBeDefined();
   });
 
-  for (const kind of SLIDE_KINDS) {
-    it(`lays ${kind} out inside 1080 x 1920`, () => {
-      const text = cardText(slideOf(kind), story);
-      expect(text, kind).not.toBeNull();
-      for (const box of BOXES) {
-        const layout = layoutSlideCard({ ...base, text: text!, plot: { build: spread, box } });
-        expectInsideCard(layout);
-        expect(words(layout)).toContain("Your 2026");
-        expect(layout.lines.length).toBeGreaterThan(3);
-        expect(layout.dots.length).toBeGreaterThan(100);
+  for (const size of CARD_SIZES) {
+    describe(`at ${size.w} x ${size.h}`, () => {
+      for (const kind of SLIDE_KINDS) {
+        it(`lays ${kind} out inside the card, every word whole`, () => {
+          const text = cardText(slideOf(kind), story);
+          expect(text, kind).not.toBeNull();
+          for (const box of BOXES) {
+            const layout = slideCard({ ...base, size, text: text!, plot: { build: spread, box } });
+            expectInsideCard(layout, size);
+            expectEveryWord(layout, text!);
+            expect(words(layout)).toContain("Your 2026");
+            expect(layout.lines.length).toBeGreaterThan(3);
+            expect(layout.dots.length).toBeGreaterThan(100);
+          }
+          const bare = slideCard({ ...base, size, text: text!, plot: null });
+          expectInsideCard(bare, size);
+          expectEveryWord(bare, text!);
+        });
       }
-      expectInsideCard(layoutSlideCard({ ...base, text: text!, plot: null }));
     });
   }
+
+  it("leaves room for every slide's chart at every size", () => {
+    const dropped = (size: CardSize) =>
+      SLIDE_KINDS.filter((kind) => {
+        const text = cardText(slideOf(kind), story)!;
+        return slideCard({ ...base, size, text, plot: { build: spread, box: BOXES[0]! } }).plot === null;
+      });
+    expect(dropped(STORY)).toEqual([]);
+    expect(dropped(FEED)).toEqual([]);
+    expect(dropped(PREVIEW)).toEqual([]);
+  });
 
   it("draws the slide's chart in its plot box, larger than on screen", () => {
     const text = cardText(slideOf(K.Readings), story)!;
@@ -248,7 +290,7 @@ describe("slide cards", () => {
     expectInsideCard(layout);
   });
 
-  it("keeps a long lead and long labels off the wordmark", () => {
+  it.each(CARD_SIZES.map((size) => [`${size.w} x ${size.h}`, size] as const))("keeps a long lead and long labels off the wordmark at %s", (_, size) => {
     const long = "This lead runs on and on as a long translation might, with many words in it that all need room ".repeat(4);
     const label = "A label under the figure that also runs on for a long while as a translation might ".repeat(3);
     const text = {
@@ -261,8 +303,8 @@ describe("slide cards", () => {
       figureFirst: false,
     };
     for (const box of BOXES) {
-      const layout = layoutSlideCard({ ...base, text, plot: { build: spread, box } });
-      expectInsideCard(layout);
+      const layout = slideCard({ ...base, size, text, plot: { build: spread, box } });
+      expectInsideCard(layout, size);
       expect(words(layout)).toContain("and ends here.");
     }
   });
@@ -333,12 +375,35 @@ describe("the coda's card", () => {
     coda: { archetype: WrappedArchetype.SteadyHand, tirPercent: 73, readings: 98_765, headlines: [K.FullDays, K.Favourite, K.Growth] },
   };
 
-  it("lays the summary out inside 1080 x 1920", () => {
+  it.each(CARD_SIZES.map((size) => [`${size.w} x ${size.h}`, size] as const))("lays the summary out inside %s", (_, size) => {
     const summary = summaryText(coda.coda!, story);
     for (const box of BOXES) {
-      expectInsideCard(layoutSummaryCard({ ...base, chapter: "Coda", summary, plot: { build: yearRing(365, 0.9), box } }));
+      const layout = summaryCard({ ...base, size, chapter: "Coda", summary, plot: { build: yearRing(365, 0.9), box } });
+      expectInsideCard(layout, size);
+      expect(layout.plot).not.toBeNull();
+      expect(words(layout)).toContain("The Steady Hand");
+      for (const fact of summary.facts) expect(words(layout)).toContain(fact.value);
     }
-    expectInsideCard(layoutSummaryCard({ ...base, chapter: "Coda", summary, plot: null }));
+    expectInsideCard(summaryCard({ ...base, size, chapter: "Coda", summary, plot: null }), size);
+  });
+
+  it.each(CARD_SIZES.map((size) => [`${size.w} x ${size.h}`, size] as const))("keeps five facts with long labels off the wordmark at %s", (_, size) => {
+    const label = "A headline label that runs on for a long while as a translation might";
+    const summary = { ...summaryText(coda.coda!, story) };
+    summary.facts = Array.from({ length: 5 }, (_, i) => ({ value: `${98_765 + i}`, label }));
+    for (const plot of [{ build: yearRing(365, 0.9), box: { w: 330, h: 330 } }, null]) {
+      const layout = summaryCard({ ...base, size, chapter: "Coda", summary, plot });
+      expectInsideCard(layout, size);
+      for (const fact of summary.facts) expect(words(layout)).toContain(fact.value);
+    }
+  });
+
+  it("sets the preview's ring to the right of the words", () => {
+    const summary = summaryText(coda.coda!, story);
+    const layout = layoutPreviewCard({ ...base, size: PREVIEW, chapter: "Coda", summary, plot: { build: yearRing(365, 0.9), box: { w: 330, h: 330 } } });
+    const right = Math.max(...layout.lines.slice(FRAME_LINES).map((l) => l.x + l.width));
+    expect(layout.plot!.x).toBeGreaterThanOrEqual(right);
+    expect(layout.plot!.w / layout.plot!.h).toBeCloseTo(1);
   });
 
   it("names the archetype and the headline facts", () => {
@@ -453,7 +518,7 @@ const hexRgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, 
  * Each run's lowest contrast against the sky behind it, sampled over the box its glyphs fill. The
  * accent is the chapter's, as the story sets it on the element the card reads its paints from.
  */
-function runContrasts(layout: CardLayout, chapter: ChapterId) {
+function runContrasts(layout: CardLayout, chapter: ChapterId, size: CardSize) {
   const accent = hexRgb(CHAPTERS[chapter].accent);
   const out: { ratio: number; need: number; text: string }[] = [];
   for (const line of layout.lines) {
@@ -462,7 +527,7 @@ function runContrasts(layout: CardLayout, chapter: ChapterId) {
       let ratio = Infinity;
       for (let x = x0; x <= x0 + run.width; x += 12) {
         for (let y = line.y - run.size * 0.8; y <= line.y; y += 6) {
-          const sky = skyColourAt(chapter, x, y);
+          const sky = skyColourAt(chapter, size, x, y);
           const ink = run.tone === "accent" ? accent : run.tone === "muted" ? mixRgb(sky, INK, MUTED_ALPHA) : INK;
           ratio = Math.min(ratio, contrast(ink, sky));
         }
@@ -478,13 +543,16 @@ describe("contrast on every chapter's sky", () => {
   const chapters = Object.keys(CHAPTERS) as ChapterId[];
   const kinds = [K.Kit, K.BestDay, K.SharedWork, K.Archetype, K.ComingBack, K.Crew];
 
-  it.each(chapters)("keeps every run on %s legible, the wordmark too", (chapter) => {
+  const cases = chapters.flatMap((chapter) => CARD_SIZES.map((size) => [chapter, `${size.w} x ${size.h}`, size] as const));
+
+  it.each(cases)("keeps every run on %s legible at %s, the wordmark too", (chapter, _, size) => {
     const layouts = kinds.map((kind) =>
-      layoutSlideCard({ ...base, chapter, text: cardText(slideOf(kind), story)!, plot: { build: spread, box: BOXES[0]! } }),
+      slideCard({ ...base, size, chapter, text: cardText(slideOf(kind), story)!, plot: { build: spread, box: BOXES[0]! } }),
     );
     layouts.push(
-      layoutSummaryCard({
+      summaryCard({
         ...base,
+        size,
         chapter,
         summary: summaryText({ archetype: WrappedArchetype.SteadyHand, readings: 98_765, headlines: [K.FullDays, K.Growth] }, story),
         plot: null,
@@ -492,15 +560,15 @@ describe("contrast on every chapter's sky", () => {
     );
     for (const layout of layouts) {
       expect(layout.lines.some((l) => l.runs.some((r) => r.text === "Nocturne"))).toBe(true);
-      for (const { ratio, need, text } of runContrasts(layout, chapter)) {
+      for (const { ratio, need, text } of runContrasts(layout, chapter, size)) {
         expect(ratio, `${chapter}: "${text}"`).toBeGreaterThanOrEqual(need);
       }
     }
   });
 
   it("darkens a light chapter's sky with the scrim and leaves full night alone", () => {
-    expect(luminance(skyColourAt("Coda", 0, 0))).toBeLessThan(luminance(hexRgb(CHAPTERS.Coda.sky.top)));
-    expect(skyColourAt("Nights", 0, 0)).toEqual(hexRgb(CHAPTERS.Nights.sky.top));
+    expect(luminance(skyColourAt("Coda", STORY, 0, 0))).toBeLessThan(luminance(hexRgb(CHAPTERS.Coda.sky.top)));
+    expect(skyColourAt("Nights", STORY, 0, 0)).toEqual(hexRgb(CHAPTERS.Nights.sky.top));
   });
 });
 

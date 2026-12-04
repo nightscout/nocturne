@@ -437,13 +437,18 @@ export function summaryText(coda: WrappedCodaPayload, story: WrappedStory): Card
 }
 
 /** The image's file name. */
-export function cardFileName(year: number, kind: string): string {
-  return `nocturne-${year}-${kind}.png`;
+export function cardFileName(year: number, kind: string, size: string): string {
+  return `nocturne-${year}-${kind}-${size}.png`;
 }
 
 /** The words that name a card for the share sheet. */
 export function cardTitle(year: number): string {
   return `Your ${year} in review`;
+}
+
+/** The words a public link is posted with. They hold no figure and no name. */
+export function shareText(year: number): string {
+  return `My ${year} in review`;
 }
 
 /** The card's top line, as the story's. */

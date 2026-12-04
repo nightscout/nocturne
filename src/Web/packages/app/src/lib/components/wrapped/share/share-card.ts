@@ -6,7 +6,16 @@ import { readPaints } from "../engine/paints.js";
 import type { SlideEntry } from "../engine/story.js";
 import { calendar } from "../formations/formations.js";
 import { growthWaffle } from "../formations/growth-formations.js";
-import { CARD, drawCard, layoutSlideCard, layoutSummaryCard, type CardLayout, type CardPlot } from "./card-layout.js";
+import {
+  PREVIEW,
+  drawCard,
+  layoutPreviewCard,
+  layoutSlideCard,
+  layoutSummaryCard,
+  type CardLayout,
+  type CardPlot,
+  type CardSize,
+} from "./card-layout.js";
 import { cardFileName, cardText, summaryText, yourYear } from "./card-text.svelte.js";
 
 /** The faces and weights a card sets its text in. */
@@ -39,10 +48,12 @@ export function layoutFor(
   entry: SlideEntry<WrappedSlide>,
   story: WrappedStory,
   measure: (text: string, font: string) => number,
+  size: CardSize,
   registry: Registry = sharedRegistry,
 ): CardLayout | null {
   const year = story.year ?? 0;
   const base = {
+    size,
     title: yourYear(year),
     chapter: entry.chapter,
     plot: plotOf(entry, story, registry),
@@ -51,11 +62,14 @@ export function layoutFor(
     range: { low: story.rangeLowMgdl ?? 70, high: story.rangeHighMgdl ?? 180 },
     measure,
   };
+  const wide = size.id === PREVIEW.id;
   if (entry.slide.kind === WrappedSlideKind.Coda) {
-    return layoutSummaryCard({ ...base, summary: summaryText(entry.slide.coda ?? {}, story) });
+    const input = { ...base, summary: summaryText(entry.slide.coda ?? {}, story) };
+    return wide ? layoutPreviewCard(input) : layoutSummaryCard(input);
   }
   const text = cardText(entry.slide, story);
-  return text ? layoutSlideCard({ ...base, text }) : null;
+  if (!text) return null;
+  return wide ? layoutPreviewCard({ ...base, text }) : layoutSlideCard({ ...base, text });
 }
 
 /** A drawn card: the PNG, and its words as the image's text alternative. */
@@ -65,21 +79,22 @@ export interface ShareCard {
 }
 
 /**
- * The card for a story entry. `host` must sit in the story, where the chapter accent is set, so the
- * card's paints match the story's.
+ * The card for a story entry at `size`. `host` must sit in the story, where the chapter accent is
+ * set, so the card's paints match the story's.
  */
 export async function renderShareCard(
   entry: SlideEntry<WrappedSlide>,
   story: WrappedStory,
   host: Element,
+  size: CardSize,
   registry: Registry = sharedRegistry,
 ): Promise<ShareCard> {
   await Promise.all(FONTS.map((font) => document.fonts.load(font)));
   await document.fonts.ready;
 
   const canvas = document.createElement("canvas");
-  canvas.width = CARD.w;
-  canvas.height = CARD.h;
+  canvas.width = size.w;
+  canvas.height = size.h;
   const g = canvas.getContext("2d");
   if (!g) throw new Error("This browser cannot draw the image.");
 
@@ -87,13 +102,13 @@ export async function renderShareCard(
     g.font = font;
     return g.measureText(text).width;
   };
-  const layout = layoutFor(entry, story, measure, registry);
+  const layout = layoutFor(entry, story, measure, size, registry);
   if (!layout) throw new Error("This slide has no card.");
   drawCard(g, layout, readPaints(host));
 
   const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
   if (!blob) throw new Error("This browser cannot make the image.");
-  const file = new File([blob], cardFileName(story.year ?? 0, entry.slide.kind ?? "slide"), { type: "image/png" });
+  const file = new File([blob], cardFileName(story.year ?? 0, entry.slide.kind ?? "slide", size.id), { type: "image/png" });
   return { file, text: layout.text };
 }
 

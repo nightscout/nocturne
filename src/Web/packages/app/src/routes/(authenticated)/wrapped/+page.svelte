@@ -14,7 +14,7 @@
   import { chapterTitle } from "#lib/components/wrapped/engine/chapter-titles.svelte.js";
   import type { FieldDot } from "#lib/components/wrapped/engine/dot-field.svelte.js";
   import { storyChapters, storyEntries, type SlideEntry, type StoryEntry } from "#lib/components/wrapped/engine/story.js";
-  import ShareButton from "#lib/components/wrapped/share/ShareButton.svelte";
+  import ShareDialog from "#lib/components/wrapped/share/ShareDialog.svelte";
   import Slide from "#lib/components/wrapped/slides/Slide.svelte";
   import WrappedNotice from "#lib/components/wrapped/slides/WrappedNotice.svelte";
   import { slideLabel } from "#lib/components/wrapped/slides/names.svelte.js";
@@ -119,13 +119,14 @@
   >
     {#snippet tools(entry: StoryEntry<WrappedSlide>)}
       {#if entry.type === "slide" && entry.slide.kind !== WrappedSlideKind.Coda}
-        <ShareButton {entry} {story} onopenchange={sharing} />
+        <ShareDialog {entry} {story} onopenchange={sharing} />
       {/if}
     {/snippet}
     {#snippet slide(entry: SlideEntry<WrappedSlide>)}
       <Slide {entry} {story} {chapters}>
         {#snippet codaActions()}
-          <ShareButton {entry} {story} variant="pill" onopenchange={sharing} />
+          <ShareDialog {entry} {story} variant="pill" onopenchange={sharing} />
+          <ShareDialog {entry} {story} variant="year" onopenchange={sharing} />
         {/snippet}
       </Slide>
     {/snippet}

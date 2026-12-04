@@ -44,6 +44,7 @@
   import TeamAccessList from "#lib/components/members/TeamAccessList.svelte";
   import TeamStaffBlocksSection from "#lib/components/members/TeamStaffBlocksSection.svelte";
   import GuestLinksSection from "#lib/components/members/GuestLinksSection.svelte";
+  import WrappedLinksSection from "#lib/components/members/WrappedLinksSection.svelte";
   import PublicAccessCard from "#lib/components/members/PublicAccessCard.svelte";
   import MembershipRequestsCard from "#lib/components/members/MembershipRequestsCard.svelte";
   import RolesSection from "#lib/components/members/RolesSection.svelte";
@@ -454,6 +455,9 @@
 
   <!-- Temporary Guest Links (self-gates on sharing.guest) -->
   <GuestLinksSection signInRequired={handedOff} />
+
+  <!-- Public year in review links (self-gates on sharing.manage) -->
+  <WrappedLinksSection signInRequired={handedOff} />
 
   <!-- Roles & permissions -->
   {#if canManageRoles}
