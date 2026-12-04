@@ -34,7 +34,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// store is a row written in its place.
 /// </para>
 /// </remarks>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class SetupOwnerProvedIdentityIntegrationTests : ApiIntegrationTestBase
 {

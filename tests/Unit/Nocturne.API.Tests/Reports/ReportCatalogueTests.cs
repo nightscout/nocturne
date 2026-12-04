@@ -50,10 +50,10 @@ public class ReportCatalogueTests(AuthenticationTestFactory factory) : IClassFix
     /// <summary>Every dataset the running API serves. One a scan no longer finds, or finds anew, fails here.</summary>
     private static readonly string[] DatasetNames =
     [
-        "alert_excursions", "alert_instances", "basal_delivery", "body_weight", "compression_lows", "current_status",
+        "aid_use", "alert_excursions", "alert_instances", "basal_delivery", "body_weight", "compression_lows", "current_status",
         "daily_profile", "daily_summary", "device_events", "device_status", "dnd_windows", "event_occurrence",
         "event_outcome_spread", "event_outcomes", "event_response", "glucose_distribution", "glucose_distribution_by_hour",
-        "glucose_episodes", "glucose_series", "glucose_statistics", "goals", "heart_rate", "lab_hba1c", "meter_glucose",
+        "glucose_episodes", "glucose_series", "glucose_statistics", "goals", "heart_rate", "lab_hba1c", "meal_habits", "meter_glucose",
         "period_comparison", "rolling_figures", "sensor_detail", "settings_evidence", "sleep", "sleep_biometrics",
         "sleep_nights", "sleep_stages", "state_spans", "steps", "system_events", "trackers", "treatments",
     ];
@@ -242,6 +242,17 @@ public class ReportCatalogueTests(AuthenticationTestFactory factory) : IClassFix
         statistics.Fields.Single(f => f.Name == "tdd").Permitted.Should().BeFalse("insulin per day needs treatments.read");
         statistics.Fields.Single(f => f.Name == "mean").Permitted.Should().BeTrue();
         Catalogue(false).Datasets.Should().OnlyContain(d => !d.Permitted, "no scope reads no dataset");
+    }
+
+    [Fact]
+    public void A_panel_kind_lists_the_fields_it_shows_only_by_name_apart_from_its_columns()
+    {
+        var statistics = Catalogue().Datasets.Single(d => d.Name == "glucose_statistics");
+        var tiles = statistics.PanelKinds.Single(k => k.Name == "stat_tiles");
+
+        tiles.OnRequest.Should().Contain(["gri", "mage"]).And.NotIntersectWith(tiles.Columns);
+        tiles.OnRequest.Should().OnlyContain(f => statistics.Fields.Any(field => field.Name == f));
+        Catalogue().Datasets.Single(d => d.Name == "device_status").PanelKinds.Should().OnlyContain(k => k.OnRequest.Count == 0);
     }
 
     [Fact]

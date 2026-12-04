@@ -29,7 +29,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// A provider on the loopback publishes the discovery document and the signing key, and each token is
 /// checked against them before it is sent, so the refusal is of a token the provider vouches for.
 /// </remarks>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class ProviderIdTokenBearerIntegrationTests : ApiIntegrationTestBase
 {

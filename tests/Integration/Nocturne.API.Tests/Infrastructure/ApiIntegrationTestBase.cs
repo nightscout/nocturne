@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -232,6 +233,27 @@ public abstract class ApiIntegrationTestBase : IAsyncLifetime
         var (_, token) = await AuthTestHelpers.SeedHistoryClampedSubjectAsync(
             conn, tenantId ?? Fixture.TenantId, name);
         return AuthTestHelpers.CreateAuthenticatedSubjectClient(Fixture, token);
+    }
+
+    /// <summary>
+    /// Sets a rapid-acting primary bolus insulin of 4 hours, the insulin action time that insulin on
+    /// board reads when no profile sets one.
+    /// </summary>
+    protected async Task SetPrimaryBolusInsulinAsync()
+    {
+        var response = await AuthenticatedClient.PostAsJsonAsync("/api/v4/patient-record/insulins", new JsonObject
+        {
+            ["name"] = "Humalog",
+            ["formulationId"] = "humalog",
+            ["dia"] = 4.0,
+            ["peak"] = 75,
+            ["curve"] = "rapid-acting",
+            ["concentration"] = 100,
+            ["role"] = "Bolus",
+            ["isCurrent"] = true,
+            ["isPrimary"] = true,
+        });
+        response.EnsureSuccessStatusCode();
     }
 
     /// <summary>

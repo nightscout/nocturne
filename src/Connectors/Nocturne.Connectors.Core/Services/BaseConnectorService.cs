@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -38,6 +39,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     private WriteOrigin? _glucosePublishOrigin;
     private WriteOrigin? _treatmentPublishOrigin;
     private WriteOrigin? _devicePublishOrigin;
+    private WriteOrigin? _activityPublishOrigin;
 
     // Carried on the instance rather than through PerformSyncInternalAsync's callees so the shared
     // publish path can report without every connector threading it; safe for the same reason the
@@ -112,6 +114,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     )
     {
         return await RunWithProgressAsync(
+            config,
             progressReporter,
             cancellationToken,
             async () =>
@@ -147,17 +150,19 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     because the terminal progress message reads the former and the tenant's sync card the latter.
     /// </summary>
     /// <remarks>
-    ///     A reason recorded through <see cref="TrackFailedAuthentication"/> names the failure
-    ///     instead. A connector that never reached its source has no credential to fix; telling
-    ///     that person their secret was rejected sends them after the wrong thing.
+    ///     A reason recorded through <see cref="TrackFailedAuthentication"/>, or else a refused
+    ///     request (<see cref="TrackRefusedRequest"/>), names the failure instead. A connector that
+    ///     never reached its source has no credential to fix; telling that person their secret was
+    ///     rejected sends them after the wrong thing.
     /// </remarks>
     protected SyncResult AuthenticationFailedResult()
     {
+        var reason = _authenticationFailureReason ?? _requestRefusal;
         return new SyncResult
         {
             Success = false,
-            Message = _authenticationFailureReason ?? "Authentication failed",
-            Errors = { _authenticationFailureReason ?? $"Authentication failed for {ConnectorSource}" },
+            Message = reason ?? "Authentication failed",
+            Errors = { reason ?? $"Authentication failed for {ConnectorSource}" },
         };
     }
 
@@ -165,9 +170,12 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     Runs one sync for the lifetime of <paramref name="progressReporter"/> and emits the
     ///     run's terminal progress message. Owned here rather than by each connector so every
     ///     sync reaches a terminal <see cref="SyncPhase"/> and the tenant's in-progress indicator
-    ///     always resolves — including when the run never got as far as fetching data.
+    ///     always resolves — including when the run never got as far as fetching data. A run
+    ///     <see cref="HeaderSettingsRefusal"/> refuses does not start, and a run in which a request
+    ///     was refused fails and names that refusal (<see cref="EndedByRefusalAsync"/>).
     /// </summary>
     private async Task<SyncResult> RunWithProgressAsync(
+        TConfig config,
         ISyncProgressReporter? progressReporter,
         CancellationToken cancellationToken,
         Func<Task<SyncResult>> body
@@ -178,11 +186,12 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         _resetCrawled = null;
         _pendingReset = null;
         _resumedFrom = null;
+        _requestRefusal = null;
         var skippedBefore = _publisher?.SkippedDeleted ?? 0;
         var refusedBefore = _publisher?.Refused ?? 0;
         try
         {
-            var result = await body();
+            var result = HeaderSettingsRefusal(config) ?? await EndedByRefusalAsync(body);
             result.ItemsSkipped = (_publisher?.SkippedDeleted ?? 0) - skippedBefore;
             result.ItemsRefused = (_publisher?.Refused ?? 0) - refusedBefore;
             StandInFailureMessage(result);
@@ -205,6 +214,80 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         {
             _progressReporter = null;
         }
+    }
+
+    /// <summary>
+    ///     The body's result, failed and naming the refusal when a request of the run was refused
+    ///     (<see cref="TrackRefusedRequest"/>). What the run did before and after the refusal stands.
+    /// </summary>
+    private async Task<SyncResult> EndedByRefusalAsync(Func<Task<SyncResult>> body)
+    {
+        SyncResult result;
+        try
+        {
+            result = await body();
+        }
+        catch (OutboundRefusedException ex) when (ex.IsFinal)
+        {
+            TrackRefusedRequest(ex, "A request");
+            result = new SyncResult();
+        }
+
+        if (_requestRefusal is not { } refusal)
+            return result;
+
+        // A successful run's message describes the success, and the dialog shows only the message.
+        if (result.Success)
+            result.Message = refusal;
+        result.Success = false;
+        if (!result.Errors.Contains(refusal))
+            result.Errors.Add(refusal);
+
+        return result;
+    }
+
+    private string? _requestRefusal;
+
+    /// <summary>
+    ///     Records a request a connector client did not send because the refusal is final
+    ///     (<see cref="OutboundRefusedException.IsFinal"/>). The run then fails and names the first
+    ///     one (<see cref="EndedByRefusalAsync"/>).
+    /// </summary>
+    protected void TrackRefusedRequest(OutboundRefusedException refusal, string operation)
+    {
+        _logger.LogError(
+            "[{ConnectorSource}] {Operation} was not sent: {Reason}",
+            ConnectorSource,
+            operation,
+            refusal.Message);
+        _requestRefusal ??= refusal.Message;
+    }
+
+    /// <summary>
+    ///     A failed result that names the refusal of the run (<see cref="TrackRefusedRequest"/>), or
+    ///     null when no request was refused. For a connector whose later requests would all meet it.
+    /// </summary>
+    protected SyncResult? RefusedResult() =>
+        _requestRefusal is { } refusal
+            ? new SyncResult { Success = false, Message = refusal, Errors = { refusal } }
+            : null;
+
+    /// <summary>
+    ///     The result of a run whose configuration holds a
+    ///     <see cref="ConnectorPropertyAttribute.SentInHeader"/> value outside
+    ///     <see cref="ConnectorHeaderValue"/>, naming each such setting, or null when it holds none.
+    /// </summary>
+    private SyncResult? HeaderSettingsRefusal(TConfig config)
+    {
+        var refused = config.PropertiesNoHeaderCarries();
+        if (refused.Count == 0)
+            return null;
+
+        var message = $"Not syncing: {string.Join(", ", refused)} {(refused.Count == 1 ? "has" : "have")} "
+                      + $"a character that Nocturne cannot send. {ConnectorHeaderValue.Remedy}";
+        _logger.LogWarning("[{ConnectorSource}] {Message}", ConnectorSource, message);
+
+        return new SyncResult { Success = false, Message = message, Errors = { message } };
     }
 
     private Task ReportSyncOutcomeAsync(bool success, string? errorMessage, CancellationToken cancellationToken) =>
@@ -257,7 +340,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     private async Task<DateTime?> CalculateSinceTimestampAsync(TConfig config)
     {
         var latestEntryTimestamp = await FetchLatestWatermarkAsync(
-            "entry", () => _publisher!.Glucose.GetLatestEntryTimestampAsync(ConnectorSource));
+            "entry", () => _publisher!.Glucose.GetLatestEntryTimestampAsync(ConnectorSource, WatermarkCeiling()));
 
         return CalculateSinceFromTimestamp(latestEntryTimestamp, "entries", config);
     }
@@ -269,7 +352,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     private async Task<DateTime?> CalculateTreatmentSinceTimestampAsync(TConfig config)
     {
         var latestTreatmentTimestamp = await FetchLatestWatermarkAsync(
-            "treatment", () => _publisher!.Treatments.GetLatestTreatmentTimestampAsync(ConnectorSource));
+            "treatment", () => _publisher!.Treatments.GetLatestTreatmentTimestampAsync(ConnectorSource, WatermarkCeiling()));
 
         return CalculateSinceFromTimestamp(latestTreatmentTimestamp, "treatments", config);
     }
@@ -282,7 +365,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     private async Task<DateTime?> CalculateDeviceStatusCatchUpSinceAsync(TConfig config)
     {
         var latest = await FetchLatestWatermarkAsync(
-            "device status", () => _publisher!.Device.GetLatestDeviceStatusTimestampAsync(ConnectorSource));
+            "device status", () => _publisher!.Device.GetLatestDeviceStatusTimestampAsync(ConnectorSource, WatermarkCeiling()));
         return TryCalculateCatchUpSince(latest, "device status") ?? HistoryStart(config);
     }
 
@@ -293,7 +376,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     private async Task<DateTime?> CalculateActivityCatchUpSinceAsync(TConfig config)
     {
         var latest = await FetchLatestWatermarkAsync(
-            "activity", () => _publisher!.Metadata.GetLatestActivityTimestampAsync(ConnectorSource));
+            "activity", () => _publisher!.Metadata.GetLatestActivityTimestampAsync(ConnectorSource, WatermarkCeiling()));
         return TryCalculateCatchUpSince(latest, "activity") ?? HistoryStart(config);
     }
 
@@ -305,7 +388,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     private async Task<DateTime?> CalculateTreatmentSinceTimestampAsync(TConfig config, SyncDataType type)
     {
         var latest = await FetchLatestWatermarkAsync(
-            type.ToString(), () => _publisher!.Treatments.GetLatestTreatmentTimestampAsync(type, ConnectorSource));
+            type.ToString(), () => _publisher!.Treatments.GetLatestTreatmentTimestampAsync(type, ConnectorSource, WatermarkCeiling()));
 
         return CalculateSinceFromTimestamp(latest, type.ToString(), config);
     }
@@ -318,10 +401,13 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     private async Task<DateTime?> CalculateStateSpanSinceTimestampAsync(TConfig config)
     {
         var latest = await FetchLatestWatermarkAsync(
-            "state span", () => _publisher!.Metadata.GetLatestStateSpanTimestampAsync(ConnectorSource));
+            "state span", () => _publisher!.Metadata.GetLatestStateSpanTimestampAsync(ConnectorSource, WatermarkCeiling()));
 
         return CalculateSinceFromTimestamp(latest, "state spans", config);
     }
+
+    /// <summary>The bound every resume watermark is read under: <see cref="DeviceClockSkew.LatestCredible"/>.</summary>
+    private DateTime WatermarkCeiling() => DeviceClockSkew.LatestCredible(Clock.GetUtcNow().UtcDateTime);
 
     /// <summary>
     ///     Reads one resume watermark of <paramref name="family"/>. A failed read propagates rather than
@@ -564,7 +650,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     protected async Task<WriteOrigin> GlucosePublishOriginAsync()
     {
         _glucosePublishOrigin ??= await ResolvePublishOriginAsync(
-            () => _publisher!.Glucose.GetLatestEntryTimestampAsync(ConnectorSource));
+            () => _publisher!.Glucose.GetLatestEntryTimestampAsync(ConnectorSource, WatermarkCeiling()));
         return _glucosePublishOrigin.Value;
     }
 
@@ -576,7 +662,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     protected async Task<WriteOrigin> TreatmentPublishOriginAsync()
     {
         _treatmentPublishOrigin ??= await ResolvePublishOriginAsync(
-            () => _publisher!.Treatments.GetLatestTreatmentTimestampAsync(ConnectorSource));
+            () => _publisher!.Treatments.GetLatestTreatmentTimestampAsync(ConnectorSource, WatermarkCeiling()));
         return _treatmentPublishOrigin.Value;
     }
 
@@ -588,8 +674,19 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     protected async Task<WriteOrigin> DevicePublishOriginAsync()
     {
         _devicePublishOrigin ??= await ResolvePublishOriginAsync(
-            () => _publisher!.Device.GetLatestDeviceStatusTimestampAsync(ConnectorSource));
+            () => _publisher!.Device.GetLatestDeviceStatusTimestampAsync(ConnectorSource, WatermarkCeiling()));
         return _devicePublishOrigin.Value;
+    }
+
+    /// <summary>
+    ///     The broadcast origin for this run's activity-family publishes: activity spans, heart rate, steps
+    ///     and body weight. Backfill on the source's first-ever activity sync, else Live. Memoized for the run.
+    /// </summary>
+    protected async Task<WriteOrigin> ActivityPublishOriginAsync()
+    {
+        _activityPublishOrigin ??= await ResolvePublishOriginAsync(
+            () => _publisher!.Metadata.GetLatestActivityTimestampAsync(ConnectorSource, WatermarkCeiling()));
+        return _activityPublishOrigin.Value;
     }
 
     /// <summary>
@@ -736,6 +833,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             PublishOriginFamily.Glucose => await GlucosePublishOriginAsync(),
             PublishOriginFamily.Treatment => await TreatmentPublishOriginAsync(),
             PublishOriginFamily.Device => await DevicePublishOriginAsync(),
+            PublishOriginFamily.Activity => await ActivityPublishOriginAsync(),
             _ => WriteOrigin.Live,
         };
         return await publish(publisher, origin);
@@ -953,6 +1051,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         ISyncProgressReporter? progressReporter = null
     ) =>
         RunWithProgressAsync(
+            config,
             progressReporter,
             cancellationToken,
             () => RunBackgroundSyncAsync(config, cancellationToken, since));
@@ -1204,6 +1303,11 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
                     TrackSuccessfulRequest();
                     return RetryStep<T>.Complete(result);
+                }
+                catch (OutboundRefusedException ex) when (ex.IsFinal)
+                {
+                    TrackRefusedRequest(ex, opName);
+                    return RetryStep<T>.Complete(default);
                 }
                 catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
                 {

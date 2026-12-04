@@ -1648,14 +1648,16 @@ public class InsulinDeliveryStatistics
     public double TotalBasal { get; set; }
 
     /// <summary>
-    /// Scheduled (profile) basal insulin in units for the period
+    /// Scheduled (profile) basal insulin in units for the period. Null when some basal delivered in the
+    /// period had no basal schedule in force, so its split into scheduled and additional is not known.
     /// </summary>
-    public double ScheduledBasal { get; set; }
+    public double? ScheduledBasal { get; set; }
 
     /// <summary>
-    /// Temp basal insulin above the scheduled rate (temp - scheduled) for the period
+    /// Temp basal insulin above the scheduled rate (temp - scheduled) for the period. Null when
+    /// <see cref="ScheduledBasal"/> is.
     /// </summary>
-    public double AdditionalBasal { get; set; }
+    public double? AdditionalBasal { get; set; }
 
     /// <summary>
     /// Total insulin for the period: <see cref="TotalBolus"/> plus <see cref="TotalBasal"/>
@@ -1725,9 +1727,10 @@ public class InsulinDeliveryStatistics
     public double TotalBolusPerDay { get; set; }
 
     /// <summary>
-    /// Units per day of <see cref="ScheduledBasal"/>, over <see cref="WindowDays"/>
+    /// Units per day of <see cref="ScheduledBasal"/>, over <see cref="WindowDays"/>; null when
+    /// <see cref="ScheduledBasal"/> is null.
     /// </summary>
-    public double ScheduledBasalPerDay { get; set; }
+    public double? ScheduledBasalPerDay { get; set; }
 
     /// <summary>
     /// Average manual bolus size (units): <see cref="ManualBolus"/> over <see cref="ManualBolusCount"/>
@@ -1826,6 +1829,13 @@ public class InsulinDeliveryStatistics
     public int BasalInjectionCount { get; set; }
 
     /// <summary>
+    /// True when <see cref="TotalBasal"/> may be less than the basal the pump delivered: some of the time
+    /// no delivery record covers has no basal schedule in force, or the reader did not read the schedule
+    /// because its caller may not read therapy settings.
+    /// </summary>
+    public bool IsBasalEstimated { get; set; }
+
+    /// <summary>
     /// The manual boluses that make up <see cref="ManualBolus"/>, one record per counted bolus.
     /// Filled only when the caller asks for them and holds treatments.read; null otherwise.
     /// </summary>
@@ -1914,6 +1924,9 @@ public class DailyBasalBolusRatioResponse
     /// by it. Not the length of the requested window.
     /// </summary>
     public int DaysWithData { get; set; }
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for every day's <see cref="DailyBasalBolusRatioData.Basal"/>.</summary>
+    public bool IsBasalEstimated { get; set; }
 
     /// <summary>Why <see cref="DailyData"/> is empty; null when the tenant's timezone resolved.</summary>
     public TimeZoneUnavailableReason? TimeZoneUnavailableReason { get; set; }
@@ -2041,6 +2054,9 @@ public class BasalAnalysisResponse
     public string StartDate { get; set; } = string.Empty;
 
     public string EndDate { get; set; } = string.Empty;
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for <see cref="BasalStats.TotalDelivered"/> and the rates.</summary>
+    public bool IsBasalEstimated { get; set; }
 
     /// <summary>
     /// Why <see cref="HourlyPercentiles"/> is empty; null when the tenant's timezone resolved. The
@@ -2180,6 +2196,9 @@ public class HourlyInsulinDeliveryResponse
     /// End date of the analysis period
     /// </summary>
     public string EndDate { get; set; } = string.Empty;
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for the basal of every hour.</summary>
+    public bool IsBasalEstimated { get; set; }
 
     /// <summary>Why <see cref="Hours"/> is empty; null when the tenant's timezone resolved.</summary>
     public TimeZoneUnavailableReason? TimeZoneUnavailableReason { get; set; }

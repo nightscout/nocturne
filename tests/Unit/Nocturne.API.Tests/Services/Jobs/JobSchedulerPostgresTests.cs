@@ -231,6 +231,54 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
     }
 
     [Fact]
+    public async Task A_job_that_fails_its_most_attempts_keeps_its_last_error_and_is_not_due_again_until_requested()
+    {
+        var tenant = await SeedTenantAsync();
+        var job = new FailingJob(failures: 4) { MaxAttempts = 3 };
+        var scheduler = Scheduler(job);
+        await scheduler.EnrolAsync(default);
+        await RunDueAsync(scheduler);
+
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            (await RunDueAsync(scheduler)).Should().Be(1);
+            if ((await RowAsync(FailingJob.JobName, tenant)).NextDueAt is { } due)
+                _clock.Advance(due - _clock.GetUtcNow());
+        }
+
+        var givenUp = await RowAsync(FailingJob.JobName, tenant);
+        givenUp.NextDueAt.Should().BeNull();
+        givenUp.Attempts.Should().Be(3);
+        givenUp.LastError.Should().Be("InvalidOperationException: failure 3");
+        _clock.Advance(TimeSpan.FromDays(1));
+        (await RunDueAsync(scheduler)).Should().Be(0, "a row given up is not retried");
+
+        await Ledger().RequestAsync(FailingJob.JobName, tenant, default);
+        (await RunDueAsync(scheduler)).Should().Be(1);
+        var again = await RowAsync(FailingJob.JobName, tenant);
+        again.NextDueAt.Should().BeNull("a run requested after the give-up that fails too is given up at once");
+        again.LastError.Should().Be("InvalidOperationException: failure 4");
+    }
+
+    [Fact]
+    public async Task An_immediate_request_made_during_a_run_that_gives_its_row_up_is_kept()
+    {
+        var tenant = await SeedTenantAsync();
+        var ledger = Ledger();
+        await ledger.RequestAsync(PagingJob.JobName, tenant, default);
+        var lease = (await ledger.ClaimDueAsync("p", Only(PagingJob.JobName), NoGroups, NoActiveOnly, 1, Start, Start + JobScheduler.LeaseLength, default)).Single();
+
+        _clock.Advance(TimeSpan.FromSeconds(5));
+        await ledger.RequestAsync(PagingJob.JobName, tenant, default);
+        _clock.Advance(TimeSpan.FromSeconds(5));
+        await ledger.FailAsync(lease, "boom", retryAt: null, default);
+
+        var row = await RowAsync(PagingJob.JobName, tenant);
+        row.NextDueAt.Should().Be(Start + TimeSpan.FromSeconds(5));
+        row.LastError.Should().Be("boom");
+    }
+
+    [Fact]
     public async Task A_job_with_a_lower_cap_backs_off_no_longer_than_it()
     {
         var tenant = await SeedTenantAsync();
@@ -829,6 +877,8 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         public JobEnrolment Enrolment => JobEnrolment.PerTenant;
 
         public TimeSpan MaxBackoff { get; init; } = IScheduledJob.DefaultMaxBackoff;
+
+        public int? MaxAttempts { get; init; }
 
         public Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
         {

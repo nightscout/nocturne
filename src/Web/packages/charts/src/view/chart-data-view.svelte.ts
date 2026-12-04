@@ -27,10 +27,10 @@ export interface GlucosePoint {
   color: string;
 }
 
-/** A time-series point with a numeric value (IOB, COB) */
+/** A time-series point with a numeric value (IOB, COB); null where the value is unknown, drawn as a gap */
 export interface SeriesPoint {
   time: Date;
-  value: number;
+  value: number | null;
 }
 
 /** A bolus marker from the chart data */
@@ -127,6 +127,13 @@ export interface DisplayProfileSpan extends DisplaySpan {
   profileName: string;
 }
 
+/** A temporary target with display-clipped start/end times; bounds in mg/dL */
+export type DisplayTemporaryTargetSpan =
+  TransformedChartData["temporaryTargetSpans"][number] & {
+    displayStart: Date;
+    displayEnd: Date;
+  };
+
 /** A temp basal span with extracted rate/percent */
 export interface DisplayTempBasalSpan extends DisplaySpan {
   rate: number | null;
@@ -163,7 +170,7 @@ const metadataNumber = (value: unknown): number | undefined =>
 /** A basal series point with its colours resolved to CSS values */
 export type ChartBasalPoint = TransformedChartData["basalSeries"][number];
 
-/** Scheduled basal point for the dotted overlay */
+/** Scheduled basal point for the dotted overlay; no rate where no schedule covers the point. */
 export interface ScheduledBasalPoint {
   timestamp?: number;
   rate?: number;
@@ -184,6 +191,7 @@ export interface SeriesFinders {
   findNearbyDeviceEvent: (time: Date) => DeviceEventMarkerData | undefined;
   findActivePumpMode: (time: Date) => DisplaySpan | undefined;
   findActiveOverride: (time: Date) => DisplaySpan | undefined;
+  findActiveTemporaryTarget: (time: Date) => DisplayTemporaryTargetSpan | undefined;
   findActiveProfile: (time: Date) => DisplayProfileSpan | undefined;
   findActiveActivities: (time: Date) => DisplaySpan[];
   findActiveTempBasal: (time: Date) => DisplayTempBasalSpan | undefined;
@@ -237,9 +245,13 @@ export interface ChartDataView {
   readonly cobData: SeriesPoint[];
   readonly basalData: ChartBasalPoint[];
   readonly scheduledBasalData: ScheduledBasalPoint[];
-  readonly maxIOB: number;
-  readonly minIOB: number;
-  readonly maxBasalRate: number;
+  readonly hasScheduledBasal: boolean;
+  /** The server's axis limits; undefined until it answers. */
+  readonly maxIOB: number | undefined;
+  readonly minIOB: number | undefined;
+  readonly maxBasalRate: number | undefined;
+  /** Whether an unknown IOB in `iobData` is unknown because no insulin action time is set. */
+  readonly noInsulinActionTime: boolean;
 
   // Thresholds
   readonly thresholds: ChartThresholds;
@@ -248,6 +260,7 @@ export interface ChartDataView {
   // State spans (processed / display-clipped)
   readonly displayPumpModeSpans: DisplaySpan[];
   readonly displayOverrideSpans: DisplaySpan[];
+  readonly displayTemporaryTargetSpans: DisplayTemporaryTargetSpan[];
   readonly displayProfileSpans: DisplayProfileSpan[];
   readonly displayActivitySpans: DisplaySpan[];
   readonly displayTempBasalSpans: DisplayTempBasalSpan[];
@@ -360,16 +373,26 @@ export function createChartDataView(
   const iobData = $derived(serverChartData?.iobSeries ?? []);
   const cobData = $derived(serverChartData?.cobSeries ?? []);
   const basalData = $derived(serverChartData?.basalSeries ?? []);
-  const maxIOB = $derived(serverChartData?.maxIob ?? 3);
-  const minIOB = $derived(serverChartData?.minIob ?? 0);
-  const maxBasalRate = $derived(serverChartData?.maxBasalRate ?? 3.0);
+  const maxIOB = $derived(serverChartData?.maxIob);
+  const minIOB = $derived(serverChartData?.minIob);
+  const maxBasalRate = $derived(serverChartData?.maxBasalRate);
+  const noInsulinActionTime = $derived(serverChartData?.noInsulinActionTime === true);
 
-  const scheduledBasalData = $derived(
-    basalData.map((d) => ({
-      timestamp: d.timestamp,
-      rate: d.scheduledRate ?? d.rate,
-    }))
-  );
+  // A run that ends where no schedule covers the next point gets a closing point at
+  // that time, as BasalTrack does for its delivery runs: curveStepAfter draws a step
+  // only towards a following point in the same defined run.
+  const scheduledBasalData = $derived.by(() => {
+    const points: ScheduledBasalPoint[] = [];
+    for (const d of basalData) {
+      const previous = points[points.length - 1];
+      if (d.scheduledRate == null && previous?.rate != null) {
+        points.push({ timestamp: d.timestamp, rate: previous.rate });
+      }
+      points.push({ timestamp: d.timestamp, rate: d.scheduledRate });
+    }
+    return points;
+  });
+  const hasScheduledBasal = $derived(scheduledBasalData.some((d) => d.rate != null));
 
   // ---- Thresholds ----
   const resolvedThresholds = $derived(
@@ -388,6 +411,9 @@ export function createChartDataView(
   // ---- State spans ----
   const pumpModeSpans = $derived(serverChartData?.pumpModeSpans ?? []);
   const overrideSpans = $derived(serverChartData?.overrideSpans ?? []);
+  const temporaryTargetSpans = $derived(
+    serverChartData?.temporaryTargetSpans ?? []
+  );
   const profileSpans = $derived(serverChartData?.profileSpans ?? []);
   const activitySpans = $derived(serverChartData?.activitySpans ?? []);
   const tempBasalSpans = $derived(serverChartData?.tempBasalSpans ?? []);
@@ -404,6 +430,12 @@ export function createChartDataView(
     const pumpMode = processSpans(pumpModeSpans, rangeStart, rangeEnd);
 
     const override = processSpans(overrideSpans, rangeStart, rangeEnd);
+
+    const temporaryTarget = processSpans(
+      temporaryTargetSpans,
+      rangeStart,
+      rangeEnd
+    );
 
     const profile = processSpans(profileSpans, rangeStart, rangeEnd).map(
       (span) => ({
@@ -439,6 +471,7 @@ export function createChartDataView(
     return {
       pumpMode,
       override,
+      temporaryTarget,
       profile,
       activity,
       tempBasal,
@@ -449,6 +482,9 @@ export function createChartDataView(
 
   const displayPumpModeSpans = $derived(processedStateSpans.pumpMode);
   const displayOverrideSpans = $derived(processedStateSpans.override);
+  const displayTemporaryTargetSpans = $derived(
+    processedStateSpans.temporaryTarget
+  );
   const displayProfileSpans = $derived(processedStateSpans.profile);
   const displayActivitySpans = $derived(processedStateSpans.activity);
   const displayTempBasalSpans = $derived(processedStateSpans.tempBasal);
@@ -587,6 +623,8 @@ export function createChartDataView(
     findActiveSpan(displayPumpModeSpans, time, false);
   const findActiveOverride = (time: Date) =>
     findActiveSpan(displayOverrideSpans, time, false);
+  const findActiveTemporaryTarget = (time: Date) =>
+    findActiveSpan(displayTemporaryTargetSpans, time, false);
   const findActiveProfile = (time: Date) =>
     findActiveSpan(displayProfileSpans, time, false);
   const findActiveActivities = (time: Date) =>
@@ -625,6 +663,7 @@ export function createChartDataView(
     findNearbyDeviceEvent,
     findActivePumpMode,
     findActiveOverride,
+    findActiveTemporaryTarget,
     findActiveProfile,
     findActiveActivities,
     findActiveTempBasal,
@@ -704,6 +743,9 @@ export function createChartDataView(
     get scheduledBasalData() {
       return scheduledBasalData;
     },
+    get hasScheduledBasal() {
+      return hasScheduledBasal;
+    },
     get maxIOB() {
       return maxIOB;
     },
@@ -712,6 +754,9 @@ export function createChartDataView(
     },
     get maxBasalRate() {
       return maxBasalRate;
+    },
+    get noInsulinActionTime() {
+      return noInsulinActionTime;
     },
     get thresholds() {
       return resolvedThresholds;
@@ -724,6 +769,9 @@ export function createChartDataView(
     },
     get displayOverrideSpans() {
       return displayOverrideSpans;
+    },
+    get displayTemporaryTargetSpans() {
+      return displayTemporaryTargetSpans;
     },
     get displayProfileSpans() {
       return displayProfileSpans;

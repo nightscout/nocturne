@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -209,7 +210,7 @@ public class ConfigurationControllerVerifyTests
             "glooko", new VerifyConnectorCredentialsRequest { StoredSecrets = ["password"] },
             [verifier.Object], CancellationToken.None);
 
-        Assert.IsType<BadRequestObjectResult>(result.Result);
+        Assert.Equal("refused", result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest).Detail);
     }
 
     [Fact]

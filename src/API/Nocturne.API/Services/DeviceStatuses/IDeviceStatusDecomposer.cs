@@ -50,6 +50,20 @@ internal interface IDeviceStatusDecomposer
         IReadOnlyList<DeviceStatus> statuses, string? source, WriteOrigin origin, CancellationToken ct = default,
         DeviceStatusDecomposition? into = null);
 
+    /// <summary>
+    /// Inserts the snapshots <paramref name="statuses"/> decompose into when none of them is stored yet, built and
+    /// attributed to devices as <see cref="DecomposeBatchAsync"/> builds them, each status under a fresh correlation
+    /// id, with one <see cref="WriteOrigin.Backfill"/> bulk create a table. The inserted APS snapshots are stamped
+    /// closed-loop, and the extras and sensor state reports of the statuses whose snapshots were inserted follow.
+    /// The pump-mode spans are not folded: the caller replays them (<see cref="ReplayPumpModesAsync"/>).
+    /// </summary>
+    /// <returns>The time and id of each pump snapshot inserted.</returns>
+    /// <exception cref="ArgumentException">
+    /// A status carries an override or was sent with <c>isValid: false</c>, which settle against stored rows.
+    /// </exception>
+    Task<IReadOnlyList<(DateTime At, Guid Id)>> ImportSeededAsync(
+        IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken ct = default);
+
     /// <inheritdoc cref="Nocturne.Core.Contracts.DeviceStatuses.IDeviceStatusService.PumpSuspensionWindowStartAsync"/>
     Task<DateTime> PumpSuspensionWindowStartAsync(DateTime from, DateTime through, CancellationToken ct = default);
 

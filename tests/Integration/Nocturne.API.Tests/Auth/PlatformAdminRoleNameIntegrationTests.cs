@@ -16,7 +16,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// happens to be named <c>platform_admin</c> is a role like any other, and the V2 roles API names no
 /// role that.
 /// </summary>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public partial class PlatformAdminRoleNameIntegrationTests : ApiIntegrationTestBase
 {

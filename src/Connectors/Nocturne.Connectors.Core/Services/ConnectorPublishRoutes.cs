@@ -7,15 +7,17 @@ using Nocturne.Core.Contracts.V4;
 namespace Nocturne.Connectors.Core.Services;
 
 /// <summary>
-///     Which resume watermark a route's broadcast origin is read from. <see cref="Live"/> is for
-///     routes that never resolve one: a category with no broadcast yet, or a publisher member that
-///     takes no origin.
+///     Which resume watermark a route's broadcast origin is read from. <see cref="Activity"/> reads
+///     the source's latest activity span, heart rate or step, so body weight, which that watermark
+///     does not cover, shares it. <see cref="Live"/> is for routes that never resolve one: a category
+///     with no broadcast yet, or a publisher member that takes no origin or does not act on it.
 /// </summary>
 internal enum PublishOriginFamily
 {
     Glucose,
     Treatment,
     Device,
+    Activity,
     Live,
 }
 
@@ -141,7 +143,7 @@ internal static class PublishRoutes
             (p, r, s, o, ct) => p.Metadata.PublishFoodAsync(r, s, o, ct)),
         ResultRoute<ConnectorFoodEntryImport, IReadOnlyList<ConnectorFoodEntry>>([SyncDataType.Food], PublishOriginFamily.Live,
             (p, r, s, o, ct) => p.Metadata.PublishConnectorFoodEntriesAsync(r, s, o, ct)),
-        Route<Activity>([SyncDataType.Activity], PublishOriginFamily.Live,
+        Route<Activity>([SyncDataType.Activity], PublishOriginFamily.Activity,
             (p, r, s, o, ct) => p.Metadata.PublishActivityAsync(r, s, o, ct),
             publishRecent: (p, r, s, o, ct) => p.Metadata.PublishRecentActivityAsync(r, s, o, ct)),
         Route<StateSpan>([SyncDataType.StateSpans], PublishOriginFamily.Live,
@@ -149,12 +151,14 @@ internal static class PublishRoutes
         // Profile activations replace the Profile spans, which gated under StateSpans.
         Route<ProfileActivation>([SyncDataType.StateSpans], PublishOriginFamily.Live,
             (p, r, s, o, ct) => p.Metadata.PublishProfileActivationsAsync(r, s, o, ct)),
-        Route<BodyWeight>([SyncDataType.BodyWeight], PublishOriginFamily.Live,
-            (p, r, s, _, ct) => p.Metadata.PublishBodyWeightsAsync(r, s, ct)),
-        Route<StepCount>([SyncDataType.Steps], PublishOriginFamily.Live,
-            (p, r, s, _, ct) => p.Metadata.PublishStepCountsAsync(r, s, ct)),
-        Route<HeartRate>([SyncDataType.HeartRate], PublishOriginFamily.Live,
-            (p, r, s, _, ct) => p.Metadata.PublishHeartRatesAsync(r, s, ct)));
+        Route<BodyWeight>([SyncDataType.BodyWeight], PublishOriginFamily.Activity,
+            (p, r, s, o, ct) => p.Metadata.PublishBodyWeightsAsync(r, s, o, ct)),
+        Route<StepCount>([SyncDataType.Steps], PublishOriginFamily.Activity,
+            (p, r, s, o, ct) => p.Metadata.PublishStepCountsAsync(r, s, o, ct)),
+        Route<HeartRate>([SyncDataType.HeartRate], PublishOriginFamily.Activity,
+            (p, r, s, o, ct) => p.Metadata.PublishHeartRatesAsync(r, s, o, ct)),
+        Route<SleepSession>([SyncDataType.Sleep], PublishOriginFamily.Live,
+            (p, r, s, _, ct) => p.Metadata.PublishSleepSessionsAsync(r, s, ct)));
 
     public static IReadOnlyCollection<PublishRoute> All => Table.Values;
 

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Extensions;
 using Nocturne.API.Hubs;
+using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models.Authorization;
@@ -46,6 +47,7 @@ public class RealtimeAdmissionController : ControllerBase
 
         var authorization = HubAuthorizationState.FromRequest(HttpContext);
         var mayAck = authorization is { CanJoinTenantRelay: true } && authorization.Satisfies(Scope.AlertsAcknowledge);
+        var classic = LegacySocketPermissions.Of(HttpContext.GetGrantedScopes(), HttpContext.IsAuthenticated());
         return Ok(new RealtimeAdmission(
             tenant.TenantId,
             authorization?.CanJoinTenantRelay ?? false,
@@ -55,7 +57,10 @@ public class RealtimeAdmissionController : ControllerBase
                 : [.. RealtimeCategories.All.Where(authorization.MayReceiveCategory)],
             authorization?.HistoryClamped ?? false,
             mayAck,
-            mayAck ? audit.GrantId() : null));
+            mayAck ? audit.GrantId() : null,
+            classic.Read,
+            classic.Write,
+            classic.WriteTreatment));
     }
 }
 
@@ -90,6 +95,18 @@ public class RealtimeAdmissionController : ControllerBase
 /// <paramref name="SubjectId"/> when it relays the caller's ack (<see cref="AlarmHub.AckFor"/>). Null
 /// when the caller may not ack or its credential has no grant.
 /// </param>
+/// <param name="Read">
+/// Whether the caller reads everything Nightscout's <c>api:*:read</c> grants, the <c>read</c> a classic
+/// socket's <c>authorize</c> ack reports. A classic socket gets the full data on <c>authorize</c> only with it.
+/// </param>
+/// <param name="Write">
+/// Whether the caller writes everything Nightscout's <c>api:*:create,update,delete</c> grants, the
+/// <c>write</c> the ack reports.
+/// </param>
+/// <param name="WriteTreatment">
+/// Whether the caller writes treatments, the <c>write_treatment</c> the ack reports. AAPS's legacy NSClient
+/// uploads only while both this and <paramref name="Write"/> are true.
+/// </param>
 public record RealtimeAdmission(
     Guid TenantId,
     bool TenantRelay,
@@ -97,4 +114,7 @@ public record RealtimeAdmission(
     IReadOnlyList<string> Categories,
     bool HistoryClamped,
     bool MayAck,
-    Guid? GrantId);
+    Guid? GrantId,
+    bool Read,
+    bool Write,
+    bool WriteTreatment);

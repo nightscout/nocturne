@@ -23,11 +23,6 @@ namespace Nocturne.API.Services.Treatments;
 /// <see cref="ITreatmentStore"/> or <see cref="ITreatmentDecomposer"/>, with event notification via
 /// <see cref="IDataEventSink{T}"/>.
 /// </summary>
-/// <remarks>
-/// On creation, bolus and basal treatments are automatically enriched with
-/// <see cref="TreatmentInsulinContext"/> from the patient's configured <see cref="PatientInsulin"/>
-/// records via <see cref="IPatientInsulinRepository"/>.
-/// </remarks>
 /// <seealso cref="ITreatmentService"/>
 /// <seealso cref="ITreatmentStore"/>
 /// <seealso cref="ITreatmentDecomposer"/>
@@ -42,23 +37,9 @@ internal class TreatmentService : ITreatmentService
     private readonly ITreatmentDecomposer _decomposer;
     private readonly ITreatmentCache _cache;
     private readonly IDataEventSink<Treatment> _events;
-    private readonly IPatientInsulinRepository _insulinRepo;
     private readonly ILogger<TreatmentService> _logger;
     private readonly IRejectedUploadRecorder? _rejected;
-
-    /// <summary>
-    /// Bolus event types that should be enriched with the patient's primary bolus insulin context.
-    /// </summary>
-    private static readonly HashSet<string> BolusEventTypes = new(
-        TreatmentTypes.InsulinContextBolusEventTypes,
-        StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>
-    /// Basal event types that should be enriched with the patient's primary basal insulin context.
-    /// </summary>
-    private static readonly HashSet<string> BasalEventTypes = new(
-        TreatmentTypes.InsulinContextBasalEventTypes,
-        StringComparer.OrdinalIgnoreCase);
+    private readonly ITreatmentUpstreamDeletion? _upstreamDeletion;
 
     /// <summary>
     /// Initializes a new instance of <see cref="TreatmentService"/>.
@@ -67,24 +48,24 @@ internal class TreatmentService : ITreatmentService
     /// <param name="decomposer">The treatment decomposer for patch and bulk delete operations.</param>
     /// <param name="cache">The treatment cache for read-through caching.</param>
     /// <param name="events">The event sink for broadcasting create/update/delete events.</param>
-    /// <param name="insulinRepo">The patient insulin repository for enriching treatments with insulin context.</param>
     /// <param name="logger">The logger instance.</param>
     /// <param name="rejected">Keeps the treatments a create refused; none in tests that do not look.</param>
+    /// <param name="upstreamDeletion">None where no write-back connector is installed.</param>
     public TreatmentService(
         ITreatmentStore store,
         ITreatmentDecomposer decomposer,
         ITreatmentCache cache,
         IDataEventSink<Treatment> events,
-        IPatientInsulinRepository insulinRepo,
         ILogger<TreatmentService> logger,
-        IRejectedUploadRecorder? rejected = null)
+        IRejectedUploadRecorder? rejected = null,
+        ITreatmentUpstreamDeletion? upstreamDeletion = null)
     {
         _rejected = rejected;
+        _upstreamDeletion = upstreamDeletion;
         _store = store;
         _decomposer = decomposer;
         _cache = cache;
         _events = events;
-        _insulinRepo = insulinRepo;
         _logger = logger;
     }
 
@@ -128,9 +109,14 @@ internal class TreatmentService : ITreatmentService
         _store.GetLatestOfTypeAsync(eventType, fromMills, toMills, cancellationToken);
 
     /// <inheritdoc />
-    public Task<bool> IsTreatmentDeletedByUserAsync(
+    public async Task<bool> IsTreatmentDeletedByUserAsync(
         string id, CancellationToken cancellationToken = default)
-        => _store.IsDeletedByUserAsync(id, cancellationToken);
+        => (await _store.GetTombstonesAsync(id, cancellationToken)).Any(t => t.DeletedByUser);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<StoredTombstone>> GetTreatmentTombstonesAsync(
+        string id, CancellationToken cancellationToken = default)
+        => _store.GetTombstonesAsync(id, cancellationToken);
 
     /// <inheritdoc />
     public async Task<IEnumerable<Treatment>> QueryTreatmentsAsync(
@@ -165,11 +151,6 @@ internal class TreatmentService : ITreatmentService
     }
 
     /// <inheritdoc />
-    /// <remarks>
-    /// Before persisting, each treatment is enriched with <see cref="TreatmentInsulinContext"/>
-    /// via <see cref="PopulateInsulinContextAsync"/> if its <see cref="Treatment.EventType"/>
-    /// matches a known bolus or basal type and no context is already set.
-    /// </remarks>
     public Task<BulkWrite<Treatment>> CreateTreatmentsAsync(
         IEnumerable<Treatment> treatments, WriteOrigin origin = WriteOrigin.Live,
         CancellationToken cancellationToken = default) =>
@@ -177,8 +158,7 @@ internal class TreatmentService : ITreatmentService
 
     /// <inheritdoc />
     /// <remarks>
-    /// As <see cref="CreateTreatmentsAsync"/>, with each meal split by <see cref="PreBolusSplit"/>
-    /// after its insulin context is set, so the carbs take none.
+    /// As <see cref="CreateTreatmentsAsync"/>, with each meal split by <see cref="PreBolusSplit"/>.
     /// </remarks>
     public Task<BulkWrite<Treatment>> CreateV1TreatmentsAsync(
         IEnumerable<Treatment> treatments, WriteOrigin origin = WriteOrigin.Live,
@@ -189,7 +169,6 @@ internal class TreatmentService : ITreatmentService
     public async Task<DecompositionResult> ImportTreatmentsAsync(
         IReadOnlyList<Treatment> treatments, CancellationToken cancellationToken = default)
     {
-        await PopulateInsulinContextAsync(treatments, cancellationToken);
         return await _decomposer.DecomposeBatchAsync(treatments, WriteOrigin.Backfill, cancellationToken);
     }
 
@@ -243,7 +222,6 @@ internal class TreatmentService : ITreatmentService
     {
         var treatmentList = treatments.ToList();
 
-        await PopulateInsulinContextAsync(treatmentList, cancellationToken);
         if (splitPreBolus)
             treatmentList = await SplitPreBolusAsync(treatmentList, cancellationToken);
 
@@ -488,14 +466,22 @@ internal class TreatmentService : ITreatmentService
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The only delete that removes the upstream copy (<see cref="ITreatmentUpstreamDeletion"/>): a bulk
+    /// delete would send one request per record.
+    /// </remarks>
     public async Task<bool> DeleteTreatmentAsync(
         string id, CancellationToken cancellationToken = default)
     {
-        if (await _store.DeleteAsync(id, cancellationToken) is not { } deletion)
+        if (await _store.DeleteAsync(id, findUpstreamCopies: true, cancellationToken) is not { } deletion)
             return false;
 
-        if (deletion.Served is not null)
-            await _events.OnDeletedAsync(deletion.Served, cancellationToken);
+        if (deletion.Served is null)
+            return true;
+
+        await _events.OnDeletedAsync(deletion.Served, cancellationToken);
+        if (deletion.UpstreamLegacyIds.Count > 0 && _upstreamDeletion is not null)
+            await _upstreamDeletion.DeleteUpstreamAsync(deletion.Served, deletion.UpstreamLegacyIds, cancellationToken);
 
         return true;
     }
@@ -534,7 +520,7 @@ internal class TreatmentService : ITreatmentService
         long deleted = 0;
         foreach (var treatment in matching.Where(t => !string.IsNullOrEmpty(t.Id) && t.IsValid != false))
         {
-            if (await _store.DeleteAsync(treatment.Id!, ct) is not null)
+            if (await _store.DeleteAsync(treatment.Id!, findUpstreamCopies: false, ct) is not null)
             {
                 deleted++;
                 await _events.OnDeletedAsync(treatment, ct);
@@ -542,60 +528,5 @@ internal class TreatmentService : ITreatmentService
         }
 
         return deleted;
-    }
-
-    /// <summary>
-    /// Enriches treatments with <see cref="TreatmentInsulinContext"/> from the patient's
-    /// configured <see cref="PatientInsulin"/> records. Only treatments whose
-    /// <see cref="Treatment.InsulinContext"/> is <see langword="null"/> and whose
-    /// <see cref="Treatment.EventType"/> matches a known bolus or basal type are enriched.
-    /// </summary>
-    /// <remarks>
-    /// Performs at most two repository lookups (one for bolus insulin, one for basal insulin)
-    /// regardless of the number of treatments, then stamps each qualifying treatment in-place.
-    /// </remarks>
-    /// <param name="treatments">The treatments to enrich.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    private async Task PopulateInsulinContextAsync(
-        IReadOnlyList<Treatment> treatments, CancellationToken cancellationToken)
-    {
-        // Determine which lookups we need so we only hit the repo once per type
-        var needsBolus = treatments.Any(t =>
-            t.InsulinContext is null && t.EventType is not null && BolusEventTypes.Contains(t.EventType));
-        var needsBasal = treatments.Any(t =>
-            t.InsulinContext is null && t.EventType is not null && BasalEventTypes.Contains(t.EventType));
-
-        PatientInsulin? bolusInsulin = null;
-        PatientInsulin? basalInsulin = null;
-
-        if (needsBolus)
-            bolusInsulin = await _insulinRepo.GetPrimaryBolusInsulinAsync(cancellationToken);
-        if (needsBasal)
-            basalInsulin = await _insulinRepo.GetPrimaryBasalInsulinAsync(cancellationToken);
-
-        foreach (var treatment in treatments)
-        {
-            if (treatment.InsulinContext is not null || treatment.EventType is null)
-                continue;
-
-            PatientInsulin? insulin = null;
-            if (BolusEventTypes.Contains(treatment.EventType))
-                insulin = bolusInsulin;
-            else if (BasalEventTypes.Contains(treatment.EventType))
-                insulin = basalInsulin;
-
-            if (insulin is not null)
-            {
-                treatment.InsulinContext = new TreatmentInsulinContext
-                {
-                    PatientInsulinId = insulin.Id,
-                    InsulinName = insulin.Name,
-                    Dia = insulin.Dia,
-                    Peak = insulin.Peak,
-                    Curve = insulin.Curve,
-                    Concentration = insulin.Concentration
-                };
-            }
-        }
     }
 }

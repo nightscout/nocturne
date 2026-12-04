@@ -117,3 +117,51 @@
     color: #111;
   }
 }
+
+/*
+ * The year-in-review story's type and entrances (src/lib/components/wrapped). Its voice sits
+ * off the app's scale: a hairline brand lead, a body line between text-base and text-lg, and
+ * a figure between text-7xl and text-8xl.
+ */
+@theme {
+  --text-wrapped-lead: 30px;
+  --text-wrapped-lead--line-height: 1.14;
+  --text-wrapped-lead--letter-spacing: -0.02em;
+  --text-wrapped-body: 17px;
+  --text-wrapped-body--line-height: 1.45;
+  --text-wrapped-caption: 12px;
+  --text-wrapped-fig: 84px;
+  --text-wrapped-fig--line-height: 0.95;
+  --text-wrapped-fig--letter-spacing: -0.04em;
+  --text-wrapped-unit: 22px;
+  --text-wrapped-unit--letter-spacing: 0;
+  --font-weight-wrapped-lead: 220;
+}
+
+/* Entrances play only where the reader allows motion. `--d` delays one. */
+@utility wrapped-rise {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: wrapped-rise 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation-delay: var(--d, 0ms);
+  }
+}
+@utility wrapped-bloom {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: wrapped-bloom 1400ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation-delay: var(--d, 0ms);
+  }
+}
+@keyframes wrapped-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+    filter: blur(6px);
+  }
+}
+@keyframes wrapped-bloom {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+    filter: blur(14px);
+  }
+}

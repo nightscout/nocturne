@@ -24,6 +24,12 @@ using Npgsql;
 namespace Nocturne.API.Services.SetupHub;
 
 /// <summary>
+/// An Alerts setup request the tenant's state refuses, such as a test with no starter alert on.
+/// Its message is written for the person setting up.
+/// </summary>
+public sealed class AlertSetupConflictException(string message) : Exception(message);
+
+/// <summary>
 /// The setup hub's Alerts item: four starter alert rules sent to one place, and a test alert whose
 /// arrival the owner confirms. The rules are ordinary alert rules, evaluated and edited like any
 /// other; their <see cref="StarterAlertKind"/> only lets this find them again.
@@ -154,7 +160,7 @@ public class AlertSetupService(
     /// the winner's rules.
     /// </remarks>
     /// <exception cref="ArgumentException">A threshold is missing or out of range, or a channel cannot deliver.</exception>
-    /// <exception cref="InvalidOperationException">The onboarder is a helper, who leaves alerts to the recipient.</exception>
+    /// <exception cref="AlertSetupConflictException">The onboarder is a helper, who leaves alerts to the recipient.</exception>
     public async Task<AlertSetupStatus> SaveAsync(
         Guid callerId, DateTime? callerAccessEndsAt, SaveAlertSetupRequest request, CancellationToken ct)
     {
@@ -190,7 +196,7 @@ public class AlertSetupService(
         var db = unit.Context;
         var routing = await RoutingAsync(db, ct);
         if (routing == AlertRouting.LeftForRecipient)
-            throw new InvalidOperationException("The person this is handed over to chooses where alerts go.");
+            throw new AlertSetupConflictException("The person this is handed over to chooses where alerts go.");
         if (request.Rules.GroupBy(r => r.Kind).Any(g => g.Count() > 1))
             throw new ArgumentException("Each starter rule may be given once.");
 
@@ -286,16 +292,16 @@ public class AlertSetupService(
     /// Sends a test alert through the first enabled starter rule's destination, the same way a
     /// real alert is sent, and not to anyone added for urgent lows only.
     /// </summary>
-    /// <exception cref="InvalidOperationException">No starter rule is enabled, or the onboarder is a helper.</exception>
+    /// <exception cref="AlertSetupConflictException">No starter rule is enabled, or the onboarder is a helper.</exception>
     public async Task<AlertSetupTest> SendTestAsync(Guid callerId, CancellationToken ct)
     {
         await using var db = await contexts.CreateAsync(ct);
         if (await RoutingAsync(db, ct) == AlertRouting.LeftForRecipient)
-            throw new InvalidOperationException("The person this is handed over to chooses where alerts go.");
+            throw new AlertSetupConflictException("The person this is handed over to chooses where alerts go.");
 
         var starters = await rules.GetStarterRulesAsync(ct);
         var rule = starters.Values.FirstOrDefault(r => r.IsEnabled)
-            ?? throw new InvalidOperationException("No starter alert is switched on.");
+            ?? throw new AlertSetupConflictException("No starter alert is switched on.");
 
         var channels = PrimaryChannels(rule, callerId).ToList();
         var fired = await delivery.TestFireAsync(
@@ -330,14 +336,14 @@ public class AlertSetupService(
     /// <paramref name="acknowledgedOpenPageOnly"/>.
     /// </summary>
     /// <exception cref="KeyNotFoundException">No test of a starter rule has this id.</exception>
-    /// <exception cref="InvalidOperationException">The test cannot show that alerts reach the caller, or the onboarder is a helper.</exception>
+    /// <exception cref="AlertSetupConflictException">The test cannot show that alerts reach the caller, or the onboarder is a helper.</exception>
     public async Task<AlertSetupStatus> ConfirmReceivedAsync(
         Guid callerId, Guid instanceId, bool acknowledgedOpenPageOnly, CancellationToken ct)
     {
         await using var db = await contexts.CreateAsync(ct);
         var routing = await RoutingAsync(db, ct);
         if (routing == AlertRouting.LeftForRecipient)
-            throw new InvalidOperationException("The person this is handed over to chooses where alerts go.");
+            throw new AlertSetupConflictException("The person this is handed over to chooses where alerts go.");
 
         var instance = await db.AlertInstances
             .Include(i => i.AlertExcursion)
@@ -350,13 +356,13 @@ public class AlertSetupService(
         var current = (await rules.GetChannelsAsync([ruleId], ct)).GetValueOrDefault(ruleId) ?? [];
         if (!AlertDeliveryCheck.Matches(sent, current)
             || !(await AlertDeliveryCheck.EnabledStarterChannelsAsync(rules, ct)).All(rule => AlertDeliveryCheck.Matches(sent, rule)))
-            throw new InvalidOperationException("This test did not reach every place alerts now go. Send another.");
+            throw new AlertSetupConflictException("This test did not reach every place alerts now go. Send another.");
 
         var whileClosed = sent.Any(s => AlertDeliveryCheck.DeliversWhileClosed(s.Type));
         if (!whileClosed && routing == AlertRouting.ToYouAsCaregiver)
-            throw new InvalidOperationException("A caregiver's alerts need a destination that works while Nocturne is closed.");
+            throw new AlertSetupConflictException("A caregiver's alerts need a destination that works while Nocturne is closed.");
         if (!whileClosed && !acknowledgedOpenPageOnly)
-            throw new InvalidOperationException("Alerts on this device show only while Nocturne is open, which needs acknowledging.");
+            throw new AlertSetupConflictException("Alerts on this device show only while Nocturne is open, which needs acknowledging.");
 
         instance.ReceiptConfirmedAt ??= time.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync(ct);
@@ -365,19 +371,19 @@ public class AlertSetupService(
 
     /// <summary>Adds a member to, or takes them off, the urgent low rule, on their own account.</summary>
     /// <exception cref="KeyNotFoundException">The subject is not another member of this tenant.</exception>
-    /// <exception cref="InvalidOperationException">The starter rules are not saved yet, or the onboarder is not the patient.</exception>
+    /// <exception cref="AlertSetupConflictException">The starter rules are not saved yet, or the onboarder is not the patient.</exception>
     public async Task<AlertSetupStatus> SetUrgentLowRecipientAsync(
         Guid callerId, Guid memberId, bool alerted, CancellationToken ct)
     {
         await using var db = await contexts.CreateAsync(ct);
         if (await RoutingAsync(db, ct) != AlertRouting.ToYou)
-            throw new InvalidOperationException("Only a patient setting up their own alerts adds someone to urgent lows.");
+            throw new AlertSetupConflictException("Only a patient setting up their own alerts adds someone to urgent lows.");
         if (!(await MembersAsync(db, callerId, null, ct)).Any(m => m.SubjectId == memberId))
             throw new KeyNotFoundException();
 
         var starters = await rules.GetStarterRulesAsync(ct);
         var urgentLow = starters.GetValueOrDefault(StarterAlertKind.UrgentLow)
-            ?? throw new InvalidOperationException("The starter rules are not saved yet.");
+            ?? throw new AlertSetupConflictException("The starter rules are not saved yet.");
 
         var destination = memberId.ToString();
         var existing = urgentLow.Channels.FirstOrDefault(c => c.ChannelType == ChannelType.InApp && c.Destination == destination);

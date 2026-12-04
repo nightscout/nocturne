@@ -197,11 +197,12 @@ public class MembershipReasonsPostgresTests(MembershipReasonsPostgresTests.Datab
             await db.SaveChangesAsync();
             foreach (var row in rows)
             {
-                DevSnapshotMemberships.Restore(
+                await DevSnapshotMemberships.RestoreAsync(
                     db,
                     new TenantMemberEntity { Id = Guid.CreateVersion7(), TenantId = row.TenantId, SubjectId = row.SubjectId },
                     new MembershipGrant([s.ViewerRole], row.DirectPermissions, row.LimitTo24Hours, AccessEndsAt: null),
-                    createdFromInviteId: null);
+                    createdFromInviteId: null,
+                    Ct);
             }
 
             await db.SaveChangesAsync();

@@ -67,13 +67,13 @@ public abstract class ObservedHealthSeriesRepository<TModel, TEntity>
     }
 
     /// <inheritdoc />
-    public async Task<DateTime?> GetLatestTimestampAsync(string source, CancellationToken ct = default)
+    public async Task<DateTime?> GetLatestTimestampAsync(string source, DateTime notAfter, CancellationToken ct = default)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
         return await Set(db)
             .AsNoTracking()
-            .Where(e => e.DataSource == source)
+            .Where(e => e.DataSource == source && e.Timestamp <= notAfter)
             .MaxAsync(e => (DateTime?)e.Timestamp, ct);
     }
 }

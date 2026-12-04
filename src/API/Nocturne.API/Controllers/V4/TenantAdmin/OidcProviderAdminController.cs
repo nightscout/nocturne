@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 
@@ -277,12 +278,14 @@ public class OidcProviderAdminController : ControllerBase
             return null;
 
         var action = disable ? "Disabling" : "Deleting";
-        return Conflict(new
-        {
-            Error = $"{action} this provider would leave accounts with no way to sign in",
-            AffectedUserCount = strandedCount,
-            Message = $"{strandedCount} user(s) sign in only through this provider and would be locked out"
-        });
+        var refusal = this.ProblemWithCode(
+            "would_lock_out_users",
+            $"{action} this provider would leave accounts with no way to sign in. "
+                + $"{strandedCount} user(s) sign in only through this provider and would be locked out.",
+            StatusCodes.Status409Conflict,
+            "Conflict");
+        ((ProblemDetails)refusal.Value!).Extensions["affectedUserCount"] = strandedCount;
+        return refusal;
     }
 }
 

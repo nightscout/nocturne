@@ -12,7 +12,7 @@ namespace Nocturne.API.Reports;
 public sealed record OnBoardFigures(double? Insulin, double? Carbs)
 {
     public static OnBoardFigures Of(IobCobReading reading) => new(
-        reading.HasIob ? OnBoardRounding.Iob(reading.Iob.Iob) : null,
+        reading is { HasIob: true, Iob.Iob: { } iob } ? OnBoardRounding.Iob(iob) : null,
         reading.HasCob ? OnBoardRounding.Cob(reading.Cob!.Cob) : null);
 
     public static async Task<OnBoardFigures> ReadAsync(IIobCobReader reader, DateTimeOffset now, CancellationToken ct) =>

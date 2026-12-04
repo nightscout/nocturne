@@ -36,6 +36,7 @@ internal class TreatmentReadService : ITreatmentStore
         IBolusCalculationRepository bolusCalcRepo,
         IProfileActivationRepository activationRepo,
         IStateSpanService stateSpans,
+        IWriteBackSentRecords sentRecords,
         ILogger<TreatmentReadService> logger)
     {
         _projection = projection;
@@ -47,6 +48,7 @@ internal class TreatmentReadService : ITreatmentStore
             projection,
             decomposer,
             stateSpans,
+            sentRecords,
             logger);
         _logger = logger;
     }
@@ -162,8 +164,8 @@ internal class TreatmentReadService : ITreatmentStore
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ReadAsync(ct) : null;
 
     /// <inheritdoc />
-    public Task<bool> IsDeletedByUserAsync(string id, CancellationToken ct = default) =>
-        _store.IsDeletedByUserAsync(id, ct);
+    public Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default) =>
+        _store.GetTombstonesAsync(id, ct);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<Treatment>> GetByRangeAsync(
@@ -421,8 +423,8 @@ internal class TreatmentReadService : ITreatmentStore
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.UpdateAsync(treatment, ct) : null;
 
     /// <inheritdoc />
-    public async Task<TreatmentDeletion?> DeleteAsync(string id, CancellationToken ct = default) =>
-        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.DeleteAsync(ct) : null;
+    public async Task<TreatmentDeletion?> DeleteAsync(string id, bool findUpstreamCopies, CancellationToken ct = default) =>
+        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.DeleteAsync(findUpstreamCopies, ct) : null;
 
     /// <inheritdoc />
     public async Task<Treatment?> EditAsync(

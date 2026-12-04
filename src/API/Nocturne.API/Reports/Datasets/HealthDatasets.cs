@@ -35,7 +35,7 @@ internal sealed class HeartRateDataset : ReportDataset<HeartRateParameters>
 
     public override string RequiredScope => Scope.HeartRateRead;
 
-    public override IReadOnlyList<ReportField> Fields { get; } =
+    private static readonly IReadOnlyList<ReportField> SlotFields =
     [
         new("time", "Time", ReportFieldKind.Time, null, "Start of the slot, Unix milliseconds."),
         new("bpm", "Heart rate", ReportFieldKind.Number, "bpm", "The mean of the minute averages in the slot.", Color: ChartColor.HeartRate, Aggregate: ReportAggregate.Mean),
@@ -43,7 +43,26 @@ internal sealed class HeartRateDataset : ReportDataset<HeartRateParameters>
         new("bpmMax", "Heart rate, highest", ReportFieldKind.Number, "bpm", "The highest minute average in the slot.", Aggregate: ReportAggregate.Max),
     ];
 
-    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
+    /// <summary>The coverage of <c>meanHeartRate</c>: a day with no heart rate is not in its mean.</summary>
+    internal const string CoverageField = "heartRateDaysPercent";
+
+    private static readonly IReadOnlyList<ReportField> TileFields =
+    [
+        new("meanHeartRate", "Mean heart rate", ReportFieldKind.Number, "bpm",
+            "The mean of the minute averages over the range, each minute with a heart rate counted once; a watch worn "
+            + "only by day reads higher than one worn day and night.", Color: ChartColor.HeartRate)
+            { FlagFact = new ReportFlagFact(ReportFlagFactKind.Period, ReportRangeFamily.None, CoverageField) },
+        new(CoverageField, "Days with heart rate", ReportFieldKind.Percent, "%",
+            "The local days with a heart rate, as a percent of the range's length in days, at most 100.")
+            { FlagFact = ReportFlagFact.Period },
+    ];
+
+    public override IReadOnlyList<ReportField> Fields { get; } = [.. SlotFields, .. TileFields];
+
+    public override IReadOnlyList<ReportField> FieldsFor(ReportPanelKind kind) =>
+        kind == ReportPanelKind.StatTiles ? TileFields : SlotFields;
+
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.StatTiles, ReportPanelKind.Table];
 
     public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Line, ReportMark.Band, ReportMark.Points];
 
@@ -68,6 +87,8 @@ internal sealed class HeartRateDataset : ReportDataset<HeartRateParameters>
             request.From.UtcDateTime, request.To.UtcDateTime, cancellationToken)).Where(h => h.Bpm > 0).ToList();
         if (minutes.Count > 0)
             request.ReadLog.Record(ReportReadCategory.HeartRate, minutes.Count);
+        if (request.Kind == ReportPanelKind.StatTiles)
+            return await TilesAsync(minutes, request, cancellationToken);
 
         var interval = request.Whole ? 1 : GlucoseSeriesDataset.IntervalFor(request.From, request.To, 1, Budget);
         var cut = request.Whole && minutes.Count > ReportDatasetRequest.MaxWholeRows;
@@ -110,6 +131,36 @@ internal sealed class HeartRateDataset : ReportDataset<HeartRateParameters>
             SentenceAbout = ["bpm"],
             Context = context,
             Resolution = new ReportResolution(1, interval, minutes.Count, rows.Count, interval > 1 || cut),
+        };
+    }
+
+    /// <summary>The mean heart rate over the minutes with one, and the share of the range's days that have one.</summary>
+    private static async Task<ReportDatasetOutput> TilesAsync(IReadOnlyList<HeartRate> minutes, ReportDatasetRequest request, CancellationToken cancellationToken)
+    {
+        var placed = await HealthDays.ZoneAsync(request, cancellationToken);
+        var zone = placed ?? TimeZoneInfo.Utc;
+        var days = HealthDays.Of(request);
+        var withHeartRate = minutes.Select(m => LocalSlotBinning.LocalDay(ReportTime.Mills(m.Timestamp), zone)).Distinct().Count();
+        double? mean = minutes.Count == 0 ? null : ScaledRounding.Round(minutes.Average(m => (double)m.Bpm), 0);
+        var row = new Dictionary<string, object?>
+        {
+            ["meanHeartRate"] = mean,
+            [CoverageField] = minutes.Count == 0 ? null : HealthDays.Percent(withHeartRate, days),
+        };
+
+        var window = ReportFacts.Window(request.From, request.To, request.Clock);
+        var sentence = mean is { } bpm
+            ? $"Heart rate: mean {Number(bpm, "0")} bpm, over {ReportFacts.Plural(withHeartRate, "day")} with a heart rate in {ReportFacts.Number(days)}."
+            : "No heart rate in this period.";
+        return new ReportDatasetOutput
+        {
+            Rows = [row],
+            Summary = $"Heart rate from {window}.\n{sentence}" + (placed is null ? $"\n{HealthDays.UtcDaysLine}" : ""),
+            Facts = mean is { } value
+                ? [new ReportFact("Mean heart rate", Number(value, "0"), "bpm", $"{ReportFacts.Plural(withHeartRate, "day")} with a heart rate in {ReportFacts.Number(days)}", ["meanHeartRate"])]
+                : [],
+            Sentence = sentence,
+            Context = $"{window}. {ReportFacts.Plural(minutes.Count, "minute")} with a heart rate.",
         };
     }
 
@@ -156,13 +207,30 @@ internal sealed class StepsDataset : ReportDataset<StepsParameters>
 
     public override string RequiredScope => Scope.StepCountRead;
 
-    public override IReadOnlyList<ReportField> Fields { get; } =
+    private static readonly IReadOnlyList<ReportField> SlotFields =
     [
         new("time", "Time", ReportFieldKind.Time, null, "Start of the slot, Unix milliseconds."),
         new("steps", "Steps", ReportFieldKind.Number, "steps", "The steps recorded in the slot.", Color: ChartColor.Steps, Aggregate: ReportAggregate.Sum),
     ];
 
-    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
+    /// <summary>The coverage of <c>stepsPerDay</c>: a day with no step record is not in its mean.</summary>
+    internal const string CoverageField = "stepDaysPercent";
+
+    private static readonly IReadOnlyList<ReportField> TileFields =
+    [
+        new("stepsPerDay", "Steps per day", ReportFieldKind.Number, "steps",
+            "The mean of the steps recorded on each local day of the range that has a step record.", Color: ChartColor.Steps)
+            { FlagFact = new ReportFlagFact(ReportFlagFactKind.Period, ReportRangeFamily.None, CoverageField) },
+        new(CoverageField, "Days with steps", ReportFieldKind.Percent, "%", "The local days with a step record, as a percent of the range's length in days, at most 100.")
+            { FlagFact = ReportFlagFact.Period },
+    ];
+
+    public override IReadOnlyList<ReportField> Fields { get; } = [.. SlotFields, .. TileFields];
+
+    public override IReadOnlyList<ReportField> FieldsFor(ReportPanelKind kind) =>
+        kind == ReportPanelKind.StatTiles ? TileFields : SlotFields;
+
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.StatTiles, ReportPanelKind.Table];
 
     public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Bars, ReportMark.Line];
 
@@ -184,6 +252,8 @@ internal sealed class StepsDataset : ReportDataset<StepsParameters>
             .Where(s => s.Metric > 0 && !s.IsPossibleRunningTotal()).ToList();
         if (records.Count > 0)
             request.ReadLog.Record(ReportReadCategory.StepCount, records.Count);
+        if (request.Kind == ReportPanelKind.StatTiles)
+            return await TilesAsync(records, request, cancellationToken);
 
         var needed = request.Whole ? MinimumMinutes : GlucoseSeriesDataset.IntervalFor(request.From, request.To, MinimumMinutes, Budget);
         var interval = SlotMinutes.First(m => m >= needed || m == SlotMinutes[^1]);
@@ -221,6 +291,55 @@ internal sealed class StepsDataset : ReportDataset<StepsParameters>
             Resolution = new ReportResolution(MinimumMinutes, interval, records.Count, rows.Count, interval > MinimumMinutes),
         };
     }
+
+    /// <summary>The steps per day over the local days that have a step record, and the share of the range's days that do.</summary>
+    private static async Task<ReportDatasetOutput> TilesAsync(IReadOnlyList<StepCount> records, ReportDatasetRequest request, CancellationToken cancellationToken)
+    {
+        var placed = await HealthDays.ZoneAsync(request, cancellationToken);
+        var zone = placed ?? TimeZoneInfo.Utc;
+        var days = HealthDays.Of(request);
+        var byDay = records.GroupBy(r => LocalSlotBinning.LocalDay(ReportTime.Mills(r.Timestamp), zone)).ToList();
+        double? perDay = byDay.Count == 0 ? null : ScaledRounding.Round(byDay.Sum(d => (double)d.Sum(r => r.Metric)) / byDay.Count, 0);
+        double? covered = byDay.Count == 0 ? null : HealthDays.Percent(byDay.Count, days);
+        var row = new Dictionary<string, object?> { ["stepsPerDay"] = perDay, [CoverageField] = covered };
+
+        var window = ReportFacts.Window(request.From, request.To, request.Clock);
+        var sentence = perDay is { } mean
+            ? $"Steps: {mean.ToString("N0", CultureInfo.InvariantCulture)} a day, over {ReportFacts.Plural(byDay.Count, "day")} with steps in {ReportFacts.Number(days)}."
+            : "No steps in this period.";
+        return new ReportDatasetOutput
+        {
+            Rows = [row],
+            Summary = $"Steps from {window}.\n{sentence}" + (placed is null ? $"\n{HealthDays.UtcDaysLine}" : ""),
+            Facts = perDay is { } value
+                ? [new ReportFact("Steps per day", value.ToString("0", CultureInfo.InvariantCulture), "steps", $"{byDay.Count} days with steps in {ReportFacts.Number(days)}", ["stepsPerDay"])]
+                : [],
+            Sentence = sentence,
+            Context = $"{window}. {ReportFacts.Plural(records.Count, "step record")}.",
+        };
+    }
+}
+
+/// <summary>The local days a health figure per day or per night is counted over.</summary>
+internal static class HealthDays
+{
+    /// <summary>The request's zone, else the tenant's; null when there is neither, and the days are UTC days.</summary>
+    public static async Task<TimeZoneInfo?> ZoneAsync(ReportDatasetRequest request, CancellationToken cancellationToken) =>
+        request.Zone ?? (await request.Services.GetRequiredService<TenantClockResolver>().ResolveAsync(cancellationToken)).Zone;
+
+    /// <summary>The line a summary adds when <see cref="ZoneAsync"/> found no zone.</summary>
+    public const string UtcDaysLine = "Days are UTC days: no time zone is set in the profile.";
+
+    /// <summary>
+    /// The range's length in days of 24 hours: what a count of local days with data is a share of. A range touches one
+    /// more local day than its length when it does not start at midnight, so a count of the days it touches would put
+    /// a person with data every day under 100%.
+    /// </summary>
+    public static double Of(ReportDatasetRequest request) => (request.To - request.From).TotalDays;
+
+    /// <summary><paramref name="with"/> days as a percent of <paramref name="days"/>, at most 100.</summary>
+    public static double? Percent(int with, double days) =>
+        days <= 0 ? null : ScaledRounding.Round(Math.Min(100, with * 100.0 / days), 1);
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -247,7 +366,7 @@ internal sealed class SleepDataset : ReportDataset<SleepParameters>
 
     public override string RequiredScope => Scope.SleepRead;
 
-    public override IReadOnlyList<ReportField> Fields { get; } =
+    private static readonly IReadOnlyList<ReportField> SessionFields =
     [
         new("start", "Start", ReportFieldKind.Time, null, "When the session started, Unix milliseconds."),
         new("end", "End", ReportFieldKind.Time, null, "When the session ended, Unix milliseconds."),
@@ -261,7 +380,26 @@ internal sealed class SleepDataset : ReportDataset<SleepParameters>
         new("color", "Color", ReportFieldKind.Category, null, "The kind's theme color. It is drawn in this color."),
     ];
 
-    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
+    /// <summary>The coverage of <c>overnightSleep</c>: a night with no overnight session is not in its median.</summary>
+    internal const string CoverageField = "sleepNightsPercent";
+
+    private static readonly IReadOnlyList<ReportField> TileFields =
+    [
+        new("overnightSleep", "Overnight sleep", ReportFieldKind.Number, "h",
+            "The median of the hours asleep each night, over the local nights of the range with an overnight session; "
+            + "the sessions that end on one night are added up.", Color: ChartColor.ActivitySleep)
+            { FlagFact = new ReportFlagFact(ReportFlagFactKind.Period, ReportRangeFamily.None, CoverageField) },
+        new(CoverageField, "Nights with sleep", ReportFieldKind.Percent, "%",
+            "The local nights with an overnight session, as a percent of the range's length in days, at most 100.")
+            { FlagFact = ReportFlagFact.Period },
+    ];
+
+    public override IReadOnlyList<ReportField> Fields { get; } = [.. SessionFields, .. TileFields];
+
+    public override IReadOnlyList<ReportField> FieldsFor(ReportPanelKind kind) =>
+        kind == ReportPanelKind.StatTiles ? TileFields : SessionFields;
+
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.StatTiles, ReportPanelKind.Table];
 
     public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Spans, ReportMark.Bars];
 
@@ -289,7 +427,9 @@ internal sealed class SleepDataset : ReportDataset<SleepParameters>
         if (sessions.Count > 0)
             request.ReadLog.Record(ReportReadCategory.SleepSession, sessions.Count);
 
-        var zone = request.Zone ?? (await request.Services.GetRequiredService<TenantClockResolver>().ResolveAsync(cancellationToken)).Zone;
+        var zone = await HealthDays.ZoneAsync(request, cancellationToken);
+        if (request.Kind == ReportPanelKind.StatTiles)
+            return Tiles(sessions, cut, zone, request);
         static double? Hours(long? ms) => ms is { } v ? ScaledRounding.Round(v / 3_600_000.0, 2) : null;
         long? Night(DateTime end) => zone is null ? null
             : LocalSlotBinning.DayStarts(ReportTime.Mills(end), ReportTime.Mills(end) + 1, zone).Starts[0];
@@ -343,6 +483,44 @@ internal sealed class SleepDataset : ReportDataset<SleepParameters>
             Facts = facts,
             Sentence = sentence ?? lines[0],
             Context = context,
+        };
+    }
+
+    /// <summary>
+    /// The median of the overnight hours asleep each night that has an overnight session, and the share of the range's
+    /// nights that have one. A read cut at <see cref="MaxSessions"/> gives neither, as some nights were not read.
+    /// </summary>
+    private static ReportDatasetOutput Tiles(IReadOnlyList<SleepSession> sessions, bool cut, TimeZoneInfo? placed, ReportDatasetRequest request)
+    {
+        var zone = placed ?? TimeZoneInfo.Utc;
+        var days = HealthDays.Of(request);
+        var nights = cut ? [] : sessions
+            .Where(s => s.Type == SleepSessionType.Overnight)
+            .GroupBy(s => LocalSlotBinning.LocalDay(ReportTime.Mills(s.EndTime), zone))
+            .Select(n => n.Sum(s => s.TotalSleepMs) / 3_600_000.0)
+            .Order()
+            .ToList();
+        double? median = nights.Count == 0 ? null : ScaledRounding.Round(
+            nights.Count % 2 == 1 ? nights[nights.Count / 2] : (nights[nights.Count / 2 - 1] + nights[nights.Count / 2]) / 2, 1);
+        var row = new Dictionary<string, object?>
+        {
+            ["overnightSleep"] = median,
+            [CoverageField] = nights.Count == 0 ? null : HealthDays.Percent(nights.Count, days),
+        };
+
+        var window = ReportFacts.Window(request.From, request.To, request.Clock);
+        var sentence = cut ? $"Overnight sleep is not shown: the period has more than {MaxSessions} sleep sessions."
+            : median is { } hours ? $"Overnight sleep: median {ReportFacts.Number(hours)} h, over {ReportFacts.Plural(nights.Count, "night")} with sleep in {ReportFacts.Number(days)} days."
+            : "No overnight sleep in this period.";
+        return new ReportDatasetOutput
+        {
+            Rows = [row],
+            Summary = $"Sleep from {window}.\n{sentence}" + (placed is null ? $"\n{HealthDays.UtcDaysLine}" : ""),
+            Facts = median is { } value
+                ? [new ReportFact("Overnight sleep", ReportFacts.Number(value), "h", $"median of {ReportFacts.Plural(nights.Count, "night")} in {ReportFacts.Number(days)} days", ["overnightSleep"])]
+                : [],
+            Sentence = sentence,
+            Context = $"{window}. {ReportFacts.Plural(sessions.Count, "sleep session")}.",
         };
     }
 

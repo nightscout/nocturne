@@ -24,7 +24,7 @@ namespace Nocturne.API.Tests.Integration;
 /// Nightscout's <c>profileFromTime</c> and <c>activeProfileToTime</c> do, whatever the store is
 /// called, on real PostgreSQL.
 /// </summary>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestBase
 {
@@ -100,9 +100,9 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
     }
 
     private sealed record Answers(
-        double Sens, double CarbRatio, double Basal, double BatchBasal, (double, double) Targets,
-        double Dia, double CarbsHr, double TimelineSens, double TimelineCarbRatio, double TimelineBasal,
-        double TimelineDia, IReadOnlyList<BasalSegment> Segments);
+        double Sens, double CarbRatio, double? Basal, double? BatchBasal, (double, double) Targets,
+        double? Dia, double CarbsHr, double TimelineSens, double TimelineCarbRatio,
+        double? TimelineDia, IReadOnlyList<BasalSegment> Segments);
 
     private Task<Answers> ResolveAtAsync(long at) =>
         WithTenantScopeAsync(async services =>
@@ -125,7 +125,6 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
                 await services.GetRequiredService<ITherapySettingsResolver>().GetCarbAbsorptionRateAsync(at),
                 timeline.SensitivityAt(at),
                 timeline.CarbRatioAt(at),
-                timeline.BasalRateAt(at),
                 timeline.Dia,
                 segments);
         });
@@ -141,7 +140,6 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
         answers.CarbsHr.Should().Be(store.CarbsHr);
         answers.TimelineSens.Should().Be(store.Sens);
         answers.TimelineCarbRatio.Should().Be(store.CarbRatio);
-        answers.TimelineBasal.Should().Be(store.Basal);
         answers.TimelineDia.Should().Be(store.Dia);
         answers.Segments.Should().NotBeEmpty()
             .And.OnlyContain(s => s.UnitsPerHour == store.Basal && s.ProfileName == name);
@@ -251,7 +249,6 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
             var snapshot = range.timeline.SnapshotAt(at);
             snapshot.SensitivityAt(at).Should().Be(store.Sens);
             snapshot.CarbRatioAt(at).Should().Be(store.CarbRatio);
-            snapshot.BasalRateAt(at).Should().Be(store.Basal);
             snapshot.Dia.Should().Be(store.Dia);
         }
         range.segments.Select(s => (s.ProfileName, s.UnitsPerHour)).Distinct()
@@ -374,7 +371,6 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
         });
         range.Basal.Should().Be(Day.Basal);
         range.Snapshot.SensitivityAt(past).Should().Be(Day.Sens);
-        range.Snapshot.BasalRateAt(past).Should().Be(Day.Basal);
         range.Snapshot.Dia.Should().Be(Day.Dia);
     }
 
@@ -461,17 +457,20 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
         })).StatusCode.Should().Be(HttpStatusCode.OK);
 
         var at = Now.AddHours(-1).ToUnixTimeMilliseconds();
-        var (point, timeline) = await WithTenantScopeAsync(async services =>
+        var (point, timeline, segments) = await WithTenantScopeAsync(async services =>
         {
             var dia = await services.GetRequiredService<ITherapySettingsResolver>().GetDIAAsync(at);
             var built = await services.GetRequiredService<ITherapyTimelineResolver>()
                 .BuildAsync(Now.AddHours(-24).ToUnixTimeMilliseconds(), Now.ToUnixTimeMilliseconds());
-            return (dia, built.SnapshotAt(at));
+            var read = new List<BasalSegment>();
+            await foreach (var segment in services.GetRequiredService<IBasalSegmentService>().GetSegmentsAsync(at, at + 1))
+                read.Add(segment);
+            return (dia, built.SnapshotAt(at), read);
         });
 
         point.Should().Be(7);
         timeline.Dia.Should().Be(7);
-        timeline.BasalRateAt(at).Should().Be(0.9);
+        segments.Should().ContainSingle().Which.UnitsPerHour.Should().Be(0.9);
     }
 
     [Fact]
@@ -562,7 +561,6 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
                     Point: await services.GetRequiredService<IBasalRateResolver>().GetBasalRateAsync(atMills),
                     PointSens: await services.GetRequiredService<ISensitivityResolver>().GetSensitivityAsync(atMills),
                     Batch: batch(atMills),
-                    TimelineBasal: timeline.BasalRateAt(atMills),
                     TimelineSens: timeline.SensitivityAt(atMills),
                     Segments: segments);
             });
@@ -570,7 +568,6 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
             answers.Point.Should().Be(0.5);
             answers.PointSens.Should().Be(40);
             answers.Batch.Should().Be(0.5);
-            answers.TimelineBasal.Should().Be(0.5);
             answers.TimelineSens.Should().Be(40);
             answers.Segments.Should().NotBeEmpty().And.OnlyContain(s => s.UnitsPerHour == 0.5);
         }

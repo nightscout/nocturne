@@ -161,7 +161,14 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<UserFoodFavoriteEntity> UserFoodFavorites { get; set; }
 
+    /// <summary>The Nightscout v3 settings collection.</summary>
     public DbSet<SettingsEntity> Settings { get; set; }
+
+    public DbSet<UISettingsEntity> UISettings { get; set; }
+
+    public DbSet<MyFitnessPalMatchingSettingsEntity> MyFitnessPalMatchingSettings { get; set; }
+
+    public DbSet<SampleDataTimelineEntity> SampleDataTimelines { get; set; }
 
     public DbSet<StepCountEntity> StepCounts { get; set; }
 
@@ -247,6 +254,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<LinkedRecordEntity> LinkedRecords { get; set; }
 
+    /// <summary>The data-free blocks erased records leave against their re-creation.</summary>
+    public DbSet<RecreationBlockEntity> RecreationBlocks { get; set; }
+
     public DbSet<DedupReconcileStateEntity> DedupReconcileState { get; set; }
 
     // Connector Configuration entities
@@ -301,6 +311,25 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<TenantCreationInviteUseEntity> TenantCreationInviteUses { get; set; } = null!;
 
     public DbSet<PlatformPolicyEntity> PlatformPolicy { get; set; } = null!;
+
+    /// <summary>The keys this server signs with when it speaks to another server (not tenant-scoped).</summary>
+    public DbSet<PeerSigningKeyEntity> PeerSigningKeys { get; set; } = null!;
+
+    /// <summary>The other Nocturne servers this one has linked with (not tenant-scoped).</summary>
+    public DbSet<PeerEntity> Peers { get; set; } = null!;
+
+    public DbSet<PeerKeyEntity> PeerKeys { get; set; } = null!;
+
+    /// <summary>The operator's listed and blocked server addresses (not tenant-scoped).</summary>
+    public DbSet<PeerAddressRuleEntity> PeerAddressRules { get; set; } = null!;
+
+    /// <summary>The signing keys the operator blocked (not tenant-scoped).</summary>
+    public DbSet<PeerKeyBlockEntity> PeerKeyBlocks { get; set; } = null!;
+
+    public DbSet<PeerRequestNonceEntity> PeerRequestNonces { get; set; } = null!;
+
+    /// <summary>The home server and id there of each remote account (not tenant-scoped).</summary>
+    public DbSet<RemoteAccountEntity> RemoteAccounts { get; set; } = null!;
 
     public DbSet<TeamEntity> Teams { get; set; } = null!;
 
@@ -544,6 +573,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         ModelConventions.ConfigureTenantCascadeDeletes(modelBuilder);
 
         Jsonb.Register(modelBuilder);
+        LocalAccountFilter.Register(modelBuilder);
 
         // EF Core's default convention emits the C# property name verbatim for the column, which
         // would leave case-sensitive quoted "Id" columns in an otherwise snake_case schema. The
@@ -1075,17 +1105,20 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         return wasEnabled;
     }
 
+    private void UpdateTimestamps() => StampForSave(ChangeTracker.Entries());
+
     /// <summary>
-    /// Update system tracking timestamps before saving, and enforce tenant ownership.
+    /// Writes what a save writes on <paramref name="entries"/> before it sends them: system tracking
+    /// timestamps, tenant ownership, and the other per-row stamps.
     /// </summary>
-    private void UpdateTimestamps()
+    internal void StampForSave(IEnumerable<EntityEntry> entries)
     {
         var utcNow = NowAtStoredPrecision();
         // Column types are a relational concept: asking the InMemory provider for one throws.
         var isRelational = Database.IsRelational();
         var stampedUpdated = new Dictionary<Type, int>();
 
-        foreach (var entry in ChangeTracker.Entries())
+        foreach (var entry in entries)
         {
             var isAdded = entry.State == EntityState.Added;
 

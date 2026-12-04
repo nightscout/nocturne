@@ -1,4 +1,6 @@
 using Microsoft.Extensions.Http.Resilience;
+using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Infrastructure.Outbound;
 using Polly;
 using Polly.Retry;
 
@@ -48,7 +50,10 @@ public static class RepeatableRequest
 
     /// <summary>
     ///     The retry strategy's <c>ShouldHandle</c>: a transient outcome of a repeatable request
-    ///     that has sends left in its budget.
+    ///     that has sends left in its budget. A final refusal to send
+    ///     (<see cref="OutboundRefusedException.IsFinal"/>) is not transient. The guards that refuse
+    ///     sit above this handler in a connector client, so the check holds for a refusing handler
+    ///     put beneath it.
     /// </summary>
     public static ValueTask<bool> ShouldRetry(RetryPredicateArguments<HttpResponseMessage> args)
     {
@@ -57,6 +62,7 @@ public static class RepeatableRequest
         return ValueTask.FromResult(
             IsRepeatable(request)
                 && HasSendsLeft(request!, args.AttemptNumber)
+                && !ConnectorFaults.IsFinalRefusal(args.Outcome.Exception)
                 && HttpClientResiliencePredicates.IsTransient(args.Outcome)
         );
     }

@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -378,11 +379,14 @@ public class LoginCodeService : ILoginCodeService
     /// A login code and a recovery session act as their member, signing them in or enrolling a
     /// way to, so neither works once the member is deactivated. The recovery purposes are admitted
     /// by their own rules, each of which already requires an active member. An email confirmation
-    /// only confirms an address, which gives an inactive account nothing.
+    /// only confirms an address, which gives an inactive account nothing. A code of any purpose is
+    /// a local way in or towards one, so none works for a remote account
+    /// (<see cref="SubjectKind.Remote"/>).
     /// </summary>
     internal static readonly Expression<Func<LoginCodeEntity, bool>> UsableByItsSubject = c =>
-        (c.Purpose != LoginCodePurpose.Login && c.Purpose != LoginCodePurpose.RecoverySession)
-        || c.Subject!.IsActive;
+        AccountOfThisServer.Is(c.Subject!.Kind)
+        && ((c.Purpose != LoginCodePurpose.Login && c.Purpose != LoginCodePurpose.RecoverySession)
+            || c.Subject!.IsActive);
 
     /// <inheritdoc />
     public async Task<RedeemedLoginCode?> RedeemAsync(

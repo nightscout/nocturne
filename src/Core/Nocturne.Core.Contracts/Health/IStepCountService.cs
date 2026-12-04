@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Contracts.Health;
@@ -37,11 +38,14 @@ public interface IStepCountService
 
     /// <summary>
     /// Returns the latest step count timestamp written by <paramref name="source"/> (a connector's
-    /// resume watermark), or <c>null</c> when that source has written none.
+    /// resume watermark), or <c>null</c> when that source has written none at or before
+    /// <paramref name="notAfter"/>.
     /// </summary>
     /// <param name="source">The data source to scope to.</param>
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default
     );
 
@@ -49,11 +53,13 @@ public interface IStepCountService
     Task<StepCount?> GetStepCountByIdAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Create new step count records with WebSocket broadcasting
+    /// Create new step count records with WebSocket broadcasting.
+    /// A <see cref="WriteOrigin.Backfill"/> create is not broadcast.
     /// </summary>
     /// <returns>Created records with assigned IDs</returns>
     Task<IEnumerable<StepCount>> CreateStepCountsAsync(
         IEnumerable<StepCount> stepCounts,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default
     );
 

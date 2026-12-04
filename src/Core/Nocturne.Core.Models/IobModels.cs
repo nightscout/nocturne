@@ -24,11 +24,17 @@ public class IobResult
 {
     /// <summary>
     /// Total insulin on board (units): bolus IOB plus net basal IOB, or a device's own total. It is
-    /// negative while a low temp or suspend has withheld more insulin than is on board.
+    /// negative while a low temp or suspend has withheld more insulin than is on board. Null while
+    /// it is unknown: insulin with no curve of its own is in play and no insulin action time is set.
     /// </summary>
-    public double Iob { get; set; }
+    /// <remarks>
+    /// Nightscout has no unknown IOB: it reads insulin on board at a 3 hour DIA when no profile sets
+    /// one (<c>lib/plugins/iob.js</c>). The v1 to v3 reads leave an unknown IOB out, as Nightscout
+    /// does with its iob plugin off.
+    /// </remarks>
+    public double? Iob { get; set; }
 
-    /// <summary>Insulin activity of the bolus and net basal insulin (units/hr).</summary>
+    /// <summary>Insulin activity of the bolus and net basal insulin (units/hr); null while <see cref="Iob"/> is unknown.</summary>
     public double? Activity { get; set; }
 
     /// <summary>Most recent <see cref="Bolus"/>.</summary>
@@ -47,13 +53,14 @@ public class IobResult
     public long? Mills { get; set; }
 
     /// <summary>
-    /// Bolus part of <see cref="Iob"/> (units). Null when a device reported the total without it.
+    /// Bolus part of <see cref="Iob"/> (units). Null when a device reported the total without it, or
+    /// while it is unknown.
     /// </summary>
     public double? BolusIob { get; set; }
 
     /// <summary>
     /// Net basal part of <see cref="Iob"/> (units), negative below the schedule. Null when no temp
-    /// basal delivered, or when a device reported the total without it.
+    /// basal delivered, when a device reported the total without it, or while it is unknown.
     /// </summary>
     public double? BasalIob { get; set; }
 
@@ -66,12 +73,17 @@ public class IobResult
     /// <summary>
     /// <see cref="Iob"/> by Nightscout's <c>utils.toFixed</c>: "0" for zero, else
     /// <see cref="JsNumber.ToFixed2"/> with a negative value that rounds to zero unsigned. The
-    /// calculator rounds <see cref="Iob"/> to three decimals first, as Nightscout does.
+    /// calculator rounds <see cref="Iob"/> to three decimals first, as Nightscout does. Null while
+    /// <see cref="Iob"/> is unknown, as Nightscout's <c>addDisplay</c> gives no display without an iob.
     /// </summary>
-    public string Display =>
-        Iob == 0 ? "0" : JsNumber.ToFixed2(Iob) switch { "-0.00" => "0.00", var text => text };
+    public string? Display => Iob switch
+    {
+        null => null,
+        0 => "0",
+        { } iob => JsNumber.ToFixed2(iob) switch { "-0.00" => "0.00", var text => text },
+    };
 
-    public string DisplayLine => $"IOB: {Display}U";
+    public string? DisplayLine => Display is { } display ? $"IOB: {display}U" : null;
 }
 
 /// <summary>

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Linq.Expressions;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.V4;
@@ -197,8 +198,9 @@ internal abstract class LegacyKeyedRecords
     /// <summary>The record <paramref name="key"/> names in this table, or none.</summary>
     internal abstract Task<IV4Record?> FindAsync(LegacyTreatmentRepositories repositories, LegacyRecordKey key, CancellationToken ct);
 
-    /// <summary>Whether the user deleted the record this table held under <paramref name="id"/>.</summary>
-    internal abstract Task<bool> IsDeletedByUserAsync(LegacyTreatmentRepositories repositories, string id, CancellationToken ct);
+    /// <summary>The deleted records this table holds under <paramref name="id"/>.</summary>
+    internal abstract Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(
+        LegacyTreatmentRepositories repositories, string id, CancellationToken ct);
 
     internal abstract Task DeleteAsync(LegacyTreatmentRepositories repositories, IV4Record record, CancellationToken ct);
 
@@ -239,9 +241,9 @@ internal sealed class LegacyKeyedRecords<TRecord>(
             ? record
             : null;
 
-    internal override Task<bool> IsDeletedByUserAsync(
+    internal override Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(
         LegacyTreatmentRepositories repositories, string id, CancellationToken ct) =>
-        repository(repositories).IsDeletedByUserAsync(id, ct);
+        repository(repositories).GetTombstonesAsync(id, ct);
 
     internal override Task DeleteAsync(LegacyTreatmentRepositories repositories, IV4Record record, CancellationToken ct) =>
         repository(repositories).DeleteAsync(record.Id, WriteOrigin.Live, ct);
@@ -475,9 +477,10 @@ internal sealed class LegacyStateSpanTable(
     private IQueryable<StateSpanEntity> Served(IQueryable<StateSpanEntity> spans) =>
         spans.Where(s => s.Category == _category).Where(fromTreatment);
 
-    /// <summary>The served spans of this category whose latest delete was the user's.</summary>
-    internal IQueryable<StateSpanEntity> UserTombstones(NocturneDbContext context) =>
-        context.StateSpans.UserTombstones().Where(s => s.Category == _category).Where(fromTreatment);
+    /// <summary>The deleted served spans of this category.</summary>
+    internal IQueryable<StateSpanEntity> Tombstones(NocturneDbContext context) =>
+        context.StateSpans.IncludingDeleted().AsNoTracking()
+            .Where(s => s.DeletedAt != null && s.Category == _category).Where(fromTreatment);
 
     /// <summary>Served spans starting inside the window, bounds inclusive, duplicate copies included.</summary>
     internal IQueryable<StateSpanEntity> InWindow(NocturneDbContext context, DateTime? from, DateTime? to) =>
@@ -787,7 +790,7 @@ internal static class LegacyTreatmentTables
             {
                 EventType = metadata.TryReadString(UploadedEventTypeKey) ?? TreatmentTypes.TemporaryTarget,
                 Duration = UploadedDuration(metadata)
-                    ?? (s.State == nameof(TemporaryTargetState.Cancelled) ? 0 : DurationMinutes(s)),
+                    ?? (TemporaryTargetStates.IsCancelled(s.State) ? 0 : DurationMinutes(s)),
                 DurationIsUploaded = UploadedDuration(metadata) is not null,
                 TargetTop = (double?)metadata.TryReadDecimal("targetTop"),
                 TargetBottom = (double?)metadata.TryReadDecimal("targetBottom"),
@@ -852,14 +855,23 @@ internal static class LegacyTreatmentTables
     /// uploaded indefinite and given no duration since, whatever end a later override closed them at.
     /// An indefinite upload keeps a duration of zero.
     /// </summary>
-    internal static IQueryable<StateSpanEntity> OpenStateSpansFromSource(NocturneDbContext context, string source) =>
-        ServedStateSpansFromSource(context, source).Where(s =>
-            (s.EndTimestamp == null && s.State != CancelledTemporaryTarget)
-            || (EF.Functions.JsonContains(s.MetadataJson!, IndefiniteOverrideJson)
-                && (!EF.Functions.JsonExists(s.MetadataJson!, StateSpanMetadataExtensions.UploadedDurationKey)
-                    || EF.Functions.JsonContains(s.MetadataJson!, NoUploadedDurationJson))));
+    internal static IQueryable<StateSpanEntity> OpenStateSpansFromSource(NocturneDbContext context, string source)
+    {
+        Expression<Func<StateSpanEntity, bool>> running = s => s.EndTimestamp == null;
+        Expression<Func<StateSpanEntity, bool>> indefinite = s =>
+            EF.Functions.JsonContains(s.MetadataJson!, IndefiniteOverrideJson)
+            && (!EF.Functions.JsonExists(s.MetadataJson!, StateSpanMetadataExtensions.UploadedDurationKey)
+                || EF.Functions.JsonContains(s.MetadataJson!, NoUploadedDurationJson));
 
-    private const string CancelledTemporaryTarget = nameof(TemporaryTargetState.Cancelled);
+        var span = running.Parameters[0];
+        var cancelled = TemporaryTargetStates.IsCancelledExpression;
+        var notCancelled = Expression.Not(ReplacingExpressionVisitor.Replace(
+            cancelled.Parameters[0], Expression.Property(span, nameof(StateSpanEntity.State)), cancelled.Body));
+        var open = Expression.OrElse(
+            Expression.AndAlso(running.Body, notCancelled),
+            ReplacingExpressionVisitor.Replace(indefinite.Parameters[0], span, indefinite.Body));
+        return ServedStateSpansFromSource(context, source).Where(Expression.Lambda<Func<StateSpanEntity, bool>>(open, span));
+    }
 
     private const string IndefiniteOverrideJson = """{"durationType":"indefinite"}""";
 

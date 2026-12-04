@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -88,6 +89,21 @@ public class AlertRulesControllerConditionValidationTests
         });
         problem.Extensions["issues"].Should().BeAssignableTo<IReadOnlyList<RustValidationIssue>>()
             .Which.Should().HaveCount(3);
+        problem.ShouldSerializeTo("""
+            {
+              "title": "The rule's conditions cannot be saved.",
+              "status": 400,
+              "errors": {
+                "condition:composite[1].composite": ["list_empty:conditions", "unknown_value:operator"],
+                "auto_resolve:auto_resolve": ["not_an_object"]
+              },
+              "issues": [
+                { "scope": "condition", "path": "composite[1].composite", "reason": "list_empty", "field": "conditions" },
+                { "scope": "condition", "path": "composite[1].composite", "reason": "unknown_value", "field": "operator" },
+                { "scope": "auto_resolve", "path": "auto_resolve", "reason": "not_an_object", "field": null }
+              ]
+            }
+            """);
         (await db.AlertRules.CountAsync()).Should().Be(0);
         validator.Verify(v => v.Validate(
             AlertConditionType.Composite,
@@ -136,8 +152,7 @@ public class AlertRulesControllerConditionValidationTests
             })],
         }, CancellationToken.None);
 
-        JsonSerializer.Serialize(result.Result.Should().BeOfType<BadRequestObjectResult>().Which.Value)
-            .Should().Contain("level 0");
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest).Detail.Should().Contain("level 0");
         (await db.AlertRules.CountAsync()).Should().Be(0);
     }
 

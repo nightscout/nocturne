@@ -1569,9 +1569,7 @@ internal class MigrationJob
     /// </summary>
     private void RecordHistoryAbandoned(MigrationFailureCause cause)
     {
-        var reason = cause is MigrationFailureCause.Unreachable
-            ? "The older history was not imported because the connection to Nightscout had already failed."
-            : "The older history was not imported because Nightscout had already refused this credential.";
+        var reason = "The older history was not imported because " + EarlierFailure(cause);
 
         foreach (var name in _answered.Where(name => !Progress(name).IsComplete).ToList())
             RecordCollectionFailure(name, reason);
@@ -1579,7 +1577,16 @@ internal class MigrationJob
 
     /// <summary>A cause that belongs to the connection, so every remaining collection would meet it too.</summary>
     private static bool IsConnectionLevel(MigrationFailureCause cause) =>
-        cause is MigrationFailureCause.ApiSecretRejected or MigrationFailureCause.Unreachable;
+        cause is MigrationFailureCause.ApiSecretRejected or MigrationFailureCause.Unreachable
+            or MigrationFailureCause.NotSent;
+
+    /// <summary>The end of a sentence that says why a collection was not read: a connection-level cause.</summary>
+    private static string EarlierFailure(MigrationFailureCause cause) => cause switch
+    {
+        MigrationFailureCause.Unreachable => "the connection to Nightscout had already failed.",
+        MigrationFailureCause.NotSent => "Nocturne had already stopped a request to Nightscout.",
+        _ => "Nightscout had already refused this credential.",
+    };
 
     /// <summary>Set when a connection-level failure ended the run's remaining collections early.</summary>
     private MigrationFailureCause? _abandonedAfter;
@@ -1682,9 +1689,7 @@ internal class MigrationJob
 
         if (_abandonedAfter is { } cause && notAttempted > 0)
         {
-            detail.Add(cause is MigrationFailureCause.Unreachable
-                ? "The rest were not attempted because the connection to Nightscout had already failed."
-                : "The rest were not attempted because Nightscout had already refused this credential.");
+            detail.Add("The rest were not attempted because " + EarlierFailure(cause));
         }
 
         return $"{counts}. " + string.Join(" ", detail);
@@ -1746,7 +1751,8 @@ internal class MigrationJob
         }
         catch (Nocturne.Infrastructure.Outbound.OutboundRefusedException ex)
         {
-            throw new MigrationSourceException(ex.Message, MigrationFailureCause.Unreachable, ex);
+            throw new MigrationSourceException(
+                ex.Message, ex.IsFinal ? MigrationFailureCause.NotSent : MigrationFailureCause.Unreachable, ex);
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException && !jobToken.IsCancellationRequested)
         {
@@ -2775,6 +2781,10 @@ internal class MigrationJob
     {
         var held = dbContext.Foods.IncludingDeleted().WhereBlocksRecreation();
         return (originalId is not null && await held.AnyAsync(RecordIdKey.Matching<FoodEntity>(originalId), ct))
+            || (!string.IsNullOrEmpty(originalId)
+                && ((await dbContext.HeldKeysAsync<FoodEntity>(RecreationBlockKind.OriginalId, [originalId], ct)).Count > 0
+                    || (await dbContext.HeldKeysAsync<FoodEntity>(
+                        RecreationBlockKind.Id, [RecordIdKey.ParseIdToGuid(originalId).ToString()], ct)).Count > 0))
             || await held.AnyAsync(f => f.Name == name && f.Type == type, ct);
     }
 
@@ -2831,7 +2841,7 @@ internal class MigrationJob
             content = await ReadFromSourceAsync(
                 httpClient, "api/v2/authorization/subjects", collectionName, ct);
         }
-        catch (MigrationSourceException ex) when (ex.Cause is not MigrationFailureCause.Unreachable)
+        catch (MigrationSourceException ex) when (ex.Cause is not (MigrationFailureCause.Unreachable or MigrationFailureCause.NotSent))
         {
             if (ex.Cause is MigrationFailureCause.ApiSecretRejected)
             {

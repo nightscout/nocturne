@@ -31,7 +31,7 @@
   import type { SignalPicks } from "./signal-picks.svelte.js";
   import Swatch from "./Swatch.svelte";
   import {
-    daysText,
+    wholeDaysText,
     lensLabel,
     lensPhrase,
     rangeLabel,
@@ -234,7 +234,7 @@
               <span class="block">{signalDescription(id)}</span>
               <span class="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
                 <span>Views: {formatList(lenses.map((l) => lensLabel(l)), "unit")}</span>
-                {#if e.upTo !== null}<span>Up to {daysText(e.upTo)}</span>{/if}
+                {#if e.upTo !== null}<span>Up to {wholeDaysText(e.upTo)}</span>{/if}
                 {#if presence.get(id) === "none"}<span>No data in this range</span>{/if}
                 {#if e.accessReason}<span>{e.accessReason}</span>{/if}
               </span>
@@ -281,7 +281,7 @@
           </div>
           {#if e.otherLenses.length > 0 && source.placeInRange(id, e.otherLenses[0]) !== null}
             <p class="text-xs text-muted-foreground">
-              The view shows at most {daysText(source.placeInRange(id, e.otherLenses[0]) ?? 0)} with this signal.
+              The view shows at most {wholeDaysText(source.placeInRange(id, e.otherLenses[0]) ?? 0)} with this signal.
             </p>
           {/if}
           {#if e.reason}<p class="text-xs text-muted-foreground">{e.reason}</p>{/if}
@@ -365,7 +365,7 @@
       >
         <span>
           {need.signals.length === 1 ? "1 signal needs" : `${need.signals.length} signals need`}
-          {daysText(need.hours)} or less.
+          {wholeDaysText(need.hours)} or less.
         </span>
         {#if need.preset}
           <Button variant="outline" size="touch-sm" onclick={() => useRange(need.preset?.hours ?? 0)} data-testid="use-range">

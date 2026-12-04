@@ -6,7 +6,6 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.Seeding;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Health;
@@ -37,7 +36,8 @@ public class SampleDataLiveFeedTests : IDisposable
     private readonly List<(Entry Entry, WriteOrigin Origin)> _entries = [];
     private readonly List<(Treatment Treatment, WriteOrigin Origin)> _treatments = [];
     private readonly List<DeviceStatus> _statuses = [];
-    private readonly List<HeartRate> _heartRates = [];
+    private readonly List<(HeartRate HeartRate, WriteOrigin Origin)> _heartRates = [];
+    private readonly List<(StepCount StepCount, WriteOrigin Origin)> _stepCounts = [];
     private readonly List<SleepSession> _sleep = [];
     private int _stamps;
 
@@ -62,7 +62,7 @@ public class SampleDataLiveFeedTests : IDisposable
     private async Task StoreAsync(SampleDataTimeline timeline)
     {
         await using var db = await Factory.CreateAsync();
-        await SampleDataTimeline.WriteAsync(db, timeline, _time.GetUtcNow(), CancellationToken.None);
+        await SampleDataTimeline.WriteAsync(db, timeline, CancellationToken.None);
     }
 
     private async Task<SampleDataTimeline?> StoredAsync()
@@ -92,8 +92,14 @@ public class SampleDataLiveFeedTests : IDisposable
                 _statuses.AddRange(batch));
 
         var heartRates = new Mock<IHeartRateService>();
-        heartRates.Setup(s => s.CreateHeartRatesAsync(It.IsAny<IEnumerable<HeartRate>>(), It.IsAny<CancellationToken>()))
-            .Callback<IEnumerable<HeartRate>, CancellationToken>((batch, _) => _heartRates.AddRange(batch));
+        heartRates.Setup(s => s.CreateHeartRatesAsync(It.IsAny<IEnumerable<HeartRate>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<HeartRate>, WriteOrigin, CancellationToken>((batch, origin, _) =>
+                _heartRates.AddRange(batch.Select(h => (h, origin))));
+
+        var stepCounts = new Mock<IStepCountService>();
+        stepCounts.Setup(s => s.CreateStepCountsAsync(It.IsAny<IEnumerable<StepCount>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<StepCount>, WriteOrigin, CancellationToken>((batch, origin, _) =>
+                _stepCounts.AddRange(batch.Select(s => (s, origin))));
 
         var sleep = new Mock<ISleepService>();
         sleep.Setup(s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()))
@@ -112,7 +118,7 @@ public class SampleDataLiveFeedTests : IDisposable
             treatments.Object,
             statuses.Object,
             heartRates.Object,
-            Mock.Of<IStepCountService>(),
+            stepCounts.Object,
             sleep.Object,
             tempBasals.Object,
             _time,
@@ -280,6 +286,8 @@ public class SampleDataLiveFeedTests : IDisposable
 
         _entries.Should().NotBeEmpty().And.OnlyContain(e => e.Origin == WriteOrigin.Backfill);
         _treatments.Should().NotBeEmpty().And.OnlyContain(t => t.Origin == WriteOrigin.Backfill);
+        _heartRates.Should().NotBeEmpty().And.OnlyContain(h => h.Origin == WriteOrigin.Backfill);
+        _stepCounts.Should().NotBeEmpty().And.OnlyContain(s => s.Origin == WriteOrigin.Backfill);
         _stamps.Should().Be(1);
     }
 
@@ -293,7 +301,9 @@ public class SampleDataLiveFeedTests : IDisposable
         await Feed().AdvanceAsync(null, CancellationToken.None);
 
         _heartRates.Should().NotBeEmpty()
-            .And.OnlyContain(h => h.Timestamp >= SeedEnd.UtcDateTime && h.Timestamp < now);
+            .And.OnlyContain(h => h.HeartRate.Timestamp >= SeedEnd.UtcDateTime && h.HeartRate.Timestamp < now);
+        _stepCounts.Should().NotBeEmpty()
+            .And.OnlyContain(s => s.StepCount.Timestamp >= SeedEnd.UtcDateTime && s.StepCount.Timestamp < now);
         _sleep.Should().ContainSingle().Which.EndTime.Should().BeBefore(now);
     }
 
@@ -339,25 +349,15 @@ public class SampleDataLiveFeedTests : IDisposable
     }
 
     [Fact]
-    public async Task The_timeline_round_trips_and_an_unreadable_row_reads_as_none()
+    public async Task The_timeline_round_trips_and_a_rewrite_replaces_it()
     {
         await StoreAsync(Seeded);
         (await StoredAsync()).Should().Be(Seeded);
 
-        await using (var db = await Factory.CreateAsync())
-        {
-            var row = await db.Settings.SingleAsync(s => s.Key == SampleDataTimeline.SettingsKey);
-            row.Value = "not json";
-            await db.SaveChangesAsync();
-        }
+        var advanced = Seeded with { WrittenThrough = Seeded.WrittenThrough.AddMinutes(5), ArchetypeKey = null };
+        await StoreAsync(advanced);
 
-        (await StoredAsync()).Should().BeNull();
-    }
-
-    [Fact]
-    public void The_timeline_row_is_reserved_from_the_settings_collection()
-    {
-        SettingsKeys.IsReserved(SampleDataTimeline.SettingsKey).Should().BeTrue();
+        (await StoredAsync()).Should().Be(advanced);
     }
 
     private List<string> Snapshot() =>
@@ -373,6 +373,7 @@ public class SampleDataLiveFeedTests : IDisposable
         _treatments.Clear();
         _statuses.Clear();
         _heartRates.Clear();
+        _stepCounts.Clear();
         _sleep.Clear();
     }
 }

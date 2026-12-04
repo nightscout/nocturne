@@ -524,7 +524,7 @@ public class EversenseConnectorServiceTests
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 10, 16, 12, 0, 0, TimeSpan.Zero));
         var publisher = CreatePublisher();
-        publisher.Setup(p => p.Glucose.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        publisher.Setup(p => p.Glucose.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(storedNewest is null ? null : DateTime.Parse(storedNewest, null, System.Globalization.DateTimeStyles.AdjustToUniversal));
         var fixture = new ServiceFixture(
             httpResponses: new Dictionary<string, HttpResponseMessage>
@@ -614,7 +614,7 @@ public class EversenseConnectorServiceTests
         DateTime? newest = null;
         var publisher = CreatePublisher(records =>
             newest = DateTimeOffset.FromUnixTimeMilliseconds(records.Max(r => r.Mills)).UtcDateTime);
-        publisher.Setup(p => p.Glucose.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        publisher.Setup(p => p.Glucose.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => newest);
         ServiceFixture Run() => new(
             httpResponses: new Dictionary<string, HttpResponseMessage>
@@ -786,7 +786,7 @@ public class EversenseConnectorServiceTests
         result.Success.Should().BeTrue(string.Join("; ", result.Errors));
         fixture.RequestedUris.Should().BeEmpty();
         glucose.Verify(
-            g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 

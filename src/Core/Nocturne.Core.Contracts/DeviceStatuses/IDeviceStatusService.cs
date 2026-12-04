@@ -75,6 +75,23 @@ public interface IDeviceStatusService
         IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Writes a batch of statuses generated as seeded sample history, none of them stored yet, as a backfill
+    /// that announces nothing: each is decomposed as <see cref="ImportDeviceStatusesAsync"/> decomposes it and
+    /// its rows inserted with one bulk create a table, with no lookup of a stored record to update. The APS
+    /// snapshots are stamped closed-loop as an import stamps them, but the
+    /// <see cref="StateSpanCategory.PumpMode"/> spans are left unfolded: once every batch is in, the caller
+    /// replays the returned pump snapshots oldest first (<see cref="ReplayPumpModesAsync"/>), so batches written
+    /// out of time order fold as uploads in order would. Uploads and imports do not use it.
+    /// </summary>
+    /// <param name="source">The data source to stamp on the stored snapshots, or <c>null</c>.</param>
+    /// <returns>The time and id of each pump snapshot written.</returns>
+    /// <exception cref="ArgumentException">
+    /// A status carries an override or was sent with <c>isValid: false</c>, which settle against stored records.
+    /// </exception>
+    Task<IReadOnlyList<(DateTime At, Guid Id)>> ImportSeededDeviceStatusesAsync(
+        IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Replaces the stored status <paramref name="id"/> names with <paramref name="status"/>, as a
     /// legacy v3 PUT replaces the whole document: a section it omits is removed.
     /// </summary>
@@ -136,6 +153,9 @@ public interface IDeviceStatusService
     /// <summary>Deletes the stored status <paramref name="id"/> names.</summary>
     /// <returns>Whether a status was deleted.</returns>
     Task<bool> DeleteDeviceStatusAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>The deleted snapshots and extras <paramref name="id"/> names, under any key a read by id resolves.</summary>
+    Task<IReadOnlyList<StoredTombstone>> GetDeviceStatusTombstonesAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Deletes the statuses <paramref name="find"/> matches, at most

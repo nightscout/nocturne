@@ -112,6 +112,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     [NightscoutEndpoint("/api/v3/devicestatus/{id}")]
     [ProducesResponseType(typeof(V3Envelope<object>), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
     [ProducesResponseType(500)]
     [RequireScope(Scope.DevicesRead)]
     [ErrorEnvelope]
@@ -129,9 +130,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         var result = await _deviceStatuses.GetDeviceStatusByIdAsync(id, cancellationToken);
 
         if (result == null)
-        {
-            return CreateV3ErrorResponse(404, "Device status not found");
-        }
+            return await DeviceStatusMissingAsync(id, cancellationToken);
 
         return CreateV3SuccessResponse(ToDocument(result));
     }
@@ -248,6 +247,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     [ProducesResponseType(200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
     [ErrorEnvelope]
     public async Task<IActionResult> UpdateDeviceStatus(
         string id,
@@ -298,9 +298,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
 
         var updated = await _deviceStatuses.ReplaceDeviceStatusAsync(id, deviceStatus, cancellationToken);
         if (updated is null)
-        {
-            return CreateV3ErrorResponse(404, "Device status not found");
-        }
+            return await DeviceStatusMissingAsync(id, cancellationToken);
 
         return V3Replaced();
     }
@@ -309,8 +307,12 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     /// Delete a device status record by ID
     /// </summary>
     /// <param name="id">Device status ID to delete</param>
+    /// <param name="permanent"><c>true</c> to erase the device status rather than keep it as deleted.</param>
+    /// <param name="tombstones">The tombstones of deleted documents.</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200}</c> on success</returns>
+    /// <response code="200">The device status was deleted, deleted again, or erased.</response>
+    /// <response code="404">No device status was stored under the id, or it was erased.</response>
     [HttpDelete("{id}")]
     [Authorize]
     [RequireScope(Scope.DevicesReadWrite)]
@@ -319,30 +321,24 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
-    public async Task<ActionResult> DeleteDeviceStatus(
+    public Task<ActionResult> DeleteDeviceStatus(
         string id,
+        [FromQuery] string? permanent,
+        [FromServices] ITombstoneStore tombstones,
         CancellationToken cancellationToken = default
-    )
-    {
-        _logger.LogDebug(
-            "V3 devicestatus delete endpoint requested for ID {Id} from {RemoteIpAddress}",
-            id,
-            HttpContext?.GetClientAddress() ?? "unknown"
-        );
+    ) =>
+        V3DeleteAsync(
+            tombstones,
+            V3Collection.DeviceStatus,
+            permanent,
+            ct => _deviceStatuses.DeleteDeviceStatusAsync(id, ct),
+            ct => _deviceStatuses.GetDeviceStatusTombstonesAsync(id, ct),
+            "Device status not found",
+            $"Device status with ID '{id}' was not found",
+            cancellationToken);
 
-        if (!await _deviceStatuses.DeleteDeviceStatusAsync(id, cancellationToken))
-        {
-            return CreateV3ErrorResponse(
-                404,
-                "Device status not found",
-                $"Device status with ID '{id}' was not found"
-            );
-        }
-
-        _logger.LogDebug("Successfully deleted device status with ID {Id}", id);
-
-        return CreateV3DeleteResponse();
-    }
+    private Task<ActionResult> DeviceStatusMissingAsync(string id, CancellationToken ct) =>
+        V3MissingAsync(_deviceStatuses.GetDeviceStatusTombstonesAsync(id, ct), "Device status not found");
 
     /// <summary>
     /// Get device status records modified since a given timestamp (for AAPS incremental sync).

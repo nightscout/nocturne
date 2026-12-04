@@ -1,7 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Peers;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Identity;
@@ -40,7 +43,7 @@ public class TenantCreationInviteAdminController(ITenantCreationInviteService in
             return Challenge();
 
         if (HttpContext.GetSubjectId() is not { } subjectId)
-            return Problem(detail: "Sign in as a person to make an invite link.", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Sign in as a person to make an invite link.");
 
         var outcome = await invites.CreateAsync(subjectId, request, ct);
         return outcome.Refusal is { } refusal ? this.ToResult(refusal) : Ok(outcome.Value);
@@ -61,7 +64,7 @@ public class TenantCreationInviteAdminController(ITenantCreationInviteService in
 [Route("api/v4/admin/platform-policy")]
 [Produces("application/json")]
 [Authorize(Roles = "platform_admin")]
-public class PlatformPolicyController(IPlatformPolicyRepository policies) : ControllerBase
+public class PlatformPolicyController(IPlatformPolicyRepository policies, IAuthAuditService audit) : ControllerBase
 {
     [HttpGet]
     [RemoteQuery]
@@ -74,6 +77,17 @@ public class PlatformPolicyController(IPlatformPolicyRepository policies) : Cont
     [HttpPut]
     [RemoteCommand(Invalidates = ["GetPolicy"])]
     [ProducesResponseType(typeof(PlatformPolicy), StatusCodes.Status200OK)]
-    public async Task<IActionResult> SetPolicy([FromBody] PlatformPolicyUpdate policy, CancellationToken ct) =>
-        Ok(await policies.UpdateAsync(policy, ct));
+    public async Task<IActionResult> SetPolicy([FromBody] PlatformPolicyUpdate policy, CancellationToken ct)
+    {
+        var change = await policies.ChangeAsync(policy, ct);
+        if (policy.PeerPolicy is not null)
+        {
+            await audit.LogPeerChangeAsync(
+                HttpContext,
+                AuthAuditEventType.PeerPolicyChanged,
+                new() { ["from"] = change.Before.PeerPolicy, ["to"] = change.After.PeerPolicy });
+        }
+
+        return Ok(change.After);
+    }
 }

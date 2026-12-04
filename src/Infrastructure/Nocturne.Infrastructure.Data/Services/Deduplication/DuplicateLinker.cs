@@ -67,6 +67,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         await using var db = await contexts.CreateAsync(ct);
         return await LinkedRecordTypes.UnderWriteLockAsync(db, async token =>
         {
+            await db.PlanForEachArrayAsync(records.Count, token);
             // The stream lock before the first glucose link is written: the order GlucoseStreamFlags states.
             if (recordType == RecordType.SensorGlucose)
                 await GlucoseStreamFlags.LockAsync(db, token);
@@ -350,9 +351,16 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         // 6. Bulk insert
         if (newLinks.Count > 0)
         {
-            db.LinkedRecords.AddRange(newLinks);
-            await db.SaveChangesAsync(ct);
-            db.ChangeTracker.Clear();
+            if (ArrayInsertScope.IsOpen)
+            {
+                await db.InsertByArraysAsync(newLinks, ct);
+            }
+            else
+            {
+                db.LinkedRecords.AddRange(newLinks);
+                await db.SaveChangesAsync(ct);
+                db.ChangeTracker.Clear();
+            }
             await DuplicateGroupPrimaries.FlagInsertedLinksAsync(
                 db, recordType, [.. newLinks.Where(l => !l.IsPrimary).Select(l => l.RecordId)], ct);
         }

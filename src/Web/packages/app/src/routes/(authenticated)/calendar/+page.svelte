@@ -400,13 +400,16 @@
               </div>
 
               <div
-                class="flex-1 grid grid-rows-6 gap-0.5 @md:gap-1"
+                class="isolate flex-1 grid grid-rows-6 gap-0.5 @md:gap-1"
                 {@attach coachmark({
                   ...coachFor("feature-intro.calendar-trackers"),
                 })}
               >
                 {#each calendarGrid as week, idx (idx)}
-                  <div class="grid grid-cols-7 gap-0.5 @md:gap-1">
+                  <div
+                    class="grid grid-cols-7 gap-0.5 @md:gap-1"
+                    data-testid="calendar-week"
+                  >
                     {#each week as day, i (i)}
                       <CalendarDayCell
                         day={day}

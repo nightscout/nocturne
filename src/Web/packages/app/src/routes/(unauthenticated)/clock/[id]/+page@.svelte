@@ -51,6 +51,7 @@
     clockStore.start();
     loadFace();
     return () => {
+      disposed = true;
       if (loadTimer) clearTimeout(loadTimer);
       clockStore.stop();
       sound.stop();
@@ -82,6 +83,11 @@
   /** The API said the face does not exist when the page loaded; it is asked for again each minute. */
   let notFoundAtLoad = $state(false);
   let loadTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * The page is gone: a read still in flight neither writes state nor schedules
+   * another try.
+   */
+  let disposed = false;
 
   /** A failed read stays in the query's cache, so a read after one asks the API again. */
   async function readFace(again: boolean) {
@@ -95,10 +101,11 @@
    * clock cannot be found; any other failure (a proxy, the network, a 5xx) is tried again soon.
    */
   function loadFace(again = false): void {
-    if (!id) return;
+    if (!id || disposed) return;
     loadTimer = null;
     readFace(again)
       .then((clockFace) => {
+        if (disposed) return;
         notFoundAtLoad = false;
         loadFailed = false;
         clockConfig = clockFace.config ?? null;
@@ -106,6 +113,7 @@
         loading = false;
       })
       .catch((err: unknown) => {
+        if (disposed) return;
         notFoundAtLoad = isFaceNotFound(err);
         loadFailed = !notFoundAtLoad;
         if (loadFailed) console.error("Failed to load clock face:", err);

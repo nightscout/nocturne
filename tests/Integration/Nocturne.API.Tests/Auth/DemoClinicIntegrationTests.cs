@@ -8,7 +8,9 @@ using Nocturne.API.Reports;
 using Nocturne.API.Services.Demo;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Identity;
+using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Demo;
 using Nocturne.Core.Models.Identity;
@@ -93,7 +95,7 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
             Owned("liam", "timeInRangePercent", "active"),
             $"rory:timeAbove:proposed:{DemoClinic.PersonaName}:",
             Owned("paula", "timeBelow", "active"),
-            Owned("katie", "sensorWornPercent", "active"),
+            Owned("katie", "mean", "active"),
             Owned("john", "timeInRangePercent", "active"),
         ];
 
@@ -537,15 +539,97 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
     private static Task<JsonElement> PermissionsAsync(HttpClient client) =>
         client.GetFromJsonAsync<JsonElement>("/api/v4/me/permissions");
 
+    private const string Tom = "tom";
+    private const string Rory = "rory";
+    private const string Lena = "lena";
+    private const string Katie = "katie";
+
+    /// <summary>
+    /// The people the flagged test seeds and asserts on. The other people are seeded by
+    /// <see cref="Every_other_person_of_the_clinic_seeds_through_the_seed_extras_endpoint"/>: seeding all ten for
+    /// <see cref="DemoClinic.PersonBackfillDays"/> in one test takes about three times as long.
+    /// </summary>
+    private static readonly string[] AssertedPeople = [Tom, Rory, Lena, Katie];
+
+    /// <summary>
+    /// The days the smoke seed covers: one full sensor cycle. Device changes are scheduled a cycle further back than the
+    /// seed, so every kind is written whatever the length.
+    /// </summary>
+    private const int SmokeSeedDays = 10;
+
     [Fact]
     public async Task After_provision_and_seed_Tom_and_Rory_are_flagged_Lena_is_low_in_the_last_day_and_Katie_is_stale()
     {
         await ProvisionAsync();
+        await InDemoModeAsync(AssertSeededPeopleAreFlaggedAsync);
+    }
+
+    [Fact]
+    public async Task Every_other_person_of_the_clinic_seeds_through_the_seed_extras_endpoint()
+    {
+        await ProvisionAsync();
+        await InDemoModeAsync(async () =>
+        {
+            var seeded = await SeedPeopleAsync(DemoClinic.People.Select(p => p.Key).Except(AssertedPeople), SmokeSeedDays);
+            seeded.Should().HaveCount(DemoClinic.People.Count - AssertedPeople.Length);
+            foreach (var (key, holdsGlucose) in seeded)
+                holdsGlucose.Should().BeTrue($"{key} is seeded with glucose");
+        });
+    }
+
+    [Fact]
+    public async Task The_host_seed_runs_as_a_job_and_a_run_replaces_what_an_earlier_one_left()
+    {
+        await ProvisionAsync();
+        await InDemoModeAsync(async () =>
+        {
+            using var admin = AdminClient();
+            var tenants = Fixture.Services.GetRequiredService<ITenantRepository>();
+            async Task<TenantContext> RequestAsync(int days)
+            {
+                var seed = await admin.PostAsJsonAsync("/api/v4/admin/demo/seed-extras", new { days });
+                seed.StatusCode.Should().Be(HttpStatusCode.Accepted, await seed.Content.ReadAsStringAsync());
+                var status = await admin.GetFromJsonAsync<JsonElement>("/api/v4/admin/demo/seed-status");
+                status.GetProperty("pending").GetBoolean().Should().BeTrue("the seed waits for the scheduler");
+                var host = (await tenants.FindDemoTenantAsync(CancellationToken.None))!;
+                host.DemoConfig!.BackfillDays.Should().Be(days, "the request sets the days the job seeds");
+                return new TenantContext(host.Id, host.Slug, host.DisplayName, host.IsActive, host.IsDemo);
+            }
+
+            var longer = await RunSeedAsync(await RequestAsync(3));
+            longer.Readings.Should().BePositive();
+            longer.Treatments.Should().BePositive();
+            var shorter = await RunSeedAsync(await RequestAsync(2));
+            shorter.Readings.Should().BeLessThan(longer.Readings, "the third day the first run left is purged");
+            shorter.Treatments.Should().BeLessThan(longer.Treatments, "the third day the first run left is purged");
+        });
+    }
+
+    /// <summary>Runs the seed job for <paramref name="tenant"/> as the scheduler does, then counts what it holds.</summary>
+    private async Task<(int Readings, long Treatments)> RunSeedAsync(TenantContext tenant)
+    {
+        var job = Fixture.Services.GetServices<IScheduledJob>().Single(j => j.Name == DemoSampleSeedJob.JobName);
+        await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{DemoSampleSeedJob.JobName}"))
+        {
+            (await job.RunAsync(new JobRun(tenant, null, 1, scope.ServiceProvider, DateTimeOffset.UtcNow), CancellationToken.None))
+                .Should().Be(JobOutcome.Done);
+        }
+
+        await using var read = TenantJobScope.Open(Fixture.Services, tenant, "test:demo-seed");
+        return (
+            await read.ServiceProvider.GetRequiredService<ISensorGlucoseRepository>()
+                .CountAsync(from: null, to: null, device: null, source: null, patientDeviceId: null),
+            await read.ServiceProvider.GetRequiredService<Nocturne.Core.Contracts.Treatments.ITreatmentService>()
+                .CountTreatmentsAsync());
+    }
+
+    private async Task InDemoModeAsync(Func<Task> act)
+    {
         var originalDemoMode = Fixture.DemoModeService.IsEnabled;
         Fixture.DemoModeService.IsEnabled = true;
         try
         {
-            await AssertSeededPeopleAreFlaggedAsync();
+            await act();
         }
         finally
         {
@@ -553,18 +637,42 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         }
     }
 
+    /// <summary>
+    /// Seeds each of <paramref name="keys"/> as the demo service does, side by side: each is its own tenant's. The
+    /// endpoint requests the seed job, which runs here as the scheduler runs it.
+    /// </summary>
+    /// <returns>Each person's key and whether their tenant then holds glucose.</returns>
+    private async Task<IReadOnlyList<(string Key, bool HoldsGlucose)>> SeedPeopleAsync(
+        IEnumerable<string> keys, int days = DemoClinic.PersonBackfillDays)
+    {
+        using var admin = AdminClient();
+        var tenants = Fixture.Services.GetRequiredService<ITenantRepository>();
+        var host = (await tenants.FindDemoTenantAsync(CancellationToken.None))!;
+        var job = Fixture.Services.GetServices<IScheduledJob>().Single(j => j.Name == DemoSampleSeedJob.JobName);
+        return await Task.WhenAll(keys.Select(async key =>
+        {
+            var seed = await admin.PostAsJsonAsync("/api/v4/admin/demo/seed-extras", new { days, person = key });
+            seed.StatusCode.Should().Be(HttpStatusCode.Accepted, $"{key}: {await seed.Content.ReadAsStringAsync()}");
+            (await seed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("pending").GetBoolean()
+                .Should().BeTrue($"{key}'s seed waits for the scheduler");
+
+            var person = DemoClinic.People.Single(p => p.Key == key);
+            var tenant = (await tenants.FindBySlugAsync(DemoClinic.SlugOf(host.Slug, person), CancellationToken.None))!;
+            tenant.DemoConfig!.BackfillDays.Should().Be(days, "the request sets the days the job seeds");
+            var context = new TenantContext(tenant.Id, tenant.Slug, tenant.DisplayName, tenant.IsActive, tenant.IsDemo);
+            await using var scope = TenantJobScope.Open(Fixture.Services, context, $"job:{DemoSampleSeedJob.JobName}");
+            (await job.RunAsync(new JobRun(context, null, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), CancellationToken.None))
+                .Should().Be(JobOutcome.Done);
+            var glucose = await scope.ServiceProvider.GetRequiredService<ISensorGlucoseRepository>()
+                .GetAsync(from: null, to: null, device: null, source: null, limit: 1);
+            return (key, glucose.Any());
+        }));
+    }
+
     private async Task AssertSeededPeopleAreFlaggedAsync()
     {
-        using (var admin = AdminClient())
-        {
-            foreach (var person in DemoClinic.People)
-            {
-                var seed = await admin.PostAsJsonAsync(
-                    "/api/v4/admin/demo/seed-extras",
-                    new { days = DemoClinic.PersonBackfillDays, includeGlucose = true, person = person.Key });
-                seed.StatusCode.Should().Be(HttpStatusCode.OK, await seed.Content.ReadAsStringAsync());
-            }
-        }
+        // The people not seeded here stay empty, and an empty site is judged at once.
+        await SeedPeopleAsync(AssertedPeople);
 
         using var persona = await PersonaClientAsync();
         JsonElement overview = default;
@@ -576,8 +684,7 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
                 overview = await response.Content.ReadFromJsonAsync<JsonElement>();
                 return overview.GetProperty("peopleWithRulesPending").GetInt32() == 0;
             },
-            patience: TimeSpan.FromMinutes(2),
-            step: TimeSpan.FromSeconds(1),
+            step: TimeSpan.FromMilliseconds(250),
             lastSeen: () => overview.ToString());
 
         JsonElement ItemOf(string key) => overview.GetProperty("tenants").EnumerateArray()
@@ -585,13 +692,13 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         IEnumerable<string?> ReasonsOf(string key) => ItemOf(key).GetProperty("attention").EnumerateArray()
             .Select(a => a.GetProperty("kind").GetString());
 
-        foreach (var flagged in new[] { "tom", "rory" })
+        foreach (var flagged in new[] { Tom, Rory })
         {
             ItemOf(flagged).GetProperty("latest").ValueKind.Should().NotBe(JsonValueKind.Null, $"{flagged} has readings: {ItemOf(flagged)}");
             ReasonsOf(flagged).Should().Contain("FlagRule", $"{flagged} meets a flag rule").And.NotContain("NoRecentReading");
         }
 
-        ReasonsOf("lena").Should().NotContain("FlagRule", "a short low each night is under every two-week rule");
+        ReasonsOf(Lena).Should().NotContain("FlagRule", "a short low each night is under every two-week rule");
         var lowView = DemoClinicSeeds.Views.Single(v => v.Name == "Low in the last day").Query.Filters!.Single();
         JsonElement low = default;
         await Eventually.UntilAsync(
@@ -609,15 +716,14 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
                 low = await response.Content.ReadFromJsonAsync<JsonElement>();
                 return low.GetProperty("peopleWithRulesPending").GetInt32() == 0;
             },
-            patience: TimeSpan.FromMinutes(2),
-            step: TimeSpan.FromSeconds(1),
+            step: TimeSpan.FromMilliseconds(250),
             lastSeen: () => low.ToString());
         low.GetProperty("tenants").EnumerateArray().Select(t => t.GetProperty("slug").GetString())
-            .Should().Contain(DemoClinic.SlugOf(HostSlug, DemoClinic.People.Single(p => p.Key == "lena")));
+            .Should().Contain(DemoClinic.SlugOf(HostSlug, DemoClinic.People.Single(p => p.Key == Lena)));
 
-        ItemOf("katie").GetProperty("latest").ValueKind.Should().NotBe(JsonValueKind.Null, "Katie has readings, but old ones");
-        ItemOf("katie").GetProperty("status").GetString().Should().Be("Stale");
-        var quiet = ItemOf("katie").GetProperty("attention").EnumerateArray()
+        ItemOf(Katie).GetProperty("latest").ValueKind.Should().NotBe(JsonValueKind.Null, "Katie has readings, but old ones");
+        ItemOf(Katie).GetProperty("status").GetString().Should().Be("Stale");
+        var quiet = ItemOf(Katie).GetProperty("attention").EnumerateArray()
             .Single(a => a.GetProperty("kind").GetString() == "NoRecentReading");
         quiet.GetProperty("minutesSinceReading").GetInt32().Should().BeGreaterThan(120);
     }

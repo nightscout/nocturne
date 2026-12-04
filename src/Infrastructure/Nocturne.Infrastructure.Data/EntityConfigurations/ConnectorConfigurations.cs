@@ -78,3 +78,14 @@ internal sealed class GoogleHealthGrantHolderEntityConfiguration : IEntityTypeCo
             .OnDelete(DeleteBehavior.Cascade);
     }
 }
+
+internal sealed class MyFitnessPalMatchingSettingsEntityConfiguration
+    : IEntityTypeConfiguration<MyFitnessPalMatchingSettingsEntity>
+{
+    public void Configure(EntityTypeBuilder<MyFitnessPalMatchingSettingsEntity> entity)
+    {
+        entity.HasIndex(e => e.TenantId)
+            .IsUnique()
+            .HasDatabaseName("ix_myfitnesspal_matching_settings_tenant_id");
+    }
+}

@@ -59,13 +59,13 @@ public class TreatmentBatchPublishTests
             Mock.Of<IBolusCalculationRepository>(),
             Mock.Of<IProfileActivationRepository>(),
             Mock.Of<IStateSpanService>(),
+            new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);
         var service = new TreatmentService(
             store,
             _decomposer.Object,
             Mock.Of<ITreatmentCache>(),
             Mock.Of<IDataEventSink<Treatment>>(),
-            Mock.Of<IPatientInsulinRepository>(),
             NullLogger<TreatmentService>.Instance);
 
         _publisher = new TreatmentPublisher(
@@ -80,7 +80,6 @@ public class TreatmentBatchPublishTests
             Mock.Of<IDeviceEventRepository>(),
             Mock.Of<IPatientInsulinRepository>(),
             Mock.Of<IBasalRateResolver>(),
-            Mock.Of<ITherapySettingsResolver>(),
             Mock.Of<IPatientDeviceStamper>(),
             Mock.Of<IAuditContext>(),
             new PublishSkipTally(),

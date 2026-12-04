@@ -454,4 +454,29 @@ public class PatientRecordControllerTests
         captured.Should().Contain((a, 0));
         captured.Should().Contain((b, 1));
     }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public async Task CreateInsulin_IsPrimaryWhenNoCurrentPrimarySharesItsRoleOrWhenAsked(
+        bool primaryRecorded, bool askedPrimary, bool expectedPrimary)
+    {
+        var basal = new PatientInsulin { Id = Guid.NewGuid(), Role = InsulinRole.Basal, IsCurrent = true, IsPrimary = true, Dia = 24 };
+        var bolus = new PatientInsulin { Id = Guid.NewGuid(), Role = InsulinRole.Bolus, IsCurrent = true, IsPrimary = primaryRecorded, Dia = 4 };
+        _insulinRepo.Setup(r => r.GetCurrentAsync(It.IsAny<CancellationToken>())).ReturnsAsync([basal, bolus]);
+        PatientInsulin? sent = null;
+        _insulinRepo
+            .Setup(r => r.CreateAsync(It.IsAny<PatientInsulin>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<PatientInsulin, WriteOrigin, CancellationToken>((m, _, _) => sent = m)
+            .ReturnsAsync((PatientInsulin m, WriteOrigin _, CancellationToken _) => m);
+
+        await _controller.CreateInsulin(new PatientInsulin
+        {
+            Id = Guid.NewGuid(), Name = "Humalog", Role = InsulinRole.Bolus, IsCurrent = true, Dia = 4, IsPrimary = askedPrimary,
+        });
+
+        sent!.IsPrimary.Should().Be(expectedPrimary);
+        _insulinRepo.Verify(r => r.SetPrimaryAsync(sent.Id, It.IsAny<CancellationToken>()), expectedPrimary ? Times.Once() : Times.Never());
+    }
 }

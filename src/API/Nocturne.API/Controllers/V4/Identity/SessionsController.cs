@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Configuration;
@@ -151,7 +152,7 @@ public class SessionsController : ControllerBase
         var currentSessionId = await GetCurrentSessionIdAsync();
         if (currentSessionId is null)
         {
-            return Problem(detail: "Current session could not be determined.", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Current session could not be determined.");
         }
 
         var revoked = await _refreshTokenService.RevokeOtherSessionsForSubjectAsync(

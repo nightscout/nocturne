@@ -215,6 +215,25 @@ internal class EntryReadService : IEntryStore
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A uuid-shaped id is also looked up in the ObjectId form an older v1 POST served it as, as
+    /// <see cref="GetStoredByIdAsync"/> looks it up.
+    /// </remarks>
+    public async Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default)
+    {
+        string[] ids = Guid.TryParse(id, out _) ? [id, MongoObjectId.Coerce(id)!] : [id];
+        var found = new List<StoredTombstone>();
+        foreach (var key in ids)
+        {
+            found.AddRange(await _sgRepo.GetTombstonesAsync(key, ct));
+            found.AddRange(await _mgRepo.GetTombstonesAsync(key, ct));
+            found.AddRange(await _calRepo.GetTombstonesAsync(key, ct));
+        }
+
+        return [.. found.DistinctBy(t => (t.Table, t.Id))];
+    }
+
+    /// <inheritdoc />
     public async Task<Entry?> CheckDuplicateAsync(string? device, string type, long mills,
         CancellationToken ct = default)
         => (await FindDuplicateAsync(device, type, mills, ct))?.Entry;

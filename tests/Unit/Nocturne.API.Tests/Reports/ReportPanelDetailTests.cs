@@ -1,15 +1,10 @@
 using System.Text.Json;
-using FluentAssertions;
 using Nocturne.API.Authorization;
 using Nocturne.API.Reports;
-using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
-using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.LoopAnalysis;
-using Xunit;
 using static Nocturne.API.Tests.Reports.RecordDatasetTests;
 
 namespace Nocturne.API.Tests.Reports;
@@ -117,7 +112,7 @@ public class Phase6ReviewTests
     public void Each_comparison_row_says_which_way_it_moved()
     {
         var comparison = PeriodComparisonCalculator.Build(Side(60, 160), Side(70, 160), Nocturne.Core.Models.V4.GlucoseUnit.MgDl);
-        var rows = PeriodComparisonDataset.Rows(comparison, treatments: false).ToDictionary(r => (string)r["metric"]!);
+        var rows = PeriodComparisonDataset.Rows(comparison, treatments: false, basalEstimated: false).ToDictionary(r => (string)r["metric"]!);
 
         rows["inRange"]["direction"].Should().Be("up");
         rows["mean"]["direction"].Should().Be("flat");

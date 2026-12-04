@@ -85,7 +85,7 @@ describe("team join page", () => {
     await acceptButton().click();
 
     await vi.waitFor(() => expect(mocks.acceptInvite).toHaveBeenCalledWith("abc"));
-    await vi.waitFor(() => expect(mocks.goto).toHaveBeenCalledWith(`/settings/teams/${teamId}`));
+    await vi.waitFor(() => expect(mocks.goto).toHaveBeenCalledWith(`/people/teams/${teamId}`));
   });
 
   it("shows no refusal after an accept succeeded, when the refreshed lookup says the link is used up", async () => {
@@ -105,7 +105,7 @@ describe("team join page", () => {
     expect(page.getByText("no uses left", { exact: false }).elements()).toHaveLength(0);
 
     finish();
-    await vi.waitFor(() => expect(mocks.goto).toHaveBeenCalledWith(`/settings/teams/${teamId}`));
+    await vi.waitFor(() => expect(mocks.goto).toHaveBeenCalledWith(`/people/teams/${teamId}`));
   });
 
   it("does not show the already-a-member state while an accept succeeds", async () => {
@@ -167,7 +167,7 @@ describe("team join page", () => {
     expect(page.getByText("manager", { exact: false }).elements()).toHaveLength(0);
     await expect
       .element(page.getByRole("link", { name: "Open the team" }))
-      .toHaveAttribute("href", `/settings/teams/${teamId}`);
+      .toHaveAttribute("href", `/people/teams/${teamId}`);
     expect(acceptButton().elements()).toHaveLength(0);
   });
 

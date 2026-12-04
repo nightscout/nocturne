@@ -136,6 +136,9 @@ public abstract class DecomposedTreatmentTable(Type model)
     /// <summary>The ids of <paramref name="legacyIds"/> a row of this table holds a sent fingerprint under.</summary>
     internal abstract Task<List<string>> SentUpstreamAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct);
 
+    /// <summary>The ids of this table's live rows among <paramref name="rowIds"/> that hold a sent fingerprint.</summary>
+    internal abstract Task<List<Guid>> SentLiveRowsAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct);
+
     /// <summary>This source's live rows and user tombstones under <paramref name="legacyIds"/>.</summary>
     internal abstract Task<List<(StoredLegacyId Row, bool Live)>> ClientIdRowsAsync(
         NocturneDbContext db, string source, string[] legacyIds, CancellationToken ct);
@@ -186,13 +189,17 @@ internal sealed class DecomposedTreatmentTable<T>(
         rowsOf(db).Add(row);
     }
 
-    internal override Task<List<string>> DeletedAsync(
+    internal override async Task<List<string>> DeletedAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct)
-        => rowsOf(db).IncludingDeleted().AsNoTracking()
+    {
+        var deleted = await rowsOf(db).IncludingDeleted().AsNoTracking()
             .Where(e => e.DeletedAt != null && e.LegacyId != null && legacyIds.Contains(e.LegacyId))
             .Select(e => e.LegacyId!)
             .Distinct()
             .ToListAsync(ct);
+        deleted.AddRange(await db.HeldKeysAsync<T>(RecreationBlockKind.LegacyId, legacyIds, ct));
+        return deleted;
+    }
 
     internal override Task<List<(string LegacyId, string? Fingerprint)>> FingerprintsFromSourceAsync(
         NocturneDbContext db, string source, string[] legacyIds, CancellationToken ct)
@@ -258,6 +265,12 @@ internal sealed class DecomposedTreatmentTable<T>(
             .Where(e => e.LegacyId != null && legacyIds.Contains(e.LegacyId) && e.WriteBackSentFingerprint != null)
             .Select(e => e.LegacyId!)
             .Distinct()
+            .ToListAsync(ct);
+
+    internal override Task<List<Guid>> SentLiveRowsAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct)
+        => rowsOf(db).AsNoTracking()
+            .Where(e => rowIds.Contains(e.Id) && e.DeletedAt == null && e.WriteBackSentFingerprint != null)
+            .Select(e => e.Id)
             .ToListAsync(ct);
 
     internal override async Task<List<(StoredLegacyId Row, bool Live)>> ClientIdRowsAsync(

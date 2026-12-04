@@ -107,11 +107,12 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
             tempBasalRepo, bolusRepo, carbRepo, bgCheckRepo, noteRepo, deviceEventRepo, bolusCalcRepo,
             ProfileActivationTestDeps.Repository(_context),
             Mock.Of<IStateSpanService>(),
+            new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);
 
         _service = new TreatmentService(
             store, decomposer, Mock.Of<ITreatmentCache>(), _events.Object,
-            Mock.Of<IPatientInsulinRepository>(), NullLogger<TreatmentService>.Instance);
+            NullLogger<TreatmentService>.Instance);
 
         _controller = new TreatmentsController(
             _service,

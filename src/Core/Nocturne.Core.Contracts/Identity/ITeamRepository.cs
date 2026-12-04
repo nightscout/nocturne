@@ -28,6 +28,14 @@ public interface ITeamRepository
     Task<TeamDetail?> GetAsync(Guid teamId, Guid callerSubjectId, DateTime now, CancellationToken ct);
 
     /// <summary>
+    /// Which of the team's staff see <paramref name="tenantId"/> at <paramref name="now"/>, which wait for its
+    /// approval and which cannot (<see cref="TeamPersonStaffList"/>); null when the caller is not a manager of
+    /// the team or the team has no access to the site.
+    /// </summary>
+    Task<TeamPersonStaffList?> GetPersonStaffAsync(
+        Guid teamId, Guid callerSubjectId, Guid tenantId, DateTime now, CancellationToken ct);
+
+    /// <summary>
     /// The groups <paramref name="subjectId"/> is in as staff of a team, while their end has not passed at
     /// <paramref name="now"/>, by name, ignoring case, then id. Reads on a context pinned to the subject.
     /// </summary>

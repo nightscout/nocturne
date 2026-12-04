@@ -22,7 +22,7 @@ namespace Nocturne.API.Tests.Integration;
 /// serves it, v3 history serves it as deleted, and an upload of its id without <c>isValid</c> brings it
 /// back. Only the client's own id deletes a live reading: a reading at the same time is another one.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class UploadedInvalidEntryIntegrationTests : ApiIntegrationTestBase
 {

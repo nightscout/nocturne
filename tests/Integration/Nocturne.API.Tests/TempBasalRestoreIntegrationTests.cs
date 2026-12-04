@@ -13,7 +13,7 @@ namespace Nocturne.API.Tests.Integration;
 /// A temp basal the owner deletes sits on the deleted list until it is restored, one or several at a
 /// time, and a restore is refused when a live temp basal now holds its (DataSource, SyncIdentifier).
 /// </summary>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class TempBasalRestoreIntegrationTests : ApiIntegrationTestBase
 {

@@ -34,7 +34,6 @@ public class TreatmentPublisherTests
     private readonly Mock<IDeviceEventRepository> _mockDeviceEventRepository;
     private readonly Mock<IPatientInsulinRepository> _mockPatientInsulinRepository;
     private readonly Mock<IBasalRateResolver> _mockBasalRateResolver;
-    private readonly Mock<ITherapySettingsResolver> _mockTherapySettingsResolver;
     private readonly TreatmentPublisher _publisher;
 
     public TreatmentPublisherTests()
@@ -56,15 +55,11 @@ public class TreatmentPublisherTests
         _mockDeviceEventRepository = new Mock<IDeviceEventRepository>();
         _mockPatientInsulinRepository = new Mock<IPatientInsulinRepository>();
         _mockBasalRateResolver = new Mock<IBasalRateResolver>();
-        _mockTherapySettingsResolver = new Mock<ITherapySettingsResolver>();
 
         // Default: resolver returns a constant 1.0 U/hr. Individual tests override as needed.
         _mockBasalRateResolver
             .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Func<long, double>)(_ => 1.0));
-        _mockTherapySettingsResolver
-            .Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
         _publisher = CreatePublisher(Mock.Of<IAuditContext>());
     }
@@ -83,7 +78,6 @@ public class TreatmentPublisherTests
             _mockDeviceEventRepository.Object,
             _mockPatientInsulinRepository.Object,
             _mockBasalRateResolver.Object,
-            _mockTherapySettingsResolver.Object,
             Mock.Of<IPatientDeviceStamper>(),
             auditContext,
             new PublishSkipTally(),
@@ -264,14 +258,14 @@ public class TreatmentPublisherTests
         var older = new DateTime(2026, 1, 10, 0, 0, 0, DateTimeKind.Utc);
         var newest = new DateTime(2026, 1, 15, 0, 0, 0, DateTimeKind.Utc);
         _mockBolusRepository
-            .Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(older);
         _mockCarbIntakeRepository
-            .Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(newest);
         // The remaining treatment repos return null (no data of that type) by default.
 
-        var result = await _publisher.GetLatestTreatmentTimestampAsync("connector-a");
+        var result = await _publisher.GetLatestTreatmentTimestampAsync("connector-a", DateTime.MaxValue);
 
         result.Should().Be(newest);
     }
@@ -283,16 +277,16 @@ public class TreatmentPublisherTests
         // latest (the previous behaviour) mis-classifies a newly enabled connector's first sync as
         // incremental and silently skips its backfill. Every decomposed treatment type must be
         // queried for THIS source, and the legacy global treatment-store query must no longer run.
-        await _publisher.GetLatestTreatmentTimestampAsync("connector-a");
+        await _publisher.GetLatestTreatmentTimestampAsync("connector-a", DateTime.MaxValue);
 
-        _mockBolusRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>()), Times.Once);
-        _mockCarbIntakeRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>()), Times.Once);
-        _mockBGCheckRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>()), Times.Once);
-        _mockBolusCalculationRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>()), Times.Once);
-        _mockTempBasalRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>()), Times.Once);
-        _mockBasalInjectionRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>()), Times.Once);
-        _mockNoteRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>()), Times.Once);
-        _mockDeviceEventRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>()), Times.Once);
+        _mockBolusRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mockCarbIntakeRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mockBGCheckRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mockBolusCalculationRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mockTempBasalRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mockBasalInjectionRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mockNoteRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mockDeviceEventRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
         _mockTreatmentService.Verify(
             s => s.GetTreatmentsAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -303,7 +297,7 @@ public class TreatmentPublisherTests
     {
         // No stored treatment of any type for this source — the connector should treat it as a
         // first sync (backfill), not resume from a (nonexistent) watermark.
-        var result = await _publisher.GetLatestTreatmentTimestampAsync("connector-a");
+        var result = await _publisher.GetLatestTreatmentTimestampAsync("connector-a", DateTime.MaxValue);
 
         result.Should().BeNull();
     }
@@ -316,14 +310,14 @@ public class TreatmentPublisherTests
     /// </summary>
     private void SeedDistinctPerTypeWatermarks()
     {
-        _mockBolusRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(1));
-        _mockCarbIntakeRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(2));
-        _mockBGCheckRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(3));
-        _mockBolusCalculationRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(4));
-        _mockTempBasalRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(5));
-        _mockBasalInjectionRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(6));
-        _mockNoteRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(7));
-        _mockDeviceEventRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(8));
+        _mockBolusRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(1));
+        _mockCarbIntakeRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(2));
+        _mockBGCheckRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(3));
+        _mockBolusCalculationRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(4));
+        _mockTempBasalRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(5));
+        _mockBasalInjectionRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(6));
+        _mockNoteRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(7));
+        _mockDeviceEventRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(8));
     }
 
     [Theory]
@@ -340,7 +334,7 @@ public class TreatmentPublisherTests
     {
         SeedDistinctPerTypeWatermarks();
 
-        var result = await _publisher.GetLatestTreatmentTimestampAsync(type, "connector-a");
+        var result = await _publisher.GetLatestTreatmentTimestampAsync(type, "connector-a", DateTime.MaxValue);
 
         result.Should().Be(PerTypeBase.AddHours(expectedHour));
     }
@@ -359,7 +353,7 @@ public class TreatmentPublisherTests
     {
         SeedDistinctPerTypeWatermarks();
 
-        var result = await _publisher.GetLatestTreatmentTimestampAsync(type, "connector-b");
+        var result = await _publisher.GetLatestTreatmentTimestampAsync(type, "connector-b", DateTime.MaxValue);
 
         result.Should().BeNull();
     }
@@ -367,9 +361,9 @@ public class TreatmentPublisherTests
     [Fact]
     public async Task GetLatestTreatmentTimestampAsync_PerType_ReturnsNull_WhenTableIsEmpty()
     {
-        _mockCarbIntakeRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase);
+        _mockCarbIntakeRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase);
 
-        var result = await _publisher.GetLatestTreatmentTimestampAsync(SyncDataType.Boluses, "connector-a");
+        var result = await _publisher.GetLatestTreatmentTimestampAsync(SyncDataType.Boluses, "connector-a", DateTime.MaxValue);
 
         result.Should().BeNull();
     }
@@ -380,7 +374,7 @@ public class TreatmentPublisherTests
     [InlineData(SyncDataType.Activity)]
     public async Task GetLatestTreatmentTimestampAsync_PerType_RejectsNonTreatmentTypes(SyncDataType type)
     {
-        var act = () => _publisher.GetLatestTreatmentTimestampAsync(type, "connector-a");
+        var act = () => _publisher.GetLatestTreatmentTimestampAsync(type, "connector-a", DateTime.MaxValue);
 
         await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
     }
@@ -392,7 +386,7 @@ public class TreatmentPublisherTests
         // A connector that flattens algorithmic adjustments emits these as Scheduled.
         _mockBasalRateResolver
             .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Func<long, double>)(_ => 1.0));
+            .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
         var startTs = new DateTime(2026, 5, 14, 12, 0, 0, DateTimeKind.Utc);
         var records = new List<TempBasal>
@@ -425,7 +419,7 @@ public class TreatmentPublisherTests
     {
         _mockBasalRateResolver
             .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Func<long, double>)(_ => 1.0));
+            .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
         var records = new List<TempBasal>
         {
@@ -453,7 +447,7 @@ public class TreatmentPublisherTests
         // 0.025 U/hr is the typical pump rate increment. Below that should not trigger reclassification.
         _mockBasalRateResolver
             .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Func<long, double>)(_ => 1.0));
+            .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
         var records = new List<TempBasal>
         {
@@ -520,7 +514,7 @@ public class TreatmentPublisherTests
     {
         _mockBasalRateResolver
             .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Func<long, double>)(_ => 1.0));
+            .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
         var ts = new DateTime(2026, 5, 14, 12, 0, 0, DateTimeKind.Utc);
         var records = new List<TempBasal>
@@ -542,13 +536,13 @@ public class TreatmentPublisherTests
     }
 
     [Fact]
-    public async Task PublishTempBasalsAsync_SkipsReclassification_WhenNoTherapyData()
+    public async Task PublishTempBasalsAsync_SkipsReclassification_WhenNoScheduleIsInForce()
     {
         // First-sync scenario: no basal_schedules on file yet, so we can't determine what was
-        // programmed. Leave records as-is rather than mass-reclassifying against the fallback default.
-        _mockTherapySettingsResolver
-            .Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+        // programmed. Leave records as-is rather than reclassifying against a rate nobody set.
+        _mockBasalRateResolver
+            .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Func<long, double?>)(_ => null));
 
         var records = new List<TempBasal>
         {
@@ -567,9 +561,6 @@ public class TreatmentPublisherTests
         result.Should().BeTrue();
         records[0].Origin.Should().Be(TempBasalOrigin.Scheduled);
         records[0].ScheduledRate.Should().Be(0.4); // untouched
-        _mockBasalRateResolver.Verify(
-            r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()),
-            Times.Never);
     }
 
     [Fact]
@@ -772,7 +763,7 @@ public class TreatmentPublisherTests
                 resolveFrom = from;
                 resolveTo = to;
             })
-            .ReturnsAsync((Func<long, double>)(_ => 1.0));
+            .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
         var first = new DateTime(2026, 5, 14, 12, 0, 0, DateTimeKind.Utc);
         var last = first.AddHours(6);
@@ -906,6 +897,51 @@ public class TreatmentPublisherTests
         records[0].InsulinContext!.PatientInsulinId.Should().NotBe(Guid.Empty);
     }
 
+    [Theory]
+    [InlineData(0.0, false)]
+    [InlineData(42.0, true)]
+    public async Task PublishBasalInjectionsAsync_MakesAnAutoCreatedInsulinPrimaryOnlyWhenItHasAnActionTime(
+        double dia, bool expectedPrimary)
+    {
+        _mockPatientInsulinRepository
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _mockPatientInsulinRepository
+            .Setup(r => r.CreateAsync(It.IsAny<PatientInsulin>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((PatientInsulin m, WriteOrigin _, CancellationToken _) => m);
+        _mockBasalInjectionRepository
+            .Setup(r => r.BulkCreateAsync(It.IsAny<IEnumerable<BasalInjection>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<BasalInjection> records, WriteOrigin _, CancellationToken _) => [.. records]);
+
+        var records = new List<BasalInjection>
+        {
+            new()
+            {
+                Id = Guid.NewGuid(),
+                Timestamp = DateTime.UtcNow,
+                Units = 22,
+                DataSource = "glooko-connector",
+                InsulinContext = new TreatmentInsulinContext
+                {
+                    PatientInsulinId = Guid.Empty,
+                    InsulinName = "Semglee",
+                    Dia = dia,
+                    Peak = 0,
+                },
+            }
+        };
+
+        await _publisher.PublishBasalInjectionsAsync(records, "glooko-connector", WriteOrigin.Live);
+
+        _mockPatientInsulinRepository.Verify(
+            r => r.CreateAsync(It.Is<PatientInsulin>(pi => pi.IsPrimary == expectedPrimary),
+                It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _mockPatientInsulinRepository.Verify(
+            r => r.SetPrimaryAsync(records[0].InsulinContext!.PatientInsulinId, It.IsAny<CancellationToken>()),
+            expectedPrimary ? Times.Once() : Times.Never());
+    }
+
     [Fact]
     public async Task PublishBasalInjectionsAsync_ReusesExistingPatientInsulin()
     {
@@ -958,6 +994,203 @@ public class TreatmentPublisherTests
 
         // Should resolve to the existing ID
         records[0].InsulinContext!.PatientInsulinId.Should().Be(existingInsulinId);
+    }
+
+    [Fact]
+    public async Task PublishBasalInjectionsAsync_ANameMatchWithNoCurveTakesThePersonsInsulinCurve()
+    {
+        var semglee = new PatientInsulin
+        {
+            Id = Guid.NewGuid(),
+            Name = "Semglee",
+            Role = InsulinRole.Basal,
+            IsCurrent = true,
+            Dia = 20.0,
+            Peak = 300,
+            Curve = "bilinear",
+            Concentration = 200,
+        };
+        var records = await PublishSemgleeAsync(semglee, contextDia: 0);
+
+        records[0].InsulinContext.Should().BeEquivalentTo(new TreatmentInsulinContext
+        {
+            PatientInsulinId = semglee.Id,
+            InsulinName = "Semglee",
+            Dia = 20.0,
+            Peak = 300,
+            Curve = "bilinear",
+            Concentration = 200,
+        });
+    }
+
+    [Fact]
+    public async Task PublishBasalInjectionsAsync_ANameMatchHoldingTheInventedLantusCurveIsNotCopied()
+    {
+        var semglee = new PatientInsulin
+        {
+            Id = Guid.NewGuid(),
+            Name = "Semglee",
+            Role = InsulinRole.Basal,
+            IsCurrent = true,
+            Dia = 24.0,
+            Peak = 480,
+            Curve = "bilinear",
+            Concentration = 100,
+        };
+        var records = await PublishSemgleeAsync(semglee, contextDia: 0);
+
+        records[0].InsulinContext!.PatientInsulinId.Should().Be(semglee.Id);
+        records[0].InsulinContext!.Dia.Should().Be(0);
+        records[0].InsulinContext!.Peak.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_ANameMatchHoldingTheInventedHumalogCurveIsNotCopied()
+    {
+        var admelog = new PatientInsulin
+        {
+            Id = Guid.NewGuid(),
+            Name = "Admelog",
+            Role = InsulinRole.Bolus,
+            IsCurrent = true,
+            Dia = 4.0,
+            Peak = 75,
+            Curve = "rapid-acting",
+            Concentration = 100,
+        };
+        _mockPatientInsulinRepository
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([admelog]);
+        _mockBolusRepository
+            .Setup(r => r.BulkCreateAsync(It.IsAny<IEnumerable<Bolus>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Bolus> records, WriteOrigin _, CancellationToken _) => [.. records]);
+        var bolus = new Bolus
+        {
+            Id = Guid.NewGuid(),
+            Timestamp = DateTime.UtcNow,
+            Insulin = 3,
+            DataSource = "glooko-connector",
+            InsulinContext = new TreatmentInsulinContext { PatientInsulinId = Guid.Empty, InsulinName = "Admelog", Dia = 0, Peak = 0 },
+        };
+
+        await _publisher.PublishBolusesAsync([bolus], "glooko-connector", WriteOrigin.Live);
+
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(admelog.Id);
+        bolus.InsulinContext!.Dia.Should().Be(0);
+        bolus.InsulinContext!.Peak.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task PublishBasalInjectionsAsync_ANameMatchWithItsOwnCurveKeepsIt()
+    {
+        var semglee = new PatientInsulin
+        {
+            Id = Guid.NewGuid(),
+            Name = "Semglee",
+            Role = InsulinRole.Basal,
+            IsCurrent = true,
+            Dia = 20.0,
+            Peak = 300,
+            Curve = "bilinear",
+            Concentration = 200,
+        };
+        var records = await PublishSemgleeAsync(semglee, contextDia: 24.0);
+
+        records[0].InsulinContext!.PatientInsulinId.Should().Be(semglee.Id);
+        records[0].InsulinContext!.Dia.Should().Be(24.0);
+        records[0].InsulinContext!.Peak.Should().Be(480);
+        records[0].InsulinContext!.Concentration.Should().Be(100);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task PublishBasalInjectionsAsync_AnAutoCreatedInsulinIsNotPrimaryWhileACurrentPrimarySharesItsRole(
+        bool primaryIsCurrent, bool expectedPrimary)
+    {
+        _mockPatientInsulinRepository
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new PatientInsulin
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "Levemir (Insulin Detemir)",
+                    Role = InsulinRole.Basal,
+                    IsCurrent = primaryIsCurrent,
+                    IsPrimary = true,
+                    Dia = 18.0,
+                },
+            ]);
+        _mockPatientInsulinRepository
+            .Setup(r => r.CreateAsync(It.IsAny<PatientInsulin>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((PatientInsulin m, WriteOrigin _, CancellationToken _) => m);
+        _mockBasalInjectionRepository
+            .Setup(r => r.BulkCreateAsync(It.IsAny<IEnumerable<BasalInjection>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<BasalInjection> records, WriteOrigin _, CancellationToken _) => [.. records]);
+
+        var injection = new BasalInjection
+        {
+            Id = Guid.NewGuid(),
+            Timestamp = DateTime.UtcNow,
+            Units = 22,
+            DataSource = "glooko-connector",
+            InsulinContext = new TreatmentInsulinContext
+            {
+                PatientInsulinId = Guid.Empty,
+                InsulinName = "Tresiba (Insulin Degludec)",
+                Dia = 42.0,
+                Peak = 660,
+            },
+        };
+
+        await _publisher.PublishBasalInjectionsAsync([injection], "glooko-connector", WriteOrigin.Live);
+
+        _mockPatientInsulinRepository.Verify(
+            r => r.CreateAsync(It.Is<PatientInsulin>(pi => pi.IsPrimary == expectedPrimary),
+                It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _mockPatientInsulinRepository.Verify(
+            r => r.SetPrimaryAsync(injection.InsulinContext!.PatientInsulinId, It.IsAny<CancellationToken>()),
+            expectedPrimary ? Times.Once() : Times.Never());
+    }
+
+    private async Task<List<BasalInjection>> PublishSemgleeAsync(PatientInsulin recorded, double contextDia)
+    {
+        _mockPatientInsulinRepository
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([recorded]);
+        _mockBasalInjectionRepository
+            .Setup(r => r.BulkCreateAsync(It.IsAny<IEnumerable<BasalInjection>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<BasalInjection> records, WriteOrigin _, CancellationToken _) => [.. records]);
+
+        var records = new List<BasalInjection>
+        {
+            new()
+            {
+                Id = Guid.NewGuid(),
+                Timestamp = DateTime.UtcNow,
+                Units = 22,
+                DataSource = "glooko-connector",
+                InsulinContext = contextDia > 0
+                    ? new TreatmentInsulinContext
+                    {
+                        PatientInsulinId = Guid.Empty,
+                        InsulinName = "Semglee",
+                        Dia = contextDia,
+                        Peak = 480,
+                        Curve = "bilinear",
+                        Concentration = 100,
+                    }
+                    : new TreatmentInsulinContext { PatientInsulinId = Guid.Empty, InsulinName = "Semglee", Dia = 0, Peak = 0 },
+            },
+        };
+
+        await _publisher.PublishBasalInjectionsAsync(records, "glooko-connector", WriteOrigin.Live);
+
+        _mockPatientInsulinRepository.Verify(
+            r => r.CreateAsync(It.IsAny<PatientInsulin>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        return records;
     }
 
     [Fact]

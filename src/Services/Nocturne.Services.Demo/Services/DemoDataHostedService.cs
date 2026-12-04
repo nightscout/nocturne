@@ -17,23 +17,18 @@ public enum DemoServiceState
 }
 
 /// <summary>
-/// Which step of a regeneration failed, if one did.
-/// </summary>
-public enum DemoRegeneration
-{
-    Regenerated,
-    ResetFailed,
-    SeedFailed,
-}
-
-/// <summary>
 /// Background service that provisions the demo tenant, regenerates its historical data when
-/// <see cref="ShouldRegenerateOnStartup"/> says so and on the reset schedule, returns the clinic persona's views and
-/// rules to their seeds on the visitor reset schedule, and continuously generates real-time entries at configured
-/// intervals. The people of the demo clinic are seeded through the API too, beside the realtime stream, and the API's
-/// live feed carries them on.
+/// <see cref="ShouldRegenerateOnStartup"/> says so, on the reset schedule and on request, returns the clinic persona's
+/// views and rules to their seeds on the visitor reset schedule, and continuously generates real-time entries at
+/// configured intervals. The people of the demo clinic are seeded through the API too, beside the realtime stream, and
+/// the API's live feed carries them on.
 /// All data persistence is performed via HTTP calls to the Nocturne API.
 /// </summary>
+/// <remarks>
+/// A regeneration holds the loop only until the host's seed has stored its newest day, which the API writes first
+/// (<see cref="RegenerateAsync"/>). The rest of the history and the people are followed beside the realtime stream
+/// (<see cref="StartFollowing"/>), so the dashboard is current within seconds of a reset however long the seed runs.
+/// </remarks>
 public class DemoDataHostedService : BackgroundService
 {
     private readonly ILogger<DemoDataHostedService> _logger;
@@ -44,11 +39,17 @@ public class DemoDataHostedService : BackgroundService
     private readonly TimeProvider _time;
 
     private volatile DemoServiceState _state = DemoServiceState.Stopped;
-    private readonly SemaphoreSlim _stateLock = new(1, 1);
-    private Task _peopleSeeding = Task.CompletedTask;
+    private volatile bool _looping;
+    private Task _following = Task.CompletedTask;
+    private CancellationTokenSource? _followingStop;
     private TaskCompletionSource _resumeSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private TaskCompletionSource _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _requested;
 
     private const int StaleAfterMissedReadings = 3;
+
+    internal const int RegenerationRequested = 1;
+    private const int ResumeRequested = 2;
 
     public DemoServiceState State => _state;
 
@@ -88,25 +89,35 @@ public class DemoDataHostedService : BackgroundService
         }
 
         _state = DemoServiceState.Running;
+        _looping = true;
         ((DemoDataGenerator)_generator).IsRunning = true;
 
         try
         {
-            var reset = new ResetResult(tenantState.LastResetAt, Outcome: null);
-            var history = await RetryAsync(TryReadGlucoseHistoryAsync, 5, "Glucose history read", stoppingToken);
-            if (ShouldRegenerateOnStartup(_config, UtcNow, reset.LastResetUtc, history))
+            var reset = new ResetResult(tenantState.LastResetAt, ResetFailed: false);
+            var follow = Follow.PeopleOnly;
+            if (await TryReadRunningSeedAsync(stoppingToken) is { } running)
             {
-                reset = await RegenerateAndRecordResetAsync(stoppingToken);
-            }
-            else if (history?.Newest is { } newest)
-            {
-                _logger.LogInformation(
-                    "Keeping the existing demo data, last reading at {LatestReading}", newest.TimestampUtc);
-                _generator.SeedCurrentGlucose(newest.Mgdl);
+                _logger.LogInformation("Following the demo seed still running");
+                follow = follow with { Host = await AwaitNewestDayAsync(() => Task.FromResult(running), stoppingToken) };
             }
             else
             {
-                _logger.LogWarning("Could not read the demo glucose history, keeping the existing data");
+                var history = await RetryAsync(TryReadGlucoseHistoryAsync, 5, "Glucose history read", stoppingToken);
+                if (ShouldRegenerateOnStartup(_config, UtcNow, reset.LastResetUtc, history))
+                {
+                    (reset, follow) = await RegenerateAsync(stoppingToken);
+                }
+                else if (history?.Newest is { } newest)
+                {
+                    _logger.LogInformation(
+                        "Keeping the existing demo data, last reading at {LatestReading}", newest.TimestampUtc);
+                    _generator.SeedCurrentGlucose(newest.Mgdl);
+                }
+                else
+                {
+                    _logger.LogWarning("Could not read the demo glucose history, keeping the existing data");
+                }
             }
 
             var nextVisitorResetUtc = NextVisitorResetDue(_config, tenantState.NextVisitorResetAt, UtcNow);
@@ -138,52 +149,57 @@ public class DemoDataHostedService : BackgroundService
                 }
             }
 
+            async Task RegenerateInTickAsync()
+            {
+                var (regenerated, followed) = await RegenerateAsync(stoppingToken);
+                nextResetUtc = NextResetAfter(regenerated);
+                StartFollowing(followed, stoppingToken);
+            }
+
             await RunTickAsync(() => GenerateAndPostEntryAsync(stoppingToken));
-            StartSeedingPeople(stoppingToken);
+            StartFollowing(follow, stoppingToken);
 
             while (!stoppingToken.IsCancellationRequested)
             {
-                // If paused, wait for resume signal
-                if (_state == DemoServiceState.Paused)
+                var resumed = Volatile.Read(ref _resumeSignal).Task;
+                var wake = Volatile.Read(ref _wake).Task;
+                var request = Interlocked.Exchange(ref _requested, 0);
+                if (request != 0)
                 {
-                    try
+                    if (_state == DemoServiceState.Stopped)
                     {
-                        await Task.WhenAny(_resumeSignal.Task, Task.Delay(Timeout.Infinite, stoppingToken));
-                        if (stoppingToken.IsCancellationRequested)
-                            break;
+                        _logger.LogInformation("Ignoring a regeneration requested as the demo service stopped");
                         continue;
                     }
-                    catch (OperationCanceledException)
-                    {
-                        break;
-                    }
+
+                    await RunTickAsync(RegenerateInTickAsync);
+                    if ((request & ResumeRequested) != 0)
+                        Resume();
+                    continue;
                 }
 
-                var now = UtcNow;
-                var delay = DelayUntilNextWake(now, nextGenerationUtc, nextResetUtc, nextVisitorResetUtc);
-
-                try
-                {
-                    await Task.Delay(delay, _time, stoppingToken);
-                }
-                catch (OperationCanceledException)
+                var delay = _state != DemoServiceState.Running
+                    ? Timeout.InfiniteTimeSpan
+                    : DelayUntilNextWake(UtcNow, nextGenerationUtc, nextResetUtc, nextVisitorResetUtc);
+                BeforeWait?.Invoke();
+                await SleepAsync(delay, wake, resumed, stoppingToken);
+                if (stoppingToken.IsCancellationRequested)
                 {
                     _logger.LogInformation("Demo data generation service is stopping");
                     break;
                 }
 
-                if (_state != DemoServiceState.Running)
+                if (wake.IsCompleted || _state != DemoServiceState.Running)
                     continue;
 
                 await RunTickAsync(async () =>
                 {
-                    now = UtcNow;
+                    var now = UtcNow;
 
                     if (nextResetUtc is { } resetDue && now >= resetDue)
                     {
-                        nextResetUtc = NextResetAfter(await RegenerateAndRecordResetAsync(stoppingToken));
+                        await RegenerateInTickAsync();
                         now = UtcNow;
-                        StartSeedingPeople(stoppingToken);
                     }
 
                     if (nextVisitorResetUtc is { } visitorResetDue && now >= visitorResetDue)
@@ -202,9 +218,10 @@ public class DemoDataHostedService : BackgroundService
         }
         finally
         {
+            _looping = false;
             try
             {
-                await _peopleSeeding;
+                await _following;
             }
             catch (OperationCanceledException)
             {
@@ -221,11 +238,13 @@ public class DemoDataHostedService : BackgroundService
     /// <summary>
     /// A start regenerates when forced, when the periodic reset fell due while the service was
     /// down, when the tenant has no readings, when the newest reading is old enough that carrying
-    /// on from now would leave a visible gap, or when the history does not reach back past the
-    /// last reset, which means the seed after that reset failed or was cut short. Otherwise it
-    /// keeps the data, so a redeploy neither rewrites the whole backfill nor restarts the reset
-    /// schedule. A null <paramref name="history"/> could not be read and keeps the data, because
-    /// a failed read must never wipe fresh data.
+    /// on from now would leave a visible gap, or when the history does not reach back
+    /// <see cref="DemoModeConfiguration.BackfillDays"/> less a day before the last reset, which means
+    /// the seed after that reset failed or was cut short: the seed writes its newest day first.
+    /// Otherwise it keeps the data, so a redeploy neither rewrites the whole backfill nor restarts
+    /// the reset schedule. A null <paramref name="history"/> could not be read and keeps the data,
+    /// because a failed read must never wipe fresh data. A seed still running is followed instead
+    /// of asking this, since its history has a gap until it ends.
     /// </summary>
     internal static bool ShouldRegenerateOnStartup(
         DemoModeConfiguration config,
@@ -249,7 +268,8 @@ public class DemoDataHostedService : BackgroundService
         if (now - newest.TimestampUtc > interval * StaleAfterMissedReadings)
             return true;
 
-        return lastResetUtc is { } reset && oldest.TimestampUtc > reset - interval;
+        var reach = TimeBounds.Longer(TimeSpan.FromDays(config.BackfillDays - 1), interval);
+        return lastResetUtc is { } reset && oldest.TimestampUtc > reset - reach;
     }
 
     /// <summary>
@@ -345,37 +365,85 @@ public class DemoDataHostedService : BackgroundService
     }
 
     /// <summary>
-    /// Wipes data, regenerates historical data, and resumes generation.
+    /// Asks the loop to reset the demo and seed it again, as the reset schedule does, and returns at once.
     /// </summary>
-    /// <returns>How far the regeneration got. Generation resumes whatever it was.</returns>
-    public async Task<DemoRegeneration> ReconfigureAsync(CancellationToken ct)
+    /// <returns>False when no loop will run it (<see cref="WhyNoLoop"/>), which leaves everything as it was.</returns>
+    public bool RequestRegeneration() => Request(RegenerationRequested);
+
+    /// <summary>
+    /// Pauses real-time data generation and asks the loop to regenerate, resuming once the newest day of the host's
+    /// seed is stored. Returns at once.
+    /// </summary>
+    /// <inheritdoc cref="RequestRegeneration" path="/returns"/>
+    public bool Reconfigure()
     {
+        if (WhyNoLoop is not null)
+            return false;
+
         _logger.LogInformation("Reconfiguring demo service (wipe + regenerate + resume)");
         Pause();
-        try
-        {
-            return await RegenerateDataAsync(ct);
-        }
-        finally
-        {
-            Resume();
-        }
+        return Request(RegenerationRequested | ResumeRequested);
+    }
+
+    /// <summary>Why no loop will take a request: none is running, or the service was stopped. Null while one will.</summary>
+    public string? WhyNoLoop =>
+        _looping ? (_state == DemoServiceState.Stopped ? "The demo service is stopped." : null)
+        : !_config.Enabled ? "Demo mode is disabled, so the demo service runs no loop."
+        : _state == DemoServiceState.Provisioning ? "The demo tenant is still being provisioned. Try again once it is."
+        : "The demo service is not running: the demo tenant could not be provisioned, or the service is shutting down.";
+
+    private bool Request(int request)
+    {
+        if (WhyNoLoop is not null)
+            return false;
+
+        Publish(request);
+        return true;
     }
 
     /// <summary>
-    /// Resets the tenant and seeds the full sample set server-side (glucose,
-    /// treatments, device status, therapy profile, and every lifestyle type)
-    /// through the demo admin endpoint (the same seeder the dev tools use).
+    /// Hands <paramref name="request"/> to the loop and wakes it. The loop drops it when the service has stopped
+    /// by then, so a stop between <see cref="Request"/>'s check and this call regenerates nothing.
     /// </summary>
-    /// <returns>
-    /// How far it got. A failed reset seeds nothing, so a new backfill never lands over data the reset did not delete.
-    /// </returns>
-    public async Task<DemoRegeneration> RegenerateDataAsync(CancellationToken cancellationToken)
+    internal void Publish(int request)
     {
-        _logger.LogInformation("Regenerating demo data - resetting the tenant first");
-        var outcome = DemoRegeneration.Regenerated;
+        Interlocked.Or(ref _requested, request);
+        Interlocked.Exchange(ref _wake, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously))
+            .TrySetResult();
+    }
 
-        // Reset the tenant via API: clears data and any configuration a visitor changed
+    /// <summary>
+    /// Invoked in the loop once it has chosen how long to wait and before it waits: the point where a resume
+    /// or a request can land between the loop reading the state and waiting.
+    /// </summary>
+    internal Action? BeforeWait { get; set; }
+
+    /// <summary>
+    /// Waits <paramref name="delay"/>, or less when a request wakes the loop (<paramref name="wake"/>) or a resume does
+    /// (<paramref name="resumed"/>). Both are read before the loop reads the state, so a resume that lands after that
+    /// read completes the one waited on.
+    /// </summary>
+    private async Task SleepAsync(TimeSpan delay, Task wake, Task resumed, CancellationToken stoppingToken)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        await Task.WhenAny(Task.Delay(delay, _time, stop.Token), wake, resumed);
+        await stop.CancelAsync();
+    }
+
+    /// <summary>
+    /// Resets the demo and requests the host's seed, returning once the seed's newest day is stored; the rest of it
+    /// and the people are for <see cref="StartFollowing"/>. A failed reset seeds nothing, so a new backfill never
+    /// lands over data the reset did not delete. Stops following an earlier regeneration, whose seeds the reset
+    /// replaces.
+    /// </summary>
+    /// <returns>The reset the next periodic one is measured from, and what to follow.</returns>
+    private async Task<(ResetResult Reset, Follow Follow)> RegenerateAsync(CancellationToken cancellationToken)
+    {
+        var startedAt = UtcNow;
+        if (_followingStop is { } previous)
+            await previous.CancelAsync();
+
+        _logger.LogInformation("Regenerating demo data - resetting the tenant first");
         try
         {
             await _apiClient.ResetAsync(cancellationToken);
@@ -383,62 +451,102 @@ public class DemoDataHostedService : BackgroundService
         catch (Exception ex) when (DemoApiFailure.Is(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to reset the demo tenant, not seeding over its data");
-            return DemoRegeneration.ResetFailed;
+            return (new ResetResult(startedAt, ResetFailed: true), Follow.PeopleOnly);
         }
 
-        var startTime = UtcNow;
+        var lastResetUtc = (await _apiClient.GetStatusAsync(cancellationToken))?.LastResetAt ?? startedAt;
+        var host = await AwaitNewestDayAsync(
+            () => _apiClient.RequestSeedAsync(_config.BackfillDays, cancellationToken), cancellationToken);
+        return (new ResetResult(lastResetUtc, ResetFailed: false), new Follow(startedAt, host, lastResetUtc));
+    }
 
-        // Seeding failure is non-fatal: realtime ticks keep building a live
-        // chart even without history. The filter keeps real shutdown
-        // cancellation propagating, but an HttpClient timeout
-        // (TaskCanceledException with an uncancelled stoppingToken) must not
-        // fault ExecuteAsync or be mistaken for shutdown by the reset loop's
-        // OperationCanceledException handler.
+    /// <summary>
+    /// Waits for the host's seed <paramref name="seed"/> gives to store its newest day, then continues the realtime
+    /// stream from the newest reading. A seed that fails is not fatal: realtime ticks keep building a live chart
+    /// even without history. The filter keeps real shutdown cancellation propagating, but an HttpClient timeout
+    /// (TaskCanceledException with an uncancelled token) must not fault ExecuteAsync or be mistaken for shutdown.
+    /// </summary>
+    /// <returns>The seed to follow to its end, or null when it failed.</returns>
+    private async Task<DemoSeedStatus?> AwaitNewestDayAsync(Func<Task<DemoSeedStatus>> seed, CancellationToken cancellationToken)
+    {
+        DemoSeedStatus? status;
         try
         {
-            await _apiClient.SeedAsync(_config.BackfillDays, cancellationToken);
+            status = await seed();
+            await _apiClient.WaitForNewestDayAsync(status, cancellationToken);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogError(ex, "Failed to seed the demo sample set");
-            outcome = DemoRegeneration.SeedFailed;
+            status = null;
         }
 
-        // Continue the realtime stream from the seeded history's latest value.
         if ((await TryReadGlucoseHistoryAsync(cancellationToken))?.Newest is { } newest)
             _generator.SeedCurrentGlucose(newest.Mgdl);
-
-        _logger.LogInformation(
-            "Completed demo data regeneration in {Duration}",
-            UtcNow - startTime);
-        return outcome;
+        return status;
     }
 
     /// <summary>
-    /// Seeds the people beside the realtime stream rather than in it, so the host's chart takes no gap for as long as
-    /// the seeds run. A run still going finishes first and a new run follows it, because a reset may have wiped what
-    /// that run already seeded.
+    /// The host's seed the API's job is still running, as after a restart during a regeneration; null when none is
+    /// or its status cannot be read, which leaves it to the job.
     /// </summary>
-    private void StartSeedingPeople(CancellationToken cancellationToken)
+    private async Task<DemoSeedStatus?> TryReadRunningSeedAsync(CancellationToken cancellationToken)
     {
-        var previous = _peopleSeeding;
-        _peopleSeeding = previous.IsCompleted
-            ? Task.Run(() => SeedPeopleAsync(cancellationToken), CancellationToken.None)
-            : RunAfterAsync(previous, cancellationToken);
-    }
-
-    private async Task RunAfterAsync(Task previous, CancellationToken cancellationToken)
-    {
-        await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        await SeedPeopleAsync(cancellationToken);
+        try
+        {
+            var status = await _apiClient.GetSeedStatusAsync(person: null, cancellationToken);
+            return status.Pending ? status : null;
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+        {
+            _logger.LogWarning(ex, "Failed to follow the demo seed still running");
+            return null;
+        }
     }
 
     /// <summary>
-    /// Seeds each person of the demo clinic who is not yet seeded; the API keeps the live feed running for those it
-    /// seeds. One failing leaves that person empty until the next start or reset, and the rest are still seeded.
+    /// Follows <paramref name="follow"/> beside the realtime stream rather than in it, so the host's chart takes no
+    /// gap for as long as the seeds run. A run still going finishes first and this one follows it, because a reset may
+    /// have wiped what that run already seeded; <see cref="RegenerateAsync"/> stops it first.
     /// </summary>
-    private async Task SeedPeopleAsync(CancellationToken cancellationToken)
+    private void StartFollowing(Follow follow, CancellationToken stoppingToken)
     {
+        var previous = _following;
+        var previousStop = _followingStop;
+        var stop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        _followingStop = stop;
+        _following = Task.Run(
+            async () =>
+            {
+                await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                previousStop?.Dispose();
+                await FollowAsync(follow, stop.Token);
+            },
+            CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Follows the host's seed to its end and records the next reset from it, then seeds each person of the demo
+    /// clinic who is not yet seeded; the API keeps the live feed running for those it seeds. A seed that fails is left
+    /// to the API's seed job, and the rest are still seeded. Last, logs the regeneration's time, so it covers every seed.
+    /// </summary>
+    private async Task FollowAsync(Follow follow, CancellationToken cancellationToken)
+    {
+        if (follow.Host is { } host)
+        {
+            try
+            {
+                await _apiClient.WaitForSeedAsync(person: null, host, cancellationToken);
+                _logger.LogInformation("Seeded the demo sample set of the host via API");
+                if (follow.ResetAt is { } resetAt)
+                    await RecordNextResetAsync(resetAt, cancellationToken);
+            }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+            {
+                _logger.LogError(ex, "Failed to seed the demo sample set");
+            }
+        }
+
         foreach (var person in DemoClinic.People)
         {
             try
@@ -450,24 +558,19 @@ public class DemoDataHostedService : BackgroundService
                 _logger.LogError(ex, "Failed to seed demo clinic person {Person}", person.Key);
             }
         }
+
+        if (follow.StartedAt is { } startedAt)
+            _logger.LogInformation("Completed demo data regeneration in {Duration}", UtcNow - startedAt);
     }
 
     /// <summary>
-    /// Regenerates, then schedules the next periodic reset from the reset time the API stamped
-    /// on the tenant. A failed regeneration records nothing; <see cref="NextResetAfter"/> decides
-    /// when it is tried again.
+    /// Records the next periodic reset, measured from <paramref name="lastResetUtc"/>, once the seed after that reset
+    /// finished. A failed seed records nothing; <see cref="NextResetAfter"/> decides when it is tried again.
     /// </summary>
-    /// <returns>The time the next periodic reset is measured from, and how far the regeneration got.</returns>
-    private async Task<ResetResult> RegenerateAndRecordResetAsync(CancellationToken cancellationToken)
+    private async Task RecordNextResetAsync(DateTime lastResetUtc, CancellationToken cancellationToken)
     {
-        var startedAt = UtcNow;
-        var outcome = await RegenerateDataAsync(cancellationToken);
-        if (outcome != DemoRegeneration.Regenerated)
-            return new ResetResult(startedAt, outcome);
-
-        var lastResetUtc = (await _apiClient.GetStatusAsync(cancellationToken))?.LastResetAt ?? startedAt;
         if (NextResetDue(_config, lastResetUtc) is not { } nextResetUtc)
-            return new ResetResult(lastResetUtc, outcome);
+            return;
 
         try
         {
@@ -477,8 +580,6 @@ public class DemoDataHostedService : BackgroundService
         {
             _logger.LogWarning(ex, "Failed to update demo status after reset");
         }
-
-        return new ResetResult(lastResetUtc, outcome);
     }
 
     /// <summary>
@@ -488,10 +589,20 @@ public class DemoDataHostedService : BackgroundService
     /// </summary>
     private DateTime? NextResetAfter(ResetResult reset) =>
         NextResetDue(_config, reset.LastResetUtc)
-        ?? (reset.Outcome == DemoRegeneration.ResetFailed ? UtcNow.AddMinutes(_config.IntervalMinutes) : null);
+        ?? (reset.ResetFailed ? UtcNow.AddMinutes(_config.IntervalMinutes) : null);
 
-    /// <param name="Outcome">How far the regeneration got, or null when the start kept the tenant's data.</param>
-    private readonly record struct ResetResult(DateTime? LastResetUtc, DemoRegeneration? Outcome);
+    /// <param name="LastResetUtc">The reset the next periodic one is measured from.</param>
+    /// <param name="ResetFailed">Whether a regeneration's reset failed.</param>
+    private readonly record struct ResetResult(DateTime? LastResetUtc, bool ResetFailed);
+
+    /// <summary>What <see cref="FollowAsync"/> follows.</summary>
+    /// <param name="StartedAt">When the regeneration it completes started; null for none, which logs nothing.</param>
+    /// <param name="Host">The host's seed to follow to its end; null for none.</param>
+    /// <param name="ResetAt">The reset that seed follows, from which the next one is recorded; null to record none.</param>
+    private sealed record Follow(DateTime? StartedAt, DemoSeedStatus? Host, DateTime? ResetAt)
+    {
+        public static readonly Follow PeopleOnly = new(null, null, null);
+    }
 
     /// <summary>
     /// Runs the visitor reset, then records the next one an interval from now, whether or not this one succeeded, so a

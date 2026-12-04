@@ -91,9 +91,13 @@ internal static class DemoClinicSeeds
     /// the seed records only the one a next step replaces: Liam's first step.
     /// </summary>
     /// <remarks>
-    /// Katie's 1-day sensor wear goal is never met between two daily resets. Her sensor goes quiet 150 minutes before the
-    /// seed, so the goal is not met until that last reading leaves the day, 21.5 hours after the seed, and has no data
-    /// from then on. Sensor wear is its own coverage, so the engine never judges it on too little data.
+    /// Katie's 1-day mean glucose goal is never met, at any time of day the seed falls. She keeps in range
+    /// (<see cref="Nocturne.Services.Demo.Services.DemoBehaviour.InRange"/>), so every step pulls a reading under her floor
+    /// back up (<see cref="Nocturne.Services.Demo.Services.DemoArchetype.Settle"/>), and the mean of a day with enough readings to judge stays above 80 mg/dL.
+    /// Her sensor goes quiet <see cref="Nocturne.Services.Demo.Services.DemoArchetype.SignalLostLag"/> before the seed, so
+    /// the day holds less than <see cref="DataSufficiencyAssessment.MinimumCompleteness"/> percent of its readings from a
+    /// fixed time after the seed, and the goal is judged on too little data from then until her last reading leaves the
+    /// day, then has no data. Over a daily reset it is not met, then on too little data, then without data.
     /// </remarks>
     public static readonly IReadOnlyDictionary<string, IReadOnlyList<DemoGoal>> Goals = new Dictionary<string, IReadOnlyList<DemoGoal>>
     {
@@ -111,7 +115,7 @@ internal static class DemoClinicSeeds
         ],
         ["rory"] = [Consensus(GoalCatalogue.ConsensusId, "timeAbove", setDaysAgo: 2) with { ProposedByClinic = true }],
         ["paula"] = [Consensus(GoalCatalogue.ConsensusId, "timeBelow", setDaysAgo: 12)],
-        ["katie"] = [new(GlucoseStatisticsDataset.CoverageField, 1, GoalComparison.AtLeast, 95, SetDaysAgo: 5)],
+        ["katie"] = [new("mean", 1, GoalComparison.AtMost, 80, SetDaysAgo: 5)],
         ["john"] = [Consensus(GoalCatalogue.ConsensusId, "timeInRangePercent", setDaysAgo: 15)],
     };
 
@@ -267,6 +271,10 @@ internal static class DemoClinicSeeds
 }
 
 /// <summary>One seeded goal of a demo clinic person (<see cref="DemoClinicSeeds.Goals"/>), on a glucose statistics fact.</summary>
+/// <param name="Field">The glucose statistics fact the goal measures.</param>
+/// <param name="Days">The days of readings the fact is measured over.</param>
+/// <param name="Comparison">Whether the fact has to be at least or at most <paramref name="Value"/>.</param>
+/// <param name="Value">The figure the fact is compared with.</param>
 /// <param name="SetDaysAgo">The days before the seed the goal was set or proposed.</param>
 internal sealed record DemoGoal(string Field, int Days, GoalComparison Comparison, double Value, int SetDaysAgo)
 {

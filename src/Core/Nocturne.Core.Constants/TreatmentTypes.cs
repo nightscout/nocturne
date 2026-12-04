@@ -221,27 +221,4 @@ public static class TreatmentTypes
         TempBasalStart,
         TempBasalOneWord,
     ];
-
-    /// <summary>
-    /// The bolus event types <c>TreatmentService</c> stamps with the patient's primary bolus insulin
-    /// on create. Compare case-insensitively.
-    /// </summary>
-    public static readonly IReadOnlyList<string> InsulinContextBolusEventTypes =
-    [
-        SnackBolus,
-        MealBolus,
-        CorrectionBolus,
-        ComboBolus,
-    ];
-
-    /// <summary>
-    /// The basal event types <c>TreatmentService</c> stamps with the patient's primary basal insulin
-    /// on create. Holds <see cref="TempBasalEventTypes"/> without <see cref="TempBasalOneWord"/>.
-    /// Compare case-insensitively.
-    /// </summary>
-    public static readonly IReadOnlyList<string> InsulinContextBasalEventTypes =
-    [
-        TempBasal,
-        TempBasalStart,
-    ];
 }

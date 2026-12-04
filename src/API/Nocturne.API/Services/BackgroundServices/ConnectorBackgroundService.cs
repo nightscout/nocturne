@@ -1,12 +1,11 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
+using Nocturne.API.Services.Jobs;
 using Nocturne.Connectors.Core.Constants;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
-using Nocturne.API.Services.Jobs;
+using Nocturne.Connectors.Core.Services.ResponseCapture;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Jobs;
@@ -242,7 +241,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     /// The audit endpoint a real-time listener's scope is attributed under, the one
     /// <c>ConnectorSyncService</c> uses for a manual sync too.
     /// </summary>
-    protected static string AuditEndpoint => $"connector:{Registration.ConnectorId}";
+    public static string AuditEndpoint => $"connector:{Registration.ConnectorId}";
 
     /// <summary>
     /// How long a tenant whose stored configuration is not usable (turned off, missing a required
@@ -286,7 +285,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             return null;
 
         var latest = await publisher.GetLatestSensorGlucoseTimestampAsync(
-            Registration.DataSourceId, cancellationToken);
+            Registration.DataSourceId, DeviceClockSkew.LatestCredible(now), cancellationToken);
         if (latest is not { } reading)
             return null;
 
@@ -512,6 +511,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         SyncResult result;
         try
         {
+            using var call = ConnectorCall.Enter(tenantId, config);
             result = await PerformSyncAsync(run.Services, config, stoppingToken, progressReporter);
         }
         catch (Exception ex)

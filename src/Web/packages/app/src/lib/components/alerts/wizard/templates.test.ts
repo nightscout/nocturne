@@ -11,6 +11,7 @@ import {
 	offeredTemplates as offeredFrom,
 	draftCondition,
 	draftIssue,
+	lifespanText,
 	newDraft as draftOf,
 	suggestName,
 	templateDescription,
@@ -70,6 +71,18 @@ const definitions = [appointment, podTracker, sensorTracker, batteryTracker];
 function bodyOf(draft: ReturnType<typeof newDraft>) {
 	return buildBody({ ...parseRule(null), condition: draftCondition(draft) });
 }
+
+describe("a tracker's lifespan", () => {
+	it.each([
+		[24, "1 day"],
+		[48, "2 days"],
+		[0, "0 days"],
+		[1, "1 hour"],
+		[36, "36 hours"],
+	])("writes %i hours as %s", (hours, text) => {
+		expect(lifespanText(hours)).toBe(text);
+	});
+});
 
 describe("alert wizard templates", () => {
 	it("lists the presets it has copy for, in their order, and then the custom type", () => {

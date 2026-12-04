@@ -12,7 +12,7 @@ public class OrefProfile
 {
     /// <summary>Duration of insulin action in hours</summary>
     [JsonPropertyName("dia")]
-    public double Dia { get; set; } = 3.0;
+    public required double Dia { get; set; }
 
     /// <summary>Current scheduled basal rate (U/hr)</summary>
     [JsonPropertyName("currentBasal")]

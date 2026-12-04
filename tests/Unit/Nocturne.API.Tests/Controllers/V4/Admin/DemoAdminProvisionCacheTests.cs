@@ -199,8 +199,7 @@ public class DemoAdminProvisionCacheTests : IDisposable
 
         return new DemoAdminController(
             tenantService.Object, demoTenantService,
-            new TenantRepository(dbFactory.Object.AsNocturneFactory()), new TenantMembershipRepository(dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off),
-            Mock.Of<IDemoDataPurge>());
+            new TenantRepository(dbFactory.Object.AsNocturneFactory()), Mock.Of<IDemoDataPurge>());
     }
 
     public void Dispose()

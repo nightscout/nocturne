@@ -116,55 +116,66 @@
   });
 </script>
 
+{#snippet dayNumber(value: number | string | undefined, strong: boolean)}
+  <span
+    class={cn(
+      "absolute top-1 left-1 @md:left-2 text-xs text-muted-foreground z-10",
+      strong && "font-medium"
+    )}
+  >
+    {value}
+  </span>
+{/snippet}
+
+{#snippet trackerIcons()}
+  {#if dayTrackerEvents.length > 0}
+    <div
+      class="absolute right-0.5 bottom-0.5 @md:right-1 @md:bottom-auto @md:top-1 flex gap-0.5 z-10"
+    >
+      {#each dayTrackerEvents as event (`${event.instance.id}-${event.eventType}`)}
+        {@const def = getDefinition(event.instance, definitions)}
+        {@const level =
+          event.eventType === "due" ? getTrackerLevel(event.instance) : "none"}
+        {@const category = def?.category ?? TrackerCategory.Consumable}
+        {@const startTime = formatTrackerStartTime(event.instance.startedAt)}
+        {@const popoverId = `${event.instance.id}-${event.eventType}-${event.date}`}
+        <Popover.Root
+          open={openPopoverId === popoverId}
+          onOpenChange={(open) => (openPopoverId = open ? popoverId : null)}
+        >
+          <Popover.Trigger>
+            {#snippet child({ props }: { props: Record<string, unknown> })}
+              <!-- eslint-disable-next-line no-restricted-syntax -- tracker dot is a popover trigger inside a calendar cell -->
+              <button
+                {...props}
+                class="tracker-icon size-3.5 @md:size-4 rounded-full flex items-center justify-center hover:scale-125 transition-transform"
+                data-tone={getTrackerTone(event.eventType, level)}
+                title={event.instance.definitionName}
+              >
+                <TrackerCategoryIcon {category} class="size-2.5 @md:size-3" />
+              </button>
+            {/snippet}
+          </Popover.Trigger>
+          <Popover.Content class="w-64 p-3" side="top">
+            <TrackerPopoverContent
+              {event}
+              {category}
+              {startTime}
+              {level}
+              {openCompletionDialog}
+              {def}
+            />
+          </Popover.Content>
+        </Popover.Root>
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
 <div class={getCellClasses(day)}>
   {#if stats && stats.totalReadings > 0}
-    <!-- Day number in corner -->
-    <span
-      class="absolute top-1 left-1 @md:left-2 text-xs text-muted-foreground font-medium z-10"
-    >
-      {getCalendarDayNumber(stats.date)}
-    </span>
-
-    <!-- Tracker icons in top-right corner -->
-    {#if dayTrackerEvents.length > 0}
-      <div class="absolute right-0.5 bottom-0.5 @md:right-1 @md:bottom-auto @md:top-1 flex gap-0.5 z-10">
-        {#each dayTrackerEvents as event (`${event.instance.id}-${event.eventType}`)}
-          {@const def = getDefinition(event.instance, definitions)}
-          {@const level = event.eventType === "due" ? getTrackerLevel(event.instance) : "none"}
-          {@const category = def?.category ?? TrackerCategory.Consumable}
-          {@const startTime = formatTrackerStartTime(event.instance.startedAt)}
-          {@const popoverId = `${event.instance.id}-${event.eventType}-${event.date}`}
-          <Popover.Root
-            open={openPopoverId === popoverId}
-            onOpenChange={(open) => (openPopoverId = open ? popoverId : null)}
-          >
-            <Popover.Trigger>
-              {#snippet child({ props }: { props: Record<string, unknown> })}
-                <!-- eslint-disable-next-line no-restricted-syntax -- tracker dot is a popover trigger inside a calendar cell -->
-                <button
-                  {...props}
-                  class="tracker-icon size-3.5 @md:size-4 rounded-full flex items-center justify-center hover:scale-125 transition-transform"
-                  data-tone={getTrackerTone(event.eventType, level)}
-                  title={event.instance.definitionName}
-                >
-                  <TrackerCategoryIcon {category} class="size-2.5 @md:size-3" />
-                </button>
-              {/snippet}
-            </Popover.Trigger>
-            <Popover.Content class="w-64 p-3" side="top">
-              <TrackerPopoverContent
-                {event}
-                {category}
-                {startTime}
-                {level}
-                {openCompletionDialog}
-                {def}
-              />
-            </Popover.Content>
-          </Popover.Root>
-        {/each}
-      </div>
-    {/if}
+    {@render dayNumber(getCalendarDayNumber(stats.date), true)}
+    {@render trackerIcons()}
 
     <!-- Show chart based on view mode -->
     <Tooltip.Root>
@@ -264,96 +275,12 @@
       </Tooltip.Content>
     </Tooltip.Root>
   {:else if day && "empty" in day}
-    <!-- Day with no data -->
-    <span class="absolute top-1 left-1 @md:left-2 text-xs text-muted-foreground">
-      {day.dayNumber}
-    </span>
-    <!-- Tracker icons for empty days -->
-    {#if dayTrackerEvents.length > 0}
-      <div class="absolute right-0.5 bottom-0.5 @md:right-1 @md:bottom-auto @md:top-1 flex gap-0.5">
-        {#each dayTrackerEvents as event (`${event.instance.id}-${event.eventType}`)}
-          {@const def = getDefinition(event.instance, definitions)}
-          {@const level = event.eventType === "due" ? getTrackerLevel(event.instance) : "none"}
-          {@const category = def?.category ?? TrackerCategory.Consumable}
-          {@const startTime = formatTrackerStartTime(event.instance.startedAt)}
-          {@const popoverId = `${event.instance.id}-${event.eventType}-${event.date}`}
-          <Popover.Root
-            open={openPopoverId === popoverId}
-            onOpenChange={(open) => (openPopoverId = open ? popoverId : null)}
-          >
-            <Popover.Trigger>
-              {#snippet child({ props }: { props: Record<string, unknown> })}
-                <!-- eslint-disable-next-line no-restricted-syntax -- tracker dot is a popover trigger inside a calendar cell -->
-                <button
-                  {...props}
-                  class="tracker-icon size-3.5 @md:size-4 rounded-full flex items-center justify-center hover:scale-125 transition-transform"
-                  data-tone={getTrackerTone(event.eventType, level)}
-                  title={event.instance.definitionName}
-                >
-                  <TrackerCategoryIcon {category} class="size-2.5 @md:size-3" />
-                </button>
-              {/snippet}
-            </Popover.Trigger>
-            <Popover.Content class="w-64 p-3" side="top">
-              <TrackerPopoverContent
-                {event}
-                {category}
-                {startTime}
-                {level}
-                {openCompletionDialog}
-                {def}
-              />
-            </Popover.Content>
-          </Popover.Root>
-        {/each}
-      </div>
-    {/if}
+    {@render dayNumber(day.dayNumber, false)}
+    {@render trackerIcons()}
     <div class="size-4 @md:size-6 rounded-full border-2 border-dashed border-muted-foreground/20"></div>
   {:else if stats}
-    <!-- Day exists in data but has no readings -->
-    <span class="absolute top-1 left-1 @md:left-2 text-xs text-muted-foreground">
-      {getCalendarDayNumber(stats.date)}
-    </span>
-    <!-- Tracker icons for days with no readings -->
-    {#if dayTrackerEvents.length > 0}
-      <div class="absolute right-0.5 bottom-0.5 @md:right-1 @md:bottom-auto @md:top-1 flex gap-0.5">
-        {#each dayTrackerEvents as event (`${event.instance.id}-${event.eventType}`)}
-          {@const def = getDefinition(event.instance, definitions)}
-          {@const level = event.eventType === "due" ? getTrackerLevel(event.instance) : "none"}
-          {@const category = def?.category ?? TrackerCategory.Consumable}
-          {@const startTime = formatTrackerStartTime(event.instance.startedAt)}
-          {@const popoverId = `${event.instance.id}-${event.eventType}-${event.date}`}
-          <Popover.Root
-            open={openPopoverId === popoverId}
-            onOpenChange={(open) => (openPopoverId = open ? popoverId : null)}
-          >
-            <Popover.Trigger>
-              {#snippet child({ props }: { props: Record<string, unknown> })}
-                <!-- eslint-disable-next-line no-restricted-syntax -- tracker dot is a popover trigger inside a calendar cell -->
-                <button
-                  {...props}
-                  class="tracker-icon size-3.5 @md:size-4 rounded-full flex items-center justify-center hover:scale-125 transition-transform"
-                  data-tone={getTrackerTone(event.eventType, level)}
-                  title={event.instance.definitionName}
-                >
-                  <TrackerCategoryIcon {category} class="size-2.5 @md:size-3" />
-                </button>
-              {/snippet}
-            </Popover.Trigger>
-            <Popover.Content class="w-64 p-3" side="top">
-              <TrackerPopoverContent
-                {event}
-                {category}
-                {startTime}
-                {level}
-                {openCompletionDialog}
-                {def}
-              />
-            </Popover.Content>
-          </Popover.Root>
-        {/each}
-      </div>
-    {/if}
+    {@render dayNumber(getCalendarDayNumber(stats.date), false)}
+    {@render trackerIcons()}
     <div class="size-4 @md:size-6 rounded-full border-2 border-dashed border-muted-foreground/20"></div>
   {:else}
     <!-- Empty cell (before/after month) -->

@@ -13,6 +13,7 @@ using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.Identity;
 using Xunit;
 using Subject = Nocturne.Core.Models.Authorization.Subject;
+using Nocturne.API.Tests.TestDoubles;
 
 namespace Nocturne.API.Tests.Services.Auth;
 
@@ -25,7 +26,7 @@ namespace Nocturne.API.Tests.Services.Auth;
 /// </summary>
 public class OidcAuthServiceLoginGateTests
 {
-    private readonly Mock<ISubjectService> _subjectService = new();
+    private readonly Mock<ISubjectService> _subjectService = new Mock<ISubjectService>().FindsLocalAccounts();
     private readonly Mock<IOidcProviderService> _providerService = new();
     private readonly Mock<ISessionService> _sessionService = new();
     private readonly Mock<IJwtService> _jwtService = new();

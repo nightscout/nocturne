@@ -1,7 +1,9 @@
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Linq;
 using Nocturne.Connectors.Core.Extensions;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Connectors;
 
 namespace Nocturne.Connectors.Core.Services;
@@ -10,6 +12,10 @@ namespace Nocturne.Connectors.Core.Services;
 ///     Applies JSON and secret values to connector configuration objects via reflection.
 ///     Uses <see cref="ConnectorPropertyAttribute.GetKeyName"/> when present so that
 ///     binding matches the attribute key used by schema generation and configuration storage.
+///     A <see cref="ConnectorPropertyAttribute.SentInHeader"/> value is saved and bound without the
+///     whitespace around it (<see cref="ConnectorHeaderValue.Trim"/>), so one stored with it is
+///     sent without it. A <see cref="ConnectorPropertyAttribute.TrimmedWhenBound"/> value is only
+///     bound so.
 /// </summary>
 public static class ConnectorConfigurationBinder
 {
@@ -27,7 +33,7 @@ public static class ConnectorConfigurationBinder
                 continue;
 
             if (TryConvert(element, property.PropertyType, out var value))
-                property.SetValue(config, value);
+                property.SetValue(config, value is string text ? Bound(property, text) : value);
         }
     }
 
@@ -84,7 +90,7 @@ public static class ConnectorConfigurationBinder
         {
             var camelName = GetBoundKeyName(property);
             if (secrets.TryGetValue(camelName, out var value))
-                property.SetValue(config, value);
+                property.SetValue(config, Bound(property, value));
         }
     }
 
@@ -106,6 +112,59 @@ public static class ConnectorConfigurationBinder
             .Where(p => p.GetCustomAttribute<ConnectorPropertyAttribute>()?.Secret == true)
             .Select(GetBoundKeyName)
             .ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    ///     The keys under which <paramref name="configType"/>'s
+    ///     <see cref="ConnectorPropertyAttribute.SentInHeader"/> properties are stored.
+    /// </summary>
+    public static IReadOnlySet<string> HeaderKeyNames(Type configType) =>
+        configType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(p => p.GetCustomAttribute<ConnectorPropertyAttribute>()?.SentInHeader == true)
+            .Select(GetBoundKeyName)
+            .ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    ///     <paramref name="values"/> with each of <paramref name="configType"/>'s
+    ///     <see cref="ConnectorPropertyAttribute.SentInHeader"/> values in its saved form.
+    /// </summary>
+    public static Dictionary<string, string> WithHeaderValuesTrimmed(
+        Type configType, IReadOnlyDictionary<string, string> values)
+    {
+        var sent = HeaderKeyNames(configType);
+        return values.ToDictionary(
+            value => value.Key,
+            value => sent.Contains(value.Key) ? ConnectorHeaderValue.Trim(value.Value) : value.Value);
+    }
+
+    /// <inheritdoc cref="WithHeaderValuesTrimmed(Type, IReadOnlyDictionary{string, string})"/>
+    public static JsonDocument WithHeaderValuesTrimmed(Type configType, JsonDocument configuration)
+    {
+        if (JsonNode.Parse(configuration.RootElement.GetRawText()) is not JsonObject root)
+            return configuration;
+
+        var trimmed = false;
+        foreach (var key in HeaderKeyNames(configType))
+        {
+            if (root[key] is JsonValue value && value.TryGetValue<string>(out var text)
+                && ConnectorHeaderValue.Trim(text) is var saved && saved != text)
+            {
+                root[key] = saved;
+                trimmed = true;
+            }
+        }
+
+        return trimmed ? JsonDocument.Parse(root.ToJsonString()) : configuration;
+    }
+
+    /// <summary>
+    ///     <paramref name="value"/> as <paramref name="property"/> is bound from it: trimmed when the
+    ///     property is <see cref="ConnectorPropertyAttribute.SentInHeader"/> or
+    ///     <see cref="ConnectorPropertyAttribute.TrimmedWhenBound"/>.
+    /// </summary>
+    internal static string Bound(PropertyInfo property, string value) =>
+        property.GetCustomAttribute<ConnectorPropertyAttribute>() is { SentInHeader: true } or { TrimmedWhenBound: true }
+            ? ConnectorHeaderValue.Trim(value)
+            : value;
 
     private static bool TryGetValue(JsonElement root, string key, out JsonElement value)
     {

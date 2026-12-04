@@ -621,7 +621,8 @@ internal static class ReportWorkspace
                 [EventOutcomesDataset.WrappingAxis],
                 [.. occurrence.Fields.Where(f => !f.Companion && f.AxisKind is not null && !f.Name.StartsWith("events", StringComparison.Ordinal)).Select(f => f.Name)]),
             new CustomReportWorkspaceSources(
-                [GlucoseStatisticsParameters.Name, GlucoseDistributionParameters.Name, DeviceStatusParameters.Name],
+                [GlucoseStatisticsParameters.Name, GlucoseDistributionParameters.Name, DeviceStatusParameters.Name, AidUseParameters.Name, SystemEventsParameters.Name, StepsParameters.Name, SleepParameters.Name,
+                 MeterGlucoseParameters.Name, AlertInstancesParameters.Name, CompressionLowsParameters.Name, HeartRateParameters.Name],
                 [TreatmentsParameters.Name, DailySummaryParameters.Name, EventResponseParameters.Name, GlucoseSeriesParameters.Name,
                  BasalDeliveryParameters.Name, StateSpansParameters.Name, GlucoseDistributionByHourParameters.Name,
                  DailyProfileParameters.Name, SettingsEvidenceParameters.Name, GlucoseStatisticsParameters.Name],

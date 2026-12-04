@@ -2,6 +2,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services.ResponseCapture;
+using Nocturne.Core.Contracts.Multitenancy;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -28,6 +30,8 @@ public class ConnectorSyncExecutor<TService, TConfig> : IConnectorSyncExecutor
 
         var config = await loader.LoadForTenantAsync(ct);
 
+        var tenantId = scopeProvider.GetService<ITenantAccessor>()?.TenantId ?? Guid.Empty;
+        using var call = ConnectorCall.Enter(tenantId, config);
         var service = scopeProvider.GetRequiredService<TService>();
         return await service.SyncDataAsync(request, config, ct, progressReporter);
     }

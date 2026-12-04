@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services;
 using Nocturne.API.Services.Audit;
@@ -13,15 +12,13 @@ using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Services.ResponseCapture;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
-using Xunit;
 using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.BackgroundServices;
@@ -136,10 +133,10 @@ public class ConnectorBackgroundServiceTests
         TestConnectorBackgroundService sut,
         IServiceProvider root,
         Guid tenantId,
-        CancellationToken ct = default,
         DateTimeOffset? startedAt = null,
         bool isActive = true,
-        string slug = "test-tenant")
+        string slug = "test-tenant",
+        CancellationToken ct = default)
     {
         var tenant = new TenantContext(tenantId, slug, "Test", isActive, false);
         await using var scope = TenantJobScope.Open(root, tenant, $"job:{sut.Name}");
@@ -247,6 +244,22 @@ public class ConnectorBackgroundServiceTests
         sut.MaxBackoff.Should().Be(TimeSpan.FromMinutes(15));
         sut.Spread.Should().Be(TimeSpan.FromMinutes(1));
         sut.MaxConcurrency.Should().Be(8, "a connector whose tenants are all stuck leaves slots to the other jobs");
+    }
+
+    [Fact]
+    public async Task AScheduledSync_RunsAsACallOfItsTenantAndConnector()
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        ConnectorCall? during = null;
+        var sut = new TestConnectorBackgroundService(
+            new SyncResult { Success = true }, NullLogger.Instance, onSync: () => during = ConnectorCall.Current);
+
+        await RunAsync(sut, BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled()), tenant);
+
+        during.Should().NotBeNull("the capture handler learns the tenant and connector of a sync from it");
+        during!.TenantId.Should().Be(tenant);
+        during.ConnectorId.Should().Be("testconnector");
     }
 
     [Fact]
@@ -552,7 +565,7 @@ public class ConnectorBackgroundServiceTests
             onSyncCompleted: () => secondDone.TrySetResult(),
             budget: budget);
 
-        var firstRun = RunAsync(first, BuildServiceProvider(db, configServiceMock, Enabled()), tenant, firstCts.Token);
+        var firstRun = RunAsync(first, BuildServiceProvider(db, configServiceMock, Enabled()), tenant, ct: firstCts.Token);
         try
         {
             (await Task.WhenAny(firstStarted.Task, Task.Delay(Eventually.DefaultPatience)))
@@ -614,7 +627,7 @@ public class ConnectorBackgroundServiceTests
             perTenantTimeout: TimeSpan.FromMilliseconds(200),
             budget: budget);
 
-        var firstRun = RunAsync(first, root, tenant, firstCts.Token);
+        var firstRun = RunAsync(first, root, tenant, ct: firstCts.Token);
         try
         {
             (await Task.WhenAny(firstStarted.Task, Task.Delay(Eventually.DefaultPatience)))
@@ -661,7 +674,7 @@ public class ConnectorBackgroundServiceTests
             budget: budget,
             timeProvider: clock);
 
-        var run = RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled()), tenant, shutdown.Token);
+        var run = RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled()), tenant, ct: shutdown.Token);
         await started.Task.WaitAsync(Eventually.DefaultPatience);
 
         clock.Advance(TimeSpan.FromMinutes(3) - TimeSpan.FromSeconds(1));
@@ -696,7 +709,7 @@ public class ConnectorBackgroundServiceTests
             onSync: () => started.TrySetResult(),
             hangFirstNCalls: 1);
 
-        var run = RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled()), tenant, shutdown.Token);
+        var run = RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled()), tenant, ct: shutdown.Token);
         await started.Task.WaitAsync(Eventually.DefaultPatience);
         await shutdown.CancelAsync();
 
@@ -991,7 +1004,7 @@ public class ConnectorBackgroundServiceTests
 
     /// <summary>
     /// A configuration write's request is the only thing that reopens a finished row, so one the
-    /// ledger refuses is tried again after each of <see cref="TestConnectorBackgroundService.ConfigurationRequestRetryDelays"/>,
+    /// ledger refuses is tried again after each of <see cref="ConnectorBackgroundService{TConfig}.ConfigurationRequestRetryDelays"/>,
     /// and logged as an error once they run out.
     /// </summary>
     [Fact]

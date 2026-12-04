@@ -21,38 +21,32 @@ const state = vi.hoisted(() => ({
 
 vi.mock("#lib/api/generated/flagRules.generated.remote.js", async () => {
   const fixtures = await import("./flag-rule-fixtures.js");
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  const settled = { refresh: async () => {} };
   return {
-    getFlagRules: () => ({
-      get current() {
-        return { rules: state.rules, limit: state.limit };
-      },
-      error: undefined,
-      refresh: async () => {},
-    }),
-    getFlagRuleFacts: () => ({
-      current: { presets: fixtures.FLAG_PRESETS, facts: fixtures.FLAG_FACTS },
-      error: undefined,
-      refresh: async () => {},
-    }),
+    getFlagRules: () =>
+      remoteQuery(() => ({ rules: state.rules, limit: state.limit }), settled),
+    getFlagRuleFacts: () =>
+      remoteQuery(
+        () => ({ presets: fixtures.FLAG_PRESETS, facts: fixtures.FLAG_FACTS }),
+        settled
+      ),
     createFlagRule: state.create,
     updateFlagRule: state.update,
     deleteFlagRule: state.remove,
     getTeamFlagRules: (teamId: string) => {
       state.teamReads.push(teamId);
-      return {
-        get current() {
-          return { rules: state.rules, limit: state.limit };
-        },
-        error: undefined,
-        refresh: async () => {},
-      };
+      return remoteQuery(
+        () => ({ rules: state.rules, limit: state.limit }),
+        settled
+      );
     },
     createTeamFlagRule: state.createTeam,
     updateTeamFlagRule: state.updateTeam,
     deleteTeamFlagRule: state.removeTeam,
     previewFlagRule: (args: unknown) => {
       state.previews.push(args);
-      return { current: state.preview, error: undefined, refresh: async () => {} };
+      return remoteQuery(() => state.preview, settled);
     },
   };
 });

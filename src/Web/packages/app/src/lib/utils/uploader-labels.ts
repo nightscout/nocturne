@@ -42,6 +42,10 @@ const UPLOADER_LABELS: Record<string, UploaderLabel> = {
 		name: 'iAPS',
 		description: 'Automated insulin dosing for iOS',
 	},
+	rockit: {
+		name: 'Rockit',
+		description: 'Automated insulin dosing',
+	},
 	'nightscout-uploader': {
 		name: 'Nightscout Uploader',
 		description: 'Android uploader for Nightscout-compatible sites',

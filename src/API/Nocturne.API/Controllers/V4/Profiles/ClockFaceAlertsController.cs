@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Platform;
@@ -187,9 +188,7 @@ public class ClockFaceAlertsController(
     private ActionResult Answer(ClockAlertActionResult result) => result switch
     {
         ClockAlertActionResult.Done => NoContent(),
-        ClockAlertActionResult.InvalidDuration => Problem(
-            detail: $"A clock snoozes an alarm for 1 to {ClockAlertActions.MaxSnoozeMinutes} minutes.",
-            statusCode: StatusCodes.Status400BadRequest, title: "Bad Request"),
+        ClockAlertActionResult.InvalidDuration => this.BadRequestProblem($"A clock snoozes an alarm for 1 to {ClockAlertActions.MaxSnoozeMinutes} minutes."),
         ClockAlertActionResult.Urgent => Problem(
             detail: "A clock cannot snooze an urgent alarm.",
             statusCode: StatusCodes.Status409Conflict, title: "Conflict"),

@@ -661,7 +661,7 @@ public class BaseConnectorServiceTests
         // Arrange: null watermark = no prior glucose for this source = first-ever sync
         var (service, _, glucose, _, _) = BuildServiceWithPublisher();
         glucose
-            .Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime?)null);
 
         // Act
@@ -677,7 +677,7 @@ public class BaseConnectorServiceTests
         // Arrange: a non-null watermark means the source already has glucose, so this is a live catch-up
         var (service, _, glucose, _, _) = BuildServiceWithPublisher();
         glucose
-            .Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DateTime.UtcNow);
 
         // Act
@@ -693,7 +693,7 @@ public class BaseConnectorServiceTests
         // Arrange
         var (service, _, glucose, _, _) = BuildServiceWithPublisher();
         glucose
-            .Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime?)null);
 
         // Act: two calls within the same run
@@ -704,7 +704,7 @@ public class BaseConnectorServiceTests
         first.Should().Be(WriteOrigin.Backfill);
         second.Should().Be(first);
         glucose.Verify(
-            g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -720,7 +720,7 @@ public class BaseConnectorServiceTests
         // Assert
         origin.Should().Be(WriteOrigin.Live);
         glucose.Verify(
-            g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -730,7 +730,7 @@ public class BaseConnectorServiceTests
         // Arrange
         var (service, _, _, treatments, _) = BuildServiceWithPublisher();
         treatments
-            .Setup(t => t.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(t => t.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime?)null);
 
         // Act
@@ -746,7 +746,7 @@ public class BaseConnectorServiceTests
         // Arrange
         var (service, _, _, treatments, _) = BuildServiceWithPublisher();
         treatments
-            .Setup(t => t.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(t => t.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DateTime.UtcNow);
 
         // Act
@@ -762,7 +762,7 @@ public class BaseConnectorServiceTests
         // Arrange
         var (service, _, _, treatments, _) = BuildServiceWithPublisher();
         treatments
-            .Setup(t => t.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(t => t.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime?)null);
 
         // Act
@@ -773,7 +773,7 @@ public class BaseConnectorServiceTests
         first.Should().Be(WriteOrigin.Backfill);
         second.Should().Be(first);
         treatments.Verify(
-            t => t.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            t => t.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -783,7 +783,7 @@ public class BaseConnectorServiceTests
         // Arrange: null watermark = no prior device status for this source = first-ever sync
         var (service, _, _, _, device) = BuildServiceWithPublisher();
         device
-            .Setup(d => d.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(d => d.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime?)null);
 
         // Act
@@ -799,7 +799,7 @@ public class BaseConnectorServiceTests
         // Arrange: a non-null watermark means the source already has device status, so this is a live catch-up
         var (service, _, _, _, device) = BuildServiceWithPublisher();
         device
-            .Setup(d => d.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(d => d.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DateTime.UtcNow);
 
         // Act
@@ -815,7 +815,7 @@ public class BaseConnectorServiceTests
         // Arrange
         var (service, _, _, _, device) = BuildServiceWithPublisher();
         device
-            .Setup(d => d.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(d => d.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime?)null);
 
         // Act
@@ -826,7 +826,7 @@ public class BaseConnectorServiceTests
         first.Should().Be(WriteOrigin.Backfill);
         second.Should().Be(first);
         device.Verify(
-            d => d.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            d => d.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 }

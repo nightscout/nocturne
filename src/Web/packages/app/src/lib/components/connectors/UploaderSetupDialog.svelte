@@ -36,7 +36,9 @@
   const copy = createCopyFeedback();
 
   const hasOAuthFlow = $derived(
-    selectedUploader?.id === "xdrip" || selectedUploader?.id === "prelude",
+    selectedUploader?.id === "xdrip" ||
+      selectedUploader?.id === "prelude" ||
+      selectedUploader?.id === "rockit",
   );
 
   let apiToken = $state<string | null>(null);
@@ -116,6 +118,13 @@
         {:else if selectedUploader?.id === "aaps" && typeof window !== "undefined"}
           <div class="border-b pb-4 mb-4">
             <AapsClientSetupCode instanceUrl={window.location.origin} />
+          </div>
+        {:else if selectedUploader?.id === "rockit"}
+          <div class="border-b pb-4 mb-4">
+            <p class="text-sm text-muted-foreground">
+              In Rockit, open Uploads, select Add an upload, then select Nocturne. Enter the Nocturne URL
+              below in Your Nocturne's address. Rockit opens your browser. Sign in there and allow Rockit.
+            </p>
           </div>
         {/if}
 

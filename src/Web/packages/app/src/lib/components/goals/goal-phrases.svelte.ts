@@ -8,9 +8,17 @@ import {
   type GoalRecordEntry,
   type GoalView,
 } from "@nocturne/api-client";
+import { formatCalendarDate } from "#lib/components/calendar/calendar-date.js";
 import { scopeLabels } from "#lib/constants/scope-labels.svelte.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-import { bg, bgLabel, formatLocale, formatMediumDate, formatNumber } from "#lib/utils/formatting.js";
+import {
+  bg,
+  bgLabel,
+  bgRange,
+  bgText,
+  formatLocale,
+  formatMediumDate,
+} from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
 
 /** The unit the API gives a glucose fact's values in; the page shows them in the reader's unit. */
@@ -33,11 +41,6 @@ function written(value: number, places: number): string {
   return value.toLocaleString(formatLocale(), { minimumFractionDigits: places, maximumFractionDigits: places });
 }
 
-/** A glucose value in mg/dL as a number in the reader's unit, through the app's glucose conversion and at its places. */
-function glucose(mgdl: number): string {
-  return written(bg(mgdl), glucosePlaces());
-}
-
 /** The goal's terms: its fact's unit and its value. */
 type FiguredGoal = Pick<GoalView, "unit" | "value">;
 
@@ -47,7 +50,7 @@ type FiguredGoal = Pick<GoalView, "unit" | "value">;
  * which keeps a figure of 69.6% from reading as a goal of 70%.
  */
 function valueNumber(goal: FiguredGoal, value: number): string {
-  return isGlucose(goal) ? glucose(value) : written(value, placesOf(value));
+  return isGlucose(goal) ? bgText(value) : written(value, placesOf(value));
 }
 
 /** The unit as the page writes it after a number. */
@@ -73,13 +76,11 @@ export function figureParts(goal: FiguredGoal, value: number): { value: string; 
  * and day: a date read as an instant shows the day before to a reader west of UTC.
  */
 export function dueDate(dueOn: string): string {
-  const [year, month, day] = dueOn.slice(0, 10).split("-").map(Number);
-  return new Intl.DateTimeFormat(formatLocale(), {
+  return formatCalendarDate(dueOn.slice(0, 10), formatLocale(), {
     year: "numeric",
     month: "short",
     day: "numeric",
-    timeZone: "UTC",
-  }).format(Date.UTC(year, month - 1, day));
+  });
 }
 
 type RuledGoal = FiguredGoal & Pick<GoalView, "comparison" | "dueOn">;
@@ -102,9 +103,9 @@ function ruleInSentence(goal: RuledGoal): string {
 function countedRange(goal: Pick<GoalView, "range">): string | null {
   const low = goal.range?.low;
   const high = goal.range?.high;
-  if (low != null && high != null) return `${glucose(low)}-${glucose(high)} ${bgLabel()}`;
-  if (high != null) return `under ${glucose(high)} ${bgLabel()}`;
-  if (low != null) return `over ${glucose(low)} ${bgLabel()}`;
+  if (low != null && high != null) return bgRange(low, high);
+  if (high != null) return `under ${bgText(high)} ${bgLabel()}`;
+  if (low != null) return `over ${bgText(low)} ${bgLabel()}`;
   return null;
 }
 
@@ -130,7 +131,7 @@ function amount(goal: Pick<GoalView, "unit">, size: number): string {
     const shown = bg(size);
     return shown === 0
       ? `less than ${written(10 ** -places, places)} ${bgLabel()}`
-      : `${written(shown, places)} ${bgLabel()}`;
+      : `${bgText(size)} ${bgLabel()}`;
   }
   const number = written(size, placesOf(size));
   const unit = unitWords(goal);
@@ -147,17 +148,16 @@ const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(
 export function standing(goal: GoalView): string {
   const progress = goal.progress;
   if (!progress) return "";
-  const days = formatNumber(goal.days);
   const overdue = goal.overdue && goal.dueOn ? `Due ${dueDate(goal.dueOn)}. ` : "";
   switch (progress.outcome) {
     case GoalOutcome.Met:
       return `${overdue}Met.`;
     case GoalOutcome.NoData:
-      return `${overdue}No data in the last ${days} days.`;
+      return `${overdue}${plural(goal.days, ["No data in the last # day.", "No data in the last # days."])}`;
     case GoalOutcome.TooLittleData:
-      return progress.coverage == null
-        ? `${overdue}Too little data in the last ${days} days.`
-        : `${overdue}Too little data. The sensor data covers ${written(progress.coverage, placesOf(progress.coverage))}% of the last ${days} days.`;
+      if (progress.coverage == null)
+        return `${overdue}${plural(goal.days, ["Too little data in the last # day.", "Too little data in the last # days."])}`;
+      return `${overdue}Too little data. The sensor data covers ${written(progress.coverage, placesOf(progress.coverage))}% of the last ${plural(goal.days, ["# day", "# days"])}.`;
     default: {
       const notMet = overdue ? `${overdue}Not met.` : "";
       if (progress.distance == null || progress.distance === 0) return notMet || "Not met.";
@@ -172,14 +172,23 @@ export function standing(goal: GoalView): string {
 export function changeLine(goal: GoalView): string {
   const progress = goal.progress;
   if (!progress || progress.value == null) return "";
-  const days = formatNumber(goal.days);
   if (progress.previousOutcome === GoalOutcome.TooLittleData || progress.previousOutcome === GoalOutcome.NoData)
-    return `The previous ${days} days had too little data to compare.`;
+    return plural(goal.days, [
+      "The previous # day had too little data to compare.",
+      "The previous # days had too little data to compare.",
+    ]);
   const change = progress.change;
   if (change == null) return "";
-  if (change === 0) return `No change from the previous ${days} days.`;
+  if (change === 0)
+    return plural(goal.days, [
+      "No change from the previous # day.",
+      "No change from the previous # days.",
+    ]);
   const size = amount(goal, Math.abs(change));
-  return change > 0 ? `Up ${size} from the previous ${days} days.` : `Down ${size} from the previous ${days} days.`;
+  const period = plural(goal.days, ["# day", "# days"]);
+  return change > 0
+    ? `Up ${size} from the previous ${period}.`
+    : `Down ${size} from the previous ${period}.`;
 }
 
 /** The quiet statement of when the goal was first reached, if it was. */
@@ -269,9 +278,8 @@ function followedTerms(goal: Pick<GoalView, "previousGoalId" | "steps" | "unit">
 export function proposalLine(goal: GoalView, viewerId: string | undefined): string {
   const proposed = goal.record.find((entry) => entry.kind === GoalEventKind.Proposed);
   const who = memberName(goal.proposedBy ?? proposed, viewerId);
-  const days = formatNumber(goal.days);
   const on = formatMediumDate(proposed?.at ?? goal.createdAt);
-  const terms = `${ruleInSentence(goal)}, for the last ${days} days. Proposed ${on}.`;
+  const terms = `${ruleInSentence(goal)}, for the last ${plural(goal.days, ["# day", "# days"])}. Proposed ${on}.`;
   return goal.previousGoalId
     ? `${who} proposed the next step of the goal for ${measureName(goal)}${followedTerms(goal)}. The next step is ${terms}`
     : `${who} proposed a goal for ${measureName(goal)}. The goal is ${terms}`;

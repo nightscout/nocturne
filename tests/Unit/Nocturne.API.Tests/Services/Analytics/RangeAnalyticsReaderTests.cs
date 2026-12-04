@@ -1,17 +1,15 @@
-using FluentAssertions;
 using Microsoft.Extensions.Logging;
-using Moq;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
+using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Mocks;
 using Npgsql;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Analytics;
 
@@ -27,8 +25,9 @@ public class RangeAnalyticsReaderTests
     private readonly Mock<ICarbIntakeRepository> _carbs = new();
     private readonly Mock<ITempBasalRepository> _tempBasals = new();
     private readonly Mock<IBasalInjectionRepository> _injections = new();
-    private readonly Mock<IStateSpanRepository> _stateSpans = new();
+    private readonly Mock<IStateSpanRepository> _stateSpans = MockStateSpans.Empty();
     private readonly Mock<ITherapySettingsResolver> _therapy = new();
+    private readonly Mock<IBasalSegmentService> _schedule = MockBasalSegments.None();
     private readonly Mock<IActiveProfileResolver> _profiles = new();
     private readonly Mock<ITargetRangeScheduleRepository> _targetRanges = new();
     private readonly RangeAnalyticsReader _reader;
@@ -54,8 +53,7 @@ public class RangeAnalyticsReaderTests
             _tempBasals.Object,
             _injections.Object,
             _stateSpans.Object,
-            Mock.Of<IBasalSegmentService>(),
-            _therapy.Object,
+            _schedule.Object,
             statistics,
             TimeProvider.System);
         _reader = new RangeAnalyticsReader(
@@ -216,25 +214,118 @@ public class RangeAnalyticsReaderTests
     }
 
     [Fact]
-    public async Task CalculateOverTheDeliveryRecords_ReadsNoTherapySettings_AndTheTotalsAreTheSame()
+    public async Task CalculateOverTheDeliveryRecords_WithNoScheduleInForce_TotalsTheSameAsReadAsyncButForTheSplit()
     {
         SetupTempBasalWithoutAScheduledRate();
 
         var filled = (await _insulinDelivery.ReadAsync(Start, End, CancellationToken.None)).Statistics;
-        _therapy.Verify(r => r.HasDataAsync(It.IsAny<CancellationToken>()), Times.Once);
-        _therapy.Invocations.Clear();
+        _schedule.Verify(
+            r => r.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Once);
+        _schedule.Invocations.Clear();
         _stateSpans.Invocations.Clear();
 
         var unfilled = _insulinDelivery.Calculate(await _insulinDelivery.ReadDeliveryRecordsAsync(Start, End, CancellationToken.None), Start, End);
 
-        _therapy.Verify(r => r.HasDataAsync(It.IsAny<CancellationToken>()), Times.Never);
-        _stateSpans.Invocations.Should().BeEmpty();
+        _schedule.Verify(
+            r => r.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never);
+        _stateSpans.Verify(r => r.GetByCategories(
+            It.Is<IEnumerable<StateSpanCategory>>(c => c.Contains(StateSpanCategory.Override)),
+            It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
         unfilled.Should().BeEquivalentTo(filled, options => options
             .Excluding(s => s.ScheduledBasal)
             .Excluding(s => s.AdditionalBasal)
             .Excluding(s => s.ScheduledBasalPerDay));
         unfilled.TotalBasal.Should().Be(2);
+        unfilled.IsBasalEstimated.Should().BeTrue();
     }
+
+    [Fact]
+    public async Task CalculateOverTheDeliveryRecords_WithAScheduleInForce_ReadsNoScheduleAndTotalsLessThanReadAsync()
+    {
+        SetupTempBasalWithoutAScheduledRate();
+        SetupFlatSchedule(0.5);
+
+        var filled = (await _insulinDelivery.ReadAsync(Start, End, CancellationToken.None)).Statistics;
+        _schedule.Invocations.Clear();
+        _stateSpans.Invocations.Clear();
+
+        var unfilled = _insulinDelivery.Calculate(await _insulinDelivery.ReadDeliveryRecordsAsync(Start, End, CancellationToken.None), Start, End);
+
+        _schedule.Invocations.Should().BeEmpty();
+        _stateSpans.Verify(r => r.GetByCategories(
+            It.Is<IEnumerable<StateSpanCategory>>(c => c.Contains(StateSpanCategory.Override)),
+            It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
+        unfilled.TotalBasal.Should().Be(2);
+        filled.TotalBasal.Should().Be(80.5);
+        unfilled.IsBasalEstimated.Should().BeTrue();
+        filled.IsBasalEstimated.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ReadAsync_ForAPumpThatRecordsNoTemps_CountsTheScheduleOverTheWindowOnly()
+    {
+        SetupFlatSchedule(0.5);
+
+        var statistics = (await _insulinDelivery.ReadAsync(Start, End, CancellationToken.None)).Statistics;
+
+        statistics.TotalBasal.Should().Be(84, "7 days at 0.5 U/h; the schedule read from the temp basal read start adds no time before the window");
+        statistics.BasalCount.Should().Be(0, "the fill is not a delivery record");
+        statistics.IsBasalEstimated.Should().BeFalse();
+        var readFrom = new DateTimeOffset(StatisticsService.TempBasalReadStart(Start), TimeSpan.Zero).ToUnixTimeMilliseconds();
+        _schedule.Verify(
+            s => s.GetSegmentsAsync(readFrom, new DateTimeOffset(End, TimeSpan.Zero).ToUnixTimeMilliseconds(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _schedule.Invocations.Should().ContainSingle("the temp basal rates and the fill share one read of the schedule");
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithBasalInjectionsAndNoTempWithoutARate_ReadsNoSchedule()
+    {
+        SetupFlatSchedule(0.5);
+        _injections
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(),
+                It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new BasalInjection { Timestamp = Start.AddHours(1), Units = 22 }]);
+
+        var statistics = (await _insulinDelivery.ReadAsync(Start, End, CancellationToken.None)).Statistics;
+
+        statistics.TotalBasal.Should().Be(22);
+        statistics.IsBasalEstimated.Should().BeFalse();
+        _schedule.Invocations.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithNoBasalSchedule_LeavesTheSplitUnknown_AndCountsTheTotal()
+    {
+        SetupTempBasalWithoutAScheduledRate();
+
+        var statistics = (await _insulinDelivery.ReadAsync(Start, End, CancellationToken.None)).Statistics;
+
+        statistics.TotalBasal.Should().Be(2);
+        statistics.ScheduledBasal.Should().BeNull();
+        statistics.AdditionalBasal.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithABasalSchedule_CountsItUnderATempAndBetweenTemps()
+    {
+        SetupTempBasalWithoutAScheduledRate();
+        SetupFlatSchedule(0.5);
+
+        var statistics = (await _insulinDelivery.ReadAsync(Start, End, CancellationToken.None)).Statistics;
+
+        statistics.ScheduledBasal.Should().Be(79, "the temp's hour and the 157 hours after it, at 0.5 U/h");
+        statistics.AdditionalBasal.Should().Be(1.5);
+        statistics.TotalBasal.Should().Be(80.5);
+        statistics.IsBasalEstimated.Should().BeFalse();
+    }
+
+    private void SetupFlatSchedule(double rate) =>
+        _schedule
+            .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Returns((long from, long to, CancellationToken _) =>
+                new[] { new BasalSegment(from, to, rate, rate, "Default") }.ToAsyncEnumerable());
 
     private void SetupTempBasalWithoutAScheduledRate()
     {

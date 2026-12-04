@@ -20,6 +20,7 @@ using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.Platform;
+using Nocturne.API.Services.Seeding;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Configuration;
@@ -40,8 +41,11 @@ namespace Nocturne.API.Tests.Integration.Infrastructure;
 /// This used to boot the whole Aspire AppHost, which never completes on GitHub runners and
 /// stands up far more than these tests talk to. The API runs as Development, as the AppHost ran
 /// it, and listens on a real socket so HttpClient and SignalR connect exactly as external clients
-/// do. <c>BASE_DOMAIN</c> is <c>localhost:{port}</c>, which is what
-/// <see cref="AuthTestHelpers.GetBaseDomain"/> derives tenant hosts from.
+/// do. Its <c>BASE_DOMAIN</c> is <c>localhost:1612</c>, not <c>localhost:{port}</c>: the setting
+/// <see cref="CreateFactory"/> passes loses to <c>appsettings.example.json</c>, which
+/// <c>Program.cs</c> adds after it. Tenant hosts resolve all the same, since the subdomain is read
+/// without the port, and <see cref="AuthTestHelpers.GetBaseDomain"/> gives the host and port the
+/// API listens on. A URL the API builds from its base domain names a port nothing listens on.
 /// <para>
 /// The API serves nothing tenant-scoped on the apex of an instance with no tenant, so the fixture
 /// seeds one through the dev-only seed endpoint, as the e2e suite does, and every client it hands
@@ -97,6 +101,8 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     /// token without waiting out its lifetime.
     /// </summary>
     public OffsetClock JwtClock { get; } = new();
+
+    internal CleanupEvaluationGate AlertEvaluations { get; } = new();
 
     public string ApiBaseUrl { get; private set; } = string.Empty;
 
@@ -323,10 +329,13 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     /// </summary>
     public async Task CleanupDatabaseAsync()
     {
-        if (_database is null)
-            return;
+        if (_database is not null)
+            await AlertEvaluations.ExcludingAsync(() => EmptyDatabaseAsync(_database));
+    }
 
-        await using var conn = new NpgsqlConnection(_database.SuperuserConnectionString);
+    private async Task EmptyDatabaseAsync(TestDatabase database)
+    {
+        await using var conn = new NpgsqlConnection(database.SuperuserConnectionString);
         await conn.OpenAsync();
 
         // Refuse a stale list outright: a table dropped from the schema otherwise fails every
@@ -420,6 +429,9 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "tracker_definitions",
         "in_app_notifications",
         "settings",
+        "ui_settings",
+        "myfitnesspal_matching_settings",
+        "sample_data_timelines",
         "foods",
         // The v4 records the legacy entries, treatments and profile endpoints decompose into.
         "sensor_glucose",
@@ -454,6 +466,8 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         // show up in a later test's device reads and attributions.
         "patient_devices",
         "devices",
+        // The insulins a test sets give a later test's insulin on board an action time it never set.
+        "patient_insulins",
         // The records the legacy activity endpoint decomposes into, besides state_spans.
         "heart_rates",
         "step_counts",
@@ -510,6 +524,8 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
                     JwtClock)));
                 ContextOpenLog.Register(services);
                 RemoveJobScheduler(services);
+                RemoveSampleDataLiveFeed(services);
+                AlertEvaluations.Install(services);
             });
         });
         factory.UseKestrel(options => options.ListenLocalhost(port));
@@ -528,6 +544,14 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     /// </remarks>
     internal static void RemoveJobScheduler(IServiceCollection services) =>
         services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(JobScheduler)));
+
+    /// <summary>
+    /// Takes <see cref="SampleDataLiveFeedService"/> out of a test host. Once a minute it writes the record tables for
+    /// every seeded demo person, so its writes would race the cleanup's TRUNCATE as the scheduler's did
+    /// (<see cref="RemoveJobScheduler"/>). No integration test needs it.
+    /// </summary>
+    internal static void RemoveSampleDataLiveFeed(IServiceCollection services) =>
+        services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(SampleDataLiveFeedService)));
 
     private static int FreeLoopbackPort()
     {

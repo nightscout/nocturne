@@ -3733,6 +3733,54 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.ToTable("mutation_audit_log");
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.MyFitnessPalMatchingSettingsEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("EnableMatchNotifications")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enable_match_notifications");
+
+                    b.Property<int>("MatchCarbToleranceGrams")
+                        .HasColumnType("integer")
+                        .HasColumnName("match_carb_tolerance_grams");
+
+                    b.Property<int>("MatchCarbTolerancePercent")
+                        .HasColumnType("integer")
+                        .HasColumnName("match_carb_tolerance_percent");
+
+                    b.Property<int>("MatchTimeWindowMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("match_time_window_minutes");
+
+                    b.Property<DateTime>("SysCreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<DateTime>("SysUpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_updated_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_myfitnesspal_matching_settings_tenant_id");
+
+                    b.ToTable("myfitnesspal_matching_settings");
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.OAuthAuthorizationCodeEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4439,6 +4487,266 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.ToTable("passkey_credentials");
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.PeerAddressRuleEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Address")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("address");
+
+                    b.Property<string>("Disposition")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("disposition");
+
+                    b.Property<DateTime>("SysCreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<DateTime>("SysUpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_updated_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Address")
+                        .IsUnique()
+                        .HasDatabaseName("ux_peer_address_rules_address");
+
+                    b.ToTable("peer_address_rules");
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.PeerEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Address")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("address");
+
+                    b.Property<DateTime>("FirstLinkedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_linked_at");
+
+                    b.PrimitiveCollection<int[]>("ProtocolVersions")
+                        .IsRequired()
+                        .HasColumnType("integer[]")
+                        .HasColumnName("protocol_versions");
+
+                    b.Property<DateTime?>("SuspendedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("suspended_at");
+
+                    b.Property<string>("SuspensionReason")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("suspension_reason");
+
+                    b.Property<DateTime>("SysCreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<DateTime>("SysUpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_updated_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Address")
+                        .IsUnique()
+                        .HasDatabaseName("ux_peers_address");
+
+                    b.ToTable("peers");
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.PeerKeyBlockEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("KeyId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("key_id");
+
+                    b.Property<DateTime>("SysCreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("KeyId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_peer_key_blocks_key_id");
+
+                    b.ToTable("peer_key_blocks");
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.PeerKeyEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Algorithm")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("algorithm");
+
+                    b.Property<string>("AnnouncedUnderKeyId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("announced_under_key_id");
+
+                    b.Property<string>("KeyId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("key_id");
+
+                    b.Property<Guid>("PeerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("peer_id");
+
+                    b.Property<DateTime>("PinnedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("pinned_at");
+
+                    b.Property<string>("PublicJwk")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("public_jwk");
+
+                    b.Property<DateTime?>("RetiredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("retired_at");
+
+                    b.Property<DateTime>("SysCreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PeerId", "KeyId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_peer_keys_peer_key_id");
+
+                    b.ToTable("peer_keys");
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.PeerRequestNonceEntity", b =>
+                {
+                    b.Property<Guid>("PeerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("peer_id");
+
+                    b.Property<string>("RequestId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_id");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.HasKey("PeerId", "RequestId")
+                        .HasName("pk_peer_request_nonces");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("ix_peer_request_nonces_expires_at");
+
+                    b.ToTable("peer_request_nonces");
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.PeerSigningKeyEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Algorithm")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("algorithm");
+
+                    b.Property<string>("Announcement")
+                        .HasColumnType("text")
+                        .HasColumnName("announcement");
+
+                    b.Property<string>("KeyId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("key_id");
+
+                    b.Property<byte[]>("ProtectedPrivateKey")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("protected_private_key");
+
+                    b.Property<string>("PublicJwk")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("public_jwk");
+
+                    b.Property<DateTime?>("RetiredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("retired_at");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("sequence");
+
+                    b.Property<DateTime>("SysCreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("KeyId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_peer_signing_keys_key_id");
+
+                    b.HasIndex("Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("ux_peer_signing_keys_sequence");
+
+                    b.ToTable("peer_signing_keys");
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.PeopleViewEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4521,6 +4829,14 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<bool>("AllowOwnerSlugChange")
                         .HasColumnType("boolean")
                         .HasColumnName("allow_owner_slug_change");
+
+                    b.Property<string>("PeerPolicy")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Open")
+                        .HasColumnName("peer_policy");
 
                     b.Property<bool>("RestrictTeamCreationToAdmins")
                         .ValueGeneratedOnAdd()
@@ -4720,6 +5036,49 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.ToTable("recovery_codes");
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.RecreationBlockEntity", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("RecordTable")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("record_table");
+
+                    b.Property<string>("KeyKind")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("key_kind");
+
+                    b.Property<string>("Key")
+                        .HasColumnType("text")
+                        .HasColumnName("key");
+
+                    b.Property<string>("DataSource")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("data_source");
+
+                    b.Property<DateTime>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<string>("Device")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("device");
+
+                    b.Property<Guid?>("WriterGrantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("writer_grant_id");
+
+                    b.HasKey("TenantId", "RecordTable", "KeyKind", "Key");
+
+                    b.ToTable("recreation_blocks");
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.RefreshTokenEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4895,6 +5254,35 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.ToTable("rejected_uploads");
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.RemoteAccountEntity", b =>
+                {
+                    b.Property<Guid>("SubjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subject_id");
+
+                    b.Property<Guid>("PeerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("peer_id");
+
+                    b.Property<Guid>("RemoteSubjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("remote_subject_id");
+
+                    b.Property<DateTime>("SysCreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("SubjectId");
+
+                    b.HasIndex("PeerId", "RemoteSubjectId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_remote_accounts_peer_remote_subject");
+
+                    b.ToTable("remote_accounts");
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.ReportSpecEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5016,6 +5404,58 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.ToTable("roles");
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.SampleDataTimelineEntity", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("ArchetypeKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("archetype_key");
+
+                    b.Property<string>("DataSource")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("data_source");
+
+                    b.Property<DateTime>("FirstDay")
+                        .HasColumnType("date")
+                        .HasColumnName("first_day");
+
+                    b.Property<DateTime>("SeedEnd")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("seed_end");
+
+                    b.Property<DateTime>("SysCreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<DateTime>("SysUpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_updated_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<DateTime>("WrittenThrough")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("written_through");
+
+                    b.Property<string>("ZoneId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("zone_id");
+
+                    b.HasKey("TenantId");
+
+                    b.ToTable("sample_data_timelines");
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.SettingsEntity", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -5040,6 +5480,16 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
                         .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<bool>("DeletedByUser")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("deleted_by_user");
 
                     b.Property<string>("Device")
                         .HasMaxLength(200)
@@ -5080,10 +5530,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTimeOffset?>("SrvCreated")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("srv_created");
-
-                    b.Property<DateTimeOffset?>("SrvModified")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("srv_modified");
 
                     b.Property<DateTime>("SysCreatedAt")
                         .ValueGeneratedOnAdd()
@@ -5839,6 +6285,14 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<bool>("IsSystemSubject")
                         .HasColumnType("boolean")
                         .HasColumnName("is_system_subject");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Local")
+                        .HasColumnName("kind");
 
                     b.Property<DateTime?>("LastLoginAt")
                         .HasColumnType("timestamp with time zone")
@@ -7957,6 +8411,66 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("trusted_devices");
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.UISettingsEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AlarmConfiguration")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("alarm_configuration");
+
+                    b.Property<string>("Algorithm")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("algorithm");
+
+                    b.Property<string>("DataQuality")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("data_quality");
+
+                    b.Property<string>("Devices")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("devices");
+
+                    b.Property<string>("Features")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("features");
+
+                    b.Property<string>("Notifications")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("notifications");
+
+                    b.Property<string>("Services")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("services");
+
+                    b.Property<DateTime>("SysCreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<DateTime>("SysUpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_updated_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_ui_settings_tenant_id");
+
+                    b.ToTable("ui_settings");
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.UserFoodFavoriteEntity", b =>
@@ -12642,6 +13156,15 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.MyFitnessPalMatchingSettingsEntity", b =>
+                {
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.OAuthAuthorizationCodeEntity", b =>
                 {
                     b.HasOne("Nocturne.Infrastructure.Data.Entities.OAuthClientEntity", "Client")
@@ -12767,6 +13290,17 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Navigation("Subject");
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.PeerKeyEntity", b =>
+                {
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.PeerEntity", "Peer")
+                        .WithMany("Keys")
+                        .HasForeignKey("PeerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Peer");
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.PeopleViewEntity", b =>
                 {
                     b.HasOne("Nocturne.Infrastructure.Data.Entities.SubjectEntity", null)
@@ -12796,6 +13330,15 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Navigation("Subject");
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.RecreationBlockEntity", b =>
+                {
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.RefreshTokenEntity", b =>
                 {
                     b.HasOne("Nocturne.Infrastructure.Data.Entities.SubjectEntity", "Subject")
@@ -12816,7 +13359,35 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.RemoteAccountEntity", b =>
+                {
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.PeerEntity", "Peer")
+                        .WithMany()
+                        .HasForeignKey("PeerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.SubjectEntity", "Subject")
+                        .WithOne("RemoteAccount")
+                        .HasForeignKey("Nocturne.Infrastructure.Data.Entities.RemoteAccountEntity", "SubjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Peer");
+
+                    b.Navigation("Subject");
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.ReportSpecEntity", b =>
+                {
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.SampleDataTimelineEntity", b =>
                 {
                     b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
                         .WithMany()
@@ -13571,6 +14142,15 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Navigation("Subject");
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.UISettingsEntity", b =>
+                {
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.UserFoodFavoriteEntity", b =>
                 {
                     b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
@@ -13969,6 +14549,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Navigation("RefreshTokens");
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.PeerEntity", b =>
+                {
+                    b.Navigation("Keys");
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.RoleEntity", b =>
                 {
                     b.Navigation("SubjectRoles");
@@ -13988,6 +14573,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Navigation("PasskeyCredentials");
 
                     b.Navigation("RefreshTokens");
+
+                    b.Navigation("RemoteAccount");
 
                     b.Navigation("SubjectRoles");
 

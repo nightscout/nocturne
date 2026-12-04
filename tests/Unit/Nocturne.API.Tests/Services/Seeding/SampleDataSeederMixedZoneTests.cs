@@ -7,10 +7,8 @@ using Moq;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Seeding;
 using Nocturne.Core.Contracts.Audit;
-using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
@@ -44,7 +42,7 @@ public class SampleDataSeederMixedZoneTests : IDisposable
     private static readonly TimeZoneInfo AucklandZone = TimeZoneInfo.FindSystemTimeZoneById(Auckland);
 
     private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
-    private readonly List<Entry> _entries = [];
+    private readonly RecordingHistoryWriter _history = new();
     private readonly List<SleepSession> _sleep = [];
     private readonly List<Treatment> _deviceChanges = [];
     private readonly FakeTimeProvider _time = new(Instant);
@@ -60,17 +58,7 @@ public class SampleDataSeederMixedZoneTests : IDisposable
         var entries = new Mock<IEntryService>();
         entries
             .Setup(e => e.CreateEntriesAsync(It.IsAny<IEnumerable<Entry>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Entry> batch, WriteOrigin _, CancellationToken _) =>
-            {
-                var written = batch.ToList();
-                _entries.AddRange(written);
-                return new BulkWrite<Entry>(written, 0);
-            });
-
-        var statuses = new Mock<IDeviceStatusService>();
-        statuses
-            .Setup(d => d.ImportDeviceStatusesAsync(It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new DecompositionResult());
+            .ReturnsAsync((IEnumerable<Entry> batch, WriteOrigin _, CancellationToken _) => new BulkWrite<Entry>(batch.ToList(), 0));
 
         var sleep = new Mock<ISleepService>();
         sleep
@@ -101,13 +89,11 @@ public class SampleDataSeederMixedZoneTests : IDisposable
             entries.Object,
             treatments.Object,
             sleep.Object,
-            Mock.Of<IHeartRateService>(),
-            Mock.Of<IStepCountService>(),
             Mock.Of<ITrackerRepository>(),
             new AlertRuleRepository(_db.ContextFactory.AsNocturneFactory(), _time),
             Mock.Of<IRuleScopeClassifier>(),
             Mock.Of<IProfileWriteService>(),
-            statuses.Object,
+            _history,
             Mock.Of<ICompressionLowDetectionService>(),
             Mock.Of<ICompressionLowService>(),
             Mock.Of<ICompressionLowRepository>(),
@@ -150,7 +136,7 @@ public class SampleDataSeederMixedZoneTests : IDisposable
 
         await SeedAsync(days: 3);
 
-        var primary = _entries
+        var primary = _history.Chunks.SelectMany(c => c.Entries)
             .Where(e => e.Type == "sgv" && e.Device == DemoCoverageSeeds.PrimaryCgmSerial)
             .Select(e => e.Mills)
             .ToList();
@@ -231,7 +217,7 @@ public class SampleDataSeederMixedZoneTests : IDisposable
         (await db.BodyWeights.AnyAsync(w => w.SyncIdentifier == "demo-weight-2026-03-15"))
             .Should().BeFalse("it is still Saturday on the host");
         (await db.BodyWeights.AnyAsync(w => w.SyncIdentifier == "demo-weight-2026-03-08")).Should().BeTrue();
-        var primary = _entries.Where(e => e.Type == "sgv" && e.Device == DemoCoverageSeeds.PrimaryCgmSerial).ToList();
+        var primary = _history.Chunks.SelectMany(c => c.Entries).Where(e => e.Type == "sgv" && e.Device == DemoCoverageSeeds.PrimaryCgmSerial).ToList();
         DateTimeOffset.FromUnixTimeMilliseconds(primary.Max(e => e.Mills)).UtcDateTime
             .Should().Be(new DateTime(2026, 3, 14, 19, 55, 0, DateTimeKind.Utc));
     }

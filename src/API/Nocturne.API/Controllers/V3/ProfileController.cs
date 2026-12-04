@@ -144,6 +144,7 @@ public class ProfileController : BaseV3Controller<Profile>
     [NightscoutEndpoint("/api/v3/profile/{id}")]
     [ProducesResponseType(typeof(V3Envelope<object>), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
     [ProducesResponseType(500)]
     [RequireScope(Scope.TherapyRead)]
     [ErrorEnvelope]
@@ -161,13 +162,7 @@ public class ProfileController : BaseV3Controller<Profile>
         var profile = await _projectionService.GetProfileByIdAsync(id, cancellationToken);
 
         if (profile == null)
-        {
-            return CreateV3ErrorResponse(
-                404,
-                "Profile not found",
-                $"Profile with ID '{id}' was not found"
-            );
-        }
+            return await ProfileMissingAsync(id, cancellationToken);
 
         var parameters = ParseV3QueryParameters(readSort: false); // Apply field selection if specified
         var result = ApplyFieldSelection(new[] { ToV3Document(profile, profile.Id) }, parameters.Fields)
@@ -247,6 +242,7 @@ public class ProfileController : BaseV3Controller<Profile>
     [NightscoutEndpoint("/api/v3/profile/{id}")]
     [ProducesResponseType(200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
@@ -283,13 +279,7 @@ public class ProfileController : BaseV3Controller<Profile>
         );
 
         if (updatedProfile == null)
-        {
-            return CreateV3ErrorResponse(
-                404,
-                "Profile not found",
-                $"Profile with ID '{id}' was not found"
-            );
-        }
+            return await ProfileMissingAsync(id, cancellationToken);
 
         _logger.LogDebug("Successfully updated profile with ID {Id}", id);
 
@@ -300,8 +290,12 @@ public class ProfileController : BaseV3Controller<Profile>
     /// Delete a profile by ID
     /// </summary>
     /// <param name="id">Profile ID to delete</param>
+    /// <param name="permanent"><c>true</c> to erase the profile rather than keep it as deleted.</param>
+    /// <param name="tombstones">The tombstones of deleted documents.</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200}</c> on success</returns>
+    /// <response code="200">The profile was deleted, deleted again, or erased.</response>
+    /// <response code="404">No profile was stored under the id, or it was erased.</response>
     [HttpDelete("{id}")]
     [Authorize]
     [RequireScope(Scope.TherapyReadWrite)]
@@ -310,32 +304,24 @@ public class ProfileController : BaseV3Controller<Profile>
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
-    public async Task<ActionResult> DeleteProfile(
+    public Task<ActionResult> DeleteProfile(
         string id,
+        [FromQuery] string? permanent,
+        [FromServices] ITombstoneStore tombstones,
         CancellationToken cancellationToken = default
-    )
-    {
-        _logger.LogDebug(
-            "V3 profile delete endpoint requested for ID {Id} from {RemoteIpAddress}",
-            id,
-            HttpContext?.GetClientAddress() ?? "unknown"
-        );
+    ) =>
+        V3DeleteAsync(
+            tombstones,
+            V3Collection.Profile,
+            permanent,
+            ct => _writeService.DeleteProfileAsync(id, ct),
+            ct => _projectionService.GetProfileTombstonesAsync(id, ct),
+            "Profile not found",
+            $"Profile with ID '{id}' was not found",
+            cancellationToken);
 
-        var deleted = await _writeService.DeleteProfileAsync(id, cancellationToken);
-
-        if (!deleted)
-        {
-            return CreateV3ErrorResponse(
-                404,
-                "Profile not found",
-                $"Profile with ID '{id}' was not found"
-            );
-        }
-
-        _logger.LogDebug("Successfully deleted profile with ID {Id}", id);
-
-        return CreateV3DeleteResponse();
-    }
+    private Task<ActionResult> ProfileMissingAsync(string id, CancellationToken ct) =>
+        V3MissingAsync(_projectionService.GetProfileTombstonesAsync(id, ct), "Profile not found", $"Profile with ID '{id}' was not found");
 
     /// <summary>
     /// Process profile for creation/update (date parsing, validation, etc.)

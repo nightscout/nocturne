@@ -31,6 +31,7 @@ public class RequireInteractiveSessionTests
     {
         { typeof(DirectGrantController), nameof(DirectGrantController.Create) },
         { typeof(DirectGrantController), nameof(DirectGrantController.List) },
+        { typeof(DirectGrantController), nameof(DirectGrantController.GetScopeOptions) },
         { typeof(DirectGrantController), nameof(DirectGrantController.Revoke) },
         { typeof(DirectGrantController), nameof(DirectGrantController.Keep) },
 
@@ -97,6 +98,7 @@ public class RequireInteractiveSessionTests
         { typeof(TeamsController), nameof(TeamsController.GetMyTeams) },
         { typeof(TeamsController), nameof(TeamsController.CreateTeam) },
         { typeof(TeamsController), nameof(TeamsController.GetTeam) },
+        { typeof(TeamsController), nameof(TeamsController.GetTeamPersonStaff) },
         { typeof(TeamsController), nameof(TeamsController.RenameTeam) },
         { typeof(TeamsController), nameof(TeamsController.RemoveManager) },
         { typeof(TeamsController), nameof(TeamsController.CreateManagerInvite) },
@@ -115,9 +117,8 @@ public class RequireInteractiveSessionTests
         { typeof(TeamsController), nameof(TeamsController.CreateGroup) },
         { typeof(TeamsController), nameof(TeamsController.RenameGroup) },
         { typeof(TeamsController), nameof(TeamsController.DeleteGroup) },
-        { typeof(TeamsController), nameof(TeamsController.AddGroupPerson) },
         { typeof(TeamsController), nameof(TeamsController.RemoveGroupPerson) },
-        { typeof(TeamsController), nameof(TeamsController.AddGroupStaff) },
+        { typeof(TeamsController), nameof(TeamsController.AddGroupMembers) },
         { typeof(TeamsController), nameof(TeamsController.RemoveGroupStaff) },
         { typeof(TeamsController), nameof(TeamsController.SetStaffReach) },
 
@@ -173,6 +174,7 @@ public class RequireInteractiveSessionTests
             [AuthType.Guest] = false,
             [AuthType.InstanceKey] = false,
             [AuthType.PlatformAccess] = false,
+            [AuthType.RemoteSession] = false,
         };
 
     public static TheoryData<AuthType> CredentialTypes => new(Enum.GetValues<AuthType>());

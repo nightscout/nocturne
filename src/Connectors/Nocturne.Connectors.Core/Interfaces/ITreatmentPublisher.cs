@@ -47,20 +47,24 @@ public interface ITreatmentPublisher
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestTreatmentTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The newest record <paramref name="source"/> has stored of the one treatment type
     /// <paramref name="type"/> lands as, or <c>null</c> when it has stored none. Unlike
-    /// <see cref="GetLatestTreatmentTimestampAsync(string, CancellationToken)"/>, which answers
+    /// <see cref="GetLatestTreatmentTimestampAsync(string, DateTime, CancellationToken)"/>, which answers
     /// for every treatment type at once, a sibling type's newer record cannot stand in for it.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="type"/> is not a treatment type.</exception>
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestTreatmentTimestampAsync(
         SyncDataType type,
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default);
 
     /// <summary>

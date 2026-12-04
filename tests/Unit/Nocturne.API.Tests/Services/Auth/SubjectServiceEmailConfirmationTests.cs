@@ -294,7 +294,7 @@ public class SubjectServiceEmailConfirmationTests : IDisposable
         var subjectId = Guid.CreateVersion7();
         var identity = new SubjectOidcIdentity { Id = Guid.CreateVersion7(), SubjectId = subjectId, OidcSubjectId = "ext-1", Issuer = Issuer };
         var record = new SubjectRecord(
-            subjectId, "alice", null, "Mine@example.test", Earlier, null, true, false, false, false,
+            subjectId, "alice", null, "Mine@example.test", Earlier, null, true, false, false, Nocturne.Core.Models.Authorization.SubjectKind.Local, false,
             "Approved", null, null, null, null, Earlier, Earlier, null, []);
         var repository = new Mock<ISubjectRepository>();
         repository

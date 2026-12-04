@@ -96,7 +96,7 @@ public class CompressionLowServiceTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         var context = new NocturneDbContext(options) { TenantId = TenantId };
-        var uiSettings = new UISettingsService(context.AsFactory(), TimeProvider.System, NullLogger<UISettingsService>.Instance);
+        var uiSettings = new UISettingsService(context.AsFactory(), NullLogger<UISettingsService>.Instance);
         await context.DisposeAsync();
 
         var sut = new CompressionLowService(

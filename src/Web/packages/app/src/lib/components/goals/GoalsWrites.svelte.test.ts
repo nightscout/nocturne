@@ -43,46 +43,30 @@ const calls = vi.hoisted(() => ({
   factReads: 0,
 }));
 
-vi.mock("#lib/api/generated/goals.generated.remote.js", () => ({
-  getGoals: () => ({
-    get current() {
-      return goals.data;
+vi.mock("#lib/api/generated/goals.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getGoals: () => remoteQuery(() => goals.data),
+    getGoalFacts: () => {
+      calls.factReads++;
+      return remoteQuery(() => facts.data);
     },
-    error: undefined,
-  }),
-  getGoalFacts: () => {
-    calls.factReads++;
-    return {
-      get current() {
-        return facts.data;
-      },
-      error: undefined,
-    };
-  },
-  getGoalFigure: (request: (typeof calls.figures)[number]) => {
-    calls.figures.push(request);
-    return {
-      get current() {
-        return figure.data;
-      },
-      error: undefined,
-    };
-  },
-  createGoal: calls.create,
-  proposeNextStep: calls.next,
-  acceptGoal: calls.accept,
-  declineGoal: calls.decline,
-  retireGoal: calls.retire,
-}));
+    getGoalFigure: (request: (typeof calls.figures)[number]) => {
+      calls.figures.push(request);
+      return remoteQuery(() => figure.data);
+    },
+    createGoal: calls.create,
+    proposeNextStep: calls.next,
+    acceptGoal: calls.accept,
+    declineGoal: calls.decline,
+    retireGoal: calls.retire,
+  };
+});
 
-vi.mock("#lib/api/goal-trajectory.remote.js", () => ({
-  getGoalTrajectory: () => ({
-    get current() {
-      return trajectory.data;
-    },
-    error: undefined,
-  }),
-}));
+vi.mock("#lib/api/goal-trajectory.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return { getGoalTrajectory: () => remoteQuery(() => trajectory.data) };
+});
 
 import GoalsPage from "./GoalsPage.svelte";
 
@@ -265,6 +249,23 @@ describe("the goal editor", () => {
     expect(calls.figures, "no figure is read before a fact is chosen").toHaveLength(0);
   });
 
+  it("names a preset over one day with day, not days", async () => {
+    const listed = makeFacts();
+    const [general] = listed.presets;
+    facts.data = {
+      ...listed,
+      presets: [{ ...general, goals: [{ ...general.goals[0], days: 1 }] }],
+    };
+    goals.data = makeGoals([], owner);
+    render(GoalsPage);
+    const sheet = await openEditor();
+
+    const presets = sheet.getByTestId("goal-preset").elements();
+    expect(
+      presets.map((preset) => preset.textContent?.replace(/\s+/g, " ").trim())
+    ).toEqual(["Time in consensus range At least 70%, last 1 day"]);
+  });
+
   it("shows a fact the reader cannot check as not available, with the reason", async () => {
     goals.data = makeGoals([], owner);
     render(GoalsPage);
@@ -441,8 +442,12 @@ describe("the goal editor", () => {
     await sheet.getByTestId("goal-preset").first().click();
 
     const preview = sheet.getByTestId("goal-preview");
-    await expect.element(preview).toHaveTextContent("Time in consensus range, 70-180 mg/dL, last 14 days");
-    await expect.element(preview.getByTestId("goal-preview-value")).toHaveTextContent("54");
+    await expect
+      .element(preview)
+      .toHaveTextContent("Time in consensus range, 70–180 mg/dL, last 14 days");
+    await expect
+      .element(preview.getByTestId("goal-preview-value"))
+      .toHaveTextContent("54");
     await expect.element(preview).toHaveTextContent("% now");
     await expect.element(preview.getByTestId("goal-pin")).toHaveAttribute("data-head", "dashed");
     await expect.element(preview.getByTestId("goal-preview-rule")).toHaveTextContent("At least 70%");
@@ -557,6 +562,24 @@ describe("the next step of a goal", () => {
     expect(calls.create).not.toHaveBeenCalled();
   });
 
+  it("names a goal over one day with day, not days, in the choices and the preview", async () => {
+    goals.data = makeGoals([makeGoal({ id: TIR, days: 1 })], owner);
+    render(GoalsPage);
+
+    await page.getByRole("button", { name: "Set the next step" }).click();
+    const sheet = editor("Set the next step");
+
+    await expect
+      .element(sheet.getByRole("radio", { name: "1 day", exact: true }))
+      .toBeChecked();
+    await expect
+      .element(sheet.getByRole("radio", { name: "14 days", exact: true }))
+      .not.toBeChecked();
+    await expect
+      .element(sheet.getByTestId("goal-preview"))
+      .toHaveTextContent(/last 1 day\b/);
+  });
+
   it("is a proposal for a reader who is not an owner, and shows a 409 where the reader acted", async () => {
     goals.data = makeGoals([makeGoal({ id: TIR })], proposer);
     calls.next.mockRejectedValue(rejection(409, { code: "goal_predecessor_replaced" }));
@@ -662,7 +685,7 @@ describe("a proposal", () => {
     await expect
       .element(page.getByTestId("goal-proposal"))
       .toHaveTextContent(
-        "Dr. Lena Ortiz proposed the next step of the goal for Time in consensus range, 70-180 mg/dL (at least 60%). The next step is at least 65%, for the last 14 days."
+        "Dr. Lena Ortiz proposed the next step of the goal for Time in consensus range, 70–180 mg/dL (at least 60%). The next step is at least 65%, for the last 14 days."
       );
   });
 
@@ -676,7 +699,7 @@ describe("a proposal", () => {
     await expect
       .element(confirm)
       .toHaveTextContent(
-        "Time in consensus range, 70-180 mg/dL: At least 65%. The goal in force (at least 60%) moves to Past goals. Its record stays."
+        "Time in consensus range, 70–180 mg/dL: At least 65%. The goal in force (at least 60%) moves to Past goals. Its record stays."
       );
     expect(calls.accept).not.toHaveBeenCalled();
 

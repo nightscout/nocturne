@@ -187,7 +187,11 @@ public sealed record CustomReportField(
     [property: Required] bool Setting);
 
 /// <summary>A kind of panel that may show a dataset, and the fields it shows when it names none.</summary>
-public sealed record CustomReportDatasetPanelKind([property: Required] string Name, [property: Required] IReadOnlyList<string> Columns);
+/// <param name="OnRequest">The fields it shows only when it names them (<c>ReportField.OnRequest</c>), apart from <paramref name="Columns"/>.</param>
+public sealed record CustomReportDatasetPanelKind(
+    [property: Required] string Name,
+    [property: Required] IReadOnlyList<string> Columns,
+    [property: Required] IReadOnlyList<string> OnRequest);
 
 /// <summary>A mark that may draw a dataset.</summary>
 /// <param name="DefaultBindings">The bindings a new layer starts with, as the validator normalises them.</param>
@@ -352,7 +356,9 @@ internal sealed class ReportCatalogue(
             [.. dataset.Marks.SelectMany(ReportMarks.XKinds).Distinct()
                 .Where(k => chartFields.Any(f => f.AxisKind == k)).Select(EnumWireNames<ReportXKind>.Of)],
             [.. dataset.PanelKinds.Select(k => new CustomReportDatasetPanelKind(
-                EnumWireNames<ReportPanelKind>.Of(k), [.. dataset.FieldsFor(k).Where(f => !f.Companion && !f.OnRequest).Select(f => f.Name)]))],
+                EnumWireNames<ReportPanelKind>.Of(k),
+                [.. dataset.FieldsFor(k).Where(f => !f.Companion && !f.OnRequest).Select(f => f.Name)],
+                [.. dataset.FieldsFor(k).Where(f => !f.Companion && f.OnRequest).Select(f => f.Name)]))],
             [.. dataset.Marks.Select(m => new CustomReportDatasetMark(EnumWireNames<ReportMark>.Of(m), DefaultBindings(dataset, m, useMmol), Slots(dataset, m)))],
             dataset.DefaultRange.TotalHours,
             dataset.MaxRange.TotalHours,

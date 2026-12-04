@@ -28,6 +28,7 @@
   import * as Tabs from "#lib/components/ui/tabs/index.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { formatNumber } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import GoalEditor from "./GoalEditor.svelte";
   import GoalProposalAnswer from "./GoalProposalAnswer.svelte";
   import GoalProposals from "./GoalProposals.svelte";
@@ -173,7 +174,10 @@
                 <CardHeader>
                   <CardTitle>
                     <h2 class="leading-snug text-balance">
-                      {selectedGoal.label}, last {formatNumber(selectedGoal.days)} days, each week
+                      {selectedGoal.label}, last {plural(selectedGoal.days, [
+                        "# day",
+                        "# days",
+                      ])}, each week
                     </h2>
                   </CardTitle>
                   {#if !unchecked}

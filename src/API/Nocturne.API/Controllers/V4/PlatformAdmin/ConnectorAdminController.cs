@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Controllers.V4.Base;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Core.Models;
@@ -89,7 +90,7 @@ public class ConnectorAdminController : ControllerBase
         CancellationToken ct)
     {
         if (new SyncRequest { From = request.From, To = DateTime.UtcNow }.WindowError() is { } windowError)
-            return Problem(detail: windowError, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(windowError);
 
         _logger.LogInformation(
             "Platform admin cursor reset requested for tenant {TenantId} (from {From})",

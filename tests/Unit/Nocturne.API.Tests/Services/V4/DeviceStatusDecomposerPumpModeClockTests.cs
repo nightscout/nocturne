@@ -968,6 +968,38 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     }
 
     /// <summary>
+    /// A Manual span another source stored in another case is Manual: the Manual transition finds it open and
+    /// writes nothing.
+    /// </summary>
+    [Theory]
+    [InlineData("manual")]
+    [InlineData("MANUAL")]
+    public async Task ASwitchToManual_FindsAManualSpanStoredInAnotherCaseOpen_AndWritesNothing(string stored)
+    {
+        await StoreSpanAsync(T.AddHours(-1), "stored", stored, T.AddHours(-1));
+
+        var result = await FoldAsync(T, Mode("manual", T, PumpModeState.Manual));
+
+        WritesNoSpan(result);
+        (await ModeSpansAsync()).Should().Equal([(stored, T.AddHours(-1), (DateTime?)null)]);
+    }
+
+    /// <summary>A mode of another name stored in another case is ended by a switch to Manual, as in the case the fold writes.</summary>
+    [Fact]
+    public async Task ASwitchToManual_EndsAnOpenModeOfAnotherNameStoredInAnotherCase()
+    {
+        await StoreSpanAsync(T.AddHours(-1), "stored", "automatic", T.AddHours(-1));
+
+        await FoldAsync(T, Mode("manual", T, PumpModeState.Manual));
+
+        (await ModeSpansAsync()).Should().BeEquivalentTo(
+        [
+            ("automatic", T.AddHours(-1), (DateTime?)T),
+            ("Manual", T, (DateTime?)null),
+        ]);
+    }
+
+    /// <summary>
     /// A loop mode then Manual leave one history whether the fold writes the two modes or another source
     /// writes their spans and the store ends the first. The fold writes only Automatic and Manual; a Limited
     /// span another source wrote follows the same line through the store.
@@ -1216,15 +1248,19 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         ], WriteOrigin.Live);
     }
 
+    private Task StoreSpanAsync(
+        DateTime arrivedAt, string id, PumpModeState state, DateTime start, string source = "other") =>
+        StoreSpanAsync(arrivedAt, id, state.ToString(), start, source);
+
     /// <summary>Stores an open pump-mode span arriving at <paramref name="arrivedAt"/>, written apart from the fold, as another source writes one.</summary>
     private async Task StoreSpanAsync(
-        DateTime arrivedAt, string id, PumpModeState state, DateTime start, string source = "other")
+        DateTime arrivedAt, string id, string state, DateTime start, string source = "other")
     {
         _clock.AdjustTime(new DateTimeOffset(arrivedAt));
         await _spans.UpsertStateSpanAsync(new StateSpan
         {
             Category = StateSpanCategory.PumpMode,
-            State = state.ToString(),
+            State = state,
             StartTimestamp = start,
             Source = source,
             OriginalId = id,

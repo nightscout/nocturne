@@ -11,12 +11,12 @@ namespace Nocturne.Connectors.Tandem.Mappers;
 /// Mirrors <c>tconnectsync</c>'s <c>process_alarm.py</c> and <c>process_cgm_alert.py</c>, including
 /// the skipped resume-pump alarms and Dexcom out-of-range alerts.
 /// </summary>
-public sealed class TandemSystemEventMapper(ILogger logger, TandemTimeResolver time)
+public sealed class TandemSystemEventMapper(ILogger logger, TandemPumpClock clock)
 {
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<TandemConnectorConfiguration>();
 
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-    private readonly TandemTimeResolver _time = time ?? throw new ArgumentNullException(nameof(time));
+    private readonly TandemPumpClock _clock = clock ?? throw new ArgumentNullException(nameof(clock));
 
     private static readonly HashSet<string> SkippedAlarms =
         ["RESUME_PUMP_ALARM", "RESUME_PUMP_ALARM2"];
@@ -82,7 +82,7 @@ public sealed class TandemSystemEventMapper(ILogger logger, TandemTimeResolver t
             Category = category,
             Code = code?.ToString(),
             Description = description,
-            Mills = _time.ToUtc(ev.RawTimestampSeconds).ToMills(),
-            OriginalId = LegacyIds.Of("sysevent", ev.SeqNum),
+            Mills = _clock.ToUtc(ev).ToMills(),
+            OriginalId = LegacyIds.Of("sysevent", TandemMapHelpers.EventKey(ev)),
         };
 }

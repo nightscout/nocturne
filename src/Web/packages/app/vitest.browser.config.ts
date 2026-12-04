@@ -5,6 +5,13 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vitest/config";
 import { exclude } from "./coverage-sources.js";
 
+// Vite retries a busy port but rethrows EACCES, which Windows answers for a port in a range it
+// excludes, so a local run can name a port it knows is free (scripts/test-gate.sh does).
+const browserApiPort = Number.parseInt(
+  process.env.VITEST_BROWSER_API_PORT ?? "",
+  10
+);
+
 export default defineConfig({
   plugins: [
     svelte({ preprocess: vitePreprocess(), compilerOptions: { experimental: { async: true } } }),
@@ -47,6 +54,9 @@ export default defineConfig({
       // Always headless: the default follows process.env.CI and opens a visible window locally.
       headless: true,
       instances: [{ browser: "chromium" }],
+      ...(Number.isInteger(browserApiPort)
+        ? { api: { port: browserApiPort } }
+        : {}),
     },
     alias: {
       // Before `$app/env`, which would otherwise match them as a prefix.

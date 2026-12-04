@@ -211,7 +211,7 @@ describe("AttentionReasons", () => {
     await expect.element(flag).toHaveTextContent(/Own range 70\D+180 mg\/dL/);
     const team = page.getByTestId("attention-rule-team");
     await expect.element(team).toHaveTextContent("Team: Ward 4");
-    expect(team.element().getAttribute("href")).toBe(`/settings/teams/${ward.id}`);
+    expect(team.element().getAttribute("href")).toBe("/people/rules");
     expect(flag.element().querySelector("span.font-medium")).not.toBeNull();
     expect(flag.element().querySelector('[data-slot="badge"]')).toBeNull();
   });

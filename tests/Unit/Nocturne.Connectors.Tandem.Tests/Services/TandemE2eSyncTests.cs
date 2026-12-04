@@ -12,6 +12,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Tandem.Configurations;
+using Nocturne.Connectors.Tandem.Models;
 using Nocturne.Connectors.Tandem.Services;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Core.Contracts.Connectors;
@@ -639,6 +640,197 @@ public class TandemE2eSyncTests
             .Path.Should().Contain("endDate=2026-05-16T23%3A59%3A59Z");
     }
 
+    private const string PositionKey = "position:e2e-device-assignment-id";
+
+    /// <summary>A daily basal event (device status) the pump wrote on 2026-05-15.</summary>
+    private const string DailyBasalEvent = """
+        {"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": 81, "sequenceGroup": 0, "sequenceNumber": 447000, "pumpDateTime": "2026-05-15T00:00:00", "eventProperties": {}, "estimatedDateTime": "2026-05-15T00:00:00Z"},
+        """;
+
+    private static Mock<ILogger<TandemConnectorService>> LoggerAtEveryLevel()
+    {
+        var logger = new Mock<ILogger<TandemConnectorService>>();
+        logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+        return logger;
+    }
+
+    private static void VerifyLogged(
+        Mock<ILogger<TandemConnectorService>> logger, LogLevel level, string text, Times? times = null) =>
+        logger.Verify(
+            l => l.Log(
+                level, It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((state, _) => $"{state}".Contains(text)),
+                It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            times ?? Times.Once());
+
+    /// <summary>
+    /// Records stored from a pump clock that ran a month ahead do not move the start: the run starts
+    /// from the newest stored record dated before now.
+    /// </summary>
+    [Fact]
+    public async Task Stored_records_dated_ahead_of_now_do_not_move_the_start()
+    {
+        var fixture = new Fixture(
+            latestEntry: Utc(2026, 5, 16, 0, 0, 0),
+            latestTreatment: Utc(2026, 5, 16, 0, 0, 0),
+            misdated: Utc(2026, 6, 20, 0, 0, 0),
+            clock: new FakeTimeProvider(new DateTimeOffset(2026, 5, 18, 12, 0, 0, TimeSpan.Zero)));
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+
+        fixture.Requests.Should().ContainSingle(r => r.Path.Contains("/pump-logs/"))
+            .Which.Path.Should().Contain("startDate=2026-05-15T00%3A00%3A00Z");
+    }
+
+    /// <summary>
+    /// A pump whose newest event is after now is read only up to now, and the events it stamped
+    /// after now and the tolerance are counted in one warning and not published.
+    /// </summary>
+    [Fact]
+    public async Task Pump_events_dated_ahead_of_now_are_counted_and_not_published()
+    {
+        var logger = LoggerAtEveryLevel();
+        var fixture = new Fixture(
+            clock: new FakeTimeProvider(new DateTimeOffset(2026, 5, 16, 4, 0, 0, TimeSpan.Zero)),
+            logger: logger.Object);
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+
+        fixture.Requests.Should().ContainSingle(r => r.Path.Contains("/pump-logs/"))
+            .Which.Path.Should().Contain("endDate=2026-05-16T23%3A59%3A59Z");
+        fixture.Publisher.DeviceEvents.Select(e => e.LegacyId)
+            .Should().BeEquivalentTo("tandem_devent_448073", "tandem_devent_448074");
+        VerifyLogged(logger, LogLevel.Warning, "2 pump events are dated after 2026-05-16 04:05 UTC");
+    }
+
+    [Fact]
+    public async Task A_pump_event_dated_at_the_tolerance_is_published()
+    {
+        var fixture = new Fixture(clock: new FakeTimeProvider(new DateTimeOffset(2026, 5, 16, 3, 45, 59, TimeSpan.Zero)));
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+
+        fixture.Publisher.DeviceEvents.Select(e => e.LegacyId)
+            .Should().BeEquivalentTo("tandem_devent_448073", "tandem_devent_448074");
+    }
+
+    [Fact]
+    public async Task A_repeat_run_publishes_the_pump_status_under_the_same_id()
+    {
+        var fixture = new Fixture(pumpLogsJson: PumpLogsJson.Replace("\"events\": [", "\"events\": [\n" + DailyBasalEvent));
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+
+        fixture.Publisher.DeviceStatuses.Select(s => s.Id)
+            .Should().Equal(
+                "tandem_devicestatus_e2e-device-assignment-id_447000",
+                "tandem_devicestatus_e2e-device-assignment-id_447000");
+    }
+
+    [Fact]
+    public async Task A_run_keeps_the_highest_sequence_it_published_as_the_pumps_position()
+    {
+        var fixture = new Fixture(clock: new FakeTimeProvider(new DateTimeOffset(2026, 5, 16, 4, 0, 0, TimeSpan.Zero)));
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+
+        fixture.State.Vendor[PositionKey].Deserialize<TandemPosition>()
+            .Should().Be(new TandemPosition(0, 448074, Utc(2026, 5, 16, 3, 50, 59)));
+    }
+
+    [Fact]
+    public async Task A_stored_position_below_the_watermarks_is_where_the_run_starts()
+    {
+        var fixture = new Fixture(latestEntry: Utc(2026, 5, 17, 0, 0, 0), latestTreatment: Utc(2026, 5, 17, 0, 0, 0));
+        fixture.State.Vendor[PositionKey] =
+            JsonSerializer.SerializeToNode(new TandemPosition(0, 448074, Utc(2026, 5, 15, 12, 0, 0)))!;
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+
+        fixture.Requests.First(r => r.Path.Contains("/pump-logs/"))
+            .Path.Should().Contain("startDate=2026-05-15T00%3A00%3A00Z");
+    }
+
+    /// <summary>The position moves only forward in the pump's sequence: by group first, then by number.</summary>
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    public async Task A_run_moves_the_position_only_past_the_stored_one(long eventGroup, bool moves)
+    {
+        var fixture = new Fixture(pumpLogsJson: PumpLogsJson.Replace("\"sequenceGroup\": 0", $"\"sequenceGroup\": {eventGroup}"));
+        var stored = new TandemPosition(0, 999999, Utc(2026, 5, 18, 0, 0, 0));
+        fixture.State.Vendor[PositionKey] = JsonSerializer.SerializeToNode(stored)!;
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+
+        fixture.State.Vendor[PositionKey].Deserialize<TandemPosition>().Should().Be(
+            moves ? new TandemPosition(1, 456952, Utc(2026, 5, 18, 14, 19, 55)) : stored);
+    }
+
+    [Fact]
+    public async Task A_run_whose_publish_failed_keeps_no_position()
+    {
+        var fixture = new Fixture(PumperWithSettings(basalRate: 1000));
+        fixture.Publisher.FailProfiles = true;
+
+        (await fixture.RunAsync()).Success.Should().BeFalse();
+
+        fixture.Publisher.TempBasals.Should().NotBeEmpty();
+        fixture.State.Vendor.Should().NotContainKey(PositionKey);
+    }
+
+    /// <summary>
+    /// A pump whose history begins after now gives a run nothing to fetch, and the run says so as a
+    /// warning rather than as a quiet success.
+    /// </summary>
+    [Fact]
+    public async Task A_run_that_starts_after_now_warns_that_it_has_nothing_to_sync()
+    {
+        var logger = LoggerAtEveryLevel();
+        var fixture = new Fixture(
+            clock: new FakeTimeProvider(new DateTimeOffset(2026, 5, 10, 0, 0, 0, TimeSpan.Zero)),
+            logger: logger.Object);
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+
+        fixture.Requests.Should().NotContain(r => r.Path.Contains("/pump-logs/"));
+        VerifyLogged(logger, LogLevel.Warning, "after now");
+    }
+
+    [Fact]
+    public async Task A_run_that_starts_at_now_does_not_warn()
+    {
+        var logger = LoggerAtEveryLevel();
+        var fixture = new Fixture(
+            clock: new FakeTimeProvider(new DateTimeOffset(2026, 5, 14, 4, 1, 0, TimeSpan.Zero)),
+            logger: logger.Object);
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+
+        fixture.Requests.Should().NotContain(r => r.Path.Contains("/pump-logs/"));
+        VerifyLogged(logger, LogLevel.Warning, "after now", Times.Never());
+        VerifyLogged(logger, LogLevel.Information, "Nothing to sync for device");
+    }
+
+    [Fact]
+    public async Task A_run_with_nothing_to_sync_before_now_does_not_warn()
+    {
+        var logger = LoggerAtEveryLevel();
+        var fixture = new Fixture(
+            latestEntry: Utc(2026, 5, 19, 0, 0, 0),
+            latestTreatment: Utc(2026, 5, 19, 0, 0, 0),
+            logger: logger.Object);
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+
+        logger.Verify(
+            l => l.Log(
+                LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+                It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Never);
+    }
+
     /// <summary>
     /// A bounded re-import asks the pump for a day either side of the window it was given, so the
     /// events that complete a record at each edge are in hand; the day-granular endpoint means that
@@ -1006,6 +1198,34 @@ public class TandemE2eSyncTests
     }
 
     [Fact]
+    public async Task A_state_store_that_is_down_lets_the_run_resume_from_stored_records()
+    {
+        var logger = LoggerAtEveryLevel();
+        var fixture = new Fixture(
+            stateOnRead: _ => throw new ConnectorStoreUnavailableException("connection refused", new InvalidOperationException()),
+            logger: logger.Object);
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+
+        fixture.Requests.Should().Contain(r => r.Path.Contains("/pump-logs/"));
+        VerifyLogged(logger, LogLevel.Warning, "Could not read the pump position");
+    }
+
+    [Fact]
+    public async Task A_state_store_that_is_down_keeps_no_position_and_says_so()
+    {
+        var logger = LoggerAtEveryLevel();
+        var fixture = new Fixture(
+            stateOnWrite: _ => throw new ConnectorStoreUnavailableException("connection refused", new InvalidOperationException()),
+            logger: logger.Object);
+
+        await fixture.RunAsync();
+
+        fixture.State.Vendor.Should().NotContainKey(PositionKey);
+        VerifyLogged(logger, LogLevel.Warning, "Could not record the pump position");
+    }
+
+    [Fact]
     public async Task A_defect_reading_the_state_store_fails_the_sync_rather_than_publishing_without_it()
     {
         var fixture = new Fixture(
@@ -1051,6 +1271,176 @@ public class TandemE2eSyncTests
         return pumper.ToJsonString();
     }
 
+    // The pump ran an hour ahead until it was set back at 02:00 on its clock; the set comes back in
+    // clockChanges, apart from the events.
+    private const string SetBackJson = """
+        {
+        "events": [
+                {"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": 279, "sequenceGroup": 0, "sequenceNumber": 441311, "pumpDateTime": "2026-05-14T01:00:00", "eventProperties": {"commandedRateSource": 3, "commandedRate": 1279, "profileBasalRate": 1000, "algorithmRate": 1279, "tempRate": 65535}},
+                {"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": 279, "sequenceGroup": 0, "sequenceNumber": 441312, "pumpDateTime": "2026-05-14T01:30:00", "eventProperties": {"commandedRateSource": 3, "commandedRate": 1000, "profileBasalRate": 1000, "algorithmRate": 1000, "tempRate": 65535}},
+                {"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": 279, "sequenceGroup": 0, "sequenceNumber": 441314, "pumpDateTime": "2026-05-14T01:10:00", "eventProperties": {"commandedRateSource": 3, "commandedRate": 900, "profileBasalRate": 1000, "algorithmRate": 900, "tempRate": 65535}}
+            ],
+        "clockChanges": [
+                {"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": 13, "sequenceGroup": 0, "sequenceNumber": 441313, "pumpDateTime": "2026-05-14T02:00:00", "eventProperties": {"timePrior": 7200000, "timeAfter": 3600000, "rawRtcTime": 0}}
+            ]
+        }
+        """;
+
+    [Fact]
+    public async Task A_sync_dates_the_events_before_a_set_back_at_the_offset_the_pump_clock_had()
+    {
+        var fixture = new Fixture(pumpLogsJson: SetBackJson);
+
+        var result = await fixture.RunAsync();
+
+        result.Success.Should().BeTrue();
+        fixture.Publisher.TempBasals.Select(b => (b.StartTimestamp, b.EndTimestamp, b.UtcOffset)).Should().Equal(
+            (Utc(2026, 5, 14, 4, 0, 0), Utc(2026, 5, 14, 4, 30, 0), -180),
+            (Utc(2026, 5, 14, 4, 30, 0), Utc(2026, 5, 14, 5, 10, 0), -180),
+            (Utc(2026, 5, 14, 5, 10, 0), Utc(2026, 5, 18, 14, 19, 55), -240));
+    }
+
+    [Fact]
+    public async Task A_filtered_sync_reads_the_clock_across_the_gaps_the_filter_leaves()
+    {
+        var log = SetBackJson.Replace(
+            """{"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": 279, "sequenceGroup": 0, "sequenceNumber": 441312, "pumpDateTime": "2026-05-14T01:30:00", "eventProperties": {"commandedRateSource": 3, "commandedRate": 1000, "profileBasalRate": 1000, "algorithmRate": 1000, "tempRate": 65535}}""",
+            """{"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": 81, "sequenceGroup": 0, "sequenceNumber": 441312, "pumpDateTime": "2026-05-14T01:30:00", "eventProperties": {"dailyTotalBasal": 10.5, "lastBasalRate": 0.8, "iob": 1.5, "batteryChargePercentMSBRaw": 15, "batteryChargePercentLSBRaw": 0, "batteryLipoMilliVolts": 4000}}""",
+            StringComparison.Ordinal);
+        log.Should().NotBe(SetBackJson);
+        var fixture = new Fixture(pumpLogsJson: log, honoursEventCodes: true);
+
+        var result = await fixture.RunAsync(new SyncRequest { DataTypes = [SyncDataType.TempBasals] });
+
+        result.Success.Should().BeTrue();
+        fixture.Requests.Where(r => r.Path.Contains("/pump-logs/"))
+            .Select(r => r.Path.Contains("eventCodes=229", StringComparison.Ordinal)).Should().Equal(true);
+        fixture.Publisher.TempBasals.Select(b => (b.StartTimestamp, b.UtcOffset)).Should().Equal(
+            (Utc(2026, 5, 14, 4, 0, 0), -180),
+            (Utc(2026, 5, 14, 5, 10, 0), -240));
+    }
+
+    private static string PumpEvent(int code, int seq, string wall, string properties) =>
+        $$"""{"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": {{code}}, "sequenceGroup": 0, "sequenceNumber": {{seq}}, "pumpDateTime": "{{wall}}", "eventProperties": {{properties}}}""";
+
+    private static string Basal(int seq, string wall) =>
+        PumpEvent(279, seq, wall, """{"commandedRateSource": 3, "commandedRate": 800, "profileBasalRate": 800, "algorithmRate": 800, "tempRate": 65535}""");
+
+    /// <summary>A pump in New York whose range runs from <paramref name="first"/> to <paramref name="newest"/>, read at <paramref name="now"/>.</summary>
+    private static Fixture InNewYork(string first, string newest, DateTimeOffset now, IEnumerable<string> events, string set) =>
+        new(
+            pumperJson: PumperJson.Replace("2026-05-18T10:19:55", newest, StringComparison.Ordinal)
+                .Replace("2026-05-14T00:01:00", first, StringComparison.Ordinal),
+            pumpLogsJson: $$"""{"events": [{{string.Join(",", events)}}], "clockChanges": [{{set}}]}""",
+            clock: new FakeTimeProvider(now),
+            timeZoneId: "America/New_York");
+
+    [Fact]
+    public async Task A_sync_reads_a_set_back_the_evening_before_daylight_saving_ends_as_the_zones_change()
+    {
+        var fixture = InNewYork("2026-10-01T00:00:00", "2026-11-02T13:00:00", new DateTimeOffset(2026, 11, 3, 12, 0, 0, TimeSpan.Zero),
+            [
+                Basal(100, "2026-10-10T12:00:00"), Basal(101, "2026-10-31T21:50:00"), Basal(103, "2026-10-31T21:05:00"),
+                Basal(104, "2026-11-01T00:59:00"), Basal(105, "2026-11-01T01:30:00"), Basal(106, "2026-11-02T12:00:00"),
+            ],
+            PumpEvent(13, 102, "2026-10-31T22:00:00", """{"timePrior": 79200000, "timeAfter": 75600000}"""));
+
+        var result = await fixture.RunAsync(new SyncRequest { From = Utc(2026, 10, 1, 0, 0, 0) });
+
+        result.Success.Should().BeTrue();
+        fixture.Publisher.TempBasals.Select(b => (b.StartTimestamp, b.UtcOffset)).Should().Equal(
+            (Utc(2026, 10, 10, 16, 0, 0), -240),
+            (Utc(2026, 11, 1, 1, 50, 0), -240),
+            (Utc(2026, 11, 1, 2, 5, 0), -300),
+            (Utc(2026, 11, 1, 5, 59, 0), -300),
+            (Utc(2026, 11, 1, 6, 30, 0), -300),
+            (Utc(2026, 11, 2, 17, 0, 0), -300));
+    }
+
+    [Fact]
+    public async Task A_sync_that_starts_after_a_set_back_the_evening_before_daylight_saving_ends_reads_it_as_the_zones_change()
+    {
+        var fixture = InNewYork("2025-03-01T00:00:00", "2026-11-01T12:00:00", new DateTimeOffset(2026, 11, 1, 18, 0, 0, TimeSpan.Zero),
+            [Basal(403, "2026-11-01T00:30:00"), Basal(404, "2026-11-01T01:30:00"), Basal(405, "2026-11-01T12:00:00")],
+            string.Join(",",
+                PumpEvent(14, 10, "2008-01-01T00:05:00", """{"datePrior": 0, "dateAfter": 6269}"""),
+                PumpEvent(13, 11, "2025-03-01T00:05:30", """{"timePrior": 330000, "timeAfter": 32400000}"""),
+                PumpEvent(13, 402, "2026-10-31T22:00:00", """{"timePrior": 79200000, "timeAfter": 75600000}""")));
+
+        var result = await fixture.RunAsync(new SyncRequest { From = Utc(2026, 11, 1, 4, 0, 0) });
+
+        result.Success.Should().BeTrue();
+        fixture.Publisher.TempBasals.Select(b => (b.StartTimestamp, b.UtcOffset)).Should().Equal(
+            (Utc(2026, 11, 1, 5, 30, 0), -300),
+            (Utc(2026, 11, 1, 6, 30, 0), -300),
+            (Utc(2026, 11, 1, 17, 0, 0), -300));
+    }
+
+    [Fact]
+    public async Task A_sync_reads_a_set_forward_the_evening_before_daylight_saving_begins_as_the_zones_change()
+    {
+        var fixture = InNewYork("2027-02-01T00:00:00", "2027-03-15T13:00:00", new DateTimeOffset(2027, 3, 16, 12, 0, 0, TimeSpan.Zero),
+            [
+                Basal(200, "2027-02-20T12:00:00"), Basal(202, "2027-03-13T23:30:00"), Basal(203, "2027-03-14T02:30:00"),
+                Basal(204, "2027-03-14T03:30:00"), Basal(205, "2027-03-15T12:00:00"),
+            ],
+            PumpEvent(13, 201, "2027-03-13T22:00:00", """{"timePrior": 79200000, "timeAfter": 82800000}"""));
+
+        var result = await fixture.RunAsync(new SyncRequest { From = Utc(2027, 2, 1, 0, 0, 0) });
+
+        result.Success.Should().BeTrue();
+        fixture.Publisher.TempBasals.Select(b => (b.StartTimestamp, b.UtcOffset)).Should().Equal(
+            (Utc(2027, 2, 20, 17, 0, 0), -300),
+            (Utc(2027, 3, 14, 3, 30, 0), -240),
+            (Utc(2027, 3, 14, 6, 30, 0), -240),
+            (Utc(2027, 3, 14, 7, 30, 0), -240),
+            (Utc(2027, 3, 15, 16, 0, 0), -240));
+    }
+
+    private static Fixture SixtyFourDaysAhead()
+    {
+        var events = string.Join(",", Basal(236029, "2026-10-25T08:00:00"), Basal(251197, "2026-10-28T21:51:00"),
+            Basal(251230, "2026-12-31T21:56:00"), Basal(265374, "2027-01-04T19:48:00"),
+            Basal(265409, "2026-11-01T19:05:00"), Basal(391622, "2026-12-04T06:00:00"));
+        var sets = string.Join(",",
+            PumpEvent(14, 251212, "2026-10-28T21:53:10", """{"datePrior": 6875, "dateAfter": 6939}"""),
+            PumpEvent(13, 251213, "2026-12-31T21:53:28", """{"timePrior": 78808075, "timeAfter": 78660000}"""),
+            PumpEvent(14, 265385, "2027-01-04T19:52:00", """{"datePrior": 6943, "dateAfter": 6879}"""),
+            PumpEvent(13, 265386, "2026-11-01T19:52:00", """{"timePrior": 71520000, "timeAfter": 68105073}"""));
+        return new Fixture(pumpLogsJson: $$"""{"events": [{{events}}], "clockChanges": [{{sets}}]}""", timeZoneId: "America/New_York");
+    }
+
+    [Fact]
+    public async Task A_history_read_also_reads_the_pump_dates_a_stretch_was_logged_under_with_its_date_set_wrong()
+    {
+        var fixture = SixtyFourDaysAhead();
+        var windows = new List<TandemWindowRead>();
+
+        var history = await fixture.ReadHistoryAsync([(new DateOnly(2026, 10, 25), new DateOnly(2026, 12, 4))], windows.Add);
+
+        history!.PumpDates.Should().Equal(
+            (new DateOnly(2026, 10, 25), new DateOnly(2026, 12, 4)), (new DateOnly(2026, 12, 30), new DateOnly(2027, 1, 5)));
+        windows.Should().Contain(new TandemWindowRead(new DateOnly(2026, 12, 30), new DateOnly(2027, 1, 5), 2));
+        windows.Sum(window => window.Events).Should().Be(6);
+        var block = history.Events.Single(e => e.SeqNum == 251230);
+        history.Clock.ToUtc(block).Should().Be(new DateTime(2026, 10, 29, 1, 59, 5, 73, DateTimeKind.Utc));
+    }
+
+    [Fact]
+    public async Task Pump_dates_already_asked_for_are_not_read_again_for_a_stretch_logged_under_them()
+    {
+        var fixture = SixtyFourDaysAhead();
+        var windows = new List<TandemWindowRead>();
+        (DateOnly, DateOnly)[] asked =
+            [(new DateOnly(2026, 10, 25), new DateOnly(2026, 12, 4)), (new DateOnly(2026, 12, 30), new DateOnly(2027, 1, 5))];
+
+        var history = await fixture.ReadHistoryAsync(asked, windows.Add);
+
+        history!.PumpDates.Should().Equal(asked);
+        windows.Where(window => window.From == new DateOnly(2026, 12, 30)).Should().ContainSingle();
+        history.Events.Should().ContainSingle(e => e.SeqNum == 251230);
+    }
+
     private static DateTime Utc(int y, int mo, int d, int h, int mi, int s) =>
         new(y, mo, d, h, mi, s, DateTimeKind.Utc);
 
@@ -1061,11 +1451,20 @@ public class TandemE2eSyncTests
     ///     The real endpoint returns only the events inside it, so a test that asserts on what a
     ///     window published needs the default; the paging test wants the same events served twice.
     /// </param>
+    /// <param name="responses">The body served for each path fragment.</param>
+    /// <param name="requests">Where each request is recorded.</param>
+    /// <param name="timesOutOn">A path fragment whose request times out.</param>
+    /// <param name="cancelsOnTimeout">Cancelled when that request times out.</param>
+    /// <param name="honoursEventCodes">
+    ///     Whether a pump-logs request that names <c>eventCodes</c> gets only those events, as an endpoint
+    ///     that honours the filter would serve them.
+    /// </param>
     private sealed class CapturingHandler(
         Dictionary<string, string> responses, List<CapturedRequest> requests,
         bool servesEveryWindow = false,
         string? timesOutOn = null,
-        CancellationTokenSource? cancelsOnTimeout = null)
+        CancellationTokenSource? cancelsOnTimeout = null,
+        bool honoursEventCodes = false)
         : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(
@@ -1091,6 +1490,8 @@ public class TandemE2eSyncTests
                     var body = key.Contains("pump-logs", StringComparison.Ordinal) && !servesEveryWindow
                         ? WithinWindow(json, pathAndQuery)
                         : json;
+                    if (honoursEventCodes && key.Contains("pump-logs", StringComparison.Ordinal))
+                        body = OfCodes(body, pathAndQuery);
 
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                     {
@@ -1127,15 +1528,24 @@ public class TandemE2eSyncTests
             return payload.ToJsonString();
         }
 
+        /// <summary>The payload's events whose code the query's <c>eventCodes</c> names, or all of them when it names none.</summary>
+        private static string OfCodes(string json, string pathAndQuery)
+        {
+            var codes = QueryValue(pathAndQuery, "eventCodes")?
+                .Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToHashSet();
+            if (codes is not { Count: > 0 })
+                return json;
+
+            var payload = JsonNode.Parse(json)!;
+            payload["events"] = new JsonArray([.. payload["events"]!.AsArray()
+                .Where(node => codes.Contains(node!["eventCode"]!.GetValue<int>()))
+                .Select(node => node!.DeepClone())]);
+            return payload.ToJsonString();
+        }
+
         private static DateTime? QueryDate(string pathAndQuery, string key)
         {
-            var value = pathAndQuery
-                .Split('?', 2).Last()
-                .Split('&', StringSplitOptions.RemoveEmptyEntries)
-                .Select(pair => pair.Split('=', 2))
-                .Where(pair => pair.Length == 2 && pair[0] == key)
-                .Select(pair => Uri.UnescapeDataString(pair[1]))
-                .FirstOrDefault();
+            var value = QueryValue(pathAndQuery, key);
 
             return DateTime.TryParse(
                 value, CultureInfo.InvariantCulture,
@@ -1143,6 +1553,15 @@ public class TandemE2eSyncTests
                 ? parsed
                 : null;
         }
+
+        private static string? QueryValue(string pathAndQuery, string key) =>
+            pathAndQuery
+                .Split('?', 2).Last()
+                .Split('&', StringSplitOptions.RemoveEmptyEntries)
+                .Select(pair => pair.Split('=', 2))
+                .Where(pair => pair.Length == 2 && pair[0] == key)
+                .Select(pair => Uri.UnescapeDataString(pair[1]))
+                .FirstOrDefault();
     }
 
     /// <summary>Skips the real OIDC dance, mirroring upstream's <c>_fake_login</c>.</summary>
@@ -1182,6 +1601,13 @@ public class TandemE2eSyncTests
         public bool FollowsPublishes { get; init; }
         public bool GlucoseWatermarkFails { get; init; }
 
+        /// <summary>A glucose and treatment record stored with a clock that ran ahead.</summary>
+        public DateTime? Misdated { get; init; }
+
+        /// <summary>The newest of <paramref name="stored"/> and <see cref="Misdated"/> the store reads under <paramref name="notAfter"/>.</summary>
+        private DateTime? Latest(DateTime? stored, DateTime notAfter) =>
+            new[] { stored, Misdated }.Where(at => at <= notAfter).Max();
+
         public DateTime? NewestTreatment =>
             Boluses.Select(r => r.Timestamp)
                 .Concat(CarbIntakes.Select(r => r.Timestamp))
@@ -1219,12 +1645,12 @@ public class TandemE2eSyncTests
             Task.FromResult(0);
         public Task<bool> PublishSensorGlucoseAsync(IEnumerable<SensorGlucose> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Record(SensorGlucoses, records);
-        public Task<DateTime?> GetLatestEntryTimestampAsync(string source, CancellationToken ct = default) =>
+        public Task<DateTime?> GetLatestEntryTimestampAsync(string source, DateTime notAfter, CancellationToken ct = default) =>
             GlucoseWatermarkFails ? Task.FromException<DateTime?>(new HttpRequestException("watermark store down")) :
-            Task.FromResult(FollowsPublishes && SensorGlucoses.Count > 0
+            Task.FromResult(Latest(FollowsPublishes && SensorGlucoses.Count > 0
                 ? SensorGlucoses.Max(r => r.Timestamp)
-                : latestEntry);
-        public Task<DateTime?> GetLatestSensorGlucoseTimestampAsync(string source, CancellationToken ct = default) =>
+                : latestEntry, notAfter));
+        public Task<DateTime?> GetLatestSensorGlucoseTimestampAsync(string source, DateTime notAfter, CancellationToken ct = default) =>
             Task.FromResult(latestEntry);
 
         public Task<bool> PublishTreatmentsAsync(IEnumerable<Treatment> treatments, string source, WriteOrigin origin, CancellationToken ct = default) =>
@@ -1241,10 +1667,10 @@ public class TandemE2eSyncTests
             Record(TempBasals, records);
         public Task<bool> PublishBasalInjectionsAsync(IEnumerable<BasalInjection> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
-        public Task<DateTime?> GetLatestTreatmentTimestampAsync(string source, CancellationToken ct = default) =>
-            Task.FromResult(FollowsPublishes && NewestTreatment is { } newest ? newest : latestTreatment);
-        public Task<DateTime?> GetLatestTreatmentTimestampAsync(SyncDataType type, string source, CancellationToken ct = default) =>
-            Task.FromResult(latestTreatment);
+        public Task<DateTime?> GetLatestTreatmentTimestampAsync(string source, DateTime notAfter, CancellationToken ct = default) =>
+            Task.FromResult(Latest(FollowsPublishes && NewestTreatment is { } newest ? newest : latestTreatment, notAfter));
+        public Task<DateTime?> GetLatestTreatmentTimestampAsync(SyncDataType type, string source, DateTime notAfter, CancellationToken ct = default) =>
+            Task.FromResult(Latest(latestTreatment, notAfter));
 
         public Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpanTreatmentsAsync(string source, StoredTreatmentKey? after, int limit, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<StoredTreatmentKey>>([]);
@@ -1267,7 +1693,7 @@ public class TandemE2eSyncTests
             Task.FromResult<int?>(0);
         public Task<bool> PublishDeviceEventsAsync(IEnumerable<DeviceEvent> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Record(DeviceEvents, records);
-        public Task<DateTime?> GetLatestDeviceStatusTimestampAsync(string source, CancellationToken ct = default) =>
+        public Task<DateTime?> GetLatestDeviceStatusTimestampAsync(string source, DateTime notAfter, CancellationToken ct = default) =>
             Task.FromResult<DateTime?>(null);
 
         public Task<bool> PublishProfilesAsync(IEnumerable<Profile> profiles, string source, WriteOrigin origin, CancellationToken ct = default) =>
@@ -1292,15 +1718,17 @@ public class TandemE2eSyncTests
             Task.FromResult(true);
         public Task<bool> PublishPatientDevicesAsync(IEnumerable<PatientDevice> devices, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
-        public Task<bool> PublishBodyWeightsAsync(IEnumerable<BodyWeight> records, string source, CancellationToken ct = default) =>
+        public Task<bool> PublishBodyWeightsAsync(IEnumerable<BodyWeight> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
-        public Task<bool> PublishStepCountsAsync(IEnumerable<StepCount> records, string source, CancellationToken ct = default) =>
+        public Task<bool> PublishStepCountsAsync(IEnumerable<StepCount> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
-        public Task<bool> PublishHeartRatesAsync(IEnumerable<HeartRate> records, string source, CancellationToken ct = default) =>
+        public Task<bool> PublishHeartRatesAsync(IEnumerable<HeartRate> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
-        public Task<DateTime?> GetLatestActivityTimestampAsync(string source, CancellationToken ct = default) =>
+        public Task<bool> PublishSleepSessionsAsync(IEnumerable<SleepSession> records, string source, CancellationToken ct = default) =>
+            Task.FromResult(true);
+        public Task<DateTime?> GetLatestActivityTimestampAsync(string source, DateTime notAfter, CancellationToken ct = default) =>
             Task.FromResult<DateTime?>(null);
-        public Task<DateTime?> GetLatestStateSpanTimestampAsync(string source, CancellationToken ct = default) =>
+        public Task<DateTime?> GetLatestStateSpanTimestampAsync(string source, DateTime notAfter, CancellationToken ct = default) =>
             Task.FromResult<DateTime?>(null);
     }
 
@@ -1329,14 +1757,17 @@ public class TandemE2eSyncTests
             string? timesOutOn = null,
             CancellationTokenSource? cancellation = null,
             Action<CancellationToken>? stateOnRead = null,
+            Action<CancellationToken>? stateOnWrite = null,
             bool watermarksFollowPublishes = false,
             bool glucoseWatermarkFails = false,
+            DateTime? misdated = null,
             IConnectorPublisher? publisher = null,
             double timezoneOffset = TimezoneOffsetHours,
             string? timeZoneId = null,
             ITherapySettingsResolver? therapySettings = null,
             ILogger<TandemConnectorService>? logger = null,
-            ITimezoneTimelineService? timezoneTimeline = null)
+            ITimezoneTimelineService? timezoneTimeline = null,
+            bool honoursEventCodes = false)
         {
             _cancellation = cancellation;
             // Default watermarks put the catch-up start just before the pump's available range so
@@ -1357,6 +1788,7 @@ public class TandemE2eSyncTests
             State = new InMemoryConnectorStateStore
             {
                 BeforeRead = stateOnRead,
+                BeforeWrite = stateOnWrite,
                 OnWrite = key =>
                 {
                     if (key == ConnectorTimeZone.VendorStateKey)
@@ -1367,6 +1799,7 @@ public class TandemE2eSyncTests
             {
                 FollowsPublishes = watermarksFollowPublishes,
                 GlucoseWatermarkFails = glucoseWatermarkFails,
+                Misdated = misdated,
                 State = State,
             };
             _responses = new Dictionary<string, string>
@@ -1374,7 +1807,7 @@ public class TandemE2eSyncTests
                 ["/api/reports/bff/pumper/"] = pumperJson,
                 ["/api/reports/bff/pump-logs/"] = pumpLogsJson,
             };
-            var handler = new CapturingHandler(_responses, Requests, servesEveryWindow, timesOutOn, cancellation);
+            var handler = new CapturingHandler(_responses, Requests, servesEveryWindow, timesOutOn, cancellation, honoursEventCodes);
 
             _service = new TandemConnectorService(
                 new HttpClient(handler),
@@ -1389,6 +1822,10 @@ public class TandemE2eSyncTests
         }
 
         public void ServePumper(string pumperJson) => _responses["/api/reports/bff/pumper/"] = pumperJson;
+
+        public Task<TandemPumpHistory?> ReadHistoryAsync(
+            IReadOnlyList<(DateOnly From, DateOnly To)> pumpDates, Action<TandemWindowRead> windowRead) =>
+            _service.ReadPumpHistoryAsync(_config, pumpDates, windowRead, CancellationToken.None);
 
         public Task<SyncResult> RunScheduledAsync() =>
             _service.SyncDataAsync(_config, _cancellation?.Token ?? CancellationToken.None);

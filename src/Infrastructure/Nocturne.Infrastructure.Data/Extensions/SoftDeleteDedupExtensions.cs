@@ -13,7 +13,9 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// audit interceptor and the bulk-delete helpers), so it needs no audit-log scan or per-entity
 /// group-by. Its OR stays an index lookup only where each key has a live partial index and a
 /// <c>deleted_by_user</c> companion for the planner to combine. The rule itself is
-/// <see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/>.
+/// <see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/>. The helpers that answer
+/// which identities are held also count the blocks an erased record left
+/// (<see cref="RecreationBlockStore"/>), which hold an identity as a user tombstone does.
 /// </summary>
 public static class SoftDeleteDedupExtensions
 {
@@ -113,13 +115,16 @@ public static class SoftDeleteDedupExtensions
     /// The (DataSource, SyncIdentifier) pair as one key, or <see langword="null"/> when either half
     /// is missing and the row has no sync identity.
     /// </summary>
-    public static string? SyncKey(this ISyncDedupable entity)
-        => !string.IsNullOrEmpty(entity.DataSource) && !string.IsNullOrEmpty(entity.SyncIdentifier)
-            ? $"{entity.DataSource}|{entity.SyncIdentifier}"
+    public static string? SyncKey(this ISyncDedupable entity) => SyncKey(entity.DataSource, entity.SyncIdentifier);
+
+    /// <inheritdoc cref="SyncKey(ISyncDedupable)"/>
+    public static string? SyncKey(string? dataSource, string? syncIdentifier)
+        => !string.IsNullOrEmpty(dataSource) && !string.IsNullOrEmpty(syncIdentifier)
+            ? $"{dataSource}|{syncIdentifier}"
             : null;
 
     /// <summary>
-    /// The <see cref="GoverningRow{TEntity}"/> of each <see cref="SyncKey"/> in
+    /// The <see cref="GoverningRow{TEntity}"/> of each <see cref="SyncKey(ISyncDedupable)"/> in
     /// <paramref name="incoming"/>, tracked so a live one can be updated in place. A key with no
     /// row blocking it per <see cref="WhereBlocksRecreation{TEntity}"/> is absent.
     /// </summary>
@@ -185,7 +190,8 @@ public static class SoftDeleteDedupExtensions
             .Select(e => new { Key = e.LegacyId!, Live = e.DeletedAt == null })
             .ToListAsync(ct);
 
-        return RecreationBlocks<string>.From(blocking.Select(b => (b.Key, b.Live)));
+        return await ctx.WithStoredBlocksAsync<TEntity, string>(
+            RecreationBlockKind.LegacyId, legacyIds, blocking.Select(b => (b.Key, b.Live)), ct);
     }
 
     /// <summary>
@@ -224,6 +230,7 @@ public static class SoftDeleteDedupExtensions
             .Select(e => e.OriginalId!)
             .ToListAsync(ct);
 
+        held.AddRange(await ctx.HeldKeysAsync<TEntity>(RecreationBlockKind.OriginalId, ids, ct));
         return held.ToHashSet(StringComparer.Ordinal);
     }
 
@@ -262,9 +269,13 @@ public static class SoftDeleteDedupExtensions
             })
             .ToListAsync(ct);
 
-        return RecreationBlocks<string>.From(blocking
-            .Where(b => b.Live || !TreatmentClientId.IsDifferentRecord(b.Key, clientIds[b.Key],TreatmentClientId.Of(b.Json)))
-            .Select(b => (b.Key, b.Live)));
+        return await ctx.WithStoredBlocksAsync<TEntity, string>(
+            RecreationBlockKind.LegacyId,
+            legacyIds,
+            blocking
+                .Where(b => b.Live || !TreatmentClientId.IsDifferentRecord(b.Key, clientIds[b.Key], TreatmentClientId.Of(b.Json)))
+                .Select(b => (b.Key, b.Live)),
+            ct);
     }
 
     /// <summary>
@@ -286,7 +297,8 @@ public static class SoftDeleteDedupExtensions
             .Select(e => new { Key = e.CorrelationId, Live = e.DeletedAt == null })
             .ToListAsync(ct);
 
-        return RecreationBlocks<Guid>.From(blocking.Select(b => (b.Key, b.Live)));
+        return await ctx.WithStoredBlocksAsync<DeviceStatusExtrasEntity>(
+            correlationIds, blocking.Select(b => (b.Key, b.Live)), ct);
     }
 
     /// <summary>
@@ -308,8 +320,43 @@ public static class SoftDeleteDedupExtensions
             .Select(e => new { Key = e.CorrelationId!.Value, Live = e.DeletedAt == null })
             .ToListAsync(ct);
 
-        return RecreationBlocks<Guid>.From(blocking.Select(b => (b.Key, b.Live)));
+        return await ctx.WithStoredBlocksAsync<TEntity>(correlationIds, blocking.Select(b => (b.Key, b.Live)), ct);
     }
+
+    /// <summary>
+    /// The <see cref="SyncKey(ISyncDedupable)"/>s of <paramref name="incoming"/> that a block holds
+    /// against <typeparamref name="TEntity"/>'s table. A write skips one unless a live row holds it too.
+    /// </summary>
+    public static Task<IReadOnlySet<string>> GetStoredSyncKeyBlocksAsync<TEntity>(
+        this NocturneDbContext ctx, IEnumerable<TEntity> incoming, CancellationToken ct = default)
+        where TEntity : class, ISyncDedupable
+        => ctx.HeldKeysAsync<TEntity>(RecreationBlockKind.SyncKey, incoming.Select(e => e.SyncKey()).OfType<string>(), ct);
+
+    /// <summary>
+    /// <paramref name="rows"/>, the identities stored rows hold, with each of <paramref name="keys"/>
+    /// that a block holds counted as a user tombstone.
+    /// </summary>
+    private static async Task<RecreationBlocks<TKey>> WithStoredBlocksAsync<TEntity, TKey>(
+        this NocturneDbContext ctx,
+        string kind,
+        IEnumerable<TKey> keys,
+        IEnumerable<(TKey Key, bool Live)> rows,
+        CancellationToken ct)
+        where TEntity : class
+        where TKey : notnull
+    {
+        var byText = keys.Distinct().ToDictionary(k => k.ToString()!, StringComparer.Ordinal);
+        var held = await ctx.HeldKeysAsync<TEntity>(kind, byText.Keys, ct);
+        return RecreationBlocks<TKey>.From(rows.Concat(held.Select(key => (byText[key], false))));
+    }
+
+    private static Task<RecreationBlocks<Guid>> WithStoredBlocksAsync<TEntity>(
+        this NocturneDbContext ctx,
+        IEnumerable<Guid> correlationIds,
+        IEnumerable<(Guid Key, bool Live)> rows,
+        CancellationToken ct)
+        where TEntity : class
+        => ctx.WithStoredBlocksAsync<TEntity, Guid>(RecreationBlockKind.CorrelationId, correlationIds, rows, ct);
 }
 
 /// <summary>

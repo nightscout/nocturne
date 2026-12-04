@@ -13,8 +13,8 @@ import {
  * unregistering splices itself out of its parent's children array by index — so
  * N sibling components cost O(N) registrations and O(N^2) teardown on each data
  * change. The glucose chart's per-treatment markers and the per-span geometry
- * of BasalTrack and SwimLaneTrack therefore render as native SVG, which
- * registers nothing.
+ * of BasalTrack, SwimLaneTrack and TemporaryTargetTrack therefore render as
+ * native SVG, which registers nothing.
  *
  * The tallies are compared across two dataset sizes: anything that registers per
  * datum makes the counts diverge, whatever the absolute numbers.
@@ -221,6 +221,7 @@ describe("glucose-chart mark registration", () => {
 		expect(
 			container.querySelectorAll("rect[fill='var(--color-insulin-basal)']").length,
 		).toBe(n);
+		expect(container.querySelectorAll('[data-testid="temporary-target"]').length).toBe(n);
 		expect(container.querySelectorAll("foreignObject[x='2'][y='-6']").length).toBe(2 * n);
 
 		const labels = Array.from(container.querySelectorAll("text")).map((t) =>

@@ -18,6 +18,8 @@ import { StaffGroupSchema, TenantOverviewResponseSchema } from "@nocturne/api-cl
 import { OVERVIEW_PING_DEBOUNCE_MS } from "./live-overview.svelte.js";
 import { overviewSockets } from "./people-socket-fixture.svelte.js";
 import { makePerson, makeReview, makeReviewEntry } from "./people-fixtures.js";
+import { handlers } from "./people-overview-mock.js";
+import { pendingQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const EVERYONE = "everyone";
 
@@ -52,6 +54,7 @@ const nav = vi.hoisted(() => ({
 }));
 
 vi.mock("$app/navigation", () => ({
+  goto: async () => {},
   replaceState: (url: string | URL) => {
     nav.address = new URL(url, nav.address.href);
   },
@@ -68,16 +71,14 @@ vi.mock("#lib/utils/refresh-on-return.svelte.js", () => ({
 
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
 
-vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
-  getPersonReview: () => ({ current: undefined, error: undefined, loading: true, refresh: async () => {} }),
-  getGroups: () => ({
-    get current() {
-      return state.groups;
-    },
-    get error() {
-      return state.groupsError;
-    },
-    loading: false,
+vi.mock(
+  "#lib/api/generated/myTenants.generated.remote.js",
+  () => import("./people-overview-mock.js")
+);
+
+handlers.groups = () =>
+  remoteQuery(() => state.groups, {
+    error: () => state.groupsError,
     refresh: async () => {
       calls.groupReads++;
       const held = server.held;
@@ -88,41 +89,28 @@ vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
       await Promise.resolve();
       state.groups = server.groups;
     },
-  }),
-  getOverview: (args?: { group?: string; rules?: OverviewRuleSet }) => {
-    calls.overview.push(args);
-    const key = args?.group ?? EVERYONE;
-    return {
-      get current() {
-        return state.reads[key];
-      },
-      get error() {
-        return state.errors[key];
-      },
-      loading: false,
-      refresh: async () => {
-        calls.refreshes[key] = (calls.refreshes[key] ?? 0) + 1;
-      },
-    };
-  },
-  getReview: (args: { group?: string; days: number }) => {
-    calls.review.push(args);
-    const key = `${args.group ?? EVERYONE} ${args.days}`;
-    return {
-      get current() {
-        return state.reviews[key];
-      },
-      error: undefined,
-      get loading() {
-        return !state.reviews[key];
-      },
-      refresh: async () => {
-        calls.reviewRefreshes[key] = (calls.reviewRefreshes[key] ?? 0) + 1;
-      },
-    };
-  },
-  getPerson: () => ({ current: undefined, error: undefined, loading: true, refresh: async () => {} }),
-}));
+  });
+handlers.overview = (args) => {
+  calls.overview.push(args);
+  const key = args?.group ?? EVERYONE;
+  return remoteQuery(() => state.reads[key], {
+    error: () => state.errors[key],
+    refresh: () => {
+      calls.refreshes[key] = (calls.refreshes[key] ?? 0) + 1;
+    },
+  });
+};
+handlers.review = (args) => {
+  calls.review.push(args);
+  const key = `${args.group ?? EVERYONE} ${args.days}`;
+  return remoteQuery(() => state.reviews[key], {
+    loading: () => !state.reviews[key],
+    refresh: () => {
+      calls.reviewRefreshes[key] = (calls.reviewRefreshes[key] ?? 0) + 1;
+    },
+  });
+};
+handlers.person = pendingQuery;
 
 import PeoplePage from "./PeoplePage.svelte";
 

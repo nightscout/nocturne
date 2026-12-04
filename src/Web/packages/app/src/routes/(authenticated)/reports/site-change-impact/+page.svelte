@@ -9,6 +9,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { Separator } from "#lib/components/ui/separator/index.js";
   import { formatShortDate } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import Calendar from "@lucide/svelte/icons/calendar";
   import Info from "@lucide/svelte/icons/info";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
@@ -71,7 +72,7 @@
         <span class="font-medium">{formatDate(startDate)}</span>
         <span class="text-muted-foreground">to</span>
         <span class="font-medium">{formatDate(endDate)}</span>
-        <span class="text-muted-foreground">({dayCount} days)</span>
+        <span class="text-muted-foreground">({plural(dayCount, ["# day", "# days"])})</span>
       </div>
       {#if analysis?.siteChangeCount}
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">

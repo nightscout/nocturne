@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
@@ -23,7 +24,8 @@ namespace Nocturne.Connectors.Tandem.EventParser;
 /// time no entry covers is read in the tenant's zone, or as UTC without one.
 /// <para>
 /// A t:slim X2 has no zone of its own: its clock changes when the user sets it, not at the DST
-/// instant, so events between the two are still read with the wrong offset.
+/// instant. <see cref="TandemPumpClock"/> reads each event with the offset the pump clock had, from
+/// the clock changes the pump logged, and falls back to this zone where the log has none.
 /// </para>
 /// </remarks>
 public sealed class TandemTimeResolver
@@ -135,19 +137,41 @@ public sealed class TandemTimeResolver
     public TimelineInstant Resolve(DateTime wallClock)
     {
         var wall = DateTime.SpecifyKind(wallClock, DateTimeKind.Unspecified);
-        if (_timeline is not null && (_zone is null || _timeline.ZoneAt(wall) is not null))
-            return _timeline.Resolve(wall);
+        if (TenantZone.Resolve(_timeline, _zone, wall) is { } instant)
+            return instant;
 
-        if (_zone is { } zone)
-        {
-            var utc = TimeZoneHelper.LocalToUtc(wall, zone);
-            return new TimelineInstant(utc, (int)zone.GetUtcOffset(utc).TotalMinutes);
-        }
+        if (_timeline is not null)
+            return _timeline.Resolve(wall);
 
         return new TimelineInstant(
             DateTime.SpecifyKind(wall - _fixedOffset, DateTimeKind.Utc), (int)_fixedOffset.TotalMinutes);
     }
 
-    private static DateTime WallClock(long rawSeconds) =>
+    /// <summary>
+    /// <see cref="Resolve(DateTime)"/>, except that a time the zone reads twice resolves to its later
+    /// occurrence, the one at the smaller offset.
+    /// </summary>
+    public TimelineInstant ResolveLater(DateTime wallClock)
+    {
+        var wall = DateTime.SpecifyKind(wallClock, DateTimeKind.Unspecified);
+        var zone = TenantZone.ZoneAt(_timeline, _zone, wall);
+        if (zone is null || !zone.IsAmbiguousTime(wall))
+            return Resolve(wall);
+
+        var offset = zone.GetAmbiguousTimeOffsets(wall).Min();
+        return new TimelineInstant(DateTime.SpecifyKind(wall - offset, DateTimeKind.Utc), (int)offset.TotalMinutes);
+    }
+
+    /// <summary>The zone's offset from UTC at the instant <paramref name="utc"/>.</summary>
+    public TimeSpan OffsetAt(DateTime utc)
+    {
+        var instant = DateTime.SpecifyKind(utc, DateTimeKind.Utc);
+        if (_timeline?.OffsetMinutesAtUtc(instant, _zone) is { } minutes)
+            return TimeSpan.FromMinutes(minutes);
+        return _zone?.GetUtcOffset(instant) ?? _fixedOffset;
+    }
+
+    /// <summary>The pump's wall-clock reading of a raw Tandem timestamp.</summary>
+    public static DateTime WallClock(long rawSeconds) =>
         DateTimeOffset.FromUnixTimeSeconds(TandemConstants.TandemEpochUnixSeconds + rawSeconds).UtcDateTime;
 }

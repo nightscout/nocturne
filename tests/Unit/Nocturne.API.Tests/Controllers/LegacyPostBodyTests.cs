@@ -258,8 +258,8 @@ public class LegacyPostBodyTests
         var activities = new List<Activity>();
         var service = new Mock<IActivityService>();
         service
-            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()))
-            .Callback<IEnumerable<Activity>, CancellationToken>((a, _) => activities.AddRange(a))
+            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<Activity>, WriteOrigin, CancellationToken>((a, _, _) => activities.AddRange(a))
             .ReturnsAsync([]);
         var decomposer = new Mock<IActivityDecomposer>();
         decomposer.Setup(d => d.RequiredWriteScope(It.IsAny<Activity>())).Returns(Scope.TreatmentsReadWrite);

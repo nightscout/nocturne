@@ -10,6 +10,7 @@
   import { Input } from "#lib/components/ui/input/index.js";
   import CopyButton from "#lib/components/members/CopyButton.svelte";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
+  import { minutesText } from "#lib/utils/count-phrases.svelte.js";
   import type { ClockPartAccessDto, ClockSettings } from "#lib/api/index.js";
   import {
     clockSnoozeMinutes,
@@ -89,7 +90,9 @@
         {#if snoozeMinutes === null}
           A person can hold a button to snooze the alert.
         {:else}
-          A person can hold a button to snooze the alert for {snoozeMinutes} minutes for each press.
+          A person can hold a button to snooze the alert for {minutesText(
+            snoozeMinutes
+          )} for each press.
         {/if}
         Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be
         snoozed.

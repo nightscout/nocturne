@@ -51,6 +51,7 @@ public sealed class ActivityRecordRepository(INocturneDbContextFactory contexts,
     }
 
     /// <inheritdoc />
+    /// <remarks>A stored block counts as a user tombstone (<see cref="RecreationBlockStore"/>), as the write path counts it.</remarks>
     public async Task<bool> IsDeletedByUserAsync(string id, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
@@ -60,8 +61,18 @@ public sealed class ActivityRecordRepository(INocturneDbContextFactory contexts,
                 .AnyAsync(RecordIdKey.MatchingLegacy<StateSpanEntity>(id), ct)
             || await db.UserTombstones<SleepSessionEntity>().AnyAsync(RecordIdKey.Matching<SleepSessionEntity>(id), ct)
             || await db.UserTombstones<HeartRateEntity>().AnyAsync(RecordIdKey.Matching<HeartRateEntity>(id), ct)
-            || await db.UserTombstones<StepCountEntity>().AnyAsync(RecordIdKey.Matching<StepCountEntity>(id), ct);
+            || await db.UserTombstones<StepCountEntity>().AnyAsync(RecordIdKey.Matching<StepCountEntity>(id), ct)
+            || await IsHeldAsync<StateSpanEntity>(db, RecreationBlockKind.LegacyId, id, ct)
+            || await IsHeldAsync<SleepSessionEntity>(db, RecreationBlockKind.OriginalId, id, ct)
+            || await IsHeldAsync<HeartRateEntity>(db, RecreationBlockKind.OriginalId, id, ct)
+            || await IsHeldAsync<StepCountEntity>(db, RecreationBlockKind.OriginalId, id, ct);
     }
+
+    /// <summary>Whether a block of <typeparamref name="TEntity"/>'s table holds <paramref name="id"/> as <paramref name="kind"/> or as the row id derived from it.</summary>
+    private static async Task<bool> IsHeldAsync<TEntity>(NocturneDbContext db, string kind, string id, CancellationToken ct)
+        where TEntity : class =>
+        (await db.HeldKeysAsync<TEntity>(kind, [id], ct)).Count > 0
+        || (await db.HeldKeysAsync<TEntity>(RecreationBlockKind.Id, [RecordIdKey.ParseIdToGuid(id).ToString()], ct)).Count > 0;
 
     /// <inheritdoc />
     /// <remarks>
@@ -174,6 +185,28 @@ public sealed class ActivityRecordRepository(INocturneDbContextFactory contexts,
             set,
             [.. records.Where(r => r.Model.Id == null).Select(r => r.Entity.SyncIdentifier).OfType<string>().Distinct(StringComparer.Ordinal)],
             ct);
+
+        var withId = records.Where(r => r.Model.Id != null).ToList();
+        var heldKeys = await db.HeldKeysAsync<TEntity>(RecreationBlockKind.Id, withId.Select(r => r.Entity.Id.ToString()), ct);
+        var heldIds = (await db.HeldKeysAsync<TEntity>(RecreationBlockKind.OriginalId, withId.Select(r => r.Model.Id!), ct))
+            .Concat(withId.Where(r => heldKeys.Contains(r.Entity.Id.ToString())).Select(r => r.Model.Id!));
+        foreach (var id in heldIds)
+        {
+            if (byId.TryGetValue(id, out var row) && row.DeletedAt == null)
+                continue;
+            byId.Remove(id);
+            userDeletedIds.Add(id);
+        }
+
+        var keyed = records.Where(r => r.Model.Id == null).Select(r => r.Entity).ToList();
+        var blockedKeys = await db.GetStoredSyncKeyBlocksAsync(keyed, ct);
+        foreach (var entity in keyed)
+        {
+            var key = (entity.DataSource, entity.SyncIdentifier!);
+            if (entity.SyncKey() is { } held && blockedKeys.Contains(held) && !byKey.ContainsKey(key))
+                userDeletedKeys.Add(key);
+        }
+
         return (byId, userDeletedIds, byKey, userDeletedKeys);
     }
 

@@ -156,7 +156,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// </summary>
     internal static PumpModeState? ParsePumpMode(string? value)
     {
-        if (TryParseDefinedName<PumpModeState>(value, out var mode)
+        if (EnumNames.TryParseDefined<PumpModeState>(value, out var mode)
             && mode is PumpModeState.Automatic or PumpModeState.Manual)
             return mode;
         return null;
@@ -467,6 +467,58 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
 
         var writing = await SettleInvalidAsync(batch, source, origin, result, ct);
         return writing.Count == 0 ? result : await DecomposeAsync(writing, source, group: null, origin, result, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<(DateTime At, Guid Id)>> ImportSeededAsync(
+        IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken ct = default)
+    {
+        if (statuses.Count == 0)
+            return [];
+
+        if (statuses.Any(s => s.Override is { Active: not null } || s.IsValid == false))
+            throw new ArgumentException(
+                "A status with an override, or sent invalid, settles against stored rows.", nameof(statuses));
+
+        foreach (var ds in statuses)
+            NormalizeMills(ds);
+        var batch = statuses
+            .Select(ds => new BatchStatus(ds, ds.Id, Guid.CreateVersion7(), ResolveTimestamp(ds)))
+            .ToList();
+        var devices = await ResolveDevicesAsync(batch, ct);
+        var links = await _deviceService.GetPatientDeviceLinksAsync(devices.Select(d => d.Pump), ct);
+
+        List<V4Models.ApsSnapshot> apsModels = [];
+        List<V4Models.PumpSnapshot> pumpModels = [];
+        List<V4Models.UploaderSnapshot> uploaderModels = [];
+        List<V4Models.DeviceStatusExtras> extrasModels = [];
+        List<V4Models.SensorStateReport> sensorStateModels = [];
+        foreach (var (status, i) in batch.Select((status, i) => (status, i)))
+        {
+            var models = BuildModels(status, source, devices[i].Pump, devices[i].Uploader, links, group: null);
+            if (models.Aps is { } aps) apsModels.Add(aps);
+            if (models.Pump is { } pump) pumpModels.Add(pump);
+            if (models.Uploader is { } uploader) uploaderModels.Add(uploader);
+            if (models.Extras is { } extras) extrasModels.Add(extras);
+            if (models.SensorState is { } sensorState) sensorStateModels.Add(sensorState);
+        }
+
+        var insertedAps = (await _apsRepo.BulkCreateAsync(apsModels, WriteOrigin.Backfill, ct)).ToList();
+        var insertedPumps = (await _pumpRepo.BulkCreateAsync(pumpModels, WriteOrigin.Backfill, ct)).ToList();
+        var insertedUploaders = (await _uploaderRepo.BulkCreateAsync(uploaderModels, WriteOrigin.Backfill, ct)).ToList();
+        await _closedLoop.AfterSnapshotsWrittenAsync(insertedAps, ct);
+
+        var groups = insertedAps.Select(a => a.CorrelationId)
+            .Concat(insertedPumps.Select(p => p.CorrelationId))
+            .Concat(insertedUploaders.Select(u => u.CorrelationId))
+            .OfType<Guid>()
+            .ToHashSet();
+        await _extrasRepo.BulkCreateAsync(
+            [.. extrasModels.Where(e => groups.Contains(e.CorrelationId))], WriteOrigin.Backfill, ct);
+        await _sensorStateRepo.BulkCreateAsync(
+            [.. sensorStateModels.Where(s => s.CorrelationId is { } id && groups.Contains(id))], WriteOrigin.Backfill, ct);
+
+        return [.. insertedPumps.Select(p => (p.Timestamp, p.Id))];
     }
 
     /// <summary>
@@ -1191,7 +1243,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
                 return [];
 
             DateTime? Overtaken(StateSpan s) => PumpModeSpanClock.OvertakenEnd(s, transition, openerOf(s));
-            var reading = PumpModeSpanClock.OpenAfterRelease(pumpModes, s => s == suspended, Overtaken);
+            var reading = PumpModeSpanClock.OpenAfterRelease(pumpModes, PumpModeLines.IsSuspension, Overtaken);
             var overtaken = End(reading, Overtaken, spans);
 
             // Guard against duplicate open spans. An uploader can emit two device statuses for the
@@ -1211,15 +1263,21 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             return [.. overtaken, span];
         }
 
-        // A Suspended span already ending where this transition ends one means this resume was folded before.
-        if (pumpModes.Any(s => s.State == suspended && transition.Ended(s, openerOf(s))))
-            return [];
+        // A Suspended span already ending where this transition ends one means this resume was folded before: it
+        // reaches only the open ones PumpModeSpanClock.ReachedAgain says.
+        var endedHere = PumpModeSpanClock.LatestEnded(pumpModes, PumpModeLines.IsSuspension, transition, openerOf);
 
         // Every open span the resume reaches is ended, not just one: leftover duplicates (created
         // before the open-guard above, or by concurrent decomposition) would keep the pump latched
         // "suspended".
-        DateTime? EndAt(StateSpan s) => PumpModeSpanClock.EndAt(s, transition, openerOf(s));
-        var ended = End(PumpModeSpanClock.OpenAfterRelease(pumpModes, s => s == suspended, EndAt), EndAt, spans);
+        DateTime? EndAt(StateSpan s) =>
+            PumpModeSpanClock.ReachedAgain(s, transitionAt, endedHere)
+                ? PumpModeSpanClock.EndAt(s, transition, openerOf(s))
+                : null;
+        var ended = End(PumpModeSpanClock.OpenAfterRelease(pumpModes, PumpModeLines.IsSuspension, EndAt), EndAt, spans);
+        if (endedHere is not null)
+            return ended;
+
         // One ended at its own start was overtaken, not resumed.
         if (ended.Any(s => s.StartTimestamp <= transitionAt || s.EndTimestamp > s.StartTimestamp))
             return ended;
@@ -1279,7 +1337,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
 
         var transition = TransitionOf(snapshot);
         var state = mode.ToString();
-        bool LineMate(string? other) => other != state && PumpModeLines.OnOneLine(other, state);
+        bool LineMate(string? other) => PumpModeLines.ModeOf(other) != mode && PumpModeLines.OnOneLine(other, state);
         var pumpModes = spans[StateSpanCategory.PumpMode];
 
         // A span already keyed to this snapshot was opened by it; upserting it again would reopen it.
@@ -1294,7 +1352,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             : PumpModeSpanClock.OvertakenEnd(s, transition, openerOf(s));
         var line = PumpModeSpanClock.OpenAfterRelease(pumpModes, s => PumpModeLines.OnOneLine(s, state), EndOf);
         var touched = End(line, EndOf, spans);
-        if (folded || pumpModes.Any(s => s.State == state && s.EndTimestamp == null))
+        if (folded || pumpModes.Any(s => PumpModeLines.ModeOf(s.State) == mode && s.EndTimestamp == null))
             return touched;
 
         // The store ends a span where the next of its line starts, so this span would end a newer mode. One a

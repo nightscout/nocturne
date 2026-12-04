@@ -8,10 +8,8 @@ using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Seeding;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Audit;
-using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
@@ -32,8 +30,8 @@ using Xunit;
 namespace Nocturne.API.Tests.Services.Seeding;
 
 /// <summary>
-/// A <see cref="SampleDataSeeder"/> over a SQLite tenant database. The treatment, entry and device status services
-/// are doubles that report nothing, so every cache report is the seeder's own.
+/// A <see cref="SampleDataSeeder"/> over a SQLite tenant database. The treatment and entry services and the history
+/// writer are doubles that report nothing, so every cache report is the seeder's own.
 /// </summary>
 internal sealed class SampleDataSeederHarness : IDisposable
 {
@@ -43,6 +41,9 @@ internal sealed class SampleDataSeederHarness : IDisposable
     internal readonly SqliteTestDatabase Db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
     internal readonly RecordingLegacyReads Written = new();
     internal readonly FakeTimeProvider Time = new(Instant);
+
+    /// <summary>The history writer of the seeder <see cref="CreateSeeder"/> last made.</summary>
+    internal RecordingHistoryWriter History { get; private set; } = new();
 
     public SampleDataSeederHarness() => Time.SetLocalTimeZone(TimeZoneInfo.Utc);
 
@@ -57,11 +58,6 @@ internal sealed class SampleDataSeederHarness : IDisposable
         entries
             .Setup(e => e.CreateEntriesAsync(It.IsAny<IEnumerable<Entry>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Entry> batch, WriteOrigin _, CancellationToken _) => new BulkWrite<Entry>(batch.ToList(), 0));
-
-        var statuses = new Mock<IDeviceStatusService>();
-        statuses
-            .Setup(d => d.ImportDeviceStatusesAsync(It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new DecompositionResult());
 
         var sleep = new Mock<ISleepService>();
         sleep
@@ -80,6 +76,7 @@ internal sealed class SampleDataSeederHarness : IDisposable
             .Setup(t => t.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), WriteOrigin.Backfill, It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Treatment> batch, WriteOrigin _, CancellationToken _) => new BulkWrite<Treatment>(batch.ToList(), 0));
 
+        History = new RecordingHistoryWriter(treatments.Object);
         var audit = new SystemAuditContext();
         return new SampleDataSeeder(
             tenant,
@@ -88,13 +85,11 @@ internal sealed class SampleDataSeederHarness : IDisposable
             entries.Object,
             treatments.Object,
             sleep.Object,
-            Mock.Of<IHeartRateService>(),
-            Mock.Of<IStepCountService>(),
             Mock.Of<ITrackerRepository>(),
             new AlertRuleRepository(contexts, Time),
             Mock.Of<IRuleScopeClassifier>(),
             Mock.Of<IProfileWriteService>(),
-            statuses.Object,
+            History,
             Mock.Of<ICompressionLowDetectionService>(),
             Mock.Of<ICompressionLowService>(),
             Mock.Of<ICompressionLowRepository>(),

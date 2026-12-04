@@ -3,13 +3,13 @@ import { cdp, commands, page, userEvent } from "vitest/browser";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import type {
-  PeopleOverviewRequest,
-  PeopleReviewRequest,
   TenantOverviewItem,
   TenantOverviewResponse,
   TenantReviewResponse,
 } from "@nocturne/api-client";
 import { answerOf, crowd, crowdIndex, crowdReview, nextPoll } from "./people-crowd-fixtures.js";
+import { handlers } from "./people-overview-mock.js";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 /** Each answer by the sort and search it was read for, as the remote function keeps one read per argument. */
 let overviews = $state.raw<Record<string, TenantOverviewResponse>>({});
@@ -20,12 +20,15 @@ const poll = vi.hoisted(() => ({ tick: () => {} }));
 const requested = vi.hoisted(() => ({ overview: "", review: "" }));
 const nav = vi.hoisted(() => ({ address: new URL("http://localhost/") }));
 
-function sortKey(args: PeopleOverviewRequest | PeopleReviewRequest) {
+function sortKey(args: {
+  query?: { sort?: unknown; search?: string | null } | null;
+}) {
   const sort = args.query?.sort ?? null;
   return JSON.stringify(args.query?.search ? [sort, args.query.search] : sort);
 }
 
 vi.mock("$app/navigation", () => ({
+  goto: async () => {},
   replaceState: (url: string | URL) => {
     nav.address = new URL(url, nav.address.href);
   },
@@ -46,50 +49,35 @@ vi.mock("#lib/hooks/now.svelte.js", () => ({
 
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
 
-vi.mock("#lib/api/generated/peopleViews.generated.remote.js", () => ({
-  getPeopleViews: () => ({
-    current: { views: [], limit: 20 },
-    error: undefined,
-    loading: false,
-    refresh: async () => {},
-  }),
-  createPeopleView: async () => ({}),
-  updatePeopleView: async () => ({}),
-  deletePeopleView: async () => {},
-  reorderPeopleViews: async () => ({}),
-}));
+vi.mock("#lib/api/generated/peopleViews.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getPeopleViews: () =>
+      remoteQuery(() => ({ views: [], limit: 20 }), {
+        refresh: async () => {},
+      }),
+    createPeopleView: async () => ({}),
+    updatePeopleView: async () => ({}),
+    deletePeopleView: async () => {},
+    reorderPeopleViews: async () => ({}),
+  };
+});
 
-vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
-  getPersonReview: () => ({ current: undefined, error: undefined, loading: true, refresh: async () => {} }),
-  getGroups: () => ({ current: [], error: undefined, loading: false, refresh: async () => {} }),
-  getPerson: () => {
-    throw new Error("No person is open");
-  },
-  getOverview: (args: PeopleOverviewRequest) => {
-    const key = sortKey(args);
-    requested.overview = key;
-    return {
-      get current() {
-        return overviews[key];
-      },
-      error: undefined,
-      loading: false,
-      refresh: async () => {},
-    };
-  },
-  getReview: (args: PeopleReviewRequest) => {
-    const key = sortKey(args);
-    requested.review = key;
-    return {
-      get current() {
-        return reviews[key];
-      },
-      error: undefined,
-      loading: false,
-      refresh: async () => {},
-    };
-  },
-}));
+vi.mock(
+  "#lib/api/generated/myTenants.generated.remote.js",
+  () => import("./people-overview-mock.js")
+);
+
+handlers.overview = (args) => {
+  const key = sortKey(args);
+  requested.overview = key;
+  return remoteQuery(() => overviews[key]);
+};
+handlers.review = (args) => {
+  const key = sortKey(args);
+  requested.review = key;
+  return remoteQuery(() => reviews[key]);
+};
 
 import PeoplePage from "./PeoplePage.svelte";
 import { FIRST_ROWS, ROWS_PER_STEP } from "./PeopleRoster.svelte";

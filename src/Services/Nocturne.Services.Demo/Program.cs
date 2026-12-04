@@ -48,19 +48,26 @@ public class Program
             ? Nocturne.Connectors.Core.Utilities.HashUtils.Sha256Hex(instanceKey)
             : "";
 
-        builder.Services.AddHttpClient("DemoAdmin", client =>
+        void ConfigureAdmin(HttpClient client)
         {
             client.BaseAddress = new Uri(apiUrl.TrimEnd('/') + "/");
-            // The full server-side seed (90 days of glucose, treatments, and
-            // device status through the ingestion services) runs inside one
-            // request.
-            client.Timeout = TimeSpan.FromMinutes(20);
             if (!string.IsNullOrEmpty(instanceKeyHash))
             {
                 client.DefaultRequestHeaders.Add("X-Instance-Key", instanceKeyHash);
                 // Declare this as a genuine service call so the API honors the key.
                 client.DefaultRequestHeaders.Add("X-Instance-Service", "nocturne-demo");
             }
+        }
+
+        builder.Services.AddHttpClient("DemoAdmin", client =>
+        {
+            ConfigureAdmin(client);
+            client.Timeout = TimeSpan.FromMinutes(5);
+        });
+        builder.Services.AddHttpClient(DemoApiClient.ResetClient, client =>
+        {
+            ConfigureAdmin(client);
+            client.Timeout = DemoApiClient.ResetTimeout;
         });
 
         builder.Services.AddHttpClient("DemoTenant", client =>
@@ -141,25 +148,15 @@ public class Program
             return Results.Ok(new { message = "Demo data wiped", timestamp = time.GetUtcNow().UtcDateTime });
         });
 
-        app.MapPost("/reconfigure", async (IServiceProvider sp, TimeProvider time, CancellationToken ct) =>
-        {
-            var hostedService = GetDemoHostedService(sp);
-            if (hostedService == null)
-                return Results.Problem("Demo data hosted service not found");
+        app.MapPost("/reconfigure", (IServiceProvider sp, TimeProvider time) =>
+            GetDemoHostedService(sp) is { } hostedService
+                ? DemoRegenerationEndpoints.Reconfigure(hostedService, time)
+                : Results.Problem("Demo data hosted service not found"));
 
-            var outcome = await hostedService.ReconfigureAsync(ct);
-            return DemoRegenerationResults.For(outcome, () => new { message = "Demo data reconfigured", state = hostedService.State.ToString(), timestamp = time.GetUtcNow().UtcDateTime });
-        });
-
-        app.MapPost("/regenerate", async (IServiceProvider sp, TimeProvider time, CancellationToken ct) =>
-        {
-            var hostedService = GetDemoHostedService(sp);
-            if (hostedService == null)
-                return Results.Problem("Demo data hosted service not found");
-
-            var outcome = await hostedService.RegenerateDataAsync(ct);
-            return DemoRegenerationResults.For(outcome, () => new { message = "Demo data regeneration triggered", timestamp = time.GetUtcNow().UtcDateTime });
-        });
+        app.MapPost("/regenerate", (IServiceProvider sp, TimeProvider time) =>
+            GetDemoHostedService(sp) is { } hostedService
+                ? DemoRegenerationEndpoints.Regenerate(hostedService, time)
+                : Results.Problem("Demo data hosted service not found"));
 
         app.MapGet("/status", (IServiceProvider sp, IDemoDataGenerator generator) =>
         {

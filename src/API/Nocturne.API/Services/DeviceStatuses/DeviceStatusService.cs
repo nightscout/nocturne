@@ -33,6 +33,10 @@ internal sealed class DeviceStatusService(
     public Task<DeviceStatus?> GetDeviceStatusByIdAsync(string id, CancellationToken cancellationToken) =>
         store.GetByIdAsync(id, cancellationToken);
 
+    public Task<IReadOnlyList<StoredTombstone>> GetDeviceStatusTombstonesAsync(
+        string id, CancellationToken cancellationToken = default) =>
+        store.GetTombstonesAsync(id, cancellationToken);
+
     public Task<IEnumerable<DeviceStatus>> GetDeviceStatusesModifiedSinceAsync(
         long lastModified, int limit, CancellationToken cancellationToken) =>
         store.GetModifiedSinceAsync(lastModified, limit, cancellationToken);
@@ -74,6 +78,10 @@ internal sealed class DeviceStatusService(
     public async Task<DecompositionResult> ImportDeviceStatusesAsync(
         IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default) =>
         await decomposer.DecomposeBatchAsync(statuses, source, WriteOrigin.Backfill, cancellationToken);
+
+    public Task<IReadOnlyList<(DateTime At, Guid Id)>> ImportSeededDeviceStatusesAsync(
+        IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default) =>
+        decomposer.ImportSeededAsync(statuses, source, cancellationToken);
 
     public Task<DateTime> PumpSuspensionWindowStartAsync(
         DateTime from, DateTime through, CancellationToken cancellationToken = default) =>

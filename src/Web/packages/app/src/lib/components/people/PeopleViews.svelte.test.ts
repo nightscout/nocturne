@@ -29,6 +29,8 @@ import {
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { makeRule } from "./flag-rule-fixtures.js";
 import { makePerson, makeReview, makeReviewEntry } from "./people-fixtures.js";
+import { handlers } from "./people-overview-mock.js";
+import { pendingQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { RULES_PENDING_REREAD_MS } from "./people-overview.svelte.js";
 
 const BIRCH = "0193b6a0-0000-7000-8000-000000000001";
@@ -80,6 +82,11 @@ const state = $state<{
   viewsError: unknown;
   limit: number;
   tenants: TenantOverviewItem[];
+  /**
+   * The people one overview read answers with, where a test gives each tab its
+   * own.
+   */
+  peopleOf: (args: Record<string, unknown>) => TenantOverviewItem[];
   pending: number;
   review: TenantReviewResponse | undefined;
   /** A read this says has not answered yet has no value, as a new remote query has none until it answers. */
@@ -93,6 +100,7 @@ const state = $state<{
   viewsError: undefined,
   limit: 20,
   tenants: [],
+  peopleOf: () => [],
   pending: 0,
   review: undefined,
   unanswered: () => false,
@@ -120,6 +128,7 @@ const nav = vi.hoisted(() => ({
 }));
 
 vi.mock("$app/navigation", () => ({
+  goto: async () => {},
   replaceState: (url: string | URL) => {
     nav.address = new URL(url, nav.address.href);
   },
@@ -131,64 +140,52 @@ vi.mock("$app/navigation", () => ({
 vi.mock("#lib/utils/refresh-on-return.svelte.js", () => ({ refreshOnVisible: () => {} }));
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
 
-vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
-  getPersonReview: () => ({ current: undefined, error: undefined, loading: true, refresh: async () => {} }),
-  getGroups: () => ({
-    get current() {
-      return state.groups;
-    },
-    error: undefined,
-    loading: false,
-    refresh: async () => {
-      calls.groupReads++;
-    },
-  }),
-  getOverview: (args: Record<string, unknown>) => {
-    calls.overview.push(args);
-    return {
-      get current() {
-        return state.unanswered(args) ? undefined : { tenants: state.tenants, peopleWithRulesPending: state.pending };
-      },
-      error: undefined,
-      get loading() {
-        return state.unanswered(args);
-      },
-      refresh: async () => {},
-    };
-  },
-  getReview: (args: Record<string, unknown>) => {
-    calls.review.push(args);
-    return {
-      get current() {
-        return state.unanswered(args) ? undefined : state.review;
-      },
-      error: undefined,
-      get loading() {
-        return state.unanswered(args);
-      },
-      refresh: async () => {
-        calls.reviewRefreshes++;
-      },
-    };
-  },
-  getPerson: () => ({ current: undefined, error: undefined, loading: true, refresh: async () => {} }),
-}));
+vi.mock(
+  "#lib/api/generated/myTenants.generated.remote.js",
+  () => import("./people-overview-mock.js")
+);
+
+handlers.groups = () =>
+  remoteQuery(() => state.groups, { refresh: () => void calls.groupReads++ });
+handlers.overview = (args) => {
+  calls.overview.push(args);
+  return remoteQuery(
+    () =>
+      state.unanswered(args)
+        ? undefined
+        : {
+            tenants: state.peopleOf(args),
+            peopleWithRulesPending: state.pending,
+          },
+    { loading: () => state.unanswered(args) }
+  );
+};
+handlers.person = pendingQuery;
+handlers.review = (args) => {
+  calls.review.push(args);
+  return remoteQuery(
+    () => (state.unanswered(args) ? undefined : state.review),
+    {
+      loading: () => state.unanswered(args),
+      refresh: () => void calls.reviewRefreshes++,
+    }
+  );
+};
 
 vi.mock("#lib/api/generated/peopleViews.generated.remote.js", () => ({
-  getPeopleViews: () => ({
-    get current() {
-      return state.views ? { views: state.views, limit: state.limit } : undefined;
-    },
-    get error() {
-      return state.viewsError;
-    },
-    loading: false,
-    refresh: async () => {
-      calls.viewReads++;
-      await Promise.resolve();
-      state.views = server.views;
-    },
-  }),
+  getPeopleViews: () =>
+    remoteQuery(
+      () =>
+        state.views ? { views: state.views, limit: state.limit } : undefined,
+      {
+        error: () => state.viewsError,
+        refresh: async () => {
+          calls.viewReads++;
+          await Promise.resolve();
+          state.views = server.views;
+        },
+      }
+    ),
   createPeopleView: (request: unknown) => calls.create(request),
   updatePeopleView: (args: unknown) => calls.update(args),
   deletePeopleView: (viewId: unknown) => calls.remove(viewId),
@@ -197,37 +194,54 @@ vi.mock("#lib/api/generated/peopleViews.generated.remote.js", () => ({
 
 vi.mock("#lib/api/generated/flagRules.generated.remote.js", async () => {
   const fixtures = await import("./flag-rule-fixtures.js");
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  const settled = { refresh: async () => {} };
   return {
-    getFlagRuleFacts: () => ({
-      get current() {
-        return state.facts === "ready" ? { presets: fixtures.FLAG_PRESETS, facts: fixtures.FLAG_FACTS } : undefined;
-      },
-      get error() {
-        return state.facts === "failed" ? new Error("down") : undefined;
-      },
-      refresh: async () => {
-        state.facts = "ready";
-      },
-    }),
-    getFlagRules: () => ({
-      get current() {
-        return { rules: state.rules, limit: 20 };
-      },
-      error: undefined,
-      refresh: async () => {},
-    }),
-    getTeamFlagRules: () => ({ current: { rules: [], limit: 20 }, error: undefined, refresh: async () => {} }),
-    previewFlagRule: () => ({ current: { flagged: 0, checked: 0, pending: 0, cannotCheck: 0 }, error: undefined, refresh: async () => {} }),
+    getFlagRuleFacts: () =>
+      remoteQuery(
+        () =>
+          state.facts === "ready"
+            ? { presets: fixtures.FLAG_PRESETS, facts: fixtures.FLAG_FACTS }
+            : undefined,
+        {
+          error: () =>
+            state.facts === "failed" ? new Error("down") : undefined,
+          refresh: async () => {
+            state.facts = "ready";
+          },
+        }
+      ),
+    getFlagRules: () =>
+      remoteQuery(() => ({ rules: state.rules, limit: 20 }), settled),
+    getTeamFlagRules: () =>
+      remoteQuery(() => ({ rules: [], limit: 20 }), settled),
+    previewFlagRule: () =>
+      remoteQuery(
+        () => ({ flagged: 0, checked: 0, pending: 0, cannotCheck: 0 }),
+        settled
+      ),
   };
 });
 
-vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
-  getMyTeams: () => ({
-    current: { items: [{ id: "0193b6a0-0000-7000-8000-0000000000e1", name: "Ward 4", kind: "Staff" }], canCreate: false },
-    error: undefined,
-    refresh: async () => {},
-  }),
-}));
+vi.mock("#lib/api/generated/teams.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getMyTeams: () =>
+      remoteQuery(
+        () => ({
+          items: [
+            {
+              id: "0193b6a0-0000-7000-8000-0000000000e1",
+              name: "Ward 4",
+              kind: "Staff",
+            },
+          ],
+          canCreate: false,
+        }),
+        { refresh: async () => {} }
+      ),
+  };
+});
 
 import PeoplePage from "./PeoplePage.svelte";
 
@@ -309,6 +323,7 @@ beforeEach(async () => {
   state.viewsError = undefined;
   state.limit = 20;
   state.tenants = PEOPLE.map((slug) => makePerson({ slug }));
+  state.peopleOf = () => state.tenants;
   state.pending = 0;
   state.review = undefined;
   state.unanswered = () => false;
@@ -1132,6 +1147,78 @@ describe("the sort", () => {
     state.unanswered = () => false;
     await expect.poll(names).toEqual(["Di", "Ed", "Bo", "Fay", "Amy", "Cy"]);
     expect(page.getByTestId("people-list").element().hasAttribute("aria-busy")).toBe(false);
+  });
+
+  it("shows nothing of the previous view's people under a review sort until the new view's review answers", async () => {
+    const byRange = {
+      column: PeopleSortColumn.TimeInRange,
+      direction: PeopleSortDirection.Descending,
+    };
+    const reviewed = (
+      view: PeopleViewSummary,
+      search?: string
+    ): PeopleViewSummary => ({
+      ...view,
+      view: {
+        ...view.view,
+        query: { sort: byRange, search },
+        lens: PeopleLens.Review,
+        reviewDays: 14,
+      },
+    });
+    state.views = [reviewed(lows), reviewed(fortnight, "o")];
+    const people = (...slugs: string[]) =>
+      slugs.map((slug) => makePerson({ slug }));
+    state.peopleOf = (args) =>
+      (args.query as { search?: string } | undefined)?.search === "o"
+        ? people("cy", "di")
+        : people("amy", "bo");
+    state.review = makeReview(
+      ["amy", "bo"].map((slug) => makeReviewEntry(makePerson({ slug })))
+    );
+    openAt(`?view=${LOWS}`);
+    await expect.poll(names).toEqual(["Amy", "Bo"]);
+
+    state.unanswered = (args) =>
+      "days" in args &&
+      (args.query as { search?: string } | undefined)?.search === "o";
+    await chooseView("Fortnight");
+
+    await expect.poll(names).toEqual(["Cy", "Di"]);
+    expect(
+      page.getByTestId("people-list").element().getAttribute("aria-busy")
+    ).toBe("true");
+  });
+
+  it("shows the tab's people in the list's order, not the old period's review order, until the new period's review answers", async () => {
+    state.review = makeReview(
+      ["cy", "amy", "fay", "bo", "ed", "di"].map((slug) =>
+        makeReviewEntry(makePerson({ slug }))
+      )
+    );
+    openAt("?lens=review&days=14&sort=time-in-range.desc");
+    await expect.poll(names).toEqual(["Cy", "Amy", "Fay", "Bo", "Ed", "Di"]);
+
+    state.unanswered = (args) => args.days === 30;
+    await page.getByRole("radio", { name: "30 days" }).click();
+
+    await expect
+      .poll(() =>
+        page.getByTestId("people-list").element().getAttribute("aria-busy")
+      )
+      .toBe("true");
+    expect(names()).toEqual(["Amy", "Bo", "Cy", "Di", "Ed", "Fay"]);
+
+    state.review = makeReview(
+      ["di", "ed", "bo", "fay", "amy", "cy"].map((slug) =>
+        makeReviewEntry(makePerson({ slug }))
+      )
+    );
+    state.unanswered = () => false;
+    await expect.poll(names).toEqual(["Di", "Ed", "Bo", "Fay", "Amy", "Cy"]);
+    expect(
+      page.getByTestId("people-list").element().hasAttribute("aria-busy")
+    ).toBe(false);
   });
 
   it("says Loading only for the first read", async () => {

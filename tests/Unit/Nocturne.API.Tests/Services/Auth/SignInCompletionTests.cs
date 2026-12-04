@@ -11,6 +11,7 @@ using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Configuration;
 using Xunit;
+using Nocturne.API.Tests.TestDoubles;
 
 namespace Nocturne.API.Tests.Services.Auth;
 
@@ -28,7 +29,7 @@ public class SignInCompletionTests
     private readonly Mock<ITotpService> _totp = new();
     private readonly Mock<ITenantMemberService> _members = new();
     private readonly Mock<ISessionService> _sessions = new();
-    private readonly Mock<ISubjectService> _subjects = new();
+    private readonly Mock<ISubjectService> _subjects = new Mock<ISubjectService>().FindsLocalAccounts();
     private readonly Mock<IAuthAuditService> _audit = new();
     private readonly List<string> _steps = [];
     private readonly List<(string EventType, Guid? Subject, bool Success, string? Ip, string? Agent, JsonElement Details)> _rows = [];

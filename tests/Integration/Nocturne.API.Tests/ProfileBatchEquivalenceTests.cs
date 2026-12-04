@@ -18,7 +18,7 @@ namespace Nocturne.API.Tests.Integration;
 /// Random profile document sequences decomposed two ways leave the same settings and schedules,
 /// once the columns that name a row rather than describe it are normalised.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class ProfileBatchEquivalenceTests : ApiIntegrationTestBase
 {

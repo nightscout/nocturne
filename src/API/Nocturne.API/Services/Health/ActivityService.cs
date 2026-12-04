@@ -198,6 +198,7 @@ public class ActivityService : IActivityService
     /// <inheritdoc />
     public async Task<DateTime?> GetLatestTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default
     )
     {
@@ -205,9 +206,9 @@ public class ActivityService : IActivityService
         // when that is all of them.
         var candidates = new[]
         {
-            await _stateSpanService.GetLatestActivityTimestampAsync(source, cancellationToken),
-            await _heartRateService.GetLatestTimestampAsync(source, cancellationToken),
-            await _stepCountService.GetLatestTimestampAsync(source, cancellationToken),
+            await _stateSpanService.GetLatestActivityTimestampAsync(source, notAfter, cancellationToken),
+            await _heartRateService.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            await _stepCountService.GetLatestTimestampAsync(source, notAfter, cancellationToken),
         };
 
         return candidates.Max();
@@ -246,7 +247,7 @@ public class ActivityService : IActivityService
                 ? await _sleepService.GetSessionByIdAsync(sessionId, cancellationToken)
                 : null;
             var byRecord = await _sleepService.GetSessionBySourceRecordAsync(
-                ActivityStateSpanMapper.SleepSessionSource, id, cancellationToken);
+                ActivityRouting.SleepSessionSource, id, cancellationToken);
             foreach (var session in new[] { byKey, byRecord }.OfType<SleepSession>().DistinctBy(s => s.Id))
                 stored.Add((ActivityDestination.SleepSession, ActivityStateSpanMapper.SleepSessionToActivity(session)));
 
@@ -268,6 +269,7 @@ public class ActivityService : IActivityService
     /// <inheritdoc />
     public async Task<IEnumerable<Activity>> CreateActivitiesAsync(
         IEnumerable<Activity> activities,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default
     )
     {
@@ -308,7 +310,7 @@ public class ActivityService : IActivityService
             {
                 // Sensor activities come first, so their indexes in the batch are their own.
                 var decomposed = await _activityDecomposer.DecomposeBatchAsync(
-                    [.. sensorDataActivities, .. sleepActivities], WriteOrigin.Live, cancellationToken);
+                    [.. sensorDataActivities, .. sleepActivities], origin, cancellationToken);
                 var wrote = decomposed.Wrote;
                 var sleepGroups = decomposed.Groups.Skip(sensorDataActivities.Count).ToHashSet();
                 var storedSleep = decomposed.CreatedRecords
@@ -332,7 +334,7 @@ public class ActivityService : IActivityService
                 announced.AddRange(createdActivities);
             }
 
-            if (announced.Count > 0)
+            if (origin == WriteOrigin.Live && announced.Count > 0)
             {
                 await _signalRBroadcastService.BroadcastStorageCreateAsync(
                     "activity",

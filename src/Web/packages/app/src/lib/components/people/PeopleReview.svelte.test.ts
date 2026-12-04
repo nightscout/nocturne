@@ -27,6 +27,7 @@ import {
 } from "./people-fixtures.js";
 import type { ReviewDays, ReviewState } from "./review-lens.js";
 import { makeRuleReason, ruleAttention } from "./flag-rule-fixtures.js";
+import { untilAClickOn } from "./roster-clicks.js";
 
 function crowd(count: number): TenantOverviewItem[] {
   return Array.from({ length: count }, (_, i) =>
@@ -607,14 +608,8 @@ describe("Review reliability", () => {
 
     await expect.element(page.getByTestId("review-bar").first()).toBeVisible();
     const row = rowOf("Person0");
-    // Polled: a row is hit-tested as empty until it is first painted (ROW_ITEM).
     for (const el of [row.querySelector('[data-testid="review-limited"]')!, row.querySelector("p")!]) {
-      await expect
-        .poll(() => {
-          const box = el.getBoundingClientRect();
-          return el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
-        })
-        .toBe(true);
+      await untilAClickOn(el, el);
     }
   });
 

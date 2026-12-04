@@ -14,5 +14,8 @@ additionalProperties:
   withInterfaces: true
   useSingleRequestParameter: false
   prefixParameterInterfaces: true
-  licenseName: AGPL-3.0-only
+  licenseName: AGPL-3.0-or-later
+  # The README's License section links licenseInfo to licenseUrl; without them it is an empty link.
+  licenseInfo: AGPL-3.0-or-later
+  licenseUrl: https://www.gnu.org/licenses/agpl-3.0.html
   modelPropertyNaming: original

@@ -16,8 +16,8 @@
     totalBolus: number;
     manualBolus: number;
     automaticBolus: number;
-    scheduledBasal: number;
-    additionalBasal: number;
+    scheduledBasal?: number | null;
+    additionalBasal?: number | null;
     totalInsulin: number;
     carbIntakes?: CarbIntake[];
     onBolusClick?: (bolus: Bolus) => void;
@@ -70,6 +70,7 @@
     color: string;
     texture: TextureKey;
     drill?: Level;
+    note?: string;
     bolus?: Bolus;
     linkedCarbs?: number;
   }
@@ -114,10 +115,22 @@
     switch (current) {
       case "all":
         return [
-          { key: "basal", label: "Basal", value: totalBasal, color: "var(--insulin-basal)", texture: "insulin-scheduled-basal", drill: "basal" },
+          {
+            key: "basal",
+            label: "Basal",
+            value: totalBasal,
+            color: "var(--insulin-basal)",
+            texture: "insulin-scheduled-basal",
+            ...(scheduledBasal != null && additionalBasal != null
+              ? { drill: "basal" as const }
+              : {
+                  note: "Part of this time has no basal schedule. Scheduled and additional basal are not known.",
+                }),
+          },
           { key: "bolus", label: "Bolus", value: totalBolus, color: "var(--insulin-bolus)", texture: "insulin-bolus", drill: "bolus" },
         ];
       case "basal":
+        if (scheduledBasal == null || additionalBasal == null) return [];
         return [
           { key: "scheduled-basal", label: "Scheduled basal", value: scheduledBasal, color: "var(--insulin-scheduled-basal)", texture: "insulin-scheduled-basal" },
           { key: "additional-basal", label: "Additional basal", value: additionalBasal, color: "var(--insulin-additional-basal)", texture: "insulin-temp-basal" },
@@ -253,6 +266,13 @@
                 {#if d.linkedCarbs}
                   <div class="text-muted-foreground tabular-nums">
                     {d.linkedCarbs}g carbs
+                  </div>
+                {/if}
+                {#if d.note}
+                  <div
+                    class="text-xs text-muted-foreground border-t border-border pt-1 mt-1 max-w-48"
+                  >
+                    {d.note}
                   </div>
                 {/if}
                 {#if d.bolus || d.drill}

@@ -1,4 +1,5 @@
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Queries;
 
 namespace Nocturne.Core.Contracts.Repositories;
 
@@ -40,7 +41,6 @@ public interface ISettingsRepository
     /// </summary>
     /// <param name="settings">The settings entries to create</param>
     /// <returns>Collection of created settings entries</returns>
-    /// <exception cref="ReservedSettingsRowException">A key or id names a row Nocturne owns</exception>
     Task<IEnumerable<Settings>> CreateSettingsAsync(
         IEnumerable<Settings> settings,
         CancellationToken cancellationToken = default
@@ -53,9 +53,8 @@ public interface ISettingsRepository
     /// </summary>
     /// <param name="id">A legacy id, row GUID, or key; a new document takes it as its key</param>
     /// <param name="settings">The whole document, with <c>srvModified</c> set</param>
-    /// <returns>True when the document was inserted, false when it replaced a stored one</returns>
-    /// <exception cref="ReservedSettingsRowException">A key or id names a row Nocturne owns</exception>
-    Task<bool> PutSettingsAsync(
+    /// <returns>What the PUT did; a deleted document is left as it is</returns>
+    Task<SettingsPutOutcome> PutSettingsAsync(
         string id,
         Settings settings,
         CancellationToken cancellationToken = default
@@ -63,15 +62,35 @@ public interface ISettingsRepository
 
     /// <param name="settings">The updated settings data</param>
     /// <returns>The updated settings entry, or null if not found</returns>
-    /// <exception cref="ReservedSettingsRowException">A key or id names a row Nocturne owns</exception>
     Task<Settings?> UpdateSettingsAsync(
         string id,
         Settings settings,
         CancellationToken cancellationToken = default
     );
 
-    /// <returns>True if deleted, false if not found</returns>
+    /// <returns>True if a live document was deleted, false if none was found</returns>
     Task<bool> DeleteSettingsAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>The deleted document <paramref name="id"/> names, as a tombstone.</summary>
+    /// <param name="id">A legacy id, row GUID, or key</param>
+    /// <param name="cancellationToken">The cancellation token</param>
+    Task<IReadOnlyList<StoredTombstone>> GetSettingsTombstonesAsync(
+        string id,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// The documents written or deleted after <paramref name="cursorMills"/>, oldest first, deleted
+    /// ones with <c>isValid: false</c>: the v3 settings history.
+    /// </summary>
+    /// <param name="cursorMills">The <c>srvModified</c> a client last saw, in Unix milliseconds</param>
+    /// <param name="limit">The page size</param>
+    /// <param name="cancellationToken">The cancellation token</param>
+    Task<ModifiedSincePage<Settings>> GetSettingsModifiedSinceAsync(
+        long cursorMills,
+        int limit,
+        CancellationToken cancellationToken = default
+    );
 
     /// <summary>
     /// Count settings entries with optional filtering
@@ -82,31 +101,17 @@ public interface ISettingsRepository
         string? findQuery = null,
         CancellationToken cancellationToken = default
     );
+}
 
-    /// <summary>
-    /// The value of the row a connector service keeps under <paramref name="key"/>, which is not a
-    /// settings document and so is reachable through none of the methods above; null when there is
-    /// no active row.
-    /// </summary>
-    /// <param name="key">A key under <see cref="Nocturne.Core.Constants.SettingsKeys.ConnectorsPrefix"/></param>
-    /// <exception cref="ArgumentException"><paramref name="key"/> is not under that prefix</exception>
-    Task<string?> GetConnectorSettingAsync(
-        string key,
-        CancellationToken cancellationToken = default
-    );
+/// <summary>What a v3 settings PUT did.</summary>
+public enum SettingsPutOutcome
+{
+    /// <summary>No document had the identifier, so one was inserted under it.</summary>
+    Inserted,
 
-    /// <summary>
-    /// Stores <paramref name="value"/> in the row a connector service keeps under
-    /// <paramref name="key"/>, creating it, with <paramref name="notes"/>, when there is none.
-    /// </summary>
-    /// <param name="key">A key under <see cref="Nocturne.Core.Constants.SettingsKeys.ConnectorsPrefix"/></param>
-    /// <param name="now">The time the row is stamped modified at</param>
-    /// <exception cref="ArgumentException"><paramref name="key"/> is not under that prefix</exception>
-    Task SetConnectorSettingAsync(
-        string key,
-        string value,
-        string notes,
-        DateTimeOffset now,
-        CancellationToken cancellationToken = default
-    );
+    /// <summary>The live document was replaced.</summary>
+    Replaced,
+
+    /// <summary>The document is deleted, so nothing was written.</summary>
+    Deleted,
 }

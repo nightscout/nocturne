@@ -137,6 +137,7 @@ internal sealed partial class LoopAnalysisService(
         IReadOnlyList<SensorGlucose> Glucose,
         List<Bolus> Boluses,
         List<TempBasal> TempBasals,
+        PumpSuspensions Suspensions,
         Dictionary<StateSpanCategory, List<StateSpan>> Spans,
         IReadOnlyList<PatientDevice> Devices,
         DeviceDateClock DeviceDates,
@@ -161,7 +162,9 @@ internal sealed partial class LoopAnalysisService(
         var deviceTask = patientDeviceRepository.GetByDateRangeAsync(fromUtc, toUtc, ct);
         var overrideTask = ScheduledBasal.ReadOverridesAsync(
             stateSpanRepository, series.TempBasalReadStart, to, ct);
-        await Task.WhenAll(glucoseTask, bolusTask, tempBasalTask, spanTask, deviceTask, overrideTask);
+        var suspensionTask = StatisticsService.ReadPumpSuspensionsAsync(
+            stateSpanRepository, tempBasalRepository, bolusRepository, series.InsulinReadStart.ToUtcDateTime(), toUtc, ct);
+        await Task.WhenAll(glucoseTask, bolusTask, tempBasalTask, spanTask, deviceTask, overrideTask, suspensionTask);
 
         var spans = await spanTask;
         var overrides = await overrideTask;
@@ -172,6 +175,7 @@ internal sealed partial class LoopAnalysisService(
             [.. await glucoseTask],
             [.. await bolusTask],
             [.. await tempBasalTask],
+            await suspensionTask,
             spans,
             [.. await deviceTask],
             clock,
@@ -205,10 +209,9 @@ internal sealed partial class LoopAnalysisService(
         // To the window's end, past the series' last tick: the settings evidence reads it over the whole window.
         var timeline = await therapyTimelineResolver.BuildAsync(actingFrom, to + 1, ct: ct);
 
-        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(common.TempBasals, Math.Min(to, now));
-        var scheduled = new ScheduledBasal(hasTherapy ? await ScheduleAsync(actingFrom, to, ct) : [], common.Overrides);
-        var series = await basalSeriesBuilder.BuildAsync(
-            clipped, tickStart, to, timeline.SnapshotAt(from).BasalRateAt(from), common.Overrides, ct);
+        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(common.TempBasals, common.Suspensions, Math.Min(to, now));
+        var scheduled = new ScheduledBasal(await ScheduleAsync(actingFrom, to, ct), common.Overrides);
+        var series = await basalSeriesBuilder.BuildAsync(clipped, tickStart, to, common.Overrides, ct);
         var delivered = NetInsulinAboveSchedule.DeliveredFromSeries(series, to, evidence);
 
         var doses = common.Boluses
@@ -272,7 +275,7 @@ internal sealed partial class LoopAnalysisService(
     /// <param name="snapshots">The APS snapshot evidence of the open-loop mask.</param>
     /// <param name="profiles">When each profile was active, passed through as the mask's profiles.</param>
     /// <param name="openEnd">Where a span still open ends: the end of the time its readers look at.</param>
-    private static LoopAnalysisMaskSources MaskSources(
+    internal static LoopAnalysisMaskSources MaskSources(
         Dictionary<StateSpanCategory, List<StateSpan>> spans,
         IEnumerable<PatientDevice> devices,
         DeviceDateClock deviceDates,
@@ -292,14 +295,14 @@ internal sealed partial class LoopAnalysisService(
     private static List<(StateSpan Span, MillsInterval Interval)> ActiveTemporaryTargets(
         Dictionary<StateSpanCategory, List<StateSpan>> spans, long openEnd) =>
         [.. SpansOf(spans, StateSpanCategory.TemporaryTarget, openEnd)
-            .Where(s => s.Span.State != nameof(TemporaryTargetState.Cancelled))];
+            .Where(s => !TemporaryTargetStates.IsCancelled(s.Span.State))];
 
     /// <summary>
     /// <see cref="LoopAnalysisMask.OpenLoop"/> from the pump mode spans and the registered pumps. A
     /// pump whose algorithm is <see cref="AidAlgorithm.Unknown"/> is neither: it says nothing about
     /// whether the loop was closed.
     /// </summary>
-    private static IntervalSet OpenLoop(
+    internal static IntervalSet OpenLoop(
         Dictionary<StateSpanCategory, List<StateSpan>> spans,
         IEnumerable<PatientDevice> devices,
         DeviceDateClock deviceDates,
@@ -313,7 +316,7 @@ internal sealed partial class LoopAnalysisService(
 
         return LoopAnalysisMask.OpenLoop(
             SpansOf(spans, StateSpanCategory.PumpMode, to)
-                .Where(s => s.Span.State is nameof(PumpModeState.Manual) or nameof(PumpModeState.Off))
+                .Where(s => PumpModeLines.ModeOf(s.Span.State) is PumpModeState.Manual or PumpModeState.Off)
                 .Select(s => s.Interval),
             pumps.Where(p => p.AidAlgorithm == AidAlgorithm.None).Select(Window),
             pumps.Where(p => p.AidAlgorithm != AidAlgorithm.None).Select(Window),

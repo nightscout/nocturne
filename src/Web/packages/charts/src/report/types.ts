@@ -251,6 +251,8 @@ export interface ReportResult {
   glucoseColorMode?: "continuous" | "threshold";
   /** The tenant's IANA zone, the one the summaries state local times in; null for UTC. */
   timeZone?: string | null;
+  /** Why the report has no time zone (the API's reason, such as `NotConfigured`); absent when it has one. */
+  timeZoneUnavailableReason?: string | null;
   panels: ReportPanel[];
   summary: string;
   warnings?: string[];
@@ -259,6 +261,24 @@ export interface ReportResult {
   /** Whether the tenant reads a 12-hour clock; null for the host's. */
   hour12?: boolean | null;
 }
+
+/** One figure of a two-period comparison as the API wrote it: its key, unit and the numbers. */
+export interface ComparisonFigure {
+  /** The figure's key, such as `icr` or `highMinutesPerDay`. */
+  metric: string;
+  /** The row's unit: `%`, `min`, `U`, `g/U`, a glucose unit, or empty for an index. */
+  unit: string;
+  a: number | null;
+  b: number | null;
+  delta: number | null;
+}
+
+/**
+ * The host's words for a comparison figure, in place of the view's: each text it gives replaces that cell's, and one
+ * it leaves out keeps the view's. For a figure the host writes in its viewer's own terms, such as a carb ratio in the
+ * format the viewer chose, or minutes as a duration.
+ */
+export type ComparisonFigureText = (figure: ComparisonFigure) => { a?: string; b?: string; delta?: string } | undefined;
 
 /** The fields named, looked up in a panel's or a layer's catalogue entries. */
 export function boundFields(owner: { fields: ReportField[] }, names: readonly string[] | null | undefined): ReportField[] {

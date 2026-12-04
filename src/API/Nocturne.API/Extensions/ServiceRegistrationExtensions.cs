@@ -15,6 +15,7 @@ using Nocturne.API.Services.AidDetection;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.BolusWizard;
@@ -30,6 +31,7 @@ using Nocturne.API.Services.ChartData;
 using Nocturne.API.Services.ChartData.Stages;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Connectors;
+using Nocturne.API.Services.Connectors.Tandem;
 using Nocturne.API.Services.Demo;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.DeviceStatuses;
@@ -41,6 +43,7 @@ using Nocturne.API.Services.Health;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Jobs;
+using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.NotificationActionHandlers;
 using Nocturne.API.Services.Notifications;
@@ -57,6 +60,7 @@ using Nocturne.API.Services.V4;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services.ResponseCapture;
 using Nocturne.Connectors.Nightscout;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
@@ -84,8 +88,6 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Outbound;
-using Nocturne.Infrastructure.Data.Repositories.V4;
-using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Shared.Services;
 using JwtOptions = Nocturne.Core.Models.Configuration.JwtOptions;
 using OidcOptions = Nocturne.Core.Models.Configuration.OidcOptions;
@@ -435,6 +437,14 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IVersionService, VersionService>();
         services.AddSingleton<IXmlDocumentationService, XmlDocumentationService>();
         services.AddScoped<IDocumentProcessingService, DocumentProcessingService>();
+
+        services.AddScoped<ILegacySocketCollection, TreatmentSocketCollection>();
+        services.AddScoped<ILegacySocketCollection, EntrySocketCollection>();
+        services.AddScoped<ILegacySocketCollection, DeviceStatusSocketCollection>();
+        services.AddScoped<ILegacySocketCollection, ProfileSocketCollection>();
+        services.AddScoped<ILegacySocketCollection, FoodSocketCollection>();
+        services.AddScoped<ILegacySocketCollection, ActivitySocketCollection>();
+        services.AddScoped<LegacySocketWriteService>();
 
         services.AddScoped<IBraceExpansionService, BraceExpansionService>();
         services.AddScoped<ITimeQueryService, TimeQueryService>();
@@ -1067,6 +1077,9 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<TenantClockResolver>();
         services.AddScoped<ILoopAnalysisService, LoopAnalysisService>();
         services.AddScoped<IDataOverviewService, DataOverviewService>();
+        services.AddScoped<Nocturne.API.Services.Wrapped.WrappedCalendar>();
+        services.AddScoped<Nocturne.API.Services.Wrapped.WrappedDataReader>();
+        services.AddScoped<Nocturne.API.Services.Wrapped.IWrappedService, Nocturne.API.Services.Wrapped.WrappedService>();
 
         return services;
     }
@@ -1106,6 +1119,7 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<IAidDetectionStrategy, NoAidStrategy>();
         services.AddScoped<IAidMetricsService, AidMetricsService>();
         services.AddScoped<AidSystemMetricsReader>();
+        services.AddScoped<TreatmentRecordsReader>();
         services.AddScoped<InsulinDeliveryReader>();
         services.AddScoped<RangeAnalyticsReader>();
         services.AddScoped<PunchCardReader>();
@@ -1353,9 +1367,12 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<PlatformSettingsService>();
         services.AddScoped<IConnectorSyncService, ConnectorSyncService>();
         services.AddScoped<IConnectorCursorResetService, ConnectorCursorResetService>();
+        services.AddScoped<MutationAuditHorizon>();
+        services.AddScoped<TandemRedate>();
         // One process-wide gate shared by every connector caller, so a manual sync and the
         // scheduled poller agree on which (tenant, connector) keys are in flight.
         services.TryAddSingleton<TenantRunGuard>();
+        services.TryAddSingleton<ConnectorResponseCaptureStore>();
         // Singleton: holds the in-memory job registry so a reset started by one request can be
         // polled by later requests. Creates its own DI scopes for the scoped reset engine.
         services.AddSingleton<IConnectorCursorResetJobService, ConnectorCursorResetJobService>();

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Npgsql;
 using NpgsqlTypes;
@@ -79,7 +80,7 @@ public class JobLedgerRepository : IJobLedger
         SET attempts = attempts + 1, last_error = @error,
             next_due_at = CASE
                 WHEN next_due_at IS DISTINCT FROM @claimed_due
-                     AND (next_due_at > @failed OR next_due_at < @retry) THEN next_due_at
+                     AND (next_due_at > @failed OR @retry IS NULL OR next_due_at < @retry) THEN next_due_at
                 ELSE @retry END,
             lease_holder = NULL, lease_until = NULL
         WHERE id = @id AND lease_holder = @holder
@@ -87,6 +88,21 @@ public class JobLedgerRepository : IJobLedger
 
     private const string ExtendSql = """
         UPDATE job_ledger SET lease_until = @until WHERE id = @id AND lease_holder = @holder
+        """;
+
+    /// <remarks>
+    /// Leaves <c>last_started_at</c> and <c>next_due_at</c> alone, so a request made meanwhile is kept
+    /// as <see cref="RequestSql"/> rules and the release changes no due time.
+    /// </remarks>
+    private const string HoldSql = """
+        WITH held AS (
+            UPDATE job_ledger
+            SET lease_holder = @holder || ':' || gen_random_uuid(), lease_until = @until
+            WHERE job = @job AND tenant_id = @tenant AND (lease_until IS NULL OR lease_until < @now)
+            RETURNING id, job, tenant_id, cursor, attempts, next_due_at, lease_holder)
+        SELECT h.id, h.job, h.tenant_id, h.cursor::text, h.attempts, h.next_due_at, h.lease_holder,
+               t.slug, t.display_name, t.is_active, t.is_demo
+        FROM held h JOIN tenants t ON t.id = h.tenant_id
         """;
 
     private const string ReleaseSql = """
@@ -183,20 +199,7 @@ public class JobLedgerRepository : IJobLedger
         var leases = new List<JobLease>();
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
-        {
-            var tenant = reader.IsDBNull(2)
-                ? null
-                : new TenantContext(
-                    reader.GetGuid(2), reader.GetString(7), reader.GetString(8), reader.GetBoolean(9), reader.GetBoolean(10));
-            leases.Add(new JobLease(
-                reader.GetGuid(0),
-                reader.GetString(1),
-                tenant,
-                reader.IsDBNull(3) ? null : JsonSerializer.Deserialize<JobCursor>(reader.GetString(3), CursorJson),
-                reader.GetInt32(4),
-                new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(5), DateTimeKind.Utc)),
-                reader.GetString(6)));
-        }
+            leases.Add(ReadLease(reader, now));
 
         return leases;
     }
@@ -219,7 +222,7 @@ public class JobLedgerRepository : IJobLedger
             Text("cursor", cursor is null ? null : JsonSerializer.Serialize(cursor, CursorJson)));
 
     /// <inheritdoc/>
-    public Task FailAsync(JobLease lease, string error, DateTimeOffset retryAt, CancellationToken ct) =>
+    public Task FailAsync(JobLease lease, string error, DateTimeOffset? retryAt, CancellationToken ct) =>
         ExecuteAsync(
             FailSql,
             ct,
@@ -233,6 +236,39 @@ public class JobLedgerRepository : IJobLedger
     /// <inheritdoc/>
     public Task ReleaseAsync(JobLease lease, CancellationToken ct) =>
         ExecuteAsync(ReleaseSql, ct, Id(lease.Id), Text("holder", lease.Holder));
+
+    /// <inheritdoc/>
+    public async Task<JobLease?> TryHoldAsync(
+        string holder, string job, Guid tenantId, DateTimeOffset leaseUntil, CancellationToken ct)
+    {
+        var now = _time.GetUtcNow();
+        await using var db = await _contexts.CreatePlatformAsync(ct);
+        await using var command = await CommandAsync(db, HoldSql, ct);
+        command.Parameters.Add(Text("holder", holder));
+        command.Parameters.Add(Text("job", job));
+        command.Parameters.Add(new NpgsqlParameter("tenant", NpgsqlDbType.Uuid) { Value = tenantId });
+        command.Parameters.Add(Timestamp("until", leaseUntil));
+        command.Parameters.Add(Timestamp("now", now));
+
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        return await reader.ReadAsync(ct) ? ReadLease(reader, now) : null;
+    }
+
+    /// <summary>
+    /// A lease from a row of <see cref="ClaimSql"/> or <see cref="HoldSql"/>, due at
+    /// <paramref name="dueIfUnset"/> when the row has no due time.
+    /// </summary>
+    private static JobLease ReadLease(NpgsqlDataReader reader, DateTimeOffset dueIfUnset) => new(
+        reader.GetGuid(0),
+        reader.GetString(1),
+        reader.IsDBNull(2)
+            ? null
+            : new TenantContext(
+                reader.GetGuid(2), reader.GetString(7), reader.GetString(8), reader.GetBoolean(9), reader.GetBoolean(10)),
+        reader.IsDBNull(3) ? null : JsonSerializer.Deserialize<JobCursor>(reader.GetString(3), CursorJson),
+        reader.GetInt32(4),
+        reader.IsDBNull(5) ? dueIfUnset : new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(5), DateTimeKind.Utc)),
+        reader.GetString(6));
 
     /// <inheritdoc/>
     public Task EnrolPerTenantAsync(string job, DateTimeOffset dueAt, TimeSpan spread, CancellationToken ct) =>
@@ -280,19 +316,7 @@ public class JobLedgerRepository : IJobLedger
             .OrderByDescending(j => j.Attempts > 0).ThenBy(j => j.Job).ThenBy(j => j.TenantId)
             .Take(limit + 1)
             .ToListAsync(ct);
-        return new JobLedgerListing(rows.Take(limit).Select(j => new JobLedgerEntry(
-                j.Id,
-                j.Job,
-                j.TenantId,
-                Utc(j.LastStartedAt),
-                Utc(j.LastCompletedAt),
-                Utc(j.NextDueAt),
-                j.LeaseHolder,
-                Utc(j.LeaseUntil),
-                j.Attempts,
-                j.LastError))
-            .ToList(),
-            rows.Count > limit);
+        return new JobLedgerListing(rows.Take(limit).Select(EntryOf).ToList(), rows.Count > limit);
     }
 
     /// <inheritdoc/>
@@ -310,6 +334,26 @@ public class JobLedgerRepository : IJobLedger
         await using var db = await _contexts.CreatePlatformAsync(ct);
         return await db.JobLedger.AnyAsync(j => j.Job == job && j.TenantId == tenantId && j.NextDueAt != null, ct);
     }
+
+    /// <inheritdoc/>
+    public async Task<JobLedgerEntry?> FindAsync(string job, Guid? tenantId, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreatePlatformAsync(ct);
+        var row = await db.JobLedger.AsNoTracking().FirstOrDefaultAsync(j => j.Job == job && j.TenantId == tenantId, ct);
+        return row is null ? null : EntryOf(row);
+    }
+
+    private static JobLedgerEntry EntryOf(JobLedgerEntity j) => new(
+        j.Id,
+        j.Job,
+        j.TenantId,
+        Utc(j.LastStartedAt),
+        Utc(j.LastCompletedAt),
+        Utc(j.NextDueAt),
+        j.LeaseHolder,
+        Utc(j.LeaseUntil),
+        j.Attempts,
+        j.LastError);
 
     private static DateTimeOffset? Utc(DateTime? at) =>
         at is { } value ? new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Utc)) : null;

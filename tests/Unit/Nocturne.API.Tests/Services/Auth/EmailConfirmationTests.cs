@@ -92,13 +92,6 @@ public class EmailConfirmationTests : IDisposable
         return await db.Subjects.AsNoTracking().SingleAsync(s => s.Id == id);
     }
 
-    private static void ShouldBeProblem(IActionResult result, int status, string code)
-    {
-        var problem = result.Should().BeOfType<ObjectResult>().Subject;
-        problem.StatusCode.Should().Be(status);
-        ((ProblemDetails)problem.Value!).Extensions["code"].Should().Be(code);
-    }
-
     private async Task<string> SentCodeAsync(Guid subjectId)
     {
         (await Controller(subjectId).Send(Links(), default)).Should().BeOfType<NoContentResult>();
@@ -138,7 +131,7 @@ public class EmailConfirmationTests : IDisposable
         var memberId = await SeedMemberAsync();
         _delivery.IsConfigured = false;
 
-        ShouldBeProblem(await Controller(memberId).Send(Links(), default), 404, AccountLinkProblemCodes.Unavailable);
+        (await Controller(memberId).Send(Links(), default)).ShouldBeProblem(404, AccountLinkProblemCodes.Unavailable);
     }
 
     [Fact]
@@ -146,7 +139,7 @@ public class EmailConfirmationTests : IDisposable
     {
         var memberId = await SeedMemberAsync(email: null);
 
-        ShouldBeProblem(await Controller(memberId).Send(Links(), default), 409, AccountLinkProblemCodes.NoAddress);
+        (await Controller(memberId).Send(Links(), default)).ShouldBeProblem(409, AccountLinkProblemCodes.NoAddress);
     }
 
     [Fact]
@@ -154,7 +147,7 @@ public class EmailConfirmationTests : IDisposable
     {
         var memberId = await SeedMemberAsync(confirmed: true);
 
-        ShouldBeProblem(await Controller(memberId).Send(Links(), default), 409, AccountLinkProblemCodes.AlreadyConfirmed);
+        (await Controller(memberId).Send(Links(), default)).ShouldBeProblem(409, AccountLinkProblemCodes.AlreadyConfirmed);
     }
 
     [Fact]
@@ -163,7 +156,7 @@ public class EmailConfirmationTests : IDisposable
         var memberId = await SeedMemberAsync();
         await Controller(memberId).Send(Links(), default);
 
-        ShouldBeProblem(await Controller(memberId).Send(Links(), default), 429, AccountLinkProblemCodes.Throttled);
+        (await Controller(memberId).Send(Links(), default)).ShouldBeProblem(429, AccountLinkProblemCodes.Throttled);
         _delivery.Sent.Should().ContainSingle();
     }
 
@@ -194,7 +187,7 @@ public class EmailConfirmationTests : IDisposable
 
         var result = await Controller().Redeem(new EmailConfirmationRedeemRequest { Code = code }, default);
 
-        ShouldBeProblem(result, 400, AccountLinkProblemCodes.InvalidLink);
+        result.ShouldBeProblem(400, AccountLinkProblemCodes.InvalidLink);
         (await SubjectAsync(memberId)).EmailConfirmedAt.Should().BeNull();
     }
 
@@ -205,9 +198,7 @@ public class EmailConfirmationTests : IDisposable
         var code = await SentCodeAsync(memberId);
         await Controller().Redeem(new EmailConfirmationRedeemRequest { Code = code }, default);
 
-        ShouldBeProblem(
-            await Controller().Redeem(new EmailConfirmationRedeemRequest { Code = code }, default),
-            400, AccountLinkProblemCodes.InvalidLink);
+        (await Controller().Redeem(new EmailConfirmationRedeemRequest { Code = code }, default)).ShouldBeProblem(400, AccountLinkProblemCodes.InvalidLink);
     }
 
     [Theory]
@@ -225,7 +216,7 @@ public class EmailConfirmationTests : IDisposable
 
         var result = await Controller().Redeem(new EmailConfirmationRedeemRequest { Code = code }, default);
 
-        ShouldBeProblem(result, 400, AccountLinkProblemCodes.InvalidLink);
+        result.ShouldBeProblem(400, AccountLinkProblemCodes.InvalidLink);
         (await SubjectAsync(memberId)).EmailConfirmedAt.Should().BeNull();
         await using var check = _db.CreateContext(_tenantId);
         (await _loginCodes.FindLiveAsync(check, code, [purpose])).Should().NotBeNull();

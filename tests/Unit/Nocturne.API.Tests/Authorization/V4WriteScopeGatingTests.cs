@@ -181,6 +181,7 @@ public class V4WriteScopeGatingTests
             ["SubjectAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["TenantCreationInviteAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PlatformPolicyController"] = V4ScopeGuardExemptions.PlatformAdminRole,
+            ["PeerAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["TenantNotificationsController"] = V4ScopeGuardExemptions.PlatformAdminRole,
 
             ["DeduplicationController"] = NotDataCategory.SuperuserAttribute,
@@ -375,9 +376,8 @@ public class V4WriteScopeGatingTests
             ["TeamsController.CreateGroup"] = NotDataCategory.OwnTeams,
             ["TeamsController.RenameGroup"] = NotDataCategory.OwnTeams,
             ["TeamsController.DeleteGroup"] = NotDataCategory.OwnTeams,
-            ["TeamsController.AddGroupPerson"] = NotDataCategory.OwnTeams,
             ["TeamsController.RemoveGroupPerson"] = NotDataCategory.OwnTeams,
-            ["TeamsController.AddGroupStaff"] = NotDataCategory.OwnTeams,
+            ["TeamsController.AddGroupMembers"] = NotDataCategory.OwnTeams,
             ["TeamsController.RemoveGroupStaff"] = NotDataCategory.OwnTeams,
             ["TeamsController.SetStaffReach"] = NotDataCategory.OwnTeams,
             // The invite token is what admits the caller to the team.

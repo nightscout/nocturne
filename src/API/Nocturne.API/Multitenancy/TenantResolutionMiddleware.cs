@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Peers;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.API.Extensions;
 
@@ -225,6 +226,9 @@ public class TenantResolutionMiddleware
         // The callback also completes a link under a recovery session, which is a code on the
         // site's tenant, so the apex of a single-tenant install serves it as that tenant.
         new TenantlessPath("/api/auth/oidc/link/callback", HttpMethods.Get, SoleTenantAtApex: true),
+        // The server's identity document for other Nocturne servers. It describes the server, not
+        // a site, and reads nothing of the request, so another server fetches it from the apex.
+        new TenantlessPath(PeerProtocol.IdentityDocumentPath, HttpMethods.Get),
         // GET is [AllowAnonymous] and serves any subject's picture by id on every tenant host
         // already; it is admitted here because the page renders through it.
         "/api/v4/me/avatar",
@@ -236,6 +240,9 @@ public class TenantResolutionMiddleware
         // tenant subdomain yet); the target tenant is resolved from the query string.
         new TenantlessPath("/api/auth/platform-access", Prefix: true),
         new TenantlessPath("/api/v4/admin/demo/", Prefix: true),
+        // The servers this one has linked with, and the operator's lists of them, belong to the
+        // instance and to no tenant.
+        new TenantlessPath("/api/v4/admin/peers", Prefix: true),
         new TenantlessPath("/api/v4/admin/platform-policy", Prefix: true),
         new TenantlessPath("/api/v4/admin/platform-settings", Prefix: true),
         new TenantlessPath("/api/v4/admin/tenant-invites", Prefix: true),

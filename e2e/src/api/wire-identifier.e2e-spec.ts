@@ -193,7 +193,7 @@ describe("one wire identifier for entries and devicestatus", () => {
       what: "the v3 devicestatus delete event",
     });
     expect(storage([deleteEvent]).doc?._id).toBe(id);
-    expect((await tenant.api.get(`/api/v3/devicestatus/${id}`)).status).toBe(404);
+    expect((await tenant.api.get(`/api/v3/devicestatus/${id}`)).status).toBe(410);
   });
 
   it("v3 PUT on a devicestatus stored without a legacy id replaces it in place under the identifier it had", async () => {
@@ -257,14 +257,14 @@ describe("one wire identifier for entries and devicestatus", () => {
     const del = await tenant.api.delete(`/api/v3/devicestatus/${id}`);
     expect(del.status, del.text).toBe(200);
 
-    expect((await tenant.api.get(`/api/v3/devicestatus/${id}`)).status).toBe(404);
+    expect((await tenant.api.get(`/api/v3/devicestatus/${id}`)).status).toBe(410);
     const after = await tenant.api.ok<Doc[]>("GET", "/api/v1/devicestatus.json?count=50");
     expect(after.filter((s) => s.device === device)).toEqual([]);
     const storedPumps = await tenant.api.ok<{ data: Doc[] }>("GET", `/api/v4/device-status/pump?device=${device}&limit=50`);
     expect(storedPumps.data).toEqual([]);
     const storedUploaders = await tenant.api.ok<{ data: Doc[] }>("GET", `/api/v4/device-status/uploader?device=${device}&limit=50`);
     expect(storedUploaders.data).toEqual([]);
-    expect((await tenant.api.delete(`/api/v3/devicestatus/${id}`)).status).toBe(404);
+    expect((await tenant.api.delete(`/api/v3/devicestatus/${id}`)).status).toBe(200);
   });
 
   it("serializes no raw id beside _id on v1, v3 and the data hub", async () => {

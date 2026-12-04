@@ -107,16 +107,16 @@ public class ChartDataController : ControllerBase
     /// <param name="endTime">End of the requested window as a Unix timestamp in milliseconds.
     /// Must be greater than <paramref name="startTime"/>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>A list of <see cref="BasalPoint"/> representing basal delivery over time.</returns>
+    /// <returns>The <see cref="BasalPoint"/>s of basal delivery over time and the upper limit of their axis.</returns>
     [HttpGet("basal-series")]
     [RemoteQuery]
     [RequireScope(Scope.TreatmentsRead)]
     [ResponseCache(Duration = 60, Location = ResponseCacheLocation.Client)]
-    [ProducesResponseType(typeof(List<BasalPoint>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(BasalSeriesResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status500InternalServerError)]
     [ErrorEnvelope]
-    public async Task<ActionResult<List<BasalPoint>>> GetBasalSeries(
+    public async Task<ActionResult<BasalSeriesResponse>> GetBasalSeries(
         [FromQuery] long startTime,
         [FromQuery] long endTime,
         CancellationToken cancellationToken = default
@@ -128,9 +128,7 @@ public class ChartDataController : ControllerBase
         if (this.RejectDateSpan(startTime, endTime) is { } overlong)
             return overlong;
 
-        var basalSeries = await _chartDataService.GetBasalSeriesAsync(startTime, endTime, cancellationToken);
-
-        return Ok(basalSeries);
+        return Ok(await _chartDataService.GetBasalSeriesWithAxisAsync(startTime, endTime, cancellationToken));
     }
 
     /// <summary>

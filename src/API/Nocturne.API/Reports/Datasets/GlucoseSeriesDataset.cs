@@ -153,14 +153,14 @@ internal sealed class GlucoseSeriesDataset : ReportDataset<GlucoseSeriesParamete
             ["direction"] = r.Direction,
             ["targetLow"] = low,
             ["targetHigh"] = high,
-            ["iob"] = AtOrBefore(iob, r.Time, p => p.Timestamp, p => ScaledRounding.Round(p.Value, 2)),
-            ["cob"] = AtOrBefore(cob, r.Time, p => p.Timestamp, p => ScaledRounding.Round(p.Value, 1)),
+            ["iob"] = AtOrBefore(iob, r.Time, p => p.Timestamp, p => p.Value is { } v ? ScaledRounding.Round(v, 2) : null),
+            ["cob"] = AtOrBefore(cob, r.Time, p => p.Timestamp, p => p.Value is { } v ? ScaledRounding.Round(v, 1) : null),
             ["basalRate"] = AtOrBefore(basal, r.Time, p => p.Timestamp, p => ScaledRounding.Round(p.Rate, 3)),
         })];
     }
 
     /// <summary>The value of the last point of <paramref name="series"/> at or before <paramref name="time"/>.</summary>
-    internal static double? AtOrBefore<T>(List<T> series, long time, Func<T, long> timestamp, Func<T, double> value)
+    internal static double? AtOrBefore<T>(List<T> series, long time, Func<T, long> timestamp, Func<T, double?> value)
     {
         int lo = 0, hi = series.Count - 1, found = -1;
         while (lo <= hi)

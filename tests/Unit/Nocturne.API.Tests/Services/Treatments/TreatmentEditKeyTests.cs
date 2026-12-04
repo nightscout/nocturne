@@ -90,11 +90,12 @@ public class TreatmentEditKeyTests : IDisposable
             _tempBasals, _boluses, _carbIntakes, bgCheckRepo, _notes, deviceEventRepo, bolusCalcRepo,
             ProfileActivationTestDeps.Repository(_context),
             Mock.Of<IStateSpanService>(),
+            new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);
 
         _service = new TreatmentService(
             store, _decomposer.Object, Mock.Of<ITreatmentCache>(), Mock.Of<IDataEventSink<Treatment>>(),
-            Mock.Of<IPatientInsulinRepository>(), NullLogger<TreatmentService>.Instance, _rejected.Object);
+            NullLogger<TreatmentService>.Instance, _rejected.Object);
     }
 
     public void Dispose()

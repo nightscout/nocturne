@@ -1,5 +1,5 @@
 using FluentAssertions;
-using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -57,11 +57,11 @@ public class SettingsRepositoryPublishingTests : IDisposable
     [Fact]
     public async Task APut_PublishesAnInsertAsCreated_AndAReplaceAsUpdated()
     {
-        (await _settings.PutSettingsAsync(Command, new Settings { Value = "1" })).Should().BeTrue();
+        (await _settings.PutSettingsAsync(Command, new Settings { Value = "1" })).Should().Be(SettingsPutOutcome.Inserted);
         _changes.Created.Should().ContainSingle().Which.Key.Should().Be(Command);
         _changes.Clear();
 
-        (await _settings.PutSettingsAsync(Command, new Settings { Value = "2" })).Should().BeFalse();
+        (await _settings.PutSettingsAsync(Command, new Settings { Value = "2" })).Should().Be(SettingsPutOutcome.Replaced);
 
         _changes.Updated.Should().ContainSingle().Which.Key.Should().Be(Command);
         _changes.Created.Should().BeEmpty();
@@ -90,25 +90,5 @@ public class SettingsRepositoryPublishingTests : IDisposable
         (await _settings.DeleteSettingsAsync(Command)).Should().BeTrue();
 
         _changes.Deleted.Should().ContainSingle().Which.Key.Should().Be(Command);
-    }
-
-    [Fact]
-    public async Task AConnectorSetting_PublishesNothing()
-    {
-        await _settings.SetConnectorSettingAsync(
-            SettingsKeys.ConnectorsPrefix + "dexcom", "{}", "dexcom", DateTimeOffset.UtcNow);
-        await _settings.SetConnectorSettingAsync(
-            SettingsKeys.ConnectorsPrefix + "dexcom", "{\"a\":1}", "dexcom", DateTimeOffset.UtcNow);
-
-        _changes.Batches.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task ARefusedWriteUnderAReservedKey_PublishesNothing()
-    {
-        var create = () => _settings.CreateSettingsAsync([new Settings { Key = SettingsKeys.UiSettingsPrefix + "theme" }]);
-
-        await create.Should().ThrowAsync<ArgumentException>();
-        _changes.Batches.Should().BeEmpty();
     }
 }

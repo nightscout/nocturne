@@ -54,10 +54,10 @@ public class ConnectorWatermarkReadTests
         var publisher = new Mock<IConnectorPublisher>();
         publisher.SetupGet(p => p.IsAvailable).Returns(true);
         if (family == ResumeFamily.DeviceStatus)
-            publisher.Setup(p => p.Device.GetLatestDeviceStatusTimestampAsync("probe-connector", It.IsAny<CancellationToken>()))
+            publisher.Setup(p => p.Device.GetLatestDeviceStatusTimestampAsync("probe-connector", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .Returns(latest);
         else
-            publisher.Setup(p => p.Metadata.GetLatestActivityTimestampAsync("probe-connector", It.IsAny<CancellationToken>()))
+            publisher.Setup(p => p.Metadata.GetLatestActivityTimestampAsync("probe-connector", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .Returns(latest);
         return publisher;
     }

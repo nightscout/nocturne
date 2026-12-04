@@ -204,6 +204,15 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
         TimeSpan.FromTicks(TimeSpan.TicksPerMillisecond - TimeSpan.TicksPerMicrosecond);
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct) =>
+    [
+        .. await _apsRepo.GetTombstonesAsync(id, ct),
+        .. await _pumpRepo.GetTombstonesAsync(id, ct),
+        .. await _uploaderRepo.GetTombstonesAsync(id, ct),
+        .. await _extrasRepo.GetTombstonesAsync(id, ct),
+    ];
+
+    /// <inheritdoc />
     public async Task<DeviceStatus?> GetByIdAsync(string id, CancellationToken ct)
     {
         ApsSnapshot? aps = null;

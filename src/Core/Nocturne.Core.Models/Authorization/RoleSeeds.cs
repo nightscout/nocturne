@@ -38,7 +38,7 @@ public static class RoleSeeds
             Scope.GlucoseReadWrite, Scope.TreatmentsReadWrite, Scope.DevicesReadWrite,
             Scope.HeartRateReadWrite, Scope.StepCountReadWrite, Scope.SleepReadWrite, Scope.FoodReadWrite,
             Scope.ReportsRead, Scope.GoalsWrite,
-            Scope.TherapyReadWrite, Scope.AlertsReadWrite,
+            Scope.TherapyReadWrite, Scope.SettingsAdmin, Scope.AlertsReadWrite,
             Scope.IdentityRead,
             Scope.MembersInvite, Scope.MembersManage, Scope.TenantSettings, Scope.RolesManage,
             Scope.SharingManage, Scope.SharingGuest,

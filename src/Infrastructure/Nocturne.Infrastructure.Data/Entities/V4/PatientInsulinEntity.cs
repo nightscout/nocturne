@@ -75,13 +75,13 @@ public class PatientInsulinEntity : ITenantScoped, IAuditable, ISoftDeletable, I
     /// Duration of insulin action in hours
     /// </summary>
     [Column("dia")]
-    public double Dia { get; set; } = 4.0;
+    public double Dia { get; set; }
 
     /// <summary>
     /// Peak activity time in minutes
     /// </summary>
     [Column("peak")]
-    public int Peak { get; set; } = 75;
+    public int Peak { get; set; }
 
     /// <summary>
     /// Insulin activity curve type (e.g. "rapid-acting", "ultra-rapid")

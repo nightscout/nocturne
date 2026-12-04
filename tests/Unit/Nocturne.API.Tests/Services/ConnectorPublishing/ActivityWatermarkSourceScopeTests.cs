@@ -125,6 +125,7 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
             Mock.Of<IBodyWeightService>(),
             Mock.Of<IStepCountService>(),
             Mock.Of<IHeartRateService>(),
+            Mock.Of<ISleepService>(),
             Mock.Of<ITenantOwnerResolver>(),
             new SettableTenantAccessor(),
             new ActivityDedupRepository(_context.AsFactory()),
@@ -167,8 +168,8 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
 
         // A tenant-global latest hands SourceA LateJune, so it concludes it is caught up and skips
         // everything in between.
-        (await _publisher.GetLatestActivityTimestampAsync(SourceA)).Should().Be(EarlyJune);
-        (await _publisher.GetLatestActivityTimestampAsync(SourceB)).Should().Be(LateJune);
+        (await _publisher.GetLatestActivityTimestampAsync(SourceA, DateTime.MaxValue)).Should().Be(EarlyJune);
+        (await _publisher.GetLatestActivityTimestampAsync(SourceB, DateTime.MaxValue)).Should().Be(LateJune);
     }
 
     [Fact]
@@ -177,8 +178,8 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
         await _publisher.PublishActivityAsync([HeartRate(EarlyJune)], SourceA, WriteOrigin.Live);
         await _publisher.PublishActivityAsync([HeartRate(LateJune)], SourceB, WriteOrigin.Live);
 
-        (await _publisher.GetLatestActivityTimestampAsync(SourceA)).Should().Be(EarlyJune);
-        (await _publisher.GetLatestActivityTimestampAsync(SourceB)).Should().Be(LateJune);
+        (await _publisher.GetLatestActivityTimestampAsync(SourceA, DateTime.MaxValue)).Should().Be(EarlyJune);
+        (await _publisher.GetLatestActivityTimestampAsync(SourceB, DateTime.MaxValue)).Should().Be(LateJune);
     }
 
     [Fact]
@@ -187,8 +188,8 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
         await _publisher.PublishActivityAsync([Steps(EarlyJune)], SourceA, WriteOrigin.Live);
         await _publisher.PublishActivityAsync([Steps(LateJune)], SourceB, WriteOrigin.Live);
 
-        (await _publisher.GetLatestActivityTimestampAsync(SourceA)).Should().Be(EarlyJune);
-        (await _publisher.GetLatestActivityTimestampAsync(SourceB)).Should().Be(LateJune);
+        (await _publisher.GetLatestActivityTimestampAsync(SourceA, DateTime.MaxValue)).Should().Be(EarlyJune);
+        (await _publisher.GetLatestActivityTimestampAsync(SourceB, DateTime.MaxValue)).Should().Be(LateJune);
     }
 
     [Fact]
@@ -198,7 +199,7 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
             [Exercise(EarlyJune), HeartRate(MidJune), Steps(EarlyJune)], SourceA, WriteOrigin.Live);
         await _publisher.PublishActivityAsync([Steps(LateJune)], SourceB, WriteOrigin.Live);
 
-        (await _publisher.GetLatestActivityTimestampAsync(SourceA)).Should().Be(MidJune);
+        (await _publisher.GetLatestActivityTimestampAsync(SourceA, DateTime.MaxValue)).Should().Be(MidJune);
     }
 
     [Fact]
@@ -209,7 +210,7 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
 
         // Null is the "no prior data" signal the connector turns into an initial backfill; a
         // borrowed timestamp from SourceA would silently strand SourceB's history.
-        (await _publisher.GetLatestActivityTimestampAsync(SourceB)).Should().BeNull();
+        (await _publisher.GetLatestActivityTimestampAsync(SourceB, DateTime.MaxValue)).Should().BeNull();
     }
 
     [Fact]
@@ -315,8 +316,8 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
         await _publisher.PublishStateSpansAsync([PumpMode(EarlyJune, "pump-early")], SourceA, WriteOrigin.Live);
         await _publisher.PublishActivityAsync([Exercise(LateJune)], SourceA, WriteOrigin.Live);
 
-        (await _publisher.GetLatestStateSpanTimestampAsync(SourceA)).Should().Be(EarlyJune);
-        (await _stateSpanService.GetLatestNonActivityTimestampAsync(SourceA)).Should().Be(EarlyJune);
+        (await _publisher.GetLatestStateSpanTimestampAsync(SourceA, DateTime.MaxValue)).Should().Be(EarlyJune);
+        (await _stateSpanService.GetLatestNonActivityTimestampAsync(SourceA, DateTime.MaxValue)).Should().Be(EarlyJune);
     }
 
     [Fact]
@@ -326,8 +327,8 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
             [PumpMode(EarlyJune, "a-early"), PumpMode(MidJune, "a-mid")], SourceA, WriteOrigin.Live);
         await _publisher.PublishStateSpansAsync([PumpMode(LateJune, "b-late")], SourceB, WriteOrigin.Live);
 
-        (await _publisher.GetLatestStateSpanTimestampAsync(SourceA)).Should().Be(MidJune);
-        (await _publisher.GetLatestStateSpanTimestampAsync(SourceB)).Should().Be(LateJune);
+        (await _publisher.GetLatestStateSpanTimestampAsync(SourceA, DateTime.MaxValue)).Should().Be(MidJune);
+        (await _publisher.GetLatestStateSpanTimestampAsync(SourceB, DateTime.MaxValue)).Should().Be(LateJune);
     }
 
     [Fact]
@@ -336,8 +337,8 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
         await _publisher.PublishActivityAsync([Exercise(LateJune)], SourceA, WriteOrigin.Live);
         await _publisher.PublishStateSpansAsync([PumpMode(LateJune, "b-late")], SourceB, WriteOrigin.Live);
 
-        (await _publisher.GetLatestStateSpanTimestampAsync(SourceA)).Should().BeNull();
-        (await _publisher.GetLatestStateSpanTimestampAsync(SourceMirror)).Should().BeNull();
+        (await _publisher.GetLatestStateSpanTimestampAsync(SourceA, DateTime.MaxValue)).Should().BeNull();
+        (await _publisher.GetLatestStateSpanTimestampAsync(SourceMirror, DateTime.MaxValue)).Should().BeNull();
     }
 
     [Fact]
@@ -358,7 +359,7 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
         };
         await _publisher.PublishStateSpansAsync([mirrored], SourceMirror, WriteOrigin.Live);
 
-        (await _publisher.GetLatestActivityTimestampAsync(SourceA)).Should().Be(EarlyJune);
-        (await _publisher.GetLatestActivityTimestampAsync(SourceMirror)).Should().Be(LateJune);
+        (await _publisher.GetLatestActivityTimestampAsync(SourceA, DateTime.MaxValue)).Should().Be(EarlyJune);
+        (await _publisher.GetLatestActivityTimestampAsync(SourceMirror, DateTime.MaxValue)).Should().Be(LateJune);
     }
 }

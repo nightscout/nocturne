@@ -496,19 +496,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         || string.Equals(treatment.EventType, TreatmentTypes.Smb, StringComparison.OrdinalIgnoreCase)
         || string.Equals(treatment.EventType, TreatmentTypes.AutomaticBolus, StringComparison.OrdinalIgnoreCase);
 
-    private static V4Models.TreatmentInsulinContext? ToInsulinContext(V4Models.PatientInsulin? insulin)
-        => insulin is null
-            ? null
-            : new V4Models.TreatmentInsulinContext
-            {
-                PatientInsulinId = insulin.Id,
-                InsulinName = insulin.Name,
-                Dia = insulin.Dia,
-                Peak = insulin.Peak,
-                Curve = insulin.Curve,
-                Concentration = insulin.Concentration,
-            };
-
     private static V4Models.ProfileActivation BuildProfileActivation(Treatment treatment, Guid? correlationId)
     {
         var isEffective = EffectiveProfileSwitch.Is(treatment);
@@ -677,7 +664,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         evidence = null;
         if (treatment.AdditionalProperties is not { } props
             || !TryGetString(props, V4Models.TempBasalOriginProvenance.OriginField, out var name)
-            || !TryParseDefinedName(name, out origin))
+            || !EnumNames.TryParseDefined(name, out origin))
             return false;
 
         if (props.ContainsKey(V4Models.TempBasalOriginProvenance.EvidenceField))
@@ -945,7 +932,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             "normal" => V4Models.BolusType.Normal,
             "square" => V4Models.BolusType.Square,
             "dual" => V4Models.BolusType.Dual,
-            _ => TryParseDefinedName<V4Models.BolusType>(bolusType, out var parsed) ? parsed : null
+            _ => EnumNames.TryParseDefined<V4Models.BolusType>(bolusType, out var parsed) ? parsed : null
         };
     }
 
@@ -958,7 +945,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             "finger" => V4Models.GlucoseType.Finger,
             "sensor" => V4Models.GlucoseType.Sensor,
-            _ => TryParseDefinedName<V4Models.GlucoseType>(glucoseType, out var parsed) ? parsed : null
+            _ => EnumNames.TryParseDefined<V4Models.GlucoseType>(glucoseType, out var parsed) ? parsed : null
         };
     }
 
@@ -2149,7 +2136,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             if (context is null && !primaryRead)
             {
-                primary = ToInsulinContext(await _insulinRepo.GetPrimaryBolusInsulinAsync(ct));
+                primary = await _insulinRepo.GetPrimaryBolusInsulinAsync(ct) is { } insulin
+                    ? V4Models.TreatmentInsulinContext.From(insulin)
+                    : null;
                 primaryRead = true;
             }
 
@@ -2268,11 +2257,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <remarks>
     /// A suspend opens a span keyed to it, which the store ends at the next suspension after it and
     /// which ends every open suspension before it; a suspend whose span a resume has already ended does
-    /// not open it again. A resume ends the newest open suspension that started at or before it, at the end
-    /// <see cref="PumpModeSpanClock.EndAt"/> gives; one where a suspension already ends was folded before.
-    /// Either ends an open suspension that starts after it only as that rule says. The store ends no span at
-    /// one ended at its own start, so a suspension the store ended there, or would end there on this batch's
-    /// insert, ends at the next suspension that ends something, or stays open to the resume.
+    /// not open it again. A resume ends every open suspension that started at or before it, newest first, at the
+    /// end <see cref="PumpModeSpanClock.EndAt"/> gives. One where a suspension already ends was folded before,
+    /// and ends only the open suspensions <see cref="PumpModeSpanClock.ReachedAgain"/> reaches. Either ends an open
+    /// suspension that starts after it only as that rule says. The store ends no span at one ended at its own start,
+    /// so a suspension the store ended there, or would end there on this batch's insert, ends at the next suspension
+    /// that ends something, or stays open to the resume.
     /// </remarks>
     /// <param name="events">The batch's suspend and resume events.</param>
     /// <param name="arrivals">When the server stored each event's device event, by treatment index.</param>
@@ -2314,7 +2304,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         void EndOvertaken(PumpModeSpanClock.Transition transition, BatchTreatment batched)
         {
             DateTime? Overtaken(StateSpan s) => PumpModeSpanClock.OvertakenEnd(s, transition);
-            foreach (var open in PumpModeSpanClock.OpenAfterRelease(pumpModes, s => s == suspended, Overtaken, EndOf))
+            foreach (var open in PumpModeSpanClock.OpenAfterRelease(pumpModes, PumpModeLines.IsSuspension, Overtaken, EndOf))
             {
                 if (Overtaken(open) is { } end)
                     End(open, end, batched);
@@ -2348,7 +2338,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
                 if (keyed is null)
                 {
-                    foreach (var open in pumpModes.Where(s => s.State == suspended && EndOf(s) == null && s.StartTimestamp < at).ToList())
+                    foreach (var open in pumpModes.Where(s => PumpModeLines.IsSuspension(s.State) && EndOf(s) == null && s.StartTimestamp < at).ToList())
                         storeEnds[open] = at;
                     storeEnds[span] = StoreEnd(span);
                 }
@@ -2358,31 +2348,29 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 continue;
             }
 
-            if (pumpModes.Any(s => s.State == suspended && transition.Ended(s)))
-                continue;
-
-            EndOvertaken(transition, batched);
+            var endedHere = PumpModeSpanClock.LatestEnded(pumpModes, PumpModeLines.IsSuspension, transition, _ => null);
+            if (endedHere is null)
+                EndOvertaken(transition, batched);
             StateSpan? Closable() => pumpModes
-                .Where(s => s.State == suspended && EndOf(s) == null && s.StartTimestamp <= at
-                    && PumpModeSpanClock.EndAt(s, transition) is not null)
+                .Where(s => PumpModeLines.IsSuspension(s.State) && EndOf(s) == null && s.StartTimestamp <= at
+                    && PumpModeSpanClock.ReachedAgain(s, at, endedHere) && PumpModeSpanClock.EndAt(s, transition) is not null)
                 .MaxBy(s => s.StartTimestamp);
             var closable = Closable();
             if (closable is null)
             {
+                if (endedHere is not null)
+                    continue;
+
                 Logger.LogWarning(
                     "PumpResume treatment {LegacyId} but no open PumpMode/Suspended StateSpan to close",
                     LogText.Sanitize(treatment.Id));
                 continue;
             }
 
-            while (closable is not null)
-            {
-                var end = PumpModeSpanClock.EndAt(closable, transition)!.Value;
-                End(closable, end, batched);
-
-                // One that ends where it starts ends nothing, so a suspension the store ended at it is open again.
-                closable = StateSpanSuccessionRule.EndsNothing(category, closable.StartTimestamp, end) ? Closable() : null;
-            }
+            // One that ends where it starts ends nothing, so a suspension the store ended at it is open again,
+            // and suspensions that start at one instant are all open, since none follows another.
+            for (; closable is not null; closable = Closable())
+                End(closable, PumpModeSpanClock.EndAt(closable, transition)!.Value, batched);
         }
     }
 

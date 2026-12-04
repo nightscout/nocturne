@@ -4,6 +4,7 @@
   import BellOff from "@lucide/svelte/icons/bell-off";
   import Check from "@lucide/svelte/icons/check";
   import { playAlarmSound, stopAlarmSound } from "#lib/audio/alarm-sounds.js";
+  import { minutesText } from "#lib/utils/count-phrases.svelte.js";
   import { Now } from "#lib/hooks/now.svelte.js";
   import { formatDateTimeCompact, relativeAge, toDate } from "#lib/utils/formatting.js";
   import { createAlertActions, SNOOZE_MINUTES } from "./alert-actions.svelte";
@@ -129,7 +130,7 @@
               size="lg"
               onclick={() => actions.snooze(current, minutes)}
               disabled={actions.busyId === current.id}
-              aria-label="Snooze for {minutes} minutes"
+              aria-label="Snooze for {minutesText(minutes)}"
             >
               {minutes}m
             </Button>

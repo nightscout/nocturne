@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Legacy;
@@ -133,7 +134,7 @@ public class LegacyFoodWriteEffectsTests
     [Fact]
     public async Task A_v3_delete_writes_live_and_fires_the_event()
     {
-        await V3Controller().DeleteFood("stored");
+        await V3Controller().DeleteFood("stored", null, TombstoneStoreDoubles.LiveOnly());
 
         VerifyDeleted();
     }

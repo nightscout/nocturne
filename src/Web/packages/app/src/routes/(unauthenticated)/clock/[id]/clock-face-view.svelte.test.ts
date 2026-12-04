@@ -225,6 +225,40 @@ describe("clock face view", () => {
     }
   });
 
+  it("schedules no new try when the first load fails after the page has gone", async () => {
+    page.data.effectivePermissions = ["glucose.read"];
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      let failRead: (reason: unknown) => void = () => {};
+      const inFlight = new Promise<never>((_, reject) => (failRead = reject));
+      const query = {
+        refresh: vi.fn(async () => {}),
+        then: (
+          resolve: (value: unknown) => unknown,
+          reject: (reason: unknown) => unknown
+        ) => inFlight.then(resolve, reject),
+      };
+      remote.getById.mockReturnValue(query);
+      const view = render(ClockFaceView);
+      await vi.waitFor(() => expect(remote.getById).toHaveBeenCalledOnce());
+
+      view.unmount();
+      const timersAfterUnmount = vi.getTimerCount();
+      failRead(rejected(502));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(logged).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(timersAfterUnmount);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(query.refresh).not.toHaveBeenCalled();
+      expect(remote.getById).toHaveBeenCalledOnce();
+    } finally {
+      logged.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("says at once that a clock the API does not know cannot be found, and asks again each minute", async () => {
     page.data.effectivePermissions = ["glucose.read"];
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

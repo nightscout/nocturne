@@ -134,11 +134,7 @@
     />
 
     {#if actionTimeQuery.current}
-      <InsulinActionTimeNote
-        actionTime={actionTimeQuery.current}
-        voice={voice}
-        profileHasNoActionTime={review.source === TherapySource.Entered}
-      />
+      <InsulinActionTimeNote actionTime={actionTimeQuery.current} {voice} />
     {/if}
 
     {#if mismatch}

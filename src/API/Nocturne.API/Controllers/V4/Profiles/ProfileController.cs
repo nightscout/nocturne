@@ -202,7 +202,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     )
     {
         if (to <= from)
-            return Problem(detail: "The range must end after it starts.", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("The range must end after it starts.");
         if (this.RejectDateSpan(from, to) is { } overlong)
             return overlong;
 

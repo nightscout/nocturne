@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Models;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -136,7 +137,7 @@ public class TwiistAuthTokenProvider(
             var result = await PostCognitoAsync(body, cancellationToken);
             return result?.AuthenticationResult?.AccessToken;
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
             return null;
         }

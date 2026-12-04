@@ -141,6 +141,7 @@ public class OAuthScopeEnumConformanceTests
             [OAuthScope.DevicesReadWrite] = Scope.DevicesReadWrite,
             [OAuthScope.TherapyRead] = Scope.TherapyRead,
             [OAuthScope.TherapyReadWrite] = Scope.TherapyReadWrite,
+            [OAuthScope.SettingsAdmin] = Scope.SettingsAdmin,
             [OAuthScope.AlertsRead] = Scope.AlertsRead,
             [OAuthScope.AlertsReadWrite] = Scope.AlertsReadWrite,
             [OAuthScope.AlertsAcknowledge] = Scope.AlertsAcknowledge,

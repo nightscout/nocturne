@@ -104,7 +104,7 @@ public class ConnectionServiceTests
         _members.Setup(m => m.ListPeopleAsync(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(
         [
             new TenantMemberRecord(
-                Guid.NewGuid(), TenantId, subjectId, name, null, true, false, false, false, true, [], null,
+                Guid.NewGuid(), TenantId, subjectId, name, null, true, false, false, Nocturne.Core.Models.Authorization.SubjectKind.Local, null, false, true, [], null,
                 null, null, false, Now.UtcDateTime.AddDays(5), null, null, Now.UtcDateTime.AddDays(-30), []),
         ]);
 
@@ -173,6 +173,22 @@ public class ConnectionServiceTests
         overview.Connections.Should().HaveCount(2);
         overview.Connections.Single(c => c.Kind == ConnectionKind.Token).TotalRecords.Should().Be(300);
         overview.Connections.Single(c => c.Kind == ConnectionKind.App).TotalRecords.Should().Be(200);
+    }
+
+    [Fact]
+    public async Task ARockitStreamWithNoDeviceIsNamedByItsDataSource()
+    {
+        var app = Grant(OAuthGrantTypes.App, client: new OAuthGrantClient("c1", "Rockit", null, null, "app.rockit.aid"));
+        _grantRecords.Add(app);
+        _buckets.Add(Bucket(SourceDataTypes.TempBasals, app.Id, DataSources.Rockit, null, 40));
+
+        var overview = await ListAsync();
+
+        var stream = overview.Connections.Should().ContainSingle().Subject.Streams.Should().ContainSingle().Subject;
+        stream.Key.Should().Be(DataSources.Rockit);
+        stream.Name.Should().Be("Rockit");
+        stream.SourceType.Should().Be("rockit");
+        stream.Icon.Should().Be("device");
     }
 
     [Fact]

@@ -19,13 +19,18 @@
   import TrendingUp from "@lucide/svelte/icons/trending-up";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import HelpCircle from "@lucide/svelte/icons/circle-question-mark";
-  import { AmbulatoryGlucoseProfile } from "#lib/components/ambulatory-glucose-profile/index.js";
+  import TemplateChart from "#lib/components/reports/TemplateChart.svelte";
+  import { openAsCustomQuery } from "#lib/components/reports/custom/workspace/open-as-custom.js";
+  import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
+  import { page } from "$app/state";
+  import { resolve } from "$app/paths";
   import TIRStackedChart from "#lib/components/reports/TIRStackedChart.svelte";
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
   import { reportGoals } from "#lib/components/reports/report-goals.svelte.js";
   import { STRIP_FACTS } from "#lib/components/reports/goal-note.svelte.js";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
   import { bg, bgLabel, bgRange, formatMediumDateTime, formatNumber, formatNumericDate } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { rangeSummaryResources } from "#lib/hooks/range-summary-resources.js";
 
@@ -41,9 +46,14 @@
 
   const goals = reportGoals();
 
+  /** The builder is a member's, and reads the reports a member may read. */
+  const canOpenAsCustom = $derived(!!page.data.user && satisfiesAllScopes(page.data.effectivePermissions ?? [], ["reports.read"]));
+  const openAsCustomHref = $derived(
+    resolve("/(authenticated)/reports/custom/new") + openAsCustomQuery("agp", { from: reportsParams.fromDay, to: reportsParams.toDay }),
+  );
+
   const readingCount = $derived(countResource.current?.readingCount ?? 0);
   const analysis = $derived(analysisResource.current?.analysis);
-  const averagedStats = $derived(analysisResource.current?.averagedStats);
   const edges = $derived(analysis?.timeInRange?.thresholds);
   const lastUpdated = $derived(analysisResource.current?.dateRange?.lastUpdated);
   const startDate = $derived(analysisResource.date.from);
@@ -80,7 +90,7 @@
         {formatNumericDate(startDate)} – {formatNumericDate(endDate)}
       </span>
       <span class="text-muted-foreground/50 print:hidden">•</span>
-      <span class="print:hidden">{dayCount} days</span>
+      <span class="print:hidden">{plural(dayCount, ["# day", "# days"])}</span>
       <span class="text-muted-foreground/50 print:hidden">•</span>
       <span>{formatNumber(readingCount)} readings</span>
     </div>
@@ -154,18 +164,25 @@
 
     <!-- Main AGP Chart -->
     <Card>
-      <CardHeader>
-        <CardTitle class="flex items-center gap-2">
-          <BarChart3 class="w-5 h-5" />
-          Glucose pattern (24-hour overlay)
-        </CardTitle>
-        <CardDescription>
-          Median glucose with percentile bands showing your typical daily
-          pattern
-        </CardDescription>
+      <CardHeader class="flex flex-row flex-wrap items-start justify-between gap-2">
+        <div class="space-y-1.5">
+          <CardTitle class="flex items-center gap-2">
+            <BarChart3 class="w-5 h-5" />
+            Glucose pattern (24-hour overlay)
+          </CardTitle>
+          <CardDescription>
+            Median glucose with percentile bands showing your typical daily
+            pattern
+          </CardDescription>
+        </div>
+        {#if canOpenAsCustom}
+          <Button href={openAsCustomHref} variant="outline" size="sm" class="print:hidden" data-testid="open-as-custom-report">
+            Open as custom report
+          </Button>
+        {/if}
       </CardHeader>
-      <CardContent class="h-80 @lg:h-96 w-full">
-        <AmbulatoryGlucoseProfile {averagedStats} thresholds={edges} />
+      <CardContent class="w-full">
+        <TemplateChart template="agp" panels={["profile"]} range={reportsParams.dateRangeInput} />
       </CardContent>
     </Card>
 

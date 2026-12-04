@@ -167,6 +167,71 @@ internal sealed class SystemEventsDataset : LaneDataset<SystemEventsParameters>
 
     public override TimeSpan DefaultRange => TimeSpan.FromDays(14);
 
+    /// <summary>The most events a stat-tiles run reads; a period with more gives no rate, as its last days were not read.</summary>
+    internal const int MaxTileEvents = 20_000;
+
+    private static readonly IReadOnlyList<ReportField> TileFields =
+    [
+        new("alarmsPerDay", "Alarms per day", ReportFieldKind.Number, null,
+            "The alarms and hazards the devices reported, per day of the range. None when no device reported an event of any kind in it.",
+            Color: ChartColor.SystemEventAlarm) { FlagFact = ReportFlagFact.Period },
+        new("warningsPerDay", "Warnings per day", ReportFieldKind.Number, null,
+            "The warnings the devices reported, per day of the range. None when no device reported an event of any kind in it.",
+            Color: ChartColor.SystemEventWarning) { FlagFact = ReportFlagFact.Period },
+    ];
+
+    public override IReadOnlyList<ReportField> Fields => _fields ??= [.. base.Fields, .. TileFields];
+
+    private IReadOnlyList<ReportField>? _fields;
+
+    public override IReadOnlyList<ReportField> FieldsFor(ReportPanelKind kind) =>
+        kind == ReportPanelKind.StatTiles ? TileFields : base.Fields;
+
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.StatTiles, ReportPanelKind.Table];
+
+    public override Task<ReportDatasetOutput> RunAsync(SystemEventsParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken) =>
+        request.Kind == ReportPanelKind.StatTiles ? TilesAsync(request, cancellationToken) : base.RunAsync(parameters, request, cancellationToken);
+
+    /// <summary>
+    /// The alarms and the warnings the devices reported, each per day of the range. A period with no event of any kind
+    /// gives neither, as nothing in it shows a device reports its alarms; a read past <see cref="MaxTileEvents"/> gives
+    /// neither, as its last days were not read.
+    /// </summary>
+    private static async Task<ReportDatasetOutput> TilesAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    {
+        var events = await request.Services.GetRequiredService<ISystemEventRepository>().GetInRangeAsync(
+            request.From.ToUnixTimeMilliseconds(), request.To.ToUnixTimeMilliseconds(), MaxTileEvents + 1, cancellationToken);
+        if (events.Count > 0)
+            request.ReadLog.Record(ReportReadCategory.SystemEvents, events.Count);
+        var cut = events.Count > MaxTileEvents;
+        var days = (request.To - request.From).TotalDays;
+        var alarms = events.Count(e => e.EventType is SystemEventType.Alarm or SystemEventType.Hazard);
+        var warnings = events.Count(e => e.EventType == SystemEventType.Warning);
+        double? PerDay(int count) => cut || events.Count == 0 || days <= 0 ? null : ScaledRounding.Round(count / days, 1);
+        var (alarmRate, warningRate) = (PerDay(alarms), PerDay(warnings));
+
+        var window = ReportFacts.Window(request.From, request.To, request.Clock);
+        var sentence = cut
+            ? $"Alarms per day are not shown: the period has more than {MaxTileEvents.ToString("N0", CultureInfo.InvariantCulture)} device events."
+            : alarmRate is { } rate
+                ? $"Device alarms: {ReportFacts.Number(rate)} a day, {ReportFacts.Plural(alarms, "alarm")} and {ReportFacts.Plural(warnings, "warning")} in {ReportFacts.Number(days)} days."
+                : "No device reported an event in this period.";
+        return new ReportDatasetOutput
+        {
+            Rows = [new Dictionary<string, object?> { ["alarmsPerDay"] = alarmRate, ["warningsPerDay"] = warningRate }],
+            Summary = $"Device alarms from {window}.\n{sentence}",
+            Facts = alarmRate is { } a && warningRate is { } w
+                ?
+                [
+                    new ReportFact("Alarms per day", ReportFacts.Number(a), null, $"{ReportFacts.Plural(alarms, "alarm")} in {ReportFacts.Number(days)} days", ["alarmsPerDay"]),
+                    new ReportFact("Warnings per day", ReportFacts.Number(w), null, $"{ReportFacts.Plural(warnings, "warning")} in {ReportFacts.Number(days)} days", ["warningsPerDay"]),
+                ]
+                : [],
+            Sentence = sentence,
+            Context = $"{window}. {ReportFacts.Plural(events.Count, "device event")}.",
+        };
+    }
+
     protected override async Task<LaneRead> ReadAsync(
         SystemEventsParameters parameters, ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken)
     {

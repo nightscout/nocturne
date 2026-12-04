@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Configuration;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Reports;
 using Nocturne.API.Services.Identity;
@@ -201,14 +202,11 @@ public class MyTenantsController : ControllerBase
     /// <summary>What is wrong with the facts the query's fact filters name (<see cref="IFlagRuleCatalogue.CheckFacts"/>); null when they check.</summary>
     private ActionResult? FactRefusal(PeopleQuery query) =>
         _catalogue.CheckFacts(query) is { Count: > 0 } errors
-            ? ValidationProblem(new ValidationProblemDetails(errors.ToDictionary(e => e.Key, e => e.Value)))
+            ? this.BadRequestValidationProblem(errors)
             : null;
 
     private ObjectResult UnsupportedPeriod() =>
-        Problem(
-            detail: $"The period must be one of {string.Join(", ", TenantReviewPeriods.Days)} days.",
-            statusCode: StatusCodes.Status400BadRequest,
-            title: "Bad Request");
+        this.BadRequestProblem($"The period must be one of {string.Join(", ", TenantReviewPeriods.Days)} days.");
 
     /// <summary>A group the caller is not in as current staff reads as one that does not exist.</summary>
     private ObjectResult NoSuchGroup() =>
@@ -232,10 +230,7 @@ public class MyTenantsController : ControllerBase
             return Unauthorized();
 
         if (tenantId == Guid.Empty)
-            return Problem(
-                detail: "A tenant id is required.",
-                statusCode: StatusCodes.Status400BadRequest,
-                title: "Bad Request");
+            return this.BadRequestProblem("A tenant id is required.");
 
         var person = await _overviewService.GetPersonAsync(
             caller.SubjectId, tenantId, HttpContext.GetTenantlessTokenScopes(caller), caller.AuthType, FlagRulesOf(rules),
@@ -265,10 +260,7 @@ public class MyTenantsController : ControllerBase
             return Unauthorized();
 
         if (tenantId == Guid.Empty)
-            return Problem(
-                detail: "A tenant id is required.",
-                statusCode: StatusCodes.Status400BadRequest,
-                title: "Bad Request");
+            return this.BadRequestProblem("A tenant id is required.");
 
         if (!TenantReviewPeriods.IsSupported(days))
             return UnsupportedPeriod();
@@ -287,6 +279,7 @@ public class MyTenantsController : ControllerBase
     /// <inheritdoc cref="ITenantService.CreateAsync"/>
     [HttpPost]
     [DenyDemoSubject]
+    [DenyRemoteSession]
     [RemoteCommand(Invalidates = ["GetMyTenants"])]
     [ProducesResponseType(typeof(TenantCreatedDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -302,7 +295,7 @@ public class MyTenantsController : ControllerBase
 
         var validation = await _tenantService.ValidateSlugAsync(request.Slug, ct);
         if (!validation.IsValid)
-            return Problem(detail: validation.Message, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(validation.Message);
 
         var tenant = await _tenantService.CreateAsync(
             request.Slug, request.DisplayName, authContext.SubjectId.Value, ct);

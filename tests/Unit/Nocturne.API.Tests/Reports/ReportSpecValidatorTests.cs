@@ -20,7 +20,7 @@ public class ReportSpecValidatorTests
         new SleepBiometricsDataset(), new LabHbA1cDataset(), new BodyWeightDataset(), new AlertExcursionsDataset(),
         new AlertInstancesDataset(), new DndWindowsDataset(), new SensorDetailDataset(), new MeterGlucoseDataset(),
         new CompressionLowsDataset(), new GlucoseEpisodesDataset(), new CurrentStatusDataset(), new GoalsDataset(),
-        new RollingFiguresDataset(),
+        new RollingFiguresDataset(), new AidUseDataset(), new MealHabitsDataset(),
     ]);
 
     private static readonly ReportSpecValidator Validator = new(Registry, TimeProvider.System);
@@ -100,7 +100,7 @@ public class ReportSpecValidatorTests
             "targetLow", "targetHigh", "sensorWornPercent", "timeInOwnRange", "timeBelowOwnRange", "timeAboveOwnRange", "ownRangeLow",
             "ownRangeHigh", "ownRangeVaries", "tdd", "basalPercent", "carbsPerDay",
         ];
-        var onRequest = GlucoseStatisticsDataset.ComparisonFigures.Select(f => f.Key).ToArray();
+        var onRequest = GlucoseStatisticsDataset.ComparisonFigures.Select(f => f.Key).Append(GlucoseStatisticsDataset.BasalEstimatedField.Name).ToArray();
         var statistics = ReportCatalogueTests.Catalogue().Datasets.Single(d => d.Name == "glucose_statistics");
 
         new GlucoseStatisticsDataset().Fields.Select(f => f.Name).Should().Equal(byDefault.Concat(onRequest));

@@ -21,7 +21,7 @@ public static class TempBasalOriginProvenance
     /// <summary>The field a projected treatment carries the stored origin in.</summary>
     public const string OriginField = "basalOrigin";
 
-    private static readonly string[] AidUploaders = ["Trio", "iAPS", "freeaps-x"];
+    private static readonly string[] AidUploaders = ["Trio", "iAPS", "freeaps-x", "Rockit"];
 
     private static readonly string[] AidUploaderSchemes = ["openaps://", "loop://"];
 

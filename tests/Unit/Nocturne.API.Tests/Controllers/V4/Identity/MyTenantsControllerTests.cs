@@ -227,6 +227,26 @@ public class MyTenantsControllerTests
     }
 
     [Fact]
+    public async Task An_overview_or_review_whose_fact_filter_the_catalogue_refuses_is_a_validation_problem_and_nothing_is_read()
+    {
+        _catalogue.Setup(c => c.CheckFacts(It.IsAny<PeopleQuery>()))
+            .Returns(new Dictionary<string, string[]> { ["query.filters[0].field"] = ["Send a fact a flag rule can name."] });
+
+        var overview = await CreateController(Member()).GetOverview(new(null, null, null), CancellationToken.None);
+        var review = await CreateController(Member()).GetReview(new(null, 14, null, null), CancellationToken.None);
+
+        foreach (var result in new[] { overview.Result, review.Result })
+            result.ShouldWriteBody("""
+                {
+                  "title": "One or more validation errors occurred.",
+                  "status": 400,
+                  "errors": { "query.filters[0].field": ["Send a fact a flag rule can name."] }
+                }
+                """);
+        _overviewService.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task A_group_the_caller_is_not_in_is_not_found()
     {
         var result = await CreateController(Member()).GetOverview(new(Guid.CreateVersion7(), null, null), CancellationToken.None);

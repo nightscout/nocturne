@@ -8,6 +8,7 @@
   import { formatDateTimeCompact, relativeAge, time, toDate } from "#lib/utils/formatting.js";
   import { severity } from "./severity";
   import { severityLabel } from "./severityLabel.svelte";
+  import { minutesText } from "#lib/utils/count-phrases.svelte.js";
   import { seenBy } from "./receipts.svelte.js";
   import { conditionLabel } from "./conditionLabel.svelte";
   import { createAlertActions, SNOOZE_MINUTES } from "./alert-actions.svelte";
@@ -97,7 +98,7 @@
                 size="xs"
                 onclick={() => actions.snooze(alert, minutes)}
                 disabled={actions.busyId === alert.id}
-                aria-label="Snooze for {minutes} minutes"
+                aria-label="Snooze for {minutesText(minutes)}"
               >
                 {minutes}m
               </Button>

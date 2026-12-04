@@ -34,6 +34,7 @@ public partial class FlagFactEvaluatorTests
         Func<GlucoseReadTenant, IReadOnlyList<Goal>?> goalsOf,
         bool credentialLimitTo24Hours = false)
     {
+        harness.CountReadsAsRequest();
         var run = await Rules(harness, harness.Evaluator, rules, [])
             .BeginAsync(Viewer, OverviewRuleSet.All, facts, people, credentialLimitTo24Hours, CancellationToken.None, goals: true);
         run.Should().NotBeNull("a read that asks for goals has a judging even with no rule");
@@ -393,8 +394,8 @@ public partial class FlagFactEvaluatorTests
         var followedAfter = Enumerable.Range(0, people).Select(_ => after.Follow(new Person(Pattern, TimeSpan.FromDays(30)))).ToList();
         var goals = followedAfter.ToDictionary(p => p.Tenant.Id, _ => (IReadOnlyList<Goal>)Goals());
         var (cold, _) = await GoalsPassAsync(after, [rule], followedAfter, p => goals[p.Tenant.Id]);
-        after.GlucoseReads.Should().Be(0, "a request never reads a figure itself");
         await after.Reads.WhenIdleAsync();
+        after.RequestGlucoseReads.Should().Be(0, "a request never reads a figure itself");
         var (warm, pending) = await GoalsPassAsync(after, [rule], followedAfter, p => goals[p.Tenant.Id]);
         await after.Reads.WhenIdleAsync();
 

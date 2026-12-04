@@ -28,7 +28,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// against Postgres under the app role. The controller's audit row and redirect
 /// are not exercised here.
 /// </remarks>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class ProviderSignInAdmissionIntegrationTests : ApiIntegrationTestBase
 {

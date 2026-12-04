@@ -32,6 +32,7 @@ public class DataOverviewService : IDataOverviewService
     private readonly INocturneDbContextFactory _factory;
     private readonly TenantClockResolver _tenantClock;
     private readonly IStatisticsService _statisticsService;
+    private readonly InsulinDeliveryReader _insulinDelivery;
     private readonly ITenantCache _cache;
     private readonly TimeProvider _time;
     private readonly ILogger<DataOverviewService> _logger;
@@ -44,6 +45,7 @@ public class DataOverviewService : IDataOverviewService
     /// the categories they were granted.</param>
     /// <param name="tenantClock">Resolver for the tenant's local clock.</param>
     /// <param name="statisticsService">Statistics service for per-day metric aggregation.</param>
+    /// <param name="insulinDelivery">Shared basal delivery and suspension reader.</param>
     /// <param name="cache">Cross-request cache for the eHbA1c timeline, keyed per year and source.</param>
     /// <param name="timeProvider">The clock for the current year and the eHbA1c window end.</param>
     /// <param name="logger">The logger instance.</param>
@@ -51,6 +53,7 @@ public class DataOverviewService : IDataOverviewService
         INocturneDbContextFactory factory,
         TenantClockResolver tenantClock,
         IStatisticsService statisticsService,
+        InsulinDeliveryReader insulinDelivery,
         ITenantCache cache,
         TimeProvider timeProvider,
         ILogger<DataOverviewService> logger
@@ -60,6 +63,7 @@ public class DataOverviewService : IDataOverviewService
         _factory = factory;
         _tenantClock = tenantClock;
         _statisticsService = statisticsService;
+        _insulinDelivery = insulinDelivery;
         _cache = cache;
         _logger = logger;
     }
@@ -420,20 +424,54 @@ public class DataOverviewService : IDataOverviewService
             r => r.Timestamp, r => r.Insulin, algorithmBolusByMonth, tz,
             "Failed to collect algorithm bolus totals for GRI year {Year}", year, cancellationToken, reads, YearMetricSource.AlgorithmBolus);
 
-        // TempBasals (pump basal delivery): insulin = rate * duration, defaulting to a 5-minute span.
+        // TempBasals (pump basal delivery)
         var tempBasalByMonth = new Dictionary<int, double>();
-        await AccumulateMonthlyTotalsAsync(
-            context.TempBasals
-                .Where(e => e.Timestamp >= startUtc && e.Timestamp < endUtc && e.Rate > 0)
-                .Where(e => !hasFilter || dataSources!.Contains(e.DataSource!))
-                .ExcludeDuplicates()
-                .Select(e => new { StartTimestamp = e.Timestamp, Rate = e.Rate ?? 0, e.EndTimestamp }),
-            r => r.StartTimestamp,
-            r => r.Rate * (r.EndTimestamp.HasValue
-                ? (r.EndTimestamp.Value - r.StartTimestamp).TotalHours
-                : 5.0 / 60.0),
-            tempBasalByMonth, tz,
-            "Failed to collect TempBasal totals for GRI year {Year}", year, cancellationToken, reads, YearMetricSource.TempBasal);
+        try
+        {
+            var tempBasalTask = _insulinDelivery.ReadTempBasalsAsync(startUtc, endUtc, cancellationToken);
+            var algorithmBolusTask = _insulinDelivery.ReadAlgorithmBolusesAsync(startUtc, endUtc, cancellationToken);
+            var suspensionTask = _insulinDelivery.ReadPumpSuspensionsAsync(startUtc, endUtc, cancellationToken);
+            var injectionTask = _insulinDelivery.ReadBasalInjectionsAsync(startUtc, endUtc, cancellationToken);
+            await Task.WhenAll(tempBasalTask, algorithmBolusTask, suspensionTask, injectionTask);
+            var tempBasals = (await tempBasalTask).Where(t => !hasFilter || dataSources!.Contains(t.DataSource ?? string.Empty, StringComparer.OrdinalIgnoreCase)).ToList();
+            var algorithmBoluses = (await algorithmBolusTask)
+                .Where(b => !hasFilter || dataSources!.Contains(b.DataSource ?? string.Empty, StringComparer.OrdinalIgnoreCase));
+            var suspensions = await suspensionTask;
+            var untilMills = Math.Min(_time.GetUtcNow().ToUnixTimeMilliseconds(), endUtc.ToMills());
+            var pieces = StatisticsService.ClipOverlappingTempBasals(
+                tempBasals, suspensions, untilMills);
+            var scheduled = new List<TempBasal>();
+            if (!hasFilter && StatisticsService.BasalInjectionsDeliveredWithin(
+                    await injectionTask, startUtc, untilMills).Count == 0)
+                scheduled = (await _insulinDelivery.ScheduledBasalFillAsync(
+                    tempBasals, algorithmBoluses, suspensions,
+                    startUtc, endUtc, untilMills, cancellationToken)).Pieces;
+
+            foreach (var piece in pieces.Concat(scheduled))
+            {
+                if (piece.Rate is not > 0 || piece.EndTimestamp is not { } pieceEnd)
+                    continue;
+                var start = piece.StartTimestamp < startUtc ? startUtc : piece.StartTimestamp;
+                var cutoff = untilMills.ToUtcDateTime();
+                var end = pieceEnd > cutoff ? cutoff : pieceEnd;
+                if (end <= start)
+                    continue;
+                while (start < end)
+                {
+                    var local = TimeZoneInfo.ConvertTimeFromUtc(start, tz);
+                    var nextMonth = new DateTime(local.Year, local.Month, 1).AddMonths(1);
+                    var boundary = TimeZoneHelper.ConvertTimeToUtc(nextMonth, tz);
+                    var stop = end < boundary ? end : boundary;
+                    tempBasalByMonth.TryGetValue(local.Month, out var existing);
+                    tempBasalByMonth[local.Month] = existing + piece.Rate.Value * (stop - start).TotalHours;
+                    start = stop;
+                }
+            }
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+        {
+            _logger.LogWarning(ex, "Failed to collect TempBasal totals for GRI year {Year}", year);
+        }
 
         // --- Collect carb totals by month ---
         var carbsByMonth = new Dictionary<int, double>();

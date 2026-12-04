@@ -11,6 +11,7 @@ using Nocturne.API.Controllers.V4.TenantAdmin;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.API.Services.Migration;
+using Nocturne.API.Services.Peers;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Infrastructure.Outbound;
@@ -79,6 +80,30 @@ public class OutboundSinkGuardTests
         client.Pin!.Policy.Should().Be(OutboundAddressPolicy.NotLinkLocal,
             "a self-hosted deployment legitimately runs its IdP on the same Docker network, so " +
             "requiring public routability would break the login path and not just the test button");
+    }
+
+    [Theory]
+    [InlineData(null, OutboundAddressPolicy.PubliclyRoutable)]
+    [InlineData("false", OutboundAddressPolicy.PubliclyRoutable)]
+    [InlineData("true", OutboundAddressPolicy.NotLinkLocal)]
+    public void ThePeerClient_IsPinnedToPublicAddressesUnlessTheOperatorAllowsPrivateOnes(
+        string? allowPrivateAddresses, OutboundAddressPolicy expected)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Peers:AllowPrivateAddresses"] = allowPrivateAddresses })
+            .Build();
+
+        var client = Registered(services => services.AddPeers(configuration), PeerHttpClient.Name);
+
+        client.Pin.Should().NotBeNull(
+            "a peer's address is whatever a site owner typed or another server sent, and this client " +
+            "reads what answers there");
+        client.Pin!.Policy.Should().Be(expected,
+            "another Nocturne server is on the internet unless the operator said the two share a network");
+        client.FollowsRedirects.Should().BeFalse(
+            "a peer is its address; one that answers from elsewhere is not the server that was pinned");
+        ((SocketsHttpHandler)client.Primary).UseCookies.Should().BeFalse(
+            "the handler is shared by every peer");
     }
 
     [Fact]

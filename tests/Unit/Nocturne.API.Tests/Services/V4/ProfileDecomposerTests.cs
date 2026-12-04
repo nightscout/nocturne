@@ -87,6 +87,27 @@ public class ProfileDecomposerTests
         rows.Should().HaveCount(2).And.AllSatisfy(r => r.IsAPNSProduction.Should().Be(isApnsProduction));
     }
 
+    [Fact]
+    public async Task DecomposeBatchAsync_AStoreUploadedWithoutDia_StoresNoDia()
+    {
+        var repos = new Repositories();
+
+        await repos.Decomposer.DecomposeBatchAsync(
+            [Upload("doc", "\"startDate\": \"2025-10-01T06:00:00.000Z\"", withDia: false)], WriteOrigin.Live);
+
+        repos.Written.OfType<TherapySettings>().Single().Dia.Should().Be(0, "0 is how therapy settings say no DIA is set");
+    }
+
+    [Fact]
+    public async Task DecomposeBatchAsync_AStoreUploadedWithADia_StoresIt()
+    {
+        var repos = new Repositories();
+
+        await repos.Decomposer.DecomposeBatchAsync([Upload("doc", "\"startDate\": \"2025-10-01T06:00:00.000Z\"")], WriteOrigin.Live);
+
+        repos.Written.OfType<TherapySettings>().Single().Dia.Should().Be(4);
+    }
+
     /// <summary>
     /// Every version of a document starts at its <c>startDate</c>, else its <c>mills</c>, else its
     /// <c>created_at</c>, else the epoch, in the shapes clients upload: Nightscout's profile editor
@@ -171,12 +192,12 @@ public class ProfileDecomposerTests
     }
 
     /// <summary>A one-store document as a client posts it, with <paramref name="header"/>'s time fields.</summary>
-    private static Profile Upload(string id, string header) =>
+    private static Profile Upload(string id, string header, bool withDia = true) =>
         System.Text.Json.JsonSerializer.Deserialize<Profile>($$"""
             {
               "_id": "{{id}}", "defaultProfile": "Default", "units": "mg/dl", {{header}},
               "store": { "Default": {
-                "dia": 4, "timezone": "UTC",
+                {{(withDia ? "\"dia\": 4," : "")}} "timezone": "UTC",
                 "basal": [{ "time": "00:00", "value": 1.0 }],
                 "carbratio": [{ "time": "00:00", "value": 10 }],
                 "sens": [{ "time": "00:00", "value": 50 }],

@@ -139,7 +139,21 @@ internal static class ReportTemplates
                 kind = "chart",
                 tracks = new object[]
                 {
-                    new { layers = new object[] { new { id = "bands", dataset = new { name = GlucoseDistributionByHourParameters.Name }, mark = "band" } } },
+                    new
+                    {
+                        layers = new object[]
+                        {
+                            new
+                            {
+                                id = "target",
+                                title = "Consensus target range",
+                                dataset = new { name = GlucoseDistributionByHourParameters.Name },
+                                mark = "band",
+                                bindings = new { x = "hour", edges = new[] { "targetLow", "targetHigh" } },
+                            },
+                            new { id = "bands", dataset = new { name = GlucoseDistributionByHourParameters.Name }, mark = "band" },
+                        },
+                    },
                 },
             },
             new

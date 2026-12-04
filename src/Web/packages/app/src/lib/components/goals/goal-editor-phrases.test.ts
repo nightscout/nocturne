@@ -54,6 +54,32 @@ describe("the editor's words", () => {
     ).toBe("24 hours only. Progress over a period is not available.");
   });
 
+  it("notes a figure over one day with day, not days", () => {
+    expect(
+      figureNote(
+        makeFigure({ data: GoalFigureData.NoData, value: undefined, days: 1 })
+      )
+    ).toBe("No data in the last 1 day.");
+    expect(
+      figureNote(
+        makeFigure({
+          data: GoalFigureData.TooLittleData,
+          coverage: undefined,
+          days: 1,
+        })
+      )
+    ).toBe("Too little data in the last 1 day.");
+    expect(
+      figureNote(
+        makeFigure({
+          data: GoalFigureData.TooLittleData,
+          coverage: 41.2,
+          days: 1,
+        })
+      )
+    ).toBe("Too little data. The sensor data covers 41% of the last 1 day.");
+  });
+
   it("has a sentence for every refusal the goals API codes", () => {
     const owner = goalRefusals(true);
     const proposer = goalRefusals(false);

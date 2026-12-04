@@ -18,6 +18,9 @@ questions such as these:
 - _"What does my glucose do after breakfast?"_
 - _"How frequently does the loop not operate?"_
 
+Rockit uses the OpenAPS algorithm (oref). Where these pages name OpenAPS, this
+includes Rockit.
+
 To open it, go to **Reports > Loop Analysis**. Anyone whose access includes
 reports can open it. This includes members, guest links and apps that you
 authorize. A public share link shows the pages, but it cannot show the figures,

@@ -27,7 +27,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// then the acceptance or the creation and <see cref="SignInCompletion"/> run in a scope shaped as
 /// the complete step's request is: the inviting tenant's host for an invite, the apex for a link.
 /// </remarks>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class InviteSignInCompletionIntegrationTests : ApiIntegrationTestBase
 {

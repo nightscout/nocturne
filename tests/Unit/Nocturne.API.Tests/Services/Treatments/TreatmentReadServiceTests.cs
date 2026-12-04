@@ -50,6 +50,7 @@ public class TreatmentReadServiceTests
             _bolusCalcRepo.Object,
             new Mock<IProfileActivationRepository>().AnswersServedIdsPerKey<IProfileActivationRepository, ProfileActivation>().Object,
             Mock.Of<IStateSpanService>(),
+            new NeverSentUpstream(),
             _logs);
     }
 
@@ -791,7 +792,7 @@ public class TreatmentReadServiceTests
             .Setup(p => p.DeleteByLegacyIdAsync("t1", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(3);
 
-        var result = await _service.DeleteAsync("t1");
+        var result = await _service.DeleteAsync("t1", findUpstreamCopies: false);
 
         result.Should().NotBeNull();
         _decomposer.Verify(p => p.DeleteByLegacyIdAsync("t1", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -800,7 +801,7 @@ public class TreatmentReadServiceTests
     [Fact]
     public async Task DeleteAsync_NothingStoredUnderTheId_DeletesNothing()
     {
-        var result = await _service.DeleteAsync("t1");
+        var result = await _service.DeleteAsync("t1", findUpstreamCopies: false);
 
         result.Should().BeNull();
         _decomposer.Verify(
@@ -981,7 +982,7 @@ public class TreatmentReadServiceTests
             .Setup(p => p.DeleteByLegacyIdAsync(syncIdentifier, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
 
-        var result = await _service.DeleteAsync(echoed);
+        var result = await _service.DeleteAsync(echoed, findUpstreamCopies: false);
 
         result.Should().NotBeNull();
     }
@@ -1017,7 +1018,7 @@ public class TreatmentReadServiceTests
             .Setup(p => p.DeleteByLegacyIdAsync(wireId, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
 
-        await _service.DeleteAsync(wireId);
+        await _service.DeleteAsync(wireId, findUpstreamCopies: false);
 
         _decomposer.Verify(
             p => p.DeleteByLegacyIdAsync("bolus-legacy", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
@@ -1044,7 +1045,7 @@ public class TreatmentReadServiceTests
             .Setup(p => p.DeleteByLegacyIdAsync("syn-meal-1", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(2); // both siblings
 
-        var result = await _service.DeleteAsync(wireId);
+        var result = await _service.DeleteAsync(wireId, findUpstreamCopies: false);
 
         result.Should().NotBeNull();
         _decomposer.Verify(
@@ -1098,7 +1099,7 @@ public class TreatmentReadServiceTests
     [Fact]
     public async Task DeleteAsync_UnknownObjectId_ScansEachTableOnce()
     {
-        (await _service.DeleteAsync("0123456789abcdef01234567")).Should().BeNull();
+        (await _service.DeleteAsync("0123456789abcdef01234567", findUpstreamCopies: false)).Should().BeNull();
 
         VerifyOneHashScanPerTable();
     }
@@ -1192,11 +1193,15 @@ public class TreatmentReadServiceTests
     }
 
     [Fact]
-    public async Task IsDeletedByUserAsync_AnyTreatmentTableHoldingATombstone_IsTrue()
+    public async Task GetTombstonesAsync_UnionsEveryTreatmentTableAndTheSpans()
     {
-        _noteRepo.Setup(r => r.IsDeletedByUserAsync("t1", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var note = new StoredTombstone("notes", Guid.NewGuid(), null, DeletedByUser: true);
+        var span = new StoredTombstone("state_spans", Guid.NewGuid(), null, DeletedByUser: false);
+        _noteRepo.Setup(r => r.GetTombstonesAsync("t1", It.IsAny<CancellationToken>())).ReturnsAsync([note]);
+        _projection.Setup(p => p.GetStateSpanTombstonesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, CancellationToken _) => id == "t1" ? [span] : []);
 
-        (await _service.IsDeletedByUserAsync("t1")).Should().BeTrue();
-        (await _service.IsDeletedByUserAsync("t2")).Should().BeFalse();
+        (await _service.GetTombstonesAsync("t1")).Should().BeEquivalentTo([note, span]);
+        (await _service.GetTombstonesAsync("t2")).Should().BeEmpty();
     }
 }

@@ -35,12 +35,25 @@
   import { TargetStatus } from "@nocturne/api-client";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { rangeSummaryResources } from "#lib/hooks/range-summary-resources.js";
-  import { bg, bgLabel, bgRange, formatMediumDateTime, formatNumber } from "#lib/utils/formatting.js";
+  import {
+    bg,
+    bgEdges,
+    bgLabel,
+    bgRange,
+    formatMediumDateTime,
+    formatNumber,
+  } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
 
   // Format a nullable mg/dL value in the user's preferred units, or em dash if absent.
   const bgOr = (mgdl: number | undefined | null) =>
     mgdl != null ? bg(mgdl) : "–";
+
+  const bgEdgesOr = (
+    low: number | undefined | null,
+    high: number | undefined | null
+  ) => (low != null && high != null ? bgEdges(low, high) : "–");
 
   const bgRangeOr = (low: number | undefined | null, high: number | undefined | null) =>
     low != null && high != null ? bgRange(low, high) : "–";
@@ -103,7 +116,7 @@
           { label: "Above range", value: (tir?.aboveRange ?? 0).toFixed(1), unit: "%", note: goals.note(STRIP_FACTS.timeAbove, analysisResource.date, "Target: <25%") },
           { label: a1cLabel(true), value: formatA1cValue(variability?.estimatedA1cDisplay), unit: a1cUnitLabel(), note: variability?.a1cTarget ? `Target: <${formatA1c(variability.a1cTarget)}` : undefined, },
           { label: "CV", value: variability?.coefficientOfVariation?.toFixed(0) ?? "–", unit: "%", note: goals.note(STRIP_FACTS.cv, analysisResource.date, variability?.coefficientOfVariationTarget != null ? `Target: ≤${variability.coefficientOfVariationTarget}%` : undefined) },
-          { label: "Average", value: String(bgOr(stats?.mean)), unit: bgLabel(), note: goals.note(STRIP_FACTS.mean, analysisResource.date, `Over ${dayCount} days`) },
+          { label: "Average", value: String(bgOr(stats?.mean)), unit: bgLabel(), note: goals.note(STRIP_FACTS.mean, analysisResource.date, plural(dayCount, ["Over # day", "Over # days"])) },
         ]}
       />
 
@@ -273,7 +286,11 @@
                 </div>
                 <div class="flex items-center gap-2">
                   <TextureSwatch texture="low" />
-                  <span>{bgOr(edges?.veryLow)}-{bgOr(edges?.low)}: {tir?.low?.toFixed(1) ?? 0}%</span>
+                  <span>
+                    {bgEdgesOr(edges?.veryLow, edges?.low)}: {tir?.low?.toFixed(
+                      1
+                    ) ?? 0}%
+                  </span>
                 </div>
               </div>
             </div>
@@ -312,7 +329,11 @@
               <div class="space-y-1 text-sm tabular-nums">
                 <div class="flex items-center gap-2">
                   <TextureSwatch texture="high" />
-                  <span>{bgOr(edges?.high)}-{bgOr(edges?.veryHigh)}: {tir?.high?.toFixed(1) ?? 0}%</span>
+                  <span>
+                    {bgEdgesOr(edges?.high, edges?.veryHigh)}: {tir?.high?.toFixed(
+                      1
+                    ) ?? 0}%
+                  </span>
                 </div>
                 <div class="flex items-center gap-2">
                   <TextureSwatch texture="very-high" />

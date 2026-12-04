@@ -27,12 +27,13 @@ public sealed class StateSpanLegacyKeys(INocturneDbContextFactory contexts, IRea
 
         await using var db = await contexts.CreateAsync(ct);
         var ids = legacyIds.Distinct(StringComparer.Ordinal).ToList();
-        return (await Rows(db)
-                .Where(s => s.LegacyId != null && ids.Contains(s.LegacyId))
-                .WhereBlocksSpanRecreation()
-                .Select(s => s.LegacyId!)
-                .ToListAsync(ct))
-            .ToHashSet(StringComparer.Ordinal);
+        var held = await Rows(db)
+            .Where(s => s.LegacyId != null && ids.Contains(s.LegacyId))
+            .WhereBlocksSpanRecreation()
+            .Select(s => s.LegacyId!)
+            .ToListAsync(ct);
+        held.AddRange(await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, ids, ct));
+        return held.ToHashSet(StringComparer.Ordinal);
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetLegacyIdsWriteBackMaySendAsync" />

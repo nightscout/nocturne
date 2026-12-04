@@ -38,7 +38,14 @@ export interface Source {
   dataset: string;
 }
 import { plural } from "#lib/utils/plural.js";
-import { accessReason, daysText, rangeLabel, signalLabel, sourceLabel, starterWords } from "./vocabulary-words.svelte.js";
+import {
+  accessReason,
+  wholeDaysText,
+  rangeLabel,
+  signalLabel,
+  sourceLabel,
+  starterWords,
+} from "./vocabulary-words.svelte.js";
 import { parseSavedReport, withoutNulls, type SavedBlock, type SavedReport } from "./saved-state.js";
 import {
   Workspace,
@@ -137,6 +144,8 @@ export interface Column {
   field: string;
   label: string;
   on: boolean;
+  /** Shown only when named: listed apart from the dataset's own columns. */
+  onRequest: boolean;
   /** Why the column cannot be switched now, or null. */
   reason: Reason;
 }
@@ -629,7 +638,7 @@ export class Report {
 
   /** The line saying a block reading `source` shows `hours` because its data covers no more. */
   #shorterText(source: string, hours: number): string {
-    const days = daysText(this.#dataset(source)?.maxRangeHours ?? hours);
+    const days = wholeDaysText(this.#dataset(source)?.maxRangeHours ?? hours);
     return `${sourceLabel(source)} covers at most ${days}, so this block shows ${lastRangeText(hours, this.#vocab.rangePresets)}.`;
   }
 
@@ -763,7 +772,7 @@ export class Report {
       own !== null
         ? {
             key: block.key,
-            text: `${signalLabel(id)} covers at most ${daysText(limit)}, so this chart shows ${lastRangeText(own, this.#vocab.rangePresets)}.`,
+            text: `${signalLabel(id)} covers at most ${wholeDaysText(limit)}, so this chart shows ${lastRangeText(own, this.#vocab.rangePresets)}.`,
           }
         : null;
     return null;
@@ -815,11 +824,13 @@ export class Report {
     if (block.kind === "given") {
       if (block.panel.kind === "comparison") return null;
       const max = givenMaxHours(this.#catalogue, block.panel);
-      return hours > max ? `${this.blockTitle(block).trim() || this.caption(block)} shows at most ${daysText(max)}. Choose a shorter range first.` : null;
+      return hours > max
+        ? `${this.blockTitle(block).trim() || this.caption(block)} shows at most ${wholeDaysText(max)}. Choose a shorter range first.`
+        : null;
     }
     const dataset = this.#dataset(block.source);
     if (dataset && hours > dataset.maxRangeHours)
-      return `${this.sourceLabel(block)} shows at most ${daysText(dataset.maxRangeHours)}. Choose a shorter range first.`;
+      return `${this.sourceLabel(block)} shows at most ${wholeDaysText(dataset.maxRangeHours)}. Choose a shorter range first.`;
     return null;
   }
 
@@ -1019,15 +1030,24 @@ export class Report {
     return null;
   }
 
-  /** The block's columns in the catalogue's order, ticked or not. */
+  #onRequestColumns(source: string, kind: string): string[] {
+    return [
+      ...(this.#dataset(source)?.panelKinds.find((k) => k.name === kind)
+        ?.onRequest ?? []),
+    ];
+  }
+
+  /** The block's columns in the catalogue's order, ticked or not: the dataset's own, then those shown only when named. */
   columns(block: FiguresBlock | TableBlock): Column[] {
     const kind = block.kind === "figures" ? "stat_tiles" : "table";
-    return this.#defaultColumns(block.source, kind).map((field) => {
+    const onRequest = this.#onRequestColumns(block.source, kind);
+    return [...this.#defaultColumns(block.source, kind), ...onRequest].map((field) => {
       const on = block.columns.includes(field);
       return {
         field,
         label: this.#fieldLabel(block.source, field),
         on,
+        onRequest: onRequest.includes(field),
         reason:
           on && block.columns.length === 1
             ? block.kind === "figures"
@@ -1038,15 +1058,23 @@ export class Report {
     });
   }
 
+  /**
+   * Switches one column, leaving every other named column where it is: a column switched on goes before the first
+   * named column that comes after it in the catalogue's order.
+   */
   toggleColumn(block: FiguresBlock | TableBlock, field: string): Reason {
-    const column = this.columns(block).find((c) => c.field === field);
+    const columns = this.columns(block);
+    const column = columns.find((c) => c.field === field);
     if (!column) return "No such column.";
     if (column.reason) return column.reason;
-    const kind = block.kind === "figures" ? "stat_tiles" : "table";
-    const order = this.#defaultColumns(block.source, kind);
+    const order = columns.map((c) => c.field);
+    const at = order.indexOf(field);
+    const after = block.columns.findIndex((c) => order.indexOf(c) > at);
     const next = column.on
       ? block.columns.filter((c) => c !== field)
-      : order.filter((c) => c === field || block.columns.includes(c));
+      : after < 0
+        ? [...block.columns, field]
+        : [...block.columns.slice(0, after), field, ...block.columns.slice(after)];
     this.#update(block, { columns: next });
     return null;
   }

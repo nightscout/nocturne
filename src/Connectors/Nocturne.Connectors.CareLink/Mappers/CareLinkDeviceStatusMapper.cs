@@ -8,14 +8,10 @@ public static class CareLinkDeviceStatusMapper
 {
     private const string GuardianFamily = "Guardian";
 
-    public static DeviceStatus? Map(CareLinkData? data)
+    public static DeviceStatus? Map(CareLinkData? data, double pumpOffsetMs)
     {
         if (data == null)
             return null;
-
-        var pumpOffsetMs = CareLinkTimestampParser.CalculatePumpOffsetMs(
-            data.MedicalDeviceTime ?? "",
-            data.CurrentServerTime);
 
         var timestamp = CareLinkTimestampParser.ParseSgTimestamp(data.MedicalDeviceTime, pumpOffsetMs);
         var mills = timestamp.HasValue

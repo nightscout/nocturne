@@ -245,6 +245,40 @@ public class SourceOwnedDataRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task TheReleaseClearsTheSourcesBlocksOfErasedRows()
+    {
+        await using (var seed = Context())
+        {
+            var boluses = seed.Model.FindEntityType(typeof(BolusEntity))!.GetTableName()!;
+            seed.RecreationBlocks.AddRange(
+                new RecreationBlockEntity
+                {
+                    TenantId = _tenant,
+                    RecordTable = boluses,
+                    KeyKind = RecreationBlockKind.LegacyId,
+                    Key = "mine",
+                    DataSource = Source,
+                    DeletedAt = Now,
+                },
+                new RecreationBlockEntity
+                {
+                    TenantId = _tenant,
+                    RecordTable = boluses,
+                    KeyKind = RecreationBlockKind.LegacyId,
+                    Key = "theirs",
+                    DataSource = Other,
+                    DeletedAt = Now,
+                });
+            await seed.SaveChangesAsync();
+        }
+
+        await Repository().AllowReimportAsync(RecordSelector.ForSource(Source), CancellationToken.None);
+
+        await using var db = Context();
+        (await db.RecreationBlocks.Select(b => b.Key).ToListAsync()).Should().Equal("theirs");
+    }
+
+    [Fact]
     public async Task ThePurgeReportsTheModelOfEveryTableItDeletedFromInOneCall()
     {
         SeedBolus(Source, null, Now, "mine");

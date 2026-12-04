@@ -259,6 +259,18 @@ describe("LoginForm after an identity provider asks for the authenticator code",
     await expect.element(trust).not.toBeChecked();
   });
 
+  it("names the one day when the instance trusts a device for one day", async () => {
+    trustedDeviceDays = 1;
+
+    render(LoginForm, { props: { pendingStepUpToken: "step-up-token" } });
+
+    await expect
+      .element(
+        page.getByRole("checkbox", { name: "Trust this device for 1 day" })
+      )
+      .toBeVisible();
+  });
+
   it("does not offer to trust the device when the instance turned that off", async () => {
     trustedDeviceDays = 0;
 

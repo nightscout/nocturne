@@ -1,4 +1,3 @@
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
@@ -13,10 +12,8 @@ namespace Nocturne.API.Services.Realtime;
 /// profiles and device statuses, which are written as several V4 records and announced whole.
 /// </summary>
 /// <remarks>
-/// A settings document under a reserved key (<see cref="SettingsKeys.IsReserved"/>) is Nocturne's own
-/// configuration and outside the v3 collection, so it is never sent. A change that deletes more than
-/// <see cref="AuditedBulkDeleteExtensions.BroadcastMaterializationCap"/> documents is sent as one
-/// <see cref="StorageBulkDeleteEvent"/> rather than one event per document.
+/// A change that deletes more than <see cref="AuditedBulkDeleteExtensions.BroadcastMaterializationCap"/>
+/// documents is sent as one <see cref="StorageBulkDeleteEvent"/> rather than one event per document.
 /// </remarks>
 internal sealed class LegacyStorageRecordChangeSubscriber(ISignalRBroadcastService broadcast) : IRecordChangeSubscriber
 {
@@ -37,13 +34,13 @@ internal sealed class LegacyStorageRecordChangeSubscriber(ISignalRBroadcastServi
             if (change.Origin != WriteOrigin.Live || !Collections.TryGetValue(change.RecordType, out var collection))
                 continue;
 
-            foreach (var document in change.Created.Where(InCollection))
+            foreach (var document in change.Created)
                 await broadcast.BroadcastStorageCreateAsync(collection, new StorageDocumentEvent(collection, document));
 
-            foreach (var document in change.Updated.Where(InCollection))
+            foreach (var document in change.Updated)
                 await broadcast.BroadcastStorageUpdateAsync(collection, new StorageDocumentEvent(collection, document));
 
-            var deleted = change.Deleted.Where(InCollection).ToList();
+            var deleted = change.Deleted.ToList();
             if (deleted.Count > AuditedBulkDeleteExtensions.BroadcastMaterializationCap)
             {
                 await broadcast.BroadcastStorageDeleteAsync(collection, new StorageBulkDeleteEvent(collection, deleted.Count));
@@ -55,7 +52,4 @@ internal sealed class LegacyStorageRecordChangeSubscriber(ISignalRBroadcastServi
                     collection, new StorageDeleteEvent(collection, (document as IProcessableDocument)?.Id, document));
         }
     }
-
-    private static bool InCollection(object document) =>
-        document is not Settings settings || !SettingsKeys.IsReserved(settings.Key);
 }

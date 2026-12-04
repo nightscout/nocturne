@@ -3,6 +3,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Reflection;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
 
@@ -167,6 +168,21 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
 
         return missing;
     }
+
+    /// <summary>
+    ///     The key names (<see cref="ConnectorPropertyAttribute.GetKeyName"/>) of the
+    ///     <see cref="ConnectorPropertyAttribute.SentInHeader"/> properties whose value is outside
+    ///     <see cref="ConnectorHeaderValue"/>.
+    /// </summary>
+    public IReadOnlyList<string> PropertiesNoHeaderCarries() =>
+    [
+        .. GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Select(property => (Property: property, Attribute: property.GetCustomAttribute<ConnectorPropertyAttribute>()))
+            .Where(p => p.Attribute is { SentInHeader: true }
+                && p.Property.GetValue(this) is string value
+                && !ConnectorHeaderValue.Carries(value))
+            .Select(p => p.Attribute!.GetKeyName()),
+    ];
 
     /// <summary>
     ///     Enumerates the properties required via [Required] or [ConnectorProperty(Required = true)],

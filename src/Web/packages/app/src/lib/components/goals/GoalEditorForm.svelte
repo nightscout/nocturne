@@ -33,7 +33,7 @@
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { formatNumber } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import GoalPin from "./GoalPin.svelte";
   import {
     figureNote,
@@ -219,7 +219,9 @@
             {#each choices as { preset, listed } (preset.dataset + preset.field)}
               {@render factRow(
                 listed,
-                { rule: `${presetRule(preset, listed.fact)}, last ${formatNumber(preset.days)} days` },
+                {
+                  rule: `${presetRule(preset, listed.fact)}, last ${plural(preset.days, ["# day", "# days"])}`,
+                },
                 () => (draft = draftOfPreset(preset, listed.fact, glucoseUnits.current)),
                 "goal-preset"
               )}
@@ -305,7 +307,9 @@
           aria-describedby={fieldErrors?.days.length ? "goal-days-error" : undefined}
         >
           {#each dayChoices(follows?.days ?? draft.days) as days (days)}
-            <ToggleGroup.Item value={String(days)}>{formatNumber(days)} days</ToggleGroup.Item>
+            <ToggleGroup.Item value={String(days)}>
+              {plural(days, ["# day", "# days"])}
+            </ToggleGroup.Item>
           {/each}
         </ToggleGroup.Root>
         {@render fieldError("goal-days-error", fieldErrors?.days)}
@@ -329,7 +333,10 @@
 
       <div class="space-y-2 rounded-xl border px-4 py-3" data-testid="goal-preview">
         <p class="text-xs text-muted-foreground">
-          {figure ? measureName(figure) : draft.measure.label}, last {formatNumber(draft.days)} days
+          {figure ? measureName(figure) : draft.measure.label}, last {plural(
+            draft.days,
+            ["# day", "# days"]
+          )}
         </p>
         {#if figureQuery?.error}
           <p class="text-sm" role="alert">

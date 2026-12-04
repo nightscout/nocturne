@@ -28,7 +28,10 @@ public class ShareDataCategoriesGuardTests
         "patient_insulins", "patient_records", "sensitivity_schedules", "settings", "target_range_schedules",
         "tenant_alert_settings", "tenant_data_retention_config", "therapy_settings", "timezone_timeline",
         "tracker_definitions", "tracker_notification_thresholds", "tracker_presets", "translation_drafts",
-        "user_food_favorites",
+        "user_food_favorites", "ui_settings", "myfitnesspal_matching_settings",
+
+        // Where the sample-data simulation stands, which the live feed reads to continue it.
+        "sample_data_timelines",
 
         // Saved custom report specs: a definition that names datasets and ranges, no readings.
         "report_specs",
@@ -45,6 +48,9 @@ public class ShareDataCategoriesGuardTests
         // Internal bookkeeping. The evaluated reading's key is the newest reading's, which the
         // evaluation that wrote it read in full, so it is not history.
         "alert_evaluated_readings", "dedup_reconcile_state", "google_health_work",
+
+        // The identities an erased record leaves to stop its re-creation: keys and provenance, no readings.
+        "recreation_blocks",
 
         // The owner's onboarding state.
         "setup_hub_additions", "setup_hub_items",
