@@ -92,7 +92,7 @@ public class WrappedDataReaderTests
     }
 
     private static TenantMemberRecord Member(Guid subject, string name) =>
-        new(Guid.NewGuid(), Guid.NewGuid(), subject, name, name.ToLowerInvariant(), true, false, false, false, true,
+        new(Guid.NewGuid(), Guid.NewGuid(), subject, name, name.ToLowerInvariant(), true, false, false, Nocturne.Core.Models.Authorization.SubjectKind.Local, null, false, true,
             [new TenantMemberRoleRecord(Guid.NewGuid(), "caregiver", "caregiver", [])], null, null, null, false, null, null, null,
             new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), []);
 

@@ -39,9 +39,12 @@ public interface IDevicePublisher
 
     /// <summary>
     /// Returns the timestamp of the most recent device-status record for the current tenant,
-    /// used by connectors to resume catch-up from where they left off, or <c>null</c> if none exist.
+    /// used by connectors to resume catch-up from where they left off, or <c>null</c> if none is at
+    /// or before <paramref name="notAfter"/>.
     /// </summary>
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestDeviceStatusTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default);
 }

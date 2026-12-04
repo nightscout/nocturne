@@ -10,6 +10,7 @@ using Microsoft.Extensions.Hosting;
 using Moq;
 using Nocturne.API.Authorization;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Authorization;
@@ -75,7 +76,7 @@ public class DevOnlyEndpointsTests
     [Fact]
     public void NothingADeploymentStartsFrom_SetsTheVariable()
     {
-        var root = RepositoryRoot();
+        var root = RepoTree.Root;
         var roots = new[]
         {
             Path.Combine(root, "src", "API", "Nocturne.API"),
@@ -84,7 +85,7 @@ public class DevOnlyEndpointsTests
 
         var offenders = roots
             .Where(Directory.Exists)
-            .SelectMany(dir => RepoSources.EnumerateFiles(dir))
+            .SelectMany(dir => RepoTree.EnumerateFiles(dir))
             .Where(path => IsConfigFile(path))
             .Where(path => File.ReadAllText(path).Contains(DevOnlyEndpoints.EnableVariable, StringComparison.Ordinal))
             .Select(path => Path.GetRelativePath(root, path))
@@ -129,18 +130,5 @@ public class DevOnlyEndpointsTests
             || name.EndsWith(".yml", StringComparison.OrdinalIgnoreCase)
             || name.StartsWith(".env", StringComparison.OrdinalIgnoreCase)
             || name.EndsWith(".tpl", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null)
-        {
-            if (Directory.Exists(Path.Combine(directory.FullName, "tests", "Unit")))
-                return directory.FullName;
-            directory = directory.Parent;
-        }
-
-        throw new InvalidOperationException("Repository root not found above " + AppContext.BaseDirectory);
     }
 }

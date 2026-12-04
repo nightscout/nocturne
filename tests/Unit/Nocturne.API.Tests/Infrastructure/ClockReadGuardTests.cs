@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Infrastructure;
@@ -77,7 +78,7 @@ public class ClockReadGuardTests
 
         foreach (var folder in Folders)
         {
-            Directory.Exists(Path.Combine(RepoSources.Root, folder)).Should().BeTrue($"{folder} is listed in {nameof(Folders)}");
+            Directory.Exists(Path.Combine(RepoTree.Root, folder)).Should().BeTrue($"{folder} is listed in {nameof(Folders)}");
 
             foreach (var file in RepoSources.Under(folder))
             {

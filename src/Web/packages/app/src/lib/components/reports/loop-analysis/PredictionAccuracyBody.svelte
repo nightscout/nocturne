@@ -13,7 +13,7 @@
   } from "#lib/api/index.js";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import HistoryClampNote from "./HistoryClampNote.svelte";
-  import { hoursText } from "./settings-evidence-labels.svelte";
+  import { spanHoursText } from "./settings-evidence-labels.svelte";
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
   import FigureStrip, { type Figure } from "#lib/components/reports/FigureStrip.svelte";
   import ChartKey, { type ChartKeyItem } from "#lib/components/charts/print/ChartKey.svelte";
@@ -306,7 +306,9 @@
                 </p>
               {:else}
                 <p class="px-1 text-xs text-muted-foreground">
-                  The context of a prediction is what occurred in the {hoursText(response.contextLookbackMs)} before it.
+                  The context of a prediction is what occurred in the {spanHoursText(
+                    response.contextLookbackMs
+                  )} before it.
                   {#if (detail.contexts ?? []).includes(PredictionContext.Adjusted)}
                     Override, temporary target or exercise includes low "eating soon" temporary targets.
                     So some predictions made just before a meal are in that context, not in After a

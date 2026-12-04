@@ -538,7 +538,7 @@ public partial class TenantOverviewService : ITenantOverviewService
         {
             if (!tenant.IsActive) continue;
 
-            var effectivePermissions = membership.EffectivePermissions().ToHashSet();
+            var effectivePermissions = MemberScopeResolver.CountedPermissions(membership.EffectivePermissions().ToHashSet(), authType);
             var allowed = MemberScopeResolver.Resolve(effectivePermissions, authType, tokenScopes);
             if (!Scope.Satisfies(allowed, Scope.GlucoseRead)) continue;
 

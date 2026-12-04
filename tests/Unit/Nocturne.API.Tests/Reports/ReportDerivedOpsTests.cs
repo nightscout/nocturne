@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using FluentAssertions;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Derived;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Reports;
@@ -254,11 +255,7 @@ public class ReportDerivedOpsTests
     [Fact]
     public void No_dataset_sentence_or_fact_template_gives_a_direction()
     {
-        var root = new DirectoryInfo(AppContext.BaseDirectory);
-        while (root is not null && !Directory.Exists(Path.Combine(root.FullName, "src", "API", "Nocturne.API", "Reports")))
-            root = root.Parent;
-        root.Should().NotBeNull("the tests run inside the repository");
-        var reports = Path.Combine(root!.FullName, "src", "API", "Nocturne.API", "Reports");
+        var reports = Path.Combine(RepoTree.Root, "src", "API", "Nocturne.API", "Reports");
         var files = Directory.GetFiles(Path.Combine(reports, "Datasets"), "*.cs")
             .Concat(new[] { "GlucoseSummary.cs", "ReportFacts.cs", "ReportSpecRunner.cs" }.Select(f => Path.Combine(reports, f)))
             .ToList();

@@ -184,14 +184,18 @@ public partial class TenantService : ITenantService
     public async Task<List<TenantDto>> GetAllAsync(CancellationToken ct = default) =>
         (await _tenants.ListAsync(activeOnly: false, ct)).Select(ToDto).ToList();
 
+    /// <inheritdoc />
+    public async Task<bool> IsOwnerAsync(Guid tenantId, Guid subjectId, CancellationToken ct = default) =>
+        await _members.FindMemberAsync(tenantId, subjectId, ct) is { IsOwner: true };
+
+    /// <inheritdoc />
     public async Task<TenantDetailDto?> GetByIdAsync(Guid id, CancellationToken ct = default)
     {
         var tenant = await _tenants.GetAsync(id, ct);
         if (tenant == null) return null;
 
-        // The member list this returns is an authorization primitive
-        // (TenantController.IsCallerTenantOwnerAsync reads it), so the repository pins the read to
-        // the tenant asked about rather than whatever tenant the caller's context carries.
+        // The repository pins the read to the tenant asked about rather than whatever tenant the
+        // caller's context carries.
         var members = await _members.ListMembersAsync(id, ct);
         var now = _time.GetUtcNow().UtcDateTime;
 
@@ -212,10 +216,13 @@ public partial class TenantService : ITenantService
                     m.IsPlatformAdmin,
                     m.AccessEndsAt,
                     MembershipLiveness.HasEnded(m.AccessEndsAt, now),
-                    _linkRoute.IsConfigured && !m.IsSystemSubject && !m.IsDemoSubject ? m.HasConfirmedEmail : null,
+                    _linkRoute.IsConfigured && !m.IsSystemSubject && !m.IsDemoSubject && AccountOfThisServer.Is(m.SubjectKind)
+                        ? m.HasConfirmedEmail
+                        : null,
                     m.DirectReason is not null,
                     ReasonsOf(m, now),
-                    DirectLiftsTeamLimit(m, now)))
+                    DirectLiftsTeamLimit(m, now),
+                    HomeServer: m.HomeServer))
                 .ToList());
     }
 

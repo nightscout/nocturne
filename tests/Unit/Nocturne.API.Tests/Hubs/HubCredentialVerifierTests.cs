@@ -568,4 +568,28 @@ public class HubCredentialVerifierTests
         (await Verifier().StillHoldsAsync(laptop)).Should().BeFalse();
         (await Verifier().StillHoldsAsync(phone)).Should().BeTrue();
     }
+
+    /// <summary>
+    /// A connection is proven again from the subject's row, so a session of a remote account proves
+    /// data scopes only however the handshake typed it, and it ends with its session.
+    /// </summary>
+    [Theory]
+    [InlineData(AuthType.RemoteSession)]
+    [InlineData(AuthType.SessionCookie)]
+    public async Task A_remote_persons_session_proves_data_scopes_only_and_ends_with_its_session(AuthType typedAs)
+    {
+        await SeedAsync(sessions: "browser");
+        await UpdateAsync(db => db.Entry(db.Subjects.Single(s => s.Id == _subject)).Property(s => s.Kind).CurrentValue = SubjectKind.Remote);
+        Member(new HashSet<string> { Scope.FullAccess }, limitTo24Hours: false);
+
+        var proven = await Verifier().ProveAsync(Credential(typedAs, null, sessionId: "browser"), TenantContext);
+
+        proven!.Scopes.Should().Contain(Scope.GlucoseRead);
+        proven.Scopes.Should().NotIntersectWith(Scope.AdministrativePermissions);
+        (await StillCoveredAsync(proven)).Should().BeTrue();
+
+        await SignOutAsync("browser");
+
+        (await Verifier().ProveAsync(Credential(typedAs, null, sessionId: "browser"), TenantContext)).Should().BeNull();
+    }
 }

@@ -185,6 +185,13 @@ public abstract class AuthTokenProviderBase<TConfig>(
             _logger.LogWarning("Failed to acquire token for {ProviderName}", GetType().Name);
             return null;
         }
+        catch (OutboundRefusedException ex) when (ex.IsFinal && !RethrowTokenAcquisitionExceptions)
+        {
+            _logger.LogError("Token acquisition for {ProviderName} was not sent: {Reason}", GetType().Name, ex.Message);
+            EndLoginOnRefusal(ex);
+            _tokenCache.SetSignInFailure(ConnectorName, tenantId, SignInFailureReason);
+            return null;
+        }
         // A withdrawn run is not a failed sign-in, so its cancellation travels instead of becoming a null token.
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
@@ -233,6 +240,12 @@ public abstract class AuthTokenProviderBase<TConfig>(
             if (!string.IsNullOrEmpty(result.Token))
                 return ConnectorCredentialVerificationResult.Verified();
 
+            return ConnectorCredentialVerificationResult.Failed(SignInFailureReason);
+        }
+        catch (OutboundRefusedException ex) when (ex.IsFinal)
+        {
+            _logger.LogWarning("Credential verification for {ProviderName} was not sent: {Reason}", GetType().Name, ex.Message);
+            EndLoginOnRefusal(ex);
             return ConnectorCredentialVerificationResult.Failed(SignInFailureReason);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
@@ -340,6 +353,16 @@ public abstract class AuthTokenProviderBase<TConfig>(
     protected void RecordSignInRefused() => _signInFailure = SignInFailure.CredentialsRefused;
 
     /// <summary>
+    ///     Ends the current login on a request that was not sent and would be refused again
+    ///     (<see cref="OutboundRefusedException.IsFinal"/>), whose message is then what the tenant is told.
+    /// </summary>
+    private void EndLoginOnRefusal(OutboundRefusedException refusal)
+    {
+        _signInFailure = SignInFailure.Unavailable;
+        _requestRefused = refusal.Message;
+    }
+
+    /// <summary>
     ///     Adds a sentence to the refused message for this login, for a provider that found a likely
     ///     cause of the refusal the tenant can act on, such as a setting that names the wrong server.
     ///     It is shown only if the login ends refused, and it is cleared when the next login starts.
@@ -398,8 +421,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
                         attempt + 1,
                         ex.Message);
 
-                    _signInFailure = SignInFailure.Unavailable;
-                    _requestRefused = ex.Message;
+                    EndLoginOnRefusal(ex);
                     return RetryStep<T>.Complete(default);
                 }
                 catch (HttpRequestException ex)

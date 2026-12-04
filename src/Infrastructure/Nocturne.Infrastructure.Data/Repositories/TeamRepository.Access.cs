@@ -204,9 +204,11 @@ public partial class TeamRepository
     {
         var membership = await db.TenantMembers.AsNoTracking()
             .LiveAt(now)
-            .Where(m => m.TenantId == tenantId && m.SubjectId == subjectId && m.Tenant!.IsActive)
+            .Where(m => m.TenantId == tenantId && m.SubjectId == subjectId && m.Tenant!.IsActive
+                && AccountOfThisServer.Is(m.Subject!.Kind))
             .Select(m => new
             {
+                m.Subject!.Kind,
                 m.AccessEndsAt,
                 m.LimitTo24Hours,
                 m.DirectPermissions,
@@ -218,13 +220,13 @@ public partial class TeamRepository
             return (OwnerDecision.NotOwner, null);
 
         var row = new TenantMemberAccess(
-            MemberPermissions.Effective(membership.Roles.Select(r => r.Permissions), membership.DirectPermissions).ToHashSet(),
+            MemberPermissions.Effective(membership.Roles.Select(r => r.Permissions), membership.DirectPermissions, membership.Kind).ToHashSet(),
             membership.LimitTo24Hours,
             membership.AccessEndsAt);
-        if (MembershipReasonColumns.DirectAccess(membership.Reasons, row, now) is not { } direct)
+        if (MembershipReasonColumns.DirectAccess(membership.Reasons, row, membership.Kind, now) is not { } direct)
             return (OwnerDecision.AccessFromTeam, null);
 
-        return membership.Roles.Any(r => r.Slug == RoleSeeds.Owner)
+        return TenantOwnership.Holds(membership.Kind, membership.Roles.Select(r => r.Slug))
             ? (OwnerDecision.Decided, direct)
             : (OwnerDecision.NotOwner, null);
     }

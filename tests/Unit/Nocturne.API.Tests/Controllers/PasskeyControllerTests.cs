@@ -72,7 +72,7 @@ public class PasskeyControllerTests : IDisposable
             .ReturnsAsync(SecondFactorRequirement.NotEnrolled);
         _recoveryCodeService = new Mock<IRecoveryCodeService>();
         _sessionService = new Mock<ISessionService>();
-        _subjectService = new Mock<ISubjectService>();
+        _subjectService = new Mock<ISubjectService>().FindsLocalAccounts();
         _tenantAccessor = SettableTenantAccessor.Resolved(_tenantId);
 
         var oidcOptions = Options.Create(FixtureCookieOptions());

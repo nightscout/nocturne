@@ -32,6 +32,7 @@ public class RequireInteractiveSessionTests
     {
         { typeof(DirectGrantController), nameof(DirectGrantController.Create) },
         { typeof(DirectGrantController), nameof(DirectGrantController.List) },
+        { typeof(DirectGrantController), nameof(DirectGrantController.GetScopeOptions) },
         { typeof(DirectGrantController), nameof(DirectGrantController.Revoke) },
         { typeof(DirectGrantController), nameof(DirectGrantController.Keep) },
 
@@ -182,6 +183,7 @@ public class RequireInteractiveSessionTests
             [AuthType.Guest] = false,
             [AuthType.InstanceKey] = false,
             [AuthType.PlatformAccess] = false,
+            [AuthType.RemoteSession] = false,
         };
 
     public static TheoryData<AuthType> CredentialTypes => new(Enum.GetValues<AuthType>());

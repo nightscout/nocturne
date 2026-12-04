@@ -69,7 +69,7 @@ public class TeamAccessServiceTests
             new TenantRecord(tenantId, $"s-{tenantId:N}", name, active, false, false, false, null, null, null, null, null,
                 null, null, null, null, null, null, Now, Now, null),
             new TenantMemberRecord(
-                Guid.CreateVersion7(), tenantId, Caller, "Sam", null, true, false, false, false, false,
+                Guid.CreateVersion7(), tenantId, Caller, "Sam", null, true, false, false, Nocturne.Core.Models.Authorization.SubjectKind.Local, null, false, false,
                 [new TenantMemberRoleRecord(OwnerRoleId, roleSlug, roleSlug, RoleSeeds.Permissions[roleSlug])],
                 null, null, null, limited, end, null, null, Now, []));
 

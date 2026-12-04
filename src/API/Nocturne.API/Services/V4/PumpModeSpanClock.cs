@@ -155,6 +155,36 @@ internal static class PumpModeSpanClock
         return NoEarlierThanStart(open, transition.ArrivedAt!.Value);
     }
 
+    /// <summary>The latest start and the latest end among the spans a transition already ended.</summary>
+    public readonly record struct AlreadyEnded(DateTime Start, DateTime End);
+
+    /// <summary>
+    /// The latest start and the latest end of the <paramref name="spans"/> on <paramref name="reads"/> that
+    /// <paramref name="transition"/> already ended; null when it ended none.
+    /// </summary>
+    public static AlreadyEnded? LatestEnded(
+        IEnumerable<StateSpan> spans, Func<string?, bool> reads, Transition transition, Func<StateSpan, Transition?> openerOf)
+    {
+        var ended = spans.Where(s => reads(s.State) && transition.Ended(s, openerOf(s))).ToList();
+        return ended.Count == 0
+            ? null
+            : new AlreadyEnded(ended.Max(s => s.StartTimestamp), ended.Max(s => s.EndTimestamp!.Value));
+    }
+
+    /// <summary>
+    /// Whether the resume at <paramref name="at"/> ends <paramref name="open"/> when it was folded before and
+    /// ended <paramref name="endedHere"/>; every open span when it ended none.
+    /// </summary>
+    /// <remarks>
+    /// A resume folded before does not end the open suspensions that start after the end it gave: it ends those that
+    /// start before the earlier of its own time and the latest end it gave, and those that start no later than the
+    /// latest suspension it ended, so a suspension stored since at the resume's instant is not ended at its own start.
+    /// </remarks>
+    public static bool ReachedAgain(StateSpan open, DateTime at, AlreadyEnded? endedHere) =>
+        endedHere is not { } ended
+        || open.StartTimestamp < TimeBounds.Earlier(at, ended.End)
+        || open.StartTimestamp <= ended.Start;
+
     private static DateTime NoEarlierThanStart(StateSpan open, DateTime end) =>
         TimeBounds.Later(end, open.StartTimestamp);
 

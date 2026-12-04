@@ -1802,17 +1802,66 @@ public class ChartDataServiceTests
                 (Start + 40 * Minute, 1.0, BasalDeliveryOrigin.Inferred));
         }
 
+        [Theory]
+        [InlineData(0.8, 2.0)]
+        [InlineData(null, 2.5)]
+        public async Task WithAxis_SizesTheAxisFromTheScheduledRateAtTheWindowEnd(double? scheduled, double expected)
+        {
+            var repository = new Mock<ITempBasalRepository>();
+            repository
+                .Setup(r => r.GetAsync(
+                    It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                    It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
+            var rates = new Mock<IBasalRateResolver>();
+            rates.Setup(r => r.GetBasalRateAsync(End, null, It.IsAny<CancellationToken>())).ReturnsAsync(scheduled);
+
+            var response = await Service(repository.Object, TimeProvider.System, rates: rates.Object)
+                .GetBasalSeriesWithAxisAsync(Start, End);
+
+            response.MaxBasalRate.Should().Be(expected);
+            response.Points.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task WithAxis_ReachesTheHighestRateDrawn()
+        {
+            var high = new TempBasal
+            {
+                StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(Start + 10 * Minute).UtcDateTime,
+                EndTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(Start + 20 * Minute).UtcDateTime,
+                Rate = 4.5,
+                Origin = TempBasalOrigin.Algorithm,
+            };
+            var repository = new Mock<ITempBasalRepository>();
+            repository
+                .Setup(r => r.GetAsync(
+                    It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                    It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([high]);
+            var rates = new Mock<IBasalRateResolver>();
+            rates.Setup(r => r.GetBasalRateAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>())).ReturnsAsync(0.8);
+
+            var response = await Service(repository.Object, TimeProvider.System, rates: rates.Object)
+                .GetBasalSeriesWithAxisAsync(Start, End);
+
+            response.MaxBasalRate.Should().Be(4.5);
+            response.Points.Should().Contain(p => p.Rate == 4.5);
+        }
+
         private static ChartDataService Service(
             ITempBasalRepository repository,
             TimeProvider timeProvider,
             IBasalSegmentService? segments = null,
             IStateSpanRepository? stateSpans = null,
-            IBolusRepository? boluses = null)
+            IBolusRepository? boluses = null,
+            IBasalRateResolver? rates = null)
         {
             return new ChartDataService(
                 [],
                 Mock.Of<IChartDataAssembler>(),
                 new BasalSeriesBuilder(segments ?? MockBasalSegments.None().Object, NullLogger<BasalSeriesBuilder>.Instance),
+                rates ?? Mock.Of<IBasalRateResolver>(),
                 repository,
                 boluses ?? Mock.Of<IBolusRepository>(),
                 stateSpans ?? NoOverrides(),
@@ -1863,6 +1912,7 @@ public class ChartDataServiceTests
                 [],
                 Mock.Of<IChartDataAssembler>(),
                 new BasalSeriesBuilder(MockBasalSegments.None().Object, NullLogger<BasalSeriesBuilder>.Instance),
+                Mock.Of<IBasalRateResolver>(),
                 repository.Object,
                 Mock.Of<IBolusRepository>(),
                 NoOverrides(),

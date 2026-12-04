@@ -133,9 +133,10 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
     /// <remarks>A device-status sync stores APS, pump, and uploader snapshots.</remarks>
     public Task<DateTime?> GetLatestDeviceStatusTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default)
         => LatestTimestampAsync(
-            () => _apsSnapshotRepository.GetLatestTimestampAsync(source, cancellationToken),
-            () => _pumpSnapshotRepository.GetLatestTimestampAsync(source, cancellationToken),
-            () => _uploaderSnapshotRepository.GetLatestTimestampAsync(source, cancellationToken));
+            () => _apsSnapshotRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            () => _pumpSnapshotRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            () => _uploaderSnapshotRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken));
 }

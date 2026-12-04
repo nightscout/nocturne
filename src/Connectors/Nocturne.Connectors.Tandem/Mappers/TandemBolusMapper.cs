@@ -20,33 +20,34 @@ public sealed class TandemBolusResult
 /// <see cref="BolusCalculation"/> records, keyed by the pump's bolus id. Mirrors
 /// <c>tconnectsync</c>'s <c>process_bolus.py</c>.
 /// </summary>
-public sealed class TandemBolusMapper(ILogger logger, TandemTimeResolver time)
+public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock)
 {
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<TandemConnectorConfiguration>();
 
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-    private readonly TandemTimeResolver _time = time ?? throw new ArgumentNullException(nameof(time));
+    private readonly TandemPumpClock _clock = clock ?? throw new ArgumentNullException(nameof(clock));
 
     public TandemBolusResult Map(IEnumerable<TandemPumpEvent> events)
     {
         var result = new TandemBolusResult();
 
-        // Group every bolus message by its bolus id so the completion event can pull in the
-        // matching request/extended messages.
-        var byId = new Dictionary<long, Dictionary<string, TandemPumpEvent>>();
+        // Group every bolus message by its bolus id within its sequence group so the completion
+        // event can pull in the matching request/extended messages.
+        var byId = new Dictionary<(long SequenceGroup, long BolusId), Dictionary<string, TandemPumpEvent>>();
         foreach (var ev in events)
         {
             var bolusId = ev.Raw("BolusID");
             if (bolusId == null)
                 continue;
-            if (!byId.TryGetValue(bolusId.Value, out var group))
-                byId[bolusId.Value] = group = new Dictionary<string, TandemPumpEvent>();
+            if (!byId.TryGetValue((ev.SequenceGroup, bolusId.Value), out var group))
+                byId[(ev.SequenceGroup, bolusId.Value)] = group = new Dictionary<string, TandemPumpEvent>();
             group[ev.Name] = ev;
         }
 
 
-        foreach (var (bolusId, group) in byId)
+        foreach (var ((sequenceGroup, bolusNumber), group) in byId)
         {
+            var bolusKey = TandemMapHelpers.EventKey(sequenceGroup, bolusNumber);
             if (!group.TryGetValue("LID_BOLUS_COMPLETED", out var completed))
                 continue;
 
@@ -55,7 +56,7 @@ public sealed class TandemBolusMapper(ILogger logger, TandemTimeResolver time)
             group.TryGetValue("LID_BOLUS_REQUESTED_MSG3", out var msg3);
             group.TryGetValue("LID_BOLEX_COMPLETED", out var bolex);
 
-            var (timestamp, utcOffset) = _time.Resolve(completed.RawTimestampSeconds);
+            var (timestamp, utcOffset) = _clock.Resolve(completed);
             var correlationId = Guid.CreateVersion7();
 
             // The extended (BOLEX) completion carries the extended portion's own delivered and
@@ -87,8 +88,8 @@ public sealed class TandemBolusMapper(ILogger logger, TandemTimeResolver time)
                 UtcOffset = utcOffset,
                 Device = TandemMapHelpers.Source,
                 CorrelationId = correlationId,
-                SyncIdentifier = LegacyIds.Of("bolus", bolusId),
-                LegacyId = LegacyIds.Of("bolus", bolusId),
+                SyncIdentifier = LegacyIds.Of("bolus", bolusKey),
+                LegacyId = LegacyIds.Of("bolus", bolusKey),
                 Insulin = TandemMapHelpers.Round2(delivered),
                 Programmed = TandemMapHelpers.Round2(requested),
                 Delivered = TandemMapHelpers.Round2(delivered),
@@ -109,8 +110,8 @@ public sealed class TandemBolusMapper(ILogger logger, TandemTimeResolver time)
                     UtcOffset = utcOffset,
                     Device = TandemMapHelpers.Source,
                     CorrelationId = correlationId,
-                    SyncIdentifier = LegacyIds.Of("carb", bolusId),
-                    LegacyId = LegacyIds.Of("carb", bolusId),
+                    SyncIdentifier = LegacyIds.Of("carb", bolusKey),
+                    LegacyId = LegacyIds.Of("carb", bolusKey),
                     Carbs = carbAmount,
                 });
 
@@ -123,7 +124,7 @@ public sealed class TandemBolusMapper(ILogger logger, TandemTimeResolver time)
                     UtcOffset = utcOffset,
                     Device = TandemMapHelpers.Source,
                     CorrelationId = correlationId,
-                    LegacyId = LegacyIds.Of("boluscalc", bolusId),
+                    LegacyId = LegacyIds.Of("boluscalc", bolusKey),
                     CarbInput = carbAmount > 0 ? carbAmount : null,
                     BloodGlucoseInput = bg > 0 ? bg : null,
                     InsulinOnBoard = msg1?.Num("IOB"),

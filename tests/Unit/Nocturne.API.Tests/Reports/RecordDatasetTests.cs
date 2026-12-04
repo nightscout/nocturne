@@ -17,6 +17,7 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -68,6 +69,7 @@ public class RecordDatasetTests
         public readonly Mock<ITargetRangeScheduleRepository> TargetRanges = new();
         public readonly Mock<ITrackerRepository> Trackers = new();
         public readonly Mock<IGoalRepository> Goals = new();
+        public readonly Mock<IBasalSegmentService> Schedule = MockBasalSegments.None();
 
         public Harness(string? zone = "UTC")
         {
@@ -110,7 +112,7 @@ public class RecordDatasetTests
                 .AddSingleton(Notes.Object).AddSingleton(Spans.Object).AddSingleton(Pump.Object).AddSingleton(Uploader.Object)
                 .AddSingleton(Age.Object).AddSingleton(Chart.Object).AddSingleton(Loop.Object).AddSingleton(StateSpans.Object)
                 .AddSingleton(Profiles.Object).AddSingleton(TargetRanges.Object).AddSingleton(Trackers.Object)
-                .AddSingleton(Goals.Object).AddSingleton(new GoalJudge(new GoalCatalogue(ReportSpecValidatorTests.Registry, Validator)))
+                .AddSingleton(Goals.Object).AddSingleton(Schedule.Object).AddSingleton(new GoalJudge(new GoalCatalogue(ReportSpecValidatorTests.Registry, Validator)))
                 .AddSingleton(new TenantClockResolver(Therapy.Object, new CategoryReadContext(), new ShareClockDouble(Therapy.Object), NullLogger<TenantClockResolver>.Instance))
                 .AddSingleton<IStatisticsService>(new StatisticsService(new FixedTime(Now)))
                 .AddSingleton<TimeProvider>(new FixedTime(Now))
@@ -145,6 +147,15 @@ public class RecordDatasetTests
             Injections.Verify(i => i.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(),
                 It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
         }
+
+        /// <summary>A basal schedule of <paramref name="rate"/> U/h over whatever window it is asked for.</summary>
+        public void WithBasalSchedule(double rate) =>
+            Schedule.Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+                .Returns((long from, long to, CancellationToken _) =>
+                    new[] { new BasalSegment(from, to, rate, rate, "Default") }.ToAsyncEnumerable());
+
+        /// <summary>How many times the basal schedule was read.</summary>
+        public int BasalScheduleReads => Schedule.Invocations.Count(i => i.Method.Name == nameof(IBasalSegmentService.GetSegmentsAsync));
 
         /// <summary>The active profile's target range schedule: one entry per (time, low, high), in mg/dL.</summary>
         public void WithTargetRange(params (string Time, double Low, double High)[] entries)
@@ -746,7 +757,7 @@ public class RecordDatasetTests
         panel.Fields.Select(f => f.Name).Should().NotContain(DailySummaryDataset.TreatmentFields);
         panel.Rows.Select(r => r["date"]).Should().Equal("2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29");
         panel.Summary.Should().StartWith("Daily summary over local days 2026-10-26 to 2026-10-29.")
-            .And.EndWith("Fields omitted: totalInsulin, totalBolus, totalBasal, totalCarbs (scope not granted).");
+            .And.EndWith("Fields omitted: totalInsulin, totalBolus, totalBasal, basalEstimated, totalCarbs (scope not granted).");
         readLog.Datasets.Should().Equal("glucose");
     }
 
@@ -963,16 +974,125 @@ public class RecordDatasetTests
         var (runner, context, readLog) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead);
 
         var row = (await runner.RunAsync(Spec("""
-            { "version": 1, "range": { "hours": 48 }, "panels": [ { "dataset": { "name": "glucose_statistics" }, "kind": "stat_tiles" } ] }
+            { "version": 1, "range": { "hours": 48 }, "panels": [
+              { "dataset": { "name": "glucose_statistics" }, "kind": "stat_tiles", "bindings": { "columns": ["tdd", "basalEstimated"] } } ] }
             """), context, CancellationToken.None)).Panels.Single().Rows.Single();
 
         row["tdd"].Should().Be(6.0, "10 U of bolus and 2 U of temp basal over two days");
+        row["basalEstimated"].Should().Be(true, "the schedule between the temp and the window's ends is not counted");
+        harness.BasalScheduleReads.Should().Be(0);
         harness.Therapy.Verify(t => t.HasDataAsync(It.IsAny<CancellationToken>()), Times.Never);
         harness.StateSpans.Verify(s => s.GetByCategories(
                 It.Is<IEnumerable<StateSpanCategory>>(c => c.Contains(StateSpanCategory.Override)),
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()),
             Times.Never, "a temp basal with no scheduled rate is not filled from the profile for a dataset");
         readLog.Datasets.Should().Equal("glucose", "treatments");
+    }
+
+    [Fact]
+    public void The_basal_mark_is_declared_in_words_for_treatments_and_shown_only_by_name()
+    {
+        var field = GlucoseStatisticsDataset.BasalEstimatedField;
+
+        (field.Name, field.Label, field.Kind, field.Scope, field.OnRequest)
+            .Should().Be(("basalEstimated", "Basal not exact", ReportFieldKind.Category, Scope.TreatmentsRead, true));
+        field.Description.Should().StartWith("true when the basal insulin may be less than the pump delivered:")
+            .And.EndWith("so the schedule is not counted.");
+        new DailySummaryDataset().Fields.Select(f => f.Name).Should().Contain("basalEstimated");
+        DailySummaryDataset.TreatmentFields.Should().BeEquivalentTo(
+            new DailySummaryDataset().Fields.Where(f => f.Scope == Scope.TreatmentsRead).Select(f => f.Name));
+    }
+
+    [Fact]
+    public async Task Statistics_with_treatments_do_not_show_the_basal_mark_unless_a_panel_names_it()
+    {
+        var harness = new Harness();
+        harness.WithBoluses((Now.AddDays(-1), 10));
+        var (runner, context, _) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead);
+
+        var panel = (await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "hours": 48 }, "panels": [ { "dataset": { "name": "glucose_statistics" }, "kind": "stat_tiles" } ] }
+            """), context, CancellationToken.None)).Panels.Single();
+
+        panel.Fields.Select(f => f.Name).Should().Contain("tdd").And.NotContain("basalEstimated");
+    }
+
+    [Fact]
+    public async Task Statistics_with_treatments_and_therapy_read_count_the_basal_schedule_and_record_the_profile_read()
+    {
+        var harness = new Harness();
+        harness.WithBoluses((Now.AddDays(-1), 10));
+        harness.WithBasalSchedule(1.0);
+        var (runner, context, readLog) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead);
+
+        var row = (await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "hours": 48 }, "panels": [
+              { "dataset": { "name": "glucose_statistics" }, "kind": "stat_tiles", "bindings": { "columns": ["tdd", "basalPercent", "basalEstimated"] } } ] }
+            """), context, CancellationToken.None)).Panels.Single().Rows.Single();
+
+        row["tdd"].Should().Be(29.0, "10 U of bolus and 48 hours of schedule at 1 U/h, over two days");
+        row["basalEstimated"].Should().Be(false);
+        harness.BasalScheduleReads.Should().Be(1);
+        readLog.Datasets.Should().Equal("glucose", "treatments", "profiles");
+    }
+
+    [Fact]
+    public async Task Statistics_with_basal_injections_read_no_schedule_even_with_therapy_read_and_are_exact()
+    {
+        var harness = new Harness();
+        harness.WithBoluses((Now.AddDays(-1), 10));
+        harness.WithBasalSchedule(1.0);
+        harness.Injections.Setup(i => i.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), It.IsAny<int>(),
+                It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new BasalInjection { Timestamp = Now.AddHours(-30).UtcDateTime, Units = 20 }]);
+        var (runner, context, readLog) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead);
+
+        var row = (await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "hours": 48 }, "panels": [
+              { "dataset": { "name": "glucose_statistics" }, "kind": "stat_tiles", "bindings": { "columns": ["tdd", "basalEstimated"] } } ] }
+            """), context, CancellationToken.None)).Panels.Single().Rows.Single();
+
+        row["tdd"].Should().Be(15.0, "10 U of bolus and the 20 U injection, over two days");
+        row["basalEstimated"].Should().Be(false);
+        harness.BasalScheduleReads.Should().Be(0);
+        readLog.Datasets.Should().NotContain("profiles");
+    }
+
+    [Fact]
+    public async Task Daily_summary_with_therapy_read_counts_the_schedule_and_records_the_profile_read()
+    {
+        var harness = new Harness();
+        harness.WithBasalSchedule(1.0);
+        var (runner, context, readLog) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead);
+
+        var panel = (await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "hours": 72 }, "panels": [
+              { "dataset": { "name": "daily_summary" }, "kind": "table", "bindings": { "columns": ["date", "totalBasal", "basalEstimated"] } } ] }
+            """), context, CancellationToken.None)).Panels.Single();
+
+        var rows = panel.Rows.ToDictionary(r => (string)r["date"]!);
+        rows["2026-10-27"]["totalBasal"].Should().Be(24.0);
+        rows["2026-10-27"]["basalEstimated"].Should().Be(false);
+        readLog.Datasets.Should().Equal("glucose", "profiles");
+    }
+
+    [Fact]
+    public async Task Daily_summary_without_therapy_read_reads_no_schedule_and_says_the_basal_is_not_exact()
+    {
+        var harness = new Harness();
+        harness.WithBasalSchedule(1.0);
+        var (runner, context, readLog) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead);
+
+        var panel = (await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "hours": 72 }, "panels": [
+              { "dataset": { "name": "daily_summary" }, "kind": "table", "bindings": { "columns": ["date", "totalBasal", "basalEstimated"] } } ] }
+            """), context, CancellationToken.None)).Panels.Single();
+
+        var rows = panel.Rows.ToDictionary(r => (string)r["date"]!);
+        rows["2026-10-27"]["totalBasal"].Should().Be(0.0, "no temp basal is recorded and the schedule is not read");
+        rows["2026-10-27"]["basalEstimated"].Should().Be(true);
+        harness.BasalScheduleReads.Should().Be(0);
+        readLog.Datasets.Should().Equal("glucose");
     }
 
     [Fact]
@@ -1037,7 +1157,7 @@ public class RecordDatasetTests
         var result = await runner.RunAsync(Spec("""
             { "version": 1, "range": { "hours": 336 }, "panels": [
               { "id": "named", "dataset": { "name": "glucose_statistics" }, "kind": "stat_tiles",
-                "bindings": { "columns": ["gri", "basalPerDay", "icr"] } },
+                "bindings": { "columns": ["gri", "basalPerDay", "icr", "basalEstimated"] } },
               { "id": "plain", "dataset": { "name": "glucose_statistics" }, "kind": "stat_tiles",
                 "bindings": { "columns": ["timeBelow"] } } ] }
             """), context, CancellationToken.None);
@@ -1046,8 +1166,8 @@ public class RecordDatasetTests
         named.Fields.Select(f => f.Name).Should().Equal("gri");
         named.Rows.Single()["gri"].Should().NotBeNull();
         named.Omitted.Should().Equal(
-            new[] { "tdd", "basalPercent", "carbsPerDay", "basalPerDay", "icr" }.Select(f => new ReportOmittedField(f, Scope.TreatmentsRead)));
-        named.Summary.Should().EndWith("Fields omitted: tdd, basalPercent, carbsPerDay, basalPerDay, icr (scope not granted).");
+            new[] { "tdd", "basalPercent", "carbsPerDay", "basalPerDay", "icr", "basalEstimated" }.Select(f => new ReportOmittedField(f, Scope.TreatmentsRead)));
+        named.Summary.Should().EndWith("Fields omitted: tdd, basalPercent, carbsPerDay, basalPerDay, icr, basalEstimated (scope not granted).");
         result.Panels.Single(p => p.Id == "plain").Omitted.Select(o => o.Field).Should().Equal(GlucoseStatisticsDataset.InsulinFields);
         harness.VerifyNoInsulinRead();
         harness.GlucoseReads.Should().Be(1);

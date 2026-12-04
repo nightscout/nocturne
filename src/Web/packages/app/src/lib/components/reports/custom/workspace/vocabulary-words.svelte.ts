@@ -7,7 +7,7 @@
  */
 import { EventAnchorKind } from "#lib/api/index.js";
 import { formatList, formatLocale } from "#lib/utils/formatting.js";
-import { plural } from "#lib/utils/plural.js";
+import { daysText } from "#lib/utils/count-phrases.svelte.js";
 import { withEnglishWords } from "#lib/navigation/report-navigation.svelte.js";
 import type { Weekday } from "./catalogue-vocabulary.js";
 
@@ -788,8 +788,8 @@ export function rangeLabel(id: string): string {
 }
 
 /** The whole days in `hours`: "1 day", or "N days". */
-export function daysText(hours: number): string {
-  return plural(Math.floor(hours / 24), ["# day", "# days"]);
+export function wholeDaysText(hours: number): string {
+  return daysText(Math.floor(hours / 24));
 }
 
 /** Each preset of groups of days. */

@@ -17,11 +17,11 @@ public sealed class SubjectAdminControllerTests
         ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
     };
 
-    private Guid Arrange(bool isPlatformAdmin, int platformAdmins)
+    private Guid Arrange(bool isPlatformAdmin, int platformAdmins, SubjectKind kind = SubjectKind.Local)
     {
         var id = Guid.CreateVersion7();
         _subjects.Setup(s => s.GetAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(new SubjectRecord(
-            id, "admin", "admin", null, null, null, true, false, false, isPlatformAdmin, "approved", null, null,
+            id, "admin", "admin", null, null, null, true, false, false, kind, isPlatformAdmin, "approved", null, null,
             null, null, DateTime.UtcNow, DateTime.UtcNow, null, []));
         _subjects.Setup(s => s.CountPlatformAdminsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(platformAdmins);
         return id;
@@ -47,6 +47,19 @@ public sealed class SubjectAdminControllerTests
 
         result.Should().BeOfType<NoContentResult>();
         _subjects.Verify(s => s.UpdateAsync(id, It.Is<SubjectEdit>(e => e.IsPlatformAdmin == false), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_remote_account_is_not_found_and_its_flag_is_not_written(bool isPlatformAdmin)
+    {
+        var id = Arrange(isPlatformAdmin: false, platformAdmins: 1, SubjectKind.Remote);
+
+        var result = await Controller().SetPlatformAdmin(id, new SetPlatformAdminRequest(isPlatformAdmin));
+
+        result.Should().BeOfType<NotFoundResult>();
+        _subjects.Verify(s => s.UpdateAsync(It.IsAny<Guid>(), It.IsAny<SubjectEdit>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     private static MethodInfo SetPlatformAdminAction =>

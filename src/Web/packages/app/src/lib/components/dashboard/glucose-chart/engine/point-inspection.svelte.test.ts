@@ -22,7 +22,12 @@ const no_context_finders: SeriesFinders = {
   findPreviousGlucose: () => undefined,
 };
 
-const series_data = { iobData: () => [], cobData: () => [], basalData: () => [] };
+const series_data = {
+  iobData: () => [],
+  noInsulinActionTime: () => false,
+  cobData: () => [],
+  basalData: () => [],
+};
 
 const cleanups: (() => void)[] = [];
 
@@ -83,5 +88,56 @@ describe("createPointInspection dialog choice", () => {
 
   it("opens the picker there when the picker offers more than inspection", () => {
     expect(inspect_glucose_only(() => true).activeDialog).toBe("picker");
+  });
+});
+
+describe("createPointInspection IOB reason", () => {
+  function inspect_iob(
+    iob: number | null | undefined,
+    noInsulinActionTime: boolean
+  ): PointInspection {
+    const at = { time: new Date("2026-01-01T12:00:00Z"), value: iob ?? null };
+    const finders: SeriesFinders = {
+      ...no_context_finders,
+      findSeriesValue: (<T>(data: T[]) =>
+        iob === undefined || data.length === 0
+          ? undefined
+          : at) as SeriesFinders["findSeriesValue"],
+    };
+    let inspection!: PointInspection;
+    cleanups.push(
+      $effect.root(() => {
+        inspection = createPointInspection(finders, () => [], {
+          ...series_data,
+          iobData: () => [at],
+          noInsulinActionTime: () => noInsulinActionTime,
+        });
+      })
+    );
+    inspection.inspect(new Date("2026-01-01T12:00:00Z"), {
+      sgv: 120,
+      color: "green",
+    });
+    return inspection;
+  }
+
+  it("says why an unknown IOB is unknown, when the server does", () => {
+    const context = untrack(() => inspect_iob(null, true).context);
+
+    expect(context?.iob).toBeUndefined();
+    expect(context?.noInsulinActionTime).toBe(true);
+  });
+
+  it("gives no reason for an unknown IOB the server gave none for", () => {
+    expect(
+      untrack(() => inspect_iob(null, false).context?.noInsulinActionTime)
+    ).toBe(false);
+  });
+
+  it("gives no reason beside an IOB that is known, even when another point's is not", () => {
+    const context = untrack(() => inspect_iob(1.5, true).context);
+
+    expect(context?.iob).toBe(1.5);
+    expect(context?.noInsulinActionTime).toBe(false);
   });
 });

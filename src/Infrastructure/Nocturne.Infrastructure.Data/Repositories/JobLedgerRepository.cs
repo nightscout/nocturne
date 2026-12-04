@@ -90,6 +90,21 @@ public class JobLedgerRepository : IJobLedger
         UPDATE job_ledger SET lease_until = @until WHERE id = @id AND lease_holder = @holder
         """;
 
+    /// <remarks>
+    /// Leaves <c>last_started_at</c> and <c>next_due_at</c> alone, so a request made meanwhile is kept
+    /// as <see cref="RequestSql"/> rules and the release changes no due time.
+    /// </remarks>
+    private const string HoldSql = """
+        WITH held AS (
+            UPDATE job_ledger
+            SET lease_holder = @holder || ':' || gen_random_uuid(), lease_until = @until
+            WHERE job = @job AND tenant_id = @tenant AND (lease_until IS NULL OR lease_until < @now)
+            RETURNING id, job, tenant_id, cursor, attempts, next_due_at, lease_holder)
+        SELECT h.id, h.job, h.tenant_id, h.cursor::text, h.attempts, h.next_due_at, h.lease_holder,
+               t.slug, t.display_name, t.is_active, t.is_demo
+        FROM held h JOIN tenants t ON t.id = h.tenant_id
+        """;
+
     private const string ReleaseSql = """
         UPDATE job_ledger SET lease_holder = NULL, lease_until = NULL WHERE id = @id AND lease_holder = @holder
         """;
@@ -184,20 +199,7 @@ public class JobLedgerRepository : IJobLedger
         var leases = new List<JobLease>();
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
-        {
-            var tenant = reader.IsDBNull(2)
-                ? null
-                : new TenantContext(
-                    reader.GetGuid(2), reader.GetString(7), reader.GetString(8), reader.GetBoolean(9), reader.GetBoolean(10));
-            leases.Add(new JobLease(
-                reader.GetGuid(0),
-                reader.GetString(1),
-                tenant,
-                reader.IsDBNull(3) ? null : JsonSerializer.Deserialize<JobCursor>(reader.GetString(3), CursorJson),
-                reader.GetInt32(4),
-                new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(5), DateTimeKind.Utc)),
-                reader.GetString(6)));
-        }
+            leases.Add(ReadLease(reader, now));
 
         return leases;
     }
@@ -234,6 +236,39 @@ public class JobLedgerRepository : IJobLedger
     /// <inheritdoc/>
     public Task ReleaseAsync(JobLease lease, CancellationToken ct) =>
         ExecuteAsync(ReleaseSql, ct, Id(lease.Id), Text("holder", lease.Holder));
+
+    /// <inheritdoc/>
+    public async Task<JobLease?> TryHoldAsync(
+        string holder, string job, Guid tenantId, DateTimeOffset leaseUntil, CancellationToken ct)
+    {
+        var now = _time.GetUtcNow();
+        await using var db = await _contexts.CreatePlatformAsync(ct);
+        await using var command = await CommandAsync(db, HoldSql, ct);
+        command.Parameters.Add(Text("holder", holder));
+        command.Parameters.Add(Text("job", job));
+        command.Parameters.Add(new NpgsqlParameter("tenant", NpgsqlDbType.Uuid) { Value = tenantId });
+        command.Parameters.Add(Timestamp("until", leaseUntil));
+        command.Parameters.Add(Timestamp("now", now));
+
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        return await reader.ReadAsync(ct) ? ReadLease(reader, now) : null;
+    }
+
+    /// <summary>
+    /// A lease from a row of <see cref="ClaimSql"/> or <see cref="HoldSql"/>, due at
+    /// <paramref name="dueIfUnset"/> when the row has no due time.
+    /// </summary>
+    private static JobLease ReadLease(NpgsqlDataReader reader, DateTimeOffset dueIfUnset) => new(
+        reader.GetGuid(0),
+        reader.GetString(1),
+        reader.IsDBNull(2)
+            ? null
+            : new TenantContext(
+                reader.GetGuid(2), reader.GetString(7), reader.GetString(8), reader.GetBoolean(9), reader.GetBoolean(10)),
+        reader.IsDBNull(3) ? null : JsonSerializer.Deserialize<JobCursor>(reader.GetString(3), CursorJson),
+        reader.GetInt32(4),
+        reader.IsDBNull(5) ? dueIfUnset : new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(5), DateTimeKind.Utc)),
+        reader.GetString(6));
 
     /// <inheritdoc/>
     public Task EnrolPerTenantAsync(string job, DateTimeOffset dueAt, TimeSpan spread, CancellationToken ct) =>

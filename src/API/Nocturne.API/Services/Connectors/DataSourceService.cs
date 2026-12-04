@@ -1220,9 +1220,10 @@ public class DataSourceService : IDataSourceService
         CancellationToken cancellationToken = default
     )
     {
-        var sgTimestamp = await _sensorGlucose.GetLatestTimestampAsync(dataSource, cancellationToken);
-        var mgTimestamp = await _meterGlucose.GetLatestTimestampAsync(dataSource, cancellationToken);
-        var calTimestamp = await _calibrations.GetLatestTimestampAsync(dataSource, cancellationToken);
+        var notAfter = DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime);
+        var sgTimestamp = await _sensorGlucose.GetLatestTimestampAsync(dataSource, notAfter, cancellationToken);
+        var mgTimestamp = await _meterGlucose.GetLatestTimestampAsync(dataSource, notAfter, cancellationToken);
+        var calTimestamp = await _calibrations.GetLatestTimestampAsync(dataSource, notAfter, cancellationToken);
 
         return new[] { sgTimestamp, mgTimestamp, calTimestamp }
             .Where(t => t.HasValue)

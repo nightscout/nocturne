@@ -827,13 +827,8 @@ public class AlertRulesController : ControllerBase
             .ToDictionary(
                 g => g.Key,
                 g => g.Select(i => i.Field is null ? i.Reason : $"{i.Reason}:{i.Field}").ToArray());
-        var problem = new ValidationProblemDetails(errors)
-        {
-            Title = "The rule's conditions cannot be saved.",
-            Status = StatusCodes.Status400BadRequest,
-        };
-        problem.Extensions["issues"] = issues;
-        return ValidationProblem(problem);
+        return this.BadRequestValidationProblem(
+            errors, "The rule's conditions cannot be saved.", new Dictionary<string, object?> { ["issues"] = issues });
     }
 
     /// <summary>

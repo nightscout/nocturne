@@ -1,6 +1,10 @@
 import type { CustomReportCatalogue } from "@nocturne/api-client";
 import { formatList, listSeparators } from "#lib/utils/formatting.js";
-import { plural } from "#lib/utils/plural.js";
+import {
+  daysText,
+  hoursText,
+  minutesText,
+} from "#lib/utils/count-phrases.svelte.js";
 import type { StarterGroup } from "./starters.js";
 import {
   convertFromDisplayUnits,
@@ -28,7 +32,25 @@ import {
   type Weekday,
   type WhenAxis,
 } from "./catalogue-vocabulary.js";
-import { accessReason, alongPhrase, anchorHeading, anchorPhrase, dayGroupPresetLabel, daysText, leaveOutPhrase, lensLabel, markLabel, outcomeLabel, outcomePhrase, rangeLabel, signalLabel, signalPhrase, weekdayName, whenAxisLabel, whenPhrase } from "./vocabulary-words.svelte.js";
+import {
+  accessReason,
+  alongPhrase,
+  anchorHeading,
+  anchorPhrase,
+  dayGroupPresetLabel,
+  wholeDaysText,
+  leaveOutPhrase,
+  lensLabel,
+  markLabel,
+  outcomeLabel,
+  outcomePhrase,
+  rangeLabel,
+  signalLabel,
+  signalPhrase,
+  weekdayName,
+  whenAxisLabel,
+  whenPhrase,
+} from "./vocabulary-words.svelte.js";
 
 export interface Relate {
   /** Rolling-mean window in minutes, or null for none. */
@@ -1218,20 +1240,6 @@ function endMinute(window: { fromMinute: number; toMinute: number }): number {
     : window.toMinute;
 }
 
-/** Minutes as words: "30 minutes", "1 hour", "5 hours", "3 days". */
-export function minutesText(minutes: number): string {
-  if (minutes >= 1440 && minutes % 1440 === 0)
-    return plural(minutes / 1440, ["# day", "# days"]);
-  if (minutes >= 60 && minutes % 60 === 0)
-    return minutes === 60
-      ? // @wc-include
-        "1 hour"
-      : // @wc-include
-        `${minutes / 60} hours`;
-  // @wc-include
-  return `${minutes} minutes`;
-}
-
 /** The event window as words that begin a sentence: "60 minutes before to 5 hours after". */
 export function windowText(before: number, after: number): string {
   return before === 0
@@ -1446,9 +1454,9 @@ export function lastRangeText(hours: number, presets: readonly { id: string; hou
     return `the last ${rangeLabel(preset.id)}`;
   return hours % 24 === 0
     ? // @wc-include
-      `the last ${plural(hours / 24, ["# day", "# days"])}`
+      `the last ${daysText(hours / 24)}`
     : // @wc-include
-      `the last ${hours} hours`;
+      `the last ${hoursText(hours)}`;
 }
 
 /** A period as words that follow a noun: "over the last 7 days". */
@@ -1459,9 +1467,9 @@ export function rangeText(hours: number, presets: readonly { id: string; hours: 
     return `over the last ${rangeLabel(preset.id)}`;
   return hours % 24 === 0
     ? // @wc-include
-      `over the last ${plural(hours / 24, ["# day", "# days"])}`
+      `over the last ${daysText(hours / 24)}`
     : // @wc-include
-      `over the last ${hours} hours`;
+      `over the last ${hoursText(hours)}`;
 }
 
 /**
@@ -2106,8 +2114,8 @@ export class Workspace {
     const limit = this.#rangeLimit(state);
     if (hours <= limit.hours) return null;
     return limit.by
-      ? `${signalLabel(limit.by)} shows at most ${daysText(limit.hours)}. Choose a shorter range first.`
-      : `A report covers at most ${daysText(limit.hours)}.`;
+      ? `${signalLabel(limit.by)} shows at most ${wholeDaysText(limit.hours)}. Choose a shorter range first.`
+      : `A report covers at most ${wholeDaysText(limit.hours)}.`;
   }
 
   /** The presets of the chart's own range, each with why it cannot be chosen. */

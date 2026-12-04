@@ -118,7 +118,7 @@ public class WrappedTherapyCountsTests
     }
 
     [Fact]
-    public void Totals_of_insulin_are_left_out_when_the_basal_is_not_fully_known()
+    public void Shared_work_is_left_out_when_the_basal_is_not_fully_known_and_the_teacup_is_kept()
     {
         WrappedTherapyInputs Inputs(bool basalComplete) => new()
         {
@@ -135,7 +135,7 @@ public class WrappedTherapyCountsTests
 
         known.Teacup.Should().NotBeNull();
         known.SharedWork.Should().NotBeNull();
-        unknown.Teacup.Should().BeNull();
+        unknown.Teacup.Should().NotBeNull();
         unknown.SharedWork.Should().BeNull();
     }
 
@@ -158,12 +158,12 @@ public class WrappedTherapyCountsTests
     }
 
     [Fact]
-    public void Totals_of_insulin_are_left_out_when_the_loop_bolused_but_no_algorithm_temp_was_recorded()
+    public void Shared_work_is_left_out_when_the_loop_bolused_but_no_algorithm_temp_was_recorded_and_the_teacup_is_kept()
     {
         var result = OnTheSchedule(automaticBoluses: true, algorithmTemps: false);
 
         result.SharedWork.Should().BeNull("the temps the loop set were not copied, so the schedule did not run");
-        result.Teacup.Should().BeNull();
+        result.Teacup.Should().NotBeNull("the teacup totals the insulin that is known");
     }
 
     [Fact]

@@ -66,6 +66,15 @@ public interface IJobLedger
     Task ReleaseAsync(JobLease lease, CancellationToken ct);
 
     /// <summary>
+    /// Leases the row of <paramref name="job"/> for <paramref name="tenantId"/> until
+    /// <paramref name="leaseUntil"/>, due or not, so no claim runs it meanwhile; null when a lease is
+    /// live on it or it has no row. Its due time and run history are left as they are, so
+    /// <see cref="ReleaseAsync"/> gives it back unchanged. The lease's <see cref="JobLease.DueAt"/> is
+    /// the row's due time, or now when it has none.
+    /// </summary>
+    Task<JobLease?> TryHoldAsync(string holder, string job, Guid tenantId, DateTimeOffset leaseUntil, CancellationToken ct);
+
+    /// <summary>
     /// Adds a row for every tenant that has none for <paramref name="job"/>, due at
     /// <paramref name="dueAt"/> plus the tenant's <see cref="JobPhase"/> within <paramref name="spread"/>.
     /// </summary>

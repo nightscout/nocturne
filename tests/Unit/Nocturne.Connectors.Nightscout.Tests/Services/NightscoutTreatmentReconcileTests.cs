@@ -610,7 +610,7 @@ public class NightscoutTreatmentReconcileTests
         {
             var treatments = new Mock<ITreatmentPublisher>();
             treatments
-                .Setup(p => p.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Setup(p => p.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(LatestStored.UtcDateTime);
             treatments
                 .Setup(p => p.PublishTreatmentsAsync(

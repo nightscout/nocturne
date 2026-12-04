@@ -55,6 +55,7 @@ public class DataOverviewServiceDuplicateFlagSqlTests : IDisposable
                 new ShareClockDouble(therapySettings.Object),
                 NullLogger<TenantClockResolver>.Instance),
             new Mock<IStatisticsService>().WithRealTimeInRange().Object,
+            InsulinDeliveryReaders.OverFactory(new TestNocturneDbContextFactory(_context)),
             TestTenantCache.Create(),
             TimeProvider.System, NullLogger<DataOverviewService>.Instance);
     }

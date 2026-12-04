@@ -78,9 +78,11 @@ internal sealed record PeriodComparisonParameters : ReportDatasetParameters
 /// row per figure with both values, the change and whether the change is better or worse.
 /// </summary>
 /// <remarks>
-/// Every number of a row is <see cref="PeriodComparisonCalculator"/>'s, as
-/// <c>GET /api/v4/statistics/period-comparison</c> serves it. The dataset adds the words, the grouping
-/// and the verdict (<see cref="Figures"/>).
+/// Every number of a row is <see cref="PeriodComparisonCalculator"/>'s. The insulin figures are
+/// <see cref="GlucoseStatisticsDataset.InsulinAsync"/>'s, which counts the basal schedule only for a token that reads
+/// therapy settings, so the basal figures of a token without it are lower than the endpoint's and say so
+/// (<see cref="GlucoseStatisticsDataset.BasalEstimatedField"/>). The dataset adds the words, the grouping and the
+/// verdict (<see cref="Figures"/>).
 /// </remarks>
 internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonParameters>
 {
@@ -105,6 +107,7 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
         new("verdict", "Verdict", ReportFieldKind.Category, null,
             "better or worse: whether B's value is better than A's for this figure; empty where neither a rise nor a fall is better, or nothing changed."),
         new("color", "Color", ReportFieldKind.Category, null, "A glucose range's theme color, for the time in each range rows; their bar is drawn in it."),
+        GlucoseStatisticsDataset.BasalEstimatedField with { Scope = null },
     ];
 
     public override IReadOnlyList<ReportField> Fields => RowFields;
@@ -200,6 +203,9 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
         /// of its own for, or does not serve.
         /// </summary>
         public string? Description { get; init; }
+
+        /// <summary>Whether the figure counts basal insulin, so a period whose basal is not exact makes it not exact.</summary>
+        public bool Basal { get; init; }
     }
 
     internal const string RangesGroup = "Time in each range";
@@ -251,10 +257,12 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
         new(PeriodComparisonMetric.Adrr, "adrr", "Variability and risk", "ADRR", "", Better.Lower)
             { Description = "Average daily risk range: the mean over the days of each day's peak low risk and peak high risk added together." },
 
-        new(PeriodComparisonMetric.InsulinPerDay, "insulinPerDay", "Insulin and carbs", "Total insulin per day", "U", Better.Neither, Insulin: true),
+        new(PeriodComparisonMetric.InsulinPerDay, "insulinPerDay", "Insulin and carbs", "Total insulin per day", "U", Better.Neither, Insulin: true)
+            { Basal = true },
         new(PeriodComparisonMetric.BasalPerDay, "basalPerDay", "Insulin and carbs", "Basal per day", "U", Better.Neither, Insulin: true)
-            { Description = "Basal insulin over the range, per day." },
-        new(PeriodComparisonMetric.BasalPercent, "basalPercent", "Insulin and carbs", "Basal share of insulin", "%", Better.Neither, Insulin: true),
+            { Description = "Basal insulin over the range, per day.", Basal = true },
+        new(PeriodComparisonMetric.BasalPercent, "basalPercent", "Insulin and carbs", "Basal share of insulin", "%", Better.Neither, Insulin: true)
+            { Basal = true },
         new(PeriodComparisonMetric.BolusesPerDay, "bolusesPerDay", "Insulin and carbs", "Manual boluses per day", "", Better.Neither, Insulin: true)
             { Description = "The number of manual boluses over the range, per day." },
         new(PeriodComparisonMetric.CarbsPerDay, "carbsPerDay", "Insulin and carbs", "Carbs per day", "g", Better.Neither, Insulin: true),
@@ -291,11 +299,9 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
             };
 
         var treatments = request.HasScope(Scope.TreatmentsRead);
-        var comparison = PeriodComparisonCalculator.Build(
-            await FiguresAsync(request, a, zone, cancellationToken),
-            await FiguresAsync(request, b, zone, cancellationToken),
-            request.UseMmol ? GlucoseUnit.Mmol : GlucoseUnit.MgDl);
-        var rows = Rows(comparison, treatments);
+        var (periodA, periodB) = (await FiguresAsync(request, a, zone, cancellationToken), await FiguresAsync(request, b, zone, cancellationToken));
+        var comparison = PeriodComparisonCalculator.Build(periodA, periodB, request.UseMmol ? GlucoseUnit.Mmol : GlucoseUnit.MgDl);
+        var rows = Rows(comparison, treatments, periodA.Insulin.IsBasalEstimated || periodB.Insulin.IsBasalEstimated);
 
         return new ReportDatasetOutput
         {
@@ -371,9 +377,10 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
 
     /// <summary>
     /// One row per figure the calculator compared, insulin figures only for a token that reads treatments. The
-    /// percent change is rounded to one decimal for the cell.
+    /// percent change is rounded to one decimal for the cell. A figure that counts basal says whether the basal of
+    /// either period is not exact (<paramref name="basalEstimated"/>).
     /// </summary>
-    internal static IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows(PeriodComparison comparison, bool treatments)
+    internal static IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows(PeriodComparison comparison, bool treatments, bool basalEstimated)
     {
         var compared = comparison.Metrics.ToDictionary(m => m.Metric);
         var glucoseUnit = comparison.Units == GlucoseUnit.Mmol ? "mmol/L" : "mg/dL";
@@ -404,6 +411,7 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
                 ["unit"] = figure.Unit == GlucoseUnitToken ? glucoseUnit : figure.Unit,
                 ["verdict"] = verdict,
                 ["color"] = figure.Color,
+                [GlucoseStatisticsDataset.BasalEstimatedField.Name] = figure.Basal ? basalEstimated : null,
             });
         }
         return rows;

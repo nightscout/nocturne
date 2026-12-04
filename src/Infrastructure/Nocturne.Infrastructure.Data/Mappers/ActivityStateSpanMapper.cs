@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Infrastructure.Data.Mappers;
 
@@ -37,11 +38,6 @@ public static class ActivityStateSpanMapper
     ];
 
     /// <summary>
-    /// Activity type strings that map to Sleep category
-    /// </summary>
-    private static readonly string[] SleepTypes = ["sleep", "nap", "rest", "sleeping"];
-
-    /// <summary>
     /// Activity type strings that map to Illness category
     /// </summary>
     private static readonly string[] IllnessTypes = ["illness", "sick", "fever", "cold", "flu", "unwell"];
@@ -63,28 +59,8 @@ public static class ActivityStateSpanMapper
         StateSpanCategory.Motion
     ];
 
-    /// <summary>
-    /// Returns true when the activity type string equals one of the sleep types
-    /// (case-insensitive exact match). Sleep activities are routed to the dedicated
-    /// sleep_sessions table instead of StateSpans. Types that merely contain a sleep
-    /// word ("restaurant", "rest day", "snap") do not match.
-    /// </summary>
-    public static bool IsSleepType(string? activityType)
-    {
-        if (string.IsNullOrEmpty(activityType))
-            return false;
-
-        return SleepTypes.Contains(activityType.ToLowerInvariant());
-    }
-
-    /// <summary>
-    /// The <c>Source</c> of every sleep session <see cref="ToSleepSession"/> projects: the half of its
-    /// (Source, OriginalId) dedup key an activity does not carry.
-    /// </summary>
-    public const SleepSource SleepSessionSource = SleepSource.Manual;
-
-    /// <summary><see cref="SleepSessionSource"/> as a sleep session row stores it.</summary>
-    public static readonly string StoredSleepSessionSource = SleepSessionSource.ToString();
+    /// <summary><see cref="ActivityRouting.SleepSessionSource"/> as a sleep session row stores it.</summary>
+    public static readonly string StoredSleepSessionSource = ActivityRouting.SleepSessionSource.ToString();
 
     /// <summary>
     /// Projects a v1 Activity with a sleep-type into a <see cref="SleepSession"/>.
@@ -102,20 +78,18 @@ public static class ActivityStateSpanMapper
 
         var isNap = string.Equals(activity.Type, "nap", StringComparison.OrdinalIgnoreCase);
 
-        return new SleepSession
+        var session = new SleepSession
         {
             StartTime = start,
             EndTime = end,
             Type = isNap ? SleepSessionType.Nap : SleepSessionType.Overnight,
             DetectionMethod = SleepDetectionMethod.Manual,
-            Source = SleepSessionSource,
-            // Dedup key half for UpsertSessionAsync (Source + OriginalId); mirrors
-            // ToStateSpan, which sets OriginalId = activity.Id on the StateSpan path
-            OriginalId = activity.Id,
             DurationMs = durationMs,
             TotalSleepMs = durationMs,
             Metadata = BuildSleepMetadata(activity),
         };
+        ActivityRouting.KeySleepSession(session, activity.Id);
+        return session;
     }
 
     /// <summary>
@@ -129,7 +103,7 @@ public static class ActivityStateSpanMapper
 
         return new Activity
         {
-            Id = session.Id ?? session.OriginalId,
+            Id = ActivityRouting.SleepActivityId(session),
             Mills = session.StartMills,
             Type = session.Type == SleepSessionType.Nap ? "nap" : "sleep",
             Duration = durationMinutes,

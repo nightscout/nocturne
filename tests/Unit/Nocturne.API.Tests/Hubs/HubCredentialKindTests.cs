@@ -50,6 +50,7 @@ public class HubCredentialKindTests
         { AuthType.LegacyJwt, HubCredentialKind.Subject },
         { AuthType.ApiKey, HubCredentialKind.Subject },
         { AuthType.SessionCookie, HubCredentialKind.Subject },
+        { AuthType.RemoteSession, HubCredentialKind.Subject },
         { AuthType.OAuthAccessToken, HubCredentialKind.Subject },
         { AuthType.DirectGrant, HubCredentialKind.Subject },
         { AuthType.PlatformAccess, HubCredentialKind.Subject },

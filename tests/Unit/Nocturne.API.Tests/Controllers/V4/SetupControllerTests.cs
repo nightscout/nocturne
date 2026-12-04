@@ -68,7 +68,7 @@ public class SetupControllerTests : IDisposable
         _passkeyService = new Mock<IPasskeyService>();
         _recoveryCodeService = new Mock<IRecoveryCodeService>();
         _sessionService = new Mock<ISessionService>();
-        _subjectService = new Mock<ISubjectService>();
+        _subjectService = new Mock<ISubjectService>().FindsLocalAccounts();
         _oidcAuthService = new Mock<IOidcAuthService>();
         _totpService = new Mock<ITotpService>();
         _totpService.Setup(t => t.GetSecondFactorRequirementAsync(It.IsAny<Guid>(), It.IsAny<string?>()))

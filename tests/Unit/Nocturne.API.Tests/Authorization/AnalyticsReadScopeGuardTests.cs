@@ -56,6 +56,7 @@ public partial class AnalyticsReadScopeGuardTests
         Thresholds = new ChartThresholdsDto { Low = 70, High = 180, TargetLow = 100, TargetHigh = 120 },
         BgCheckMarkers = [new BgCheckMarkerDto { Time = 1, Glucose = 110 }],
         IobSeries = [new TimeSeriesPoint { Timestamp = 1, Value = 2 }],
+        NoInsulinActionTime = true,
         CobSeries = [new TimeSeriesPoint { Timestamp = 1, Value = 3 }],
         BasalSeries = [new BasalPoint { Timestamp = 1, Rate = 0.5 }],
         BolusMarkers = [new BolusMarkerDto { Time = 1, Insulin = 1 }],
@@ -129,6 +130,7 @@ public partial class AnalyticsReadScopeGuardTests
         // publish the peak IOB, COB and basal rate of a window the caller may not read.
         var data = ChartDataReadScopeGuard.Redact(OneRecordPerCategory(), Granted(Scope.GlucoseRead));
 
+        data.NoInsulinActionTime.Should().BeFalse();
         data.DefaultBasalRate.Should().BeNull();
         data.MaxBasalRate.Should().Be(0);
         data.MinIob.Should().Be(0);
@@ -201,6 +203,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.ActivitySpans.Should().HaveCount(2);
         data.MinIob.Should().Be(-0.5);
         data.MaxIob.Should().Be(4);
+        data.NoInsulinActionTime.Should().BeTrue();
     }
 
     [Fact]
@@ -283,6 +286,7 @@ public partial class AnalyticsReadScopeGuardTests
     {
         Time = 1,
         Glucose = new GlucoseData { Value = 120 },
+        NoInsulinActionTime = true,
         Iob = new IobData { Total = 2 },
         Cob = new CobData { Total = 20 },
         Basal = new BasalData { Rate = 0.8 },
@@ -295,6 +299,7 @@ public partial class AnalyticsReadScopeGuardTests
         var data = RetrospectiveReadScopeGuard.Redact(BothCategories(), Granted(Scope.GlucoseRead));
 
         data.Glucose.Should().NotBeNull();
+        data.NoInsulinActionTime.Should().BeFalse();
         data.Iob.Should().BeNull();
         data.Cob.Should().BeNull();
         data.Basal.Should().BeNull();
@@ -308,6 +313,7 @@ public partial class AnalyticsReadScopeGuardTests
 
         data.Glucose.Should().BeNull();
         data.Iob.Should().NotBeNull();
+        data.NoInsulinActionTime.Should().BeTrue();
         data.RecentTreatments.Should().HaveCount(1);
     }
 
@@ -332,11 +338,11 @@ public partial class AnalyticsReadScopeGuardTests
 
         point.Glucose.Should().Be(120);
         point.GlucoseDirection.Should().Be("Flat");
-        point.Iob.Should().Be(0);
-        point.BolusIob.Should().Be(0);
-        point.BasalIob.Should().Be(0);
-        point.Cob.Should().Be(0);
-        point.BasalRate.Should().Be(0);
+        point.Iob.Should().BeNull();
+        point.BolusIob.Should().BeNull();
+        point.BasalIob.Should().BeNull();
+        point.Cob.Should().BeNull();
+        point.BasalRate.Should().BeNull();
         point.IsTemp.Should().BeFalse();
     }
 

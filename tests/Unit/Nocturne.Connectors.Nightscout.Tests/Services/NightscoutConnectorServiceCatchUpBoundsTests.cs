@@ -366,19 +366,19 @@ public class NightscoutConnectorServiceCatchUpBoundsTests
     {
         var glucose = new Mock<IGlucosePublisher>();
         glucose
-            .Setup(p => p.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(latestGlucose);
 
         var treatments = new Mock<ITreatmentPublisher>();
         treatments
             .Setup(p => p.GetLatestTreatmentTimestampAsync(
-                It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(watermarks);
 
         var device = new Mock<IDevicePublisher>();
         device
             .Setup(p => p.GetLatestDeviceStatusTimestampAsync(
-                It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(watermarks);
 
         device
@@ -393,7 +393,7 @@ public class NightscoutConnectorServiceCatchUpBoundsTests
         var metadata = new Mock<IMetadataPublisher>();
         metadata
             .Setup(p => p.GetLatestActivityTimestampAsync(
-                It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(watermarks);
         metadata
             .Setup(p => p.PublishActivityAsync(

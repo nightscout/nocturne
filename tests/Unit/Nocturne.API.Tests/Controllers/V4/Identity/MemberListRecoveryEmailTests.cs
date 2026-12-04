@@ -30,7 +30,7 @@ public class MemberListRecoveryEmailTests
     private static TenantMemberRecord Member(
         string name, bool confirmed, bool system = false, bool demo = false) => new(
         Id: Guid.CreateVersion7(), TenantId: TenantId, SubjectId: Guid.CreateVersion7(), SubjectName: name,
-        SubjectUsername: null, SubjectIsActive: true, IsSystemSubject: system, IsDemoSubject: demo,
+        SubjectUsername: null, SubjectIsActive: true, IsSystemSubject: system, IsDemoSubject: demo, SubjectKind: Nocturne.Core.Models.Authorization.SubjectKind.Local, HomeServer: null,
         IsPlatformAdmin: false, HasConfirmedEmail: confirmed, Roles: [], DirectPermissions: null, Label: null,
         Username: null, LimitTo24Hours: false, LastUsedAt: null, CreatedFromInviteId: null, SysCreatedAt: DateTime.UtcNow,
         AccessEndsAt: null, Reasons: []);

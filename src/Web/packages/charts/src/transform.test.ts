@@ -2,9 +2,12 @@ import { describe, it, expect } from "vitest";
 import { transformChartData } from "./transform";
 import { BasalDeliveryOrigin, DeviceEventType } from "./enums";
 
+const noLimits = { maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0 };
+
 describe("transformChartData", () => {
   it("turns mills into dates and keeps glucose in mg/dL", () => {
     const data = transformChartData({
+      ...noLimits,
       glucoseData: [{ time: 1_700_000_000_000, sgv: 120, direction: "Flat", dataSource: "dexcom" }],
       iobSeries: [{ timestamp: 1_700_000_300_000, value: 1.5 }],
     });
@@ -21,8 +24,21 @@ describe("transformChartData", () => {
     expect(data.iobSeries).toEqual([{ time: new Date(1_700_000_300_000), value: 1.5 }]);
   });
 
+  it("keeps the server's axis limits as sent, with no limit of its own", () => {
+    const data = transformChartData({ maxBasalRate: 1.7, maxIob: 4.2, minIob: -0.6, maxCob: 80 });
+
+    expect([data.maxBasalRate, data.maxIob, data.minIob, data.maxCob]).toEqual([1.7, 4.2, -0.6, 80]);
+  });
+
+  it("says why an IOB is unknown only when the server does", () => {
+    expect(transformChartData({ ...noLimits, noInsulinActionTime: true }).noInsulinActionTime).toBe(true);
+    expect(transformChartData({ ...noLimits, noInsulinActionTime: false }).noInsulinActionTime).toBe(false);
+    expect(transformChartData(noLimits).noInsulinActionTime).toBe(false);
+  });
+
   it("keeps an unknown IOB or COB as null so the lane draws a gap, never 0", () => {
     const data = transformChartData({
+      ...noLimits,
       iobSeries: [{ timestamp: 1, value: null }, { timestamp: 2, value: 0 }],
       cobSeries: [{ timestamp: 1, value: null }, { timestamp: 2, value: 20 }],
     });
@@ -33,6 +49,7 @@ describe("transformChartData", () => {
 
   it("colours each reading by the payload's own thresholds", () => {
     const data = transformChartData({
+      ...noLimits,
       thresholds: { veryLow: 54, low: 80, high: 160, veryHigh: 250 },
       glucoseData: [{ time: 0, sgv: 75 }, { time: 1, sgv: 170 }],
     });
@@ -45,6 +62,7 @@ describe("transformChartData", () => {
 
   it("resolves the API's colour names to custom properties, with defaults", () => {
     const data = transformChartData({
+      ...noLimits,
       basalSeries: [{ timestamp: 0, rate: 0.8, origin: BasalDeliveryOrigin.Algorithm, fillColor: "insulin-temp-basal" }],
       deviceEventMarkers: [{ time: 0, eventType: DeviceEventType.SiteChange }],
       pumpModeSpans: [{ startMills: 0, state: "Automatic", color: "pump-mode-automatic" }],
@@ -65,6 +83,7 @@ describe("transformChartData", () => {
 
   it("keeps a temporary target's bounds in mg/dL and its reason", () => {
     const data = transformChartData({
+      ...noLimits,
       temporaryTargetSpans: [
         { id: "eating-soon", startMills: 0, endMills: 2_700_000, low: 72, high: 72, reason: "Eating Soon" },
         { id: "open", startMills: 3_600_000, low: 90, high: 110 },
@@ -84,20 +103,20 @@ describe("transformChartData", () => {
     ]);
   });
 
-  it("fills absent series and scales with the defaults the chart draws with", () => {
-    const data = transformChartData({});
+  it("fills absent series", () => {
+    const data = transformChartData(noLimits);
 
     expect(data.glucoseData).toEqual([]);
     expect(data.temporaryTargetSpans).toEqual([]);
     expect(data.bolusMarkers).toEqual([]);
     expect(data.basalDeliverySpans).toEqual([]);
     expect(data.lastPumpSyncMills).toBeNull();
-    expect({
-      defaultBasalRate: data.defaultBasalRate,
-      maxBasalRate: data.maxBasalRate,
-      maxIob: data.maxIob,
-      minIob: data.minIob,
-      maxCob: data.maxCob,
-    }).toEqual({ defaultBasalRate: 1, maxBasalRate: 3, maxIob: 5, minIob: 0, maxCob: 100 });
+  });
+
+  it.each([0, 0.45, 6.2])("scales the basal axis to the server's maximum rate, %s U/h", (maxBasalRate) => {
+    const data = transformChartData({ ...noLimits, maxBasalRate });
+
+    expect(data.maxBasalRate).toBe(maxBasalRate);
+    expect(data).not.toHaveProperty("defaultBasalRate");
   });
 });

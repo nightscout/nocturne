@@ -10,7 +10,7 @@ import type {
   CustomReportDatasetMark,
 } from "@nocturne/api-client";
 import { formatList } from "#lib/utils/formatting.js";
-import { plural } from "#lib/utils/plural.js";
+import { minutesText } from "#lib/utils/count-phrases.svelte.js";
 import { bindingsOf, type Cell } from "./catalogue-vocabulary.js";
 import { againstText, dividedByText, minusText, type Reason } from "./workspace.svelte.js";
 
@@ -190,7 +190,7 @@ function derivedName(catalogue: CustomReportCatalogue, derived: Json): string {
 
 /** What a calculated signal shows, from the names of its sources: each one whole message to translate. */
 function opPhrase(op: CalculatedOp, a: string, b: string, minutes: number | null): string {
-  const window = minutes === null ? null : windowWords(minutes);
+  const window = minutes === null ? null : minutesText(minutes);
   switch (op) {
     case "difference":
       return minusText(a, b);
@@ -239,12 +239,6 @@ export function withTrimmedTitle(panel: Json): Json {
   if (title) copy.title = title;
   else delete copy.title;
   return copy;
-}
-
-export function windowWords(minutes: number): string {
-  if (minutes % 1440 === 0) return plural(minutes / 1440, ["# day", "# days"]);
-  if (minutes % 60 === 0) return plural(minutes / 60, ["# hour", "# hours"]);
-  return plural(minutes, ["# minute", "# minutes"]);
 }
 
 /** A layer's name: the one the member gave it, else what it shows. */
