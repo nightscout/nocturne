@@ -127,6 +127,13 @@ public class PatientInsulin
         ((Dia == 4.0 && Peak == 75 && Curve == "rapid-acting") ||
          (Dia == 24.0 && Peak == 480 && Curve == "bilinear"));
 
+    /// <summary>
+    /// Whether this insulin holds an action time a person set: one above zero (zero is "unknown until
+    /// the person sets it") that is not one an earlier release invented
+    /// (<see cref="HoldsAnInventedGlookoCurve"/>). Only such a curve is copied onto a record.
+    /// </summary>
+    public bool HoldsACurveThePersonSet() => Dia > 0 && !HoldsAnInventedGlookoCurve();
+
     private bool SharesRoleWith(PatientInsulin other) =>
         Role == other.Role || Role == InsulinRole.Both || other.Role == InsulinRole.Both;
 }
