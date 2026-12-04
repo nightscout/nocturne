@@ -1,7 +1,10 @@
+using System.Collections.Frozen;
 using Nocturne.Core.Clinical.Wrapped;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
+using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.Wrapped;
 
@@ -423,6 +426,21 @@ public static class WrappedOtherFacts
     public static string? NameOf(TenantMemberRecord member) =>
         new[] { member.Label, member.SubjectName, member.SubjectUsername, member.Username }
             .FirstOrDefault(n => !string.IsNullOrWhiteSpace(n))?.Trim();
+
+    /// <summary>
+    /// The connectors that copy records another server or service already holds. A stream described under one of their
+    /// names (category <c>connector</c>) carried no device of its own, so it stands for that server, not for the
+    /// person's kit.
+    /// </summary>
+    private static readonly FrozenSet<string> RelayDataSources = FrozenSet.Create(
+        DataSources.NightscoutConnector,
+        DataSources.NocturneRemoteConnector,
+        DataSources.TidepoolConnector,
+        DataSources.GlookoConnector);
+
+    /// <summary>Whether a stream described as <paramref name="info"/> is named by a relay connector.</summary>
+    public static bool IsRelay(DataSourceInfo info) =>
+        info.Category == "connector" && RelayDataSources.Contains(info.SourceType);
 
     /// <summary>A device or app that sent data, and what it is.</summary>
     public readonly record struct SourceSeen(string Name, string Category, long Records);
