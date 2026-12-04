@@ -638,10 +638,9 @@ public class StatusService : IStatusService
             .Select(f => (DateTime?)f.SysUpdatedAt)
             .FirstOrDefaultAsync());
 
-        var settingsTask = ReadableLastModifiedAsync("settings", ctx => ctx.Settings.AsNoTracking()
-            .OrderByDescending(s => s.SrvModified ?? s.SysUpdatedAt)
-            .Select(s =>
-                (DateTime?)(s.SrvModified.HasValue ? s.SrvModified.Value.UtcDateTime : s.SysUpdatedAt))
+        var settingsTask = ReadableLastModifiedAsync("settings", ctx => ctx.Settings.IncludingDeleted().AsNoTracking()
+            .OrderByDescending(s => s.SysUpdatedAt)
+            .Select(s => (DateTime?)s.SysUpdatedAt)
             .FirstOrDefaultAsync());
 
         var authSubjectsTask = _subjects.LastModifiedAsync(CancellationToken.None);

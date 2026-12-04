@@ -6,6 +6,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
@@ -15,9 +16,10 @@ namespace Nocturne.API.Controllers.V3;
 
 /// <summary>
 /// Nightscout settings, with paging, field selection, sorting and filtering. A client can list,
-/// read, create, update and delete settings. Listing needs <see cref="Scope.SettingsAdmin"/>, reading
-/// one document by its identifier needs <see cref="Scope.TherapyRead"/>, and writes need
-/// <see cref="Scope.TherapyReadWrite"/>.
+/// read, create, update, patch and delete settings, and read their history. Listing and the history
+/// need <see cref="Scope.SettingsAdmin"/>, reading one document by its identifier needs
+/// <see cref="Scope.TherapyRead"/>, and writes need <see cref="Scope.TherapyReadWrite"/>. A deleted
+/// document is kept, and answers 410, until it is deleted with <c>permanent=true</c>.
 /// </summary>
 /// <remarks>
 /// Provides full V3 API compatibility with Nightscout settings endpoints, at /api/v3/settings.
@@ -97,6 +99,41 @@ public class SettingsController : BaseV3Controller<Settings>
     }
 
     /// <summary>
+    /// Settings written or deleted after a given time, oldest first, a deleted one whole with
+    /// <c>isValid: false</c>: AAPS's settings sync. When nothing newer is stored, the response still
+    /// carries the requested time as its cursor <c>ETag</c>.
+    /// </summary>
+    /// <remarks>
+    /// Upstream's v3 HISTORY of settings needs <c>api:settings:admin</c>, as its search does
+    /// (<see cref="GetSettings"/>).
+    /// </remarks>
+    /// <param name="lastModified">Unix milliseconds; only settings modified after it are returned.</param>
+    /// <param name="limit">Maximum number of settings to return (1-1000, default 1000).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <response code="200">Settings modified after the given time.</response>
+    /// <response code="403">The caller lacks settings admin.</response>
+    [HttpGet("history/{lastModified:long}")]
+    [NightscoutEndpoint("/api/v3/settings/history/{lastModified}")]
+    [ProducesResponseType(typeof(object), 200)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 403)]
+    [ProducesResponseType(500)]
+    [RequireScope(Scope.SettingsAdmin)]
+    [ErrorEnvelope]
+    public Task<ActionResult> GetSettingsHistory(
+        long lastModified,
+        [FromQuery] int limit = 1000,
+        CancellationToken cancellationToken = default
+    ) =>
+        CreateV3HistoryResponseAsync(
+            "settings",
+            lastModified,
+            limit,
+            (since, take) => _settings.GetSettingsModifiedSinceAsync(since, take, cancellationToken),
+            records => records,
+            echoRequestCursorWhenEmpty: true
+        );
+
+    /// <summary>
     /// Get a specific settings record by ID with V3 format. Upstream's v3 READ needs only
     /// <c>api:settings:read</c>.
     /// </summary>
@@ -107,6 +144,7 @@ public class SettingsController : BaseV3Controller<Settings>
     [NightscoutEndpoint("/api/v3/settings/{id}")]
     [ProducesResponseType(typeof(V3Envelope<Settings>), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 403)]
     [ProducesResponseType(500)]
     [RequireScope(Scope.TherapyRead)]
@@ -126,11 +164,7 @@ public class SettingsController : BaseV3Controller<Settings>
 
         if (settings == null)
         {
-            return CreateV3ErrorResponse(
-                404,
-                "Settings not found",
-                $"Settings with ID '{id}' was not found"
-            );
+            return await SettingsMissingAsync(id, cancellationToken);
         }
 
         var parameters = ParseV3QueryParameters(readSort: false); // Apply field selection if specified
@@ -177,6 +211,11 @@ public class SettingsController : BaseV3Controller<Settings>
         // Process each settings record (validation, etc.)
         foreach (var settings in settingsRecords)
         {
+            if (settings.IsValid == false)
+            {
+                return IsValidImmutable();
+            }
+
             if (ProcessSettingsForCreation(settings) is { } refused)
             {
                 return refused;
@@ -205,13 +244,14 @@ public class SettingsController : BaseV3Controller<Settings>
     /// <param name="id">Identifier of the document, which is its key</param>
     /// <param name="settingsData">The whole document</param>
     /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>201 with the identifier on insert, 200 on replace</returns>
+    /// <returns>201 with the identifier on insert, 200 on replace, 410 when the document is deleted</returns>
     [HttpPut("{id}")]
     [Authorize]
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v3/settings/{id}")]
     [ProducesResponseType(typeof(V3CreateResponse), 201)]
     [ProducesResponseType(200)]
+    [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(typeof(V3ErrorResponse), 403)]
     [ProducesResponseType(500)]
@@ -254,17 +294,97 @@ public class SettingsController : BaseV3Controller<Settings>
             );
         }
 
-        settings.SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var inserted = await _settings.PutSettingsAsync(id, settings, cancellationToken);
-
-        if (!inserted)
+        if (settings.IsValid == false)
         {
-            _logger.LogDebug("Replaced settings with ID {Id}", id);
-            return V3Replaced();
+            return IsValidImmutable();
         }
 
-        _logger.LogDebug("Inserted settings with ID {Id}", id);
-        return V3Inserted(nameof(GetSettingsById), id);
+        settings.SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var outcome = await _settings.PutSettingsAsync(id, settings, cancellationToken);
+        _logger.LogDebug("PUT of settings with ID {Id}: {Outcome}", id, outcome);
+
+        return outcome switch
+        {
+            SettingsPutOutcome.Inserted => V3Inserted(nameof(GetSettingsById), id),
+            SettingsPutOutcome.Replaced => V3Replaced(),
+            _ => V3Gone(),
+        };
+    }
+
+    /// <summary>
+    /// Change some fields of the settings document with this identifier, as upstream's v3 PATCH sets
+    /// them: each field the body names replaces the stored one whole, and the fields the server owns
+    /// are kept. AAPS patches its client-control documents this way.
+    /// </summary>
+    /// <param name="id">Identifier of the document, which is its key</param>
+    /// <param name="patchData">The fields to set</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns><c>{"status": 200}</c> on success</returns>
+    /// <response code="200">The document was patched.</response>
+    /// <response code="400">The body is empty, or sets <c>isValid: false</c>.</response>
+    /// <response code="404">No document was stored under the identifier.</response>
+    /// <response code="410">The document is deleted.</response>
+    [HttpPatch("{id}")]
+    [Authorize]
+    [RequireScope(Scope.TherapyReadWrite)]
+    [NightscoutEndpoint("/api/v3/settings/{id}")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 400)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 403)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
+    [ProducesResponseType(500)]
+    [ErrorEnvelope]
+    public async Task<ActionResult> PatchSettings(
+        string id,
+        [FromBody] JsonElement patchData,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (patchData.ValueKind != JsonValueKind.Object || !patchData.EnumerateObject().Any())
+        {
+            return CreateV3ErrorResponse(
+                400,
+                "Invalid request body",
+                "Request body must contain the fields to patch"
+            );
+        }
+
+        if (PatchSetsInvalid(patchData))
+        {
+            return IsValidImmutable();
+        }
+
+        var settings = await _settings.GetSettingsByIdAsync(id, cancellationToken);
+        if (settings == null)
+        {
+            return await SettingsMissingAsync(id, cancellationToken);
+        }
+
+        var key = settings.Key;
+        var srvCreated = settings.SrvCreated;
+        try
+        {
+            JsonMergePatch.ApplyInPlace(settings, WithoutServerFields(patchData));
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogWarning(ex, "Invalid JSON in V3 settings patch request for ID {Id}", id);
+            return CreateV3ErrorResponse(400, "Invalid request data");
+        }
+
+        settings.Key = key;
+        settings.SrvCreated = srvCreated;
+        settings.SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        settings.IsValid = null;
+
+        if (await _settings.UpdateSettingsAsync(id, settings, cancellationToken) == null)
+        {
+            return await SettingsMissingAsync(id, cancellationToken);
+        }
+
+        _logger.LogDebug("Patched settings with ID {Id}", id);
+        return V3Patched();
     }
 
     /// <summary>
@@ -296,11 +416,19 @@ public class SettingsController : BaseV3Controller<Settings>
         && field.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array;
 
     /// <summary>
-    /// Delete a settings record by ID. Upstream's v3 DELETE needs only <c>api:settings:delete</c>.
+    /// Delete a settings record by ID. Upstream's v3 DELETE needs only <c>api:settings:delete</c>,
+    /// with <c>permanent=true</c> too.
     /// </summary>
+    /// <remarks>
+    /// An erased setting leaves no re-creation block (<see cref="Nocturne.Infrastructure.Data.V3CollectionTables"/>).
+    /// </remarks>
     /// <param name="id">Settings ID to delete</param>
+    /// <param name="permanent"><c>true</c> to erase the setting rather than keep it as deleted.</param>
+    /// <param name="tombstones">The tombstones of deleted documents.</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200}</c> on success</returns>
+    /// <response code="200">The setting was deleted, deleted again, or erased.</response>
+    /// <response code="404">No setting was stored under the id, or it was erased.</response>
     [HttpDelete("{id}")]
     [Authorize]
     [RequireScope(Scope.TherapyReadWrite)]
@@ -310,32 +438,27 @@ public class SettingsController : BaseV3Controller<Settings>
     [ProducesResponseType(typeof(V3ErrorResponse), 403)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
-    public async Task<ActionResult> DeleteSettings(
+    public Task<ActionResult> DeleteSettings(
         string id,
+        [FromQuery] string? permanent,
+        [FromServices] ITombstoneStore tombstones,
         CancellationToken cancellationToken = default
-    )
-    {
-        _logger.LogDebug(
-            "V3 settings delete endpoint requested for ID {Id} from {RemoteIpAddress}",
-            id,
-            HttpContext?.GetClientAddress() ?? "unknown"
-        );
+    ) =>
+        V3DeleteAsync(
+            tombstones,
+            V3Collection.Settings,
+            permanent,
+            ct => _settings.DeleteSettingsAsync(id, ct),
+            ct => _settings.GetSettingsTombstonesAsync(id, ct),
+            "Settings not found",
+            $"Settings with ID '{id}' was not found",
+            cancellationToken);
 
-        var deleted = await _settings.DeleteSettingsAsync(id, cancellationToken);
-
-        if (!deleted)
-        {
-            return CreateV3ErrorResponse(
-                404,
-                "Settings not found",
-                $"Settings with ID '{id}' was not found"
-            );
-        }
-
-        _logger.LogDebug("Successfully deleted settings with ID {Id}", id);
-
-        return CreateV3DeleteResponse();
-    }
+    private Task<ActionResult> SettingsMissingAsync(string id, CancellationToken ct) =>
+        V3MissingAsync(
+            _settings.GetSettingsTombstonesAsync(id, ct),
+            "Settings not found",
+            $"Settings with ID '{id}' was not found");
 
     /// <summary>
     /// Parse create request from JsonElement for Settings objects
@@ -366,18 +489,8 @@ public class SettingsController : BaseV3Controller<Settings>
         // Legacy API v3 behavior: Settings don't have date fallback fields
         // Unlike other collections, settings collection in legacy API doesn't use fallbackGetDate
 
-        // Set server timestamps if not present
-        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-
-        if (!settings.SrvModified.HasValue)
-        {
-            settings.SrvModified = now;
-        }
-
-        if (!settings.SrvCreated.HasValue)
-        {
-            settings.SrvCreated = settings.SrvModified;
-        }
+        // The server's to set, as upstream's insert sets it; a replace keeps the stored one.
+        settings.SrvCreated = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         // Generate identifier if not present (legacy behavior)
         if (string.IsNullOrEmpty(settings.Id))
