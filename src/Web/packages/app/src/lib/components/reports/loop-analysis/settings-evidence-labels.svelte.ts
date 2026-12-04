@@ -5,7 +5,7 @@ import {
   SettingsEvidenceRule,
   SettingsEvidenceUnavailableReason,
 } from "#lib/api/index.js";
-import { bg, bgLabel } from "#lib/utils/formatting.js";
+import { bg, bgLabel, bgRange } from "#lib/utils/formatting.js";
 import { hoursText } from "#lib/utils/count-phrases.svelte.js";
 
 const HOUR_MS = 3_600_000;
@@ -166,7 +166,7 @@ export function ruleText(rule: SettingsEvidenceRule | undefined, rules: Settings
     case SettingsEvidenceRule.NotIsolated:
       return "Another meal, correction or rise in the window";
     case SettingsEvidenceRule.StartOutOfRange:
-      return `Glucose was outside ${bg(rules?.startLowMgdl ?? 0)}–${bg(rules?.startHighMgdl ?? 0)} ${bgLabel()} at the start`;
+      return `Glucose was outside ${bgRange(rules?.startLowMgdl ?? 0, rules?.startHighMgdl ?? 0)} at the start`;
     case SettingsEvidenceRule.StartUnstable:
       return "Glucose was moving at the start";
     case SettingsEvidenceRule.MissingGlucose:

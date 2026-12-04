@@ -442,8 +442,12 @@ describe("the goal editor", () => {
     await sheet.getByTestId("goal-preset").first().click();
 
     const preview = sheet.getByTestId("goal-preview");
-    await expect.element(preview).toHaveTextContent("Time in consensus range, 70-180 mg/dL, last 14 days");
-    await expect.element(preview.getByTestId("goal-preview-value")).toHaveTextContent("54");
+    await expect
+      .element(preview)
+      .toHaveTextContent("Time in consensus range, 70–180 mg/dL, last 14 days");
+    await expect
+      .element(preview.getByTestId("goal-preview-value"))
+      .toHaveTextContent("54");
     await expect.element(preview).toHaveTextContent("% now");
     await expect.element(preview.getByTestId("goal-pin")).toHaveAttribute("data-head", "dashed");
     await expect.element(preview.getByTestId("goal-preview-rule")).toHaveTextContent("At least 70%");
@@ -681,7 +685,7 @@ describe("a proposal", () => {
     await expect
       .element(page.getByTestId("goal-proposal"))
       .toHaveTextContent(
-        "Dr. Lena Ortiz proposed the next step of the goal for Time in consensus range, 70-180 mg/dL (at least 60%). The next step is at least 65%, for the last 14 days."
+        "Dr. Lena Ortiz proposed the next step of the goal for Time in consensus range, 70–180 mg/dL (at least 60%). The next step is at least 65%, for the last 14 days."
       );
   });
 
@@ -695,7 +699,7 @@ describe("a proposal", () => {
     await expect
       .element(confirm)
       .toHaveTextContent(
-        "Time in consensus range, 70-180 mg/dL: At least 65%. The goal in force (at least 60%) moves to Past goals. Its record stays."
+        "Time in consensus range, 70–180 mg/dL: At least 65%. The goal in force (at least 60%) moves to Past goals. Its record stays."
       );
     expect(calls.accept).not.toHaveBeenCalled();
 

@@ -58,7 +58,17 @@ it("names the consensus target range and the edges the API measured", async () =
   applyPreferences({ glucoseUnits: "mg/dl" });
   render(ExecutiveSummary);
   await expect
-    .element(page.getByText("Percentage of time in the consensus target range (63-140 mg/dL)"))
+    .element(
+      page.getByText(
+        "Percentage of time in the consensus target range (63–140 mg/dL)"
+      )
+    )
+    .toBeVisible();
+  await expect
+    .element(page.getByText("Time spent below 63 mg/dL (target: <4%)"))
+    .toBeVisible();
+  await expect
+    .element(page.getByText("Time spent above 140 mg/dL (target: <25%)"))
     .toBeVisible();
   await expect.element(page.getByText("Time spent below 63 mg/dL (target: <4%)")).toBeVisible();
   await expect.element(page.getByText("Time spent above 140 mg/dL (target: <25%)")).toBeVisible();

@@ -29,7 +29,13 @@
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { bg, bgLabel, convertToDisplayUnits, hourLabel } from "#lib/utils/formatting.js";
+  import {
+    bg,
+    bgEdges,
+    bgLabel,
+    convertToDisplayUnits,
+    hourLabel,
+  } from "#lib/utils/formatting.js";
   import EyeOff from "@lucide/svelte/icons/eye-off";
   import TimeOfDayPanel from "./TimeOfDayPanel.svelte";
   import { PercentileBands } from "@nocturne/charts";
@@ -373,7 +379,9 @@
                 counts="readings"
               />
               {#if s?.targetLow != null && s.targetHigh != null}
-                <p class="mt-1 text-muted-foreground">Target {bg(s.targetLow)}–{bg(s.targetHigh)}</p>
+                <p class="mt-1 text-muted-foreground">
+                  Target {bgEdges(s.targetLow, s.targetHigh)}
+                </p>
               {/if}
             {/snippet}
           </TimeOfDayPanel>
