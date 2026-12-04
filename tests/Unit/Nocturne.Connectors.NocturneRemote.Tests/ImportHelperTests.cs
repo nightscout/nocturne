@@ -59,6 +59,49 @@ public class ImportHelperTests
         prepared.Insulin.Should().Be(2.5);
     }
 
+    /// <summary>
+    /// The context's patient insulin id names the remote's patient insulin. An empty one is what the
+    /// publisher resolves to a local patient insulin, and an edit of the bolus reads that one back.
+    /// </summary>
+    [Fact]
+    public void ABolusKeepsItsInsulinButNotTheRemotePatientInsulin()
+    {
+        var bolus = new Bolus
+        {
+            Id = RemoteId,
+            Insulin = 2.5,
+            InsulinContext = new TreatmentInsulinContext
+            {
+                PatientInsulinId = Guid.CreateVersion7(),
+                InsulinName = "Fiasp",
+                Dia = 4.5,
+                Peak = 55,
+                Curve = "ultra-rapid",
+                Concentration = 100,
+            },
+        };
+
+        var prepared = ImportHelper.PrepareForImport([bolus]).Single();
+
+        prepared.InsulinContext.Should().BeEquivalentTo(new TreatmentInsulinContext
+        {
+            PatientInsulinId = Guid.Empty,
+            InsulinName = "Fiasp",
+            Dia = 4.5,
+            Peak = 55,
+            Curve = "ultra-rapid",
+            Concentration = 100,
+        });
+    }
+
+    [Fact]
+    public void ABolusWithNoInsulinContextGetsNone()
+    {
+        var prepared = ImportHelper.PrepareForImport([new Bolus { Id = RemoteId, Insulin = 1 }]).Single();
+
+        prepared.InsulinContext.Should().BeNull();
+    }
+
     [Fact]
     public void ADeviceEventLosesTheRemoteDevices()
     {
