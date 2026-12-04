@@ -1,0 +1,234 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Legacy;
+using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Interceptors;
+using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
+
+namespace Nocturne.Infrastructure.Data.Repositories;
+
+/// <inheritdoc />
+public sealed class TombstoneStore(INocturneDbContextFactory contexts, IAuditEntityIdKey? entityIds = null)
+    : ITombstoneStore
+{
+    /// <summary>The audit action a permanent delete records, with no payload.</summary>
+    internal const string PermanentDeleteAction = "permanent_delete";
+
+    /// <inheritdoc />
+    public async Task<bool> DeleteAsync(
+        V3Collection collection,
+        bool permanent,
+        Func<CancellationToken, Task<bool>> deleteLive,
+        Func<CancellationToken, Task<IReadOnlyList<StoredTombstone>>> tombstones,
+        CancellationToken ct)
+    {
+        var live = await deleteLive(ct);
+        var found = await tombstones(ct);
+        if (!live && found.Count == 0)
+            return false;
+
+        if (permanent)
+            await EraseAsync(
+                await WithCorrelatedAsync(collection, found, ct),
+                V3CollectionTables.Collections[collection].ErasureLeavesBlock,
+                ct);
+        else if (!live)
+            await TouchAsync(await WithCorrelatedAsync(collection, found, ct), ct);
+
+        return true;
+    }
+
+    /// <summary>
+    /// <paramref name="found"/> with every other tombstone of <paramref name="collection"/>'s tables that
+    /// shares a correlation with one of them.
+    /// </summary>
+    private async Task<IReadOnlyList<StoredTombstone>> WithCorrelatedAsync(
+        V3Collection collection, IReadOnlyCollection<StoredTombstone> found, CancellationToken ct)
+    {
+        var correlations = found.Select(t => t.CorrelationId).OfType<Guid>().Where(id => id != Guid.Empty).Distinct().ToList();
+        if (correlations.Count == 0)
+            return [.. found];
+
+        await using var db = await contexts.CreateAsync(ct);
+        var all = found.ToDictionary(t => (t.Table, t.Id));
+        foreach (var type in V3CollectionTables.Collections[collection].Entities)
+        {
+            var entityType = db.Model.FindEntityType(type)!;
+            if (entityType.FindProperty("CorrelationId")?.GetColumnName() is not { } column)
+                continue;
+
+            var table = SqlIdentifier.Require(entityType.GetTableName()!, nameof(collection));
+            var correlation = SqlIdentifier.Require(column, nameof(collection));
+            var rows = await db.Database.SqlQueryRaw<TombstoneRow>(
+                    $$"""
+                    SELECT id AS "Id", {{correlation}} AS "CorrelationId", deleted_by_user AS "DeletedByUser"
+                    FROM {{table}}
+                    WHERE tenant_id = {0} AND deleted_at IS NOT NULL AND {{correlation}} = ANY({1})
+                    """,
+                    db.TenantId, correlations.ToArray())
+                .ToListAsync(ct);
+            foreach (var row in rows)
+                all.TryAdd((table, row.Id), new StoredTombstone(table, row.Id, row.CorrelationId, row.DeletedByUser));
+        }
+
+        return [.. all.Values];
+    }
+
+    private sealed class TombstoneRow
+    {
+        public Guid Id { get; init; }
+
+        public Guid? CorrelationId { get; init; }
+
+        public bool DeletedByUser { get; init; }
+    }
+
+    /// <summary>
+    /// Deletes <paramref name="tombstones"/> again: their history stamp moves, taken as a delete takes it
+    /// (<see cref="HistoryHorizon.StampAsync"/>) and written to the column the table's history pages on,
+    /// as <c>AuditedBulkDeleteExtensions</c> moves it. A user's delete also makes each tombstone the
+    /// system left a user's, so a resync no longer re-creates it, and records a <c>delete</c> audit row
+    /// for each, as a first delete by the user does; a system caller's leaves the flag as it was.
+    /// </summary>
+    private async Task TouchAsync(IReadOnlyCollection<StoredTombstone> tombstones, CancellationToken ct)
+    {
+        if (tombstones.Count == 0)
+            return;
+
+        await using var db = await contexts.CreateAsync(ct);
+        await db.ExecuteInTransactionAsync(async token =>
+        {
+            var audit = db.AuditContext;
+            var byUser = !audit.IsSystemMutation();
+            var stamp = await HistoryHorizon.StampAsync(db, token);
+            var now = db.NowAtStoredPrecision();
+            foreach (var (entityType, ids) in ByTable(db.Model, tombstones))
+            {
+                var column = StampColumnOf(entityType);
+                var table = SqlIdentifier.Require(entityType.GetTableName()!, nameof(tombstones));
+                var claimed = await db.Database.SqlQueryRaw<Guid>(
+                        $$"""
+                        WITH claimed AS (
+                            SELECT id FROM {{table}}
+                            WHERE tenant_id = {1} AND deleted_at IS NOT NULL AND id = ANY({2}) AND {3} AND NOT deleted_by_user),
+                        touched AS (
+                            UPDATE {{table}} SET {{column}} = {0}, deleted_by_user = deleted_by_user OR {3}
+                            WHERE tenant_id = {1} AND deleted_at IS NOT NULL AND id = ANY({2}))
+                        SELECT id AS "Value" FROM claimed
+                        """,
+                        [stamp, db.TenantId, ids, byUser])
+                    .ToListAsync(token);
+                if (claimed.Count == 0 || !typeof(IAuditable).IsAssignableFrom(entityType.ClrType))
+                    continue;
+
+                foreach (var row in await RowsAsync(db, entityType.ClrType, claimed, token))
+                {
+                    var entry = db.Entry(row);
+                    db.MutationAuditLog.Add(MutationAuditLogEntity.Create(
+                        db.TenantId, audit, MutationAuditInterceptor.EntityName(entityType.ClrType),
+                        AuditedEntityIds.Recorded(entityType.ClrType, MutationAuditInterceptor.GetEntityId(entry), entityIds),
+                        "delete", MutationAuditInterceptor.BuildDeleteSnapshot(entry), now));
+                    entry.State = EntityState.Detached;
+                }
+            }
+
+            await db.SaveChangesAsync(token);
+        }, ct);
+    }
+
+    /// <summary>The deleted rows of <paramref name="clrType"/> with <paramref name="ids"/>, tracked.</summary>
+    private static Task<List<object>> RowsAsync(NocturneDbContext db, Type clrType, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        (Task<List<object>>)RowsOfMethod.MakeGenericMethod(clrType).Invoke(null, [db, ids, ct])!;
+
+    private static readonly System.Reflection.MethodInfo RowsOfMethod =
+        typeof(TombstoneStore).GetMethod(nameof(RowsOfAsync), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+
+    private static async Task<List<object>> RowsOfAsync<T>(NocturneDbContext db, IReadOnlyCollection<Guid> ids, CancellationToken ct)
+        where T : class =>
+        [.. await db.Set<T>().IncludingDeleted().Where(e => ids.Contains(EF.Property<Guid>(e, "Id"))).ToListAsync(ct)];
+
+    private static string StampColumnOf(IEntityType entityType)
+    {
+        var property = typeof(ISystemTimestamped).IsAssignableFrom(entityType.ClrType)
+            ? nameof(ISystemTimestamped.SysUpdatedAt)
+            : typeof(IEntityTimestamped).IsAssignableFrom(entityType.ClrType)
+                ? nameof(IEntityTimestamped.UpdatedAt)
+                : throw new InvalidOperationException($"{entityType.ClrType.Name} carries no history stamp.");
+        return SqlIdentifier.Require(entityType.FindProperty(property)!.GetColumnName(), property);
+    }
+
+    /// <summary>
+    /// Erases <paramref name="tombstones"/> in one transaction, with a block for each when
+    /// <paramref name="leaveBlock"/>. A row no longer deleted is left alone.
+    /// </summary>
+    private async Task EraseAsync(IReadOnlyCollection<StoredTombstone> tombstones, bool leaveBlock, CancellationToken ct)
+    {
+        if (tombstones.Count == 0)
+            return;
+
+        await using var db = await contexts.CreateAsync(ct);
+        await db.ExecuteInTransactionAsync(async token =>
+        {
+            var audit = db.AuditContext;
+            var now = db.NowAtStoredPrecision();
+            foreach (var (entityType, ids) in ByTable(db.Model, tombstones))
+            {
+                var erased = await db.Database
+                    .SqlQueryRaw<Guid>(EraseSql(entityType, leaveBlock), [ids, db.TenantId, LinkedRecordTypes.LinkedRecordTypeKeyOf(entityType.ClrType) ?? ""])
+                    .ToListAsync(token);
+                if (erased.Count == 0 || !typeof(IAuditable).IsAssignableFrom(entityType.ClrType))
+                    continue;
+
+                var name = MutationAuditInterceptor.EntityName(entityType.ClrType);
+                var recorded = erased.Select(id => AuditedEntityIds.Recorded(entityType.ClrType, id, entityIds)).ToList();
+                await db.MutationAuditLog
+                    .Where(a => a.EntityType == name && a.EntityId != null && recorded.Contains(a.EntityId.Value))
+                    .ExecuteUpdateAsync(s => s.SetProperty(a => a.ChangesJson, (string?)null), token);
+
+                if (!audit.IsSystemMutation())
+                    db.MutationAuditLog.AddRange(recorded.Select(id =>
+                        MutationAuditLogEntity.Create(db.TenantId, audit, name, id, PermanentDeleteAction, null, now)));
+            }
+
+            await db.SaveChangesAsync(token);
+        }, ct);
+    }
+
+    /// <summary>
+    /// Hard-deletes the deleted rows of <paramref name="entityType"/> whose ids are bound as <c>{0}</c>,
+    /// in the tenant bound as <c>{1}</c>, with their duplicate links (record type bound as <c>{2}</c>)
+    /// and, when <paramref name="leaveBlock"/>, a block for each of their identities, all in one
+    /// statement. Answers the ids it deleted.
+    /// </summary>
+    private static string EraseSql(IEntityType entityType, bool leaveBlock)
+    {
+        var table = SqlIdentifier.Require(entityType.GetTableName()!, nameof(entityType));
+        var blocks = leaveBlock ? RecreationBlockStore.Source.For(entityType) : null;
+        var columns = string.Join("", (blocks?.Columns ?? []).Select(c => ", " + c));
+        var blocked = blocks is null ? "" : $",\nblocked AS ({blocks.InsertFrom("doomed", "{1}", userDeletesOnly: false)})";
+        return $$"""
+            WITH doomed AS (
+                SELECT ctid, id, deleted_at, deleted_by_user{{columns}} FROM {{table}}
+                WHERE tenant_id = {1} AND deleted_at IS NOT NULL AND id = ANY({0})){{blocked}},
+            unlinked AS (
+                DELETE FROM linked_records
+                WHERE tenant_id = {1} AND record_type = {2}
+                  AND record_id IN (SELECT id FROM doomed))
+            DELETE FROM {{table}}
+            WHERE tenant_id = {1} AND ctid IN (SELECT ctid FROM doomed)
+            RETURNING id AS "Value"
+            """;
+    }
+
+    private static IEnumerable<(IEntityType EntityType, Guid[] Ids)> ByTable(
+        IModel model, IReadOnlyCollection<StoredTombstone> tombstones) =>
+        tombstones
+            .GroupBy(t => t.Table, StringComparer.Ordinal)
+            .Select(group => (
+                model.GetEntityTypes().Single(t => t.GetTableName() == group.Key && t.BaseType is null),
+                group.Select(t => t.Id).Distinct().Order().ToArray()));
+}

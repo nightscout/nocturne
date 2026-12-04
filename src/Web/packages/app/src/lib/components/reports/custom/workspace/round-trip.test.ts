@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { liveCatalogue } from "./catalogue.fixtures.js";
-import { allLayers, asObject, tracksOf } from "./given.svelte.js";
+import { allLayers, asObject, axisOf, setLayerMark, tracksOf } from "./given.svelte.js";
 import { Report } from "./report.svelte.js";
 import { specToSave } from "./saved-report.js";
 import { BUILDER_VERSION, builderOf, parseSavedReport, withoutBuilder, withoutNulls } from "./saved-state.js";
@@ -172,5 +172,38 @@ describe("a chart held as given", () => {
     const reopened = Report.fromState(liveCatalogue, member?.version, member?.state)!;
     const again = reopened.blocks[0];
     expect(again.kind === "given" && reopened.givenLayers(again)[0].name).toBe("Basal rate");
+  });
+});
+
+describe("a layer's axis in the builder", () => {
+  it("lays a goal's steps, like a lane of spans, along time", () => {
+    expect(axisOf(liveCatalogue, { dataset: { name: "goals" }, mark: "steps" })).toBe("time");
+    expect(axisOf(liveCatalogue, { dataset: { name: "state_spans" }, mark: "spans" })).toBe("time");
+  });
+});
+
+describe("a goals layer of one fact drawn as another mark", () => {
+  const fact = { dataset: "glucose_statistics", field: "cv" };
+  const slot = (key: string, fields: string[]) => ({ key, label: "", input: "fields", fields, counts: [], required: true, choices: [] });
+  const goals = {
+    ...liveCatalogue.datasets[0],
+    name: "goals",
+    marks: [
+      { name: "steps", defaultBindings: { start: "start", end: "end", y: ["timeInRangePercent"] }, bindings: [slot("y", ["timeInRangePercent", "cv"])] },
+      { name: "points", defaultBindings: { x: "due", y: ["timeInRangePercent"] }, bindings: [slot("y", ["timeInRangePercent", "cv"])] },
+    ],
+  };
+  const catalogue = { ...liveCatalogue, datasets: [...liveCatalogue.datasets, goals] } as typeof liveCatalogue;
+  const panel = (bindings: unknown) => ({ kind: "chart", tracks: [{ layers: [{ dataset: { name: "goals", fact }, mark: "steps", bindings }] }] });
+
+  it("keeps no bindings, so the API draws the fact the layer reads", () => {
+    const layer = allLayers(setLayerMark(catalogue, panel(null), 0, 0, "points"))[0];
+    expect(layer.mark).toBe("points");
+    expect(asObject(layer.bindings)?.y).toBeUndefined();
+  });
+
+  it("keeps the fields it was given", () => {
+    const layer = allLayers(setLayerMark(catalogue, panel({ y: ["cv"] }), 0, 0, "points"))[0];
+    expect(asObject(layer.bindings)?.y).toEqual(["cv"]);
   });
 });

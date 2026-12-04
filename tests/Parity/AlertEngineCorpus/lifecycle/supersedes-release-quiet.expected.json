@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "scenario": "supersedes-release-quiet",
+  "steps": [
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 1,
+        "silent": true
+      },
+      "tracker": {
+        "state": "active",
+        "silenced_since": "2026-01-05T12:00:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:31:00Z",
+        "snooze_count": 1,
+        "silenced_since": "2026-01-05T12:00:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "silence_ended",
+        "quiet": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:31:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "silenced"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:31:00Z",
+        "snooze_count": 1,
+        "silenced_since": "2026-01-05T12:03:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "hysteresis_started",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "hysteresis",
+        "snoozed_until": "2026-01-05T12:31:00Z",
+        "snooze_count": 1,
+        "silenced_since": "2026-01-05T12:03:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "none"
+      },
+      "tracker": {
+        "state": "hysteresis",
+        "snoozed_until": "2026-01-05T12:31:00Z",
+        "snooze_count": 1,
+        "silenced_since": "2026-01-05T12:03:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "hysteresis_resumed",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:31:00Z",
+        "snooze_count": 1,
+        "silenced_since": "2026-01-05T12:03:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "silence_ended",
+        "quiet": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:31:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "silenced"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:31:00Z",
+        "snooze_count": 1,
+        "silenced_since": "2026-01-05T12:08:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:09:00Z",
+        "snoozed_until": "2026-01-05T12:31:00Z",
+        "snooze_count": 1,
+        "silenced_since": "2026-01-05T12:08:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "silence_ended",
+        "quiet": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:09:00Z",
+        "snoozed_until": "2026-01-05T12:31:00Z",
+        "snooze_count": 1
+      }
+    }
+  ]
+}

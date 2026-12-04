@@ -38,7 +38,7 @@ public sealed class ExcursionTransitionAtomicityTests : IDisposable
             Id = RuleId,
             TenantId = TenantId,
             Name = "low",
-            ConditionParams = """{"direction":"below","value":70}""",
+            ConditionParams = """{"schema_version":2,"operator":"<","value":70}""",
         });
         seed.SaveChanges();
     }
@@ -286,7 +286,7 @@ public sealed class ExcursionTransitionAtomicityTests : IDisposable
             RuleId, ExcursionCloseReason.Manual, CancellationToken.None);
 
         closed.Should().Be(new ExcursionTransition(
-            ExcursionTransitionType.ExcursionClosed, excursionId, ExcursionCloseReason.Manual));
+            ExcursionTransitionType.ExcursionClosed, excursionId, ExcursionCloseReason.Manual, Now.UtcDateTime));
     }
 
     [NativeFact]

@@ -218,6 +218,8 @@ public static class DataSources
 
     public const string Trio = "trio";
 
+    public const string Rockit = "rockit";
+
     // ============================================================================
     // Helper Methods
     // ============================================================================

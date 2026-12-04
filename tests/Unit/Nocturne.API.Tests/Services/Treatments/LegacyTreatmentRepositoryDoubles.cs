@@ -14,7 +14,7 @@ internal static class LegacyTreatmentRepositoryMockExtensions
 {
     /// <summary>
     /// <see cref="ILegacyKeyedRepository{TRecord}.GetByServedIdsAsync"/> through the legacy id, uuid range
-    /// and uuid-prefix lookups of each id.
+    /// and uuid-prefix lookups of each id, and no tombstone under any id until a test sets one up.
     /// </summary>
     public static Mock<TRepository> AnswersServedIdsPerKey<TRepository, TRecord>(this Mock<TRepository> mock)
         where TRepository : class, ILegacyKeyedRepository<TRecord>
@@ -35,6 +35,17 @@ internal static class LegacyTreatmentRepositoryMockExtensions
                 }
                 return (IReadOnlyList<TRecord>)[.. found.OfType<TRecord>().DistinctBy(r => r.Id)];
             });
+        return mock.HasNoTombstones<TRepository, TRecord>();
+    }
+
+    /// <summary>No tombstone under any id until a test sets one up.</summary>
+    public static Mock<TRepository> HasNoTombstones<TRepository, TRecord>(this Mock<TRepository> mock)
+        where TRepository : class, ILegacyKeyedRepository<TRecord>
+        where TRecord : class, IV4Record
+    {
+        mock.As<ILegacyKeyedRepository<TRecord>>()
+            .Setup(r => r.GetTombstonesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
         return mock;
     }
 

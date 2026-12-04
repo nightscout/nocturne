@@ -1,0 +1,145 @@
+{
+  "schema_version": 1,
+  "scenario": "open-and-close-clear-the-lifecycle",
+  "steps": [
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z",
+        "snoozed_until": "2026-01-05T12:31:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "closed",
+        "excursion_ordinal": 1,
+        "close_reason": "manual"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 2
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:04:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:04:00Z",
+        "snoozed_until": "2026-01-05T12:34:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "hysteresis_started",
+        "excursion_ordinal": 2
+      },
+      "tracker": {
+        "state": "hysteresis",
+        "acknowledged_at": "2026-01-05T12:04:00Z",
+        "snoozed_until": "2026-01-05T12:34:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "closed",
+        "excursion_ordinal": 2,
+        "close_reason": "hysteresis"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 3
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:38:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "hysteresis_started",
+        "excursion_ordinal": 3
+      },
+      "tracker": {
+        "state": "hysteresis",
+        "snoozed_until": "2026-01-05T12:38:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "closed",
+        "excursion_ordinal": 3,
+        "close_reason": "hysteresis"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 4
+      },
+      "tracker": {
+        "state": "active"
+      }
+    }
+  ]
+}

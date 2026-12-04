@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { daysText } from "#lib/utils/count-phrases.svelte.js";
     import { Key } from "@nocturne/ui/keys";
     import {page} from "$app/state";
     import {formatMediumDateRange} from "#lib/utils/formatting.js";
@@ -123,20 +124,7 @@
         const declared = registryTitles.get(page.url.pathname) ?? reportSubRouteTitle(page.url.pathname);
         if (declared) return declared;
 
-        const pathSegments = page.url.pathname.split("/");
-        const reportSegment = pathSegments[pathSegments.length - 1];
-
-        if (!reportSegment || reportSegment === "reports") {
-            return "Reports";
-        }
-
-        // Convert kebab-case to title case
-        return (
-            reportSegment
-                .split("-")
-                .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-                .join(" ") + " Report"
-        );
+        return /^\/reports\/?$/.test(page.url.pathname) ? "Reports" : "Report";
     });
 
     const description = $derived(reportDescription(page.url.pathname));
@@ -156,7 +144,7 @@
     // hydration never reaches the URL, which would otherwise read as no range.
     const dateRangeDisplay = $derived.by(() => {
         const {days} = params.dateRangeInput;
-        if (days) return days === 1 ? "Today" : `Last ${days} days`;
+        if (days) return days === 1 ? "Today" : `Last ${daysText(days)}`;
         return formatMediumDateRange(params.startDate, params.endDate);
     });
 </script>

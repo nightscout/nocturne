@@ -11,12 +11,14 @@ namespace Nocturne.API.Services.Alerts;
 public sealed class AlertRuleRetirement(
     IExcursionTracker excursionTracker,
     IExcursionResolutionHandler resolutionHandler,
-    IUnevaluableRuleNotice unevaluableNotice)
+    IUnevaluableRuleNotice unevaluableNotice,
+    IAlertSupersessionCheck supersessionCheck)
 {
     /// <summary>
     /// Force-closes each rule's excursion with <see cref="ExcursionCloseReason.RuleDisabled"/> and
     /// hands the transition to <see cref="IExcursionResolutionHandler"/>, which ignores a rule that
-    /// held no excursion, then resolves the rule's standing notice for the same reason.
+    /// held no excursion, then resolves the rule's standing notice for the same reason. Last it runs
+    /// <see cref="IAlertSupersessionCheck"/>, which releases the alerts a closed one silenced.
     /// </summary>
     /// <remarks>
     /// For a delete the rule must still exist: once it is gone the FK cascade takes the excursion
@@ -32,5 +34,6 @@ public sealed class AlertRuleRetirement(
             await resolutionHandler.HandleClosedAsync(transition, tenantId, ct);
             await unevaluableNotice.ResolveAsync(ruleId, ExcursionCloseReason.RuleDisabled, ct);
         }
+        await supersessionCheck.CheckAsync(ct);
     }
 }

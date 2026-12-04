@@ -6,12 +6,12 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
+using Nocturne.API.Controllers.V4.Base;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Extensions;
 using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Connectors.CareLink.Services;
 using Nocturne.Connectors.Core.Extensions;
-using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
@@ -111,12 +111,12 @@ public partial class CareLinkConnectController : ControllerBase
 
         var server = string.IsNullOrWhiteSpace(request.Server) ? "EU" : request.Server.Trim().ToUpperInvariant();
         if (server != "EU" && server != "US")
-            return BadRequest(new { message = "Server must be 'EU' or 'US'." });
+            return this.BadRequestProblem("Server must be 'EU' or 'US'.");
 
         using var flow = new CareLinkAuthFlowService(_loggerFactory.CreateLogger<CareLinkAuthFlowService>());
         var authorize = await flow.BuildAuthorizeUrlAsync(server, ct);
         if (authorize == null)
-            return BadRequest(new { message = "Could not start CareLink sign-in. Please try again." });
+            return this.BadRequestProblem("Could not start CareLink sign-in. Please try again.");
 
         _cache.Set(
             CacheKey(authorize.State),
@@ -147,19 +147,19 @@ public partial class CareLinkConnectController : ControllerBase
             return this.ForbiddenForScope(Scope.TenantSettings);
 
         if (string.IsNullOrWhiteSpace(request.Code) || string.IsNullOrWhiteSpace(request.State))
-            return BadRequest(new { message = "Both code and state are required." });
+            return this.BadRequestProblem("Both code and state are required.");
 
         // Accept either the bare code or the full redirect URL the user copied.
         var code = ExtractCode(request.Code.Trim());
 
         if (!_cache.TryGetValue(CacheKey(request.State), out FlowState? flowState) || flowState == null)
-            return BadRequest(new { message = "Sign-in session expired or not found. Start the connect flow again." });
+            return this.BadRequestProblem("Sign-in session expired or not found. Start the connect flow again.");
 
         using var flow = new CareLinkAuthFlowService(_loggerFactory.CreateLogger<CareLinkAuthFlowService>());
         var result = await flow.ExchangeCodeAsync(
             code, flowState.CodeVerifier, flowState.ClientId, flowState.TokenUrl, flowState.RedirectUri, flowState.Audience, ct);
         if (result == null)
-            return BadRequest(new { message = "Could not complete sign-in. The code may have expired — start the flow again." });
+            return this.BadRequestProblem("Could not complete sign-in. The code may have expired. Start the flow again.");
 
         _cache.Remove(CacheKey(request.State));
 
@@ -213,14 +213,14 @@ public partial class CareLinkConnectController : ControllerBase
     [RequireScope(Scope.TenantSettings)]
     [ProducesResponseType(typeof(CareLinkDesktopTokenResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public ActionResult<CareLinkDesktopTokenResponse> DesktopToken()
+    public async Task<ActionResult<CareLinkDesktopTokenResponse>> DesktopToken(CancellationToken ct)
     {
         var auth = HttpContext.GetAuthContext();
         var tenantId = _tenantAccessor.Context?.TenantId;
         if (auth is not { IsAuthenticated: true, SubjectId: not null } || tenantId is null)
             return Unauthorized();
 
-        if (HttpContext.IsCallerInactive())
+        if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
 
         var subjectId = auth.SubjectId ?? throw new InvalidOperationException("Authenticated subject id is required.");
@@ -258,7 +258,8 @@ public partial class CareLinkConnectController : ControllerBase
     /// <see cref="Scope.TenantSettings"/> and not a connector scope an app can be given; or a desktop
     /// link token, whose scope resolves
     /// to nothing (see <see cref="DesktopTokenScope"/>) so no scope gate can admit it, and which
-    /// <see cref="DesktopToken"/> mints only for an active caller that already held the permission.
+    /// <see cref="DesktopToken"/> mints only for an active caller whose session is live and that
+    /// already held the permission.
     /// </summary>
     private bool CanConfigureConnectors() =>
         Scope.Satisfies(

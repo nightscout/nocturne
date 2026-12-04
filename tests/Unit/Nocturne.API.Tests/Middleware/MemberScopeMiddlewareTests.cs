@@ -943,8 +943,9 @@ public class MemberScopeMiddlewareTests
         await using var provider = services.BuildServiceProvider();
 
         var detached = new GatedFactory(provider.GetRequiredService<INocturneDbContextFactory>());
+        var members = new SettlingMembers(detached);
         var middleware = new MemberScopeMiddleware(
-            _ => Task.CompletedTask, new TenantMembershipRepository(detached, AccountLinkRoutes.Off), new LastUsedClaims(TimeProvider.System), NullLogger<MemberScopeMiddleware>.Instance);
+            _ => Task.CompletedTask, members, new LastUsedClaims(TimeProvider.System), NullLogger<MemberScopeMiddleware>.Instance);
 
         await using (var request = provider.CreateAsyncScope())
         {
@@ -968,25 +969,47 @@ public class MemberScopeMiddlewareTests
         }
 
         detached.Release();
-        var writer = await detached.Created.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var writer = await detached.Created.Task.WaitAsync(Eventually.DefaultPatience);
 
         writer.TenantId.Should().Be(TestDatabaseSeeder.TenantId);
         writer.HistoryClamped.Should().BeFalse();
         writer.IsShareContext.Should().BeFalse();
         writer.AuditContext.Should().BeNull();
 
-        DateTime? lastUsed = null;
-        for (var attempt = 0; attempt < 100 && lastUsed is null; attempt++)
-        {
-            await Task.Delay(20);
-            using var read = db.CreateContext();
-            lastUsed = await read.TenantMembers.AsNoTracking()
-                .Where(tm => tm.SubjectId == subjectId)
-                .Select(tm => tm.LastUsedAt)
-                .SingleAsync();
-        }
+        await members.Settled.WaitAsync(Eventually.DefaultPatience);
 
-        lastUsed.Should().NotBeNull("the write lands after the request's scope is gone");
+        using var read = db.CreateContext();
+        (await read.TenantMembers.AsNoTracking()
+            .Where(tm => tm.SubjectId == subjectId)
+            .Select(tm => tm.LastUsedAt)
+            .SingleAsync()).Should().NotBeNull("the write lands after the request's scope is gone");
+    }
+
+    /// <summary>
+    /// Completes <see cref="Settled"/> once the last-used write has returned and released its context,
+    /// so a test sharing the one SQLite connection reads and disposes it only after the write is done.
+    /// </summary>
+    private sealed class SettlingMembers(INocturneDbContextFactory contexts)
+        : TenantMembershipRepository(contexts, AccountLinkRoutes.Off)
+    {
+        private readonly TaskCompletionSource _settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Settled => _settled.Task;
+
+        public override async Task RecordUseAsync(
+            Guid tenantId, Guid memberId, DateTime at, string? ipAddress, string? userAgent, CancellationToken ct)
+        {
+            try
+            {
+                await base.RecordUseAsync(tenantId, memberId, at, ipAddress, userAgent, ct);
+                _settled.TrySetResult();
+            }
+            catch (Exception ex)
+            {
+                _settled.TrySetException(ex);
+                throw;
+            }
+        }
     }
 
     /// <summary>
@@ -1057,7 +1080,7 @@ public class MemberScopeMiddlewareTests
         await StoreMembershipAsync(context, new TenantMembershipRepository(db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off), subjectId);
 
         var middleware = new MemberScopeMiddleware(
-            _ => Task.CompletedTask, new TenantMembershipRepository(db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off), new LastUsedClaims(TimeProvider.System), NullLogger<MemberScopeMiddleware>.Instance);
+            _ => Task.CompletedTask, Mock.Of<ITenantMembershipRepository>(), new LastUsedClaims(TimeProvider.System), NullLogger<MemberScopeMiddleware>.Instance);
         await middleware.InvokeAsync(context);
 
         return (category, scoped);
@@ -1107,7 +1130,7 @@ public class MemberScopeMiddlewareTests
         await StoreMembershipAsync(context, new TenantMembershipRepository(db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off), subjectId);
 
         var middleware = new MemberScopeMiddleware(
-            _ => Task.CompletedTask, new TenantMembershipRepository(db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off), new LastUsedClaims(TimeProvider.System), NullLogger<MemberScopeMiddleware>.Instance);
+            _ => Task.CompletedTask, Mock.Of<ITenantMembershipRepository>(), new LastUsedClaims(TimeProvider.System), NullLogger<MemberScopeMiddleware>.Instance);
         await middleware.InvokeAsync(context);
 
         return context;

@@ -154,7 +154,9 @@ internal static class PublishRoutes
         Route<StepCount>([SyncDataType.Steps], PublishOriginFamily.Live,
             (p, r, s, _, ct) => p.Metadata.PublishStepCountsAsync(r, s, ct)),
         Route<HeartRate>([SyncDataType.HeartRate], PublishOriginFamily.Live,
-            (p, r, s, _, ct) => p.Metadata.PublishHeartRatesAsync(r, s, ct)));
+            (p, r, s, _, ct) => p.Metadata.PublishHeartRatesAsync(r, s, ct)),
+        Route<SleepSession>([SyncDataType.Sleep], PublishOriginFamily.Live,
+            (p, r, s, _, ct) => p.Metadata.PublishSleepSessionsAsync(r, s, ct)));
 
     public static IReadOnlyCollection<PublishRoute> All => Table.Values;
 

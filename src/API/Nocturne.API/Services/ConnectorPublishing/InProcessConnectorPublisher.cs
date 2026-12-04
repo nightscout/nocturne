@@ -7,6 +7,7 @@ namespace Nocturne.API.Services.ConnectorPublishing;
 /// In-process implementation of <see cref="IConnectorPublisher"/> that wires connector output
 /// directly to the running API services without HTTP or message-queue overhead.
 /// Used when connectors run in the same process as the API (the default Aspire configuration).
+/// A connector holds every store as <see cref="ConnectorStoreFailures{TStore}"/>.
 /// </summary>
 /// <seealso cref="IConnectorPublisher"/>
 /// <seealso cref="IGlucosePublisher"/>
@@ -58,10 +59,10 @@ public class InProcessConnectorPublisher : IConnectorPublisher
         PublishSkipTally skips)
     {
         _skips = skips;
-        Glucose = glucose;
-        Treatments = treatments;
-        Device = device;
-        Metadata = metadata;
-        State = state;
+        Glucose = ConnectorStoreFailures<IGlucosePublisher>.Over(glucose);
+        Treatments = ConnectorStoreFailures<ITreatmentPublisher>.Over(treatments);
+        Device = ConnectorStoreFailures<IDevicePublisher>.Over(device);
+        Metadata = ConnectorStoreFailures<IMetadataPublisher>.Over(metadata);
+        State = ConnectorStoreFailures<IConnectorStateStore>.Over(state);
     }
 }

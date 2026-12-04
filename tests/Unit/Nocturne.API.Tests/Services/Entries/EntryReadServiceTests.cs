@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Xunit;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Entries;
 
@@ -28,7 +29,7 @@ public class EntryReadServiceTests
             _sgRepo.Object,
             _mgRepo.Object,
             _calRepo.Object,
-            _demoMode.Object,
+            new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()),
             Mock.Of<ILogger<EntryReadService>>());
     }
 
@@ -785,7 +786,7 @@ public class EntryReadServiceTests
         _demoMode.Setup(d => d.IsEnabled).Returns(true);
         var sut = new EntryReadService(
             _sgRepo.Object, _mgRepo.Object, _calRepo.Object,
-            _demoMode.Object, Mock.Of<ILogger<EntryReadService>>());
+            new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()), Mock.Of<ILogger<EntryReadService>>());
 
         var demoSg = MakeSg(Now, 100, dataSource: "demo-service");
 

@@ -184,9 +184,15 @@ public abstract class BaseV3Controller<T> : ControllerBase
         if (string.IsNullOrEmpty(rawValue))
             return null;
 
+        // A whole number stays whole: a double this large serialises as 1E+17, which is no instant.
+        if (long.TryParse(rawValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var wholeValue))
+            return wholeValue;
+
         // Try to parse as number
         if (double.TryParse(rawValue, out var numValue))
-            return numValue;
+            return double.IsFinite(numValue)
+                ? numValue
+                : throw new V3InvalidRequestException("Invalid request parameters");
 
         // Parse boolean strings
         if (rawValue.Equals("true", StringComparison.OrdinalIgnoreCase))
@@ -419,7 +425,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
 
         return DateTimeOffset.TryParse(
             createdAt,
-            System.Globalization.CultureInfo.InvariantCulture,
+            CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.AssumeUniversal,
             out var parsed
         )
@@ -438,23 +444,30 @@ public abstract class BaseV3Controller<T> : ControllerBase
     }
 
     /// <summary>
-    /// Create a standardized V3 error response (Nightscout compatible)
-    /// Nightscout V3 API returns simple {"status": STATUS_CODE} for errors
+    /// Create a Nightscout V3-compatible error response: <c>{"status", "message"}</c>, plus
+    /// <c>description</c> when one is given, as Nightscout's <c>sendJSONStatus</c> answers.
     /// </summary>
     /// <param name="statusCode">HTTP status code</param>
-    /// <param name="message">Error message (unused in Nightscout format, kept for logging)</param>
-    /// <param name="details">Additional error details (unused in Nightscout format)</param>
+    /// <param name="message">Short title of the error</param>
+    /// <param name="description">Why the request failed, in the caller's terms; omitted from the body when null or empty. Never an exception message.</param>
     /// <returns>Nightscout-compatible error response</returns>
     protected ActionResult CreateV3ErrorResponse(
         int statusCode,
         string message,
-        object? details = null
+        string? description = null
     )
     {
         _logger.LogDebug("V3 error response: {StatusCode} - {Message}", statusCode, message);
 
-        // Nightscout V3 API returns {"status": STATUS_CODE, "message": "..."} for errors
-        return StatusCode(statusCode, new { status = statusCode, message });
+        return StatusCode(
+            statusCode,
+            new V3ErrorResponse
+            {
+                Status = statusCode,
+                Message = message,
+                Description = string.IsNullOrEmpty(description) ? null : description,
+            }
+        );
     }
 
     /// <summary>
@@ -476,6 +489,47 @@ public abstract class BaseV3Controller<T> : ControllerBase
     {
         return Ok(new { status = 200 });
     }
+
+    /// <summary>
+    /// The V3 answer to a read or update of a document that is not live: <c>410</c> with
+    /// <c>{"status": 410}</c>, as Nightscout v15.0.9 answers a deleted document, when the id names a
+    /// tombstone; otherwise the 404 a document never stored gets.
+    /// </summary>
+    /// <param name="tombstones">The tombstones the id names.</param>
+    /// <param name="message">The 404's short title.</param>
+    /// <param name="description">The 404's description.</param>
+    protected async Task<ActionResult> V3MissingAsync(
+        Task<IReadOnlyList<StoredTombstone>> tombstones, string message, string? description = null) =>
+        (await tombstones).Count > 0
+            ? StatusCode(StatusCodes.Status410Gone, new { status = StatusCodes.Status410Gone })
+            : CreateV3ErrorResponse(404, message, description);
+
+    /// <summary>
+    /// A V3 DELETE, as Nightscout v15.0.9 answers it (<see cref="ITombstoneStore.DeleteAsync"/>):
+    /// <c>{"status": 200}</c> for a live document and for one already deleted, which is deleted again;
+    /// with <c>permanent=true</c> the document is erased. A document never stored, or already erased,
+    /// is a 404.
+    /// </summary>
+    /// <param name="store">The tombstones of the collection's documents.</param>
+    /// <param name="collection">The collection the document belongs to.</param>
+    /// <param name="permanent">The <c>permanent</c> query value; only the exact string <c>true</c> erases.</param>
+    /// <param name="deleteLive">Deletes the document's live rows; whether there were any.</param>
+    /// <param name="tombstones">The tombstones the id names.</param>
+    /// <param name="message">The 404's short title.</param>
+    /// <param name="description">The 404's description.</param>
+    /// <param name="ct">Cancels the delete.</param>
+    protected async Task<ActionResult> V3DeleteAsync(
+        ITombstoneStore store,
+        V3Collection collection,
+        string? permanent,
+        Func<CancellationToken, Task<bool>> deleteLive,
+        Func<CancellationToken, Task<IReadOnlyList<StoredTombstone>>> tombstones,
+        string message,
+        string description,
+        CancellationToken ct) =>
+        await store.DeleteAsync(collection, string.Equals(permanent, "true", StringComparison.Ordinal), deleteLive, tombstones, ct)
+            ? CreateV3DeleteResponse()
+            : CreateV3ErrorResponse(404, message, description);
 
     /// <summary>
     /// The V3 answer to a create that stored a new document: 201 with the document's wire
@@ -516,6 +570,16 @@ public abstract class BaseV3Controller<T> : ControllerBase
     }
 
     /// <summary>
+    /// The V3 answer to a PATCH that changed a stored document: <c>{"status": 200}</c> with no result,
+    /// and <c>Last-Modified</c> as the server's write time.
+    /// </summary>
+    protected ActionResult V3Patched()
+    {
+        Response.Headers["Last-Modified"] = FormatHttpDate(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        return Ok(new { status = 200 });
+    }
+
+    /// <summary>
     /// Validates common V3 fields as per Nightscout API behavior.
     /// Nightscout validates these fields before checking if the document exists.
     /// </summary>
@@ -550,6 +614,21 @@ public abstract class BaseV3Controller<T> : ControllerBase
 
         return null; // Validation passed
     }
+
+    /// <summary>
+    /// Nightscout's answer to an update that sets <c>isValid: false</c>: a client deletes a document
+    /// with DELETE, never by an edit.
+    /// </summary>
+    protected ActionResult IsValidImmutable() =>
+        CreateV3ErrorResponse(400, "Field isValid cannot be modified by the client");
+
+    /// <summary>
+    /// Whether a v3 patch body sets <c>isValid: false</c>, which <see cref="IsValidImmutable"/> refuses.
+    /// </summary>
+    protected static bool PatchSetsInvalid(JsonElement patch) =>
+        patch.ValueKind == JsonValueKind.Object
+        && patch.TryGetProperty("isValid", out var isValid)
+        && isValid.ValueKind == JsonValueKind.False;
 
     /// <summary>
     /// The V3 answer to a create that matched a document already stored: 200 with

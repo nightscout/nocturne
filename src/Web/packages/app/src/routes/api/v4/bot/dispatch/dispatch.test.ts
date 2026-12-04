@@ -49,6 +49,8 @@ const EVENT = {
   },
 };
 
+const requestFetch = vi.fn() as unknown as typeof fetch;
+
 /** Invokes the handler the way SvelteKit would, with only what the route reads. */
 function post(body: unknown, headers: Record<string, string>) {
   const request = new Request("https://acme.nocturne.run/api/v4/bot/dispatch", {
@@ -60,7 +62,7 @@ function post(body: unknown, headers: Record<string, string>) {
   return (POST as unknown as (event: {
     request: Request;
     fetch: typeof fetch;
-  }) => Promise<Response>)({ request, fetch });
+  }) => Promise<Response>)({ request, fetch: requestFetch });
 }
 
 const serviceHeaders = {
@@ -115,11 +117,28 @@ describe("POST /api/v4/bot/dispatch", () => {
   it("accepts a request carrying the instance key and dispatches it", async () => {
     const response = await post(EVENT, serviceHeaders);
 
-    expect(response.status).toBe(204);
+    expect(response.status).toBe(202);
+    expect(response.body).toBeNull();
     expect(handleBotDispatch).toHaveBeenCalledTimes(1);
     expect(handleBotDispatch.mock.calls[0][0]).toMatchObject({
       deliveryId: EVENT.deliveryId,
     });
+  });
+
+  it("answers 202 while the send is still running, however long it takes", async () => {
+    handleBotDispatch.mockReturnValue(new Promise(() => {}));
+
+    const response = await post(EVENT, serviceHeaders);
+
+    expect(response.status).toBe(202);
+    expect(handleBotDispatch).toHaveBeenCalledOnce();
+  });
+
+  it("sends through the global fetch, not the request's, which the send outlives", async () => {
+    await post(EVENT, serviceHeaders);
+
+    expect(buildScopedBotApiClient.mock.calls[0][0]).toBe(globalThis.fetch);
+    expect(buildScopedBotApiClient.mock.calls[0][0]).not.toBe(requestFetch);
   });
 
   it("scopes the API client to the tenant named in the body", async () => {
@@ -158,7 +177,7 @@ describe("POST /api/v4/bot/dispatch", () => {
     };
     const response = await post({ ...EVENT, payload }, serviceHeaders);
 
-    expect(response.status).toBe(204);
+    expect(response.status).toBe(202);
     expect(handleBotDispatch).toHaveBeenCalledOnce();
   });
 

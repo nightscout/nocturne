@@ -1,11 +1,9 @@
 using Nocturne.API.Tests.Infrastructure;
 using System.Text.Json;
-using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Configuration;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Glucose;
@@ -13,13 +11,9 @@ using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.BolusWizard;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Legacy;
-using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
-using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Profiles;
 
@@ -593,7 +587,7 @@ public class PropertiesServiceTests
             Cob = 12.34, DecayedBy = 0, IsDecaying = 0, CarbsHr = 20, RawCarbImpact = 0, TreatmentCOB = decay,
         };
 
-        var cob = await PropertyReadingAsync("cob", new IobResult(), cobResult, new DData());
+        var cob = await PropertyReadingAsync("cob", new IobResult { Iob = 0 }, cobResult, new DData());
 
         cob.GetProperty("display").GetDouble().Should().Be(12.3);
         cob.GetProperty("displayLine").GetString().Should().Be("COB: 12.3g");
@@ -615,7 +609,7 @@ public class PropertiesServiceTests
         var noCarbs = new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0 };
 
         var cob = await PropertyReadingAsync(
-            "cob", new IobResult(), new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0, TreatmentCOB = noCarbs }, new DData());
+            "cob", new IobResult { Iob = 0 }, new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0, TreatmentCOB = noCarbs }, new DData());
 
         cob.GetProperty("carbs_hr").GetDouble().Should().Be(25);
         cob.GetProperty("treatmentCOB").GetProperty("carbs_hr").GetDouble().Should().Be(25);
@@ -625,18 +619,21 @@ public class PropertiesServiceTests
     public async Task GetAllPropertiesAsync_DeviceCob_HasNoDecayFields()
     {
         var cob = await PropertyReadingAsync(
-            "cob", new IobResult(), new CobResult { Cob = 5, ReportedByDevice = true }, new DData());
+            "cob", new IobResult { Iob = 0 }, new CobResult { Cob = 5, ReportedByDevice = true }, new DData());
 
         cob.TryGetProperty("carbs_hr", out _).Should().BeFalse();
         cob.TryGetProperty("treatmentCOB", out _).Should().BeFalse();
     }
 
-    private async Task<JsonElement> PropertyReadingAsync(string name, IobResult iob, CobResult cob, DData ddata)
+    private async Task<JsonElement> PropertyReadingAsync(string name, IobResult iob, CobResult cob, DData ddata) =>
+        SerializeProperty(await PropertiesReadingAsync(name, iob, cob, ddata), name);
+
+    private async Task<Dictionary<string, object>> PropertiesReadingAsync(string name, IobResult iob, CobResult cob, DData ddata)
     {
         var reader = new Mock<IIobCobReader>();
         reader
             .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IobCobReading(iob, cob, new IobCobInputs([], [], [])));
+            .ReturnsAsync(new IobCobReading(iob, cob, new IobCobInputs([], [], [], PumpSuspensions.None)));
         _mockDDataService
             .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ddata);
@@ -655,7 +652,15 @@ public class PropertiesServiceTests
             Options.Create(new DbSizeOptions())
         );
 
-        return SerializeProperty(await service.GetPropertiesAsync([name], CancellationToken.None), name);
+        return await service.GetPropertiesAsync([name], CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AnUnknownIob_LeavesTheIobPropertyOut_AsNightscoutDoesWithItsIobPluginOff()
+    {
+        var properties = await PropertiesReadingAsync("iob", new IobResult(), new CobResult(), new DData());
+
+        properties.Should().NotContainKey("iob");
     }
 
     [Fact]
@@ -821,6 +826,16 @@ public class PropertiesServiceTests
         bwp.GetProperty("bolusEstimate").GetDouble().Should().Be(0);
         bwp.TryGetProperty("displayLine", out _).Should().BeFalse(
             "Nightscout's calc returns before the display fields when there is an error");
+        bwp.TryGetProperty("iob", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Bwp_WithAnUnknownIob_ReportsTheMissingIob()
+    {
+        var bwp = await BwpAsync(readingAgeMinutes: 0, iob: null, hasProfile: true);
+
+        bwp.GetProperty("errors").EnumerateArray().Select(e => e.GetString())
+            .Should().Equal("Missing IOB property");
         bwp.TryGetProperty("iob", out _).Should().BeFalse();
     }
 
@@ -991,7 +1006,7 @@ public class PropertiesServiceTests
 
     private async Task<JsonElement> BwpAsync(
         int? readingAgeMinutes,
-        double iob,
+        double? iob,
         bool hasProfile,
         double mgdl = 120,
         double? sensitivity = 100,
@@ -1017,7 +1032,7 @@ public class PropertiesServiceTests
         var reader = new Mock<IIobCobReader>();
         reader
             .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IobCobReading(new IobResult { Iob = iob }, new CobResult(), new IobCobInputs([], [], [])));
+            .ReturnsAsync(new IobCobReading(new IobResult { Iob = iob }, new CobResult(), new IobCobInputs([], [], [], PumpSuspensions.None)));
         var service = new PropertiesService(
             _mockDDataService.Object,
             _mockLogger.Object,

@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data.Entities;
@@ -34,7 +35,7 @@ public class AlertRuleRepositoryTests
     private AlertRuleRepository Repository(NocturneDbContext seed) =>
         new(new TestNocturneDbContextFactory(seed), _clock);
 
-    private static AlertRuleWrite Low(string body = """{"direction":"below","value":70}""") => new(
+    private static AlertRuleWrite Low(string body = """{"schema_version":2,"operator":"<","value":70}""") => new(
         "Low", "desc", AlertConditionType.Threshold, body, RuleScopeClass.Low, AlertRuleSeverity.Warning,
         IsEnabled: true, SortOrder: 3, AllowThroughDnd: false, AutoResolveEnabled: false,
         AutoResolveParams: null, ClientConfiguration: "{}");
@@ -70,6 +71,65 @@ public class AlertRuleRepositoryTests
             .Should().Equal(
                 (ChannelType.Webhook, "https://a.example", "cipher-a", Tenant, Now.UtcDateTime),
                 (ChannelType.InApp, "member", null, Tenant, Now.UtcDateTime));
+    }
+
+    [Fact]
+    public async Task ARulesPresetIsLinkedToTheRulesItSupersedesCreatedBeforeIt()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+
+        var low = await repo.CreateAsync(new NewAlertRule(Low(), [], Preset: "low"), CancellationToken.None);
+        var soon = await repo.CreateAsync(new NewAlertRule(Low(), [], Preset: "urgent_low_soon"), CancellationToken.None);
+        var urgent = await repo.CreateAsync(new NewAlertRule(Low(), [], Preset: "urgent_low"), CancellationToken.None);
+
+        await using var check = Db();
+        (await check.AlertRules.SingleAsync(r => r.Id == urgent)).Supersedes.Should().BeEquivalentTo([low, soon]);
+        (await check.AlertRules.SingleAsync(r => r.Id == low)).Supersedes.Should().BeNullOrEmpty();
+        (await check.AlertRules.SingleAsync(r => r.Id == low)).Preset.Should().Be("low");
+    }
+
+    [Fact]
+    public async Task ARulesPresetIsLinkedToTheRuleThatSupersedesItCreatedBeforeIt()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+
+        var urgent = await repo.CreateAsync(new NewAlertRule(Low(), [], Preset: "urgent_low"), CancellationToken.None);
+        var low = await repo.CreateAsync(new NewAlertRule(Low(), [], Preset: "low"), CancellationToken.None);
+        var high = await repo.CreateAsync(new NewAlertRule(Low(), [], Preset: "high"), CancellationToken.None);
+
+        await using var check = Db();
+        (await check.AlertRules.SingleAsync(r => r.Id == urgent)).Supersedes.Should().Equal(low);
+        (await check.AlertRules.SingleAsync(r => r.Id == high)).Supersedes.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task ARuleWithoutAPresetIsNotLinked()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+
+        var urgent = await repo.CreateAsync(new NewAlertRule(Low(), [], Preset: "urgent_low"), CancellationToken.None);
+        await repo.CreateAsync(new NewAlertRule(Low(), []), CancellationToken.None);
+
+        await using var check = Db();
+        (await check.AlertRules.SingleAsync(r => r.Id == urgent)).Supersedes.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task APresetLinkThatWouldCloseACycleIsLeftOut()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+
+        var urgent = await repo.CreateAsync(new NewAlertRule(Low(), [], Preset: "urgent_low"), CancellationToken.None);
+        var low = await repo.CreateAsync(
+            new NewAlertRule(Low() with { Supersedes = [urgent] }, [], Preset: "low"), CancellationToken.None);
+
+        await using var check = Db();
+        (await check.AlertRules.SingleAsync(r => r.Id == urgent)).Supersedes.Should().BeNullOrEmpty();
+        (await check.AlertRules.SingleAsync(r => r.Id == low)).Supersedes.Should().Equal(urgent);
     }
 
     [Fact]
@@ -428,7 +488,8 @@ public class AlertRuleRepositoryTests
         await using var seed = Db();
         await using var unit = await DbUnitOfWork.OpenAsync(new TestNocturneDbContextFactory(seed));
 
-        var act = () => new AlertRuleRepository(unit).SetScopeClassAsync(Tenant, RuleScopeClass.Low, [Guid.NewGuid()], CancellationToken.None);
+        var act = () => new AlertRuleRepository(unit, _clock).SetScopeClassAsync(
+            Tenant, RuleScopeClass.Low, [new ClassifiedRule(Guid.NewGuid(), AlertConditionType.Threshold, "{}")], CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>();
     }

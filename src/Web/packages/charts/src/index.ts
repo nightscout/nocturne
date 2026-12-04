@@ -18,6 +18,7 @@ export { default as PredictionTrack } from "./tracks/PredictionTrack.svelte";
 export { default as PredictionVisualizations } from "./tracks/PredictionVisualizations.svelte";
 export { default as ThresholdRules } from "./tracks/ThresholdRules.svelte";
 export { default as ThresholdRule } from "./tracks/ThresholdRule.svelte";
+export { default as TemporaryTargetTrack } from "./tracks/TemporaryTargetTrack.svelte";
 export { default as ChartHighlight } from "./tracks/ChartHighlight.svelte";
 export { default as TrackAxis } from "./tracks/TrackAxis.svelte";
 export { default as TrackLabel } from "./tracks/TrackLabel.svelte";

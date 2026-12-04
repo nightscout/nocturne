@@ -42,8 +42,10 @@ public interface IActivityService
     /// idempotent re-fetch; over-reporting would skip a window outright.
     /// </remarks>
     /// <param name="source">The data source to scope to.</param>
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default
     );
 

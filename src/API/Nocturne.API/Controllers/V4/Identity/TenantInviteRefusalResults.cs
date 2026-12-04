@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Core.Contracts.Multitenancy;
 
 namespace Nocturne.API.Controllers.V4.Identity;
@@ -19,7 +20,6 @@ internal static class TenantInviteRefusalResults
                 detail: refusal.Message, statusCode: StatusCodes.Status404NotFound, title: "Not Found"),
             TenantInviteRefusalCode.BaseDomainRequired or TenantInviteRefusalCode.SubdomainChangeUnconfirmed =>
                 controller.Problem(detail: refusal.Message, statusCode: StatusCodes.Status409Conflict, title: "Conflict"),
-            _ => controller.Problem(
-                detail: refusal.Message, statusCode: StatusCodes.Status400BadRequest, title: "Bad Request"),
+            _ => controller.BadRequestProblem(refusal.Message),
         };
 }

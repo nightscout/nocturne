@@ -2,6 +2,7 @@ using Nocturne.API.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Identity;
@@ -30,6 +31,7 @@ public class MembershipRequestController(
     [HttpPost]
     [Authorize]
     [DenyDemoSubject]
+    [DenyRemoteSession]
     [RemoteCommand(Invalidates = ["GetMyRequest"])]
     [ProducesResponseType(typeof(CreateMembershipRequestResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -50,7 +52,7 @@ public class MembershipRequestController(
             return Problem(detail: result.Error, statusCode: StatusCodes.Status409Conflict, title: "Conflict");
 
         if (!result.Success)
-            return BadRequest(result);
+            return this.BadRequestProblem(result.Error!);
 
         return Ok(result);
     }
@@ -108,7 +110,7 @@ public class MembershipRequestController(
         [FromServices] TimeProvider time,
         CancellationToken ct)
     {
-        if (HttpContext.IsCallerInactive())
+        if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
 
         var tenantId = tenantAccessor.TenantId;
@@ -131,7 +133,7 @@ public class MembershipRequestController(
             return this.ProblemWithCode(code, result.Error, StatusCodes.Status403Forbidden);
 
         if (!result.Success)
-            return BadRequest(result);
+            return this.BadRequestProblem(result.Error!);
 
         return Ok(result);
     }
@@ -157,7 +159,7 @@ public class MembershipRequestController(
             id, tenantId, subjectId.Value, ct);
 
         if (!result.Success)
-            return BadRequest(result);
+            return this.BadRequestProblem(result.Error!);
 
         return Ok(result);
     }

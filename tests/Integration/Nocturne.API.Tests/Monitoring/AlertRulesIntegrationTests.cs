@@ -4,6 +4,8 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Models.Alerts;
+using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
 using Xunit.Abstractions;
@@ -14,7 +16,7 @@ namespace Nocturne.API.Tests.Integration.Monitoring;
 /// Integration tests for the alert rules CRUD endpoints at
 /// <c>/api/v4/alert-rules</c>.
 /// </summary>
-[Collection(ApiIntegrationShards.One)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class AlertRulesIntegrationTests : ApiIntegrationTestBase
 {
@@ -37,9 +39,7 @@ public class AlertRulesIntegrationTests : ApiIntegrationTestBase
         response.StatusCode.Should().Be(HttpStatusCode.OK, "tenant provisioning request should succeed");
 
         // Seed a subject for the alert rule tests
-        var connStr = await GetPostgresConnectionStringAsync();
-        await using var conn = new NpgsqlConnection(connStr);
-        await conn.OpenAsync();
+        await using var conn = await OpenPostgresAsync();
 
         _tenantId = await AuthTestHelpers.GetTenantIdAsync(conn);
         (_subjectId, _accessToken) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, _tenantId, "AlertRules Test User");
@@ -51,7 +51,7 @@ public class AlertRulesIntegrationTests : ApiIntegrationTestBase
     {
         name,
         conditionType = "threshold",
-        conditionParams = new { direction = "above", value = 180 },
+        conditionParams = new { schema_version = ConditionSchema.Version, @operator = ">", value = 180 },
         severity = "warning",
         isEnabled = true,
         sortOrder = 0,
@@ -300,9 +300,7 @@ public class AlertRulesIntegrationTests : ApiIntegrationTestBase
         createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
 
         // Seed tenant B with its own subject
-        var connStr = await GetPostgresConnectionStringAsync();
-        await using var conn = new NpgsqlConnection(connStr);
-        await conn.OpenAsync();
+        await using var conn = await OpenPostgresAsync();
 
         var tenantBSlug = $"tenant-b-{Guid.NewGuid():N}"[..20];
         var tenantBId = await AuthTestHelpers.SeedTenantAsync(Fixture, tenantBSlug, "Tenant B");
@@ -335,7 +333,7 @@ public class AlertRulesIntegrationTests : ApiIntegrationTestBase
         {
             name = "Multi-Channel Alert",
             conditionType = "threshold",
-            conditionParams = new { direction = "above", value = 250 },
+            conditionParams = new { schema_version = ConditionSchema.Version, @operator = ">", value = 250 },
             severity = "warning",
             isEnabled = true,
             sortOrder = 0,
@@ -408,26 +406,19 @@ public class AlertRulesIntegrationTests : ApiIntegrationTestBase
     public async Task GetInAppRecipients_ClinicianWithAlertsRead_IsForbidden()
     {
         // Arrange - a member whose only role is clinician, which grants alerts.read
-        var connStr = await GetPostgresConnectionStringAsync();
-        await using var conn = new NpgsqlConnection(connStr);
-        await conn.OpenAsync();
+        await using var conn = await OpenPostgresAsync();
         var (clinicianId, token) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, _tenantId, "Clinician");
         var clinicianRole = await AuthTestHelpers.GetTenantRoleIdAsync(conn, _tenantId, "clinician");
-        await using (var cmd = conn.CreateCommand())
-        {
-            cmd.CommandText = """
-                DELETE FROM subject_roles WHERE subject_id = @subjectId;
-                UPDATE tenant_members SET direct_permissions = '[]'::jsonb
-                 WHERE tenant_id = @tenantId AND subject_id = @subjectId;
-                INSERT INTO tenant_member_roles (id, tenant_member_id, tenant_role_id)
-                SELECT gen_random_uuid(), id, @roleId FROM tenant_members
-                 WHERE tenant_id = @tenantId AND subject_id = @subjectId;
-                """;
-            cmd.Parameters.AddWithValue("subjectId", clinicianId);
-            cmd.Parameters.AddWithValue("tenantId", _tenantId);
-            cmd.Parameters.AddWithValue("roleId", clinicianRole);
-            await cmd.ExecuteNonQueryAsync();
-        }
+        await conn.ExecuteAsync(
+            """
+            DELETE FROM subject_roles WHERE subject_id = @subjectId;
+            UPDATE tenant_members SET direct_permissions = '[]'::jsonb
+             WHERE tenant_id = @tenantId AND subject_id = @subjectId;
+            INSERT INTO tenant_member_roles (id, tenant_member_id, tenant_role_id)
+            SELECT gen_random_uuid(), id, @roleId FROM tenant_members
+             WHERE tenant_id = @tenantId AND subject_id = @subjectId;
+            """,
+            ("subjectId", clinicianId), ("tenantId", _tenantId), ("roleId", clinicianRole));
         using var client = AuthTestHelpers.CreateBearerClient(Fixture, token);
 
         // Act
@@ -475,7 +466,7 @@ public class AlertRulesIntegrationTests : ApiIntegrationTestBase
         {
             name = "Browser push",
             conditionType = "threshold",
-            conditionParams = new { direction = "above", value = 180 },
+            conditionParams = new { schema_version = ConditionSchema.Version, @operator = ">", value = 180 },
             severity = "warning",
             channels = new[] { new { channelType = "web_push", destination = "" } },
         };

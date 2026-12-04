@@ -109,6 +109,19 @@ public class OAuthClientServiceRegistrationTests : IDisposable
     }
 
     [Fact]
+    public async Task Register_RockitWithItsCallback_IsVerifiedWithNoHomepageOrLogo()
+    {
+        using var context = NewContext();
+
+        var info = await Register(CreateService(context), "app.rockit.aid", "app.rockit.aid://oauth/callback");
+
+        info.IsKnown.Should().BeTrue();
+        info.DisplayName.Should().Be("Rockit");
+        info.ClientUri.Should().BeNull();
+        info.LogoUri.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Register_ADirectoryAppWithoutRedirectUris_IsVerified()
     {
         using var context = NewContext();

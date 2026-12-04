@@ -1,33 +1,39 @@
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
-using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Mappers;
+using static Nocturne.API.Reports.Datasets.LaneDataset;
+using static Nocturne.API.Reports.ReportTime;
 
 namespace Nocturne.API.Reports.Datasets;
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record SleepStagesParameters : ReportDatasetParameters
+{
+    public const string Name = "sleep_stages";
+}
 
 /// <summary>
 /// Each stage of each sleep session, a lane per stage: a hypnogram. Read through the request's own repository, so
 /// RLS decides what a reader sees: <c>sleep_stages</c> is hidden from shares and shown to a clamped member exactly
 /// while its session is (<see cref="ShareDataCategories.HiddenParentRecency"/>).
 /// </summary>
-internal sealed class SleepStagesDataset : LaneDataset
+internal sealed class SleepStagesDataset : LaneDataset<SleepStagesParameters>
 {
     /// <summary>The most sessions one read takes the stages of.</summary>
     private const int MaxSessions = 400;
 
-    public override string Name => SleepStagesParameters.Name;
-
     public override string Label => "Sleep stages";
 
     public override string Description => "Each sleep stage, from its start to its end: awake, REM, light and deep.";
-
-    public override Type ParametersType => typeof(SleepStagesParameters);
 
     public override string RequiredScope => Scope.SleepRead;
 
@@ -37,7 +43,7 @@ internal sealed class SleepStagesDataset : LaneDataset
 
     protected override string Noun => "stage";
 
-    protected override string ReadName => "sleep_stages";
+    protected override string ReadName => ReportReadCategory.SleepStage;
 
     public override int PointBudget => 4000;
 
@@ -49,7 +55,8 @@ internal sealed class SleepStagesDataset : LaneDataset
 
     protected override int LaneRank(string lane) => Array.IndexOf(Order, lane) is var i and >= 0 ? i : Order.Length;
 
-    protected override async Task<LaneRead> ReadAsync(ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken)
+    protected override async Task<LaneRead> ReadAsync(
+        SleepStagesParameters parameters, ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken)
     {
         var sessions = (await request.Services.GetRequiredService<ISleepSessionRepository>().GetSessionsAsync(
             Utc(from), Utc(to), limit: MaxSessions + 1, descending: false, includeStages: true, cancellationToken: cancellationToken)).ToList();
@@ -84,21 +91,23 @@ internal sealed class SleepStagesDataset : LaneDataset
     };
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record AlertExcursionsParameters : ReportDatasetParameters
+{
+    public const string Name = "alert_excursions";
+}
+
 /// <summary>
 /// Each excursion of an alert (the time its condition held), a lane per alert, named by when it was acknowledged.
 /// Read in the request's own context: <c>alert_excursions</c> is shared under <c>alerts.read</c> and clamped by
 /// overlap (<see cref="ShareDataCategories.GovernedSpanEndColumns"/>); report runs are an account's only, as alert
 /// history is.
 /// </summary>
-internal sealed class AlertExcursionsDataset : LaneDataset
+internal sealed class AlertExcursionsDataset : LaneDataset<AlertExcursionsParameters>
 {
-    public override string Name => AlertExcursionsParameters.Name;
-
     public override string Label => "Alert periods";
 
     public override string Description => "Each time an alert's condition held, from its start to its end.";
-
-    public override Type ParametersType => typeof(AlertExcursionsParameters);
 
     public override string RequiredScope => Scope.AlertsRead;
 
@@ -108,19 +117,19 @@ internal sealed class AlertExcursionsDataset : LaneDataset
 
     protected override string Noun => "period";
 
-    protected override string ReadName => "alert_excursions";
+    protected override string ReadName => ReportReadCategory.AlertExcursions;
 
     public override TimeSpan DefaultRange => TimeSpan.FromDays(7);
 
-    public override TimeSpan MaxRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
-
-    protected override async Task<LaneRead> ReadAsync(ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken)
+    protected override async Task<LaneRead> ReadAsync(
+        AlertExcursionsParameters parameters, ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken)
     {
         var (start, end) = (Utc(from), Utc(to));
         await using var db = await request.Services.GetRequiredService<INocturneDbContextFactory>().CreateAsync(cancellationToken);
         var rows = await db.AlertExcursions.AsNoTracking()
             .OfCondition()
-            .Where(e => e.StartedAt < end && (e.EndedAt == null || e.EndedAt > start))
+            .OverlapsWindow(
+                e => e.StartedAt, e => e.EndedAt, start, end, OverlapEdges.BothExcluded)
             .OrderBy(e => e.StartedAt).Take(limit)
             .Select(e => new { e.StartedAt, e.EndedAt, e.AcknowledgedAt, Rule = e.AlertRule!.Name, Severity = (AlertRuleSeverity?)e.AlertRule.Severity })
             .ToListAsync(cancellationToken);
@@ -134,12 +143,19 @@ internal sealed class AlertExcursionsDataset : LaneDataset
         })]);
     }
 
-    internal static ChartColor SeverityColor(AlertRuleSeverity? severity) => severity switch
-    {
-        AlertRuleSeverity.Critical => ChartColor.SystemEventAlarm,
-        AlertRuleSeverity.Warning => ChartColor.SystemEventWarning,
-        _ => ChartColor.SystemEventInfo,
-    };
+    internal static ChartColor SeverityColor(AlertRuleSeverity? stored) =>
+        (stored is { } severity ? AlertRuleMapper.Readable(severity) : (AlertRuleSeverity?)null) switch
+        {
+            AlertRuleSeverity.Critical => ChartColor.SystemEventAlarm,
+            AlertRuleSeverity.Warning => ChartColor.SystemEventWarning,
+            _ => ChartColor.SystemEventInfo,
+        };
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record AlertInstancesParameters : ReportDatasetParameters
+{
+    public const string Name = "alert_instances";
 }
 
 /// <summary>
@@ -147,15 +163,11 @@ internal sealed class AlertExcursionsDataset : LaneDataset
 /// alerts are left out. Read in the request's own context: <c>alert_instances</c> is shared under <c>alerts.read</c>
 /// and clamped by overlap; report runs are an account's only, as alert history is.
 /// </summary>
-internal sealed class AlertInstancesDataset : LaneDataset
+internal sealed class AlertInstancesDataset : LaneDataset<AlertInstancesParameters>
 {
-    public override string Name => AlertInstancesParameters.Name;
-
     public override string Label => "Alerts raised";
 
     public override string Description => "Each time an alert was raised, and how many times it was snoozed.";
-
-    public override Type ParametersType => typeof(AlertInstancesParameters);
 
     public override string RequiredScope => Scope.AlertsRead;
 
@@ -165,15 +177,63 @@ internal sealed class AlertInstancesDataset : LaneDataset
 
     protected override string Noun => "alert";
 
-    protected override string ReadName => "alert_instances";
+    protected override string ReadName => ReportReadCategory.AlertInstances;
 
     protected override bool Instants => true;
 
     public override TimeSpan DefaultRange => TimeSpan.FromDays(7);
 
-    public override TimeSpan MaxRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
+    private static readonly IReadOnlyList<ReportField> TileFields =
+    [
+        new("alertsPerDay", "Nocturne alerts per day", ReportFieldKind.Number, null,
+            "The times Nocturne's own alerts were raised, per day of the range; test alerts are left out. The alarms "
+            + "a pump or CGM raises itself are device alarms, not counted here.",
+            Color: ChartColor.SystemEventWarning) { FlagFact = ReportFlagFact.Period },
+    ];
 
-    protected override async Task<LaneRead> ReadAsync(ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken)
+    public override IReadOnlyList<ReportField> Fields => _fields ??= [.. base.Fields, .. TileFields];
+
+    private IReadOnlyList<ReportField>? _fields;
+
+    public override IReadOnlyList<ReportField> FieldsFor(ReportPanelKind kind) =>
+        kind == ReportPanelKind.StatTiles ? TileFields : base.Fields;
+
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.StatTiles, ReportPanelKind.Table];
+
+    public override Task<ReportDatasetOutput> RunAsync(AlertInstancesParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken) =>
+        request.Kind == ReportPanelKind.StatTiles ? TilesAsync(request, cancellationToken) : base.RunAsync(parameters, request, cancellationToken);
+
+    /// <summary>The times an alert was raised, test alerts left out, per day of the range: counted, so no read limit cuts it.</summary>
+    private static async Task<ReportDatasetOutput> TilesAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    {
+        var (start, end) = (request.From.UtcDateTime, request.To.UtcDateTime);
+        await using var db = await request.Services.GetRequiredService<INocturneDbContextFactory>().CreateAsync(cancellationToken);
+        var alerts = await db.AlertInstances.AsNoTracking()
+            .OfCondition()
+            .CountAsync(i => i.TriggeredAt >= start && i.TriggeredAt < end, cancellationToken);
+        if (alerts > 0)
+            request.ReadLog.Record(ReportReadCategory.AlertInstances, alerts);
+        var days = (request.To - request.From).TotalDays;
+        double? perDay = days <= 0 ? null : ScaledRounding.Round(alerts / days, 1);
+
+        var window = ReportFacts.Window(request.From, request.To, request.Clock);
+        var sentence = perDay is { } rate
+            ? $"Nocturne alerts: {ReportFacts.Number(rate)} a day, {ReportFacts.Plural(alerts, "alert")} in {ReportFacts.Number(days)} days."
+            : "No days in this period.";
+        return new ReportDatasetOutput
+        {
+            Rows = [new Dictionary<string, object?> { ["alertsPerDay"] = perDay }],
+            Summary = $"Alerts raised from {window}.\n{sentence}",
+            Facts = perDay is { } value
+                ? [new ReportFact("Nocturne alerts per day", ReportFacts.Number(value), null, $"{ReportFacts.Plural(alerts, "alert")} in {ReportFacts.Number(days)} days", ["alertsPerDay"])]
+                : [],
+            Sentence = sentence,
+            Context = $"{window}. {ReportFacts.Plural(alerts, "alert")} raised.",
+        };
+    }
+
+    protected override async Task<LaneRead> ReadAsync(
+        AlertInstancesParameters parameters, ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken)
     {
         var (start, end) = (Utc(from), Utc(to));
         await using var db = await request.Services.GetRequiredService<INocturneDbContextFactory>().CreateAsync(cancellationToken);
@@ -202,21 +262,23 @@ internal sealed class AlertInstancesDataset : LaneDataset
     }
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record DndWindowsParameters : ReportDatasetParameters
+{
+    public const string Name = "dnd_windows";
+}
+
 /// <summary>
 /// Each do-not-disturb period, from its start to when it ended or was cleared, a lane for the alerts it held back.
 /// Read in the request's own context: <c>dnd_windows</c> is hidden from shares and clamped for a member by overlap,
 /// ending at the earlier of its expiry and its clearing (<see cref="ShareDataCategories.HiddenSpanEarlyEndColumns"/>); its
 /// endpoints serve accounts holding <c>alerts.read</c>, as report runs are.
 /// </summary>
-internal sealed class DndWindowsDataset : LaneDataset
+internal sealed class DndWindowsDataset : LaneDataset<DndWindowsParameters>
 {
-    public override string Name => DndWindowsParameters.Name;
-
     public override string Label => "Do not disturb";
 
     public override string Description => "Each do-not-disturb period, from its start to its end, and the alerts it held back.";
-
-    public override Type ParametersType => typeof(DndWindowsParameters);
 
     public override string RequiredScope => Scope.AlertsRead;
 
@@ -226,13 +288,12 @@ internal sealed class DndWindowsDataset : LaneDataset
 
     protected override string Noun => "period";
 
-    protected override string ReadName => "dnd_windows";
+    protected override string ReadName => ReportReadCategory.DndWindow;
 
     public override TimeSpan DefaultRange => TimeSpan.FromDays(7);
 
-    public override TimeSpan MaxRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
-
-    protected override async Task<LaneRead> ReadAsync(ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken)
+    protected override async Task<LaneRead> ReadAsync(
+        DndWindowsParameters parameters, ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken)
     {
         var rows = await request.Services.GetRequiredService<IDndWindowRepository>()
             .GetOverlappingAsync(Utc(from), Utc(to), limit, cancellationToken);
@@ -253,21 +314,23 @@ internal sealed class DndWindowsDataset : LaneDataset
     };
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record CompressionLowsParameters : ReportDatasetParameters
+{
+    public const string Name = "compression_lows";
+}
+
 /// <summary>
 /// Each compression low Nocturne found at night: a drop and recovery that looks like pressure on the sensor, not a
 /// real low. Read in the request's own context: <c>compression_low_suggestions</c> is hidden from shares and clamped
 /// for a member by its end (<see cref="ShareDataCategories.UnixMillisRecencyTables"/>); its endpoints are glucose
 /// reads.
 /// </summary>
-internal sealed class CompressionLowsDataset : LaneDataset
+internal sealed class CompressionLowsDataset : LaneDataset<CompressionLowsParameters>
 {
-    public override string Name => CompressionLowsParameters.Name;
-
     public override string Label => "Compression lows";
 
     public override string Description => "Each period at night that looks like a false low from pressure on the sensor.";
-
-    public override Type ParametersType => typeof(CompressionLowsParameters);
 
     public override string RequiredScope => Scope.GlucoseRead;
 
@@ -277,17 +340,82 @@ internal sealed class CompressionLowsDataset : LaneDataset
 
     protected override string Noun => "compression low";
 
-    protected override string ReadName => "compression_lows";
+    protected override string ReadName => ReportReadCategory.CompressionLows;
 
     public override TimeSpan DefaultRange => TimeSpan.FromDays(14);
 
-    public override TimeSpan MaxRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
+    private static readonly IReadOnlyList<ReportField> TileFields =
+    [
+        new("compressionLowsPerDay", "Compression lows per day", ReportFieldKind.Number, null,
+            "The compression lows Nocturne found that start in the range, per day of it, leaving out those dismissed. "
+            + "Nocturne looks for them each night once it ends. None while compression low detection is turned off.",
+            Color: ChartColor.GlucoseLow) { FlagFact = ReportFlagFact.Period },
+    ];
 
-    protected override async Task<LaneRead> ReadAsync(ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken)
+    public override IReadOnlyList<ReportField> Fields => _fields ??= [.. base.Fields, .. TileFields];
+
+    private IReadOnlyList<ReportField>? _fields;
+
+    public override IReadOnlyList<ReportField> FieldsFor(ReportPanelKind kind) =>
+        kind == ReportPanelKind.StatTiles ? TileFields : base.Fields;
+
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.StatTiles, ReportPanelKind.Table];
+
+    public override Task<ReportDatasetOutput> RunAsync(CompressionLowsParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken) =>
+        request.Kind == ReportPanelKind.StatTiles ? TilesAsync(request, cancellationToken) : base.RunAsync(parameters, request, cancellationToken);
+
+    /// <summary>
+    /// The compression lows that start in the range and were not dismissed, per day of the range: counted, so no read
+    /// limit cuts it. None while detection is turned off, as a night it does not look at finds none.
+    /// </summary>
+    private static async Task<ReportDatasetOutput> TilesAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    {
+        var window = ReportFacts.Window(request.From, request.To, request.Clock);
+        var settings = await request.Services.GetRequiredService<IUISettingsService>().GetSettingsAsync(cancellationToken);
+        if (settings?.DataQuality.CompressionLowDetection.Enabled == false)
+        {
+            const string off = "Compression lows per day are not shown: compression low detection is turned off.";
+            return new ReportDatasetOutput
+            {
+                Rows = [new Dictionary<string, object?> { ["compressionLowsPerDay"] = null }],
+                Summary = $"Compression lows from {window}.\n{off}",
+                Sentence = off,
+                Context = $"{window}. Compression low detection is turned off.",
+            };
+        }
+
+        var (from, to) = (request.From.ToUnixTimeMilliseconds(), request.To.ToUnixTimeMilliseconds());
+        const string dismissed = nameof(CompressionLowStatus.Dismissed);
+        await using var db = await request.Services.GetRequiredService<INocturneDbContextFactory>().CreateAsync(cancellationToken);
+        var lows = await db.CompressionLowSuggestions.AsNoTracking()
+            .CountAsync(s => s.StartMills >= from && s.StartMills < to && s.Status != dismissed, cancellationToken);
+        if (lows > 0)
+            request.ReadLog.Record(ReportReadCategory.CompressionLows, lows);
+        var days = (request.To - request.From).TotalDays;
+        double? perDay = days <= 0 ? null : ScaledRounding.Round(lows / days, 2);
+
+        var sentence = perDay is { } rate
+            ? $"Compression lows: {ReportFacts.Number(rate, "0.##")} a day, {ReportFacts.Plural(lows, "compression low")} in {ReportFacts.Number(days)} days."
+            : "No days in this period.";
+        return new ReportDatasetOutput
+        {
+            Rows = [new Dictionary<string, object?> { ["compressionLowsPerDay"] = perDay }],
+            Summary = $"Compression lows from {window}.\n{sentence}",
+            Facts = perDay is { } value
+                ? [new ReportFact("Compression lows per day", ReportFacts.Number(value, "0.##"), null, $"{ReportFacts.Plural(lows, "compression low")} in {ReportFacts.Number(days)} days", ["compressionLowsPerDay"])]
+                : [],
+            Sentence = sentence,
+            Context = $"{window}. {ReportFacts.Plural(lows, "compression low")}.",
+        };
+    }
+
+    protected override async Task<LaneRead> ReadAsync(
+        CompressionLowsParameters parameters, ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken)
     {
         await using var db = await request.Services.GetRequiredService<INocturneDbContextFactory>().CreateAsync(cancellationToken);
         var rows = await db.CompressionLowSuggestions.AsNoTracking()
-            .Where(s => s.StartMills < to && s.EndMills > from)
+            .OverlapsWindow(
+                s => s.StartMills, s => s.EndMills, from, to, OverlapEdges.BothExcluded)
             .OrderBy(s => s.StartMills).Take(limit)
             .Select(s => new { s.StartMills, s.EndMills, s.Status, s.LowestGlucose })
             .ToListAsync(cancellationToken);
@@ -307,19 +435,21 @@ internal sealed class CompressionLowsDataset : LaneDataset
     }
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record GlucoseEpisodesParameters : ReportDatasetParameters
+{
+    public const string Name = "glucose_episodes";
+}
+
 /// <summary>
 /// Each low and high episode the glucose statistics count (<see cref="GlucoseEpisodes"/>), over the consensus limits
 /// every report counts them by, from the run's shared readings (<see cref="ReportRunCache.GlucoseAsync"/>).
 /// </summary>
-internal sealed class GlucoseEpisodesDataset : LaneDataset
+internal sealed class GlucoseEpisodesDataset : LaneDataset<GlucoseEpisodesParameters>
 {
-    public override string Name => GlucoseEpisodesParameters.Name;
-
     public override string Label => "Lows and highs";
 
     public override string Description => "Each low and high episode, 15 minutes or more past a limit, from its start to its end.";
-
-    public override Type ParametersType => typeof(GlucoseEpisodesParameters);
 
     public override string RequiredScope => Scope.GlucoseRead;
 
@@ -333,11 +463,10 @@ internal sealed class GlucoseEpisodesDataset : LaneDataset
 
     public override TimeSpan DefaultRange => TimeSpan.FromDays(7);
 
-    public override TimeSpan MaxRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
-
     protected override int LaneRank(string lane) => lane == "Lows" ? 0 : 1;
 
-    protected override async Task<LaneRead> ReadAsync(ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken)
+    protected override async Task<LaneRead> ReadAsync(
+        GlucoseEpisodesParameters parameters, ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken)
     {
         var readings = await request.Cache.GlucoseAsync(request, cancellationToken);
         return new([.. Spans(GlucoseEpisodes.Find(readings, new GlycemicThresholds()), request.UseMmol).Take(limit)]);

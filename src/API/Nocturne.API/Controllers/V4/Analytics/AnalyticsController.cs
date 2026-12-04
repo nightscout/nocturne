@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -230,7 +231,7 @@ public class AnalyticsController : ControllerBase
     {
         if (!_analyticsService.IsAnalyticsEnabled())
         {
-            return Problem(detail: "Analytics collection is disabled", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Analytics collection is disabled");
         }
 
         await _analyticsService.TrackCustomEventAsync(eventData);

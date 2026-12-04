@@ -28,7 +28,7 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   suggestAutoResolve: remoteCommand((request: unknown) => {
     calls.opposites.push(Reflect.get(Object(request), "condition"));
     return Promise.resolve({
-      condition: { type: "threshold", threshold: { direction: "above", value: 70 } },
+      condition: { type: "threshold", threshold: { operator: ">", value: 70 } },
     });
   }),
   createRule: remoteCommand((body: unknown) => {
@@ -148,6 +148,7 @@ describe("new alert wizard", () => {
         name: "Dexcom G7 change due: 9 days",
         conditionType: "tracker_age",
         conditionParams: JSON.stringify({
+          schema_version: 2,
           tracker_definition_id: "11111111-1111-1111-1111-111111111111",
           operator: ">=",
           minutes: 9 * 24 * 60,
@@ -230,7 +231,7 @@ describe("new alert wizard", () => {
       rule: {
         name: "Low: below 70 mg/dL",
         conditionType: "threshold",
-        conditionParams: JSON.stringify({ direction: "below", value: 70 }),
+        conditionParams: JSON.stringify({ schema_version: 2, operator: "<", value: 70 }),
       },
     });
   });
@@ -258,7 +259,7 @@ describe("new alert wizard", () => {
     });
   });
 
-  it("states each channel the test would not send, and does not say the test arrived", async () => {
+  it("states each channel that did not get the test, and does not say the test arrived", async () => {
     calls.dryRun = {
       notSent: [
         { index: 0, channelType: "in_app", state: "no_recipient" },
@@ -271,10 +272,10 @@ describe("new alert wizard", () => {
     await page.getByRole("button", { name: "Send a test alert" }).click();
 
     await expect
-      .element(page.getByText("In-app (channel 1) would not send: it has no recipient."))
+      .element(page.getByText("In-app (channel 1) did not get the test alert. This channel has no recipient."))
       .toBeVisible();
     await expect
-      .element(page.getByText("Webhook (channel 2) would not send: it has stopped."))
+      .element(page.getByText("Webhook (channel 2) did not get the test alert. This channel has stopped."))
       .toBeVisible();
     await expect
       .element(page.getByText("The test alert did not go to every channel."))
@@ -289,7 +290,7 @@ describe("new alert wizard", () => {
     await toCheckStep();
     await page.getByRole("button", { name: "Send a test alert" }).click();
 
-    await expect.element(page.getByText("A channel would not send.")).toBeVisible();
+    await expect.element(page.getByText("A channel did not get the test alert.")).toBeVisible();
     await expect
       .element(page.getByText("The test alert did not go to every channel."))
       .toBeVisible();
@@ -303,7 +304,7 @@ describe("new alert wizard", () => {
     await toCheckStep();
     await page.getByRole("button", { name: "Send a test alert" }).click();
 
-    await expect.element(page.getByText("In-app (channel 1) would not send.")).toBeVisible();
+    await expect.element(page.getByText("In-app (channel 1) did not get the test alert.", { exact: true })).toBeVisible();
   });
 
   it("lists nothing when every channel would send the test", async () => {
@@ -336,15 +337,17 @@ describe("new alert wizard", () => {
     await expect.poll(() => calls.created).toHaveLength(1);
     expect(calls.created[0]).toMatchObject({
       name: "Low: below 70 mg/dL",
+      preset: "low",
       severity: "warning",
       conditionType: "threshold",
+      conditionParams: { schema_version: 2, operator: "<", value: 70 },
       isEnabled: true,
       autoResolveEnabled: true,
-      autoResolveParams: { type: "threshold", threshold: { direction: "above", value: 70 } },
+      autoResolveParams: { schema_version: 2, type: "threshold", threshold: { operator: ">", value: 70 } },
     });
     expect(calls.opposites.at(-1)).toMatchObject({
       type: "composite",
-      composite: { conditions: [{ type: "threshold", threshold: { direction: "below", value: 70 } }] },
+      composite: { conditions: [{ type: "threshold", threshold: { operator: "<", value: 70 } }] },
     });
   });
 

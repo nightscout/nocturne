@@ -1,8 +1,11 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Nocturne.Core.Contracts.V4;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
@@ -16,6 +19,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 using GlookoSsv2Cursor = Nocturne.Connectors.Glooko.Models.GlookoSsv2Cursor;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.Connectors.Glooko.Tests.Services;
 
@@ -169,6 +173,67 @@ public class GlookoSsv2SyncTests
         publishedGlucose.Should().HaveCount(2);
         cursorStore.Vendor.Should().ContainKey("/api/v2/cgm/egvs");
         cursorStore.Vendor.Should().NotContainKey("/api/v2/notes");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Ssv2_AFailureReadingTheStoredCursor_IsNotTakenForAFailureOfTheFeed(bool storeDown)
+    {
+        Exception failure = storeDown
+            ? new ConnectorStoreUnavailableException("connection refused", new InvalidOperationException())
+            : new InvalidOperationException("a second operation was started on this context");
+        var handler = new RoutingHandler(_ => Json("{\"lastPage\":true}"));
+        var service = BuildService(handler, new InMemoryConnectorStateStore { BeforeRead = _ => throw failure },
+            CapturePublisher([]));
+
+        var result = await service.SyncDataAsync(GlucoseRequest(), Config(), CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should().Be(failure.Message);
+        handler.RequestedPaths.Should().BeEmpty("nothing is fetched under a cursor that could not be read");
+    }
+
+    [Fact]
+    public async Task Ssv2_AMalformedEgv_IsDroppedWithAWarning_AndTheOtherEgvsAndFeedsStillLand()
+    {
+        var published = new List<SensorGlucose>();
+        var log = new ListLogger<GlookoConnectorService>();
+        var handler = new RoutingHandler(path => path.Contains("/api/v2/cgm/egvs")
+            ? Json("{\"egvs\":["
+                + "{\"displayTime\":\"0001-01-01T00:00:00.000Z\",\"glucoseValue\":10000,\"guid\":\"bad\"},"
+                + "{\"displayTime\":\"2026-06-02T08:00:00.000Z\",\"glucoseValue\":10000,\"guid\":\"good\"}"
+                + "],\"lastPage\":true,\"lastUpdatedAt\":\"2026-06-03T00:00:00.000Z\",\"lastGuid\":\"g2\"}")
+            : Json("{\"lastPage\":true}"));
+        var config = Config();
+        config.TimezoneOffset = 5;
+        var cursorStore = new InMemoryConnectorStateStore();
+
+        var result = await BuildService(handler, cursorStore, CapturePublisher(published), log)
+            .SyncDataAsync(AllTypesRequest(), config, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        result.Errors.Should().BeEmpty();
+        published.Should().ContainSingle().Which.LegacyId.Should().EndWith("good");
+        log.Entries.Should().ContainSingle(e => e.Level == LogLevel.Warning && e.Message.Contains("Skipped malformed SSV2 egv bad"))
+            .Which.Exception.Should().BeAssignableTo<ArgumentException>();
+        handler.RequestedPaths.Should().Contain(p => p.Contains("/api/v2/foods"),
+            "the feeds after egvs must still be fetched");
+        cursorStore.Vendor.Should().ContainKey("/api/v2/cgm/egvs");
+    }
+
+    [Fact]
+    public async Task Ssv2_AnUnreadableFeedPage_IsStillReportedAsAFailureOfTheFeed()
+    {
+        var handler = new RoutingHandler(path => path.Contains("/api/v2/cgm/egvs")
+            ? Json("{\"egvs\":[")
+            : Json("{\"lastPage\":true}"));
+
+        var result = await BuildService(handler, new InMemoryConnectorStateStore(), CapturePublisher([]))
+            .SyncDataAsync(GlucoseRequest(), Config(), CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().Contain("Failed to fetch Glucose");
     }
 
     [Fact]
@@ -454,6 +519,36 @@ public class GlookoSsv2SyncTests
         store.Resume.Keys.Should().NotContain(GlookoConstants.FullWalkAttemptStamp);
     }
 
+    /// <summary>
+    /// SSV2's cursors start at the account's first record, so a range with no start date reads every
+    /// feed from there, sending no start date. The pump-mode graph needs one and reads the
+    /// registration's reach.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(NoLowerBound.Shapes), MemberType = typeof(NoLowerBound))]
+    public async Task Ssv2_AWindowWithNoLowerBound_ReadsEveryFeedFromTheFirstRecord(string shape)
+    {
+        var now = new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero);
+        var handler = new RoutingHandler(path => path.Contains("/api/v2/cgm/egvs")
+            ? EgvPage(["e1"], "2026-02-01T00:00:00.000Z", "g1", lastPage: true)
+            : Json("{\"lastPage\":true}"));
+        var service = BuildService(
+            handler, new InMemoryConnectorStateStore(), CapturePublisher([]), clock: new FakeTimeProvider(now));
+
+        var result = await service.SyncDataAsync(
+            NoLowerBound.Request(shape, now.UtcDateTime, [SyncDataType.Glucose, SyncDataType.StateSpans]),
+            Config(), CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        handler.EgvsCursors.Should().Equal(Epoch);
+        handler.RequestedPaths.Where(p => p.StartsWith("/api/v2/", StringComparison.Ordinal))
+            .Should().NotBeEmpty()
+            .And.OnlyContain(p => QueryValue(p, "startDate") == string.Empty);
+        var sixMonthsBack = now.UtcDateTime.AddMonths(-6).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+        QueryValue(handler.RequestedPaths.Single(p => p.StartsWith(GlookoConstants.V3GraphDataPath, StringComparison.Ordinal)), "startDate")
+            .Should().Be(sixMonthsBack);
+    }
+
     private static GlookoConnectorConfiguration Config() => new()
     {
         ConnectSource = ConnectSource.Glooko,
@@ -467,22 +562,26 @@ public class GlookoSsv2SyncTests
     };
 
     private static GlookoConnectorService BuildService(
-        RoutingHandler handler, IConnectorStateStore state, Mock<IConnectorPublisher> publisher)
+        RoutingHandler handler, IConnectorStateStore state, Mock<IConnectorPublisher> publisher,
+        ILogger<GlookoConnectorService>? logger = null, TimeProvider? clock = null)
     {
         publisher.SetupGet(p => p.State).Returns(state);
-        return BuildService(handler, publisher.Object);
+        return BuildService(handler, publisher.Object, logger, clock);
     }
 
-    private static GlookoConnectorService BuildService(RoutingHandler handler, IConnectorPublisher publisher) =>
+    private static GlookoConnectorService BuildService(
+        RoutingHandler handler, IConnectorPublisher publisher, ILogger<GlookoConnectorService>? logger = null,
+        TimeProvider? clock = null) =>
         new(
             new HttpClient(handler),
             new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
-            NullLogger<GlookoConnectorService>.Instance,
+            logger ?? NullLogger<GlookoConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             new FixedGlookoTokenProvider(),
             publisher,
             mealMatchLinker: null,
             timezoneTimelineService: null,
+            timeProvider: clock,
             endpointPause: TimeSpan.Zero);
 
     private static Mock<IConnectorPublisher> CapturePublisher(List<SensorGlucose> sink)
@@ -556,7 +655,7 @@ public class GlookoSsv2SyncTests
         public FixedGlookoTokenProvider()
             : base(new HttpClient(), new ConnectorTokenCache(),
                    new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
-                   new FakeTenantAccessor(), NullLogger<GlookoAuthTokenProvider>.Instance,
+                   ResolvedTenant.Accessor(), NullLogger<GlookoAuthTokenProvider>.Instance,
                    Mock.Of<IRetryDelayStrategy>()) { }
 
         protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
@@ -567,14 +666,6 @@ public class GlookoSsv2SyncTests
             return Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
                 ("_logbook-web_session=sess", DateTime.UtcNow.AddHours(1),
                  new Dictionary<string, string> { ["SessionCookie"] = "_logbook-web_session=sess", ["UserData"] = userData }));
-        }
-
-        private sealed class FakeTenantAccessor : Nocturne.Core.Contracts.Multitenancy.ITenantAccessor
-        {
-            public bool IsResolved => true;
-            public Guid TenantId => Guid.Empty;
-            public Nocturne.Core.Contracts.Multitenancy.TenantContext? Context => null;
-            public void SetTenant(Nocturne.Core.Contracts.Multitenancy.TenantContext context) { }
         }
     }
 }

@@ -1,3 +1,6 @@
+using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -6,21 +9,34 @@ using static Nocturne.API.Reports.Datasets.LoopAnalysisDatasetRun;
 
 namespace Nocturne.API.Reports.Datasets;
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record DailyProfileParameters : LoopAnalysisDatasetParameters
+{
+    public const string Name = "daily_profile";
+
+    [Description("Only these local weekdays. Optional; every day when missing.")]
+    [DisplayName("Weekdays")]
+    [Length(1, 7)]
+    public IReadOnlyList<ReportWeekday>? DayOfWeek { get; init; }
+
+    [JsonIgnore]
+    public override IReadOnlyList<ReportWeekday>? Weekdays => DayOfWeek;
+
+    [Description("Only the days that had something, or every other day. Optional; every day when missing.")]
+    public ReportDayFilter? Days { get; init; }
+}
+
 /// <summary>
 /// The Daily profile page (<c>GET /api/v4/loop-analysis/daily-profile</c>) as a dataset: one row
 /// per local five-minute slot of the day, every series as the page computes and narrows it.
 /// </summary>
-internal sealed class DailyProfileDataset : IReportDataset
+internal sealed class DailyProfileDataset : ReportDataset<DailyProfileParameters>
 {
-    public string Name => DailyProfileParameters.Name;
+    public override string Label => "Daily profile";
 
-    public string Label => "Daily profile";
+    public override string Description => "Glucose percentiles for each five minutes of the day, with basal, insulin on board and carbs on board.";
 
-    public string Description => "Glucose percentiles for each five minutes of the day, with basal, insulin on board and carbs on board.";
-
-    public Type ParametersType => typeof(DailyProfileParameters);
-
-    public string RequiredScope => Scope.GlucoseRead;
+    public override string RequiredScope => Scope.GlucoseRead;
 
     private static readonly Dictionary<string, LoopAnalysisSeries> FieldSeries = new()
     {
@@ -39,7 +55,7 @@ internal sealed class DailyProfileDataset : IReportDataset
         ["targetHigh"] = LoopAnalysisSeries.Target,
     };
 
-    public IReadOnlyList<ReportField> Fields { get; } =
+    public override IReadOnlyList<ReportField> Fields { get; } =
     [
         new("minuteOfDay", "Time of day", ReportFieldKind.TimeOfDay, "min", "Start of the slot, minutes after local midnight."),
         new("glucoseP10", "Glucose P10", ReportFieldKind.Number, ReportField.GlucoseUnit, "10th percentile of the slot's readings, pooled across days.", Color: ChartColor.GlucoseInRange, Aggregate: ReportAggregate.Mean),
@@ -65,7 +81,7 @@ internal sealed class DailyProfileDataset : IReportDataset
             "One sentence that states the slot's glucose figures; the chart shows it for the slot under the pointer.", Companion: true),
     ];
 
-    public ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
+    public override ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
     {
         ReportMark.Band => new ReportLayerBindings
         {
@@ -77,19 +93,18 @@ internal sealed class DailyProfileDataset : IReportDataset
         _ => null,
     };
 
-    public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
 
-    public IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Band, ReportMark.Line, ReportMark.Area];
+    public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Band, ReportMark.Line, ReportMark.Area];
 
-    public TimeSpan DefaultRange => TimeSpan.FromDays(14);
+    public override TimeSpan DefaultRange => TimeSpan.FromDays(14);
 
-    public TimeSpan MaxRange => LoopAnalysisDatasetRun.MaxRange;
+    public override TimeSpan MaxRange => LoopAnalysisDatasetRun.MaxRange;
 
-    public int PointBudget => 288;
+    public override int PointBudget => 288;
 
-    public IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters)
+    public override IEnumerable<(string Field, string Message)> Validate(DailyProfileParameters p)
     {
-        var p = (DailyProfileParameters)parameters;
         if (p.ProfileName is { Length: > LoopAnalysisDatasetParameters.MaxProfileNameLength })
             yield return ("profileName", $"Use {LoopAnalysisDatasetParameters.MaxProfileNameLength} characters or fewer.");
         if (p.DayOfWeek is { } days && days.Distinct().Count() != days.Count)
@@ -98,9 +113,8 @@ internal sealed class DailyProfileDataset : IReportDataset
             yield return error;
     }
 
-    public async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(DailyProfileParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
-        var parameters = (DailyProfileParameters)request.Parameters;
         var dayFilter = parameters.Days;
         if (dayFilter is { NeedsTreatments: true } && !request.HasScope(Scope.TreatmentsRead))
             return DayFilterWithheld("Daily profile", dayFilter);
@@ -135,7 +149,7 @@ internal sealed class DailyProfileDataset : IReportDataset
 
         var readings = report.Primary.Slots.Sum(s => s.Glucose?.N ?? 0);
         if (readings > 0)
-            request.ReadLog.Record("glucose", readings);
+            request.ReadLog.Record(ReportReadCategory.Glucose, readings);
         if (dayFilter is not null && report.Primary.DaySelection is not null)
             request.ReadLog.Record(DayFilterCategory(dayFilter), 0);
         if (report.Primary.Days.Count > 0)
@@ -143,9 +157,9 @@ internal sealed class DailyProfileDataset : IReportDataset
             // Categories by the series served; their slot values are aggregates, so no count is given.
             bool Served(params LoopAnalysisSeries[] series) => series.Any(s => !report.WithheldSeries.Contains(s));
             if (Served(LoopAnalysisSeries.DeliveredBasal, LoopAnalysisSeries.NetLoopCorrection, LoopAnalysisSeries.Iob, LoopAnalysisSeries.Cob))
-                request.ReadLog.Record("treatments", 0);
+                request.ReadLog.Record(ReportReadCategory.Treatments, 0);
             if (Served(LoopAnalysisSeries.ScheduledBasal, LoopAnalysisSeries.Target))
-                request.ReadLog.Record("profiles", 0);
+                request.ReadLog.Record(ReportReadCategory.Profiles, 0);
         }
 
         return new ReportDatasetOutput
@@ -179,9 +193,9 @@ internal sealed class DailyProfileDataset : IReportDataset
     /// </summary>
     internal static string DayFilterCategory(ReportDayFilter days) => days.Kind switch
     {
-        ReportDayKind.Exercise or ReportDayKind.Illness => "state_spans",
-        ReportDayKind.Carbs => "treatments",
-        _ => "glucose",
+        ReportDayKind.Exercise or ReportDayKind.Illness => ReportReadCategory.StateSpans,
+        ReportDayKind.Carbs => ReportReadCategory.Treatments,
+        _ => ReportReadCategory.Glucose,
     };
 
     /// <summary>The panel of a day filter the token cannot read: no data, never every day.</summary>
@@ -223,7 +237,7 @@ internal sealed class DailyProfileDataset : IReportDataset
     private static readonly string[] GlucoseFields = ["glucoseP10|glucoseP25|glucoseP50|glucoseP75|glucoseP90"];
 
     /// <summary>The fields <see cref="SentenceOf"/> is about, as it chose its sentence.</summary>
-    public IReadOnlyList<string>? RowSentenceAbout => GlucoseFields;
+    public override IReadOnlyList<string>? RowSentenceAbout => GlucoseFields;
 
     internal static IReadOnlyList<string>? SentenceAboutOf(DailyProfileResponse report) =>
         !report.Primary.Slots.Any(s => s.Glucose is not null) ? null

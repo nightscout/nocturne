@@ -84,7 +84,7 @@ internal sealed partial class LoopAnalysisService
         var delivery = await DeliveryAsync(common, window, now, ct);
 
         var iobCob = IobCobSeries.Build(
-            iobCalculator, cobCalculator, common.Boluses, carbs, common.TempBasals, delivery.Timeline, delivery.Scheduled,
+            iobCalculator, cobCalculator, common.Boluses, carbs, common.TempBasals, common.Suspensions, delivery.Timeline, delivery.Scheduled,
             DeviceReadings.Of(apsPoints, await pumpTask),
             series.FirstTick, series.LastTick, now, series.IntervalMs, ct);
 

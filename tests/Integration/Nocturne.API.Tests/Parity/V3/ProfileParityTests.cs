@@ -100,6 +100,23 @@ public class ProfileParityTests : ParityTestBase
         await AssertGetParityAsync("/api/v3/profile");
     }
 
+    /// <summary>A store uploaded without <c>dia</c> is served back without it, as Nightscout stores what it is sent.</summary>
+    [Fact]
+    public async Task Search_ProfileUploadedWithoutDia_ReadsBackWithoutIt()
+    {
+        var profile = System.Text.Json.JsonSerializer.SerializeToNode(CreateTestProfile("Day Profile"))!;
+        profile["store"]!["Day Profile"]!.AsObject().Remove("dia");
+        profile["app"] = "AAPS";
+        profile["date"] = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds();
+        profile["utcOffset"] = 0;
+        (await NightscoutV3Client.PostAsJsonAsync("/api/v3/profile", profile)).EnsureSuccessStatusCode();
+        (await NocturneClient.PostAsJsonAsync("/api/v3/profile", profile)).EnsureSuccessStatusCode();
+
+        // Nocturne does not keep a v3 profile's own app, date and utcOffset; this test is about dia.
+        await AssertGetParityAsync(
+            "/api/v3/profile", GetComparisonOptions().WithIgnoredFields("app", "date", "utcOffset"));
+    }
+
     [Fact]
     public async Task Search_MultipleProfiles_ReturnsSameShape()
     {

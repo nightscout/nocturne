@@ -26,6 +26,7 @@ export function glucoseChartLabels(): ChartLabels {
     automatic: "Automatic",
     override: "Override",
     overrides: "Overrides",
+    temporaryTarget: "Temporary target",
     profile: "Profile",
     activity: "Activity",
     sleep: "Sleep",

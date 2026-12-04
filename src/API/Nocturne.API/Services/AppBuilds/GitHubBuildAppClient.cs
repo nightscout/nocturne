@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
+using Nocturne.Core.Models;
 
 namespace Nocturne.API.Services.AppBuilds;
 
@@ -283,7 +284,7 @@ public partial class GitHubBuildAppClient(
             {
                 return await client.SendAsync(request, ct);
             }
-            catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+            catch (Exception ex) when (ex is HttpRequestException || CallerCancellation.IsTimeout(ex, ct))
             {
                 throw new AppBuildException(AppBuildException.GitHubUnavailable);
             }

@@ -1,6 +1,9 @@
+using Nocturne.Core.Clinical.Treatments;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Glucose;
@@ -13,19 +16,21 @@ namespace Nocturne.API.Services.Glucose;
 /// <remarks>
 /// This mirrors <see cref="IPredictionService"/>'s per-instant oref profile
 /// (<c>PredictionService.GetProfileAsync</c>) but resolved across the whole window rather than
-/// at a single anchor. It reuses existing machinery only — <see cref="ITherapyTimelineResolver"/>
-/// for profile/CCP segmentation, the snapshot evaluators for schedule lookup, and
-/// <see cref="ITargetRangeResolver"/> for targets — and introduces no new resolution logic.
+/// at a single anchor. It adds no resolution logic of its own. <see cref="ITherapyTimelineResolver"/>
+/// cuts the window by profile and CCP, the snapshot evaluators look up the schedules,
+/// <see cref="IBasalSegmentService"/> gives the scheduled basal and <see cref="ITargetRangeResolver"/>
+/// gives the targets.
 /// </remarks>
 public interface IProfileSnapshotService
 {
     /// <summary>
-    /// Builds the snapshot covering <c>[now, now + 24h)</c>.
+    /// Builds the snapshot covering <c>[now, now + 24h)</c>; null when no insulin action time is set
+    /// anywhere in it, since oref has nothing to run without one.
     /// </summary>
     /// <param name="profileId">Optional explicit profile name. The device omits it; when null the
     /// active profile is resolved (and honors profile switches inside the window).</param>
     /// <param name="ct">Cancellation token.</param>
-    Task<ProfileSnapshotResponse> BuildAsync(string? profileId, CancellationToken ct = default);
+    Task<ProfileSnapshotResponse?> BuildAsync(string? profileId, CancellationToken ct = default);
 }
 
 /// <inheritdoc />
@@ -34,7 +39,6 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
     private const long WindowMillis = 24L * 60 * 60 * 1000;
     private const long StepMillis = 60_000;
 
-    private const double DefaultBasal = 1.0;
     private const double DefaultSens = 50.0;
     private const double DefaultCarbRatio = 10.0;
     private const double DefaultMinBg = 100.0;
@@ -43,6 +47,7 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
     private const string DefaultCurve = "rapid-acting";
 
     private readonly ITherapyTimelineResolver _timeline;
+    private readonly IBasalSegmentService _basalSegments;
     private readonly ITargetRangeResolver _targetRange;
     private readonly ITherapySettingsResolver _therapySettings;
     private readonly IPatientInsulinRepository _insulins;
@@ -51,6 +56,7 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
 
     public ProfileSnapshotService(
         ITherapyTimelineResolver timeline,
+        IBasalSegmentService basalSegments,
         ITargetRangeResolver targetRange,
         ITherapySettingsResolver therapySettings,
         IPatientInsulinRepository insulins,
@@ -58,6 +64,7 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
         ILogger<ProfileSnapshotService> logger)
     {
         _timeline = timeline;
+        _basalSegments = basalSegments;
         _targetRange = targetRange;
         _therapySettings = therapySettings;
         _insulins = insulins;
@@ -65,51 +72,69 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
         _logger = logger;
     }
 
-    public async Task<ProfileSnapshotResponse> BuildAsync(string? profileId, CancellationToken ct = default)
+    public async Task<ProfileSnapshotResponse?> BuildAsync(string? profileId, CancellationToken ct = default)
     {
         var nowMills = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         var windowEnd = nowMills + WindowMillis;
 
         var bolus = await _insulins.GetPrimaryBolusInsulinAsync(ct);
-        var peak = bolus?.Peak ?? DefaultPeak;
+        var peak = bolus is { Peak: > 0 } ? bolus.Peak : DefaultPeak;
         var curve = bolus?.Curve ?? DefaultCurve;
 
         var response = new ProfileSnapshotResponse { FetchedAtMills = nowMills };
+        var basalSegments = await (profileId is null
+                ? _basalSegments.GetSegmentsAsync(nowMills, windowEnd, ct)
+                : _basalSegments.GetSegmentsAsync(nowMills, windowEnd, profileId, ct))
+            .ToListAsync(ct);
+        var basal = new ScheduledBasal(basalSegments, []);
 
         if (!await _therapySettings.HasDataAsync(ct))
         {
-            response.Segments.Add(new ProfileSnapshotSegment
+            if (await _therapySettings.GetDIAAsync(nowMills, profileId, ct) is not { } dia)
+                return null;
+
+            response.UsesDefaults = true;
+            for (var start = nowMills; start < windowEnd;)
             {
-                StartMills = nowMills,
-                EndMills = windowEnd,
-                Dia = bolus is { Dia: > 0 } ? bolus.Dia : TherapySnapshot.DefaultDia,
-                Basal = DefaultBasal,
-                Sens = DefaultSens,
-                CarbRatio = DefaultCarbRatio,
-                MinBg = DefaultMinBg,
-                MaxBg = DefaultMaxBg,
-                Peak = peak,
-                Curve = curve,
-            });
+                var end = NextBasalChange(basalSegments, basal, start, windowEnd);
+                response.Segments.Add(new ProfileSnapshotSegment
+                {
+                    StartMills = start,
+                    EndMills = end,
+                    Dia = dia,
+                    Basal = basal.At(start) ?? 0,
+                    Sens = DefaultSens,
+                    CarbRatio = DefaultCarbRatio,
+                    MinBg = DefaultMinBg,
+                    MaxBg = DefaultMaxBg,
+                    DefaultTargets = true,
+                    Peak = peak,
+                    Curve = curve,
+                });
+                start = end;
+            }
             return response;
         }
 
         var timeline = await _timeline.BuildAsync(nowMills, windowEnd, profileId, ct);
+        if (timeline.Segments.Any(s => s.Snapshot.Dia is null))
+            return null;
 
         foreach (var segment in timeline.Segments)
         {
             var snap = segment.Snapshot;
-            var targetCache = new Dictionary<int, (double Low, double High)>();
+            var targetCache = new Dictionary<int, Targets>();
 
             var t = segment.StartMills;
             while (t < segment.EndMills)
             {
-                var scalars = await ScalarsAtAsync(snap, t, profileId, targetCache, ct);
+                var scalars = await ScalarsAtAsync(snap, basal, t, profileId, targetCache, ct);
 
-                var tNext = segment.EndMills;
-                for (var c = t + StepMillis; c < segment.EndMills; c += StepMillis)
+                var stretchEnd = NextBasalChange(basalSegments, basal, t, segment.EndMills);
+                var tNext = stretchEnd;
+                for (var c = t + StepMillis; c < stretchEnd; c += StepMillis)
                 {
-                    var probe = await ScalarsAtAsync(snap, c, profileId, targetCache, ct);
+                    var probe = await ScalarsAtAsync(snap, basal, c, profileId, targetCache, ct);
                     if (!probe.Equals(scalars))
                     {
                         tNext = c;
@@ -121,12 +146,13 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
                 {
                     StartMills = t,
                     EndMills = tNext,
-                    Dia = snap.Dia,
+                    Dia = snap.Dia!.Value,
                     Basal = scalars.Basal,
                     Sens = scalars.Sens,
                     CarbRatio = scalars.CarbRatio,
                     MinBg = scalars.MinBg,
                     MaxBg = scalars.MaxBg,
+                    DefaultTargets = scalars.DefaultTargets,
                     Peak = peak,
                     Curve = curve,
                 });
@@ -139,31 +165,53 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
         return response;
     }
 
-    private readonly record struct Scalars(double Sens, double CarbRatio, double Basal, double MinBg, double MaxBg);
+    private readonly record struct Targets(double Low, double High, bool IsDefault);
+
+    /// <summary>Basal is 0 where no schedule is in force, as the server's oref run takes it.</summary>
+    private readonly record struct Scalars(
+        double Sens, double CarbRatio, double Basal, double MinBg, double MaxBg, bool DefaultTargets);
 
     private async Task<Scalars> ScalarsAtAsync(
         TherapySnapshot snap,
+        ScheduledBasal basal,
         long t,
         string? profileId,
-        Dictionary<int, (double Low, double High)> targetCache,
+        Dictionary<int, Targets> targetCache,
         CancellationToken ct)
     {
         var bucket = ScheduleEntryTime.SecondsOfDay(t + snap.CcpTimeshiftMs, snap.Timezone);
         if (!targetCache.TryGetValue(bucket, out var target))
         {
-            var low = await _targetRange.GetLowBGTargetAsync(t, profileId, ct);
-            var high = await _targetRange.GetHighBGTargetAsync(t, profileId, ct);
-            target = (low, high);
+            target = await _targetRange.FindBGTargetRangeAsync(t, profileId, ct) is { } stored
+                ? new Targets(stored.Low, stored.High, false)
+                : DefaultTargets;
             targetCache[bucket] = target;
         }
 
         return new Scalars(
             snap.SensitivityAt(t),
             snap.CarbRatioAt(t),
-            snap.BasalRateAt(t),
+            basal.At(t) ?? 0,
             target.Low,
-            target.High);
+            target.High,
+            target.IsDefault);
     }
+
+    /// <summary>
+    /// The first segment edge after <paramref name="t"/> where the basal sent changes, else <paramref name="limit"/>.
+    /// A 0 U/h entry and no schedule both send 0, so the edge between them is not a change.
+    /// </summary>
+    private static long NextBasalChange(IReadOnlyList<BasalSegment> segments, ScheduledBasal basal, long t, long limit)
+    {
+        var rate = basal.At(t) ?? 0;
+        return segments.SelectMany(s => new[] { s.StartMills, s.EndMills })
+            .Where(edge => edge > t && (basal.At(edge) ?? 0) != rate)
+            .Append(limit)
+            .Min();
+    }
+
+    private static readonly Targets DefaultTargets =
+        new(GlucoseConstants.TargetBottomMgdl, GlucoseConstants.TargetTopMgdl, true);
 
     private static void EnsureContiguous(IReadOnlyList<ProfileSnapshotSegment> segments, long start, long end)
     {

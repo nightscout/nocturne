@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Alerts;
@@ -8,6 +9,8 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services;
+using NoticeSubjectPointer = Nocturne.Core.Models.NoticeSubjectPointer;
+using NotificationSubjectNaming = Nocturne.Core.Models.NotificationSubjectNaming;
 
 namespace Nocturne.Infrastructure.Data.Repositories;
 
@@ -214,6 +217,7 @@ public class SubjectRepository : ISubjectRepository
             // named is decided by EmailAddresses.AreSame below, so no SQL comparison restates it.
             var confirmed = await Subjects(db)
                 .ExcludeDemo()
+                .OfThisServer()
                 .Where(OrphanedSubjectFilter.HoldsConfirmedEmail)
                 .Where(s => s.IsActive && !s.IsSystemSubject && members.Any(m => m.SubjectId == s.Id))
                 .ToListAsync(token);
@@ -235,6 +239,7 @@ public class SubjectRepository : ISubjectRepository
         var liveCodes = LiveCodes(db.LoginCodes, now, SetupOwnerRefusedCodePurposes);
         var candidates = db.Subjects.AsNoTracking()
             .ExcludeDemo()
+            .OfThisServer()
             .Where(s => db.Tenants.Any(t => t.Id == tenantId && t.SetupOwnerSubjectId == s.Id)
                 && !s.IsSystemSubject && s.IsActive
                 && !db.TotpCredentials.Any(t => t.SubjectId == s.Id)
@@ -323,6 +328,7 @@ public class SubjectRepository : ISubjectRepository
 
         var now = Now;
         return await candidates
+            .OfThisServer()
             .Where(s => !s.IsSystemSubject
                 && !db.PasskeyCredentials.Any(c => c.SubjectId == s.Id)
                 && !db.SubjectOidcIdentities.Any(o => o.SubjectId == s.Id)
@@ -467,7 +473,7 @@ public class SubjectRepository : ISubjectRepository
                 .Where(s => s.Id == subjectId && s.EmailConfirmedAt == null && s.Email == storedEmail)
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(x => x.EmailConfirmedAt, at)
-                    .SetProperty(x => x.UpdatedAt, NocturneDbContext.UtcNowAtStoredPrecision()), ct);
+                    .SetProperty(x => x.UpdatedAt, db.NowAtStoredPrecision()), ct);
             if (updated == 1)
             {
                 RefreshTrackedConfirmation(db, subjectId, at);
@@ -495,79 +501,152 @@ public class SubjectRepository : ISubjectRepository
         confirmation.IsModified = false;
     }
 
-    /// <inheritdoc/>
-    public virtual async Task<SubjectChange> DeleteAsync(Guid subjectId, CancellationToken ct)
+    /// <summary>
+    /// Deletes the subject on this repository's unit, inside its owner's commit, and in that commit
+    /// clears its personal data from the three audit trails, leaving the ids that make them a
+    /// pseudonymous record. In <c>auth_audit_log</c> the details go from every row the subject is party
+    /// to. In all three, the client address, and the user agent where the table keeps one, go from every
+    /// row it acted on, in every tenant. They are the actor's, so another subject's on a row about this
+    /// one are kept. <c>actor_name</c> stays on <c>mutation_audit_log</c> and <c>read_access_log</c>, so
+    /// a tenant's owner can still see who changed or read their data. Rows that reference the subject go
+    /// with it by cascade.
+    /// </summary>
+    /// <remarks>
+    /// Refused with <see cref="SubjectChange.LastOwnerOf"/> while an active subject is the last owner of
+    /// any tenant by <c>TenantOwnerFilter.IsLastOwnerAsync</c>, whether or not the tenant has other
+    /// members: the cascade would remove its membership. An inactive subject is never refused, since it
+    /// counts as no owner. The check holds the owner lock of each tenant the subject belongs to, in
+    /// ascending tenant id, until the delete commits.
+    /// <para>
+    /// A team the subject is the only member of is deleted with them. A team with other members is
+    /// refused with <see cref="SubjectChange.LastManagerOf"/> while the subject is its last manager by
+    /// <c>TeamManagerFilter.IsLastManagerAsync</c>. Both hold the manager lock of each team the subject
+    /// belongs to, in ascending team id, until the delete commits.
+    /// </para>
+    /// <para>
+    /// Once nothing refuses it and every lock is held, <paramref name="stopMadeByOn"/> runs for each
+    /// tenant the subject belongs to, with the unit pinned to that tenant, before any membership goes. A
+    /// refused delete runs it for none, so what it stages commits with the delete or not at all.
+    /// </para>
+    /// <para>
+    /// A delete answers <see cref="SubjectChange.Changed.RemovedNotices"/> with the notices it removed
+    /// from other people.
+    /// </para>
+    /// </remarks>
+    /// <param name="subjectId">The subject to delete.</param>
+    /// <param name="evenLastOwner">
+    /// Refuses no last owner, and names the tenants the delete leaves without an owner. Each removed
+    /// membership is audited with the roles and direct permissions it held, whose details then go with
+    /// the account like the rest: anyone can get a session as the demo visitor, so a membership it holds
+    /// must go whatever role it carries.
+    /// </param>
+    /// <param name="stopMadeByOn">Stages and saves the stop of what the subject made on the tenant it is given.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <exception cref="InvalidOperationException">The repository is not over a unit.</exception>
+    public async Task<SubjectDeletionOutcome> DeleteAsync(
+        Guid subjectId, bool evenLastOwner, Func<Guid, CancellationToken, Task> stopMadeByOn, CancellationToken ct)
     {
-        await using var db = await Transactional.CreateAsync(ct);
+        var db = (_unit ?? throw new InvalidOperationException(
+            "A delete that stops what the subject made runs inside the commit of the unit that stages the stop.")).Context;
+        await db.LockSubjectRowAsync(subjectId, ct);
         var entity = await db.Subjects.FirstOrDefaultAsync(s => s.Id == subjectId, ct);
         if (entity is null)
-            return new SubjectChange.NotFound();
+            return new SubjectDeletionOutcome(new SubjectChange.NotFound(), []);
 
-        return await db.Database.CreateExecutionStrategy().ExecuteAsync<SubjectChange>(async () =>
+        IReadOnlyList<LastOwnerTenant> leftWithoutOwner = [];
+        if (evenLastOwner)
         {
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
-            await db.LockSubjectRowAsync(subjectId, ct);
+            leftWithoutOwner = await db.LockTenantsOfSubjectAsync(subjectId, _linkRoute, ct);
+        }
+        else if (entity.IsActive)
+        {
+            var lastOwnerOf = await db.LockTenantsOfSubjectAsync(subjectId, _linkRoute, ct);
+            if (lastOwnerOf.Count > 0)
+                return new SubjectDeletionOutcome(new SubjectChange.LastOwnerOf(lastOwnerOf), []);
+        }
 
-            if (entity.IsActive)
+        var (soleMemberOf, lastManagerOf) = await db.LockTeamsOfSubjectAsync(subjectId, ct);
+        if (lastManagerOf.Count > 0)
+            return new SubjectDeletionOutcome(new SubjectChange.LastManagerOf(lastManagerOf), []);
+
+        await TeamRepository.LockAccessOfTeamsAsync(db, soleMemberOf.Select(t => t.Id).ToList(), ct);
+        var ofSubject = db.TenantMembers.Where(m => m.SubjectId == subjectId);
+        var memberships = await (evenLastOwner ? ofSubject.Include(m => m.MemberRoles) : ofSubject).ToListAsync(ct);
+        await db.LockMembershipsAsync(memberships.Select(m => (m.TenantId, m.SubjectId)), ct);
+
+        // Stopped only once every lock is held: a write that takes one of them before it caps what the
+        // subject made then waits for the delete instead of holding a row the delete waits for.
+        var trackedBefore = db.ChangeTracker.Entries().Select(e => e.Entity).ToHashSet(ReferenceEqualityComparer.Instance);
+        foreach (var tenantId in memberships.Select(m => m.TenantId).Distinct().Order())
+        {
+            await db.InTenantForTransactionAsync(tenantId, async token =>
             {
-                var lastOwnerOf = await db.LockTenantsOfSubjectAsync(subjectId, _linkRoute, ct);
-                if (lastOwnerOf.Count > 0)
-                    return new SubjectChange.LastOwnerOf(lastOwnerOf);
-            }
+                await stopMadeByOn(tenantId, token);
+                return true;
+            }, ct);
+        }
 
-            var (soleMemberOf, lastManagerOf) = await db.LockTeamsOfSubjectAsync(subjectId, ct);
-            if (lastManagerOf.Count > 0)
-                return new SubjectChange.LastManagerOf(lastManagerOf);
+        // Row level security hides each stopped row once its tenant is no longer pinned. Left
+        // tracked, the subject's removal below would clear or delete them itself and find no row;
+        // the foreign keys do it instead.
+        foreach (var entry in db.ChangeTracker.Entries().Where(e => !trackedBefore.Contains(e.Entity)).ToList())
+            entry.State = EntityState.Detached;
 
-            // Removed here rather than by the subject's cascade so each membership leaves its removed
-            // row; saved before the scrub below, which then clears that row's details like the rest.
-            // The teams are staged after that save, so their rows keep their details.
-            await TeamRepository.LockAccessOfTeamsAsync(db, soleMemberOf.Select(t => t.Id).ToList(), ct);
-            var memberships = await db.TenantMembers.Where(m => m.SubjectId == subjectId).ToListAsync(ct);
-            await db.LockMembershipsAsync(memberships.Select(m => (m.TenantId, m.SubjectId)), ct);
-            foreach (var membership in memberships)
+        // Removed here rather than by the subject's cascade so each membership leaves its removed
+        // row; saved before the scrub below, which then clears that row's details like the rest.
+        // The teams are staged after that save, so their rows keep their details.
+        foreach (var membership in memberships)
+        {
+            if (evenLastOwner)
+                await TenantMembershipRepository.StageRemoveAsync(db, membership, MembershipEndHow.System, ct);
+            else
                 await MembershipReasons.RemoveMemberAsync(db, membership, MembershipEndHow.AccountDeleted, ct);
-            await db.SaveChangesAsync(ct);
+        }
+        await db.SaveChangesAsync(ct);
 
-            foreach (var team in soleMemberOf)
-                await TeamRepository.RemoveAsync(db, team, ct);
+        foreach (var team in soleMemberOf)
+            await TeamRepository.RemoveAsync(db, team, ct);
 
-            // One statement per column set: the audit trail of a long-lived subject is every
-            // sign-in it ever made, which is not loaded into the tracker to null two columns.
-            await db.AuthAuditLog
-                .Where(a => a.ActorSubjectId == subjectId)
-                .ExecuteUpdateAsync(s => s
-                    .SetProperty(a => a.IpAddress, (string?)null)
-                    .SetProperty(a => a.UserAgent, (string?)null), ct);
-            await db.AuthAuditLog
-                .Where(a => a.TargetSubjectId == subjectId || a.ActorSubjectId == subjectId)
-                .ExecuteUpdateAsync(s => s.SetProperty(a => a.DetailsJson, (string?)null), ct);
+        // One statement per column set: the audit trail of a long-lived subject is every
+        // sign-in it ever made, which is not loaded into the tracker to null two columns.
+        await db.AuthAuditLog
+            .Where(a => a.ActorSubjectId == subjectId)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(a => a.IpAddress, (string?)null)
+                .SetProperty(a => a.UserAgent, (string?)null), ct);
+        await db.AuthAuditLog
+            .Where(a => a.TargetSubjectId == subjectId || a.ActorSubjectId == subjectId)
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.DetailsJson, (string?)null), ct);
 
-            db.Subjects.Remove(entity);
-            await db.SaveChangesAsync(ct);
+        db.Subjects.Remove(entity);
+        await db.SaveChangesAsync(ct);
 
-            await ScrubTenantRowsAsync(db, subjectId, ct);
-
-            await tx.CommitAsync(ct);
-            return new SubjectChange.Changed();
-        });
+        var removed = await ScrubTenantRowsAsync(db, subjectId, ct);
+        return new SubjectDeletionOutcome(new SubjectChange.Changed { RemovedNotices = removed }, leftWithoutOwner);
     }
 
     /// <summary>
     /// Clears the subject's client address and user agent from the audit trail of every tenant, not
     /// only those it still belongs to: a member removed earlier, or a platform admin who never
     /// joined, has rows there too. Removes the subject's membership requests there as well, which
-    /// carry its own message and would otherwise sit in an owner's list naming no one.
+    /// carry its own message and would otherwise sit in an owner's list naming no one, the notices
+    /// <see cref="NotificationSubjectNaming"/> declares as naming the subject, and the notices the
+    /// subject held, which nobody can read once it is gone. Returns the removed notices someone else
+    /// held. The subject's own are left out: its sessions end with the account.
     /// </summary>
     /// <remarks>
-    /// Both tables force row level security, so each tenant's statements run with its id set local
-    /// to the transaction, which the commit discards. The tenant query filter reads the context's
-    /// tenant, so it is lifted and the tenant named in the predicate. Runs after the subject delete,
-    /// so the last tenant set governs no other statement.
+    /// Every table the loop writes forces row level security, so each tenant's statements run with its
+    /// id set local to the transaction, which the commit discards. The tenant query filter reads the
+    /// context's tenant, so it is lifted and the tenant named in the predicate. The notice delete also
+    /// lifts the member history clamp, which would otherwise hide the older notices from it. Runs after
+    /// the subject delete, so the last tenant set governs no other statement. Only PostgreSQL translates
+    /// the metadata match (<see cref="NamedInMetadata"/>); the other providers serve tests.
     /// </remarks>
-    private static async Task ScrubTenantRowsAsync(NocturneDbContext db, Guid subjectId, CancellationToken ct)
+    private static async Task<List<RemovedNotice>> ScrubTenantRowsAsync(NocturneDbContext db, Guid subjectId, CancellationToken ct)
     {
         var tenantIds = await db.Tenants.AsNoTracking().Select(t => t.Id).ToListAsync(ct);
+        var subjectKey = subjectId.ToString();
+        var removed = new List<RemovedNotice>();
         foreach (var tenantId in tenantIds)
         {
             if (db.Database.IsNpgsql())
@@ -586,12 +665,61 @@ public class SubjectRepository : ISubjectRepository
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(a => a.IpAddress, (string?)null)
                     .SetProperty(a => a.UserAgent, (string?)null), ct);
-            await db.MembershipRequests
+
+            var requests = db.MembershipRequests
                 .IgnoreQueryFilters([NocturneDbContext.TenantFilterKey])
-                .Where(r => r.TenantId == tenantId && r.SubjectId == subjectId)
-                .ExecuteDeleteAsync(ct);
+                .Where(r => r.TenantId == tenantId && r.SubjectId == subjectId);
+            var requestIds = (await requests.Select(r => r.Id).ToListAsync(ct)).Select(id => id.ToString()).ToList();
+            var tenantNotices = db.InAppNotifications
+                .IgnoreQueryFilters([NocturneDbContext.TenantFilterKey])
+                .Where(n => n.TenantId == tenantId);
+            var named = tenantNotices
+                .Where(n => n.UserId == subjectKey
+                    || (n.SourceId != null
+                        && NotificationSubjectNaming.PointingAtRequests.Contains(n.Type)
+                        && requestIds.Contains(n.SourceId)));
+            var othersHeld = await db.WriteWithHistoryClampLiftedAsync(
+                async token =>
+                {
+                    var held = await RemoveNoticesAsync(named, subjectKey, token);
+                    if (db.Database.IsNpgsql())
+                        held.AddRange(await RemoveNoticesAsync(NamedInMetadata(tenantNotices, subjectId), subjectKey, token));
+                    return held;
+                },
+                ct);
+            removed.AddRange(othersHeld.Select(n => new RemovedNotice(tenantId, n.UserId, InAppNotificationMapper.ToDomain(n).ToDto())));
+            await requests.ExecuteDeleteAsync(ct);
         }
+
+        return removed;
     }
+
+    /// <summary>
+    /// Deletes <paramref name="notices"/> by the ids read, so every notice deleted is reported, and
+    /// returns those someone other than <paramref name="subjectKey"/> held.
+    /// </summary>
+    private static async Task<List<InAppNotificationEntity>> RemoveNoticesAsync(
+        IQueryable<InAppNotificationEntity> notices, string subjectKey, CancellationToken ct)
+    {
+        var read = await notices.AsNoTracking().ToListAsync(ct);
+        var ids = read.Select(n => n.Id).ToList();
+        await notices.Where(n => ids.Contains(n.Id)).ExecuteDeleteAsync(ct);
+        return read.Where(n => n.UserId != subjectKey).ToList();
+    }
+
+    /// <summary>The <see cref="NoticeSubjectPointer.MetadataSubject"/> notices whose metadata names <paramref name="subjectId"/>.</summary>
+    private static IQueryable<InAppNotificationEntity> NamedInMetadata(
+        IQueryable<InAppNotificationEntity> notices, Guid subjectId)
+    {
+        var member = MetadataProbe(NotificationSubjectNaming.MemberSubjectIdKey, subjectId);
+        var adder = MetadataProbe(NotificationSubjectNaming.AddedBySubjectIdKey, subjectId);
+        return notices.Where(n => NotificationSubjectNaming.PointingAtMetadata.Contains(n.Type)
+            && n.MetadataJson != null
+            && (EF.Functions.JsonContains(n.MetadataJson, member) || EF.Functions.JsonContains(n.MetadataJson, adder)));
+    }
+
+    private static string MetadataProbe(string key, Guid subjectId) =>
+        JsonSerializer.Serialize(new Dictionary<string, string> { [key] = subjectId.ToString() });
 
     /// <inheritdoc/>
     public virtual async Task<bool?> IsDemoSubjectAsync(Guid subjectId, CancellationToken ct)
@@ -609,7 +737,7 @@ public class SubjectRepository : ISubjectRepository
         await using var lease = await OpenAsync(ct);
         return await lease.Context.Subjects.AsNoTracking()
             .Where(s => s.Id == subjectId)
-            .Select(s => s.IsPlatformAdmin && s.IsActive)
+            .Select(s => s.IsPlatformAdmin && s.IsActive && AccountOfThisServer.Is(s.Kind))
             .FirstOrDefaultAsync(ct);
     }
 
@@ -617,14 +745,14 @@ public class SubjectRepository : ISubjectRepository
     public virtual async Task<bool> AnyPlatformAdminAsync(CancellationToken ct)
     {
         await using var db = await Pinnable.CreatePlatformAsync(ct);
-        return await db.Subjects.AnyAsync(s => s.IsPlatformAdmin, ct);
+        return await PlatformAdmins(db).AnyAsync(ct);
     }
 
     /// <inheritdoc/>
     public virtual async Task<int> CountPlatformAdminsAsync(CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
-        return await lease.Context.Subjects.CountAsync(s => s.IsPlatformAdmin, ct);
+        return await PlatformAdmins(lease.Context).CountAsync(ct);
     }
 
     /// <inheritdoc/>
@@ -635,7 +763,7 @@ public class SubjectRepository : ISubjectRepository
 
         await using var db = await Pinnable.CreatePlatformAsync(ct);
         var ids = subjectIds.ToList();
-        var subjects = await db.Subjects.Where(s => ids.Contains(s.Id)).ToListAsync(ct);
+        var subjects = await db.Subjects.OfThisServer().Where(s => ids.Contains(s.Id)).ToListAsync(ct);
         foreach (var subject in subjects)
             subject.IsPlatformAdmin = true;
 
@@ -677,7 +805,7 @@ public class SubjectRepository : ISubjectRepository
     /// </summary>
     private async Task<List<SubjectEntity>?> LoadStrandedPlatformAdminsAsync(NocturneDbContext db, CancellationToken ct)
     {
-        var admins = db.Subjects.Where(s => s.IsPlatformAdmin);
+        var admins = PlatformAdmins(db);
         var reachable = admins.WhoCanSignIn(db, _linkRoute, db.SubjectOidcIdentities);
         if (await reachable.AnyAsync(ct))
             return null;
@@ -691,6 +819,13 @@ public class SubjectRepository : ISubjectRepository
 
         return stranded;
     }
+
+    /// <summary>
+    /// The subjects flagged platform admin that may act as one: accounts of this server only, as
+    /// <see cref="SubjectSignInState.IsActivePlatformAdmin"/> reads a loaded row.
+    /// </summary>
+    private static IQueryable<SubjectEntity> PlatformAdmins(NocturneDbContext db) =>
+        db.Subjects.OfThisServer().Where(s => s.IsPlatformAdmin);
 
     /// <summary>
     /// Whether the subject holds an unredeemed, unexpired recovery code or recovery session on any
@@ -719,7 +854,7 @@ public class SubjectRepository : ISubjectRepository
         await using var db = await Pinnable.CreateForSubjectAsync(subjectId, ct);
         return await db.Subjects.AsNoTracking()
             .Where(s => s.Id == subjectId)
-            .Select(s => new SubjectSignInState(s.IsActive, s.IsPlatformAdmin))
+            .Select(s => new SubjectSignInState(s.IsActive, s.IsPlatformAdmin, s.Kind))
             .FirstOrDefaultAsync(ct);
     }
 
@@ -864,6 +999,10 @@ public class SubjectRepository : ISubjectRepository
         {
             db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            // The membership it adds names the holder, so the holder's row comes before the setup and
+            // membership locks (MembershipLock): a deletion of the holder either finishes first, and the
+            // retry finds no holder, or waits for this commit.
+            await db.LockSubjectRowSharedAsync(holderId, ct);
 
             var tenantId = await db.Tenants.AsNoTracking()
                 .Where(t => t.Slug == tenantSlug).Select(t => (Guid?)t.Id).FirstOrDefaultAsync(ct);
@@ -929,7 +1068,7 @@ public class SubjectRepository : ISubjectRepository
 
     /// <summary>The subjects <see cref="ISubjectRepository.AdoptForSetupAsync"/> may adopt for <paramref name="identityId"/>.</summary>
     private static IQueryable<SubjectEntity> AdoptableBySetup(NocturneDbContext db, Guid identityId) =>
-        db.Subjects.Where(s => s.IsActive && !s.IsSystemSubject && !s.IsDemoSubject && !s.IsPlatformAdmin
+        db.Subjects.OfThisServer().Where(s => s.IsActive && !s.IsSystemSubject && !s.IsDemoSubject && !s.IsPlatformAdmin
             && !db.TenantMembers.Any(m => m.SubjectId == s.Id)
             && !db.PasskeyCredentials.Any(c => c.SubjectId == s.Id)
             && !db.TotpCredentials.Any(t => t.SubjectId == s.Id)
@@ -988,9 +1127,11 @@ public class SubjectRepository : ISubjectRepository
     /// Every table with a foreign key to <c>subjects</c> is named here or in
     /// <see cref="TenantRowsNaming"/>, and a caller reads both in one transaction, except
     /// <c>tenants.setup_owner_subject_id</c>, which the delete sets to null: a subject that record
-    /// names is one the owner step made, and deleting it ends the record.
-    /// <c>SubjectForeignKeyCoverageTests</c> fails on a foreign key that neither names nor that
-    /// exception covers. The team tables other than <c>team_tenant_access</c> carry no tenant, so they
+    /// names is one the owner step made, and deleting it ends the record; and <c>flag_rules.subject_id</c>,
+    /// whose rows only their owner's own sign-in makes and whose strict subject pin hides them from this
+    /// unpinned context.
+    /// <c>SubjectForeignKeyCoverageTests</c> fails on a foreign key that neither names nor those
+    /// exceptions cover. The team tables other than <c>team_tenant_access</c> carry no tenant, so they
     /// are read here.
     /// </summary>
     internal static IQueryable<SubjectEntity> Unclaimed(NocturneDbContext db, Guid? identityId, Guid? ownerOf)
@@ -999,7 +1140,7 @@ public class SubjectRepository : ISubjectRepository
             ? db.SubjectOidcIdentities.Where(o => o.Id != kept)
             : db.SubjectOidcIdentities;
 
-        var unclaimed = db.Subjects.Where(s => s.IsActive && !s.IsSystemSubject && !s.IsDemoSubject && !s.IsPlatformAdmin
+        var unclaimed = db.Subjects.OfThisServer().Where(s => s.IsActive && !s.IsSystemSubject && !s.IsDemoSubject && !s.IsPlatformAdmin
             && s.LastLoginAt == null
             && !otherIdentities.Any(o => o.SubjectId == s.Id)
             && !db.PasskeyCredentials.Any(c => c.SubjectId == s.Id)
@@ -1079,8 +1220,13 @@ public class SubjectRepository : ISubjectRepository
         yield return db.ClientDevices.IgnoreQueryFilters().Where(d => d.TenantId == tenantId && d.SubjectId == subjectId).Select(d => d.Id);
         yield return db.OAuthDeviceCodes.IgnoreQueryFilters().Where(c => c.TenantId == tenantId && c.SubjectId == subjectId).Select(c => c.Id);
         yield return db.AlertInvites.IgnoreQueryFilters().Where(i => i.TenantId == tenantId && (i.CreatedBy == subjectId || i.UsedBy == subjectId)).Select(i => i.Id);
-        yield return db.AlertExcursionReceipts.IgnoreQueryFilters().Where(r => r.TenantId == tenantId && r.ActorKind == AlertReceiptActorKind.Member && r.ActorId == subjectId).Select(r => r.Id);
+        yield return db.AlertExcursionEvents.IgnoreQueryFilters().Where(e => e.TenantId == tenantId && e.ActorKind == AlertActorKind.Member && e.ActorId == subjectId).Select(e => e.Id);
+        yield return db.AlertExcursionReceipts.IgnoreQueryFilters().Where(r => r.TenantId == tenantId && r.ActorKind == AlertActorKind.Member && r.ActorId == subjectId).Select(r => r.Id);
         yield return db.TeamTenantAccess.Where(a => a.TenantId == tenantId && a.ApprovedBySubjectId == subjectId).Select(a => a.Id);
+        yield return db.TeamSiteDeclines.Where(d => d.TeamTenantAccess!.TenantId == tenantId && d.SubjectId == subjectId).Select(d => d.Id);
+        yield return db.TeamSiteBlocks.Where(b => b.TenantId == tenantId && (b.SubjectId == subjectId || b.CreatedBySubjectId == subjectId)).Select(b => b.Id);
+        yield return db.Goals.IgnoreQueryFilters().Where(g => g.TenantId == tenantId && (g.ProposedBy == subjectId || g.AgreedBy == subjectId)).Select(g => g.Id);
+        yield return db.GoalEvents.IgnoreQueryFilters().Where(e => e.TenantId == tenantId && e.SubjectId == subjectId).Select(e => e.Id);
     }
 
     /// <inheritdoc/>

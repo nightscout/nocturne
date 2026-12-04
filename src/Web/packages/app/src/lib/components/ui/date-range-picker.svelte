@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { daysText } from "#lib/utils/count-phrases.svelte.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { getLocalTimeZone, parseDate, today } from "@internationalized/date";
   import type { DateRange } from "bits-ui";
@@ -215,7 +216,10 @@
     >
       {#each [1, 3, 7, 14, 30, 90] as daysOption (daysOption)}
         <ToggleGroup.Item value={daysOption.toString()}>
-          {daysOption}d<span class="sr-only">, {daysOption === 1 ? "today" : `last ${daysOption} days`}</span>
+          {daysOption}d
+          <span class="sr-only">
+            , {daysOption === 1 ? "today" : `last ${daysText(daysOption)}`}
+          </span>
         </ToggleGroup.Item>
       {/each}
     </ToggleGroup.Root>

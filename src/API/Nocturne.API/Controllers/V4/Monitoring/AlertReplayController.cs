@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models.Alerts;
@@ -39,7 +40,6 @@ public class AlertReplayController : ControllerBase
     [RemoteCommand]
     [ProducesResponseType(typeof(AlertReplayResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<AlertReplayResult>> Replay(
         [FromBody] AlertReplayRequest request, CancellationToken ct)
     {
@@ -51,7 +51,7 @@ public class AlertReplayController : ControllerBase
         }
         catch (ReplayWindowTooLargeException ex)
         {
-            return Problem(detail: ex.Message, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(ex.Message);
         }
         catch (ReplayStepLimitException ex)
         {
@@ -68,7 +68,6 @@ public class AlertReplayController : ControllerBase
     [RemoteCommand]
     [ProducesResponseType(typeof(AlertReplayResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<AlertReplayResult>> ReplayDryRun(
         [FromBody] AlertReplayDryRunRequest request, CancellationToken ct)
     {
@@ -82,7 +81,7 @@ public class AlertReplayController : ControllerBase
         }
         catch (ReplayWindowTooLargeException ex)
         {
-            return Problem(detail: ex.Message, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(ex.Message);
         }
         catch (ReplayStepLimitException ex)
         {
@@ -98,7 +97,6 @@ public class AlertReplayController : ControllerBase
     [RemoteCommand]
     [ProducesResponseType(typeof(AlertFiringSearchResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<AlertFiringSearchResult>> FindFirings(
         [FromBody] AlertFiringSearchRequest request, CancellationToken ct)
     {
@@ -114,9 +112,8 @@ public class AlertReplayController : ControllerBase
         }
     }
 
-    /// <summary>A 422 naming the rule the replay stopped at.</summary>
-    private ObjectResult StepLimit(ReplayStepLimitException ex) =>
-        Problem(detail: ex.Message, statusCode: 422, title: "Unprocessable Entity");
+    /// <summary>A 400 naming the rule the replay stopped at.</summary>
+    private ObjectResult StepLimit(ReplayStepLimitException ex) => this.BadRequestProblem(ex.Message);
 
     /// <summary>
     /// A 400 for an <c>on_unknown</c> naming none of <see cref="AlertRuleOnUnknown"/>, or a
@@ -125,9 +122,9 @@ public class AlertReplayController : ControllerBase
     private ObjectResult? Invalid(ReplayRuleDefinition rule)
     {
         if (rule.OnUnknown is not null && !AlertRuleOnUnknown.IsKnown(rule.OnUnknown))
-            return Problem(detail: AlertRuleOnUnknown.InvalidMessage, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(AlertRuleOnUnknown.InvalidMessage);
         if (!AlertRuleGlucoseFreshness.IsValid(rule.GlucoseFreshnessMinutes))
-            return Problem(detail: AlertRuleGlucoseFreshness.InvalidMessage, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(AlertRuleGlucoseFreshness.InvalidMessage);
         return null;
     }
 

@@ -24,6 +24,7 @@ const DATA_SOURCE_DISPLAY_NAMES: Record<string, string> = {
   aaps: "AndroidAPS",
   iaps: "iAPS",
   trio: "Trio",
+  rockit: "Rockit",
 
   // Manual entry
   manual: "Manual entry",

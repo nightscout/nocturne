@@ -341,40 +341,25 @@ export const signInWithAuthenticator = form(
 );
 
 /**
- * Set auth cookies after successful passkey login.
- * Called from the client after the passkey completion endpoint returns tokens.
- *
- * The passkey completion API response already sets auth cookies on the browser
- * via Set-Cookie headers (with the correct Domain attribute). This command
- * validates the session server-side so that propagateAuthCookies can forward
- * any rotated tokens with the proper domain, avoiding duplicate cookies that
- * would cause stale/revoked tokens to linger on the parent domain.
+ * Validates the session a passkey sign-in has just opened, after the passkey completion endpoint
+ * answered. Takes no input: the browser already holds the auth cookies, set by that endpoint's
+ * Set-Cookie headers with the correct Domain attribute. Reading the session here lets
+ * propagateAuthCookies forward any rotated tokens with the same domain, so a stale or revoked
+ * token does not linger on the parent domain. Answers whether the session is authenticated.
  */
-export const setAuthCookies = command(
-  z.object({
-    accessToken: z.string(),
-    refreshToken: z.string().optional(),
-    expiresIn: z.number().optional(),
-    refreshExpiresIn: z.number().optional(),
-  }),
-  async () => {
-    const event = getRequestEvent();
-    if (!event) {
-      return { success: false };
-    }
-
-    // The browser already has auth cookies from the passkey API's Set-Cookie
-    // headers (forwarded through YARP). Calling getSession() validates the
-    // session and lets propagateAuthCookies forward any Set-Cookie headers
-    // from the API with the correct Domain attribute.
-    const api = getApiClient();
-    try {
-      const session = await api.oidc.getSession();
-      return { success: session?.isAuthenticated ?? false };
-    } catch {
-      // A session that will not validate is the answer, not an error to report:
-      // the caller's next step is to sign in either way.
-      return { success: false };
-    }
+export const setAuthCookies = command(async () => {
+  const event = getRequestEvent();
+  if (!event) {
+    return { success: false };
   }
-);
+
+  const api = getApiClient();
+  try {
+    const session = await api.oidc.getSession();
+    return { success: session?.isAuthenticated ?? false };
+  } catch {
+    // A session that will not validate is the answer, not an error to report:
+    // the caller's next step is to sign in either way.
+    return { success: false };
+  }
+});

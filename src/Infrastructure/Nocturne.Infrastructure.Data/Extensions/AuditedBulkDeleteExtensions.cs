@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Interceptors;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
 
@@ -67,12 +68,6 @@ public static class AuditedBulkDeleteExtensions
     /// invalidation, and materializing a source's whole history is what this cap exists to prevent.
     /// </summary>
     public const int BroadcastMaterializationCap = 500;
-
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = false,
-        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
-    };
 
     /// <summary>What a <c>bulk_delete</c> or <c>allow_reimport</c> summary row records in place of per-row snapshots.</summary>
     private readonly record struct BulkSummary(int Count, string Scope);
@@ -144,8 +139,8 @@ public static class AuditedBulkDeleteExtensions
     /// The key the delete was issued against (e.g. <c>data_source=dexcom-connector</c>), recorded on
     /// the summary row — without it the row cannot say which records it covered.
     /// </param>
-    /// <param name="ct">The cancellation token.</param>
     /// <param name="duplicates">What happens to the other copies in the deleted rows' duplicate groups.</param>
+    /// <param name="ct">The cancellation token.</param>
     /// <returns>
     /// The number of records soft-deleted that the caller's history clamp shows it. The summary row
     /// counts every record deleted.
@@ -155,21 +150,20 @@ public static class AuditedBulkDeleteExtensions
         IQueryable<T> query,
         IAuditContext? auditContext,
         string scope,
-        CancellationToken ct = default,
-        DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor) where T : class, ISoftDeletable
+        DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor,
+        CancellationToken ct = default) where T : class, ISoftDeletable
     {
-        var (deleted, _) = await context.ExecuteInTransactionAsync(
+        return await context.ExecuteInTransactionJudgedByCommitAsync(
             async token =>
             {
                 var deletedAt = await HistoryHorizon.StampAsync(context, token);
                 var (rows, hidden) = await ScopeAsync(context, query, duplicates, token);
                 var deleted = await SoftDeleteRowsAsync(context, rows, hidden, auditContext, deletedAt, duplicates, token);
                 await WriteBulkDeleteSummaryAsync<T>(context, deleted.Count + deleted.Hidden, scope, auditContext, token);
-                return (count: deleted.Count, deletedAt);
+                return deleted.Count;
             },
-            (attempt, token) => SoftDeleteLandedAsync<T>(context, attempt.count, attempt.deletedAt, token),
+            standsWithoutCheck: _ => false,
             ct: ct);
-        return deleted;
     }
 
     /// <summary>
@@ -181,10 +175,10 @@ public static class AuditedBulkDeleteExtensions
         IQueryable<T> query,
         IAuditContext? auditContext,
         string scope,
-        CancellationToken ct = default,
-        DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor) where T : class, IAuditable, ISoftDeletable
+        DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor,
+        CancellationToken ct = default) where T : class, IAuditable, ISoftDeletable
     {
-        var result = await context.AuditedSoftDeleteWithEntitiesAsync(query, auditContext, scope, ct, duplicates);
+        var result = await context.AuditedSoftDeleteWithEntitiesAsync(query, auditContext, scope, duplicates, ct);
         return new AuditedSoftDeleteResult<Guid>(
             result.Count, result.Entities.Select(IdOf).ToList(), result.Promoted);
     }
@@ -205,10 +199,10 @@ public static class AuditedBulkDeleteExtensions
         IQueryable<T> query,
         IAuditContext? auditContext,
         string scope,
-        CancellationToken ct = default,
-        DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor) where T : class, IAuditable, ISoftDeletable
+        DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor,
+        CancellationToken ct = default) where T : class, IAuditable, ISoftDeletable
     {
-        var (result, _) = await context.ExecuteInTransactionAsync(async token =>
+        return await context.ExecuteInTransactionJudgedByCommitAsync(async token =>
         {
             var deletedAt = await HistoryHorizon.StampAsync(context, token);
             var (rows, hidden) = await ScopeAsync(context, query, duplicates, token);
@@ -241,26 +235,10 @@ public static class AuditedBulkDeleteExtensions
             if (collapsed)
                 await WriteBulkDeleteSummaryAsync<T>(context, deleted.Count + deleted.Hidden, scope, auditContext, token);
 
-            return (Result: new AuditedSoftDeleteResult<T>(deleted.Count, records, deleted.Promoted), DeletedAt: deletedAt);
+            return new AuditedSoftDeleteResult<T>(deleted.Count, records, deleted.Promoted);
         },
-        (attempt, token) => SoftDeleteLandedAsync<T>(context, attempt.Result.Count, attempt.DeletedAt, token),
+        standsWithoutCheck: _ => false,
         ct: ct);
-        return result;
-    }
-
-    /// <summary>
-    /// Whether a soft delete whose commit reported failure landed: its rows carry its stamp, taken by
-    /// <see cref="HistoryHorizon.StampAsync"/> at the precision it is stored at, so that it compares
-    /// equal to the stored one. With nothing deleted there is nothing to report, and the work runs again.
-    /// </summary>
-    private static async Task<bool> SoftDeleteLandedAsync<T>(
-        NocturneDbContext context, int count, DateTime deletedAt, CancellationToken ct)
-        where T : class, ISoftDeletable
-    {
-        if (count == 0)
-            return false;
-        return await context.Set<T>().IncludingDeleted()
-            .AnyAsync(e => e.DeletedAt == deletedAt, ct);
     }
 
     /// <summary>
@@ -334,7 +312,7 @@ public static class AuditedBulkDeleteExtensions
 
         List<Guid> written = [.. ids, .. hidden];
         if (typeof(T) == typeof(StateSpanEntity))
-            await context.ClearSupersededByAsync(written, ct);
+            await context.ReopenSupersededAsync(written, StateSpanSupersessionExtensions.ReleaseCause.Deleted, ct);
 
         IReadOnlyList<Guid> promoted = recordType is { } type && duplicates == DuplicateDelete.PromoteSurvivor
             ? await DuplicateGroupPrimaries.RepointAwayFromAsync(
@@ -458,17 +436,18 @@ public static class AuditedBulkDeleteExtensions
         context.Set<MutationAuditLogEntity>().Add(MutationAuditLogEntity.Create(
             context.TenantId,
             auditContext,
-            AuditEntityTypeName<T>(),
+            MutationAuditInterceptor.EntityName(typeof(T)),
             null,
             action,
-            JsonSerializer.Serialize(new BulkSummary(count, scope), JsonOptions),
-            DateTime.UtcNow));
+            JsonSerializer.Serialize(new BulkSummary(count, scope), MutationAuditInterceptor.JsonOptions),
+            context.NowAtStoredPrecision()));
 
         await context.SaveChangesAsync(ct);
     }
 
     /// <summary>
-    /// Builds one "delete" audit row per affected record, snapshotting its current values.
+    /// Builds one "delete" audit row per affected record, snapshotting its stored values as
+    /// <see cref="MutationAuditInterceptor.BuildDeleteSnapshot"/> records them.
     /// Returns an empty list for system/unattributed mutations: these helpers write audit rows
     /// themselves rather than through <c>MutationAuditInterceptor</c>, so they have to apply the
     /// same skip — a connector's reconcile sweep is high-volume and has no human actor, and
@@ -479,44 +458,29 @@ public static class AuditedBulkDeleteExtensions
         List<T> affectedRecords,
         IAuditContext? auditContext) where T : class, IAuditable
     {
+        if (AuditedEntityIds.IsHashed(typeof(T)))
+            throw new InvalidOperationException(
+                $"{typeof(T).Name} audit rows record a keyed hash of the id, which the bulk delete helpers do not write.");
+
         if (auditContext.IsSystemMutation())
             return [];
 
-        var now = DateTime.UtcNow;
-        var entityTypeName = AuditEntityTypeName<T>();
+        var now = context.NowAtStoredPrecision();
+        var entityTypeName = MutationAuditInterceptor.EntityName(typeof(T));
 
         return affectedRecords.Select(record =>
         {
             var entry = context.Entry(record);
-            var snapshot = new Dictionary<string, object?>();
-
-            foreach (var prop in entry.Properties)
-            {
-                if (prop.Metadata.IsPrimaryKey())
-                    continue;
-
-                var property = typeof(T).GetProperty(prop.Metadata.Name,
-                    BindingFlags.Public | BindingFlags.Instance);
-
-                if (property?.GetCustomAttribute<AuditIgnoredAttribute>() is not null)
-                    continue;
-
-                var isRedacted = property?.GetCustomAttribute<AuditRedactedAttribute>() is not null;
-                snapshot[prop.Metadata.Name] = isRedacted ? "[redacted]" : prop.CurrentValue;
-            }
-
             return MutationAuditLogEntity.Create(
                 context.TenantId,
                 auditContext,
                 entityTypeName,
-                (Guid)entry.Property("Id").CurrentValue!,
+                MutationAuditInterceptor.GetEntityId(entry),
                 "delete",
-                JsonSerializer.Serialize(snapshot, JsonOptions),
+                MutationAuditInterceptor.BuildDeleteSnapshot(entry),
                 now);
         }).ToList();
     }
-
-    private static string AuditEntityTypeName<T>() => typeof(T).Name.Replace("Entity", "");
 
     private static readonly ConcurrentDictionary<Type, PropertyInfo> IdProperties = new();
 

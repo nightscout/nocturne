@@ -9,7 +9,7 @@ public class OrefProfile
 {
     /// <summary>Duration of insulin action in hours</summary>
     [JsonPropertyName("dia")]
-    public double Dia { get; set; } = 3.0;
+    public required double Dia { get; set; }
 
     /// <summary>Current basal rate (U/hr)</summary>
     [JsonPropertyName("currentBasal")]
@@ -185,7 +185,7 @@ public class DetermineBasalInputs
     public IobData IobData { get; set; } = new();
 
     [JsonPropertyName("profile")]
-    public OrefProfile Profile { get; set; } = new();
+    public required OrefProfile Profile { get; set; }
 
     [JsonPropertyName("autosensData")]
     public AutosensData AutosensData { get; set; } = new();

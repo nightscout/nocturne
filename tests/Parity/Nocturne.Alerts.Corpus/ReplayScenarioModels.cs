@@ -19,10 +19,6 @@ public sealed record ReplayScenarioFile
 
     public required string Description { get; init; }
 
-    /// <summary>
-    /// The .NET runner reads no <c>hysteresis_minutes</c> from these rules, as the backend stores
-    /// none; every scenario here holds 0.
-    /// </summary>
     public required List<ScenarioRule> Rules { get; init; }
 
     public required List<ReplayScenarioTick> Ticks { get; init; }
@@ -66,8 +62,8 @@ public sealed record ReplayExpectedFile
 }
 
 /// <summary>
-/// <see cref="Kind"/> is <c>fired | suppressed_by_dnd | hysteresis_started | hysteresis_resumed |
-/// closed | auto_resolved</c>.
+/// <see cref="Kind"/> is <c>fired | suppressed_by_dnd | superseded | hysteresis_started |
+/// hysteresis_resumed | closed | auto_resolved</c>.
 /// </summary>
 public sealed record ReplayExpectedEvent(
     [property: JsonPropertyName("at"), JsonConverter(typeof(CorpusJson.TickInstantConverter))] DateTime At,

@@ -15,6 +15,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 public class StateSpanLatestStartTests : IAsyncLifetime
 {
     private static readonly DateTime Origin = new(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime Unbounded = Origin.AddYears(100);
 
     private static readonly string[] ActivityCategories = ["Exercise", "Illness", "Travel", "Motion"];
 
@@ -43,7 +44,7 @@ public class StateSpanLatestStartTests : IAsyncLifetime
             Span("PumpMode", "a", 9),
             Span("Exercise", "b", 8));
 
-        (await LatestAsync(r => r.GetLatestActivityTimestampAsync("a"))).Should().Be(Origin.AddDays(5));
+        (await LatestAsync(r => r.GetLatestActivityTimestampAsync("a", Unbounded))).Should().Be(Origin.AddDays(5));
     }
 
     [Fact]
@@ -59,7 +60,7 @@ public class StateSpanLatestStartTests : IAsyncLifetime
                 Span(others[0], "b", 60),
             ]);
 
-        (await LatestAsync(r => r.GetLatestNonActivityTimestampAsync("a"))).Should().Be(Origin.AddDays(others.Count));
+        (await LatestAsync(r => r.GetLatestNonActivityTimestampAsync("a", Unbounded))).Should().Be(Origin.AddDays(others.Count));
     }
 
     [Fact]
@@ -71,11 +72,11 @@ public class StateSpanLatestStartTests : IAsyncLifetime
             await SeedAsync(Span(category, source, 2), Span(category, source, 1));
             var activity = ActivityCategories.Contains(category);
             var hit = await LatestAsync(r => activity
-                ? r.GetLatestActivityTimestampAsync(source)
-                : r.GetLatestNonActivityTimestampAsync(source));
+                ? r.GetLatestActivityTimestampAsync(source, Unbounded)
+                : r.GetLatestNonActivityTimestampAsync(source, Unbounded));
             var miss = await LatestAsync(r => activity
-                ? r.GetLatestNonActivityTimestampAsync(source)
-                : r.GetLatestActivityTimestampAsync(source));
+                ? r.GetLatestNonActivityTimestampAsync(source, Unbounded)
+                : r.GetLatestActivityTimestampAsync(source, Unbounded));
 
             hit.Should().Be(Origin.AddDays(2), category);
             miss.Should().BeNull(category);
@@ -89,8 +90,8 @@ public class StateSpanLatestStartTests : IAsyncLifetime
     {
         await SeedAsync(Span(removed, "a", 9), Span("PumpMode", "a", 4), Span("Exercise", "a", 3));
 
-        (await LatestAsync(r => r.GetLatestNonActivityTimestampAsync("a"))).Should().Be(Origin.AddDays(4));
-        (await LatestAsync(r => r.GetLatestActivityTimestampAsync("a"))).Should().Be(Origin.AddDays(3));
+        (await LatestAsync(r => r.GetLatestNonActivityTimestampAsync("a", Unbounded))).Should().Be(Origin.AddDays(4));
+        (await LatestAsync(r => r.GetLatestActivityTimestampAsync("a", Unbounded))).Should().Be(Origin.AddDays(3));
     }
 
     [Fact]
@@ -102,8 +103,20 @@ public class StateSpanLatestStartTests : IAsyncLifetime
         deletedOther.DeletedAt = Origin;
         await SeedAsync(Span("Exercise", "a", 2), deleted, Span("PumpMode", "a", 3), deletedOther);
 
-        (await LatestAsync(r => r.GetLatestActivityTimestampAsync("a"))).Should().Be(Origin.AddDays(2));
-        (await LatestAsync(r => r.GetLatestNonActivityTimestampAsync("a"))).Should().Be(Origin.AddDays(3));
+        (await LatestAsync(r => r.GetLatestActivityTimestampAsync("a", Unbounded))).Should().Be(Origin.AddDays(2));
+        (await LatestAsync(r => r.GetLatestNonActivityTimestampAsync("a", Unbounded))).Should().Be(Origin.AddDays(3));
+    }
+
+    [Fact]
+    public async Task SpansStartingAfterTheBoundAreIgnored()
+    {
+        await SeedAsync(
+            Span("Exercise", "a", 2), Span("Illness", "a", 5), Span("Travel", "a", 9),
+            Span("PumpMode", "a", 3), Span("Profile", "a", 9));
+        var notAfter = Origin.AddDays(5);
+
+        (await LatestAsync(r => r.GetLatestActivityTimestampAsync("a", notAfter))).Should().Be(Origin.AddDays(5));
+        (await LatestAsync(r => r.GetLatestNonActivityTimestampAsync("a", notAfter))).Should().Be(Origin.AddDays(3));
     }
 
     [Fact]
@@ -111,8 +124,8 @@ public class StateSpanLatestStartTests : IAsyncLifetime
     {
         await SeedAsync(Span("Exercise", "b", 2), Span("PumpMode", "b", 2));
 
-        (await LatestAsync(r => r.GetLatestActivityTimestampAsync("a"))).Should().BeNull();
-        (await LatestAsync(r => r.GetLatestNonActivityTimestampAsync("a"))).Should().BeNull();
+        (await LatestAsync(r => r.GetLatestActivityTimestampAsync("a", Unbounded))).Should().BeNull();
+        (await LatestAsync(r => r.GetLatestNonActivityTimestampAsync("a", Unbounded))).Should().BeNull();
     }
 
     private static StateSpanEntity Span(string category, string source, int day) => new()

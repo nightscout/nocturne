@@ -42,13 +42,6 @@ public class OuraControllerTests
         return file;
     }
 
-    private static void ShouldBeProblem(ActionResult<OuraImportStatus> result, int status, string code)
-    {
-        var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
-        problem.StatusCode.Should().Be(status);
-        problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be(code);
-    }
-
     [Fact]
     public async Task AValidExport_StartsTheImport_AndAnswersAccepted()
     {
@@ -65,7 +58,7 @@ public class OuraControllerTests
     {
         var result = await Controller().ImportOuraExport(File("hello"u8.ToArray()), CancellationToken.None);
 
-        ShouldBeProblem(result, StatusCodes.Status400BadRequest, OuraExportException.NotAZip);
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest, detail: OuraExportException.NotAZip);
         _jobs.GetLatest(OuraImportHarness.Tenant.TenantId).Should().BeNull();
     }
 
@@ -75,7 +68,7 @@ public class OuraControllerTests
         var result = await Controller().ImportOuraExport(
             File(OuraImportServiceTests.OverStageBudget().ToArray()), CancellationToken.None);
 
-        ShouldBeProblem(result, StatusCodes.Status400BadRequest, OuraExportException.TooMuchData);
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest, detail: OuraExportException.TooMuchData);
         _jobs.GetLatest(OuraImportHarness.Tenant.TenantId).Should().BeNull();
         _h.WrittenUnder.Should().BeEmpty();
     }
@@ -89,7 +82,7 @@ public class OuraControllerTests
 
         var result = await Controller().ImportOuraExport(second.Object, CancellationToken.None);
 
-        ShouldBeProblem(result, StatusCodes.Status409Conflict, "import_running");
+        result.Result.ShouldBeProblem(StatusCodes.Status409Conflict, detail: "import_running");
         second.Verify(f => f.OpenReadStream(), Times.Never);
         _h.SleepGate.SetResult();
         await OuraImportHarness.EndOf(_jobs);
@@ -102,7 +95,7 @@ public class OuraControllerTests
 
         var result = await Controller().ImportOuraExport(File(OuraImportHarness.Export()), CancellationToken.None);
 
-        ShouldBeProblem(result, StatusCodes.Status409Conflict, "delete_running");
+        result.Result.ShouldBeProblem(StatusCodes.Status409Conflict, detail: "delete_running");
         _jobs.GetLatest(OuraImportHarness.Tenant.TenantId).Should().BeNull();
     }
 
@@ -114,7 +107,7 @@ public class OuraControllerTests
 
         var result = await Controller().ImportOuraExport(file.Object, CancellationToken.None);
 
-        ShouldBeProblem(result, StatusCodes.Status403Forbidden, "history_clamped");
+        result.Result.ShouldBeProblem(StatusCodes.Status403Forbidden, detail: "history_clamped");
         file.Verify(f => f.OpenReadStream(), Times.Never);
         _jobs.GetLatest(OuraImportHarness.Tenant.TenantId).Should().BeNull();
     }

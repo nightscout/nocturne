@@ -49,7 +49,7 @@
   /** The basal lane's share of the plot, above the glucose. */
   const lane = $derived(basal.length > 0 ? Math.round(innerHeight * 0.16) : 0);
   const yMax = $derived(Math.max(thresholds.glucoseYMax, thresholds.veryHigh, ...glucose.map((g) => g.sgv)) * 1.05);
-  const maxRate = $derived(Math.max(view.maxBasalRate, ...basal.map((p) => p.rate ?? 0), 0.1));
+  const maxRate = $derived(Math.max(...(view.maxBasalRate === undefined ? [] : [view.maxBasalRate]), ...basal.map((p) => p.rate ?? 0), 0.1));
 
   function pointFill(sgv: number): string {
     if (lineColorMode === "single") return paint(theme, "var(--glucose-in-range)");

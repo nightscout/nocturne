@@ -127,9 +127,9 @@ Only a site owner, or a member who manages site settings, can use app builds. Th
 connects the repository does so with their own GitHub account. Only that person can choose the
 repository, save the signing key and start a build. That person must be an administrator of the
 repository on GitHub. Before each save of the key and each build, Nocturne asks GitHub again. If
-that person is no longer an administrator, Nocturne stops. The repository must then be connected
-again. Other site owners can see the status and the builds, and they can disconnect. To take
-over, another owner connects again with their own GitHub account.
+that person is no longer an administrator, Nocturne stops, and you must connect the repository
+again. Other site owners can see the status and the builds, and they can disconnect. To take over,
+another owner connects again with their own GitHub account.
 
 ## Remove the App
 

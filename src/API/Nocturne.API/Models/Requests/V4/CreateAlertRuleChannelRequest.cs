@@ -20,4 +20,9 @@ public class CreateAlertRuleChannelRequest
     /// </summary>
     [MaxLength(256)]
     public string? Secret { get; set; }
+    /// <summary>
+    /// The lowest escalation level a send goes to this channel at: 0, the default, for every send,
+    /// up to the highest level of the rule's escalation steps.
+    /// </summary>
+    public int FromLevel { get; set; }
 }

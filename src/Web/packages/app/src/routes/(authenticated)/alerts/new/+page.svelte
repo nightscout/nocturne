@@ -240,7 +240,8 @@
     try {
       // An alert is not created without the closing condition its type has.
       const closing = await autoResolveAsked.catch(askAutoResolve);
-      await createRule(buildCreateBody(rule(closing)));
+      const preset = draft?.template === "custom" ? undefined : draft?.template;
+      await createRule({ ...buildCreateBody(rule(closing)), preset });
       created = true;
       toastSaved("The alert is on.");
       await goto(resolve("/(authenticated)/alerts"));

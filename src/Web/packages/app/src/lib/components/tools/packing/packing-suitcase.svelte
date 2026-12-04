@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import { Tween, prefersReducedMotion } from "svelte/motion";
   import { cubicOut } from "svelte/easing";
+  import { artworkMotionReduced } from "#lib/stores/illustrations.svelte.js";
   import {
     Artwork,
     DEFAULT_TAIL,
@@ -140,7 +141,7 @@
     artwork="suitcase"
     palette="dusk"
     autoplay="never"
-    mode={prefersReducedMotion.current ? "baked" : "auto"}
+    mode={artworkMotionReduced() ? "baked" : "auto"}
     onready={(catalogue) => {
       fallback = catalogue;
       return () => (fallback = undefined);

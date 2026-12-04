@@ -25,7 +25,6 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
@@ -84,7 +83,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
         _deviceId = ConnectorMetadataService.GetByConnectorId(ConnectorId)?.DataSourceId
             ?? throw new InvalidOperationException("Nightscout connector metadata failed to load");
 
-        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, SqliteNpgsqlJson.Translate);
+        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
     }
 
     public void Dispose() => _db.Dispose();
@@ -156,7 +155,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
     }
 
     private static GoogleHealthPurgeGuard GoogleHealthGuard(GoogleHealthCoordinator coordinator, TimeSpan? gateTimeout = null) =>
-        new(coordinator, Mock.Of<ITenantAccessor>(tenant => tenant.TenantId == TenantId), gateTimeout);
+        new(coordinator, SettableTenantAccessor.Resolved(TenantId), gateTimeout);
 
     private void SeedOneOfEachType()
     {
@@ -611,26 +610,41 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
     }
 
     /// <summary>
-    /// GoogleHealth's vendor state also holds its sync coordinator's progress and disconnect keys, so
-    /// no purge clears it.
+    /// GoogleHealth's registration keeps both slots when the purge keeps its data out, and a purge
+    /// that allows re-import clears both. Its work in flight is its own table, which no purge touches.
     /// </summary>
-    [Fact]
-    public async Task DeleteConnectorData_GoogleHealth_AllowingReimport_KeepsItsVendorState()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteConnectorData_GoogleHealth_KeepsItsPositionUnlessItAllowsReimportAndAlwaysItsWorkInFlight(bool allowReimport)
     {
         await SeedStateAsync("googlehealth");
+        var request = Guid.CreateVersion7();
+        await using (var seed = NewContext())
+        {
+            seed.GoogleHealthWork.Add(new GoogleHealthWorkEntity
+            {
+                TenantId = TenantId, ProgressPhase = "queued", ProgressTotalDataTypes = 2, ProgressWorkerOwned = true,
+                DisconnectRequestId = request, DisconnectSubjectId = Guid.CreateVersion7()
+            });
+            await seed.SaveChangesAsync();
+        }
 
         await using (var ctx = NewContext())
             (await CreateService(ctx, [GoogleHealthSleepPurge().Object], GoogleHealthGuard(InMemoryGoogleHealthCoordinator.Create()))
-                .DeleteConnectorDataAsync(GoogleHealthConnectorService.ConnectorName, allowReimport: true))
+                .DeleteConnectorDataAsync(GoogleHealthConnectorService.ConnectorName, allowReimport))
                 .Success.Should().BeTrue();
 
         await using var read = NewContext();
         var stored = await read.ConnectorConfigurations.SingleAsync(c => c.ConnectorName == "googlehealth");
-        stored.ResumeStateJson.Should().BeNull();
-        stored.VendorStateJson.Should().Be(VendorState);
+        stored.ResumeStateJson.Should().Be(allowReimport ? null : ResumeState);
+        stored.VendorStateJson.Should().Be(allowReimport ? null : VendorState);
+        var work = await read.GoogleHealthWork.SingleAsync();
+        (work.ProgressPhase, work.ProgressWorkerOwned, work.DisconnectRequestId).Should().Be(("queued", true, request));
     }
 
     private const string VendorState = """{"kept":"value"}""";
+    private const string ResumeState = """{"full-walk":"2026-11-20T03:04:05Z"}""";
 
     private async Task SeedStateAsync(string row)
     {
@@ -640,7 +654,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
             Id = Guid.CreateVersion7(),
             TenantId = TenantId,
             ConnectorName = row,
-            ResumeStateJson = """{"full-walk":"2026-11-20T03:04:05Z"}""",
+            ResumeStateJson = ResumeState,
             VendorStateJson = VendorState,
         });
         await seed.SaveChangesAsync();
@@ -668,6 +682,8 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
             NullLogger<Nocturne.Connectors.Nightscout.Services.NightscoutConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             new ConnectorRegistration<NightscoutConnectorConfiguration>(config, "Nightscout"),
+            new Nocturne.Connectors.Nightscout.Services.NightscoutLookups(),
+            SettableTenantAccessor.Resolved(),
             publisher.Object);
 
         await service.SyncDataAsync(
@@ -918,7 +934,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
     }
 
     private OuraImportPurgeGuard OuraGuard(TenantRunGuard runGuard) =>
-        new(runGuard, Mock.Of<ITenantAccessor>(tenant => tenant.TenantId == TenantId));
+        new(runGuard, SettableTenantAccessor.Resolved(TenantId));
 
     private static string OuraDataSourceId
     {

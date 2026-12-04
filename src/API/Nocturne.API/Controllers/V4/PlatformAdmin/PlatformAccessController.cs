@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Multitenancy;
 using Nocturne.Core.Contracts.Auth;
@@ -58,8 +59,8 @@ public class PlatformAccessController(
 
     /// <summary>
     /// Mint a platform-access grant for the given tenant slug and redirect the operator into the
-    /// tenant. Bounces through OIDC login if there is no session yet; 403s if the session is not a
-    /// platform admin.
+    /// tenant. Bounces through OIDC login if there is no session yet or its session has ended; 403s
+    /// if the session is not a platform admin.
     /// </summary>
     /// <param name="tenant">Target tenant slug.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -67,16 +68,12 @@ public class PlatformAccessController(
     public async Task<IActionResult> Access([FromQuery] string? tenant, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(tenant))
-            return Problem(detail: "No tenant slug was given.", statusCode: StatusCodes.Status400BadRequest, title: "Bad Request");
+            return this.BadRequestProblem("No tenant slug was given.");
 
         var auth = HttpContext.GetAuthContext();
 
-        // No session yet → send the operator through nocturne OIDC login, returning here.
         if (auth is not { IsAuthenticated: true, SubjectId: not null })
-        {
-            var returnUrl = $"/api/auth/platform-access?tenant={Uri.EscapeDataString(tenant)}";
-            return Redirect($"/api/auth/oidc/login?returnUrl={Uri.EscapeDataString(returnUrl)}");
-        }
+            return SignInFirst(tenant);
 
         if (!auth.IsPlatformAdmin)
         {
@@ -88,6 +85,9 @@ public class PlatformAccessController(
                 auth.SubjectId, tenant);
             return Problem(detail: "Platform access requires a platform administrator session.", statusCode: StatusCodes.Status403Forbidden, title: "Forbidden");
         }
+
+        if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
+            return SignInFirst(tenant);
 
         // The tenants table is not RLS-scoped, so this resolves any tenant by slug.
         var target = await tenants.FindBySlugAsync(tenant, ct);
@@ -142,4 +142,14 @@ public class PlatformAccessController(
     }
 
     private string? GetUserAgent() => Request.Headers.UserAgent.FirstOrDefault();
+
+    /// <summary>
+    /// Sends the operator through nocturne OIDC login, returning here. The answer to a caller with no
+    /// session, and to one whose session has ended.
+    /// </summary>
+    private RedirectResult SignInFirst(string tenant)
+    {
+        var returnUrl = $"/api/auth/platform-access?tenant={Uri.EscapeDataString(tenant)}";
+        return Redirect($"/api/auth/oidc/login?returnUrl={Uri.EscapeDataString(returnUrl)}");
+    }
 }

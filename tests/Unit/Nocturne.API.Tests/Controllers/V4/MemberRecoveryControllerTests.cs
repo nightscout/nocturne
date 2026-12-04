@@ -14,7 +14,6 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 using Nocturne.Infrastructure.Data.Repositories;
 
@@ -68,7 +67,7 @@ public sealed class MemberRecoveryControllerTests : IDisposable
         return new MemberRecoveryController(
             contexts,
             new TenantMembershipRepository(contexts, linkRoute),
-            MockTenantAccessor.Create(_tenantId).Object,
+            SettableTenantAccessor.Resolved(_tenantId),
             _roles.Object,
             new MemberRecoveryEligibility(new TenantMemberService(new TenantMembershipRepository(contexts, linkRoute), TimeProvider.System), linkRoute),
             _recoveryCodes.Object,
@@ -87,9 +86,11 @@ public sealed class MemberRecoveryControllerTests : IDisposable
     private void SignIn(AuthType authType, params string[] scopes)
     {
         var http = _controller.ControllerContext.HttpContext;
+        http.RequestServices ??= TestRequestServices.Build(clamped: false);
         http.Items["AuthContext"] = new AuthContext
         {
             IsAuthenticated = true, AuthType = authType, SubjectId = _adminId, TenantId = _tenantId,
+            SessionId = LiveSession.Id,
         };
         http.Items["GrantedScopes"] = (IReadOnlySet<string>)new HashSet<string>(scopes);
     }

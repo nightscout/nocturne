@@ -17,6 +17,7 @@ export const DOCS_HERO: Record<string, DocsHero> = {
   // Landing and installation
   '': { artwork: 'paint-palette', palette: 'dusk', wrap: false },
   'getting-started': { artwork: 'sunrise', palette: 'ember' },
+  'managed-service': { artwork: 'apartment', palette: 'dusk' },
   installation: { artwork: 'world-globe', palette: 'water' },
   'installation/install-script': { artwork: 'spanner', palette: 'water' },
   'installation/docker-compose': { artwork: 'overlapping-shapes', palette: 'dusk' },
@@ -62,6 +63,7 @@ export const DOCS_HERO: Record<string, DocsHero> = {
   configuration: { artwork: 'spanner', palette: 'slate', wrap: false },
   'configuration/github-build-app': { artwork: 'github-mark', palette: 'slate' },
   observability: { artwork: 'distant-mountains', palette: 'slate' },
+  'page-counts': { artwork: 'shield', palette: 'slate' },
   sdks: { artwork: 'magnifying-glass', palette: 'water' },
   'windows-widget': { artwork: 'phone', palette: 'slate' },
   'windows-widget-privacy': { artwork: 'shield', palette: 'water' },

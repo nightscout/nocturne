@@ -2,11 +2,11 @@ using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.ProfileActivations;
+using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
-using Nocturne.Connectors.GoogleHealth.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
@@ -190,7 +190,7 @@ public class DataSourceService : IDataSourceService
                 result[key] = new TableStats(
                     existing.Count + add.Count,
                     existing.CountLast24H + add.CountLast24H,
-                    add.Latest > existing.Latest ? add.Latest : existing.Latest,
+                    TimeBounds.Later(add.Latest, existing.Latest),
                     add.Oldest.HasValue && (!existing.Oldest.HasValue || add.Oldest.Value < existing.Oldest.Value)
                         ? add.Oldest : existing.Oldest,
                     CombineHandles(existing.Handle, add.Handle));
@@ -418,7 +418,8 @@ public class DataSourceService : IDataSourceService
     }
 
     /// <inheritdoc />
-    public ConnectorCapabilities? GetConnectorCapabilities(string connectorId)
+    public async Task<ConnectorCapabilities?> GetConnectorCapabilitiesAsync(
+        string connectorId, bool readsConfiguration, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(connectorId))
         {
@@ -439,9 +440,10 @@ public class DataSourceService : IDataSourceService
                 .ToList()
                 ?? new List<string>(),
             SupportsHistoricalSync = registration.SupportsHistoricalSync,
-            MaxHistoricalDays = registration.MaxHistoricalDays > 0
-                ? registration.MaxHistoricalDays
-                : null,
+            HistoryReach = (readsConfiguration
+                    ? await _connectorConfiguration.GetHistoryReachAsync(connectorId, cancellationToken)
+                    : null)
+                ?? registration.HistoryReach,
             SupportsManualSync = registration.SupportsManualSync
         };
     }
@@ -498,6 +500,13 @@ public class DataSourceService : IDataSourceService
                 Category = UploaderCategory.AidSystem,
                 Icon = "iaps",
                 Url = "https://iaps.readthedocs.io",
+            },
+            new()
+            {
+                Id = "rockit",
+                Platform = UploaderPlatform.Mobile,
+                Category = UploaderCategory.AidSystem,
+                Icon = "device",
             },
             new()
             {
@@ -659,6 +668,14 @@ public class DataSourceService : IDataSourceService
             info.Category = "aid-system";
             info.Icon = "iaps";
             info.Description = "iAPS iOS AID System";
+        }
+        else if (lowerDevice.Contains("rockit"))
+        {
+            info.Name = "Rockit";
+            info.SourceType = "rockit";
+            info.Category = "aid-system";
+            info.Icon = "device";
+            info.Description = "Rockit AID System";
         }
         else if (lowerDevice.Contains("dexcom"))
         {
@@ -909,7 +926,9 @@ public class DataSourceService : IDataSourceService
     /// first, so a purge that fails partway costs a full crawl rather than a narrowed re-import. A
     /// purge that allows re-import clears the vendor state too, for the same reason: a vendor cursor
     /// or a fingerprint of what was published (Glooko's SSV2 positions, Tandem's profiles) would
-    /// answer the re-import with only what changed since.
+    /// answer the re-import with only what changed since. A purge that keeps the data out clears
+    /// what the connector's registration declares
+    /// (<see cref="ConnectorRegistrationAttribute.KeptOutPurgeClears"/>).
     /// </remarks>
     private async Task<Dictionary<string, long>> DeleteConnectorSourceDataAsync(
         ConnectorMetadataService.ConnectorDisplayInfo metadata,
@@ -918,7 +937,7 @@ public class DataSourceService : IDataSourceService
     )
     {
         await _configurations.ClearStateAsync(
-            metadata.ConnectorName, PurgeClears(metadata.ConnectorName, allowReimport), cancellationToken);
+            metadata.ConnectorName, PurgeClears(metadata, allowReimport), cancellationToken);
 
         var deletedCounts = await DeleteAllAsync(RecordSelector.ForSource(metadata.DataSourceId), allowReimport, cancellationToken);
         foreach (var purge in PurgesOf(metadata))
@@ -930,14 +949,8 @@ public class DataSourceService : IDataSourceService
         return deletedCounts;
     }
 
-    /// <remarks>
-    /// GoogleHealth keeps its vendor state on every purge: its row's vendor state also holds its sync
-    /// coordinator's progress and disconnect keys, which a purge must not drop.
-    /// </remarks>
-    private static ConnectorStateSlots PurgeClears(string connectorName, bool allowReimport) =>
-        allowReimport && !connectorName.Equals(GoogleHealthConnectorService.ConnectorName, StringComparison.OrdinalIgnoreCase)
-            ? ConnectorStateSlots.Resume | ConnectorStateSlots.Vendor
-            : ConnectorStateSlots.Resume;
+    internal static ConnectorStateSlots PurgeClears(ConnectorMetadataService.ConnectorDisplayInfo metadata, bool allowReimport) =>
+        allowReimport ? ConnectorStateSlots.Resume | ConnectorStateSlots.Vendor : metadata.KeptOutPurgeClears;
 
     private IEnumerable<IConnectorDataPurge> PurgesOf(ConnectorMetadataService.ConnectorDisplayInfo metadata) =>
         _dataPurges.Where(p => p.ConnectorName.Equals(metadata.ConnectorName, StringComparison.OrdinalIgnoreCase));
@@ -1194,9 +1207,10 @@ public class DataSourceService : IDataSourceService
         CancellationToken cancellationToken = default
     )
     {
-        var sgTimestamp = await _sensorGlucose.GetLatestTimestampAsync(dataSource, cancellationToken);
-        var mgTimestamp = await _meterGlucose.GetLatestTimestampAsync(dataSource, cancellationToken);
-        var calTimestamp = await _calibrations.GetLatestTimestampAsync(dataSource, cancellationToken);
+        var notAfter = DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime);
+        var sgTimestamp = await _sensorGlucose.GetLatestTimestampAsync(dataSource, notAfter, cancellationToken);
+        var mgTimestamp = await _meterGlucose.GetLatestTimestampAsync(dataSource, notAfter, cancellationToken);
+        var calTimestamp = await _calibrations.GetLatestTimestampAsync(dataSource, notAfter, cancellationToken);
 
         return new[] { sgTimestamp, mgTimestamp, calTimestamp }
             .Where(t => t.HasValue)

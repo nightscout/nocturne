@@ -441,3 +441,23 @@ describe("SignalRClient current alarm", () => {
     expect(await client.currentAlarm()).toBeNull();
   });
 });
+
+describe("SignalRClient alarm ack", () => {
+  beforeEach(() => {
+    signalr.buildConnection.mockReset();
+  });
+
+  it("acks on the AlarmHub for the subscriber, sending null for what it does not name", async () => {
+    const alarmConnection = new FakeHubConnection();
+    queueConnections(new FakeHubConnection(), alarmConnection);
+    const client = createClient(true);
+    await client.connect();
+
+    await client.invokeAlarmAck(2, "excursion-id", 60000, { subjectId: "0192a3b4-0000-7000-8000-000000000001" });
+
+    expect(alarmConnection.invoke).toHaveBeenCalledWith("AckFor", 2, "excursion-id", 60000, {
+      subjectId: "0192a3b4-0000-7000-8000-000000000001",
+      grantId: null,
+    });
+  });
+});

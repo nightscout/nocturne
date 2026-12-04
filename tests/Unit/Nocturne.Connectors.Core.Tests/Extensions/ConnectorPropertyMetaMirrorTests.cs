@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using FluentAssertions;
 using Nocturne.Connectors.Core.Extensions;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Connectors.Core.Tests.Extensions;
@@ -29,7 +30,7 @@ public class ConnectorPropertyMetaMirrorTests
 
     private static IReadOnlyList<string> PropertyKeysDescribedInTypeScript()
     {
-        var path = Path.Combine(RepositoryTree.Root(), "src", "Web", "packages", "app", "src", "lib",
+        var path = Path.Combine(RepoTree.Root, "src", "Web", "packages", "app", "src", "lib",
             "config", "connectorPropertyMeta.ts");
         var lines = File.ReadAllLines(path);
 

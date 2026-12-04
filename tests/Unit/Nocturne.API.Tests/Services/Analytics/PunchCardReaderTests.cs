@@ -1,0 +1,194 @@
+using Nocturne.API.Services.Analytics;
+using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Mocks;
+
+namespace Nocturne.API.Tests.Services.Analytics;
+
+[Trait("Category", "Unit")]
+public class PunchCardReaderTests
+{
+    private static readonly DateOnly Day = new(2026, 6, 1);
+    private static readonly TimeZoneInfo Zone = TimeZoneInfo.FindSystemTimeZoneById("Pacific/Auckland");
+    private static readonly (DateTime Start, DateTime End) Window = StatisticsService.PunchCardRange(Day, Day, Zone);
+
+    private readonly Mock<ISensorGlucoseRepository> _glucose = new();
+    private readonly Mock<IBolusRepository> _boluses = new();
+    private readonly Mock<ICarbIntakeRepository> _carbs = new();
+    private readonly Mock<ITempBasalRepository> _tempBasals = new();
+    private readonly Mock<IBasalInjectionRepository> _injections = new();
+    private readonly StatisticsService _statistics = new(TimeProvider.System);
+
+    public PunchCardReaderTests()
+    {
+        _glucose
+            .Setup(r => r.GetForAnalyticsAsync(
+                Window.Start, Window.End, null, null, int.MaxValue, 0, false, null, null, It.IsAny<CancellationToken>(), null, GlucoseStreams.Canonical))
+            .ReturnsAsync(
+            [
+                new SensorGlucose { Timestamp = Window.Start.AddHours(8), Mgdl = 110 },
+                new SensorGlucose { Timestamp = Window.Start.AddHours(9), Mgdl = 130 },
+            ]);
+        _boluses
+            .Setup(r => r.GetAsync(
+                Window.Start, Window.End, null, null, int.MaxValue, 0, false, BolusKind.Manual, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Bolus { Timestamp = Window.Start.AddHours(8), Insulin = 4 }]);
+        _carbs
+            .Setup(r => r.GetAsync(
+                Window.Start, Window.End, null, null, int.MaxValue, 0, false, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new CarbIntake { Timestamp = Window.Start.AddHours(8), Carbs = 45 }]);
+    }
+
+    private PunchCardReader ReaderOver(Mock<IBasalSegmentService> schedule) =>
+        new(
+            _glucose.Object,
+            _carbs.Object,
+            new InsulinDeliveryReader(
+                _boluses.Object,
+                _carbs.Object,
+                _tempBasals.Object,
+                _injections.Object,
+                MockStateSpans.Empty().Object,
+                schedule.Object,
+                _statistics,
+                TimeProvider.System),
+            _statistics,
+            TimeProvider.System);
+
+    private static TempBasal Temp(double fromHours, double toHours, double rate, double? scheduledRate = 1.0) => new()
+    {
+        StartTimestamp = Window.Start.AddHours(fromHours),
+        EndTimestamp = Window.Start.AddHours(toHours),
+        Rate = rate,
+        ScheduledRate = scheduledRate,
+        Origin = TempBasalOrigin.Algorithm,
+    };
+
+    private void ServeTemps(params TempBasal[] temps) =>
+        _tempBasals
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, int.MaxValue, 0, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(temps);
+
+    private async Task<PunchCardRead> ReadDayAsync(Mock<IBasalSegmentService> schedule) =>
+        await ReaderOver(schedule).ReadAsync(Day, Day, Zone, treatments: true, schedule: true, CancellationToken.None);
+
+    private static PunchCardDay TheDay(PunchCardRead read) =>
+        read.Card.Months.Should().ContainSingle().Subject.Days.Should().ContainSingle().Subject;
+
+    [Fact]
+    public async Task ReadAsync_WithTreatments_ReadsTheRecordsOfTheLocalDaysAndCountsThem()
+    {
+        var read = await ReaderOver(MockBasalSegments.None()).ReadAsync(Day, Day, Zone, treatments: true, schedule: true, CancellationToken.None);
+
+        var day = read.Card.Months.Should().ContainSingle().Subject.Days.Should().ContainSingle().Subject;
+        day.TotalReadings.Should().Be(2);
+        day.AverageGlucose.Should().Be(120);
+        day.TotalBolus.Should().Be(4);
+        day.TotalCarbs.Should().Be(45);
+        read.Glucose.Should().HaveCount(2);
+        read.Carbs.Should().ContainSingle();
+        read.Insulin.ManualBoluses.Should().ContainSingle();
+        read.TreatmentRecordCount.Should().Be(2, "one manual bolus and one carb intake");
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithoutTreatments_ReadsNoInsulinOrCarbRecord_AndTheirFiguresAreZero()
+    {
+        var schedule = MockBasalSegments.Flat(1.0);
+        var read = await ReaderOver(schedule).ReadAsync(Day, Day, Zone, treatments: false, schedule: true, CancellationToken.None);
+
+        schedule.Invocations.Should().BeEmpty();
+        read.ScheduleRead.Should().BeFalse();
+        read.Card.IsBasalEstimated.Should().BeFalse("no basal is counted, so none is inexact");
+        _boluses.Invocations.Should().BeEmpty();
+        _carbs.Invocations.Should().BeEmpty();
+        _tempBasals.Invocations.Should().BeEmpty();
+        _injections.Invocations.Should().BeEmpty();
+        var day = read.Card.Months.Should().ContainSingle().Subject.Days.Should().ContainSingle().Subject;
+        day.TotalReadings.Should().Be(2);
+        (day.TotalInsulin, day.TotalBolus, day.TotalBasal, day.TotalCarbs).Should().Be((0d, 0d, 0d, 0d));
+        read.Carbs.Should().BeEmpty();
+        read.TreatmentRecordCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithTempsSeparatedByScheduledTime_CountsTheScheduleBetweenThem()
+    {
+        ServeTemps(Temp(0, 2, 2.0), Temp(12, 13, 0));
+
+        var read = await ReadDayAsync(MockBasalSegments.Flat(1.0));
+
+        TheDay(read).TotalBasal.Should().BeApproximately(25, 0.001);
+        TheDay(read).TotalInsulin.Should().BeApproximately(29, 0.001);
+        read.Card.IsBasalEstimated.Should().BeFalse();
+        read.ScheduleRead.Should().BeTrue();
+        read.Insulin.TempBasals.Should().HaveCount(2, "the fill is not a record read");
+    }
+
+    [Fact]
+    public async Task ReadAsync_ForAPumpThatRecordsNoTemps_CountsTheScheduleAsItsBasal()
+    {
+        var read = await ReadDayAsync(MockBasalSegments.Flat(1.0));
+
+        TheDay(read).TotalBasal.Should().BeApproximately(24, 0.001);
+        read.Card.IsBasalEstimated.Should().BeFalse();
+        read.TreatmentRecordCount.Should().Be(2, "one manual bolus and one carb intake, not the fill");
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithNoScheduleInForce_CountsTheDeliveredBasalAndSaysItIsNotExact()
+    {
+        ServeTemps(Temp(0, 2, 2.0, scheduledRate: null));
+
+        var read = await ReadDayAsync(MockBasalSegments.None());
+
+        TheDay(read).TotalBasal.Should().Be(4);
+        read.Card.IsBasalEstimated.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithBasalInjections_DoesNotFillTheSchedule()
+    {
+        _injections
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, int.MaxValue, 0, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new BasalInjection { Timestamp = Window.Start.AddHours(1), Units = 22 }]);
+
+        var read = await ReadDayAsync(MockBasalSegments.Flat(1.0));
+
+        TheDay(read).TotalBasal.Should().Be(22);
+        read.Card.IsBasalEstimated.Should().BeFalse();
+        read.ScheduleRead.Should().BeFalse("the injections give the basal, so the schedule is not read");
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithoutTheSchedule_CountsOnlyTheDeliveredBasal_ReadsNoSchedule_AndSaysItIsNotExact()
+    {
+        ServeTemps(Temp(0, 2, 2.0), Temp(12, 13, 0));
+        var schedule = MockBasalSegments.Flat(1.0);
+
+        var read = await ReaderOver(schedule).ReadAsync(Day, Day, Zone, treatments: true, schedule: false, CancellationToken.None);
+
+        TheDay(read).TotalBasal.Should().Be(4);
+        read.Card.IsBasalEstimated.Should().BeTrue();
+        read.ScheduleRead.Should().BeFalse();
+        schedule.Invocations.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithoutTheSchedule_WithBasalInjections_IsExact()
+    {
+        _injections
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, int.MaxValue, 0, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new BasalInjection { Timestamp = Window.Start.AddHours(1), Units = 22 }]);
+
+        var read = await ReaderOver(MockBasalSegments.Flat(1.0))
+            .ReadAsync(Day, Day, Zone, treatments: true, schedule: false, CancellationToken.None);
+
+        read.Card.IsBasalEstimated.Should().BeFalse();
+    }
+}

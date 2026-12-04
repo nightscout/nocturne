@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "scenario": "renotify-without-a-policy-repeats-nothing",
+  "steps": [
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "none"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    }
+  ]
+}

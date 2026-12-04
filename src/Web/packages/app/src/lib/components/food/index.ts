@@ -5,3 +5,4 @@ export { default as CategorySubcategoryCombobox } from "./CategorySubcategoryCom
 export { default as GiIcon } from "./GiIcon.svelte";
 export { default as GiLabel } from "./GiLabel.svelte";
 export { default as FoodFields } from "./FoodFields.svelte";
+export { default as FavoriteStar } from "./FavoriteStar.svelte";

@@ -63,7 +63,8 @@ describe("conditionIssuesMessage", () => {
 			["unknown_field", undefined],
 			["field_missing", "value"],
 			["field_missing", "operator"],
-			["field_missing", "direction"],
+			["unsupported_schema", "schema_version"],
+			["invalid_field", "minutes"],
 			["field_missing", "state"],
 			["field_missing", "child"],
 			["unknown_value", "bucket"],
@@ -86,6 +87,15 @@ describe("conditionIssuesMessage", () => {
 			["list_empty", "min_of"],
 			["list_empty", "max_of"],
 			["unknown_value", "curve"],
+			["unknown_value", "of"],
+			["selector_conflict", "percent"],
+			["field_missing", "count"],
+			["field_missing", "reading"],
+			["invalid_field", "count"],
+			["invalid_field", "percent"],
+			["window_out_of_range", "window_minutes"],
+			["field_missing", "window_minutes"],
+			["invalid_field", "window_minutes"],
 		] as const) {
 			expect(
 				conditionIssuesMessage(rejected(400, [issue(reason, field)])),
@@ -103,7 +113,7 @@ describe("conditionIssuesMessage", () => {
 		).toBe("A clear margin must be a number, 0 or more.");
 		expect(
 			conditionIssuesMessage(rejected(400, [issue("margin_past_zero", "clear_margin")]))
-		).toBe("A clear margin on a rate of change cannot be more than the rate.");
+		).toBe("A clear margin on a rate of change or a glucose change cannot be more than the rate or the change.");
 		expect(
 			conditionIssuesMessage(rejected(400, [issue("margin_under_sustained", "clear_margin")]))
 		).toBe(
@@ -122,6 +132,42 @@ describe("conditionIssuesMessage", () => {
 		);
 	});
 
+	it("says what is wrong with a condition on a time window", () => {
+		expect(conditionIssuesMessage(rejected(400, [issue("window_out_of_range", "window_minutes")]))).toBe(
+			"A time window must be from 5 to 180 minutes."
+		);
+		expect(conditionIssuesMessage(rejected(400, [issue("selector_conflict", "percent")]))).toBe(
+			"A reading count condition can compare a number of readings or a percent of readings, not both."
+		);
+		expect(conditionIssuesMessage(rejected(400, [issue("field_missing", "count")]))).toBe(
+			"A reading count condition needs a number of readings or a percent of readings, with a comparison and a value."
+		);
+		expect(conditionIssuesMessage(rejected(400, [issue("invalid_field", "count")]))).toBe(
+			"A number of readings needs a comparison and a whole number, 0 or more."
+		);
+		expect(conditionIssuesMessage(rejected(400, [issue("invalid_field", "percent")]))).toBe(
+			"A percent of readings needs a comparison and a number from 0 to 100."
+		);
+		expect(conditionIssuesMessage(rejected(400, [issue("unknown_value", "reading")]))).toBe(
+			"A reading count condition needs a comparison and a glucose level for each reading."
+		);
+	});
+
+	it("tells the person to save again a condition stored in an old format", () => {
+		expect(conditionIssuesMessage(rejected(400, [issue("unsupported_schema", "schema_version")]))).toBe(
+			"This rule's conditions were saved in an old format. Check the conditions and save the rule again."
+		);
+		expect(storedConditionIssuesMessage([issue("unsupported_schema", "schema_version")])).toBe(
+			"This rule's conditions were saved in an old format. Check the conditions and save the rule again."
+		);
+	});
+
+	it("says a condition's time must be whole minutes", () => {
+		expect(conditionIssuesMessage(rejected(400, [issue("invalid_field", "minutes")]))).toBe(
+			"A time in a condition must be a whole number of minutes, 0 or more."
+		);
+	});
+
 	it("leaves other rejections to the caller", () => {
 		expect(
 			conditionIssuesMessage(rejected(400, [issue("Unknown tracker definition")]))
@@ -136,6 +182,47 @@ describe("conditionIssuesMessage", () => {
 	});
 });
 
+const repeatIssue = (reason: string, field?: string, path = "renotify"): RustValidationIssue => ({
+	scope: "renotify",
+	path,
+	reason,
+	field,
+});
+
+describe("repeat issues", () => {
+	it("says what is wrong with each part of a refused repeat", () => {
+		for (const [reason, field, sentence] of [
+			["out_of_range", "interval_minutes", "The minutes between alerts must be a whole number from 1 to 1440."],
+			["invalid_field", "interval_minutes", "The minutes between alerts must be a whole number from 1 to 1440."],
+			["field_missing", "interval_minutes", "The minutes between alerts must be a whole number from 1 to 1440."],
+			["out_of_range", "after", "Each repeat step needs a whole number of repeats, 1 or more."],
+			["field_missing", "level", "Each repeat step needs a level from 1 to 9."],
+			["not_increasing", "after", "Each repeat step must start after more repeats than the step before it."],
+			["not_increasing", "level", "Each repeat step must use a higher level than the step before it."],
+			["too_many", "steps", "An alert can have 9 repeat steps at most."],
+			["unknown_field", undefined, "The repeat settings of this rule have a setting that Nocturne does not know, so they cannot be saved."],
+			["invalid_field", "steps", "The repeat settings of this rule are malformed, so they cannot be saved."],
+		] as const) {
+			expect(conditionIssuesMessage(rejected(400, [repeatIssue(reason, field)]))).toBe(sentence);
+		}
+	});
+
+	it("reads a repeat issue by its scope, not as a condition issue", () => {
+		expect(conditionIssuesMessage(rejected(400, [repeatIssue("field_missing", "after", "renotify.steps[0]")]))).toBe(
+			"Each repeat step needs a whole number of repeats, 1 or more."
+		);
+	});
+
+	it("names the repeat settings of a stored rule before what is wrong in them", () => {
+		expect(storedConditionIssuesMessage([repeatIssue("not_increasing", "level", "renotify.steps[1]")])).toBe(
+			"The repeat settings of this rule cannot run as set, so the alert does not repeat. Each repeat step must use a higher level than the step before it."
+		);
+		expect(storedConditionIssuesMessage([repeatIssue("not_an_object")])).toBe(
+			"The repeat settings of this rule cannot run as set, so the alert does not repeat. Edit the repeat settings and save the rule."
+		);
+	});
+});
+
 describe("storedConditionIssuesMessage", () => {
 	it("says nothing about a stored rule with no issues", () => {
 		expect(storedConditionIssuesMessage(undefined)).toBeNull();
@@ -147,6 +234,30 @@ describe("storedConditionIssuesMessage", () => {
 			storedConditionIssuesMessage([issue("field_missing", "value"), issue("constructor")])
 		).toBe(
 			"A condition is missing a setting it needs. Fill it in and save again. Part of this rule's conditions is malformed, so the rule cannot run as set. Edit its conditions and save it."
+		);
+	});
+
+	it("names the auto-resolve or smart snooze conditions when they were saved in an old format", () => {
+		expect(
+			storedConditionIssuesMessage([
+				{ scope: "auto_resolve", path: "auto_resolve", reason: "unsupported_schema", field: "schema_version" },
+			])
+		).toBe("The auto-resolve conditions of this rule were saved in an old format. Check them and save the rule again.");
+		expect(
+			storedConditionIssuesMessage([
+				{ scope: "snooze", path: "snooze[0]", reason: "unsupported_schema", field: "schema_version" },
+			])
+		).toBe("The smart snooze conditions of this rule were saved in an old format. Check them and save the rule again.");
+	});
+
+	it("names the part before what is wrong in it", () => {
+		expect(
+			storedConditionIssuesMessage([
+				{ scope: "auto_resolve", path: "auto_resolve", reason: "field_missing", field: "value" },
+				{ scope: "snooze", path: "snooze[0]", reason: "constructor" },
+			])
+		).toBe(
+			"The auto-resolve conditions of this rule cannot run as set. A condition is missing a setting it needs. Fill it in and save again. The smart snooze conditions of this rule cannot run as set. Edit the smart snooze conditions and save the rule."
 		);
 	});
 });

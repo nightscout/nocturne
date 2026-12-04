@@ -107,6 +107,25 @@ internal static class UploadedExtras
         pump.Extended = extended is { Count: > 0 } ? extended : null;
     }
 
+    /// <summary>
+    /// <paramref name="stored"/>, the extras <see cref="OfPump"/> made, with the pump's IOB time replaced by
+    /// what <paramref name="rewrite"/> returns for it; <paramref name="stored"/> itself when it holds no IOB
+    /// time or <paramref name="rewrite"/> returns null.
+    /// </summary>
+    public static Dictionary<string, object?>? WithPumpIobTimestamp(
+        Dictionary<string, object?>? stored, Func<string, string?> rewrite)
+    {
+        if (stored is null || !stored.TryGetValue(PumpKey, out var value) || value is null
+            || JsonSerializer.SerializeToNode(value) is not JsonObject pump
+            || pump[IobName] is not JsonObject iob
+            || iob[TimestampName] is not JsonValue time || !time.TryGetValue<string>(out var timestamp)
+            || rewrite(timestamp) is not { } rewritten)
+            return stored;
+
+        iob[TimestampName] = rewritten;
+        return new Dictionary<string, object?>(stored) { [PumpKey] = pump };
+    }
+
     private static Dictionary<string, JsonElement>? With(
         Dictionary<string, JsonElement>? data,
         params (string Name, object? Value)[] modelled)

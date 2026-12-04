@@ -32,8 +32,9 @@ use nocturne_alerts::{
     nocturne_alerts_classify, nocturne_alerts_describe, nocturne_alerts_evaluate,
     nocturne_alerts_evaluate_node, nocturne_alerts_free_string, nocturne_alerts_leaf_paths,
     nocturne_alerts_references_any, nocturne_alerts_references_wall_clock, nocturne_alerts_replay,
-    nocturne_alerts_rule_reads, nocturne_alerts_tracker_close_elapsed_hysteresis,
-    nocturne_alerts_tracker_force_close, nocturne_alerts_tracker_process, nocturne_alerts_validate,
+    nocturne_alerts_rule_reads, nocturne_alerts_snooze_policy, nocturne_alerts_tracker_act,
+    nocturne_alerts_tracker_close_elapsed_hysteresis, nocturne_alerts_tracker_force_close,
+    nocturne_alerts_tracker_process, nocturne_alerts_validate,
 };
 use nocturne_alerts_core::context::SensorContext;
 use nocturne_alerts_core::engine::{EngineState, Rule, WireRule, evaluate_rule};
@@ -42,8 +43,8 @@ use nocturne_alerts_core::facts::ContextFact;
 use nocturne_alerts_core::model::{ConditionKind, Node, ParseError, parse_payload};
 
 use generators::{
-    RULE_ID, arbitrary_json, base, mutated, mutations, payload, rule_spec, skewed_ticks, ticks,
-    tree, word,
+    RULE_ID, arbitrary_json, base, body, mutated, mutations, root_tree, rule_spec, skewed_ticks,
+    ticks, word,
 };
 
 type Entry = unsafe extern "C" fn(*const c_char) -> *mut c_char;
@@ -115,23 +116,90 @@ fn tracker_object() -> BoxedStrategy<Value> {
         option::of(timestamp()),
         any::<bool>(),
         0..5u32,
+        (option::of(timestamp()), option::of(timestamp()), 0..5u32),
     )
-        .prop_map(|(state, excursion, updated, started, rearm, last)| {
-            json!({
-                "state": state,
-                "active_excursion_ordinal": excursion,
-                "updated_at": updated,
-                "hysteresis_started_at": started,
-                "awaiting_rearm": rearm,
-                "last_excursion_ordinal": last,
-            })
-        })
+        .prop_map(
+            |(state, excursion, updated, started, rearm, last, (acked, until, count))| {
+                json!({
+                    "state": state,
+                    "active_excursion_ordinal": excursion,
+                    "updated_at": updated,
+                    "hysteresis_started_at": started,
+                    "awaiting_rearm": rearm,
+                    "last_excursion_ordinal": last,
+                    "acknowledged_at": acked,
+                    "snoozed_until": until,
+                    "snooze_count": count,
+                })
+            },
+        )
         .boxed()
+}
+
+fn client_configuration() -> BoxedStrategy<Value> {
+    let snooze = (
+        option::of(any::<bool>()),
+        option::of(-2..30i64),
+        option::of(-2..6i64),
+        option::of(prop_oneof![
+            Just(json!([])),
+            body(ConditionKind::Threshold)
+                .prop_map(|t| json!([{ "type": "threshold", "threshold": t }])),
+            Just(json!("low")),
+        ]),
+    )
+        .prop_map(|(smart, extend, max, conditions)| {
+            json!({ "snooze": {
+                "smartSnooze": smart,
+                "smartSnoozeExtendMinutes": extend,
+                "maxCount": max,
+                "conditions": conditions,
+            } })
+        });
+    prop_oneof![
+        3 => snooze.clone().boxed(),
+        1 => snooze.prop_map(|v| Value::from(v.to_string())).boxed(),
+        1 => arbitrary_json(),
+    ]
+    .boxed()
+}
+
+fn lifecycle_action() -> BoxedStrategy<Value> {
+    let readings = vec((timestamp(), option::of(-10..400i64)), 0..5).prop_map(|rs| {
+        Value::from(
+            rs.into_iter()
+                .map(|(at, mgdl)| json!({ "at": at, "mgdl": mgdl }))
+                .collect::<Vec<_>>(),
+        )
+    });
+    prop_oneof![
+        Just(json!({ "type": "acknowledge" })),
+        (0..2000u32, client_configuration()).prop_map(|(minutes, configuration)| {
+            json!({ "type": "snooze", "minutes": minutes, "client_configuration": configuration })
+        }),
+        (
+            client_configuration(),
+            body(ConditionKind::Threshold),
+            readings,
+            option::of(select(vec!["met", "not_met", "unknown"])),
+        )
+            .prop_map(|(configuration, params, readings, conditions)| {
+                json!({
+                    "type": "snooze_lapsed",
+                    "client_configuration": configuration,
+                    "condition_type": "threshold",
+                    "condition_params": params,
+                    "readings": readings,
+                    "conditions": conditions,
+                })
+            }),
+    ]
+    .boxed()
 }
 
 fn condition_pair() -> Group {
     let valid = select(ConditionKind::ALL.to_vec()).prop_flat_map(|kind| {
-        payload(kind, &tree()).prop_map(move |params| (Value::from(kind.name()), params))
+        body(kind).prop_map(move |params| (Value::from(kind.name()), params))
     });
     prop_oneof![
         30 => valid,
@@ -159,18 +227,6 @@ fn flag() -> BoxedStrategy<Value> {
     any::<bool>().prop_map(Value::from).boxed()
 }
 
-fn tracker_config() -> BoxedStrategy<Value> {
-    option::of(-2..40i32)
-        .prop_map(|h| {
-            let mut config = Map::new();
-            if let Some(h) = h {
-                config.insert("hysteresis_minutes".into(), h.into());
-            }
-            Value::Object(config)
-        })
-        .boxed()
-}
-
 fn tracker_request(required: Vec<Group>) -> BoxedStrategy<Value> {
     request(
         [required, vec![swappable("now", timestamp())]].concat(),
@@ -180,8 +236,8 @@ fn tracker_request(required: Vec<Group>) -> BoxedStrategy<Value> {
 
 fn leaf_paths_input() -> BoxedStrategy<Value> {
     prop_oneof![
-        3 => tree(),
-        1 => (tree(), select(vec!["auto_resolve", "snooze", "x"]))
+        3 => root_tree(),
+        1 => (root_tree(), select(vec!["auto_resolve", "snooze", "x"]))
             .prop_map(|(node, root)| json!({ "node": node, "root": root })),
     ]
     .boxed()
@@ -224,7 +280,7 @@ fn entry_points() -> Vec<EntryPoint> {
                 request(
                     vec![
                         swappable("rule_id", Just(Value::from(RULE_ID.to_string())).boxed()),
-                        swappable("node", tree()),
+                        swappable("node", root_tree()),
                         swappable("context", first_context()),
                         swappable("now", timestamp()),
                     ],
@@ -247,10 +303,10 @@ fn entry_points() -> Vec<EntryPoint> {
                 rule_body_request(
                     vec![],
                     vec![
-                        swappable("auto_resolve_params", tree()),
+                        swappable("auto_resolve_params", root_tree()),
                         swappable(
                             "snooze_conditions",
-                            vec(tree(), 0..3).prop_map(Value::from).boxed(),
+                            vec(root_tree(), 0..3).prop_map(Value::from).boxed(),
                         ),
                     ],
                 )
@@ -269,7 +325,9 @@ fn entry_points() -> Vec<EntryPoint> {
         EntryPoint {
             name: "describe",
             call: nocturne_alerts_describe,
-            request: || rule_body_request(vec![], vec![swappable("auto_resolve_params", tree())]),
+            request: || {
+                rule_body_request(vec![], vec![swappable("auto_resolve_params", root_tree())])
+            },
         },
         EntryPoint {
             name: "rule_reads",
@@ -279,7 +337,7 @@ fn entry_points() -> Vec<EntryPoint> {
                     vec![],
                     vec![
                         swappable("auto_resolve_enabled", flag()),
-                        swappable("auto_resolve_params", tree()),
+                        swappable("auto_resolve_params", root_tree()),
                     ],
                 )
             },
@@ -297,7 +355,7 @@ fn entry_points() -> Vec<EntryPoint> {
                     )],
                     vec![
                         swappable("auto_resolve_enabled", flag()),
-                        swappable("auto_resolve_params", tree()),
+                        swappable("auto_resolve_params", root_tree()),
                     ],
                 )
             },
@@ -310,7 +368,7 @@ fn entry_points() -> Vec<EntryPoint> {
                     vec![],
                     vec![
                         swappable("auto_resolve_enabled", flag()),
-                        swappable("auto_resolve_params", tree()),
+                        swappable("auto_resolve_params", root_tree()),
                     ],
                 )
             },
@@ -339,12 +397,7 @@ fn entry_points() -> Vec<EntryPoint> {
         EntryPoint {
             name: "tracker_process",
             call: nocturne_alerts_tracker_process,
-            request: || {
-                tracker_request(vec![
-                    swappable("config", tracker_config()),
-                    swappable("condition_met", flag()),
-                ])
-            },
+            request: || tracker_request(vec![swappable("condition_met", flag())]),
         },
         EntryPoint {
             name: "tracker_force_close",
@@ -361,7 +414,22 @@ fn entry_points() -> Vec<EntryPoint> {
         EntryPoint {
             name: "tracker_close_elapsed_hysteresis",
             call: nocturne_alerts_tracker_close_elapsed_hysteresis,
-            request: || tracker_request(vec![swappable("config", tracker_config())]),
+            request: || tracker_request(vec![]),
+        },
+        EntryPoint {
+            name: "tracker_act",
+            call: nocturne_alerts_tracker_act,
+            request: || tracker_request(vec![swappable("action", lifecycle_action())]),
+        },
+        EntryPoint {
+            name: "snooze_policy",
+            call: nocturne_alerts_snooze_policy,
+            request: || {
+                request(
+                    vec![],
+                    vec![swappable("client_configuration", client_configuration())],
+                )
+            },
         },
     ]
 }
@@ -416,11 +484,12 @@ fn every_entry_point_answers_any_input_with_an_envelope() {
 
 /// Each entry point's own request generator reaches `ok: true`, so the
 /// previous property exercises the working path and not only rejection.
-/// Rates measured over 256 requests: evaluate 199, evaluate_node 203,
-/// validate 250, classify 246, leaf_paths 256, describe 238, rule_reads 242,
-/// references_any 241, references_wall_clock 242, replay 224,
-/// tracker_process 215, tracker_force_close 213,
-/// tracker_close_elapsed_hysteresis 218. The floor is half.
+/// Rates measured over 256 requests: evaluate 211, evaluate_node 202,
+/// validate 242, classify 247, leaf_paths 256, describe 234, rule_reads 240,
+/// references_any 233, references_wall_clock 240, replay 234,
+/// tracker_process 219, tracker_force_close 215,
+/// tracker_close_elapsed_hysteresis 228, tracker_act 218, snooze_policy 249.
+/// The floor is half.
 #[test]
 fn every_entry_point_request_generator_reaches_the_working_path() {
     const FLOOR: usize = 128;
@@ -473,10 +542,24 @@ fn core_issues(
         ));
     }
     if let Some(conditions) = snooze.filter(|c| !c.is_empty()) {
-        let node = json!({
+        let names_schema_2 = |c: &Value| c.get("schema_version").and_then(Value::as_u64) == Some(2);
+        let children: Vec<Value> = conditions
+            .iter()
+            .map(|c| {
+                let mut child = c.clone();
+                if let Some(fields) = child.as_object_mut() {
+                    fields.shift_remove("schema_version");
+                }
+                child
+            })
+            .collect();
+        let mut node = json!({
             "type": "composite",
-            "composite": { "operator": "and", "conditions": conditions },
+            "composite": { "operator": "and", "conditions": children },
         });
+        if conditions.iter().all(names_schema_2) {
+            node["schema_version"] = json!(2);
+        }
         let errors = Node::parse_rooted(&node, "snooze").err();
         issues.extend(scoped("snooze", errors.map(|e| e.0).unwrap_or_default()));
     }
@@ -492,15 +575,15 @@ fn broken(doc: BoxedStrategy<Value>) -> BoxedStrategy<Value> {
 fn validate_inputs() -> impl Strategy<Value = (String, Value, Option<Value>, Option<Vec<Value>>)> {
     let condition = prop_oneof![
         9 => select(ConditionKind::ALL.to_vec()).prop_flat_map(|kind| {
-            broken(payload(kind, &tree())).prop_map(move |p| (kind.name().to_owned(), p))
+            broken(body(kind)).prop_map(move |p| (kind.name().to_owned(), p))
         }),
         1 => ("[a-z_]{0,8}", arbitrary_json()),
     ];
     let auto_resolve = option::of(prop_oneof![
-        4 => broken(tree()),
+        4 => broken(root_tree()),
         1 => Just(Value::Null),
     ]);
-    let snooze = option::of(vec(broken(tree()), 0..3));
+    let snooze = option::of(vec(broken(root_tree()), 0..3));
     (condition, auto_resolve, snooze)
         .prop_map(|((kind, params), auto, snooze)| (kind, params, auto, snooze))
 }
@@ -635,14 +718,14 @@ fn write_fuzz_seeds() {
             seeds.push((name.clone(), request.to_string().into_bytes()));
         }
     }
-    for node in sampled(&tree(), &mut runner, 24) {
+    for node in sampled(&root_tree(), &mut runner, 24) {
         seeds.push(("node_parse".into(), node.to_string().into_bytes()));
     }
     let kinds = ConditionKind::ALL;
     for (index, kind) in kinds.iter().enumerate() {
-        for body in sampled(&payload(*kind, &tree()), &mut runner, 3) {
+        for params in sampled(&body(*kind), &mut runner, 3) {
             let mut bytes = vec![u8::try_from(index).unwrap()];
-            bytes.extend(body.to_string().into_bytes());
+            bytes.extend(params.to_string().into_bytes());
             seeds.push(("parse_payload".into(), bytes));
         }
     }
@@ -704,6 +787,16 @@ fn write_fuzz_seeds() {
     println!("seeds written: {written:?}");
 }
 
+/// A rule body as the stored node of its kind: the schema it names moves from
+/// the body to the node's root.
 fn node_of(kind: &str, params: &Value) -> Value {
-    json!({ "type": kind, kind: params })
+    let mut payload = params.clone();
+    let schema = payload
+        .as_object_mut()
+        .and_then(|fields| fields.shift_remove("schema_version"));
+    let mut node = json!({ "type": kind, kind: payload });
+    if let Some(schema) = schema {
+        node["schema_version"] = schema;
+    }
+    node
 }

@@ -16,7 +16,8 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// The cursor's <see cref="JobCursor.At"/> is the last night scanned, as midnight UTC of its date: a date
 /// rather than a <see cref="JobCursor.Page"/>, which is a page number. A night that already has a
 /// suggestion, dismissed or not, is not detected again. A tenant whose settings cannot be read fails the
-/// run, and the backoff, capped at <see cref="MaxSleep"/>, is its retry.
+/// run, and the backoff, capped at <see cref="MaxSleep"/>, is its retry. An inactive tenant's row is not
+/// claimed (<see cref="SkipsInactiveTenants"/>), and keeps its cursor until the tenant is active again.
 /// </remarks>
 public sealed class CompressionLowDetectionJob(CompressionLowDetectionService detector) : IScheduledJob
 {
@@ -36,11 +37,10 @@ public sealed class CompressionLowDetectionJob(CompressionLowDetectionService de
 
     public TimeSpan MaxBackoff => MaxSleep;
 
+    public bool SkipsInactiveTenants => true;
+
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        if (!run.Tenant!.IsActive)
-            return JobOutcome.Resume(run.Cursor, run.StartedAt + MaxSleep);
-
         var now = run.StartedAt.UtcDateTime;
         var settings = await run.Services.GetRequiredService<IUISettingsService>().GetSettingsAsync(ct)
             ?? throw new InvalidOperationException("Could not read the tenant's UI settings.");

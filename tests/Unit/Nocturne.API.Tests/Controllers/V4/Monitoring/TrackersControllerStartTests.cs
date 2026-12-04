@@ -14,10 +14,10 @@ using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Monitoring;
@@ -62,7 +62,7 @@ public class TrackersControllerStartTests
                 _broadcast.Object,
                 Mock.Of<ITrackerAlertRuleSyncService>(),
                 Mock.Of<IAlertRepository>(),
-                Mock.Of<ITenantAccessor>(),
+                new SettableTenantAccessor(),
                 Mock.Of<IAlertAcknowledgementService>(),
                 new TrackerDeviceEventWriter(
                     _deviceEvents.Object,
@@ -366,8 +366,22 @@ public class TrackersControllerStartTests
             TriggerEventTypes = ["Pump Suspend"],
         });
 
-        result.Result.Should().BeOfType<ObjectResult>()
-            .Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        _repository.Verify(r => r.CreateDefinitionAsync(
+            It.IsAny<TrackerDefinition>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateDefinition_RefusesANegativeThresholdWithNoLifespanAsAProblemCarryingItsStatus()
+    {
+        var result = await CreateController().CreateDefinition(new CreateTrackerDefinitionRequest
+        {
+            Name = "Sensor",
+            NotificationThresholds = [new CreateNotificationThresholdRequest { Hours = -5 }],
+        });
+
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest)
+            .Detail.Should().Be("Negative thresholds require a lifespan to be set");
         _repository.Verify(r => r.CreateDefinitionAsync(
             It.IsAny<TrackerDefinition>(), It.IsAny<CancellationToken>()), Times.Never);
     }

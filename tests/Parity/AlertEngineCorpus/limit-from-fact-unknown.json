@@ -8,12 +8,12 @@
       "name": "rule-1",
       "condition_type": "threshold",
       "condition_params": {
-        "direction": "below",
+        "schema_version": 2,
         "value_from": {
           "fact": "target_low"
-        }
+        },
+        "operator": "<"
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -21,6 +21,7 @@
       "name": "rule-2",
       "condition_type": "predicted",
       "condition_params": {
+        "schema_version": 2,
         "operator": "<",
         "within_minutes": 30,
         "value_from": {
@@ -28,7 +29,6 @@
           "offset": -30
         }
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -36,12 +36,12 @@
       "name": "rule-3",
       "condition_type": "eventual_glucose",
       "condition_params": {
+        "schema_version": 2,
         "operator": ">",
         "value_from": {
           "fact": "target_high"
         }
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     }
   ],

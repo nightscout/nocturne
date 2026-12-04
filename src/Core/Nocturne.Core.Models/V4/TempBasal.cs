@@ -42,6 +42,9 @@ public class TempBasal : IV4Record, IDeviceAttributed
     /// <summary>The span start in Unix milliseconds.</summary>
     long IV4Record.Mills => StartMills;
 
+    /// <summary>The longest temp basal a pump accepts, so the longest a record with no end can still be running.</summary>
+    public static readonly TimeSpan MaxDuration = TimeSpan.FromHours(24);
+
     /// <summary>
     /// UUID v7 primary key
     /// </summary>

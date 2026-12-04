@@ -541,10 +541,7 @@ public class StateSpansController : ControllerBase
     /// No <see cref="StateSpanCategory.Profile"/> span is written: a profile switch is a
     /// <see cref="Core.Models.V4.ProfileActivation"/>, written as a Profile Switch treatment.
     /// </summary>
-    private ObjectResult ProfileSpanRefused() => Problem(
-        detail: "Profile switches are profile activations, read at /api/v4/profile/activations and written as Profile Switch treatments.",
-        statusCode: StatusCodes.Status400BadRequest,
-        title: "Bad Request");
+    private ObjectResult ProfileSpanRefused() => this.BadRequestProblem("Profile switches are profile activations, read at /api/v4/profile/activations and written as Profile Switch treatments.");
 }
 
 #region Request Models

@@ -14,7 +14,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// An access request's complete step answers its failed-registration answer for an attestation
 /// the WebAuthn verification refuses, including one with no authenticator response part.
 /// </summary>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class AccessRequestRegistrationRefusalIntegrationTests : ApiIntegrationTestBase
 {

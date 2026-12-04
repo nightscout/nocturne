@@ -10,8 +10,9 @@ import type {
   CustomReportDatasetMark,
 } from "@nocturne/api-client";
 import { formatList } from "#lib/utils/formatting.js";
+import { minutesText } from "#lib/utils/count-phrases.svelte.js";
 import { bindingsOf, type Cell } from "./catalogue-vocabulary.js";
-import type { Reason } from "./workspace.svelte.js";
+import { againstText, dividedByText, minusText, type Reason } from "./workspace.svelte.js";
 
 export type Json = Record<string, unknown>;
 
@@ -157,7 +158,8 @@ export function axisOf(catalogue: CustomReportCatalogue, layer: Json): string | 
     const x = asString(ds?.marks[0]?.defaultBindings.x);
     return fieldKind(catalogue, a.dataset, x);
   }
-  if (markOf(catalogue, layer) === "spans") return "time";
+  const mark = markOf(catalogue, layer);
+  if (mark === "spans" || mark === "steps") return "time";
   return fieldKind(catalogue, layer.dataset, asString(effectiveBindings(catalogue, layer).x));
 }
 
@@ -188,14 +190,14 @@ function derivedName(catalogue: CustomReportCatalogue, derived: Json): string {
 
 /** What a calculated signal shows, from the names of its sources: each one whole message to translate. */
 function opPhrase(op: CalculatedOp, a: string, b: string, minutes: number | null): string {
-  const window = minutes === null ? null : windowWords(minutes);
+  const window = minutes === null ? null : minutesText(minutes);
   switch (op) {
     case "difference":
-      return `${a} minus ${b}`;
+      return minusText(a, b);
     case "ratio":
-      return `${a} divided by ${b}`;
+      return dividedByText(a, b);
     case "scatter":
-      return `${b} against ${a}`;
+      return againstText(b, a);
     case "lag_correlation":
       return `How ${a} and ${b} move together when one is shifted`;
     case "rolling_mean":
@@ -237,12 +239,6 @@ export function withTrimmedTitle(panel: Json): Json {
   if (title) copy.title = title;
   else delete copy.title;
   return copy;
-}
-
-export function windowWords(minutes: number): string {
-  if (minutes % 1440 === 0) return minutes === 1440 ? "1 day" : `${minutes / 1440} days`;
-  if (minutes % 60 === 0) return minutes === 60 ? "1 hour" : `${minutes / 60} hours`;
-  return `${minutes} minutes`;
 }
 
 /** A layer's name: the one the member gave it, else what it shows. */
@@ -344,13 +340,18 @@ function validValue(value: unknown, fields: string[], counts: number[]): boolean
   return typeof value === "boolean";
 }
 
-/** The layer drawn as `mark`: bindings that still fit kept, and the mark's defaults for the rest it needs. */
+/**
+ * The layer drawn as `mark`: bindings that still fit kept, and the mark's defaults for the rest it needs. A layer with
+ * no bindings of its own keeps none, so the API gives it the defaults of its parameters (a goals layer of one fact
+ * draws that fact), which the catalogue's defaults do not know.
+ */
 export function setLayerMark(catalogue: CustomReportCatalogue, panel: Json, t: number, l: number, mark: string): Json {
   return edit(panel, (tracks) => {
     const layers = layersOf(tracks[t]);
     const layer = layers[l];
     layer.mark = mark;
-    if (!layer.derived) {
+    const own = Object.values(asObject(layer.bindings) ?? {}).some((v) => v !== null && v !== undefined);
+    if (!layer.derived && own) {
       const target = datasetOf(catalogue, layer.dataset)?.marks.find((m) => m.name === mark);
       if (target) {
         const current = effectiveBindings(catalogue, layer);
@@ -547,7 +548,7 @@ export function givenReads(panel: Json): string[] {
 
 /** The longest range every dataset the panel reads can cover, in hours. */
 export function givenMaxHours(catalogue: CustomReportCatalogue, panel: Json): number {
-  const limits = givenReads(panel).map((r) => datasetOf(catalogue, JSON.parse(r))?.maxRangeHours ?? catalogue.maxRangeHours);
+  const limits = givenReads(panel).map((r) => datasetOf(catalogue, JSON.parse(r))?.maxRangeHours ?? catalogue.workspace.maxRangeHours);
   return Math.min(catalogue.maxRangeHours, ...limits);
 }
 

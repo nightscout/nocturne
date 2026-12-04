@@ -26,6 +26,11 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
         ],
     },
     {
+        id: "managed-service",
+        title: "Managed service",
+        items: [{ href: "/docs/managed-service", label: "Providers" }],
+    },
+    {
         id: "installation",
         title: "Installation",
         items: [
@@ -156,6 +161,7 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
         items: [
             { href: "/docs/configuration", label: "Configuration guide" },
             { href: "/docs/configuration/github-build-app", label: "GitHub App for app builds" },
+            { href: "/docs/page-counts", label: "Page counts" },
         ],
     },
     {

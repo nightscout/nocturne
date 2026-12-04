@@ -48,6 +48,7 @@ vi.mock("#lib/components/auth/GuestCodeForm.svelte", () => import("#lib/test-stu
 vi.mock("water-ui", async (importOriginal) => ({
   ...(await importOriginal<typeof import("water-ui")>()),
   Artwork: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
+  getEngineHost: () => ({ ready: true, booting: null }),
 }));
 
 import LoginPage from "./+page.svelte";
@@ -111,12 +112,14 @@ describe("Login page", () => {
     await vi.waitFor(() => expect(state.goto).toHaveBeenCalledWith("/", { replace: true }));
   });
 
-  it("clears what the browser kept for a member once the server says nobody is signed in", async () => {
+  it("shows the sign-in form and clears what the browser kept for a member once the server says nobody is signed in", async () => {
     localStorage.setItem(DRAFT_KEY, "{}");
 
     loginWith("/calendar");
 
+    await expect.element(page.getByTestId("sign-in-card")).toBeInTheDocument();
     await vi.waitFor(() => expect(localStorage.getItem(DRAFT_KEY)).toBeNull());
+    expect(state.goto).not.toHaveBeenCalled();
   });
 
   it("keeps the drafts of a member who is still signed in", async () => {

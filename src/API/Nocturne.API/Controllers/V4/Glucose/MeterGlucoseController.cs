@@ -111,7 +111,7 @@ public class MeterGlucoseController(
             [.. models.Select((m, i) => ((IDeviceAttributed)m, requests[i].PatientDeviceId))],
             patientDevices, deviceStamper, DeviceAttributionCategories.MeterGlucose, batchSource: null, ct);
 
-        return error is null ? null : Problem(detail: error, statusCode: 400, title: "Bad Request");
+        return error is null ? null : this.BadRequestProblem(error);
     }
 
     /// <summary>
@@ -125,6 +125,6 @@ public class MeterGlucoseController(
             model, request.PatientDeviceId, existing, patientDevices, deviceStamper,
             DeviceAttributionCategories.MeterGlucose, ct);
 
-        return error is null ? null : Problem(detail: error, statusCode: 400, title: "Bad Request");
+        return error is null ? null : this.BadRequestProblem(error);
     }
 }

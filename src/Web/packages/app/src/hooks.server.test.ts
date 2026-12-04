@@ -63,7 +63,11 @@ vi.mock("#lib/server/api-client-factory.js", async (importOriginal) => ({
   },
 }));
 
-const { handle, handleError } = await import("./hooks.server");
+const botStart = vi.hoisted(() => ({ startBot: vi.fn() }));
+vi.mock("#lib/server/bot/index.js", () => botStart);
+vi.mock("#lib/server/bot/state-upkeep.js", () => ({ startBotStateUpkeep: () => () => {} }));
+
+const { handle, handleError, init } = await import("./hooks.server");
 /** Sets up the request store SvelteKit's server wraps `handle` in, which sequence() reads. */
 const withRequestStore = (kitInternal as { with_request_store: <T>(store: unknown, fn: () => T) => T })
   .with_request_store;
@@ -155,6 +159,48 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+describe("hooks — the sign-in address a remote function reads from locals", () => {
+  const loginFor = (page: string) => `/auth/login?returnUrl=${encodeURIComponent(page)}`;
+
+  /** A query the browser calls: the endpoint is the event's URL, and only the Referer names the page. */
+  function browserQuery(host: string, referer: string) {
+    const endpoint = `https://${host}/_app/remote/abc123/getThing`;
+    const event = requestEvent(host, "/_app/remote/abc123/getThing", signedIn);
+    return Object.assign(event, {
+      isRemoteRequest: true,
+      request: new Request(endpoint, { headers: { "x-forwarded-host": host, referer } }),
+    });
+  }
+
+  it("is the page named by a same-origin Referer, for a query the browser calls", async () => {
+    getStatus.mockResolvedValue(ready);
+    const host = freshHost();
+    const event = browserQuery(host, `https://${host}/people/wall?group=family`);
+
+    await run(event);
+
+    expect(event.locals.signInAddress()).toBe(loginFor("/people/wall?group=family"));
+  });
+
+  it("is the bare sign-in address for a query whose Referer is on another origin", async () => {
+    getStatus.mockResolvedValue(ready);
+    const event = browserQuery(freshHost(), "https://evil.test/steal");
+
+    await run(event);
+
+    expect(event.locals.signInAddress()).toBe("/auth/login");
+  });
+
+  it("is the page being rendered, for a page request", async () => {
+    getStatus.mockResolvedValue(ready);
+    const event = requestEvent(freshHost(), "/reports?range=7d", signedIn);
+
+    await run(event);
+
+    expect(event.locals.signInAddress()).toBe(loginFor("/reports?range=7d"));
+  });
 });
 
 describe("hooks — the status probe", () => {
@@ -535,5 +581,25 @@ describe("hooks — handleError", () => {
     const outcome = await handleError({ kind: "unknown", error: new Error("boom"), event });
 
     expect(outcome).toMatchObject({ message: "boom", errorId: expect.any(String) });
+  });
+});
+
+describe("hooks: the bot at server start", () => {
+  it("starts the bot from init, outside any request", async () => {
+    botStart.startBot.mockReset();
+
+    await init();
+    await vi.waitFor(() => expect(botStart.startBot).toHaveBeenCalledOnce());
+  });
+
+  it("does not wait for the bot, and survives one that cannot start", async () => {
+    botStart.startBot.mockReset();
+    botStart.startBot.mockImplementation(() => {
+      throw new Error("no bot");
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    await expect(Promise.resolve(init())).resolves.toBeUndefined();
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringContaining("start it"), expect.any(Error)));
   });
 });

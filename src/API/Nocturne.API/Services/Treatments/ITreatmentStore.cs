@@ -27,12 +27,12 @@ internal interface ITreatmentStore
     Task<Treatment?> GetLatestOfTypeAsync(string eventType, long fromMills, long toMills, CancellationToken ct = default);
 
     /// <summary>
-    /// Whether <paramref name="id"/> names a treatment record the user deleted, under any key
+    /// The deleted treatment records <paramref name="id"/> names, under any key
     /// <see cref="GetByIdAsync"/> resolves.
     /// </summary>
     /// <param name="id">The identifier as received from the client.</param>
     /// <param name="ct">The cancellation token.</param>
-    Task<bool> IsDeletedByUserAsync(string id, CancellationToken ct = default);
+    Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default);
 
     /// <param name="id">The treatment identifier (GUID or legacy MongoDB ObjectId).</param>
     /// <param name="ct">The cancellation token.</param>
@@ -40,15 +40,19 @@ internal interface ITreatmentStore
     Task<Treatment?> GetByIdAsync(string id, CancellationToken ct = default);
 
     /// <summary>
-    /// The treatment stored under <paramref name="id"/>, re-keyed to the <c>LegacyId</c> the
-    /// decomposer upserts it on, so decomposing it again updates the stored record in place. A
-    /// record stored without a legacy id is first given the id the wire shows for it. A state span
-    /// decomposed from a treatment is keyed to the treatment id it was written under.
+    /// Runs <paramref name="write"/> on the treatment stored under <paramref name="id"/>, re-keyed to the
+    /// <c>LegacyId</c> the decomposer upserts it on, so decomposing it again updates the stored record
+    /// in place. A record stored without a legacy id is first given the id the wire shows for it, and
+    /// has none again when the write throws or is not applied, so a refused edit leaves what reads
+    /// serve of it as it was. A state span decomposed from a treatment is keyed to the treatment id it
+    /// was written under.
     /// </summary>
     /// <param name="id">The identifier as received from the client.</param>
+    /// <param name="write">Writes the edit to the re-keyed treatment.</param>
     /// <param name="ct">The cancellation token.</param>
-    /// <returns>The re-keyed <see cref="Treatment"/>, or <c>null</c> when nothing is stored under the id.</returns>
-    Task<Treatment?> GetForUpdateAsync(string id, CancellationToken ct = default);
+    /// <returns>What <paramref name="write"/> served, or <c>null</c> when nothing is stored under the id.</returns>
+    Task<Treatment?> EditAsync(
+        string id, Func<Treatment, CancellationToken, Task<TreatmentEdit>> write, CancellationToken ct = default);
 
     /// <summary>
     /// Returns treatments whose <see cref="Treatment.Mills"/> falls within
@@ -116,8 +120,14 @@ internal interface ITreatmentStore
     /// <summary>
     /// Deletes a treatment by ID, removing corresponding V4 decomposed records.
     /// </summary>
+    /// <param name="id">The identifier as received from the client.</param>
+    /// <param name="findUpstreamCopies">
+    /// Whether to name the records whose upstream copy may be deleted
+    /// (<see cref="TreatmentDeletion.UpstreamLegacyIds"/>), at the cost of a read; left unasked, none are.
+    /// </param>
+    /// <param name="ct">The cancellation token.</param>
     /// <returns>What was deleted, or <c>null</c> when nothing is stored under the id.</returns>
-    Task<TreatmentDeletion?> DeleteAsync(string id, CancellationToken ct = default);
+    Task<TreatmentDeletion?> DeleteAsync(string id, bool findUpstreamCopies, CancellationToken ct = default);
 
     /// <summary>
     /// Counts treatments matching the optional find filter, summing across all V4 treatment repositories.
@@ -139,6 +149,12 @@ internal abstract record StoredTreatment(Treatment Created)
     /// one: a client's resend, a connector republish, a span sent again.
     /// </summary>
     public bool Updated { get; init; }
+
+    /// <summary>
+    /// Whether the create applied a pulled treatment as an upstream edit of a record write-back sent,
+    /// which keeps the record's data source.
+    /// </summary>
+    public bool UpstreamEdit { get; init; }
 
     /// <summary>
     /// A temp basal, mapped from the record <paramref name="RecordId"/> as written. A later write of
@@ -167,4 +183,20 @@ internal abstract record StoredTreatment(Treatment Created)
 /// The treatment as reads served it before the delete, or <c>null</c> for a record reads do not
 /// serve.
 /// </param>
-internal sealed record TreatmentDeletion(Treatment? Served);
+/// <param name="UpstreamLegacyIds">
+/// The legacy ids of the deleted records whose upstream copy write-back may delete, as
+/// <see cref="LegacyTreatmentStore.UpstreamCopiesMayBeDeletedAsync"/> decides it; none for a state span.
+/// </param>
+internal sealed record TreatmentDeletion(Treatment? Served, IReadOnlyList<string> UpstreamLegacyIds)
+{
+    /// <summary>A deletion whose upstream copies stay.</summary>
+    public TreatmentDeletion(Treatment? served) : this(served, []) { }
+}
+
+/// <summary>What the write of <see cref="ITreatmentStore.EditAsync"/> answers.</summary>
+/// <param name="Served">The treatment the edit serves, or <c>null</c> when it serves none.</param>
+/// <param name="Applied">
+/// Whether the edit was stored. A write that refuses the treatment without throwing answers
+/// <c>false</c>, so the store takes back the keys it gave.
+/// </param>
+internal sealed record TreatmentEdit(Treatment? Served, bool Applied = true);

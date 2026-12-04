@@ -2,7 +2,7 @@
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { BasalDeliveryOrigin } from "@nocturne/charts/core";
-  import { bg, bgDelta, bgLabel, formatLocale, time } from "#lib/utils/formatting.js";
+  import { bg, bgDelta, bgLabel, formatList, formatLocale, time } from "#lib/utils/formatting.js";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.js";
   import { useApsPrediction } from "./aps-prediction.svelte";
   import InspectionChart from "./InspectionChart.svelte";
@@ -22,6 +22,7 @@
     highThreshold: number;
     lowThreshold: number;
     iob?: number;
+    noInsulinActionTime?: boolean;
     cob?: number;
     basalRate?: number;
     scheduledBasalRate?: number;
@@ -49,6 +50,7 @@
     highThreshold,
     lowThreshold,
     iob,
+    noInsulinActionTime = false,
     cob,
     basalRate,
     scheduledBasalRate,
@@ -137,6 +139,9 @@
       {#if iob != null}
         <span class="text-muted-foreground">IOB</span>
         <span class="font-medium">{iob.toFixed(1)} U</span>
+      {:else if noInsulinActionTime}
+        <span class="text-muted-foreground">IOB</span>
+        <span class="font-medium">No insulin action time</span>
       {/if}
 
       {#if cob != null && cob > 0}
@@ -166,7 +171,7 @@
 
       {#if activityStates && activityStates.length > 0}
         <span class="text-muted-foreground">Activities</span>
-        <span class="font-medium">{activityStates.join(", ")}</span>
+        <span class="font-medium">{formatList(activityStates)}</span>
       {/if}
 
       {#if sourceDisplayName}
