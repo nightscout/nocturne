@@ -119,6 +119,8 @@ public class GrantCeilingSumReaderGuardTests
         "src/API/Nocturne.API/Controllers/V4/Identity/MembershipRequestController.cs",
         "src/API/Nocturne.API/Controllers/V4/Identity/RoleController.cs",
         "src/API/Nocturne.API/Controllers/V4/Identity/ShareLinkController.cs",
+        // A public year-in-review link gives a snapshot of the caller's story to anyone.
+        "src/API/Nocturne.API/Controllers/V4/Wrapped/WrappedLinksController.cs",
         "src/API/Nocturne.API/Controllers/Authentication/DirectGrantController.cs: DirectGrantController.Keep",
         "src/API/Nocturne.API/Controllers/Authentication/OAuthController.cs: OAuthController.UpdateGrant",
         "src/API/Nocturne.API/Controllers/V4/Connectors/ConfigurationController.cs: ConfigurationController.SaveSecrets",

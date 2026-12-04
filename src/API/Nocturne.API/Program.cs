@@ -430,7 +430,12 @@ app.UseMiddleware<ClientAddressMiddleware>();
 // Host (rewritten from X-Forwarded-Host) rather than the constant gateway destination host
 // (the gateway suppresses the original Host). Paired with TenantCacheVaryFilter (Vary: Cookie),
 // this keeps tenant-scoped responses isolated per tenant and per credential in the shared cache.
-app.UseResponseCaching();
+// The public year-in-review images are cached at the edge only: a delete must stop them here at once, and they would
+// fill the cache that tenant reads share (WrappedPublicController).
+app.UseWhen(
+    context => !context.Request.Path.StartsWithSegments(
+        TenantResolutionMiddleware.WrappedPublicPrefix.TrimEnd('/'), StringComparison.OrdinalIgnoreCase),
+    branch => branch.UseResponseCaching());
 
 app.UseMiddleware<JsonExtensionMiddleware>();
 app.UseMiddleware<V2FallbackMiddleware>();

@@ -223,7 +223,7 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
         var members = new TenantMembershipRepository(unit, AccountLinkRoutes.Off);
         var member = (await members.FindMemberAsync(site.Tenant, site.Guest, CancellationToken.None))!;
         var (outcome, _) = await unit.CommitAsync(ct => MembershipRemoval.StageAsync(
-            unit, members, new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()))),
+            unit, members, new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
             site.Tenant, member, MembershipEndHow.Removed, site.UtcNow, ct));
         outcome.Should().Be(OwnerGuardedChange.Changed);
     }
@@ -390,7 +390,7 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
             contexts,
             new SubjectRepository(contexts, AccountLinkRoutes.Off),
             AccountLinkRoutes.Off,
-            new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()))),
+            new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
             Mock.Of<IAuthAuditService>(),
             site.Clock,
             InertTeamStaff.Announcer(),
@@ -465,7 +465,7 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
         await unit.CommitAsync(async ct =>
         {
             (await MembershipRemoval.ReplaceEndedAsync(
-                unit, members, new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()))),
+                unit, members, new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
                 site.Tenant, site.Guest, site.UtcNow, ct)).Should().NotBeNull();
             (await members.AddMemberAsync(new NewTenantMember(site.Tenant, site.Guest, [caretaker]) { How = MembershipJoinHow.Direct, By = null }, ct)).Should().BeTrue();
             await unit.Context.SaveChangesAsync(ct);

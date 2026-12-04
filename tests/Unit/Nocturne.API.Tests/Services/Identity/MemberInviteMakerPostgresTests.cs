@@ -98,7 +98,7 @@ public class MemberInviteMakerPostgresTests(MemberInviteMakerPostgresTests.Datab
     }
 
     private static GrantRevocationService Revocation() =>
-        new(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())));
+        new(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions()));
 
     private static MemberInviteService InviteService(SuppliedContextFactory contexts, ITenantMembershipRepository? members = null) => new(
         members ?? new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),

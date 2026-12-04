@@ -88,6 +88,9 @@ export default defineConfig({
         "./src/lib/test-stubs/app-state.ts",
         import.meta.url
       )),
+      // Before `@sveltejs/kit`, which would otherwise match it as a prefix and point it into the
+      // stub. The param matchers (src/params) are real code the client imports.
+      "@sveltejs/kit/params": fileURLToPath(import.meta.resolve("@sveltejs/kit/params")),
       "@sveltejs/kit": fileURLToPath(new URL(
         "./src/lib/test-stubs/sveltekit.ts",
         import.meta.url

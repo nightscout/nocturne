@@ -42,6 +42,7 @@ public class HiddenTableHistoryClampTests(RlsCompletenessFixture fx)
         "alert_deliveries",
         "discrepancy_analyses",
         "discrepancy_details",
+        "wrapped_links",
     ];
 
     [Theory]
@@ -339,6 +340,17 @@ public class HiddenTableHistoryClampTests(RlsCompletenessFixture fx)
         db.DeviceClockObservations.AddRange(
             new DeviceClockObservationEntity { Id = Track("device_clock_observations", true), Connector = "glooko", ObservedAt = now.AddHours(-1) },
             new DeviceClockObservationEntity { Id = Track("device_clock_observations", false), Connector = "glooko", ObservedAt = now.AddDays(-3) });
+
+        WrappedLinkEntity Link(DateTime createdAt, DateTime? revokedAt, bool visibleWhenClamped, string slide) => new()
+        {
+            Id = Track("wrapped_links", visibleWhenClamped), CreatedBySubjectId = member.Id,
+            Kind = WrappedLinkEntity.CardKind, Year = 2026, SlideKind = slide, FormatVersion = WrappedLinkEntity.CurrentFormatVersion,
+            Payload = revokedAt is null ? "{}" : null, CreatedAt = createdAt, ExpiresAt = now.AddDays(60), RevokedAt = revokedAt,
+        };
+        db.WrappedLinks.AddRange(
+            Link(now.AddDays(-10), null, true, "readings"),
+            Link(now.AddDays(-10), now.AddDays(-2), false, "bestDay"),
+            Link(now.AddDays(-10), now.AddHours(-1), true, "crew"));
 
         await db.SaveChangesAsync();
         return (tenant, rows);

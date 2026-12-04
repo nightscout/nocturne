@@ -44,8 +44,10 @@
     /** The current entry's index in `storyEntries(slides)`. */
     index?: number;
     paused?: boolean;
-    /** Where the close button and Escape go. */
-    closeHref?: string;
+    /** Where the close button and Escape go; null leaves the story with no close button. */
+    closeHref?: string | null;
+    /** The top bar's label and the story's accessible name; "Your {year}" by default. */
+    title?: string;
     registry?: Registry;
   }
 
@@ -62,8 +64,11 @@
     index = $bindable(0),
     paused = $bindable(false),
     closeHref = resolve("/(authenticated)"),
+    title,
     registry,
   }: Props = $props();
+
+  const heading = $derived(title ?? `Your ${year}`);
 
   /** A press held longer than this pauses instead of moving on. */
   const HOLD_MS = 220;
@@ -194,11 +199,11 @@
   <Sky chapter={entry?.chapter ?? "Cover"} ahead={palettes} />
   <DotField slide={entry} {dots} {days} {rangeLowMgdl} {rangeHighMgdl} light={look.sky.light} {registry} />
 
-  <main class="frame" bind:this={root} tabindex="-1" aria-label="Your {year}">
+  <main class="frame" bind:this={root} tabindex="-1" aria-label={heading}>
     <header class="chrome">
       <StoryProgress {groups} {current} {progress} />
       <div class="chrome-row">
-        <span class="year">Your {year}</span>
+        <span class="year">{heading}</span>
         <div class="tools" data-story-controls>
           {#if entry && tools}{@render tools(entry)}{/if}
           <ChapterClock time={look.clock} />
@@ -225,9 +230,11 @@
           <Button variant="overlay" size="icon-touch" onclick={() => (paused = !paused)} aria-label={paused ? "Play" : "Pause"}>
             {#if paused}<Play size={18} aria-hidden="true" />{:else}<Pause size={18} aria-hidden="true" />{/if}
           </Button>
-          <Button variant="overlay" size="icon-touch" href={closeHref} bind:ref={close} aria-label="Close">
-            <X size={20} aria-hidden="true" />
-          </Button>
+          {#if closeHref}
+            <Button variant="overlay" size="icon-touch" href={closeHref} bind:ref={close} aria-label="Close">
+              <X size={20} aria-hidden="true" />
+            </Button>
+          {/if}
         </div>
       </div>
     </header>

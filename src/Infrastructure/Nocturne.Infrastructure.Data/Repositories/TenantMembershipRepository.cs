@@ -222,11 +222,11 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     /// member has access through the team again. A membership it leaves with an earlier end has what the
     /// subject made capped at that end (<see cref="MemberCreations.CapAsync"/>) on the same unit.
     /// </summary>
-    /// <returns>The grants the cap lowered, for the caller to evict their sessions once the unit commits.</returns>
+    /// <returns>What the cap lowered, for the caller to evict once the unit commits.</returns>
     /// <exception cref="InvalidOperationException">
     /// The subject holds no reason from the access, or <paramref name="grant"/> gives the owner role.
     /// </exception>
-    internal static async Task<IReadOnlyList<OAuthGrantRecord>> StageSetTeamReasonAsync(
+    internal static async Task<MemberCreationsCap> StageSetTeamReasonAsync(
         DbUnitOfWork unit, Guid tenantId, Guid subjectId, Guid teamAccessId, MembershipGrant grant, MemberAccessSource source,
         DateTime now, CancellationToken ct)
     {
@@ -255,7 +255,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         MemberAccessAudit.StageAccessEnd(db, tenantId, subjectId, before.AccessEndsAt, grant.AccessEndsAt, source);
         return await MembershipReasons.SetTeamReasonAsync(db, member, teamAccessId, grant, now, ct) is { } end
             ? await MemberCreations.CapAsync(unit, subjectId, end, now, ct)
-            : [];
+            : MemberCreationsCap.None;
     }
 
     /// <summary>
@@ -269,10 +269,9 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     /// does for a direct removal.
     /// </summary>
     /// <returns>
-    /// The grants the cap lowered, for the caller to evict their sessions once the unit commits; null
-    /// when they hold no such reason.
+    /// What the cap lowered, for the caller to evict once the unit commits; null when they hold no such reason.
     /// </returns>
-    internal static async Task<IReadOnlyList<OAuthGrantRecord>?> StageRemoveTeamReasonAsync(
+    internal static async Task<MemberCreationsCap?> StageRemoveTeamReasonAsync(
         DbUnitOfWork unit, Guid tenantId, Guid subjectId, Guid teamAccessId, MemberAccessSource source, DateTime now,
         CancellationToken ct)
     {
@@ -285,7 +284,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         await StageGrantRemovedRowsAsync(db, tenantId, subjectId, grant, source, ct);
         return await MembershipReasons.RemoveTeamReasonAsync(db, member, teamAccessId, source, now, ct) is { } end
             ? await MemberCreations.CapAsync(unit, subjectId, end, now, ct)
-            : [];
+            : MemberCreationsCap.None;
     }
 
     /// <summary>

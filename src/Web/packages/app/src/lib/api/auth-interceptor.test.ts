@@ -43,6 +43,13 @@ describe("authInterceptorState.redirectToLogin", () => {
     expect(location.href).toBe("");
   });
 
+  it("does NOT redirect a public year-in-review viewer to login on 401", () => {
+    const location = stubLocation("wrapped.nocturne.run");
+    authInterceptorState.setBaseDomain("nocturne.run");
+    authInterceptorState.redirectToLogin();
+    expect(location.href).toBe("");
+  });
+
   it("still redirects normal tenant-host visitors to login on 401", () => {
     const location = stubLocation("rhys.nocturne.run");
     authInterceptorState.redirectToLogin();

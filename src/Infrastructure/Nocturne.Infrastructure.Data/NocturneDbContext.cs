@@ -415,6 +415,14 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// <summary>The record of each goal: who set, proposed, agreed to, declined or retired it, and when it was reached.</summary>
     public DbSet<GoalEventEntity> GoalEvents { get; set; }
 
+    /// <summary>Public year-in-review links: frozen, stripped snapshots served by token.</summary>
+    public DbSet<WrappedLinkEntity> WrappedLinks { get; set; }
+
+    public DbSet<WrappedLinkImageEntity> WrappedLinkImages { get; set; }
+
+    /// <summary>The platform table a public year-in-review token resolves through, before any tenant is known.</summary>
+    public DbSet<WrappedLinkRouteEntity> WrappedLinkRoutes { get; set; }
+
     public DbSet<DeviceEventEntity> DeviceEvents { get; set; }
 
     public DbSet<BolusCalculationEntity> BolusCalculations { get; set; }

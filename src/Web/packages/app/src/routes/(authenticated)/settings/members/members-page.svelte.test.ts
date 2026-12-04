@@ -125,6 +125,7 @@ vi.mock("@nocturne/coach", () => ({ coachmark: () => () => {} }));
 vi.mock("#lib/components/members/PublicAccessCard.svelte", () => ({ default: () => {} }));
 vi.mock("#lib/components/members/MembershipRequestsCard.svelte", () => ({ default: () => {} }));
 vi.mock("#lib/components/members/GuestLinksSection.svelte", () => ({ default: () => {} }));
+vi.mock("#lib/components/members/WrappedLinksSection.svelte", () => ({ default: () => {} }));
 vi.mock("#lib/components/members/RolesSection.svelte", () => ({ default: () => {} }));
 
 import MembersPage from "./+page.svelte";

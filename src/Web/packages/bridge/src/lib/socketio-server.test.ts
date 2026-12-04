@@ -5,10 +5,12 @@ import type { AddressInfo } from 'node:net';
 import { io as connectClient, type Socket as ClientSocket } from 'socket.io-client';
 import SocketIOServer, {
   isShareHost,
+  isWrappedHost,
   pickHandshakeHost,
   resolveTenantSlug,
   overviewReads,
   SHARE_REALTIME_UNSUPPORTED,
+  WRAPPED_REALTIME_UNSUPPORTED,
 } from './socketio-server.js';
 import { signHandshakeTicket, signOverviewTicket, type RealtimeGrant } from './handshake-ticket.js';
 import MessageTranslator from './message-translator.js';
@@ -82,6 +84,26 @@ describe('isShareHost', () => {
 
   it('does not name a missing host a share host', () => {
     expect(isShareHost(undefined, base)).toBe(false);
+  });
+});
+
+describe('isWrappedHost', () => {
+  const base = 'nocturne.run';
+
+  it('names wrapped.{baseDomain} the wrapped host, ports and case ignored', () => {
+    expect(isWrappedHost('wrapped.nocturne.run', base)).toBe(true);
+    expect(isWrappedHost('WRAPPED.nocturne.run:443', base)).toBe(true);
+  });
+
+  it.each(['nocturne.run', 'rhys.nocturne.run', 'wrapped.evil.com', 'x.wrapped.nocturne.run', 'wrapped2.nocturne.run'])(
+    'does not name %s the wrapped host',
+    (host) => {
+      expect(isWrappedHost(host, base)).toBe(false);
+    },
+  );
+
+  it('does not name a missing host the wrapped host', () => {
+    expect(isWrappedHost(undefined, base)).toBe(false);
   });
 });
 
@@ -2769,9 +2791,11 @@ describe('a v3 subscribe whose last argument is not a function', () => {
   });
 });
 
-describe('a share host handshake', () => {
+describe.each([
+  ['share host', 'abc123.share.nocturne.run', SHARE_REALTIME_UNSUPPORTED],
+  ['wrapped host', 'wrapped.nocturne.run', WRAPPED_REALTIME_UNSUPPORTED],
+])('a %s handshake', (_kind, host, refusalCode) => {
   const clients: ClientSocket[] = [];
-  const host = 'abc123.share.nocturne.run';
 
   afterEach(() => {
     for (const client of clients.splice(0)) client.disconnect();
@@ -2808,7 +2832,7 @@ describe('a share host handshake', () => {
 
         const error = await new Promise<Error>((resolve) => client.once('connect_error', resolve));
 
-        expect(error.message).toBe(SHARE_REALTIME_UNSUPPORTED);
+        expect(error.message).toBe(refusalCode);
       }
       expect(isCurrentTenant).not.toHaveBeenCalled();
       expect(holdsTenantNow).not.toHaveBeenCalled();
@@ -2916,6 +2940,18 @@ describe('SocketIOServer /overview namespace', () => {
       const client = open(port, '/overview', overviewTicket([TENANT_ID], host), host);
 
       expect(await refusal(client)).toBe(SHARE_REALTIME_UNSUPPORTED);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it('refuses the wrapped host before reading its ticket', async () => {
+    const { server, port } = await listening();
+    try {
+      const host = 'wrapped.nocturne.run';
+      const client = open(port, '/overview', overviewTicket([TENANT_ID], host), host);
+
+      expect(await refusal(client)).toBe(WRAPPED_REALTIME_UNSUPPORTED);
     } finally {
       await server.stop();
     }

@@ -1,6 +1,7 @@
 import type { ClientInit, HandleClientError } from "@sveltejs/kit/hooks";
 import { createRemoteSignInFetch } from "#lib/api/auth-interceptor.js";
 import { clearIfSignedOut } from "#lib/stores/member-storage.js";
+import { isWrappedHostDocument } from "#lib/wrapped-host-document.js";
 
 const PRELOAD_RELOAD_KEY = "nocturne:preload-error-reload";
 const PRELOAD_RELOAD_WINDOW_MS = 10_000;
@@ -47,6 +48,9 @@ export const handleError: HandleClientError = ({ kind, error }) => {
   const stack = error instanceof Error ? error.stack : undefined;
 
   console.error(`Error ID: ${errorId}`, error);
+
+  // The wrapped host sends the app no report: its URL is the link's token.
+  if (isWrappedHostDocument()) return { message, errorId };
 
   // Fire-and-forget — do not await, do not retry
   fetch("/api/otel/errors", {

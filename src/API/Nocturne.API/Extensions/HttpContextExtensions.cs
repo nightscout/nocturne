@@ -31,6 +31,7 @@ internal static class AuthContextKeys
     internal const string PermissionTrie = "PermissionTrie";
     internal const string TenantContext = "TenantContext";
     internal const string ShareAccess = "ShareAccess";
+    internal const string WrappedPublicAccess = "WrappedPublicAccess";
     internal const string GrantCeiling = "GrantCeiling";
 }
 
@@ -538,4 +539,15 @@ public static class HttpContextExtensions
     {
         context.Items[AuthContextKeys.ShareAccess] = true;
     }
+
+    /// <summary>
+    /// Whether the request arrived on the public year-in-review host (<c>wrapped.{domain}</c>), which carries no
+    /// tenant, no share and no caller. Only its public endpoints answer it.
+    /// </summary>
+    public static bool IsWrappedPublicAccess(this HttpContext context) =>
+        context.Items[AuthContextKeys.WrappedPublicAccess] is true;
+
+    /// <summary>Marks the request as arriving on the public year-in-review host.</summary>
+    public static void SetWrappedPublicAccess(this HttpContext context) =>
+        context.Items[AuthContextKeys.WrappedPublicAccess] = true;
 }
