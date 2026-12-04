@@ -1076,6 +1076,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IShareClockReader, ShareClockReader>();
         services.AddScoped<TenantClockResolver>();
         services.AddScoped<ILoopAnalysisService, LoopAnalysisService>();
+        services.AddScoped<IExerciseAdjustmentService, ExerciseAdjustmentService>();
         services.AddScoped<IDataOverviewService, DataOverviewService>();
         services.AddScoped<Nocturne.API.Services.Wrapped.WrappedCalendar>();
         services.AddScoped<Nocturne.API.Services.Wrapped.WrappedDataReader>();

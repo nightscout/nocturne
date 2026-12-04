@@ -8,7 +8,7 @@ import { dailyProfileQuery, readLoopAnalysisFilter } from "./loop-analysis-filte
 import { loopAnalysisPageAt, loopAnalysisPath, type LoopAnalysisPage } from "./loop-analysis-pages.svelte";
 
 /**
- * What the five Loop Analysis pages share, owned by their layout so it outlives a move between
+ * What the Loop Analysis pages share, owned by their layout so it outlives a move between
  * them: the filters, read from the URL so links and reloads carry them, the query they make with
  * the report range, and the envelope that query resolves to, fetched once for every page.
  */

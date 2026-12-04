@@ -34,6 +34,7 @@
   import IgnoredFiltersNotice from "./IgnoredFiltersNotice.svelte";
   import SettingsEvidenceMarks from "./SettingsEvidenceMarks.svelte";
   import SettingsEvidenceBlock from "./SettingsEvidenceBlock.svelte";
+  import RangeDataFacts from "./RangeDataFacts.svelte";
   import { TimeOfDayCursor } from "./time-of-day-cursor.svelte";
   import { atMinute, signedTwoPlaces as signed, twoPlaces } from "./daily-profile-view";
   import { blockAt, blockSpan, matchingBlock, valueDomain, type EpisodeColumn } from "./settings-evidence-view";
@@ -257,6 +258,13 @@
         </p>
       </div>
     {:else}
+      <RangeDataFacts
+        mealAnnouncement={primary.mealAnnouncement}
+        rules={response.mealAnnouncementRules}
+        cgmActivePercent={primary.cgmActivePercent}
+        insulinAction={primary.insulinAction}
+      />
+
       {#each sections as section, i (section.key)}
         <section class="space-y-3 rounded-lg border bg-card p-3 @md:p-4" aria-labelledby="settings-evidence-{section.key}" data-testid="loop-analysis-settings-evidence-{section.key}">
           <div class="space-y-1 px-1">

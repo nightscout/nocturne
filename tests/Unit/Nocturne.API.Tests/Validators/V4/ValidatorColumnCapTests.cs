@@ -148,6 +148,7 @@ public class ValidatorColumnCapTests
         ["TranslationsController.SubmitDrafts"] = NotStored,
         ["WebhookSettingsController.SaveWebhookSettings"] = NotStored,
         ["GlucoseProcessingSettingsController.SetSourceDefaults"] = StoredWhole,
+        ["ExerciseAdjustmentsController.SaveExerciseAdjustments"] = StoredWhole,
         ["UISettingsController.AddOrUpdateAlarmProfile"] = StoredWhole,
         ["UISettingsController.PatchDataQualitySettings"] = StoredWhole,
         ["UISettingsController.PatchFeatureSettings"] = StoredWhole,

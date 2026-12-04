@@ -175,6 +175,15 @@ public enum LoopAnalysisSeries
     /// profile's settings, so without any of them there is nothing to serve.
     /// </summary>
     SettingsEvidence,
+
+    /// <summary>
+    /// The whole Recurring events page: every rule reads glucose and the doses or carbs around it,
+    /// and its occurrences place each one in time.
+    /// </summary>
+    RecurringEvents,
+
+    /// <summary>Recurring events: the day of the infusion site a long high started on, drawn from device events.</summary>
+    RecurringEventSiteDays,
 }
 
 /// <summary>
@@ -220,6 +229,12 @@ public class LoopAnalysisResponse
     public LoopAnalysisMasks AppliedFilters { get; set; } = new();
 
     /// <summary>
+    /// What this request counted as exercise besides exercise spans. A share reads no marks, so for
+    /// it both counts are 0.
+    /// </summary>
+    public AppliedExerciseAdjustments AppliedExercise { get; set; } = new();
+
+    /// <summary>
     /// Query parameters the caller sent but could not use: a profile name without therapy.read,
     /// the masks drawn from treatments or devices without those scopes, and for a history-clamped
     /// caller the comparison and each date its window moved.
@@ -241,6 +256,30 @@ public class LoopAnalysisResponse
     /// can offer only the filters that will apply.
     /// </summary>
     public List<LoopAnalysisUnavailableFilter> UnavailableFilters { get; set; } = [];
+}
+
+/// <summary>
+/// The temporary targets and overrides marked as exercise that a Loop Analysis request applied
+/// (<see cref="LoopAnalysisResponse.AppliedExercise"/>).
+/// </summary>
+public class AppliedExerciseAdjustments
+{
+    public int MarkedTemporaryTargets { get; set; }
+
+    public int MarkedOverrides { get; set; }
+
+    public static AppliedExerciseAdjustments Of(IEnumerable<AdjustmentIdentity> marks)
+    {
+        var applied = new AppliedExerciseAdjustments();
+        foreach (var mark in marks)
+        {
+            if (mark.Kind == AdjustmentKind.TemporaryTarget)
+                applied.MarkedTemporaryTargets++;
+            else
+                applied.MarkedOverrides++;
+        }
+        return applied;
+    }
 }
 
 /// <summary>A filter the caller cannot use, and the read scope it would need.</summary>

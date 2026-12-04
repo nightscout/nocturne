@@ -52,8 +52,9 @@ internal sealed partial class LoopAnalysisService
     /// <param name="Sources">The records the filter's mask is built from.</param>
     /// <param name="Timeline">The therapy settings in force over the window, which the IOB/COB was computed against.</param>
     /// <param name="CarbIntakes">The carb entries read, from before the window for the carbs still acting.</param>
+    /// <param name="Common">The records read for the window, which the pages built on this one read beyond its inputs.</param>
     private sealed record DailyProfileLoaded(
-        DailyProfileInputs Inputs, LoopAnalysisMaskSources Sources, TherapyTimeline Timeline, List<CarbIntake> CarbIntakes) : ILoaded;
+        DailyProfileInputs Inputs, LoopAnalysisMaskSources Sources, TherapyTimeline Timeline, List<CarbIntake> CarbIntakes, Common Common) : ILoaded;
 
     /// <param name="window">The range to load, read back further for carbs and device IOB/COB still acting at its start.</param>
     /// <param name="zone">The time zone the target schedule's times of day are read in, carried on the inputs.</param>
@@ -106,7 +107,7 @@ internal sealed partial class LoopAnalysisService
         };
 
         return new DailyProfileLoaded(
-            inputs, Sources(common, LoopStates(apsPoints.Where(p => p.Timestamp <= to.ToUtcDateTime())), to), delivery.Timeline, carbs);
+            inputs, Sources(common, LoopStates(apsPoints.Where(p => p.Timestamp <= to.ToUtcDateTime())), to), delivery.Timeline, carbs, common);
     }
 
     /// <summary>

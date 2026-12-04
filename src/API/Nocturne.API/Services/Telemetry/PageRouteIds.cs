@@ -69,6 +69,7 @@ public static class PageRouteIds
         "/(authenticated)/reports/loop-analysis/loop-health",
         "/(authenticated)/reports/loop-analysis/meals-and-events",
         "/(authenticated)/reports/loop-analysis/prediction-accuracy",
+        "/(authenticated)/reports/loop-analysis/recurring-events",
         "/(authenticated)/reports/loop-analysis/settings-evidence",
         "/(authenticated)/reports/readings",
         "/(authenticated)/reports/site-change-impact",

@@ -14,6 +14,7 @@ import {
   settingsEvidenceResponse,
   WITHHELD_SETTINGS_EVIDENCE,
 } from "#lib/components/reports/loop-analysis/settings-evidence.test-fixtures.js";
+import { recurringEventsResponse } from "#lib/components/reports/loop-analysis/recurring-events.test-fixtures.js";
 import { LoopAnalysisSeries, SettingsEvidenceWithheldReason } from "#lib/api/index.js";
 import {
   LOOP_ANALYSIS_PAGES,
@@ -22,6 +23,12 @@ import {
 import { resetWatercolour } from "#lib/test-stubs/watercolour-deferral.svelte.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import Harness from "./LoopAnalysisTourHarness.test.svelte";
+
+// The exercise picker reads its list only when opened; these tests never open it.
+vi.mock("#lib/api/generated/exerciseAdjustments.generated.remote.js", () => ({
+  getExerciseAdjustments: () => ({ current: undefined, error: undefined, loading: true }),
+  saveExerciseAdjustments: async () => ({}),
+}));
 
 vi.mock("#lib/watercolour-deferral.svelte.js", () => import("#lib/test-stubs/watercolour-deferral.svelte.js"));
 
@@ -41,6 +48,7 @@ vi.mock("#lib/api/generated/loopAnalysis.generated.remote.js", () => ({
   getPredictionAccuracy: () => remoteQuery(served.get("prediction-accuracy") ?? predictionResponse),
   getLoopHealth: () => remoteQuery(served.get("loop-health") ?? loopHealthResponse),
   getSettingsEvidence: () => remoteQuery(served.get("settings-evidence") ?? settingsEvidenceResponse),
+  getRecurringEvents: () => remoteQuery(served.get("recurring-events") ?? recurringEventsResponse),
 }));
 
 vi.mock("$app/navigation", async () => ({
@@ -70,6 +78,7 @@ const PAGES: Record<LoopAnalysisPage, () => Promise<{ default: Component }>> = {
   "prediction-accuracy": () => import("./prediction-accuracy/+page.svelte"),
   "loop-health": () => import("./loop-health/+page.svelte"),
   "settings-evidence": () => import("./settings-evidence/+page.svelte"),
+  "recurring-events": () => import("./recurring-events/+page.svelte"),
 };
 
 const SHARED = sequences["loop-analysis-pages"].steps;

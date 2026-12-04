@@ -3,13 +3,17 @@
   without the Filters panel.
 -->
 <script lang="ts">
-  import type { LoopAnalysisMasks } from "#lib/api/index.js";
+  import type { AppliedExerciseAdjustments, LoopAnalysisMasks } from "#lib/api/index.js";
   import Funnel from "@lucide/svelte/icons/funnel";
   import { MASK_KEYS } from "./loop-analysis-filter";
   import { formatList, weekdayLabel } from "#lib/utils/formatting.js";
   import { maskLabels } from "./filter-labels.svelte";
+  import ExerciseDefinition from "./ExerciseDefinition.svelte";
 
-  let { applied }: { applied: LoopAnalysisMasks | null | undefined } = $props();
+  let {
+    applied,
+    exercise = null,
+  }: { applied: LoopAnalysisMasks | null | undefined; exercise?: AppliedExerciseAdjustments | null } = $props();
 
   const days = $derived(applied?.days ?? []);
   const someDays = $derived(days.length > 0 && days.length < 7);
@@ -26,6 +30,7 @@
       {#if someDays}Days: {formatList(days.map(weekdayLabel))}.{/if}
       {#if applied.profileName}Profile: {applied.profileName}.{/if}
       {#if excluded.length > 0}Time not used: {formatList(excluded)}.{/if}
+      {#if applied.excludeExercise}<ExerciseDefinition applied={exercise} />{/if}
     </span>
   </p>
 {/if}

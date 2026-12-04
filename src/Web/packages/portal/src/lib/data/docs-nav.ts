@@ -112,6 +112,7 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
             { href: "/docs/reports/loop-analysis/prediction-accuracy", label: "Prediction accuracy" },
             { href: "/docs/reports/loop-analysis/loop-health", label: "Loop health" },
             { href: "/docs/reports/loop-analysis/settings-evidence", label: "Settings evidence" },
+            { href: "/docs/reports/loop-analysis/recurring-events", label: "Recurring events" },
             { href: "/docs/reports/data-quality", label: "Data quality" },
             { href: "/docs/reports/battery", label: "Battery" },
             { href: "/docs/reports/steps", label: "Step count" },

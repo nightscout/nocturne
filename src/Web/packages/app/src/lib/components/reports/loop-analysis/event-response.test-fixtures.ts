@@ -2,6 +2,7 @@ import {
   EventAnchorKind,
   EventResponseKind,
   LoopAnalysisSeries,
+  MealAnnouncementStyle,
   type EventCohortResult,
   type EventMetricsSummary,
   type EventResponseEvent,
@@ -153,7 +154,14 @@ const INSULIN_FIGURES: (keyof EventMetricsSummary)[] = [
 ];
 
 export function eventResponse(
-  options: { comparison?: boolean; withheld?: LoopAnalysisSeries[]; historyClamped?: boolean; fall?: boolean } = {}
+  options: {
+    comparison?: boolean;
+    withheld?: LoopAnalysisSeries[];
+    historyClamped?: boolean;
+    fall?: boolean;
+    /** Give each range a meal announcement profile and a CGM coverage. */
+    facts?: boolean;
+  } = {}
 ): EventResponseReport {
   const withheld = new Set(options.withheld ?? []);
   const report: EventResponseReport = {
@@ -181,14 +189,34 @@ export function eventResponse(
     comparison: options.comparison ? range(false, options.fall ?? false) : undefined,
   };
 
+  if (options.facts)
+    for (const r of [report.primary, report.comparison]) {
+      if (!r) continue;
+      r.mealAnnouncement = {
+        loggedMeals: 1,
+        unannouncedRises: 1,
+        unannouncedRisesWithManualBolus: 0,
+        days: 7,
+        loggedMealsPerDay: 1 / 7,
+        unannouncedRisesPerDay: 1 / 7,
+        style: MealAnnouncementStyle.Unannounced,
+      };
+      r.cgmActivePercent = 61;
+    }
+
   // As the API's guard narrows: without glucose there is no event at all.
   for (const r of [report.primary, report.comparison]) {
     if (!r) continue;
     if (withheld.has(LoopAnalysisSeries.EventGlucose)) {
       r.cohorts = [];
       r.events = [];
+      r.mealAnnouncement = undefined;
+      r.cgmActivePercent = undefined;
     }
-    if (withheld.has(LoopAnalysisSeries.EventList)) r.events = [];
+    if (withheld.has(LoopAnalysisSeries.EventList)) {
+      r.events = [];
+      r.mealAnnouncement = undefined;
+    }
     for (const c of r.cohorts ?? []) {
       for (const s of c.slots ?? []) {
         if (withheld.has(LoopAnalysisSeries.EventNetInsulin))
