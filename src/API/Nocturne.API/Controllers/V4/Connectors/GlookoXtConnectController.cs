@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Xt;
@@ -53,15 +54,14 @@ public class GlookoXtConnectController(
     {
         var email = request.Email?.Trim();
         if (string.IsNullOrWhiteSpace(email) || string.IsNullOrEmpty(request.Password))
-            return BadRequest(new { message = "Email and password are required." });
+            return this.BadRequestProblem("Email and password are required.");
 
         if (LoginClient() is not { } login)
-            return StatusCode(StatusCodes.Status503ServiceUnavailable,
-                new { message = "The Glooko XT connector is disabled on this server." });
+            return Problem(detail: "The Glooko XT connector is disabled on this server.", statusCode: StatusCodes.Status503ServiceUnavailable);
 
         var step = await login.RequestCodeAsync(email, request.Password, ct);
         if (!step.Success)
-            return BadRequest(new { message = step.Error ?? "Glooko XT did not accept the sign-in." });
+            return this.BadRequestProblem(step.Error ?? "Glooko XT did not accept the sign-in.");
 
         return Ok(new GlookoXtConnectStepResponse { Success = true });
     }
@@ -81,15 +81,14 @@ public class GlookoXtConnectController(
         var email = request.Email?.Trim();
         var code = request.Code?.Trim();
         if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(code))
-            return BadRequest(new { message = "Email and code are required." });
+            return this.BadRequestProblem("Email and code are required.");
 
         if (LoginClient() is not { } login)
-            return StatusCode(StatusCodes.Status503ServiceUnavailable,
-                new { message = "The Glooko XT connector is disabled on this server." });
+            return Problem(detail: "The Glooko XT connector is disabled on this server.", statusCode: StatusCodes.Status503ServiceUnavailable);
 
         var step = await login.RedeemCodeAsync(email, code, ct);
         if (!step.Success || string.IsNullOrEmpty(step.Token))
-            return BadRequest(new { message = step.Error ?? "Glooko XT did not accept the code." });
+            return this.BadRequestProblem(step.Error ?? "Glooko XT did not accept the code.");
 
         // The secret key is the camelCase form of the configuration property the sync reads.
         await configService.SaveSecretsAsync(ConnectorName,
