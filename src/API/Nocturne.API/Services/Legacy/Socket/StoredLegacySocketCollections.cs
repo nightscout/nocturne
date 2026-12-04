@@ -5,6 +5,7 @@ using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 
@@ -96,7 +97,7 @@ public sealed class ActivitySocketCollection(IActivityService activities, IActiv
 
     protected override async Task<IReadOnlyList<Activity>> CreateAsync(
         Activity record, CancellationToken cancellationToken) =>
-        [.. await activities.CreateActivitiesAsync([record], cancellationToken)];
+        [.. await activities.CreateActivitiesAsync([record], WriteOrigin.Live, cancellationToken)];
 
     protected override Task<bool> UpdateAsync(string id, Activity record, CancellationToken cancellationToken) =>
         Accepted(activities.UpdateActivityAsync(id, record, cancellationToken));

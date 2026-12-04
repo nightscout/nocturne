@@ -143,7 +143,7 @@ internal static class PublishRoutes
             (p, r, s, o, ct) => p.Metadata.PublishFoodAsync(r, s, o, ct)),
         ResultRoute<ConnectorFoodEntryImport, IReadOnlyList<ConnectorFoodEntry>>([SyncDataType.Food], PublishOriginFamily.Live,
             (p, r, s, o, ct) => p.Metadata.PublishConnectorFoodEntriesAsync(r, s, o, ct)),
-        Route<Activity>([SyncDataType.Activity], PublishOriginFamily.Live,
+        Route<Activity>([SyncDataType.Activity], PublishOriginFamily.Activity,
             (p, r, s, o, ct) => p.Metadata.PublishActivityAsync(r, s, o, ct),
             publishRecent: (p, r, s, o, ct) => p.Metadata.PublishRecentActivityAsync(r, s, o, ct)),
         Route<StateSpan>([SyncDataType.StateSpans], PublishOriginFamily.Live,

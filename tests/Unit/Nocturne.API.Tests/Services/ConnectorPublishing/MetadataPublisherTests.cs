@@ -194,17 +194,19 @@ public class MetadataPublisherTests
         );
     }
 
-    [Fact]
-    public async Task PublishActivityAsync_DelegatesToActivityService()
+    [Theory]
+    [InlineData(WriteOrigin.Backfill)]
+    [InlineData(WriteOrigin.Live)]
+    public async Task PublishActivityAsync_WritesWithTheOriginItIsGiven(WriteOrigin origin)
     {
         var activities = new List<Activity> { new() };
 
         var publisher = CreatePublisher();
-        var result = await publisher.PublishActivityAsync(activities, "test-source", WriteOrigin.Live);
+        var result = await publisher.PublishActivityAsync(activities, "test-source", origin);
 
         result.Should().BeTrue();
         _mockActivityService.Verify(
-            s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()),
+            s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), origin, It.IsAny<CancellationToken>()),
             Times.Once
         );
     }

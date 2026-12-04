@@ -6,6 +6,7 @@ using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
 
@@ -72,6 +73,23 @@ public class StoredLegacySocketCollectionsTests
             JsonNode.Parse("""{"_id":"5f0c00000000000000000009","name":"Toast"}""")!.AsObject(), CancellationToken.None);
 
         created.Should().ContainSingle().Which.Id.Should().Be("5f0c00000000000000000009");
+    }
+
+    [Fact]
+    public async Task An_activity_added_over_the_socket_is_a_live_write()
+    {
+        var activities = new Mock<IActivityService>();
+        activities
+            .Setup(a => a.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Activity> sent, WriteOrigin _, CancellationToken _) => sent.ToList());
+
+        var stored = await new ActivitySocketCollection(activities.Object, Mock.Of<IActivityDecomposer>()).AddAsync(
+            JsonNode.Parse("""{"type":"exercise","mills":1780000000000}""")!.AsObject(), CancellationToken.None);
+
+        stored.Should().ContainSingle();
+        activities.Verify(
+            a => a.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Fact]
