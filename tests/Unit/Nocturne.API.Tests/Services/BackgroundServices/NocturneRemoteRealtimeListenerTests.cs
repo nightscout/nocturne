@@ -29,6 +29,7 @@ using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Mocks;
 using Xunit;
+using Nocturne.Connectors.Core.Services;
 
 namespace Nocturne.API.Tests.Services.BackgroundServices;
 

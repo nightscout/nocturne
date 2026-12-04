@@ -1,9 +1,8 @@
 using System.Net.Http.Headers;
 using System.Net.WebSockets;
-using Nocturne.Connectors.Core.Services;
 using Nocturne.Infrastructure.Outbound;
 
-namespace Nocturne.API.Services.BackgroundServices;
+namespace Nocturne.Connectors.Core.Services;
 
 /// <summary>
 /// The handler of a named <see cref="IHttpClientFactory"/> connector client, for a client library that
@@ -18,7 +17,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// reaches it from an <see cref="HttpClient"/> built over it does nothing. A connection that has
 /// switched protocols leaves the handler's pool, so the factory retiring the handler does not close it.
 /// </remarks>
-internal static class ConnectorClientHandler
+public static class ConnectorClientHandler
 {
     /// <summary>
     /// The handler of <paramref name="clientName"/>, required to be a connector client's: a

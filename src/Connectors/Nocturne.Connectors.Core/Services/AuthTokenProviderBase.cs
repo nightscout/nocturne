@@ -68,8 +68,9 @@ public abstract class AuthTokenProviderBase<TConfig>(
     private string? _refusalHint;
 
     /// <summary>
-    ///     The message of the final <see cref="OutboundRefusedException"/> that ended the current
-    ///     login, which is then what the tenant is told.
+    ///     What the tenant is told about the login that ended the current one in its own words: the
+    ///     message of the final <see cref="OutboundRefusedException"/>, or the reason a provider
+    ///     recorded through <see cref="RecordSignInFailure"/>.
     /// </summary>
     private string? _requestRefused;
 
@@ -351,6 +352,17 @@ public abstract class AuthTokenProviderBase<TConfig>(
     ///     no password to fall back on, which only the tenant can clear.
     /// </summary>
     protected void RecordSignInRefused() => _signInFailure = SignInFailure.CredentialsRefused;
+
+    /// <summary>
+    ///     Records what the tenant is told for an acquisition that ends with a null token for a reason
+    ///     the provider words itself, such as a stored credential that only the tenant can renew. It
+    ///     is cached as the sign-in failure, like a refusal.
+    /// </summary>
+    protected void RecordSignInFailure(string reason)
+    {
+        _signInFailure = SignInFailure.Unavailable;
+        _requestRefused = reason;
+    }
 
     /// <summary>
     ///     Ends the current login on a request that was not sent and would be refused again

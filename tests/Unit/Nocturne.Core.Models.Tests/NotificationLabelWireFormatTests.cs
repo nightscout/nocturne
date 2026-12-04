@@ -21,6 +21,7 @@ public class NotificationLabelWireFormatTests
         "device_clock_ahead", "device_clock_ahead_subtitle", "declared_zone_changed",
         "declared_zone_changed_subtitle", "rejected_uploads", "rejected_uploads_subtitle",
         "raw_mmol_profile_values", "raw_mmol_profile_values_subtitle", "dismiss",
+        "connector_reconnect_required", "connector_reconnect_soon", "connector_open_settings",
     ];
 
     private static readonly string[] FiledTypes =
@@ -33,6 +34,7 @@ public class NotificationLabelWireFormatTests
         "system.help_response", "glucose.predicted_low", "membership.requested",
         "membership.approved", "membership.denied", "sharing.link_rotated", "api-key-rotation",
         "alerts.deviceClockAhead", "connector.deviceClockDeviation", "connector.declaredZoneChanged",
+        "connector.reconnect_required", "connector.reconnect_soon",
     ];
 
     [Fact]

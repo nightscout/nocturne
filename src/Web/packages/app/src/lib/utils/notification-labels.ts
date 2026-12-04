@@ -10,6 +10,9 @@ const LABEL_MAP: Record<NotificationLabel, string> = {
   [NotificationLabel.CompressionLowDetectedSubtitle]:
     "Possible overnight compression lows are ready to review",
   [NotificationLabel.Review]: "Review",
+  [NotificationLabel.ConnectorReconnectRequired]: "A connector needs you to sign in again",
+  [NotificationLabel.ConnectorReconnectSoon]: "A connector's sign-in expires soon",
+  [NotificationLabel.ConnectorOpenSettings]: "Open connector settings",
   [NotificationLabel.ReleaseNotes]: "Release notes",
   [NotificationLabel.UpdateAvailable]: "A Nocturne update is available",
   [NotificationLabel.InstanceKeyChanged]: "Enter some secrets again",
