@@ -56469,12 +56469,12 @@ msgstr ""
 #. 0: minutesText(minutes)
 #: src/lib/components/clock/ClockAlertBand.svelte
 msgid "Snoozed for all people for {0}."
-msgstr ""
+msgstr "Alerta aplazada para todos durante {0}."
 
 #. 0: minutesText(minutes)
 #: src/lib/components/clock/ClockAlertBand.svelte
 msgid "Hold to snooze for {0}"
-msgstr ""
+msgstr "Mantén pulsado para aplazar durante {0}"
 
 #. 0: minutesText( snoozeMinutes )
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
@@ -56548,35 +56548,35 @@ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Data sources"
-msgstr ""
+msgstr "Fuentes de datos"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Apps and services that send data to your record"
-msgstr ""
+msgstr "Aplicaciones y servicios que envían datos a tu registro"
 
 #: src/lib/components/settings/ApiTokenCreateDialog.svelte
 msgid "Some permissions are above your own access. Set them lower to create the token."
-msgstr ""
+msgstr "Algunos permisos superan tu nivel de acceso. Reduce su nivel para crear el token."
 
 #: src/lib/components/settings/ApiTokenCreateDialog.svelte
 msgid "Cannot load the permissions. Close this window and try again."
-msgstr ""
+msgstr "No se han podido cargar los permisos. Cierra esta ventana y vuelve a intentarlo."
 
 #: src/lib/components/settings/ApiTokenCreateDialog.svelte
 msgid "Loading permissions"
-msgstr ""
+msgstr "Cargando permisos"
 
 #. 0: parent
 #: src/lib/components/settings/TokenScopeSelector.svelte
 msgid "Covered by {0}"
-msgstr ""
+msgstr "Incluido en {0}"
 
 #: src/lib/components/settings/TokenScopeSelector.svelte
 #: src/lib/components/settings/TokenScopeSelector.svelte
 msgid "You do not have this access."
-msgstr ""
+msgstr "No tienes este permiso."
 
 #. 0: bgRange(rules?.startLowMgdl ?? 0, rules?.startHighMgdl ?? 0)
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 msgid "Glucose was outside {0} at the start"
-msgstr ""
+msgstr "La glucemia estaba fuera del intervalo {0} al inicio"
