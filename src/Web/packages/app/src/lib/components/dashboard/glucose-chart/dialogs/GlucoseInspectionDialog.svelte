@@ -22,6 +22,7 @@
     highThreshold: number;
     lowThreshold: number;
     iob?: number;
+    noInsulinActionTime?: boolean;
     cob?: number;
     basalRate?: number;
     scheduledBasalRate?: number;
@@ -49,6 +50,7 @@
     highThreshold,
     lowThreshold,
     iob,
+    noInsulinActionTime = false,
     cob,
     basalRate,
     scheduledBasalRate,
@@ -137,6 +139,9 @@
       {#if iob != null}
         <span class="text-muted-foreground">IOB</span>
         <span class="font-medium">{iob.toFixed(1)} U</span>
+      {:else if noInsulinActionTime}
+        <span class="text-muted-foreground">IOB</span>
+        <span class="font-medium">No insulin action time</span>
       {/if}
 
       {#if cob != null && cob > 0}

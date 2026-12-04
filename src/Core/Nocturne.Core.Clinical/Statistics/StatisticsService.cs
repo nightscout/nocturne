@@ -2285,6 +2285,13 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         return Math.Max(1, days.Count);
     }
 
+    /// <summary>
+    /// The <see cref="TempBasal.Device"/> of every piece of schedule a reader adds for the time no delivery covers.
+    /// PostgreSQL text cannot hold a NUL, so no stored record carries it, and <see cref="ClipOverlappingTempBasals"/>
+    /// never ranks the fill into a real stream. The pieces count as insulin but are not delivery records.
+    /// </summary>
+    public const string ScheduledBasalFillDevice = "\0scheduled-basal-fill";
+
     private static string MillsToLocalDateString(long mills, TimeZoneInfo tz)
     {
         var utc = DateTimeOffset.FromUnixTimeMilliseconds(mills);
@@ -2645,7 +2652,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             if (GetTempBasalInsulin(tb) is not { } insulin || insulin <= 0)
                 continue;
             tempBasalInsulin += insulin;
-            tempBasalCount++;
+            if (tb.Device != ScheduledBasalFillDevice)
+                tempBasalCount++;
 
             if (tb.ScheduledRate.HasValue)
             {
@@ -2706,6 +2714,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// <summary>
     /// Calculate daily basal/bolus ratio breakdown. Algorithm boluses count as bolus, alongside manual boluses.
     /// Each day also carries its carbohydrate total when <paramref name="carbIntakes"/> is given.
+    /// A delivered temp basal that runs across local midnight counts to each day it runs in, by the
+    /// time it ran there.
     /// </summary>
     public DailyBasalBolusRatioResponse CalculateDailyBasalBolusRatios(
         IEnumerable<Bolus> boluses,
@@ -2747,7 +2757,13 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             if (GetTempBasalInsulin(tb) is not { } basalInsulin || basalInsulin <= 0)
                 continue;
 
-            Accumulate(tb.StartMills, basalInsulin, 0, 0);
+            var (start, end) = (tb.StartMills, tb.EndMills!.Value);
+            var (_, dayStarts) = LocalSlotBinning.DayStarts(start, end, tz);
+            for (var day = 0; day < dayStarts.Length - 1; day++)
+            {
+                var (from, to) = (Math.Max(start, dayStarts[day]), Math.Min(end, dayStarts[day + 1]));
+                Accumulate(from, basalInsulin * (to - from) / (end - start), 0, 0);
+            }
         }
 
         foreach (var ab in algorithmBoluses)

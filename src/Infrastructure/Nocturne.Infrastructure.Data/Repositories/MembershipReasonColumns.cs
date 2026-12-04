@@ -49,10 +49,11 @@ internal sealed class MembershipReasonColumns
     /// is direct, or none is stored (a row an older build wrote, or a test seeded, that the startup
     /// reconcile has not yet given its reason), the direct reason is the row, since the row wins over a
     /// direct reason (<c>MembershipReasons.AlignWithRow</c>). Otherwise it is the stored direct reason,
-    /// and none when there is no such reason or its own end has passed.
+    /// and none when there is no such reason or its own end has passed. Its permissions count for the
+    /// member's account of <paramref name="kind"/> (<see cref="MemberPermissions.Effective"/>).
     /// </remarks>
     public static TenantMemberAccess? DirectAccess(
-        IReadOnlyList<MembershipReasonColumns> reasons, TenantMemberAccess row, DateTime now)
+        IReadOnlyList<MembershipReasonColumns> reasons, TenantMemberAccess row, SubjectKind kind, DateTime now)
     {
         if (reasons.All(r => r.Kind == MembershipReasonKind.Direct))
             return row;
@@ -60,7 +61,7 @@ internal sealed class MembershipReasonColumns
             || MembershipLiveness.HasEnded(direct.AccessEndsAt, now))
             return null;
         return new TenantMemberAccess(
-            MemberPermissions.Effective(direct.RolePermissions, direct.DirectPermissions).ToHashSet(),
+            MemberPermissions.Effective(direct.RolePermissions, direct.DirectPermissions, kind).ToHashSet(),
             direct.LimitTo24Hours,
             direct.AccessEndsAt);
     }

@@ -57,6 +57,12 @@ public sealed record IobCobReading(IobResult Iob, CobResult? Cob, IobCobInputs I
     public bool HasIob => Iob.Iob is not null && (Iob.ReportedByDevice || InsulinInWindow);
 
     /// <summary>
+    /// Whether <see cref="Iob"/> is unknown because no insulin action time is set (no insulin, or
+    /// one with no action time) while insulin with no curve of its own is on board.
+    /// </summary>
+    public bool NoInsulinActionTime => Iob.Iob is null;
+
+    /// <summary>
     /// Whether anything stood behind <see cref="Cob"/>: a device total, or a carb intake in the window.
     /// </summary>
     public bool HasCob => Cob is not null && (Cob.ReportedByDevice || Inputs.CarbIntakes.Count > 0);

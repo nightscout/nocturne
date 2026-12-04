@@ -12,6 +12,7 @@ using Nocturne.Connectors.MyFitnessPal.Services;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Outbound;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
 
@@ -35,6 +36,26 @@ public class MyFitnessPalConnectorServiceTests
         result.Success.Should().BeFalse("a food batch that never reached the tenant is not a successful sync");
         result.Errors.Should().Contain("Food publish failed");
         result.ItemsSynced[SyncDataType.Food].Should().Be(1);
+    }
+
+    /// <summary>
+    /// A diary request Nocturne did not send fails the run with its reason. The day's entries still
+    /// import, without their meal names.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenTheDiaryRequestIsRefused_SendsItOnceAndReportsTheRefusal()
+    {
+        const string refusal = "Nocturne did not send a request. The 'mfp-user-id' header of the request has a character that Nocturne cannot send.";
+        var handler = new MyFitnessPalFakeHandler { DiaryRefusal = refusal };
+        var fixture = new ServiceFixture(handler, publishSucceeds: true);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
+
+        handler.DiaryRequests.Should().Be(1);
+        result.Success.Should().BeFalse();
+        result.Errors.Should().Contain(refusal);
+        fixture.Published.Should().ContainSingle().Which.Should().ContainSingle();
     }
 
     /// <summary>
@@ -221,10 +242,22 @@ public class MyFitnessPalConnectorServiceTests
         /// <summary>How many days before today a second entry is dated, or none.</summary>
         internal int? OlderEntryDaysAgo { get; init; }
 
+        /// <summary>The message a diary request is refused with, or none.</summary>
+        internal string? DiaryRefusal { get; init; }
+
+        internal int DiaryRequests { get; private set; }
+
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
+
+            if (path == MyFitnessPalConstants.Endpoints.Diary)
+            {
+                DiaryRequests++;
+                if (DiaryRefusal is { } refusal)
+                    throw new OutboundRefusedException(refusal, isFinal: true);
+            }
 
             if (path == MyFitnessPalConstants.Endpoints.Token)
                 return Task.FromResult(Json(

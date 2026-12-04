@@ -241,7 +241,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     /// The audit endpoint a real-time listener's scope is attributed under, the one
     /// <c>ConnectorSyncService</c> uses for a manual sync too.
     /// </summary>
-    protected static string AuditEndpoint => $"connector:{Registration.ConnectorId}";
+    public static string AuditEndpoint => $"connector:{Registration.ConnectorId}";
 
     /// <summary>
     /// How long a tenant whose stored configuration is not usable (turned off, missing a required
@@ -285,7 +285,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             return null;
 
         var latest = await publisher.GetLatestSensorGlucoseTimestampAsync(
-            Registration.DataSourceId, cancellationToken);
+            Registration.DataSourceId, DeviceClockSkew.LatestCredible(now), cancellationToken);
         if (latest is not { } reading)
             return null;
 

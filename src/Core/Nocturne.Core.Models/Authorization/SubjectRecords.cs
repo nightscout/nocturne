@@ -54,6 +54,7 @@ public sealed record SubjectRecord(
     bool IsActive,
     bool IsSystemSubject,
     bool IsDemoSubject,
+    SubjectKind Kind,
     bool IsPlatformAdmin,
     string ApprovalStatus,
     string? AccessRequestMessage,
@@ -63,7 +64,11 @@ public sealed record SubjectRecord(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     DateTime? LastLoginAt,
-    IReadOnlyList<Role> Roles);
+    IReadOnlyList<Role> Roles)
+{
+    /// <summary>Whether this is an active account of a person who signs in on this server.</summary>
+    public bool HoldsStanding => SubjectStanding.Holds(IsActive, IsSystemSubject, IsDemoSubject, Kind);
+}
 
 /// <summary>
 /// What a subject edit changes; a null member leaves the stored value as it is. A field that can
@@ -154,11 +159,13 @@ public sealed record RemovedNotice(Guid TenantId, string UserId, InAppNotificati
 /// </summary>
 public sealed record SubjectDeletionOutcome(SubjectChange Change, IReadOnlyList<LastOwnerTenant> TenantsLeftWithoutOwner);
 
-/// <summary>What keeps a subject's credentials valid between requests.</summary>
-public sealed record SubjectSignInState(bool IsActive, bool IsPlatformAdmin)
+/// <summary>What keeps a subject's credentials valid between requests, and the kind of account its session is of.</summary>
+public sealed record SubjectSignInState(bool IsActive, bool IsPlatformAdmin, SubjectKind Kind)
 {
-    /// <summary>Whether the subject may act as a platform admin now: only an active subject may.</summary>
-    public bool IsActivePlatformAdmin => IsActive && IsPlatformAdmin;
+    /// <summary>
+    /// Whether the subject may act as a platform admin now: only an active account of this server may.
+    /// </summary>
+    public bool IsActivePlatformAdmin => IsActive && IsPlatformAdmin && AccountOfThisServer.Is(Kind);
 }
 
 /// <summary>What assigning a global role to a subject found.</summary>

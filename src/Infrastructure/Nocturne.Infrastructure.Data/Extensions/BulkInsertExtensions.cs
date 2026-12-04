@@ -62,6 +62,12 @@ public static class BulkInsertExtensions
                 .ToList();
         }
 
+        if (ArrayInsertScope.IsOpen)
+        {
+            await ctx.InsertByArraysAsync(toInsert, ct);
+            return (toInsert, skippedDeleted);
+        }
+
         const int batchSize = 500;
         foreach (var batch in toInsert.Chunk(batchSize))
         {

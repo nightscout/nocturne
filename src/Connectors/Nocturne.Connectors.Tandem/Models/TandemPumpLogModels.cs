@@ -6,7 +6,8 @@ namespace Nocturne.Connectors.Tandem.Models;
 /// <summary>
 /// Response of <c>GET api/reports/bff/pump-logs/{deviceAssignmentId}</c>. Replaces the old base64
 /// <c>reportsfacade/pumpevents</c> payload (tconnectsync v3's <c>PumpLogsResponse</c>). Clock
-/// changes (LID_TIME_CHANGED / LID_DATE_CHANGED) are returned separately and are not consumed.
+/// changes (LID_TIME_CHANGED / LID_DATE_CHANGED) are returned separately and read by
+/// <see cref="EventParser.TandemPumpClock"/>.
 /// </summary>
 public sealed class TandemPumpLogsResponse
 {

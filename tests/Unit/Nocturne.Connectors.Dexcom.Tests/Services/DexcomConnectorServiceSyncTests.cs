@@ -109,7 +109,7 @@ public class DexcomConnectorServiceSyncTests
         var publisher = new Mock<IConnectorPublisher>();
         publisher.Setup(p => p.IsAvailable).Returns(true);
         publisher.Setup(p => p.Glucose).Returns(glucose.Object);
-        glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Instant.UtcDateTime.AddMinutes(-30));
 
         var query = await QueryAsync(new SyncRequest { DataTypes = [SyncDataType.Glucose] }, publisher.Object);
@@ -125,7 +125,7 @@ public class DexcomConnectorServiceSyncTests
         var publisher = new Mock<IConnectorPublisher>();
         publisher.Setup(p => p.IsAvailable).Returns(true);
         publisher.Setup(p => p.Glucose).Returns(glucose.Object);
-        glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime?)null);
 
         var query = HttpUtility.ParseQueryString(
@@ -248,7 +248,7 @@ public class DexcomConnectorServiceSyncTests
         DateTime? newest = null;
         publisher.Setup(p => p.IsAvailable).Returns(true);
         publisher.Setup(p => p.Glucose).Returns(glucose.Object);
-        glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => newest);
         glucose
             .Setup(g => g.PublishSensorGlucoseAsync(
@@ -300,7 +300,7 @@ public class DexcomConnectorServiceSyncTests
         result.Success.Should().BeTrue(string.Join("; ", result.Errors));
         calls.Should().Be(0);
         glucose.Verify(
-            g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 

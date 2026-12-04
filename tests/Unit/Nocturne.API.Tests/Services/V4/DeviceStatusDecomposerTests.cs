@@ -9,6 +9,7 @@ using Nocturne.API.Services.DeviceStatuses;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Clinical.LoopAnalysis;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Glucose;
@@ -232,6 +233,35 @@ public class DeviceStatusDecomposerTests : IDisposable
         pump.Bolusing.Should().BeFalse();
         pump.Suspended.Should().BeFalse();
         pump.Clock.Should().Be("2023-11-14T12:00:00Z");
+    }
+
+    /// <summary>
+    /// A pump connector that publishes the same status on every run, under one id, keeps one pump
+    /// snapshot: the second run updates the first row.
+    /// </summary>
+    [Fact]
+    public async Task DecomposeAsync_APumpStatusPublishedTwiceUnderOneId_KeepsOnePumpSnapshot()
+    {
+        DeviceStatus Status(int battery) => new()
+        {
+            Id = "tandem_devicestatus_pump-a_447000",
+            Mills = 1779062400000,
+            Device = DataSources.TConnectSyncConnector,
+            CreatedAt = "2026-05-18T00:00:00.000Z",
+            Pump = new PumpStatus
+            {
+                Manufacturer = "Tandem",
+                Clock = "2026-05-18T00:00:00.000Z",
+                Battery = new PumpBattery { Percent = battery, Voltage = 3.9 },
+                Iob = new PumpIob { Iob = 1.2 },
+            },
+        };
+
+        await _decomposer.DecomposeBatchAsync([Status(80)], DataSources.TConnectSyncConnector, WriteOrigin.Live);
+        await _decomposer.DecomposeBatchAsync([Status(79)], DataSources.TConnectSyncConnector, WriteOrigin.Live);
+
+        _context.PumpSnapshots.Should().ContainSingle()
+            .Which.BatteryPercent.Should().Be(79);
     }
 
     [Fact]

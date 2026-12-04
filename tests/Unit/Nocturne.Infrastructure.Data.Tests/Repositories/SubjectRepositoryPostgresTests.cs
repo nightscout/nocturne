@@ -114,7 +114,7 @@ public class SubjectRepositoryPostgresTests(SubjectRepositoryPostgresTests.Datab
         (await new SubjectRepository(new SuppliedContextFactory(() => Context(Guid.Empty)), AccountLinkRoutes.Off).IsPlatformAdminAsync(a.Credentialed, CancellationToken.None))
             .Should().BeTrue("unpinned, the flag is there to read");
         (await subjects.IsPlatformAdminAsync(a.Credentialed, CancellationToken.None)).Should().BeFalse("the scope's reader is another subject");
-        (await subjects.GetSignInStateAsync(a.Credentialed, CancellationToken.None)).Should().Be(new SubjectSignInState(true, true));
+        (await subjects.GetSignInStateAsync(a.Credentialed, CancellationToken.None)).Should().Be(new SubjectSignInState(true, true, Nocturne.Core.Models.Authorization.SubjectKind.Local));
         (await subjects.GetSignInStateAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeNull();
         factory.PinnedTo.Should().HaveCount(2).And.StartWith(a.Credentialed);
     }

@@ -16,7 +16,7 @@
   import StatTiles from "./StatTiles.svelte";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import type { ReportViewLabels } from "./report-view-labels.js";
-  import type { ReportPanel, ReportResult, ReportRow } from "./types.js";
+  import type { ComparisonFigureText, ReportPanel, ReportResult, ReportRow } from "./types.js";
 
   interface Props {
     report: ReportResult;
@@ -55,6 +55,8 @@
      * report's title, the panels' headings and context, or the API's sentences and summaries.
      */
     embedded?: boolean;
+    /** The host's words for a comparison figure's values and change, where it writes them in its viewer's terms. */
+    comparisonFigureText?: ComparisonFigureText;
   }
 
   let {
@@ -74,6 +76,7 @@
     horizon,
     layerColors,
     embedded = false,
+    comparisonFigureText,
   }: Props = $props();
 
   /** The report's zone when this browser knows it, so times match the summaries; else the browser's own. */
@@ -204,7 +207,7 @@
           {layerColors}
         />
       {:else if panel.kind === "comparison"}
-        <ComparisonChart {panel} format={zoned} emptyText={labels.noData} />
+        <ComparisonChart {panel} format={zoned} emptyText={labels.noData} figureText={comparisonFigureText} />
       {:else if panel.kind === "stat_tiles"}
         <StatTiles {panel} format={zoned} emptyText={labels.noData} />
       {:else if panel.kind === "table"}

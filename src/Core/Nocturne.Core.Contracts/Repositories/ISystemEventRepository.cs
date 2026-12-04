@@ -44,6 +44,15 @@ public interface ISystemEventRepository
         IEnumerable<SystemEvent> events,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Writes each of <paramref name="events"/> onto the stored row carrying its original id. An event
+    /// no row carries is not written, so this never inserts.
+    /// </summary>
+    /// <returns>How many rows were written.</returns>
+    Task<int> UpdateStoredAsync(
+        IEnumerable<SystemEvent> events,
+        CancellationToken cancellationToken = default);
+
     Task<bool> DeleteSystemEventAsync(
         string id,
         CancellationToken cancellationToken = default);

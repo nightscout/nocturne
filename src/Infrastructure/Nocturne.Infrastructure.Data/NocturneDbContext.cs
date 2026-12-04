@@ -330,6 +330,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<PeerRequestNonceEntity> PeerRequestNonces { get; set; } = null!;
 
+    /// <summary>The home server and id there of each remote account (not tenant-scoped).</summary>
+    public DbSet<RemoteAccountEntity> RemoteAccounts { get; set; } = null!;
+
     public DbSet<TeamEntity> Teams { get; set; } = null!;
 
     public DbSet<TeamMemberEntity> TeamMembers { get; set; } = null!;
@@ -572,6 +575,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         ModelConventions.ConfigureTenantCascadeDeletes(modelBuilder);
 
         Jsonb.Register(modelBuilder);
+        LocalAccountFilter.Register(modelBuilder);
 
         // EF Core's default convention emits the C# property name verbatim for the column, which
         // would leave case-sensitive quoted "Id" columns in an otherwise snake_case schema. The
@@ -1103,17 +1107,20 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         return wasEnabled;
     }
 
+    private void UpdateTimestamps() => StampForSave(ChangeTracker.Entries());
+
     /// <summary>
-    /// Update system tracking timestamps before saving, and enforce tenant ownership.
+    /// Writes what a save writes on <paramref name="entries"/> before it sends them: system tracking
+    /// timestamps, tenant ownership, and the other per-row stamps.
     /// </summary>
-    private void UpdateTimestamps()
+    internal void StampForSave(IEnumerable<EntityEntry> entries)
     {
         var utcNow = NowAtStoredPrecision();
         // Column types are a relational concept: asking the InMemory provider for one throws.
         var isRelational = Database.IsRelational();
         var stampedUpdated = new Dictionary<Type, int>();
 
-        foreach (var entry in ChangeTracker.Entries())
+        foreach (var entry in entries)
         {
             var isAdded = entry.State == EntityState.Added;
 

@@ -28,6 +28,7 @@
   } from "#lib/api/generated/passkeys.generated.remote.js";
   import { getTrustedDevicePolicy } from "#lib/api/generated/totps.generated.remote.js";
   import { goToReturnUrl } from "#lib/navigation/return-url.js";
+  import { plural } from "#lib/utils/plural.js";
   import { invalidateAll } from "$app/navigation";
   import { page } from "$app/state";
   import FirstRecoveryCodes from "./FirstRecoveryCodes.svelte";
@@ -588,11 +589,10 @@
             />
             <div class="space-y-1">
               <Label for="totp-trust-device">
-                {#if trustDays === 1}
-                  Trust this device for 1 day
-                {:else}
-                  Trust this device for {trustDays} days
-                {/if}
+                {plural(trustDays, [
+                  "Trust this device for # day",
+                  "Trust this device for # days",
+                ])}
               </Label>
               <p id="totp-trust-device-help" class="text-xs text-muted-foreground">
                 You will not need a code on this device during that time.

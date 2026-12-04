@@ -24,7 +24,8 @@ namespace Nocturne.Connectors.Tandem.EventParser;
 /// time no entry covers is read in the tenant's zone, or as UTC without one.
 /// <para>
 /// A t:slim X2 has no zone of its own: its clock changes when the user sets it, not at the DST
-/// instant, so events between the two are still read with the wrong offset.
+/// instant. <see cref="TandemPumpClock"/> reads each event with the offset the pump clock had, from
+/// the clock changes the pump logged, and falls back to this zone where the log has none.
 /// </para>
 /// </remarks>
 public sealed class TandemTimeResolver
@@ -146,6 +147,25 @@ public sealed class TandemTimeResolver
             DateTime.SpecifyKind(wall - _fixedOffset, DateTimeKind.Utc), (int)_fixedOffset.TotalMinutes);
     }
 
-    private static DateTime WallClock(long rawSeconds) =>
+    /// <summary>
+    /// <see cref="Resolve(DateTime)"/>, except that a time the zone reads twice resolves to its later
+    /// occurrence, the one at the smaller offset.
+    /// </summary>
+    public TimelineInstant ResolveLater(DateTime wallClock)
+    {
+        var wall = DateTime.SpecifyKind(wallClock, DateTimeKind.Unspecified);
+        var zone = _timeline?.ZoneAt(wall) is { } timelineZoneId
+            && TimeZoneHelper.TryGetTimeZoneInfoFromId(timelineZoneId, out var timelineZone)
+                ? timelineZone
+                : _zone;
+        if (zone is null || !zone.IsAmbiguousTime(wall))
+            return Resolve(wall);
+
+        var offset = zone.GetAmbiguousTimeOffsets(wall).Min();
+        return new TimelineInstant(DateTime.SpecifyKind(wall - offset, DateTimeKind.Utc), (int)offset.TotalMinutes);
+    }
+
+    /// <summary>The pump's wall-clock reading of a raw Tandem timestamp.</summary>
+    public static DateTime WallClock(long rawSeconds) =>
         DateTimeOffset.FromUnixTimeSeconds(TandemConstants.TandemEpochUnixSeconds + rawSeconds).UtcDateTime;
 }

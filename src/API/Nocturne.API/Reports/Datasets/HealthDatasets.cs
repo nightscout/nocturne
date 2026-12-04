@@ -35,7 +35,7 @@ internal sealed class HeartRateDataset : ReportDataset<HeartRateParameters>
 
     public override string RequiredScope => Scope.HeartRateRead;
 
-    public override IReadOnlyList<ReportField> Fields { get; } =
+    private static readonly IReadOnlyList<ReportField> SlotFields =
     [
         new("time", "Time", ReportFieldKind.Time, null, "Start of the slot, Unix milliseconds."),
         new("bpm", "Heart rate", ReportFieldKind.Number, "bpm", "The mean of the minute averages in the slot.", Color: ChartColor.HeartRate, Aggregate: ReportAggregate.Mean),
@@ -43,7 +43,26 @@ internal sealed class HeartRateDataset : ReportDataset<HeartRateParameters>
         new("bpmMax", "Heart rate, highest", ReportFieldKind.Number, "bpm", "The highest minute average in the slot.", Aggregate: ReportAggregate.Max),
     ];
 
-    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
+    /// <summary>The coverage of <c>meanHeartRate</c>: a day with no heart rate is not in its mean.</summary>
+    internal const string CoverageField = "heartRateDaysPercent";
+
+    private static readonly IReadOnlyList<ReportField> TileFields =
+    [
+        new("meanHeartRate", "Mean heart rate", ReportFieldKind.Number, "bpm",
+            "The mean of the minute averages over the range, each minute with a heart rate counted once; a watch worn "
+            + "only by day reads higher than one worn day and night.", Color: ChartColor.HeartRate)
+            { FlagFact = new ReportFlagFact(ReportFlagFactKind.Period, ReportRangeFamily.None, CoverageField) },
+        new(CoverageField, "Days with heart rate", ReportFieldKind.Percent, "%",
+            "The local days with a heart rate, as a percent of the range's length in days, at most 100.")
+            { FlagFact = ReportFlagFact.Period },
+    ];
+
+    public override IReadOnlyList<ReportField> Fields { get; } = [.. SlotFields, .. TileFields];
+
+    public override IReadOnlyList<ReportField> FieldsFor(ReportPanelKind kind) =>
+        kind == ReportPanelKind.StatTiles ? TileFields : SlotFields;
+
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.StatTiles, ReportPanelKind.Table];
 
     public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Line, ReportMark.Band, ReportMark.Points];
 
@@ -68,6 +87,8 @@ internal sealed class HeartRateDataset : ReportDataset<HeartRateParameters>
             request.From.UtcDateTime, request.To.UtcDateTime, cancellationToken)).Where(h => h.Bpm > 0).ToList();
         if (minutes.Count > 0)
             request.ReadLog.Record(ReportReadCategory.HeartRate, minutes.Count);
+        if (request.Kind == ReportPanelKind.StatTiles)
+            return await TilesAsync(minutes, request, cancellationToken);
 
         var interval = request.Whole ? 1 : GlucoseSeriesDataset.IntervalFor(request.From, request.To, 1, Budget);
         var cut = request.Whole && minutes.Count > ReportDatasetRequest.MaxWholeRows;
@@ -110,6 +131,36 @@ internal sealed class HeartRateDataset : ReportDataset<HeartRateParameters>
             SentenceAbout = ["bpm"],
             Context = context,
             Resolution = new ReportResolution(1, interval, minutes.Count, rows.Count, interval > 1 || cut),
+        };
+    }
+
+    /// <summary>The mean heart rate over the minutes with one, and the share of the range's days that have one.</summary>
+    private static async Task<ReportDatasetOutput> TilesAsync(IReadOnlyList<HeartRate> minutes, ReportDatasetRequest request, CancellationToken cancellationToken)
+    {
+        var placed = await HealthDays.ZoneAsync(request, cancellationToken);
+        var zone = placed ?? TimeZoneInfo.Utc;
+        var days = HealthDays.Of(request);
+        var withHeartRate = minutes.Select(m => LocalSlotBinning.LocalDay(ReportTime.Mills(m.Timestamp), zone)).Distinct().Count();
+        double? mean = minutes.Count == 0 ? null : ScaledRounding.Round(minutes.Average(m => (double)m.Bpm), 0);
+        var row = new Dictionary<string, object?>
+        {
+            ["meanHeartRate"] = mean,
+            [CoverageField] = minutes.Count == 0 ? null : HealthDays.Percent(withHeartRate, days),
+        };
+
+        var window = ReportFacts.Window(request.From, request.To, request.Clock);
+        var sentence = mean is { } bpm
+            ? $"Heart rate: mean {Number(bpm, "0")} bpm, over {ReportFacts.Plural(withHeartRate, "day")} with a heart rate in {ReportFacts.Number(days)}."
+            : "No heart rate in this period.";
+        return new ReportDatasetOutput
+        {
+            Rows = [row],
+            Summary = $"Heart rate from {window}.\n{sentence}" + (placed is null ? $"\n{HealthDays.UtcDaysLine}" : ""),
+            Facts = mean is { } value
+                ? [new ReportFact("Mean heart rate", Number(value, "0"), "bpm", $"{ReportFacts.Plural(withHeartRate, "day")} with a heart rate in {ReportFacts.Number(days)}", ["meanHeartRate"])]
+                : [],
+            Sentence = sentence,
+            Context = $"{window}. {ReportFacts.Plural(minutes.Count, "minute")} with a heart rate.",
         };
     }
 

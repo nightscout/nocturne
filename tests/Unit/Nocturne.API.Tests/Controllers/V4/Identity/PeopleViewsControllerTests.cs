@@ -80,6 +80,13 @@ public class PeopleViewsControllerTests
             var problem = result.Should().BeAssignableTo<ObjectResult>().Which;
             problem.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
             problem.Value.Should().BeOfType<ValidationProblemDetails>().Which.Errors.Keys.Should().Equal("query.filters[0].field");
+            result.ShouldWriteBody("""
+                {
+                  "title": "One or more validation errors occurred.",
+                  "status": 400,
+                  "errors": { "query.filters[0].field": ["Send a fact a flag rule can name."] }
+                }
+                """);
         }
         _views.VerifyNoOtherCalls();
     }

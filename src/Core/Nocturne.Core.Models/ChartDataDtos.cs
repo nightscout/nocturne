@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
 namespace Nocturne.Core.Models;
@@ -31,16 +32,26 @@ public class DashboardChartData
     public double? DefaultBasalRate { get; set; }
 
     /// <summary>Maximum basal rate in the time window, used for Y-axis scaling.</summary>
+    [Required]
     public double MaxBasalRate { get; set; }
 
     /// <summary>Lowest IOB value in the time window, and never above 0, used for Y-axis scaling.</summary>
+    [Required]
     public double MinIob { get; set; }
 
     /// <summary>Maximum IOB value in the time window, used for Y-axis scaling.</summary>
+    [Required]
     public double MaxIob { get; set; }
 
     /// <summary>Maximum COB value in the time window, used for Y-axis scaling.</summary>
+    [Required]
     public double MaxCob { get; set; }
+
+    /// <summary>
+    /// Whether an <see cref="IobSeries"/> value is null because no insulin action time is set, as
+    /// <see cref="Nocturne.Core.Models.Widget.V4SummaryResponse.NoInsulinActionTime"/>.
+    /// </summary>
+    public bool NoInsulinActionTime { get; set; }
 
     // === Glucose data ===
 
@@ -122,6 +133,19 @@ public class DashboardChartData
 
     /// <summary>Step count series for background chart bubble overlay.</summary>
     public List<StepBubbleDto> StepSeries { get; set; } = new();
+}
+
+/// <summary>
+/// The basal delivery series of a window and the upper limit of the axis it is drawn on.
+/// </summary>
+public class BasalSeriesResponse
+{
+    [Required]
+    public List<BasalPoint> Points { get; set; } = new();
+
+    /// <summary>Upper limit of the basal axis, as <see cref="DashboardChartData.MaxBasalRate"/>.</summary>
+    [Required]
+    public double MaxBasalRate { get; set; }
 }
 
 /// <summary>

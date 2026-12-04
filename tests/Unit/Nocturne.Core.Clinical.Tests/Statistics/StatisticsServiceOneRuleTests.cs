@@ -15,6 +15,7 @@ public class StatisticsServiceOneRuleTests
     private readonly StatisticsService _sut = new(TimeProvider.System);
 
     private static readonly TimeZoneInfo Kathmandu = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kathmandu");
+    private static readonly TimeZoneInfo Berlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
 
     [Fact]
     public void HourOfDay_BasalAnalysisAndHourlyDelivery_SliceOnTheSameLocalHourBoundary()
@@ -149,6 +150,98 @@ public class StatisticsServiceOneRuleTests
         ratios.DaysWithData.Should().Be(2);
         hourly.DaysWithData.Should().Be(2);
         delivery.WindowDays.Should().Be(7);
+    }
+
+    [Fact]
+    public void DailyBasalBolusRatios_ATempAcrossLocalMidnight_CountsToEachDayByTheTimeItRanThere()
+    {
+        var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = start.AddDays(3);
+        var tempBasals = new[] { TempBasalAt(2.0, start.AddHours(17).AddMinutes(15), start.AddHours(19).AddMinutes(15)) };
+
+        var ratios = _sut.CalculateDailyBasalBolusRatios([], [], tempBasals, PumpSuspensions.None, start, Mills(end), Kathmandu);
+
+        ratios.DailyData.Select(d => (d.Date, d.Basal)).Should().Equal(("2024-01-01", 2.0), ("2024-01-02", 2.0));
+    }
+
+    [Fact]
+    public void DailyBasalBolusRatios_APieceOverSeveralDays_CountsEachDayItsOwnHours()
+    {
+        var start = new DateTime(2024, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        var end = start.AddHours(60);
+        var tempBasals = new[] { TempBasalAt(1.0, start, end) };
+
+        var ratios = _sut.CalculateDailyBasalBolusRatios([], [], tempBasals, PumpSuspensions.None, start, Mills(end), TimeZoneInfo.Utc);
+
+        ratios.DailyData.Select(d => (d.Date, d.Basal)).Should().Equal(("2024-01-01", 12.0), ("2024-01-02", 24.0), ("2024-01-03", 24.0));
+    }
+
+    [Fact]
+    public void DailyBasalBolusRatios_OverTheAutumnClockChange_CountsEachLocalDayItsOwnLengthOfDelivery()
+    {
+        var start = new DateTime(2026, 10, 24, 22, 0, 0, DateTimeKind.Utc);
+        var end = new DateTime(2026, 10, 26, 23, 0, 0, DateTimeKind.Utc);
+        var tempBasals = new[] { TempBasalAt(1.0, start, end) };
+
+        var ratios = _sut.CalculateDailyBasalBolusRatios([], [], tempBasals, PumpSuspensions.None, start, Mills(end), Berlin);
+
+        ratios.DailyData.Select(d => (d.Date, d.Basal)).Should().Equal(("2026-10-25", 25.0), ("2026-10-26", 24.0));
+    }
+
+    [Fact]
+    public void DailyBasalBolusRatios_OverTheSpringClockChange_CountsEachLocalDayItsOwnLengthOfDelivery()
+    {
+        var start = new DateTime(2026, 3, 28, 23, 0, 0, DateTimeKind.Utc);
+        var end = new DateTime(2026, 3, 30, 22, 0, 0, DateTimeKind.Utc);
+        var tempBasals = new[] { TempBasalAt(1.0, start, end) };
+
+        var ratios = _sut.CalculateDailyBasalBolusRatios([], [], tempBasals, PumpSuspensions.None, start, Mills(end), Berlin);
+
+        ratios.DailyData.Select(d => (d.Date, d.Basal)).Should().Equal(("2026-03-29", 23.0), ("2026-03-30", 24.0));
+    }
+
+    [Fact]
+    public void DailyBasalBolusRatios_APieceThatStartsAtLocalMidnight_CountsToThatDay()
+    {
+        var start = new DateTime(2024, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+        var tempBasals = new[] { TempBasalAt(1.0, start, start.AddHours(6)) };
+
+        var ratios = _sut.CalculateDailyBasalBolusRatios([], [], tempBasals, PumpSuspensions.None, start, Mills(start.AddDays(1)), TimeZoneInfo.Utc);
+
+        ratios.DailyData.Select(d => (d.Date, d.Basal)).Should().Equal(("2024-01-02", 6.0));
+    }
+
+    [Fact]
+    public void DailyBasalBolusRatios_APieceThatEndsAtLocalMidnight_AddsNoEmptyDayAfterIt()
+    {
+        var start = new DateTime(2024, 1, 1, 18, 0, 0, DateTimeKind.Utc);
+        var tempBasals = new[] { TempBasalAt(1.0, start, start.AddHours(6)) };
+
+        var ratios = _sut.CalculateDailyBasalBolusRatios([], [], tempBasals, PumpSuspensions.None, start, Mills(start.AddDays(1)), TimeZoneInfo.Utc);
+
+        ratios.DailyData.Select(d => (d.Date, d.Basal)).Should().Equal(("2024-01-01", 6.0));
+    }
+
+    [Fact]
+    public void InsulinDelivery_CountsTheScheduleFillAsInsulinButNotAsDeliveryRecords()
+    {
+        var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = start.AddDays(1);
+        var fill = TempBasalAt(1.0, start.AddHours(2), end);
+        fill.Origin = TempBasalOrigin.Scheduled;
+        fill.Device = StatisticsService.ScheduledBasalFillDevice;
+
+        var temp = TempBasalAt(2.0, start, start.AddHours(2));
+        temp.ScheduledRate = 1.0;
+
+        var delivery = _sut.CalculateInsulinDeliveryStatistics(
+            [], [], [temp, fill], PumpSuspensions.None, [], start, end, Mills(end));
+
+        delivery.TotalBasal.Should().Be(26);
+        delivery.ScheduledBasal.Should().Be(24, "the fill, and the temp's hours at its scheduled rate");
+        delivery.AdditionalBasal.Should().Be(2);
+        delivery.BasalCount.Should().Be(1);
+        delivery.InsulinEventCount.Should().Be(1);
     }
 
     [Theory]

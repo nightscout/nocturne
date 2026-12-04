@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Reports.Goals;
 using Nocturne.API.Services.Caching;
@@ -146,7 +147,7 @@ public class GoalsController(
     {
         var errors = catalogue.CheckFigure(dataset, field, days);
         if (errors.Count > 0)
-            return ValidationProblem(new ValidationProblemDetails(errors.ToDictionary(e => e.Key, e => e.Value)));
+            return this.BadRequestValidationProblem(errors);
 
         return Ok(await judge.FigureAsync(
             dataset, field, days, HttpContext.GetGrantedScopes(), HttpContext.IsCallerHistoryClamped(), HttpContext.RequestServices,
@@ -227,7 +228,7 @@ public class GoalsController(
         var (days, comparison, value) = (terms.Days!.Value, terms.Comparison!.Value, terms.Value!.Value);
         var errors = catalogue.Check(dataset, field, days, comparison, value);
         if (errors.Count > 0)
-            return ValidationProblem(new ValidationProblemDetails(errors.ToDictionary(e => e.Key, e => e.Value)));
+            return this.BadRequestValidationProblem(errors);
 
         var draft = new GoalDraft(dataset, field, days, comparison, value, terms.DueOn, previousGoalId);
         var owner = await CallerIsOwnerAsync(ct);
@@ -278,10 +279,10 @@ public class GoalsController(
             WrongStateCode,
             "The goal is not in a state that allows this.",
             StatusCodes.Status409Conflict),
-        GoalChange.OtherFact => ValidationProblem(new ValidationProblemDetails(new Dictionary<string, string[]>
+        GoalChange.OtherFact => this.BadRequestValidationProblem(new Dictionary<string, string[]>
         {
             ["field"] = ["A next step names the fact of the goal it follows."],
-        })),
+        }),
         _ => NotFound(),
     };
 

@@ -68,6 +68,13 @@ public class FlagRulesControllerTests
             var problem = result.Should().BeAssignableTo<ObjectResult>().Which;
             problem.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
             problem.Value.Should().BeOfType<ValidationProblemDetails>().Which.Errors.Keys.Should().Equal("days");
+            result.ShouldWriteBody("""
+                {
+                  "title": "One or more validation errors occurred.",
+                  "status": 400,
+                  "errors": { "days": ["Send at most 90 days."] }
+                }
+                """);
         }
         _rules.VerifyNoOtherCalls();
     }
@@ -242,6 +249,13 @@ public class FlagRulesControllerTests
             var problem = result.Should().BeAssignableTo<ObjectResult>().Which;
             problem.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
             problem.Value.Should().BeOfType<ValidationProblemDetails>().Which.Errors.Keys.Should().Equal("field");
+            result.ShouldWriteBody("""
+                {
+                  "title": "One or more validation errors occurred.",
+                  "status": 400,
+                  "errors": { "field": ["Send a fact a flag rule can name."] }
+                }
+                """);
         }
         _rules.VerifyNoOtherCalls();
     }
@@ -359,6 +373,13 @@ public class FlagRulesControllerTests
             CancellationToken.None);
         refused.Should().BeAssignableTo<ObjectResult>().Which.Value.Should().BeOfType<ValidationProblemDetails>()
             .Which.Errors.Keys.Should().Equal("field");
+        refused.ShouldWriteBody("""
+            {
+              "title": "One or more validation errors occurred.",
+              "status": 400,
+              "errors": { "field": ["Not a fact."] }
+            }
+            """);
         _overview.VerifyNoOtherCalls();
     }
 

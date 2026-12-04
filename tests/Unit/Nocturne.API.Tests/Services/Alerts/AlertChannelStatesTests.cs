@@ -46,7 +46,7 @@ public class AlertChannelStatesTests
         [
             new TenantMemberRecord(
                 Id: Guid.CreateVersion7(), TenantId: Tenant, SubjectId: member, SubjectName: "Member",
-                SubjectUsername: null, SubjectIsActive: true, IsSystemSubject: false, IsDemoSubject: false,
+                SubjectUsername: null, SubjectIsActive: true, IsSystemSubject: false, IsDemoSubject: false, SubjectKind: Nocturne.Core.Models.Authorization.SubjectKind.Local, HomeServer: null,
                 IsPlatformAdmin: false, HasConfirmedEmail: true, Roles: [], DirectPermissions: permissions,
                 Label: null, Username: null, LimitTo24Hours: false, AccessEndsAt: null, LastUsedAt: null,
                 CreatedFromInviteId: null, SysCreatedAt: Now, Reasons: []),

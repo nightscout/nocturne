@@ -11,6 +11,7 @@
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import type { ClockPartAccessDto, ClockSettings } from "#lib/api/index.js";
   import { page } from "$app/state";
+  import { minutesText } from "#lib/utils/count-phrases.svelte.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import {
     canAdd,
@@ -62,7 +63,7 @@
   const snoozeHelp = $derived(
     snoozeMinutes === null
       ? "A person at this clock can hold a button to snooze an alert. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
-      : `A person at this clock can hold a button to snooze an alert for ${snoozeMinutes} minutes. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock.`
+      : `A person at this clock can hold a button to snooze an alert for ${minutesText(snoozeMinutes)}. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock.`
   );
 
   function updateSetting<K extends keyof ClockSettings>(

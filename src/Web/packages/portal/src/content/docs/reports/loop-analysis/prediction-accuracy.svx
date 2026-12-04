@@ -46,7 +46,7 @@ not log does not interrupt a prediction.
 
 ## Curves and contexts
 
-Loop makes one prediction. AAPS, Trio, iAPS, Rockit and OpenAPS make a number of
+Loop makes one prediction. AAPS, Trio, iAPS and OpenAPS make a number of
 predictions. Each one assumes something different: **IOB** (insulin only),
 **zero temp** (if basal stops), **COB** (carbs absorb as entered) and **UAM**
 (unannounced meal, from the rise in glucose). The report checks each curve

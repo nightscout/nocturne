@@ -57,6 +57,7 @@ public class PlatformAdminStandingTests
             [AuthType.DirectGrant] = false,
             [AuthType.OAuthAccessToken] = false,
             [AuthType.Guest] = false,
+            [AuthType.RemoteSession] = false,
         };
 
     public static TheoryData<AuthType> CredentialTypes => new(Enum.GetValues<AuthType>());

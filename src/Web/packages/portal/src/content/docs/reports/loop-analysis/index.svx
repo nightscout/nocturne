@@ -9,7 +9,7 @@ title: Loop Analysis
 
 # Loop Analysis
 
-An automated insulin delivery system (Loop, AAPS, Trio, iAPS, Rockit or OpenAPS) makes
+An automated insulin delivery system (Loop, AAPS, Trio, iAPS or OpenAPS) makes
 small changes to your insulin all day. **Loop Analysis** shows these changes,
 when they occurred, and what occurred after them. Use it to find answers to
 questions such as these:
@@ -17,6 +17,9 @@ questions such as these:
 - _"Does my loop always add insulin at 3 in the morning?"_
 - _"What does my glucose do after breakfast?"_
 - _"How frequently does the loop not operate?"_
+
+Rockit uses the OpenAPS algorithm (oref). Where these pages name OpenAPS, this
+includes Rockit.
 
 To open it, go to **Reports > Loop Analysis**. Anyone whose access includes
 reports can open it. This includes members, guest links and apps that you
@@ -104,7 +107,7 @@ decisions of the algorithm:
   basal. The schedule is adjusted for an override that changes your insulin
   needs. A temp above the schedule adds insulin. A temp below the schedule
   (also a zero temp) removes insulin.
-- **Automatic boluses** (SMBs in AAPS, Trio, iAPS, Rockit and OpenAPS, or the automatic
+- **Automatic boluses** (SMBs in AAPS, Trio, iAPS and OpenAPS, or the automatic
   boluses of Loop).
 
 Many systems make most of their corrections with automatic boluses. So the
@@ -215,4 +218,4 @@ problems that made Loopalyzer difficult to trust:
   midnight.
 - **You can remove time**: overrides, temporary targets, exercise, illness and
   time not in closed loop.
-- **One method for Loop, AAPS, Trio, iAPS, Rockit and OpenAPS.**
+- **One method for Loop, AAPS, Trio, iAPS and OpenAPS.**

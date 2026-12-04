@@ -1042,12 +1042,31 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "alertsPerDay",
+     "label": "Nocturne alerts per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
     "time"
    ],
    "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "alertsPerDay"
+     ],
+     "onRequest": []
+    },
     {
      "name": "table",
      "columns": [
@@ -1634,12 +1653,31 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "compressionLowsPerDay",
+     "label": "Compression lows per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
     "time"
    ],
    "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "compressionLowsPerDay"
+     ],
+     "onRequest": []
+    },
     {
      "name": "table",
      "columns": [
@@ -2382,6 +2420,18 @@
      "setting": false
     },
     {
+     "name": "basalEstimated",
+     "label": "Basal not exact",
+     "kind": "category",
+     "unit": null,
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
      "name": "totalCarbs",
      "label": "Carbs",
      "kind": "number",
@@ -2427,7 +2477,9 @@
       "totalCarbs",
       "partial"
      ],
-     "onRequest": []
+     "onRequest": [
+      "basalEstimated"
+     ]
     }
    ],
    "marks": [
@@ -6914,6 +6966,18 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "basalEstimated",
+     "label": "Basal not exact",
+     "kind": "category",
+     "unit": null,
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [],
@@ -6943,6 +7007,7 @@
       "carbsPerDay"
      ],
      "onRequest": [
+      "basalEstimated",
       "gri",
       "highMinutesPerDay",
       "highEpisodesPerDay",
@@ -6986,6 +7051,7 @@
       "carbsPerDay"
      ],
      "onRequest": [
+      "basalEstimated",
       "gri",
       "highMinutesPerDay",
       "highEpisodesPerDay",
@@ -7069,12 +7135,44 @@
      "aggregate": "max",
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "meanHeartRate",
+     "label": "Mean heart rate",
+     "kind": "number",
+     "unit": "bpm",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "heartRateDaysPercent",
+     "label": "Days with heart rate",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
     "time"
    ],
    "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "meanHeartRate",
+      "heartRateDaysPercent"
+     ],
+     "onRequest": []
+    },
     {
      "name": "table",
      "columns": [
@@ -7466,12 +7564,31 @@
      "aggregate": "mean",
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "checksPerDay",
+     "label": "Meter checks per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
     "time"
    ],
    "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "checksPerDay"
+     ],
+     "onRequest": []
+    },
     {
      "name": "table",
      "columns": [
@@ -7633,6 +7750,12 @@
         "format": "date",
         "title": "To",
         "description": "The last day, yyyy-MM-dd, counted."
+       },
+       "label": {
+        "type": "string",
+        "title": "Label",
+        "description": "The period's name, as the report shows it. Optional; 'Period A' or 'Period B' when missing.",
+        "maxLength": 200
        }
       },
       "required": [
@@ -7657,6 +7780,12 @@
         "format": "date",
         "title": "To",
         "description": "The last day, yyyy-MM-dd, counted."
+       },
+       "label": {
+        "type": "string",
+        "title": "Label",
+        "description": "The period's name, as the report shows it. Optional; 'Period A' or 'Period B' when missing.",
+        "maxLength": 200
        }
       },
       "required": [
@@ -7802,6 +7931,18 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "basalEstimated",
+     "label": "Basal not exact",
+     "kind": "category",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [],
@@ -7821,7 +7962,9 @@
       "verdict",
       "color"
      ],
-     "onRequest": []
+     "onRequest": [
+      "basalEstimated"
+     ]
     },
     {
      "name": "table",
@@ -7838,7 +7981,9 @@
       "verdict",
       "color"
      ],
-     "onRequest": []
+     "onRequest": [
+      "basalEstimated"
+     ]
     }
    ],
    "marks": [],
@@ -8037,6 +8182,18 @@
      "aggregate": "mean",
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "basalEstimated",
+     "label": "Basal not exact",
+     "kind": "category",
+     "unit": null,
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
@@ -8062,7 +8219,9 @@
       "basalPercent",
       "carbsPerDay"
      ],
-     "onRequest": []
+     "onRequest": [
+      "basalEstimated"
+     ]
     }
    ],
    "marks": [
@@ -18085,7 +18244,11 @@
     "aid_use",
     "system_events",
     "steps",
-    "sleep"
+    "sleep",
+    "meter_glucose",
+    "alert_instances",
+    "compression_lows",
+    "heart_rate"
    ],
    "tables": [
     "treatments",

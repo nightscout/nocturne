@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -182,6 +183,55 @@ internal sealed class AlertInstancesDataset : LaneDataset<AlertInstancesParamete
 
     public override TimeSpan DefaultRange => TimeSpan.FromDays(7);
 
+    private static readonly IReadOnlyList<ReportField> TileFields =
+    [
+        new("alertsPerDay", "Nocturne alerts per day", ReportFieldKind.Number, null,
+            "The times Nocturne's own alerts were raised, per day of the range; test alerts are left out. The alarms "
+            + "a pump or CGM raises itself are device alarms, not counted here.",
+            Color: ChartColor.SystemEventWarning) { FlagFact = ReportFlagFact.Period },
+    ];
+
+    public override IReadOnlyList<ReportField> Fields => _fields ??= [.. base.Fields, .. TileFields];
+
+    private IReadOnlyList<ReportField>? _fields;
+
+    public override IReadOnlyList<ReportField> FieldsFor(ReportPanelKind kind) =>
+        kind == ReportPanelKind.StatTiles ? TileFields : base.Fields;
+
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.StatTiles, ReportPanelKind.Table];
+
+    public override Task<ReportDatasetOutput> RunAsync(AlertInstancesParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken) =>
+        request.Kind == ReportPanelKind.StatTiles ? TilesAsync(request, cancellationToken) : base.RunAsync(parameters, request, cancellationToken);
+
+    /// <summary>The times an alert was raised, test alerts left out, per day of the range: counted, so no read limit cuts it.</summary>
+    private static async Task<ReportDatasetOutput> TilesAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    {
+        var (start, end) = (request.From.UtcDateTime, request.To.UtcDateTime);
+        await using var db = await request.Services.GetRequiredService<INocturneDbContextFactory>().CreateAsync(cancellationToken);
+        var alerts = await db.AlertInstances.AsNoTracking()
+            .OfCondition()
+            .CountAsync(i => i.TriggeredAt >= start && i.TriggeredAt < end, cancellationToken);
+        if (alerts > 0)
+            request.ReadLog.Record(ReportReadCategory.AlertInstances, alerts);
+        var days = (request.To - request.From).TotalDays;
+        double? perDay = days <= 0 ? null : ScaledRounding.Round(alerts / days, 1);
+
+        var window = ReportFacts.Window(request.From, request.To, request.Clock);
+        var sentence = perDay is { } rate
+            ? $"Nocturne alerts: {ReportFacts.Number(rate)} a day, {ReportFacts.Plural(alerts, "alert")} in {ReportFacts.Number(days)} days."
+            : "No days in this period.";
+        return new ReportDatasetOutput
+        {
+            Rows = [new Dictionary<string, object?> { ["alertsPerDay"] = perDay }],
+            Summary = $"Alerts raised from {window}.\n{sentence}",
+            Facts = perDay is { } value
+                ? [new ReportFact("Nocturne alerts per day", ReportFacts.Number(value), null, $"{ReportFacts.Plural(alerts, "alert")} in {ReportFacts.Number(days)} days", ["alertsPerDay"])]
+                : [],
+            Sentence = sentence,
+            Context = $"{window}. {ReportFacts.Plural(alerts, "alert")} raised.",
+        };
+    }
+
     protected override async Task<LaneRead> ReadAsync(
         AlertInstancesParameters parameters, ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken)
     {
@@ -293,6 +343,71 @@ internal sealed class CompressionLowsDataset : LaneDataset<CompressionLowsParame
     protected override string ReadName => ReportReadCategory.CompressionLows;
 
     public override TimeSpan DefaultRange => TimeSpan.FromDays(14);
+
+    private static readonly IReadOnlyList<ReportField> TileFields =
+    [
+        new("compressionLowsPerDay", "Compression lows per day", ReportFieldKind.Number, null,
+            "The compression lows Nocturne found that start in the range, per day of it, leaving out those dismissed. "
+            + "Nocturne looks for them each night once it ends. None while compression low detection is turned off.",
+            Color: ChartColor.GlucoseLow) { FlagFact = ReportFlagFact.Period },
+    ];
+
+    public override IReadOnlyList<ReportField> Fields => _fields ??= [.. base.Fields, .. TileFields];
+
+    private IReadOnlyList<ReportField>? _fields;
+
+    public override IReadOnlyList<ReportField> FieldsFor(ReportPanelKind kind) =>
+        kind == ReportPanelKind.StatTiles ? TileFields : base.Fields;
+
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.StatTiles, ReportPanelKind.Table];
+
+    public override Task<ReportDatasetOutput> RunAsync(CompressionLowsParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken) =>
+        request.Kind == ReportPanelKind.StatTiles ? TilesAsync(request, cancellationToken) : base.RunAsync(parameters, request, cancellationToken);
+
+    /// <summary>
+    /// The compression lows that start in the range and were not dismissed, per day of the range: counted, so no read
+    /// limit cuts it. None while detection is turned off, as a night it does not look at finds none.
+    /// </summary>
+    private static async Task<ReportDatasetOutput> TilesAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    {
+        var window = ReportFacts.Window(request.From, request.To, request.Clock);
+        var settings = await request.Services.GetRequiredService<IUISettingsService>().GetSettingsAsync(cancellationToken);
+        if (settings?.DataQuality.CompressionLowDetection.Enabled == false)
+        {
+            const string off = "Compression lows per day are not shown: compression low detection is turned off.";
+            return new ReportDatasetOutput
+            {
+                Rows = [new Dictionary<string, object?> { ["compressionLowsPerDay"] = null }],
+                Summary = $"Compression lows from {window}.\n{off}",
+                Sentence = off,
+                Context = $"{window}. Compression low detection is turned off.",
+            };
+        }
+
+        var (from, to) = (request.From.ToUnixTimeMilliseconds(), request.To.ToUnixTimeMilliseconds());
+        const string dismissed = nameof(CompressionLowStatus.Dismissed);
+        await using var db = await request.Services.GetRequiredService<INocturneDbContextFactory>().CreateAsync(cancellationToken);
+        var lows = await db.CompressionLowSuggestions.AsNoTracking()
+            .CountAsync(s => s.StartMills >= from && s.StartMills < to && s.Status != dismissed, cancellationToken);
+        if (lows > 0)
+            request.ReadLog.Record(ReportReadCategory.CompressionLows, lows);
+        var days = (request.To - request.From).TotalDays;
+        double? perDay = days <= 0 ? null : ScaledRounding.Round(lows / days, 2);
+
+        var sentence = perDay is { } rate
+            ? $"Compression lows: {ReportFacts.Number(rate, "0.##")} a day, {ReportFacts.Plural(lows, "compression low")} in {ReportFacts.Number(days)} days."
+            : "No days in this period.";
+        return new ReportDatasetOutput
+        {
+            Rows = [new Dictionary<string, object?> { ["compressionLowsPerDay"] = perDay }],
+            Summary = $"Compression lows from {window}.\n{sentence}",
+            Facts = perDay is { } value
+                ? [new ReportFact("Compression lows per day", ReportFacts.Number(value, "0.##"), null, $"{ReportFacts.Plural(lows, "compression low")} in {ReportFacts.Number(days)} days", ["compressionLowsPerDay"])]
+                : [],
+            Sentence = sentence,
+            Context = $"{window}. {ReportFacts.Plural(lows, "compression low")}.",
+        };
+    }
 
     protected override async Task<LaneRead> ReadAsync(
         CompressionLowsParameters parameters, ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken)

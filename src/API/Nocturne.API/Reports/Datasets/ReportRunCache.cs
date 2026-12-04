@@ -5,6 +5,7 @@ using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Reports.Datasets;
@@ -63,6 +64,8 @@ internal sealed class ReportRunCache
     private readonly int _maxHeldReadings;
     private readonly List<GlucoseRead> _glucose = [];
     private readonly List<InsulinRead> _insulin = [];
+    private readonly List<BasalScheduleRead> _basalSchedules = [];
+    private readonly Dictionary<(long From, long To), InsulinDeliveryStatistics?> _insulinFigures = [];
     private Task<TargetRangeSchedule?>? _schedule;
     private readonly Dictionary<(long From, long To), ExtendedGlucoseAnalytics> _analysis = [];
     private readonly Dictionary<(long From, long To), DashboardChartData> _chart = [];
@@ -246,6 +249,65 @@ internal sealed class ReportRunCache
         _insulin.Add(new InsulinRead(from, to, records));
         return records;
     }
+
+    /// <summary>
+    /// The insulin delivery figures over the request's range, as <c>GET /api/v4/statistics/insulin-delivery-stats</c>
+    /// computes them from the records of <see cref="InsulinAsync"/>, or null when no insulin or carb record is in it.
+    /// With <see cref="Scope.TherapyRead"/> the profile's basal schedule counts for the time no delivery covers
+    /// (<see cref="InsulinDeliveryReader.ScheduledBasalFillUnlessInjectedAsync"/>); without it the schedule is not read and
+    /// the basal is the recorded delivery, which <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/> says. Computed
+    /// once per range.
+    /// </summary>
+    public async Task<InsulinDeliveryStatistics?> InsulinFiguresAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    {
+        ReaderOf(request);
+        var key = Key(request);
+        if (_insulinFigures.TryGetValue(key, out var cached))
+            return cached;
+
+        var records = await InsulinAsync(request, cancellationToken);
+        InsulinDeliveryStatistics? figures = null;
+        if (records.Count > 0)
+        {
+            var reader = request.Services.GetRequiredService<InsulinDeliveryReader>();
+            ScheduledBasalFill? fill = null;
+            if (request.HasScope(Scope.TherapyRead)
+                && !reader.InjectionsReachWindow(records.Insulin.BasalInjections, request.From.UtcDateTime, request.To.UtcDateTime))
+            {
+                var schedule = await BasalScheduleAsync(request, cancellationToken);
+                var insulin = records.Insulin;
+                fill = await reader.ScheduledBasalFillUnlessInjectedAsync(
+                    insulin.TempBasals, insulin.AlgorithmBoluses, insulin.Suspensions, request.From.UtcDateTime, request.To.UtcDateTime,
+                    insulin.BasalInjections, cancellationToken, schedule.Segments, schedule.Overrides);
+            }
+            figures = reader.Calculate(records, request.From.UtcDateTime, request.To.UtcDateTime, fill);
+        }
+        _insulinFigures[key] = figures;
+        return figures;
+    }
+
+    /// <summary>
+    /// The profile's basal schedule and override scale factors over the request's range. A range inside one already
+    /// read is taken from that read, which the fill cuts to the range; any other is read, and recorded for the audit as a
+    /// read of the profile, once.
+    /// </summary>
+    public async Task<ProfileBasalSchedule> BasalScheduleAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    {
+        var services = ReaderOf(request);
+        var from = AtDatabasePrecision(request.From.UtcDateTime);
+        var to = AtDatabasePrecision(request.To.UtcDateTime);
+        if (_basalSchedules.Find(r => r.From <= from && to <= r.To) is { } held)
+            return held.Schedule;
+
+        var schedule = await services.GetRequiredService<InsulinDeliveryReader>().ReadBasalScheduleAsync(from, to, cancellationToken);
+        request.ReadLog.Record(ReportReadCategory.Profiles, 0);
+        _basalSchedules.RemoveAll(r => from <= r.From && r.To <= to);
+        _basalSchedules.Add(new BasalScheduleRead(from, to, schedule));
+        return schedule;
+    }
+
+    /// <summary>One read of the basal schedule: its bounds and what it read.</summary>
+    private sealed record BasalScheduleRead(DateTime From, DateTime To, ProfileBasalSchedule Schedule);
 
     /// <summary>One read of the insulin and carb records: its inclusive bounds and its records.</summary>
     private sealed record InsulinRead(DateTime From, DateTime To, InsulinDeliveryRecords Records)

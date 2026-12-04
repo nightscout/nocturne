@@ -120,6 +120,9 @@ public class PunchCardResponse
     public double GlobalMaxInsulin { get; set; }
     public double GlobalMaxCarbInsulinDiff { get; set; }
 
+    /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for every day's <see cref="PunchCardDay.TotalBasal"/>.</summary>
+    public bool IsBasalEstimated { get; set; }
+
     /// <summary>Why <see cref="Months"/> is empty; null when the tenant's timezone resolved.</summary>
     public TimeZoneUnavailableReason? TimeZoneUnavailableReason { get; set; }
 }

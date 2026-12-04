@@ -131,7 +131,7 @@
   }
 </script>
 
-{#if basalLayout}
+{#if basalLayout && maxBasalRate !== undefined}
   {@const basalScale = basalLayout.scale}
   {@const basalZero = basalLayout.zero}
   {@const basalAxisScale = basalLayout.axisScale}

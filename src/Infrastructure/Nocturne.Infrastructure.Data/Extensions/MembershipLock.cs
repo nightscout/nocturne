@@ -32,8 +32,9 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// team access lock. An owner's stop of one person through every team, set or removed, takes the rows of that
 /// person and the owner, the owners lock and the team access lock. It and that person joining another team that
 /// follows the site are ordered by the site's team access lock, which each takes first, and again by the
-/// membership lock their syncs take before they read; the person's row (<c>KEY SHARE</c>) orders neither. A role edit takes the rows of the
-/// staff it may sync, the owners lock and the team access lock; a role deletion takes the owners lock, the
+/// membership lock their syncs take before they read; the person's row (<c>KEY SHARE</c>) orders neither. A role edit, and a grant of a role
+/// to an account not of this server, take their locks in the order
+/// <see cref="Services.MembershipReasons.RefuseRemoteHoldersAsync"/> states; a role deletion takes the owners lock, the
 /// team access lock, then the locks of the members who hold it. A staff member joining or being edited
 /// takes their row, the team's manager lock and the team access lock of every site the team follows. A
 /// manager putting a site or a staff member in a group of the team or taking one out, deleting a group, or

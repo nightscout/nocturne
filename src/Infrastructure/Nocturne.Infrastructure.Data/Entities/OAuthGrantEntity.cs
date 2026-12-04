@@ -179,7 +179,7 @@ public class OAuthGrantEntity : ITenantScoped, IAuditable, IEntityCreated
     /// restricted while the same person's other tokens are not.
     /// <para>
     /// <c>MemberScopeMiddleware</c> applies the clamp, combining this flag with the membership's own as
-    /// <see cref="Nocturne.Core.Models.Authorization.MemberScopeResolver.IsHistoryClamped"/> describes.
+    /// <see cref="Nocturne.Core.Models.Authorization.MemberScopeResolver.IsHistoryClamped(bool, bool, IEnumerable{string})"/> describes.
     /// </para>
     /// </summary>
     [Column("limit_to_24_hours")]

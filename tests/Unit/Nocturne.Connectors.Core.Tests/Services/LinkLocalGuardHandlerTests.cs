@@ -32,8 +32,8 @@ public class LinkLocalGuardHandlerTests
 
         var act = async () => await client.GetAsync(url);
 
-        await act.Should().ThrowAsync<HttpRequestException>()
-            .WithMessage("*link-local*");
+        (await act.Should().ThrowAsync<OutboundRefusedException>()
+            .WithMessage("*link-local*")).Which.IsFinal.Should().BeTrue();
         reachedTransport().Should().BeFalse("the request must not leave the process");
     }
 
@@ -51,8 +51,59 @@ public class LinkLocalGuardHandlerTests
         // has to be able to tell this refusal from an ordinary transport error and pass it through.
         await act.Should().ThrowAsync<OutboundRefusedException>()
             .WithMessage("*Could not find 'mynightscout.exampl'*");
-        (await act.Should().ThrowAsync<OutboundRefusedException>()).Which
-            .Message.Should().NotContain("link-local");
+        var refusal = (await act.Should().ThrowAsync<OutboundRefusedException>()).Which;
+        refusal.Message.Should().NotContain("link-local");
+        refusal.IsFinal.Should().BeFalse("a name that does not resolve can resolve a moment later");
+        reachedTransport().Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Refuses_ANameThatAnswersAPublicAndALinkLocalAddress()
+    {
+        OutboundDestination.AddressResolver both = (_, _) => ValueTask.FromResult<IReadOnlyList<IPAddress>>(
+            [IPAddress.Parse("93.184.216.34"), IPAddress.Parse("169.254.169.254")]);
+        var client = BuildClient(both, out var reachedTransport);
+
+        var act = async () => await client.GetAsync("https://mynightscout.example/api/v1/status");
+
+        (await act.Should().ThrowAsync<OutboundRefusedException>()
+            .WithMessage("*link-local*")).Which.IsFinal.Should().BeTrue();
+        reachedTransport().Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ALookupThatAnswersNothingOnce_IsNotAFinalRefusal()
+    {
+        var lookups = 0;
+        OutboundDestination.AddressResolver answersTheSecondTime = (_, _) =>
+            ValueTask.FromResult<IReadOnlyList<IPAddress>>(
+                ++lookups == 1 ? [] : [IPAddress.Parse("93.184.216.34")]);
+        var client = BuildClient(answersTheSecondTime, out var reachedTransport);
+
+        var act = async () => await client.GetAsync("https://mynightscout.example/api/v1/status");
+
+        var refusal = (await act.Should().ThrowAsync<OutboundRefusedException>()).Which;
+        refusal.IsFinal.Should().BeFalse("a lookup that failed can answer on the next attempt");
+        refusal.Message.Should().StartWith("Could not find 'mynightscout.example'");
+        lookups.Should().Be(1);
+        reachedTransport().Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("ftp://mynightscout.example/entries")]
+    [InlineData("file:///etc/passwd")]
+    [InlineData("/api/v1/entries")]
+    public async Task Refuses_ATargetThatIsNotAnAbsoluteHttpAddress_WithItsOwnRule(string url)
+    {
+        var invoker = BuildInvoker(ResolvesTo("93.184.216.34"), out var reachedTransport);
+
+        var act = async () => await invoker.SendAsync(
+            new HttpRequestMessage(HttpMethod.Get, new Uri(url, UriKind.RelativeOrAbsolute)), CancellationToken.None);
+
+        var refusal = (await act.Should().ThrowAsync<OutboundRefusedException>()).Which;
+        refusal.Message.Should().Be(
+            "Refusing to send the request: a connector reaches only http and https addresses.");
+        refusal.IsFinal.Should().BeTrue();
         reachedTransport().Should().BeFalse();
     }
 
@@ -204,6 +255,47 @@ public class LinkLocalGuardHandlerTests
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         transport.Requested.Should().Equal("https://ns.example/old", "https://ns.example/new");
+    }
+
+    [Theory]
+    [InlineData("https:a.example/x")]
+    [InlineData("https:/a.example/x")]
+    public async Task Returns_ARedirectWhoseLocationDoesNotParse_Unfollowed(string location)
+    {
+        var transport = new ScriptedHandler
+        {
+            Redirects = { ["http://ns.example/old"] = (HttpStatusCode.Found, location) },
+        };
+        var logger = new RecordingLogger();
+        var client = BuildClient(ResolvesTo("93.184.216.34"), transport, logger);
+
+        var response = await client.GetAsync("http://ns.example/old");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Found);
+        transport.Requested.Should().Equal("http://ns.example/old");
+        logger.Messages.Should().ContainSingle().Which
+            .Should().Contain("302").And.Contain("did not parse").And.NotContain("a.example");
+    }
+
+    /// <summary>
+    /// A Location in the request's own scheme with no authority is a path on the origin, as a
+    /// browser reads it.
+    /// </summary>
+    [Theory]
+    [InlineData("https:a.example/x")]
+    [InlineData("https:/a.example/x")]
+    public async Task Follows_ALocationInTheRequestsSchemeWithoutAHost_AsAPathOnTheOrigin(string location)
+    {
+        var transport = new ScriptedHandler
+        {
+            Redirects = { ["https://ns.example/old"] = (HttpStatusCode.Found, location) },
+        };
+        var client = BuildClient(ResolvesTo("93.184.216.34"), transport);
+
+        var response = await client.GetAsync("https://ns.example/old");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        transport.Requested.Should().Equal("https://ns.example/old", "https://ns.example/a.example/x");
     }
 
     [Fact]
@@ -636,6 +728,7 @@ public class LinkLocalGuardHandlerTests
         var act = async () => await client.SendAsync(request);
 
         var refusal = (await act.Should().ThrowAsync<OutboundRefusedException>()).Which;
+        refusal.IsFinal.Should().BeTrue();
         refusal.Message.Should().Be(
             "Refusing to follow a redirect from 'https://ns.example' to 'https://elsewhere.example:8443': " +
             "the POST request has a body, and a request with a body is not sent on to another origin. " +

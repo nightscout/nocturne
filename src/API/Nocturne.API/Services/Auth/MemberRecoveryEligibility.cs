@@ -81,15 +81,16 @@ public sealed class MemberRecoveryEligibility(ITenantMemberService tenantMembers
 
     /// <summary>
     /// Whether the operator's recovery code may be issued for, and still spent on,
-    /// <paramref name="subject"/>: an active member of <paramref name="tenantId"/> who is neither a
-    /// system nor a demo subject. Whether the member can still sign in is not asked.
+    /// <paramref name="subject"/>: a member of <paramref name="tenantId"/> who is an active account
+    /// of a person of this server (<see cref="SubjectRecord.HoldsStanding"/>). Whether the member can
+    /// still sign in is not asked.
     /// </summary>
     /// <param name="tenantId">The tenant the code is bound to.</param>
     /// <param name="subject">The member the code is for; null when there is no such subject.</param>
     /// <param name="ct">Cancels the operation.</param>
     public async Task<bool> AdmitsOperatorRecoveryAsync(
         Guid tenantId, SubjectRecord? subject, CancellationToken ct = default) =>
-        subject is { IsActive: true, IsSystemSubject: false, IsDemoSubject: false }
+        subject is { HoldsStanding: true }
         && await tenantMembers.IsMemberAsync(subject.Id, tenantId, ct);
 
     /// <summary>Whether the account is an instance administrator or a member of another tenant.</summary>

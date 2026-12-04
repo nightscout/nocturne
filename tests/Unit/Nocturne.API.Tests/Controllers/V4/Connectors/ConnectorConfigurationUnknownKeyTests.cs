@@ -95,6 +95,20 @@ public class ConnectorConfigurationUnknownKeyTests : IDisposable
     }
 
     [Fact]
+    public async Task Save_RefusesWithTheConfigurationValidationProblemBody()
+    {
+        var result = await SaveAsync("""{"username":"u","serverr":"US"}""");
+
+        result.Result.Should().BeOfType<BadRequestObjectResult>().Which.Value.ShouldSerializeTo("""
+            {
+              "title": "Configuration validation failed",
+              "status": 400,
+              "errors": { "serverr": ["Unknown field 'serverr'"] }
+            }
+            """);
+    }
+
+    [Fact]
     public async Task Save_NamesEveryUnknownKey()
     {
         var result = await SaveAsync("""{"username":"u","isActive":false,"serverr":"US"}""");

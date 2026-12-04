@@ -1,18 +1,18 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Infrastructure;
 
 /// <summary>
 /// The repository's C# sources, read once per test process for the guards that scan them. Build
-/// output is left out, as are the generated EF migration designers and model snapshot: they hold
-/// only model-builder calls and are most of the lines under <c>src</c>. A guard with a rule for
-/// the model's column defaults (<c>HistoryClampLiftPremiseTests</c>) reads the snapshot on its own.
+/// output and package stores are never walked (<see cref="RepoTree.EnumerateFiles"/>), and the generated EF
+/// migration designers and model snapshot are left out: they hold only model-builder calls and are
+/// most of the lines under <c>src</c>. A guard with a rule for the model's column defaults
+/// (<c>HistoryClampLiftPremiseTests</c>) reads the snapshot on its own.
 /// </summary>
 internal static class RepoSources
 {
-    public static string Root { get; } = FindRoot();
-
     private static readonly Lazy<IReadOnlyList<SourceFile>> SrcFiles =
         new(() => Read("src"), LazyThreadSafetyMode.ExecutionAndPublication);
 
@@ -30,8 +30,8 @@ internal static class RepoSources
     /// guard listing a renamed one fails rather than scanning nothing.</exception>
     public static IEnumerable<SourceFile> Under(string directory)
     {
-        if (!Directory.Exists(Path.Combine(Root, directory)))
-            throw new DirectoryNotFoundException($"{directory} is not under {Root}.");
+        if (!Directory.Exists(Path.Combine(RepoTree.Root, directory)))
+            throw new DirectoryNotFoundException($"{directory} is not under {RepoTree.Root}.");
 
         var prefix = directory.TrimEnd('/') + "/";
         var tree = prefix.StartsWith("src/", StringComparison.Ordinal) ? Src
@@ -42,36 +42,17 @@ internal static class RepoSources
     }
 
     private static List<SourceFile> Read(string tree) =>
-        Directory.EnumerateFiles(Path.Combine(Root, tree), "*.cs", SearchOption.AllDirectories)
-            .Select(path => (Absolute: path, Relative: Path.GetRelativePath(Root, path).Replace('\\', '/')))
-            .Where(file => !IsBuildOutput(file.Relative) && !IsGeneratedMigration(file.Relative))
+        RepoTree.EnumerateFiles(Path.Combine(RepoTree.Root, tree), "*.cs")
+            .Select(path => (Absolute: path, Relative: Path.GetRelativePath(RepoTree.Root, path).Replace('\\', '/')))
+            .Where(file => !IsGeneratedMigration(file.Relative))
             .AsParallel()
             .Select(file => new SourceFile(file.Relative, File.ReadAllText(file.Absolute)))
             .OrderBy(file => file.Path, StringComparer.Ordinal)
             .ToList();
 
-    private static bool IsBuildOutput(string relativePath) =>
-        relativePath.Contains("/obj/", StringComparison.Ordinal)
-        || relativePath.Contains("/bin/", StringComparison.Ordinal);
-
     private static bool IsGeneratedMigration(string path) =>
         path.EndsWith(".Designer.cs", StringComparison.Ordinal)
         || path.EndsWith("ModelSnapshot.cs", StringComparison.Ordinal);
-
-    private static string FindRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-
-        while (directory is not null)
-        {
-            if (Directory.Exists(Path.Combine(directory.FullName, "tests", "Unit")))
-                return directory.FullName;
-
-            directory = directory.Parent;
-        }
-
-        throw new DirectoryNotFoundException($"No tests/Unit directory above {AppContext.BaseDirectory}.");
-    }
 }
 
 /// <summary>One source file: its repository-relative path with forward slashes, its text, and its syntax tree, parsed on first use.</summary>

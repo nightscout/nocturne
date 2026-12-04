@@ -1229,11 +1229,7 @@ msgstr "<0/> Confirmar"
 msgid "No condition configured"
 msgstr "No hay ninguna condición configurada"
 
-#. 0: mins
-#. 0: minutes
 #. 0: toleranceMinutes
-#: src/lib/components/alerts/DndPanel.svelte
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 #: src/routes/(authenticated)/reports/data-quality/cgm-comparison/+page.svelte
 #, python-brace-format
 msgid "{0} minutes"
@@ -1890,8 +1886,6 @@ msgstr "TDD media"
 #: src/lib/components/reports/RetrospectiveStats.svelte
 #: src/routes/(authenticated)/reports/+page.svelte
 #: src/routes/(authenticated)/reports/agp/+page.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "No data"
 msgstr "Sin datos"
@@ -1958,9 +1952,8 @@ msgstr "<0/> Copiar códigos de recuperación"
 msgid "Last pump sync"
 msgstr "Última sincronización de la bomba"
 
-#: src/lib/components/reports/BasalRateChart.svelte
-msgid "BASAL"
-msgstr "BASAL"
+#~ msgid "BASAL"
+#~ msgstr "BASAL"
 
 #~ msgid "Add Element"
 #~ msgstr "Añadir elemento"
@@ -2063,15 +2056,9 @@ msgstr "Mostrar unidades"
 msgid "Hours"
 msgstr "Horas"
 
-#. 0: mins / 60; 1: mins > 60 ? "s" \\: ""
-#. 0: h; 1: h > 1 ? "s" \\: ""
-#. 0: h; 1: h > 1 ? "s" \\: ""
-#: src/lib/components/alerts/DndPanel.svelte
-#: src/lib/components/clock-builder/ElementInspector.svelte
-#: src/lib/components/clock-builder/ElementInspector.svelte
 #, python-brace-format
-msgid "{0} hour{1}"
-msgstr "{0} hora{1}"
+#~ msgid "{0} hour{1}"
+#~ msgstr "{0} hora{1}"
 
 #~ msgid "Format"
 #~ msgstr "Formato"
@@ -3442,7 +3429,10 @@ msgstr "Solo IOB"
 #: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
+#: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
+#: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
+#: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
 #: src/lib/components/reports/RetrospectiveStats.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
@@ -3472,7 +3462,6 @@ msgid "30 min"
 msgstr "30 min"
 
 #: src/lib/components/dashboard/PredictionSettings.svelte
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 msgid "1 hour"
 msgstr "1 hora"
 
@@ -4322,7 +4311,6 @@ msgstr "Reloj"
 
 #: src/lib/navigation/app-navigation.svelte.ts
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 msgid "Overview"
 msgstr "Resumen"
 
@@ -5552,15 +5540,12 @@ msgstr "No se encontraron tratamientos basales ni bolos en este periodo"
 
 #. 0: basalRate.toFixed(2)
 #. 0: basalRate.toFixed(2)
-#. 0: defaultRate.toFixed(2)
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
-#: src/lib/components/reports/BasalRateChart.svelte
 #, python-brace-format
 msgid "{0} U/hr"
 msgstr "{0} U/h"
 
-#: src/lib/components/reports/BasalRateChart.svelte
 #: src/lib/components/reports/BasalRatePercentileChart.svelte
 msgid "No basal data available"
 msgstr "No hay datos basales disponibles"
@@ -6159,7 +6144,6 @@ msgstr "g/U <0/>"
 #~ msgstr "18:00"
 
 #: src/lib/components/reports/SiteChangeImpactChart.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 msgid "Median glucose"
 msgstr "Mediana de glucemia"
 
@@ -8725,9 +8709,7 @@ msgstr "Próximamente"
 #~ msgid "<0>{0} readings</0> from {0} to {1} <1/> Last updated {2}"
 #~ msgstr ""
 
-#. 0: days
 #. 0: span
-#: src/routes/(authenticated)/reports/+layout.svelte
 #: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #, python-brace-format
 msgid "Last {0} days"
@@ -9762,11 +9744,9 @@ msgstr "No hay datos para la media de 90 días"
 #~ msgid "<0/> No {0} data"
 #~ msgstr ""
 
-#. 0: days.filter((d) => (d.totalCount ?? 0) > 0).length
-#: src/lib/components/reports/year-overview/YearHeatmap.svelte
 #, python-brace-format
-msgid "{0} days with data"
-msgstr "{0} días con datos"
+#~ msgid "{0} days with data"
+#~ msgstr "{0} días con datos"
 
 #. 0: average
 #. 0: unitLabel
@@ -10146,11 +10126,9 @@ msgstr "días"
 msgid "spare"
 msgstr "de repuesto"
 
-#. 0: hintInterval
-#: src/lib/components/tools/packing/supply-item.svelte
 #, python-brace-format
-msgid "Your average change interval is {0} days"
-msgstr "Tu intervalo medio de cambio es de {0} días"
+#~ msgid "Your average change interval is {0} days"
+#~ msgstr "Tu intervalo medio de cambio es de {0} días"
 
 #: src/lib/components/tools/packing/supply-item.svelte
 msgid "u per container"
@@ -10657,23 +10635,7 @@ msgid "Summary <0/>"
 msgstr "Resumen <0/>"
 
 #. 0: expiresInDays
-#. 0: days
-#. 0: minutes / 1440
-#. 0: days
-#. 0: days
-#. 0: dayCount
-#. 0: dateInfo.dayCount
-#. 0: dayCount
-#. 0: dayCount
 #: src/lib/components/members/CreateInviteCard.svelte
-#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
-#: src/lib/components/ui/duration-input/duration-input.svelte
-#: src/lib/components/ui/duration-input/duration-input.svelte
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-#: src/routes/(authenticated)/reports/basal-analysis/BasalAnalysisContent.svelte
-#: src/routes/(authenticated)/reports/idp/+page.svelte
-#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
 #, python-brace-format
 msgid "{0} days"
 msgstr "{0} días"
@@ -10997,11 +10959,9 @@ msgstr "tiempo de carga"
 #~ msgid "In Progress"
 #~ msgstr "En curso"
 
-#. 0: allDevices.length; 1: allDevices.length !== 1 ? "s" \\: ""; 2: reportsParams.dayCount
-#: src/routes/(authenticated)/reports/battery/+page.svelte
 #, python-brace-format
-msgid "Data collected from {0} device{1} over {2} days"
-msgstr "Datos recopilados de {0} dispositivo{1} durante {2} días"
+#~ msgid "Data collected from {0} device{1} over {2} days"
+#~ msgstr "Datos recopilados de {0} dispositivo{1} durante {2} días"
 
 #~ msgid "Error Loading Data Quality Report"
 #~ msgstr "Error al cargar el informe de calidad de datos"
@@ -11468,13 +11428,9 @@ msgstr "Comprende el uso de tu insulina de bolo"
 #~ msgid "Total Boluses"
 #~ msgstr "Bolos totales"
 
-#. 0: dayCount
-#. 0: dayCount
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
 #, python-brace-format
-msgid "Over {0} days"
-msgstr "Durante {0} días"
+#~ msgid "Over {0} days"
+#~ msgstr "Durante {0} días"
 
 #~ msgid "Meal Boluses"
 #~ msgstr "Bolos de comida"
@@ -11727,11 +11683,9 @@ msgstr "Analiza los patrones de glucosa antes y después de los cambios de zona 
 #~ msgid "<0/> Back to Reports"
 #~ msgstr "<0/> Volver a Informes"
 
-#. 0: dayCount
-#: src/routes/(authenticated)/reports/site-change-impact/+page.svelte
 #, python-brace-format
-msgid "({0} days)"
-msgstr "({0} días)"
+#~ msgid "({0} days)"
+#~ msgstr "({0} días)"
 
 #: src/routes/(authenticated)/reports/site-change-impact/+page.svelte
 msgid "site changes analyzed"
@@ -12304,18 +12258,8 @@ msgstr "Configura las preferencias de visualización del gráfico"
 msgid "Default chart range"
 msgstr "Intervalo predeterminado del gráfico"
 
-#. 0: minutes / 60
-#. 0: Math.abs(hoursUntil).toFixed(1)
-#. 0: absHours
 #. 0: focusHours
-#. 0: therapy.dia ?? "-"
-#. 0: therapy.dia ?? "-"
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
-#: src/lib/components/trackers/TrackerStartDialog.svelte
-#: src/lib/components/ui/duration-input/duration-input.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/profile/+page.svelte
-#: src/routes/(authenticated)/settings/profile/+page.svelte
 #, python-brace-format
 msgid "{0} hours"
 msgstr "{0} horas"
@@ -15035,9 +14979,8 @@ msgstr "{0} días anteriores"
 #~ msgid "This Month vs Last Month"
 #~ msgstr "Este mes frente al mes pasado"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Variability (CV)"
-msgstr "Variabilidad (CV)"
+#~ msgid "Variability (CV)"
+#~ msgstr "Variabilidad (CV)"
 
 #~ msgid "Glycemic Risk Index"
 #~ msgstr "Índice de riesgo glucémico"
@@ -15088,9 +15031,8 @@ msgstr "frente a"
 #~ msgid "Time in Range — stacked comparison"
 #~ msgstr "Tiempo en rango — comparación apilada"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Vertical stacked bars showing the full TIR breakdown for each period."
-msgstr "Barras verticales apiladas que muestran el desglose completo de TIR para cada periodo."
+#~ msgid "Vertical stacked bars showing the full TIR breakdown for each period."
+#~ msgstr "Barras verticales apiladas que muestran el desglose completo de TIR para cada periodo."
 
 #: src/routes/(authenticated)/alerts/simulator/+page.svelte
 msgid "Alert simulator · Nocturne"
@@ -17011,10 +16953,8 @@ msgstr "Inicia sesión en Nocturne con un proveedor de identidad externo como Go
 
 #. 0: data.tempBasal.duration
 #. 0: data.tempBasal.remaining
-#. 0: Math.abs(Math.round(hoursUntil * 60))
 #: src/lib/components/status-pills/BasalPill.svelte
 #: src/lib/components/status-pills/BasalPill.svelte
-#: src/lib/components/trackers/TrackerStartDialog.svelte
 #, python-brace-format
 msgid "{0} mins"
 msgstr "{0} min"
@@ -17194,9 +17134,7 @@ msgstr "Ventanas en las que las lecturas oscilan de una forma poco probable desd
 #~ msgid "Error Loading Comparison"
 #~ msgstr "Error al cargar la comparación"
 
-#. 0: signed(v, d)
 #. 0: signedNumber(priorWeek.tirDelta)
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/reports/sleep/+page.svelte
 #, python-brace-format
 msgid "{0} pp"
@@ -18041,11 +17979,9 @@ msgstr "<0/> Unidades (U)"
 msgid "Search event types..."
 msgstr "Buscar tipos de evento..."
 
-#. 0: days; 1: remainingHours
-#: src/lib/components/ui/duration-input/duration-input.svelte
 #, python-brace-format
-msgid "{0} days {1} hours"
-msgstr "{0} días {1} horas"
+#~ msgid "{0} days {1} hours"
+#~ msgstr "{0} días {1} horas"
 
 #~ msgid "{0}={1}; path=/; max-age={2}"
 #~ msgstr ""
@@ -20115,7 +20051,6 @@ msgstr "{0} · últimos 14 días"
 #: src/lib/utils/insight-messages.svelte.ts
 #: src/routes/(authenticated)/reports/+page.svelte
 #: src/routes/(authenticated)/reports/agp/+page.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 #: src/routes/(authenticated)/reports/year-overview/+page.svelte
@@ -22771,14 +22706,12 @@ msgstr "Bajadas por compresión según estado de revisión"
 msgid "{0} ({1}) vs {2} ({3})"
 msgstr "{0} ({1}) frente a {2} ({3})"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Metric"
-msgstr "Métrica"
+#~ msgid "Metric"
+#~ msgstr "Métrica"
 
 #: src/lib/components/goals/GoalEditorForm.svelte
 #: src/lib/components/settings/RecoveryEmailSection.svelte
 #: src/lib/components/teams/StaffReachLine.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/time-spans/+page.svelte
 #: src/routes/(unauthenticated)/setup/hub/HubBasics.svelte
 #: src/routes/(unauthenticated)/setup/hub/HubBasics.svelte
@@ -22808,6 +22741,7 @@ msgstr "Mostrado en mmol/mol (IFCC)"
 #~ msgid "Est. A1c (DCCT %)"
 #~ msgstr "A1c est. (DCCT %)"
 
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/constants/scope-labels.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
@@ -22880,11 +22814,9 @@ msgstr "Basal programada"
 msgid "Not reported by pump"
 msgstr "No informado por la bomba"
 
-#. 0: range; 1: days
-#: src/lib/components/reports/print/ReportPrintHeader.svelte
 #, python-brace-format
-msgid "{0} ({1} days)"
-msgstr "{0} ({1} días)"
+#~ msgid "{0} ({1} days)"
+#~ msgstr "{0} ({1} días)"
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/reports/print/ReportPrintHeader.svelte
@@ -23314,7 +23246,6 @@ msgstr "Duró: {0} (del {1}% al {2}%)"
 #~ msgid "Target: <7%"
 #~ msgstr "Objetivo: <7%"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "Standard deviation"
 msgstr "Desviación estándar"
@@ -24091,11 +24022,9 @@ msgstr "Gráfico de barras apiladas con la proporción de lecturas de cada hora 
 msgid "In range means a reading between {0}."
 msgstr "En rango significa una lectura entre {0}."
 
-#. 0: dateRangeDisplay; 1: patternsResource.date.dayCount
-#: src/routes/(authenticated)/reports/hourly-stats/+page.svelte
 #, python-brace-format
-msgid "{0} • {1} days"
-msgstr "{0} • {1} días"
+#~ msgid "{0} • {1} days"
+#~ msgstr "{0} • {1} días"
 
 #~ msgid "This report lays every day in the range over one 24-hour clock, so you can see which hours of the day tend to go well and which tend to be harder. <0/>"
 #~ msgstr "Este informe superpone todos los días del intervalo sobre un reloj de 24 horas para que puedas ver qué horas del día suelen ir bien y cuáles tienden a ser más difíciles. <0/>"
@@ -27227,8 +27156,6 @@ msgstr "Perfil: {0}."
 msgid "Time not used: {0}."
 msgstr "Tiempo no utilizado: {0}."
 
-#: src/lib/components/alerts/summarizeCondition.svelte.ts
-#: src/lib/components/alerts/wizard/templates.svelte.ts
 #: src/lib/components/goals/GoalEditorForm.svelte
 #: src/lib/components/goals/GoalEditorForm.svelte
 #: src/lib/components/goals/GoalEditorForm.svelte
@@ -27240,19 +27167,20 @@ msgstr "Tiempo no utilizado: {0}."
 #: src/lib/components/people/PeoplePage.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/people/PersonProfile.svelte
-#: src/lib/components/people/attention-phrases.svelte.ts
-#: src/lib/components/people/flag-rule-text.svelte.ts
-#: src/lib/components/reports/custom/workspace/given.svelte.ts
+#: src/lib/components/reports/custom/workspace/DayGroups.svelte
 #: src/lib/components/reports/loop-analysis/AggregateReadout.svelte
-#: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
-#: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
-#: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
-#: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
-#: src/lib/components/trackers/age.svelte.ts
 #: src/lib/teams/link-expiry.svelte.ts
 #: src/lib/teams/link-expiry.svelte.ts
 #: src/lib/teams/link-expiry.svelte.ts
 #: src/lib/teams/link-expiry.svelte.ts
+#: src/lib/utils/count-phrases.svelte.ts
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+#: src/routes/(authenticated)/reports/basal-analysis/BasalAnalysisContent.svelte
+#: src/routes/(authenticated)/reports/battery/+page.svelte
+#: src/routes/(authenticated)/reports/hourly-stats/+page.svelte
+#: src/routes/(authenticated)/reports/idp/+page.svelte
+#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
+#: src/routes/(authenticated)/reports/site-change-impact/+page.svelte
 msgid "# day"
 msgid_plural "# days"
 msgstr[0] "# día"
@@ -27333,7 +27261,6 @@ msgid "Hidden: your access does not include this data"
 msgstr "Oculto: tu acceso no incluye estos datos"
 
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 msgid "Days with data"
 msgstr "Días con datos"
 
@@ -27400,6 +27327,8 @@ msgid "{0}% of total insulin, {1}"
 msgstr "{0}% de la insulina total, {1}"
 
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
 msgid "Over # day"
 msgid_plural "Over # days"
 msgstr[0] "Durante el último # día"
@@ -27411,13 +27340,13 @@ msgstr[1] "Durante los últimos # días"
 msgid "Median {0} {1}, {2}"
 msgstr "Mediana {0} {1}, {2}"
 
-#. 0: u2(series.meanPerDay ?? 0); 1: unit; 2: daysText(series.n)
+#. 0: u2(series.meanPerDay ?? 0); 1: unit; 2: daysText(series.n ?? 0)
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 #, python-brace-format
 msgid "{0} {1} per day, {2}"
 msgstr "{0} {1} al día, {2}"
 
-#. 0: signed(value.mean ?? 0); 1: daysText(value.rate?.n)
+#. 0: signed(value.mean ?? 0); 1: daysText(value.rate?.n ?? 0)
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 #, python-brace-format
 msgid "Net loop correction {0} U/h, {1}"
@@ -27427,7 +27356,7 @@ msgstr "Corrección neta del algoritmo {0} U/h, {1}"
 msgid "No data in this hour"
 msgstr "No hay datos en esta hora"
 
-#. 0: signed(hour.mean); 1: daysText(hour.n)
+#. 0: signed(hour.mean); 1: daysText(hour.n ?? 0)
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 #, python-brace-format
 msgid "Net loop correction {0} U, {1}"
@@ -28250,10 +28179,8 @@ msgstr "IOB máximo"
 msgid "This figure shows only when the loop reports that max IOB limited a dose. The loop did not report this in this range."
 msgstr "Esta cifra solo muestra cuándo el algoritmo informa de que el IOB máximo limitó una dosis. No se notificó ningún caso en este intervalo."
 
-#: src/lib/components/alerts/summarizeCondition.svelte.ts
-#: src/lib/components/alerts/wizard/templates.svelte.ts
-#: src/lib/components/reports/custom/workspace/given.svelte.ts
 #: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
+#: src/lib/utils/count-phrases.svelte.ts
 msgid "# minute"
 msgid_plural "# minutes"
 msgstr[0] "# minuto"
@@ -28587,7 +28514,7 @@ msgstr "Los ajustes temporales, los objetivos temporales o el ejercicio incluyen
 msgid "The bias, MAE and n do not include interrupted predictions."
 msgstr "El sesgo, el MAE y n no incluyen las predicciones interrumpidas."
 
-#. 0: hoursText(response.contextLookbackMs)
+#. 0: spanHoursText( response.contextLookbackMs )
 #: src/lib/components/reports/loop-analysis/PredictionAccuracyBody.svelte
 #, python-brace-format
 msgid "The context of a prediction is what occurred in the {0} before it. <0/> <1/>"
@@ -28856,7 +28783,7 @@ msgstr "Una tasa basal más alta significa más insulina cada hora."
 msgid "Insulin sensitivity (ISF)"
 msgstr "Sensibilidad a la insulina (ISF)"
 
-#. 0: (rules?.isfMinimumWindowMs ?? 0) / 3_600_000; 1: hoursText(rules?.isfWindowMs)
+#. 0: (rules?.isfMinimumWindowMs ?? 0) / 3_600_000; 1: spanHoursText(rules?.isfWindowMs)
 #: src/lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte
 #, python-brace-format
 msgid "Correction boluses given when glucose was high and steady, with no carbs logged near them. The figure is the glucose decrease in the next {0} to {1}, per unit of insulin that acted."
@@ -28874,7 +28801,7 @@ msgstr "Un ISF más alto significa que cada unidad reduce más la glucemia, por 
 msgid "Carb ratio"
 msgstr "Ratio de hidratos de carbono"
 
-#. 0: hoursText(rules?.carbRatioWindowMs)
+#. 0: spanHoursText(rules?.carbRatioWindowMs)
 #: src/lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte
 #, python-brace-format
 msgid "Meals logged with carbs and no other event near them. The figure is the grams for each unit of insulin that the meal needed in {0}."
@@ -29225,13 +29152,13 @@ msgstr "En ayunas"
 msgid "An override, temporary target or exercise was active"
 msgstr "Había activo un ajuste temporal, un objetivo temporal o una actividad de ejercicio"
 
-#. 0: hoursText(lookbackMs)
+#. 0: spanHoursText(lookbackMs)
 #: src/lib/components/reports/loop-analysis/prediction-labels.svelte.ts
 #, python-brace-format
 msgid "Carbs were entered in the {0} before"
 msgstr "Se registraron hidratos de carbono en los {0} anteriores"
 
-#. 0: hoursText(lookbackMs)
+#. 0: spanHoursText(lookbackMs)
 #: src/lib/components/reports/loop-analysis/prediction-labels.svelte.ts
 #, python-brace-format
 msgid "A manual bolus in the {0} before, no carbs"
@@ -29267,12 +29194,7 @@ msgstr "Esta página muestra cuánto tiempo estuvo el algoritmo en circuito cerr
 msgid "This page compares your profile settings with observations from your data. Speak to your diabetes care team before you change a setting."
 msgstr "Esta página compara los ajustes de tu perfil con lo observado en tus datos. Consulta con tu equipo médico antes de cambiar cualquier ajuste."
 
-#: src/lib/components/alerts/summarizeCondition.svelte.ts
-#: src/lib/components/alerts/wizard/templates.svelte.ts
-#: src/lib/components/alerts/wizard/templates.svelte.ts
-#: src/lib/components/reports/custom/workspace/given.svelte.ts
-#: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
-#: src/lib/components/trackers/age.svelte.ts
+#: src/lib/utils/count-phrases.svelte.ts
 msgid "# hour"
 msgid_plural "# hours"
 msgstr[0] "# hora"
@@ -29433,19 +29355,19 @@ msgstr "Fuera de los filtros del informe"
 msgid "Not fully inside the range"
 msgstr "No está completamente dentro del intervalo"
 
-#. 0: hoursText(rules?.basalCarbFreeMs)
+#. 0: spanHoursText(rules?.basalCarbFreeMs)
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 #, python-brace-format
 msgid "Carbs within {0} before, or during"
 msgstr "Hidratos de carbono en los {0} anteriores o durante el intervalo"
 
-#. 0: hoursText(rules?.basalCarbFreeMs)
+#. 0: spanHoursText(rules?.basalCarbFreeMs)
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 #, python-brace-format
 msgid "Glucose rose as after a meal, within {0} before or during"
 msgstr "La glucemia subió como después de una comida en los {0} anteriores o durante el intervalo"
 
-#. 0: hoursText(rules?.basalManualBolusFreeMs)
+#. 0: spanHoursText(rules?.basalManualBolusFreeMs)
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 #, python-brace-format
 msgid "A manual bolus within {0} before, or during"
@@ -29463,7 +29385,7 @@ msgstr "Una basal temporal manual o una suspensión"
 msgid "The pump did not record the basal delivery, and it was different from the schedule"
 msgstr "La bomba no registró la basal administrada y esta difería de la programada"
 
-#. 0: hoursText(rules?.isfCarbFreeBeforeMs); 1: hoursText(rules?.isfMinimumWindowMs)
+#. 0: spanHoursText(rules?.isfCarbFreeBeforeMs); 1: spanHoursText(rules?.isfMinimumWindowMs)
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 #, python-brace-format
 msgid "Carbs from {0} before to {1} after"
@@ -30991,21 +30913,17 @@ msgstr[1] "# registros de hidratos de carbono"
 msgid "{0} · {1}g/day · {2}g avg/entry"
 msgstr "{0} · {1} g/día · media de {2} g por entrada"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Time Very Low (%)"
-msgstr "Tiempo en glucemia muy baja (%)"
+#~ msgid "Time Very Low (%)"
+#~ msgstr "Tiempo en glucemia muy baja (%)"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Time Low (%)"
-msgstr "Tiempo en glucemia baja (%)"
+#~ msgid "Time Low (%)"
+#~ msgstr "Tiempo en glucemia baja (%)"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Time High (%)"
-msgstr "Tiempo en glucemia alta (%)"
+#~ msgid "Time High (%)"
+#~ msgstr "Tiempo en glucemia alta (%)"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Time Very High (%)"
-msgstr "Tiempo en glucemia muy alta (%)"
+#~ msgid "Time Very High (%)"
+#~ msgstr "Tiempo en glucemia muy alta (%)"
 
 #~ msgid "Time in Personal Range"
 #~ msgstr ""
@@ -31040,23 +30958,19 @@ msgstr "Tiempo en glucemia muy alta (%)"
 #~ msgid "Readings / Day"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Range detail"
-msgstr "Detalle de los intervalos"
+#~ msgid "Range detail"
+#~ msgstr "Detalle de los intervalos"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Variability and risk"
-msgstr "Variabilidad y riesgo"
+#~ msgid "Variability and risk"
+#~ msgstr "Variabilidad y riesgo"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Insulin and carbs"
-msgstr "Insulina e hidratos de carbono"
+#~ msgid "Insulin and carbs"
+#~ msgstr "Insulina e hidratos de carbono"
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/settings/data-quality/+page.svelte
 msgid "Data quality"
 msgstr "Calidad de los datos"
@@ -31629,13 +31543,9 @@ msgstr "No tienes permiso para cambiar el modo No molestar. Contacta con el admi
 msgid "Active alerts"
 msgstr "Alertas activas"
 
-#. 0: minutes
-#. 0: minutes
-#: src/lib/components/alerts/AlertBanner.svelte
-#: src/lib/components/alerts/CriticalAlertTakeover.svelte
 #, python-brace-format
-msgid "Snooze for {0} minutes"
-msgstr "Posponer durante {0} minutos"
+#~ msgid "Snooze for {0} minutes"
+#~ msgstr "Posponer durante {0} minutos"
 
 #: src/lib/components/alerts/AlertBanner.svelte
 #: src/lib/components/alerts/CriticalAlertTakeover.svelte
@@ -31917,41 +31827,29 @@ msgstr "Nos conectaremos al sitio Nightscout y copiaremos su historial. El sitio
 msgid "What can they do?"
 msgstr "¿Qué pueden hacer?"
 
-#. 0: insulin; 1: hours
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
 #, python-brace-format
-msgid "Nocturne uses the action time of {0}, {1} hours, for insulin on board and predictions, in place of the value in your profile. It does not change your pump or AID app. You can change the time in <0>patient settings</0>. Check it with your care team."
-msgstr "Nocturne utiliza el tiempo de acción de {0}, de {1} horas, para calcular la insulina activa y las predicciones, en lugar del valor de tu perfil. Esto no modifica tu bomba ni tu aplicación de administración automatizada de insulina. Puedes cambiarlo en los <0>ajustes del paciente</0>. Consúltalo con tu equipo sanitario."
+#~ msgid "Nocturne uses the action time of {0}, {1} hours, for insulin on board and predictions, in place of the value in your profile. It does not change your pump or AID app. You can change the time in <0>patient settings</0>. Check it with your care team."
+#~ msgstr "Nocturne utiliza el tiempo de acción de {0}, de {1} horas, para calcular la insulina activa y las predicciones, en lugar del valor de tu perfil. Esto no modifica tu bomba ni tu aplicación de administración automatizada de insulina. Puedes cambiarlo en los <0>ajustes del paciente</0>. Consúltalo con tu equipo sanitario."
 
-#. 0: insulin; 1: hours; 2: voice.name; 3: voice.name
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
 #, python-brace-format
-msgid "Nocturne uses the action time of {0}, {1} hours, for insulin on board and predictions, in place of the value in {2}'s profile. It does not change {3}'s pump or AID app. You can change the time in <0>patient settings</0>. Check it with the care team."
-msgstr "Nocturne utiliza el tiempo de acción de {0}, de {1} horas, para calcular la insulina activa y las predicciones, en lugar del valor del perfil de {2}. Esto no modifica la bomba ni la aplicación de administración automatizada de insulina de {3}. Puedes cambiarlo en los <0>ajustes del paciente</0>. Consúltalo con el equipo sanitario."
+#~ msgid "Nocturne uses the action time of {0}, {1} hours, for insulin on board and predictions, in place of the value in {2}'s profile. It does not change {3}'s pump or AID app. You can change the time in <0>patient settings</0>. Check it with the care team."
+#~ msgstr "Nocturne utiliza el tiempo de acción de {0}, de {1} horas, para calcular la insulina activa y las predicciones, en lugar del valor del perfil de {2}. Esto no modifica la bomba ni la aplicación de administración automatizada de insulina de {3}. Puedes cambiarlo en los <0>ajustes del paciente</0>. Consúltalo con el equipo sanitario."
 
-#. 0: insulin; 1: hours
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
 #, python-brace-format
-msgid "Nocturne uses the action time of {0}, {1} hours, for insulin on board and predictions, in place of the profile's value. It does not change the pump or AID app. You can change the time in <0>patient settings</0>. Check it with the care team."
-msgstr "Nocturne utiliza el tiempo de acción de {0}, de {1} horas, para calcular la insulina activa y las predicciones, en lugar del valor del perfil. Esto no modifica la bomba ni la aplicación de administración automatizada de insulina. Puedes cambiarlo en los <0>ajustes del paciente</0>. Consúltalo con el equipo sanitario."
+#~ msgid "Nocturne uses the action time of {0}, {1} hours, for insulin on board and predictions, in place of the profile's value. It does not change the pump or AID app. You can change the time in <0>patient settings</0>. Check it with the care team."
+#~ msgstr "Nocturne utiliza el tiempo de acción de {0}, de {1} horas, para calcular la insulina activa y las predicciones, en lugar del valor del perfil. Esto no modifica la bomba ni la aplicación de administración automatizada de insulina. Puedes cambiarlo en los <0>ajustes del paciente</0>. Consúltalo con el equipo sanitario."
 
-#. 0: hours
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
 #, python-brace-format
-msgid "Your profile is managed by another app, so Nocturne uses its action time, {0} hours, for insulin on board and predictions."
-msgstr "Tu perfil lo gestiona otra aplicación, por lo que Nocturne utiliza su tiempo de acción, de {0} horas, para calcular la insulina activa y las predicciones."
+#~ msgid "Your profile is managed by another app, so Nocturne uses its action time, {0} hours, for insulin on board and predictions."
+#~ msgstr "Tu perfil lo gestiona otra aplicación, por lo que Nocturne utiliza su tiempo de acción, de {0} horas, para calcular la insulina activa y las predicciones."
 
-#. 0: voice.name; 1: hours
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
 #, python-brace-format
-msgid "{0}'s profile is managed by another app, so Nocturne uses its action time, {1} hours, for insulin on board and predictions."
-msgstr "El perfil de {0} lo gestiona otra aplicación, por lo que Nocturne utiliza su tiempo de acción, de {1} horas, para calcular la insulina activa y las predicciones."
+#~ msgid "{0}'s profile is managed by another app, so Nocturne uses its action time, {1} hours, for insulin on board and predictions."
+#~ msgstr "El perfil de {0} lo gestiona otra aplicación, por lo que Nocturne utiliza su tiempo de acción, de {1} horas, para calcular la insulina activa y las predicciones."
 
-#. 0: hours
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
 #, python-brace-format
-msgid "The profile is managed by another app, so Nocturne uses its action time, {0} hours, for insulin on board and predictions."
-msgstr "El perfil lo gestiona otra aplicación, por lo que Nocturne utiliza su tiempo de acción, de {0} horas, para calcular la insulina activa y las predicciones."
+#~ msgid "The profile is managed by another app, so Nocturne uses its action time, {0} hours, for insulin on board and predictions."
+#~ msgstr "El perfil lo gestiona otra aplicación, por lo que Nocturne utiliza su tiempo de acción, de {0} horas, para calcular la insulina activa y las predicciones."
 
 #. 0: insulin
 #: src/lib/components/patient/InsulinActionTimeNote.svelte
@@ -31971,23 +31869,17 @@ msgstr "Ese valor se utiliza en lugar del tiempo de acción de {0}."
 #~ msgid "No action time is set in the profile, so Nocturne uses the default of {0} hours for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
 #~ msgstr "No hay un tiempo de acción configurado en el perfil, por lo que Nocturne utiliza el valor predeterminado de {0} horas para calcular la insulina activa y las predicciones. Cuando se configure una insulina de acción rápida en Dispositivos, se utilizará su tiempo de acción."
 
-#. 0: hours
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
 #, python-brace-format
-msgid "Nocturne uses the action time in your profile, {0} hours, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
-msgstr "Nocturne utiliza el tiempo de acción de tu perfil, de {0} horas, para calcular la insulina activa y las predicciones. Cuando se configure una insulina de acción rápida en Dispositivos, se utilizará su tiempo de acción."
+#~ msgid "Nocturne uses the action time in your profile, {0} hours, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+#~ msgstr "Nocturne utiliza el tiempo de acción de tu perfil, de {0} horas, para calcular la insulina activa y las predicciones. Cuando se configure una insulina de acción rápida en Dispositivos, se utilizará su tiempo de acción."
 
-#. 0: voice.name; 1: hours
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
 #, python-brace-format
-msgid "Nocturne uses the action time in {0}'s profile, {1} hours, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
-msgstr "Nocturne utiliza el tiempo de acción del perfil de {0}, de {1} horas, para calcular la insulina activa y las predicciones. Cuando se configure una insulina de acción rápida en Dispositivos, se utilizará su tiempo de acción."
+#~ msgid "Nocturne uses the action time in {0}'s profile, {1} hours, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+#~ msgstr "Nocturne utiliza el tiempo de acción del perfil de {0}, de {1} horas, para calcular la insulina activa y las predicciones. Cuando se configure una insulina de acción rápida en Dispositivos, se utilizará su tiempo de acción."
 
-#. 0: hours
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
 #, python-brace-format
-msgid "Nocturne uses the action time in the profile, {0} hours, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
-msgstr "Nocturne utiliza el tiempo de acción del perfil, de {0} horas, para calcular la insulina activa y las predicciones. Cuando se configure una insulina de acción rápida en Dispositivos, se utilizará su tiempo de acción."
+#~ msgid "Nocturne uses the action time in the profile, {0} hours, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+#~ msgstr "Nocturne utiliza el tiempo de acción del perfil, de {0} horas, para calcular la insulina activa y las predicciones. Cuando se configure una insulina de acción rápida en Dispositivos, se utilizará su tiempo de acción."
 
 #, python-brace-format
 #~ msgid "Until your therapy settings are set up, Nocturne uses the default of {0} hours for insulin on board and predictions, not the action time of {1}."
@@ -32742,29 +32634,21 @@ msgstr "Reservorio {0}"
 #~ msgid "{0}: no typical wear time, so it counts the days since the last change"
 #~ msgstr ""
 
-#. 0: offer.deviceName
-#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 #, python-brace-format
-msgid "{0}: typically worn for 1 day"
-msgstr "{0}: normalmente se utiliza durante 1 día"
+#~ msgid "{0}: typically worn for 1 day"
+#~ msgstr "{0}: normalmente se utiliza durante 1 día"
 
-#. 0: offer.deviceName; 1: days
-#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 #, python-brace-format
-msgid "{0}: typically worn for {1} days"
-msgstr "{0}: normalmente se utiliza durante {1} días"
+#~ msgid "{0}: typically worn for {1} days"
+#~ msgstr "{0}: normalmente se utiliza durante {1} días"
 
-#. 0: offer.deviceName; 1: hours
-#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 #, python-brace-format
-msgid "{0}: typically worn for {1} hours"
-msgstr "{0}: normalmente se utiliza durante {1} horas"
+#~ msgid "{0}: typically worn for {1} hours"
+#~ msgstr "{0}: normalmente se utiliza durante {1} horas"
 
-#. 0: offer.deviceName; 1: days; 2: hours
-#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 #, python-brace-format
-msgid "{0}: typically worn for {1} days and {2} hours"
-msgstr "{0}: normalmente se utiliza durante {1} días y {2} horas"
+#~ msgid "{0}: typically worn for {1} days and {2} hours"
+#~ msgstr "{0}: normalmente se utiliza durante {1} días y {2} horas"
 
 #~ msgid "Looking at what's connected..."
 #~ msgstr "Comprobando qué está conectado..."
@@ -33513,6 +33397,7 @@ msgstr "Perfil de dosificación de insulina"
 msgid "Loop analysis"
 msgstr "Análisis del sistema automatizado"
 
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
 #: src/routes/(authenticated)/reports/data-quality/+page.svelte
@@ -35669,74 +35554,58 @@ msgid "This month vs last month"
 msgstr "Este mes frente al mes pasado"
 
 #: src/routes/(authenticated)/reports/comparison/+page.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 msgid "Error loading comparison"
 msgstr "Error al cargar la comparación"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Glycemic risk index"
-msgstr "Índice de riesgo glucémico"
+#~ msgid "Glycemic risk index"
+#~ msgstr "Índice de riesgo glucémico"
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 msgid "Mean glucose"
 msgstr "Glucemia media"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Hyper time / day"
-msgstr "Tiempo en hiperglucemia al día"
+#~ msgid "Hyper time / day"
+#~ msgstr "Tiempo en hiperglucemia al día"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Hyper events / day"
-msgstr "Episodios de hiperglucemia al día"
+#~ msgid "Hyper events / day"
+#~ msgstr "Episodios de hiperglucemia al día"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Hypo time / day"
-msgstr "Tiempo en hipoglucemia al día"
+#~ msgid "Hypo time / day"
+#~ msgstr "Tiempo en hipoglucemia al día"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Hypo events / day"
-msgstr "Episodios de hipoglucemia al día"
+#~ msgid "Hypo events / day"
+#~ msgstr "Episodios de hipoglucemia al día"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Time in personal range"
-msgstr "Tiempo en el intervalo personal"
+#~ msgid "Time in personal range"
+#~ msgstr "Tiempo en el intervalo personal"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Total insulin / day"
-msgstr "Insulina total al día"
+#~ msgid "Total insulin / day"
+#~ msgstr "Insulina total al día"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Basal / day"
-msgstr "Insulina basal al día"
+#~ msgid "Basal / day"
+#~ msgstr "Insulina basal al día"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Basal share of insulin"
-msgstr "Porcentaje de insulina basal"
+#~ msgid "Basal share of insulin"
+#~ msgstr "Porcentaje de insulina basal"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Manual boluses / day"
-msgstr "Bolos manuales al día"
+#~ msgid "Manual boluses / day"
+#~ msgstr "Bolos manuales al día"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Carbs / day"
-msgstr "Hidratos de carbono al día"
+#~ msgid "Carbs / day"
+#~ msgstr "Hidratos de carbono al día"
 
 #~ msgid "Carb-to-insulin ratio"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "CGM active time"
 msgstr "Tiempo de actividad del MCG"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Readings / day"
-msgstr "Lecturas al día"
+#~ msgid "Readings / day"
+#~ msgstr "Lecturas al día"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Time in range: stacked comparison"
-msgstr "Tiempo en rango: comparación apilada"
+#~ msgid "Time in range: stacked comparison"
+#~ msgstr "Tiempo en rango: comparación apilada"
 
 #: src/routes/(authenticated)/reports/data-quality/+page.svelte
 #: src/routes/(authenticated)/reports/data-quality/sensor-integrity/+page.svelte
@@ -37786,11 +37655,9 @@ msgstr "Esto descargará {0} desde {1} hasta ahora. El proceso se ejecuta mientr
 msgid "Days of data are counted on UTC days."
 msgstr "Los días con datos se cuentan según los días UTC."
 
-#. 0: daysOfData; 1: daysOfData === 1 ? "day" \\: "days"; 2: reliability.recommendedMinimumDays ?? 14
-#: src/lib/components/reports/ReliabilityBadge.svelte
 #, python-brace-format
-msgid "Based on {0} {1} of data ({2} recommended) <0/>"
-msgstr "Basado en {0} {1} de datos (se recomiendan {2}) <0/>"
+#~ msgid "Based on {0} {1} of data ({2} recommended) <0/>"
+#~ msgstr "Basado en {0} {1} de datos (se recomiendan {2}) <0/>"
 
 #: src/routes/(authenticated)/reports/+page.svelte
 msgid "Time in a personal target range that changes through the day is not shown. Days of data are counted on UTC days."
@@ -37834,11 +37701,9 @@ msgstr "{0} g sin asociar a un bolo"
 msgid "<0>ICR check:</0> Your insulin-to-carb ratio of {0} means you use about 1 unit of insulin for every {1} grams of carbs."
 msgstr "<0>Comprobación de la relación insulina/hidratos:</0> Tu relación de {0} significa que utilizas aproximadamente 1 unidad de insulina por cada {1} gramos de hidratos de carbono."
 
-#. 0: offer.deviceName; 1: days
-#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 #, python-brace-format
-msgid "{0}: no rated wear time. The tracker uses a typical wear time of {1} days."
-msgstr "{0}: sin duración de uso establecida. El seguimiento utiliza una duración habitual de {1} días."
+#~ msgid "{0}: no rated wear time. The tracker uses a typical wear time of {1} days."
+#~ msgstr "{0}: sin duración de uso establecida. El seguimiento utiliza una duración habitual de {1} días."
 
 #: src/lib/components/settings/DashboardRailConfigurator.svelte
 msgid "Hidden legacy ages"
@@ -38034,7 +37899,7 @@ msgstr "Glucemia ascendiendo al menos {0}"
 #~ msgid "Glucose changing at least {0}"
 #~ msgstr "Glucemia cambiando al menos {0}"
 
-#. 0: opSymbol(p.operator); 1: formatDuration(p.minutes ?? 0)
+#. 0: opSymbol(p.operator); 1: minutesText(p.minutes ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #, python-brace-format
 msgid "Sensor data age {0} {1}"
@@ -38068,25 +37933,25 @@ msgstr "Hidratos de carbono activos {0} {1} g"
 msgid "Reservoir {0} {1} U"
 msgstr "Reservorio {0} {1} U"
 
-#. 0: opSymbol(p.operator); 1: formatDuration(p.minutes ?? 0)
+#. 0: opSymbol(p.operator); 1: minutesText(p.minutes ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #, python-brace-format
 msgid "Site age {0} {1}"
 msgstr "Antigüedad del equipo de infusión {0} {1}"
 
-#. 0: opSymbol(p.operator); 1: formatDuration(p.minutes ?? 0)
+#. 0: opSymbol(p.operator); 1: minutesText(p.minutes ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #, python-brace-format
 msgid "Sensor age {0} {1}"
 msgstr "Antigüedad del sensor {0} {1}"
 
-#. 0: opSymbol(p.operator); 1: formatMinutes(p.minutes ?? 0)
+#. 0: opSymbol(p.operator); 1: minutesText(p.minutes ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #, python-brace-format
 msgid "Loop stale {0} {1}"
 msgstr "Datos del sistema automatizado desactualizados {0} {1}"
 
-#. 0: opSymbol(p.operator); 1: formatMinutes(p.minutes ?? 0)
+#. 0: opSymbol(p.operator); 1: minutesText(p.minutes ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #, python-brace-format
 msgid "Loop enaction stale {0} {1}"
@@ -38139,7 +38004,7 @@ msgstr "No molestar activado"
 msgid "Do not disturb off"
 msgstr "No molestar desactivado"
 
-#. 0: formatMinutes(p.timeout_minutes ?? 0)
+#. 0: minutesText(p.timeout_minutes ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #, python-brace-format
 msgid "No data for at least {0}"
@@ -38151,13 +38016,13 @@ msgstr "Sin datos durante al menos {0}"
 msgid "Glucose range: {0}"
 msgstr "Intervalo de glucemia: {0}"
 
-#. 0: opSymbol(p.operator); 1: formatMinutes(p.minutes ?? 0)
+#. 0: opSymbol(p.operator); 1: minutesText(p.minutes ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #, python-brace-format
 msgid "Time since last carb {0} {1}"
 msgstr "Tiempo desde la última ingesta de hidratos de carbono {0} {1}"
 
-#. 0: opSymbol(p.operator); 1: formatMinutes(p.minutes ?? 0)
+#. 0: opSymbol(p.operator); 1: minutesText(p.minutes ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #, python-brace-format
 msgid "Time since last bolus {0} {1}"
@@ -38183,7 +38048,7 @@ msgstr "No hay ninguna sesión de sueño activa"
 msgid "Tracker age {0} {1}"
 msgstr "Antigüedad del seguimiento {0} {1}"
 
-#. 0: chip; 1: formatMinutes(minutes)
+#. 0: chip; 1: minutesText(minutes)
 #. 0: name; 1: minutesText(draft.waitMinutes)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #: src/lib/components/alerts/wizard/templates.svelte.ts
@@ -41933,7 +41798,7 @@ msgstr "Voltaje B del transmisor {0} {1}"
 msgid "Transmitter resistance {0} {1}"
 msgstr "Resistencia del transmisor {0} {1}"
 
-#. 0: opSymbol(operator); 1: formatDays(value ?? 0)
+#. 0: opSymbol(operator); 1: daysText(value ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "Transmitter age {0} {1}"
 msgstr "Antigüedad del transmisor {0} {1}"
@@ -43893,10 +43758,8 @@ msgstr "Excluir"
 msgid "{0}: all time is shown. These signals cannot leave time out."
 msgstr "{0}: se muestra todo el intervalo. Estas variables no permiten excluir franjas de tiempo."
 
-#. 0: days.kept; 1: days.total
-#: src/lib/components/reports/custom/workspace/DayGroups.svelte
-msgid "{0} of {1} days."
-msgstr "{0} de {1} días."
+#~ msgid "{0} of {1} days."
+#~ msgstr "{0} de {1} días."
 
 #: src/lib/components/reports/custom/workspace/DayGroups.svelte
 msgid "One day is only partly in the range and is in neither group."
@@ -44489,7 +44352,7 @@ msgstr "{0} aparece en el gráfico."
 msgid "{0} is off the chart."
 msgstr "{0} no aparece en el gráfico."
 
-#. 0: daysText(e.upTo)
+#. 0: wholeDaysText(e.upTo)
 #: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
 msgid "Up to {0}"
 msgstr "Hasta {0}"
@@ -44508,7 +44371,7 @@ msgstr "Marcar {0} como favorita"
 msgid "Add as a new chart"
 msgstr "Añadir como gráfico nuevo"
 
-#. 0: daysText(source.placeInRange(id, e.otherLenses[0]) ?? 0)
+#. 0: wholeDaysText(source.placeInRange(id, e.otherLenses[0]) ?? 0)
 #: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
 msgid "The view shows at most {0} with this signal."
 msgstr "Con esta variable, la vista muestra como máximo {0}."
@@ -44548,7 +44411,7 @@ msgstr "Requisitos de {0} variables"
 msgid "Use {0}"
 msgstr "Usar {0}"
 
-#. 0: need.signals.length === 1 ? "1 signal needs" \\: `${need.signals.length} signals need`; 1: daysText(need.hours)
+#. 0: need.signals.length === 1 ? "1 signal needs" \\: `${need.signals.length} signals need`; 1: wholeDaysText(need.hours)
 #: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
 msgid "{0} {1} or less."
 msgstr "Como máximo {0} {1}."
@@ -44909,14 +44772,14 @@ msgstr "No tienes acceso a los datos necesarios para mostrar una tabla."
 msgid "You cannot read the data for a comparison."
 msgstr "No tienes acceso a los datos necesarios para mostrar una comparación."
 
-#. 0: signalLabel(id); 1: daysText(limit); 2: lastRangeText(own, this.#vocab.rangePresets)
+#. 0: signalLabel(id); 1: wholeDaysText(limit); 2: lastRangeText(own, this.#vocab.rangePresets)
 #: src/lib/components/reports/custom/workspace/report.svelte.ts
 msgid "{0} covers at most {1}, so this chart shows {2}."
 msgstr "{0} abarca como máximo {1}, así que este gráfico muestra {2}."
 
-#. 0: this.blockTitle(block).trim() || this.caption(block); 1: daysText(max)
-#. 0: this.sourceLabel(block); 1: daysText(dataset.maxRangeHours)
-#. 0: signalLabel(limit.by); 1: daysText(limit.hours)
+#. 0: this.blockTitle(block).trim() || this.caption(block); 1: wholeDaysText(max)
+#. 0: this.sourceLabel(block); 1: wholeDaysText(dataset.maxRangeHours)
+#. 0: signalLabel(limit.by); 1: wholeDaysText(limit.hours)
 #: src/lib/components/reports/custom/workspace/report.svelte.ts
 #: src/lib/components/reports/custom/workspace/report.svelte.ts
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
@@ -45013,7 +44876,7 @@ msgstr "Deshacer"
 msgid "As saved"
 msgstr "Tal como se guardó"
 
-#. 0: daysText(max)
+#. 0: wholeDaysText(max)
 #: src/lib/components/reports/custom/workspace/viewer-range.svelte.ts
 msgid "This report shows at most {0}."
 msgstr "Este informe muestra como máximo {0}."
@@ -45030,7 +44893,7 @@ msgstr "El informe guardado sigue igual."
 msgid "There is no data after today. Choose a first date of today or before."
 msgstr "No hay datos posteriores a hoy. Elige como fecha de inicio hoy o un día anterior."
 
-#. 0: daysText(max)
+#. 0: wholeDaysText(max)
 #: src/lib/components/reports/custom/workspace/viewer-range.svelte.ts
 msgid "This report shows at most {0}. Choose fewer days."
 msgstr "Este informe muestra como máximo {0}. Elige menos días."
@@ -46061,7 +45924,7 @@ msgstr "Un gráfico admite como máximo {0} grupos de eventos."
 msgid "A chart has at most {0} groups of days."
 msgstr "Un gráfico admite como máximo {0} grupos de días."
 
-#. 0: daysText(limit.hours)
+#. 0: wholeDaysText(limit.hours)
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 msgid "A report covers at most {0}."
 msgstr "Un informe abarca como máximo {0}."
@@ -46200,14 +46063,11 @@ msgstr "¿Descartar tus cambios?"
 msgid "Nocturne discards the changes that are not saved, also in this browser. The report opens as it was saved."
 msgstr "Nocturne descarta los cambios sin guardar, incluidos los de este navegador. El informe se abre tal como se guardó."
 
-#: src/lib/components/auth/LoginForm.svelte
-msgid "Trust this device for 1 day"
-msgstr "Confiar en este dispositivo durante 1 día"
+#~ msgid "Trust this device for 1 day"
+#~ msgstr "Confiar en este dispositivo durante 1 día"
 
-#. 0: trustDays
-#: src/lib/components/auth/LoginForm.svelte
-msgid "Trust this device for {0} days"
-msgstr "Confiar en este dispositivo durante {0} días"
+#~ msgid "Trust this device for {0} days"
+#~ msgstr "Confiar en este dispositivo durante {0} días"
 
 #: src/lib/components/auth/LoginForm.svelte
 msgid "You will not need a code on this device during that time. Select this only on a device that only you use."
@@ -46999,8 +46859,6 @@ msgid "90 days"
 msgstr "90 días"
 
 #: src/lib/components/members/CreateInviteCard.svelte
-#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 msgid "1 day"
 msgstr "1 día"
 
@@ -47517,19 +47375,19 @@ msgid "the last carbs {0} to {1} before"
 msgstr ""
 
 #. 0: rangeLabel(preset.id)
+#. 0: daysText(hours / 24)
+#. 0: hoursText(hours)
+#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
+#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 msgid "over the last {0}"
 msgstr ""
 
-#. 0: hours / 24
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
-msgid "over the last {0} days"
-msgstr ""
+#~ msgid "over the last {0} days"
+#~ msgstr ""
 
-#. 0: hours
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
-msgid "over the last {0} hours"
-msgstr ""
+#~ msgid "over the last {0} hours"
+#~ msgstr ""
 
 #. 0: formatList(left)
 #. 0: formatList(left)
@@ -49533,7 +49391,7 @@ msgstr ""
 msgid "Glucose above {0}"
 msgstr ""
 
-#. 0: forecastChip(p); 1: opSymbol(p.operator); 2: limitPhrase(p); 3: formatMinutes(p.within_minutes ?? 0)
+#. 0: forecastChip(p); 1: opSymbol(p.operator); 2: limitPhrase(p); 3: minutesText(p.within_minutes ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "{0} {1} {2} in {3}"
 msgstr ""
@@ -50005,12 +49863,8 @@ msgstr "Selecciona los indicadores que aparecen junto al valor de glucemia. Arr�
 msgid "Show fewer"
 msgstr "Mostrar menos"
 
-#. 0: daysOption
-#. 0: days
-#: src/lib/components/ui/date-range-picker.svelte
-#: src/routes/(authenticated)/time-spans/+page.svelte
-msgid "{0}d<0/>"
-msgstr "{0} d<0/>"
+#~ msgid "{0}d<0/>"
+#~ msgstr "{0} d<0/>"
 
 #: src/routes/(authenticated)/time-spans/+page.svelte
 msgid "See when your profile changed."
@@ -53036,19 +52890,19 @@ msgid "The last carbs {0} to {1} before"
 msgstr ""
 
 #. 0: rangeLabel(preset.id)
+#. 0: daysText(hours / 24)
+#. 0: hoursText(hours)
+#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
+#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 msgid "the last {0}"
 msgstr ""
 
-#. 0: hours / 24
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
-msgid "the last {0} days"
-msgstr ""
+#~ msgid "the last {0} days"
+#~ msgstr ""
 
-#. 0: hours
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
-msgid "the last {0} hours"
-msgstr ""
+#~ msgid "the last {0} hours"
+#~ msgstr ""
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "Historical sync is not supported for this connector."
@@ -53253,7 +53107,7 @@ msgstr ""
 msgid "Recent glucose readings"
 msgstr ""
 
-#. 0: formatMinutes(p.window_minutes ?? 0); 1: opSymbol(p.operator); 2: bgDelta(p.value ?? 0); 3: bgLabel()
+#. 0: minutesText(p.window_minutes ?? 0); 1: opSymbol(p.operator); 2: bgDelta(p.value ?? 0); 3: bgLabel()
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "Glucose change in {0} {1} {2} {3}"
 msgstr ""
@@ -55067,19 +54921,15 @@ msgstr "Permitir que quienes ven el reloj pospongan las alertas"
 msgid "The clock did not do this. Try again."
 msgstr "El reloj no ha podido completar la acción. Vuelve a intentarlo."
 
-#. 0: minutes
-#: src/lib/components/clock/ClockAlertBand.svelte
-msgid "Snoozed for all people for {0} minutes."
-msgstr "Alerta pospuesta para todos durante {0} minutos."
+#~ msgid "Snoozed for all people for {0} minutes."
+#~ msgstr "Alerta pospuesta para todos durante {0} minutos."
 
 #: src/lib/components/clock/ClockAlertBand.svelte
 msgid "Acknowledged for all people."
 msgstr "Alerta confirmada para todos."
 
-#. 0: minutes
-#: src/lib/components/clock/ClockAlertBand.svelte
-msgid "Hold to snooze for {0} minutes"
-msgstr "Mantén pulsado para posponer la alerta {0} minutos"
+#~ msgid "Hold to snooze for {0} minutes"
+#~ msgstr "Mantén pulsado para posponer la alerta {0} minutos"
 
 #: src/lib/components/clock/ClockAlertBand.svelte
 msgid "Hold to acknowledge"
@@ -55106,10 +54956,8 @@ msgstr "Configurar una pantalla"
 msgid "A person at this clock can hold a button to snooze an alert. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
 msgstr "Quien esté delante del reloj puede mantener pulsado un botón para posponer una alerta. Esto la detiene para todos en todos los canales. Nocturne puede prolongar la pausa mientras la glucemia vuelve al rango. Las alertas urgentes no se pueden posponer. El nombre del reloj aparece en el historial de alertas."
 
-#. 0: snoozeMinutes
-#: src/lib/components/clock-builder/DisplaySettings.svelte
-msgid "A person at this clock can hold a button to snooze an alert for {0} minutes. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
-msgstr "Quien esté delante del reloj puede mantener pulsado un botón para posponer una alerta durante {0} minutos. Esto la detiene para todos en todos los canales. Nocturne puede prolongar la pausa mientras la glucemia vuelve al rango. Las alertas urgentes no se pueden posponer. El nombre del reloj aparece en el historial de alertas."
+#~ msgid "A person at this clock can hold a button to snooze an alert for {0} minutes. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
+#~ msgstr "Quien esté delante del reloj puede mantener pulsado un botón para posponer una alerta durante {0} minutos. Esto la detiene para todos en todos los canales. Nocturne puede prolongar la pausa mientras la glucemia vuelve al rango. Las alertas urgentes no se pueden posponer. El nombre del reloj aparece en el historial de alertas."
 
 #: src/lib/components/clock-builder/DisplaySettings.svelte
 msgid "It cannot stop an alert."
@@ -55172,10 +55020,8 @@ msgstr "Ahora no se pueden confirmar alertas desde el reloj. {0}"
 msgid "A person can hold a button to snooze the alert."
 msgstr "Se puede mantener pulsado un botón para posponer la alerta."
 
-#. 0: snoozeMinutes
-#: src/lib/components/clock/ClockScreenSetupDialog.svelte
-msgid "A person can hold a button to snooze the alert for {0} minutes for each press."
-msgstr "Cada vez que se mantiene pulsado el botón, la alerta se pospone {0} minutos."
+#~ msgid "A person can hold a button to snooze the alert for {0} minutes for each press."
+#~ msgstr "Cada vez que se mantiene pulsado el botón, la alerta se pospone {0} minutos."
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "<0/> Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed."
@@ -55917,7 +55763,9 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. 0: formatNumber(count.met); 1: plural(count.judged, ["# goal met", "# goals met"])
+#. 0: days.kept; 1: plural(days.total, ["# day", "# days"])
 #: src/lib/components/people/person-goals.svelte.ts
+#: src/lib/components/reports/custom/workspace/DayGroups.svelte
 msgid "{0} of {1}."
 msgstr ""
 
@@ -56047,7 +55895,7 @@ msgstr ""
 
 #: src/lib/components/teams/InviteDialog.svelte
 msgid "Invite"
-msgstr ""
+msgstr "Invitar"
 
 #: src/lib/components/teams/InviteDialog.svelte
 msgid "Each link is for one kind of person."
@@ -56215,7 +56063,7 @@ msgstr[1] ""
 
 #: src/lib/components/teams/TeamGroupDetail.svelte
 msgid "Could not add the people. No one was added. Try again."
-msgstr ""
+msgstr "No se ha podido añadir a las personas. No se ha añadido a nadie. Vuelve a intentarlo."
 
 #. 0: group.name
 #: src/lib/components/teams/TeamGroupDetail.svelte
@@ -56288,7 +56136,7 @@ msgstr ""
 
 #: src/lib/components/teams/TeamHeader.svelte
 msgid "<0/> Invite"
-msgstr ""
+msgstr "<0/> Invitar"
 
 #: src/lib/components/teams/TeamHeader.svelte
 msgid "More actions for the team"
@@ -56355,7 +56203,7 @@ msgstr ""
 
 #: src/lib/components/teams/TeamStaffSection.svelte
 msgid "Invite a staff member"
-msgstr ""
+msgstr "Invitar a un miembro del personal"
 
 #: src/lib/components/teams/TeamStaffSection.svelte
 msgid "No staff member matches the search."
@@ -56479,7 +56327,7 @@ msgstr ""
 #. 0: theirs.name
 #: src/lib/components/reports/custom/workspace/DraftConflict.svelte
 msgid "You have unsaved changes to a new report. Opening \"{0}\" replaces them."
-msgstr ""
+msgstr "Tienes cambios sin guardar en un informe nuevo. Si abres «{0}», se perderán."
 
 #. 0: theirs.name
 #: src/lib/components/reports/custom/workspace/DraftConflict.svelte
@@ -56508,11 +56356,11 @@ msgstr ""
 #. 0: unopened
 #: src/routes/(authenticated)/reports/custom/new/+page.svelte
 msgid "Nocturne could not open the ready-made report \"{0}\"."
-msgstr ""
+msgstr "Nocturne no ha podido abrir el informe predefinido «{0}»."
 
 #: src/routes/(authenticated)/reports/custom/new/+page.svelte
 msgid "Your new report"
-msgstr ""
+msgstr "Tu nuevo informe"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View the list of all Nightscout settings, including app pairing keys"
@@ -56523,8 +56371,9 @@ msgid "Nightscout settings"
 msgstr ""
 
 #: src/routes/(authenticated)/reports/agp/+page.svelte
+#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 msgid "Open as custom report"
-msgstr ""
+msgstr "Abrir como informe personalizado"
 
 #. 0: insulin
 #: src/lib/components/patient/InsulinActionTimeNote.svelte
@@ -56544,10 +56393,159 @@ msgstr ""
 msgid "No insulin is set, so Nocturne cannot calculate insulin on board or predictions. Set a rapid-acting insulin in Devices."
 msgstr ""
 
+#: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
+#: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
+#: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
+#: src/lib/components/reports/RetrospectiveStats.svelte
 #: src/lib/components/status-pills/IOBPill.svelte
 msgid "No insulin action time"
 msgstr ""
 
 #: src/lib/components/status-pills/IOBPill.svelte
 msgid "Set a rapid-acting insulin and its action time in Devices to see insulin on board."
+msgstr ""
+
+#: src/lib/components/auth/LoginForm.svelte
+msgid "Trust this device for # day"
+msgid_plural "Trust this device for # days"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/year-overview/YearHeatmap.svelte
+msgid "# day with data"
+msgid_plural "# days with data"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/tools/packing/supply-item.svelte
+msgid "Your average change interval is # day"
+msgid_plural "Your average change interval is # days"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: allDevices.length; 1: allDevices.length !== 1 ? "s" \\: ""; 2: plural(reportsParams.dayCount, ["# day", "# days"])
+#: src/routes/(authenticated)/reports/battery/+page.svelte
+msgid "Data collected from {0} device{1} over {2}"
+msgstr ""
+
+#. 0: offer.deviceName; 1: daysText(days)
+#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
+msgid "{0}: no rated wear time. The tracker uses a typical wear time of {1}."
+msgstr ""
+
+#. 0: offer.deviceName; 1: daysText(days)
+#. 0: offer.deviceName; 1: hoursText(hours)
+#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
+#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
+msgid "{0}: typically worn for {1}"
+msgstr ""
+
+#~ msgid "{0}: typically worn for {1} and {2} hours"
+#~ msgstr ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "Meter readings"
+msgstr ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "Nocturne alerts"
+msgstr ""
+
+#. 0: daysText(days)
+#: src/routes/(authenticated)/reports/+layout.svelte
+msgid "Last {0}"
+msgstr ""
+
+#. 0: daysOption
+#. 0: days
+#: src/lib/components/ui/date-range-picker.svelte
+#: src/routes/(authenticated)/time-spans/+page.svelte
+msgid "{0}d <0/>"
+msgstr ""
+
+#. 0: minutesText(minutes)
+#. 0: minutesText(minutes)
+#: src/lib/components/alerts/AlertBanner.svelte
+#: src/lib/components/alerts/CriticalAlertTakeover.svelte
+msgid "Snooze for {0}"
+msgstr ""
+
+#. 0: minutesText(minutes)
+#: src/lib/components/clock/ClockAlertBand.svelte
+msgid "Snoozed for all people for {0}."
+msgstr ""
+
+#. 0: minutesText(minutes)
+#: src/lib/components/clock/ClockAlertBand.svelte
+msgid "Hold to snooze for {0}"
+msgstr ""
+
+#. 0: minutesText( snoozeMinutes )
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "A person can hold a button to snooze the alert for {0} for each press."
+msgstr ""
+
+#. 0: minutesText(snoozeMinutes)
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "A person at this clock can hold a button to snooze an alert for {0}. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
+msgstr ""
+
+#. 0: insulin; 1: duration
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "Nocturne uses the action time of {0}, {1}, for insulin on board and predictions, in place of the value in your profile. It does not change your pump or AID app. You can change the time in <0>patient settings</0>. Check it with your care team."
+msgstr ""
+
+#. 0: insulin; 1: duration; 2: voice.name; 3: voice.name
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "Nocturne uses the action time of {0}, {1}, for insulin on board and predictions, in place of the value in {2}'s profile. It does not change {3}'s pump or AID app. You can change the time in <0>patient settings</0>. Check it with the care team."
+msgstr ""
+
+#. 0: insulin; 1: duration
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "Nocturne uses the action time of {0}, {1}, for insulin on board and predictions, in place of the profile's value. It does not change the pump or AID app. You can change the time in <0>patient settings</0>. Check it with the care team."
+msgstr ""
+
+#. 0: duration
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "Your profile is managed by another app, so Nocturne uses its action time, {0}, for insulin on board and predictions."
+msgstr ""
+
+#. 0: voice.name; 1: duration
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "{0}'s profile is managed by another app, so Nocturne uses its action time, {1}, for insulin on board and predictions."
+msgstr ""
+
+#. 0: duration
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "The profile is managed by another app, so Nocturne uses its action time, {0}, for insulin on board and predictions."
+msgstr ""
+
+#. 0: duration
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "Nocturne uses the action time in your profile, {0}, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+msgstr ""
+
+#. 0: voice.name; 1: duration
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "Nocturne uses the action time in {0}'s profile, {1}, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+msgstr ""
+
+#. 0: duration
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "Nocturne uses the action time in the profile, {0}, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+msgstr ""
+
+#. 0: daysText(daysOfData); 1: reliability.recommendedMinimumDays ?? 14
+#: src/lib/components/reports/ReliabilityBadge.svelte
+msgid "Based on {0} of data ({1} recommended) <0/>"
+msgstr ""
+
+#. 0: offer.deviceName; 1: daysText(days); 2: hoursText(hours)
+#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
+msgid "{0}: typically worn for {1} and {2}"
+msgstr ""
+
+#. 0: insulin; 1: insulin
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "{0} is not the primary insulin, so Nocturne cannot calculate insulin on board or predictions. Make {1} the primary insulin in Devices to use its action time."
 msgstr ""

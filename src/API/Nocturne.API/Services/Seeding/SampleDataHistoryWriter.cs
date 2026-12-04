@@ -1,7 +1,9 @@
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Extensions;
 
 namespace Nocturne.API.Services.Seeding;
 
@@ -33,11 +35,15 @@ internal interface ISampleDataHistoryWriter
 
     /// <summary>Folds the pump modes of every chunk written, oldest first. Called once, after the last chunk.</summary>
     Task CompleteAsync(CancellationToken ct);
+
+    /// <summary>Writes the seed's heart rates and step counts.</summary>
+    Task WriteActivityAsync(IReadOnlyList<HeartRate> heartRates, IReadOnlyList<StepCount> steps, CancellationToken ct);
 }
 
 /// <summary>
 /// Writes seeded history in chunks of up to <see cref="ChunkSize"/> records a table, where an upload is a
-/// batch of hundreds. Readings and device statuses are inserted with one bulk create a table
+/// batch of hundreds, inside an <see cref="ArrayInsertScope"/>: each table's new rows are inserted with one statement
+/// a chunk of rows rather than one a row. Readings and device statuses are inserted with one bulk create a table
 /// (<see cref="IEntryService.ImportSeededEntriesAsync"/>, <see cref="IDeviceStatusService.ImportSeededDeviceStatusesAsync"/>),
 /// which runs each table's own derivations: stream flags in its transaction, duplicate links and the change
 /// report after it. Treatments are imported through <see cref="ITreatmentService.ImportTreatmentsAsync"/>. The
@@ -47,19 +53,26 @@ internal interface ISampleDataHistoryWriter
 /// </summary>
 /// <remarks>
 /// A record whose legacy id a stored row carries is skipped by the bulk create, so a range written again
-/// keeps its rows. Only the device statuses whose snapshots were inserted write their extras.
+/// keeps its rows. Only the device statuses whose snapshots were inserted write their extras. The seed runs in a
+/// system-attributed scope (<see cref="SampleDataSeeder.SeedInTenantScopeAsync"/>), which the array insert requires.
 /// </remarks>
 internal sealed class SampleDataHistoryWriter(
     IEntryService entries,
     IDeviceStatusService statuses,
-    ITreatmentService treatments) : ISampleDataHistoryWriter
+    ITreatmentService treatments,
+    IHeartRateService heartRateService,
+    IStepCountService stepCounts) : ISampleDataHistoryWriter
 {
     internal const int ChunkSize = 5_000;
+
+    /// <summary>The heart rates or step counts a create writes, each create broadcasting every row it stored to the tenant's viewers.</summary>
+    internal const int ActivityChunkSize = 500;
 
     private readonly List<(DateTime At, Guid Id)> _insertedPumps = [];
 
     public async Task WriteAsync(SampleDataChunk chunk, string dataSource, CancellationToken ct)
     {
+        using var arrays = ArrayInsertScope.Open();
         foreach (var batch in chunk.Entries.Chunk(ChunkSize))
             await entries.ImportSeededEntriesAsync(batch, ct);
 
@@ -85,5 +98,15 @@ internal sealed class SampleDataHistoryWriter(
         foreach (var batch in _insertedPumps.OrderBy(p => p.At).Chunk(ChunkSize))
             await statuses.ReplayPumpModesAsync([.. batch.Select(p => p.Id)], ct);
         _insertedPumps.Clear();
+    }
+
+    public async Task WriteActivityAsync(
+        IReadOnlyList<HeartRate> heartRates, IReadOnlyList<StepCount> steps, CancellationToken ct)
+    {
+        using var arrays = ArrayInsertScope.Open();
+        foreach (var batch in heartRates.Chunk(ActivityChunkSize))
+            await heartRateService.CreateHeartRatesAsync(batch, ct);
+        foreach (var batch in steps.Chunk(ActivityChunkSize))
+            await stepCounts.CreateStepCountsAsync(batch, ct);
     }
 }

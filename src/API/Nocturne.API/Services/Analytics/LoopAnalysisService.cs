@@ -339,14 +339,14 @@ internal sealed partial class LoopAnalysisService(
     private static List<(StateSpan Span, MillsInterval Interval)> ActiveTemporaryTargets(
         Dictionary<StateSpanCategory, List<StateSpan>> spans, long openEnd) =>
         [.. SpansOf(spans, StateSpanCategory.TemporaryTarget, openEnd)
-            .Where(s => s.Span.State != nameof(TemporaryTargetState.Cancelled))];
+            .Where(s => !TemporaryTargetStates.IsCancelled(s.Span.State))];
 
     /// <summary>
     /// <see cref="LoopAnalysisMask.OpenLoop"/> from the pump mode spans and the registered pumps. A
     /// pump whose algorithm is <see cref="AidAlgorithm.Unknown"/> is neither: it says nothing about
     /// whether the loop was closed.
     /// </summary>
-    private static IntervalSet OpenLoop(
+    internal static IntervalSet OpenLoop(
         Dictionary<StateSpanCategory, List<StateSpan>> spans,
         IEnumerable<PatientDevice> devices,
         DeviceDateClock deviceDates,

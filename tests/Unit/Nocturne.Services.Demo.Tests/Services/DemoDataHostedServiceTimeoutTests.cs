@@ -177,6 +177,55 @@ public class DemoDataHostedServiceTimeoutTests
     }
 
     [Fact]
+    public async Task A_resume_between_the_state_read_and_the_wait_is_not_missed()
+    {
+        var api = new TimeoutApi(Now);
+
+        await using var run = await RunAsync(
+            api,
+            new DemoModeConfiguration(),
+            service => service.BeforeWait = () =>
+            {
+                if (service.State == DemoServiceState.Paused)
+                    service.Resume();
+            });
+        run.Service.Pause();
+        await run.AdvanceUntilAsync("the tick after the resume", () => api.CountOf(Entry) >= 2);
+
+        run.Service.State.Should().Be(DemoServiceState.Running);
+    }
+
+    [Fact]
+    public async Task A_request_published_after_a_stop_regenerates_nothing()
+    {
+        var api = new TimeoutApi(Now);
+        const string ignored = "Ignoring a regeneration requested as the demo service stopped";
+
+        await using var run = await RunAsync(api, new DemoModeConfiguration());
+        run.Service.Stop();
+        run.Service.Publish(DemoDataHostedService.RegenerationRequested);
+        await run.AdvanceUntilAsync(
+            "the loop to take the request", () => api.CountOf(Reset) >= 1 || run.Logger.Messages.Contains(ignored));
+        await Task.Delay(TimeSpan.FromMilliseconds(300));
+
+        api.CountOf(Reset).Should().Be(0);
+        run.Service.State.Should().Be(DemoServiceState.Stopped);
+    }
+
+    [Fact]
+    public async Task A_request_is_accepted_while_the_loop_runs_and_refused_once_the_service_stops()
+    {
+        var api = new TimeoutApi(Now);
+
+        await using var run = await RunAsync(api, new DemoModeConfiguration());
+        run.Service.RequestRegeneration().Should().BeTrue();
+        await run.AdvanceUntilAsync("the requested reset", () => api.CountOf(Reset) >= 1);
+
+        run.Service.Stop();
+        run.Service.RequestRegeneration().Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_failed_tick_is_logged_once()
     {
         var api = new TimeoutApi(Now) { TimeOutOn = (call, nth) => call == Entry && nth == 2 };
@@ -228,7 +277,8 @@ public class DemoDataHostedServiceTimeoutTests
         run.Logger.Errors.Should().BeEmpty();
     }
 
-    private static async Task<Run> RunAsync(TimeoutApi api, DemoModeConfiguration config)
+    private static async Task<Run> RunAsync(
+        TimeoutApi api, DemoModeConfiguration config, Action<DemoDataHostedService>? configure = null)
     {
         config.VisitorResetIntervalMinutes = 0;
         config.BackfillDays = HeldDays;
@@ -248,6 +298,7 @@ public class DemoDataHostedServiceTimeoutTests
             clock,
             logger);
 
+        configure?.Invoke(service);
         await service.StartAsync(CancellationToken.None);
         var run = new Run(service, clock, logger);
         await Eventually.UntilAsync("the first realtime tick", () => api.CountOf(Entry) >= 1);

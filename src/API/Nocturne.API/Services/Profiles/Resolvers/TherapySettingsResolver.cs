@@ -50,8 +50,17 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
     public async Task<InsulinActionTime> GetActionTimeAsync(long timeMills, string? specProfile = null, CancellationToken ct = default)
     {
         var (source, hours, primaryBolus) = await ResolveDiaAsync(timeMills, specProfile, ct);
-        primaryBolus ??= await _insulinRepo.GetPrimaryBolusInsulinAsync(ct);
-        return new InsulinActionTime(source, hours, primaryBolus?.Name);
+        var named = primaryBolus ?? await _insulinRepo.GetPrimaryBolusInsulinAsync(ct);
+        if (named is not null || source != InsulinActionTimeSource.Unset)
+            return new InsulinActionTime(source, hours, named?.Name);
+
+        var bolusInsulins = (await _insulinRepo.GetCurrentAsync(ct))
+            .Where(i => i.Role is InsulinRole.Bolus or InsulinRole.Both)
+            .ToList();
+        var timed = bolusInsulins.FirstOrDefault(i => i.Dia > 0);
+        return timed is not null
+            ? new InsulinActionTime(source, hours, timed.Name, InsulinNotPrimary: true)
+            : new InsulinActionTime(source, hours, bolusInsulins.FirstOrDefault()?.Name);
     }
 
     /// <summary>The primary bolus insulin is returned only when the chain reached it.</summary>

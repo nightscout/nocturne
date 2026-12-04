@@ -151,9 +151,9 @@ public class ConnectorStoreFailuresTests
     {
         var failure = new DbUpdateException("save failed", new NpgsqlException("connection refused"));
         var inner = new Mock<IGlucosePublisher>();
-        inner.Setup(p => p.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).Throws(failure);
+        inner.Setup(p => p.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).Throws(failure);
 
-        var read = () => ConnectorStoreFailures<IGlucosePublisher>.Over(inner.Object).GetLatestEntryTimestampAsync(Source);
+        var read = () => ConnectorStoreFailures<IGlucosePublisher>.Over(inner.Object).GetLatestEntryTimestampAsync(Source, DateTime.MaxValue);
 
         (await read.Should().ThrowAsync<ConnectorStoreUnavailableException>()).Which.InnerException.Should().BeSameAs(failure);
     }
@@ -163,12 +163,12 @@ public class ConnectorStoreFailuresTests
     {
         var at = new DateTime(2026, 11, 24, 9, 0, 0, DateTimeKind.Utc);
         var inner = new Mock<IDevicePublisher>();
-        inner.Setup(p => p.GetLatestDeviceStatusTimestampAsync(Source, It.IsAny<CancellationToken>())).ReturnsAsync(at);
+        inner.Setup(p => p.GetLatestDeviceStatusTimestampAsync(Source, It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(at);
 
         var store = ConnectorStoreFailures<IDevicePublisher>.Over(inner.Object);
 
-        (await store.GetLatestDeviceStatusTimestampAsync(Source)).Should().Be(at);
-        inner.Verify(p => p.GetLatestDeviceStatusTimestampAsync(Source, It.IsAny<CancellationToken>()), Times.Once);
+        (await store.GetLatestDeviceStatusTimestampAsync(Source, DateTime.MaxValue)).Should().Be(at);
+        inner.Verify(p => p.GetLatestDeviceStatusTimestampAsync(Source, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

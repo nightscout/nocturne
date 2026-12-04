@@ -78,9 +78,9 @@ public class ResumePointsTests
     {
         var publisher = new Mock<IConnectorPublisher>();
         publisher.SetupGet(p => p.IsAvailable).Returns(true);
-        publisher.Setup(p => p.Glucose.GetLatestEntryTimestampAsync("probe-connector", It.IsAny<CancellationToken>()))
+        publisher.Setup(p => p.Glucose.GetLatestEntryTimestampAsync("probe-connector", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(glucose);
-        publisher.Setup(p => p.Treatments.GetLatestTreatmentTimestampAsync("probe-connector", It.IsAny<CancellationToken>()))
+        publisher.Setup(p => p.Treatments.GetLatestTreatmentTimestampAsync("probe-connector", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(treatments);
         return publisher;
     }
@@ -119,6 +119,42 @@ public class ResumePointsTests
             "a family resumes from its own records, not from where glucose resumes");
     }
 
+    /// <summary>
+    ///     A record a clock stamped after now and the tolerance does not move any family's start: the
+    ///     store is asked for its newest record at or before that bound, which is the real one below.
+    /// </summary>
+    [Fact]
+    public async Task ScheduledRun_StartsEveryFamilyBelowRecordsStampedAheadOfNow()
+    {
+        var real = Now.UtcDateTime.AddDays(-18);
+        var ahead = Now.UtcDateTime.AddDays(44);
+        var bounds = new List<DateTime>();
+        DateTime? Stored(DateTime notAfter)
+        {
+            bounds.Add(notAfter);
+            return new[] { real, ahead }.Where(at => at <= notAfter).Max();
+        }
+
+        var publisher = new Mock<IConnectorPublisher>();
+        publisher.SetupGet(p => p.IsAvailable).Returns(true);
+        publisher.Setup(p => p.Glucose.GetLatestEntryTimestampAsync("probe-connector", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, DateTime notAfter, CancellationToken _) => Stored(notAfter));
+        publisher.Setup(p => p.Treatments.GetLatestTreatmentTimestampAsync("probe-connector", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, DateTime notAfter, CancellationToken _) => Stored(notAfter));
+        publisher.Setup(p => p.Metadata.GetLatestStateSpanTimestampAsync("probe-connector", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, DateTime notAfter, CancellationToken _) => Stored(notAfter));
+        publisher.Setup(p => p.Device.GetLatestDeviceStatusTimestampAsync("probe-connector", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, DateTime notAfter, CancellationToken _) => Stored(notAfter));
+        publisher.Setup(p => p.Metadata.GetLatestActivityTimestampAsync("probe-connector", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, DateTime notAfter, CancellationToken _) => Stored(notAfter));
+        var probe = new ProbeConnector(publisher.Object) { Families = Enum.GetValues<ResumeFamily>() };
+
+        await probe.SyncDataAsync(new TestConfig(), CancellationToken.None);
+
+        probe.Starts.Values.Should().HaveCount(5).And.AllBeEquivalentTo(real.AddMinutes(-5));
+        bounds.Should().HaveCount(5).And.AllBeEquivalentTo(Now.UtcDateTime.AddMinutes(5));
+    }
+
     [Fact]
     public async Task ScheduledRun_ReadsOnlyTheFamiliesItDeclares_AndEachOnce()
     {
@@ -127,9 +163,9 @@ public class ResumePointsTests
 
         await probe.SyncDataAsync(new TestConfig(), CancellationToken.None);
 
-        publisher.Verify(p => p.Glucose.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+        publisher.Verify(p => p.Glucose.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Never, "a run that does not declare where glucose resumes must not depend on reading it");
-        publisher.Verify(p => p.Treatments.GetLatestTreatmentTimestampAsync("probe-connector", It.IsAny<CancellationToken>()),
+        publisher.Verify(p => p.Treatments.GetLatestTreatmentTimestampAsync("probe-connector", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Once, "the start and the point of one family are one read");
     }
 
@@ -137,7 +173,7 @@ public class ResumePointsTests
     public async Task ScheduledRun_WhoseUndeclaredFamilyCannotBeRead_StillSucceeds()
     {
         var publisher = Publisher(treatments: Now.UtcDateTime.AddDays(-1));
-        publisher.Setup(p => p.Glucose.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        publisher.Setup(p => p.Glucose.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new HttpRequestException("down"));
         var probe = new ProbeConnector(publisher.Object) { Families = [ResumeFamily.Treatments] };
 
@@ -233,7 +269,7 @@ public class ResumePointsTests
         var stored = Now.UtcDateTime.AddHours(-3);
         var latest = stored;
         var publisher = Publisher();
-        publisher.Setup(p => p.Glucose.GetLatestEntryTimestampAsync("probe-connector", It.IsAny<CancellationToken>()))
+        publisher.Setup(p => p.Glucose.GetLatestEntryTimestampAsync("probe-connector", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => latest);
         var probe = new ProbeConnector(publisher.Object) { Body = _ => latest = Now.UtcDateTime };
 
@@ -241,7 +277,7 @@ public class ResumePointsTests
 
         probe.Points[ResumeFamily.Glucose].Should().Be(stored.AddMinutes(-5),
             "a meter reading the run published before it asked must not move its glucose start past readings it never fetched");
-        publisher.Verify(p => p.Glucose.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+        publisher.Verify(p => p.Glucose.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -251,7 +287,7 @@ public class ResumePointsTests
         var stored = Now.UtcDateTime.AddHours(-3);
         var latest = stored;
         var publisher = Publisher();
-        publisher.Setup(p => p.Treatments.GetLatestTreatmentTimestampAsync("probe-connector", It.IsAny<CancellationToken>()))
+        publisher.Setup(p => p.Treatments.GetLatestTreatmentTimestampAsync("probe-connector", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => latest);
         var probe = new ProbeConnector(publisher.Object)
         {
@@ -264,7 +300,7 @@ public class ResumePointsTests
         probe.Points[ResumeFamily.Treatments].Should().Be(stored.AddMinutes(-5),
             "a treatment the run published before it asked must not move its treatment start past records it never fetched");
         publisher.Verify(
-            p => p.Treatments.GetLatestTreatmentTimestampAsync("probe-connector", It.IsAny<CancellationToken>()),
+            p => p.Treatments.GetLatestTreatmentTimestampAsync("probe-connector", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -272,7 +308,7 @@ public class ResumePointsTests
     public async Task AScheduledRunsGlucosePointThatCannotBeRead_FailsTheRunBeforeTheSyncRuns()
     {
         var publisher = Publisher(treatments: Now.UtcDateTime.AddDays(-1));
-        publisher.Setup(p => p.Glucose.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        publisher.Setup(p => p.Glucose.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new HttpRequestException("watermark store down"));
         var probe = new ProbeConnector(publisher.Object) { Families = [ResumeFamily.Glucose, ResumeFamily.Treatments] };
         var (reporter, reported) = Reporter();
@@ -293,10 +329,10 @@ public class ResumePointsTests
     {
         var publisher = Publisher(Now.UtcDateTime.AddHours(-1), Now.UtcDateTime.AddDays(-1));
         if (failing == ResumeFamily.Glucose)
-            publisher.Setup(p => p.Glucose.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            publisher.Setup(p => p.Glucose.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new HttpRequestException("watermark store down"));
         else
-            publisher.Setup(p => p.Treatments.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            publisher.Setup(p => p.Treatments.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new HttpRequestException("watermark store down"));
         var probe = new ProbeConnector(publisher.Object) { Families = [ResumeFamily.Glucose, ResumeFamily.Treatments] };
 

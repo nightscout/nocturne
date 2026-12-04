@@ -453,7 +453,7 @@ public class GoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
         await WithTenantScopeAsync(sp => sp.GetRequiredService<IGoalRepository>()
             .RecordReachedAsync(goal, DateTime.UtcNow, CancellationToken.None));
 
-        var spec = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(RepositoryRoot(), GoalsPageSpecPath)))!.AsObject();
+        var spec = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(RepoTree.Root, GoalsPageSpecPath)))!.AsObject();
         var now = DateTimeOffset.UtcNow;
         var span = spec["range"]!["to"]!.GetValue<DateTimeOffset>() - spec["range"]!["from"]!.GetValue<DateTimeOffset>();
         span.Should().Be(TimeSpan.FromDays(183), "the fixture is the page's spec at the longest range it sends");
@@ -501,19 +501,6 @@ public class GoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
     }
 
     private const string GoalsPageSpecPath = "src/Web/packages/app/src/lib/components/goals/goal-trajectory-spec.fixture.json";
-
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null)
-        {
-            if (Directory.Exists(Path.Combine(directory.FullName, "tests", "Integration")))
-                return directory.FullName;
-            directory = directory.Parent;
-        }
-
-        throw new InvalidOperationException("Repository root not found above " + AppContext.BaseDirectory);
-    }
 
     [Fact]
     public async Task A_goal_in_force_past_its_due_date_is_overdue_and_one_due_later_is_not()

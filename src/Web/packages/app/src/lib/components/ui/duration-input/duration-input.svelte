@@ -6,6 +6,7 @@
   import * as Tooltip from "#lib/components/ui/tooltip/index.js";
   import HelpCircle from "@lucide/svelte/icons/circle-question-mark";
   import { cn } from "#lib/utils/index.js";
+  import { daysText, hoursText } from "#lib/utils/count-phrases.svelte.js";
 
   interface Props {
     /** The computed hours value (bindable) */
@@ -158,7 +159,7 @@
     const absHours = Math.abs(hours);
 
     if (absHours <= 48) {
-      return `${absHours} hours`;
+      return hoursText(absHours);
     }
 
     const days = Math.floor(absHours / 24);
@@ -166,14 +167,14 @@
 
     if (absHours >= 360) {
       // 15+ days: show days only
-      return `${days} days`;
+      return daysText(days);
     }
 
     // Show days + hours (omit hours if 0)
     if (remainingHours === 0) {
-      return `${days} days`;
+      return daysText(days);
     }
-    return `${days} days ${remainingHours} hours`;
+    return `${daysText(days)} ${hoursText(remainingHours)}`;
   }
 
   // Computed display value

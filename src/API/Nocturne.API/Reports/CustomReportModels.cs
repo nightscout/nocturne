@@ -41,6 +41,12 @@ public sealed record CustomReport(
 /// <param name="Units">The glucose unit to write values in, <c>mg/dl</c> or <c>mmol</c>: the viewer's; the tenant's when null.</param>
 public sealed record CustomReportTemplateRun(int? Hours, DateTimeOffset? From, DateTimeOffset? To, string? Units)
 {
+    /// <summary>
+    /// The periods the template's period comparison panels compare, in place of theirs: a preset's name
+    /// (<c>last14-prior14</c> and so on), or period A and period B; null keeps the template's.
+    /// </summary>
+    public CustomReportTemplatePeriods? Periods { get; init; }
+
     /// <summary>The units a template run may be asked for, as the web app names them.</summary>
     public static readonly IReadOnlyList<string> UnitNames = ["mg/dl", "mmol"];
 
@@ -52,6 +58,15 @@ public sealed record CustomReportTemplateRun(int? Hours, DateTimeOffset? From, D
         _ => null,
     };
 }
+
+/// <summary>
+/// The two periods a comparison compares: <paramref name="Preset"/>, or <paramref name="A"/> and <paramref name="B"/>, each
+/// as the period comparison dataset takes them.
+/// </summary>
+public sealed record CustomReportTemplatePeriods(string? Preset, CustomReportTemplatePeriod? A, CustomReportTemplatePeriod? B);
+
+/// <summary>A period of whole local days, both counted, and its name.</summary>
+public sealed record CustomReportTemplatePeriod(DateOnly From, DateOnly To, string? Label);
 
 /// <summary>A spec to run.</summary>
 public sealed record CustomReportRunRequest

@@ -10,6 +10,7 @@ import {
   type TenantOverviewRuleReason,
 } from "@nocturne/api-client";
 import { bg, bgLabel, bgRange, formatLocale } from "#lib/utils/formatting.js";
+import { daysText } from "#lib/utils/count-phrases.svelte.js";
 import { plural } from "#lib/utils/plural.js";
 import { isMarkedLevel } from "./flag-reasons.js";
 import { aboveLabel, belowLabel } from "./review-phrases.svelte.js";
@@ -23,10 +24,6 @@ export function factValue(value: number, unit: string | null | undefined): strin
   const figure = value.toLocaleString(formatLocale(), { maximumFractionDigits: 1 });
   if (!unit) return figure;
   return unit === "%" ? `${figure}%` : `${figure} ${unit}`;
-}
-
-function periodText(days: number): string {
-  return plural(days, ["# day", "# days"]);
 }
 
 /**
@@ -46,7 +43,7 @@ export function ruleReasonPhrase(rule: TenantOverviewRuleReason): string {
         : `${label}: ${value}. Your rule: above ${threshold}`;
     return below ? `${label}: ${value}. Rule: below ${threshold}` : `${label}: ${value}. Rule: above ${threshold}`;
   }
-  const period = periodText(rule.days);
+  const period = daysText(rule.days);
   if (yours)
     return below
       ? `${label}: ${value} in the last ${period}. Your rule: below ${threshold}`
@@ -91,7 +88,7 @@ export function ruleReasonShort(
 ): string {
   const name = factShortLabel(fact, rule.label ?? "");
   const figure = `${name} ${factValue(rule.value ?? 0, rule.unit)}`;
-  return rule.days == null ? figure : `${figure} (${periodText(rule.days)})`;
+  return rule.days == null ? figure : `${figure} (${daysText(rule.days)})`;
 }
 
 /**
@@ -120,7 +117,7 @@ export function ruleChipText(
   const value = factValue(rule.value ?? 0, fact?.field.unit);
   const below = rule.comparison === FlagRuleComparison.Below;
   if (rule.days == null) return below ? `${name} < ${value}` : `${name} > ${value}`;
-  const period = periodText(rule.days);
+  const period = daysText(rule.days);
   return below ? `${name} < ${value} · ${period}` : `${name} > ${value} · ${period}`;
 }
 
@@ -166,7 +163,7 @@ export function ruleSentence(
   if (rule.days == null) {
     return below ? `${label} is below ${value}` : `${label} is above ${value}`;
   }
-  const period = periodText(rule.days);
+  const period = daysText(rule.days);
   return below
     ? `${label} in the last ${period} is below ${value}`
     : `${label} in the last ${period} is above ${value}`;

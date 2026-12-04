@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Clinical.Devices;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.API.Services.ChartData;
 using Nocturne.Core.Clinical.Treatments;
@@ -11,6 +12,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Mocks;
 
@@ -360,6 +362,34 @@ public class LoopAnalysisServiceReadTests
 
         report.Primary.Predictions.Should().Be(counted,
             "a pump mode of Manual or Off is open loop, and any other is not, whatever case it is stored in");
+    }
+
+    [Theory]
+    [InlineData("Cancelled", 0)]
+    [InlineData("cancelled", 0)]
+    [InlineData("CaNcElLeD", 0)]
+    [InlineData("Active", 1)]
+    [InlineData("active", 1)]
+    public void MaskSources_TakeATemporaryTargetOutOfTheMask_WhenItIsCancelledInAnyCase(string state, int masked)
+    {
+        var spans = new Dictionary<StateSpanCategory, List<StateSpan>>
+        {
+            [StateSpanCategory.TemporaryTarget] =
+            [
+                new StateSpan
+                {
+                    Category = StateSpanCategory.TemporaryTarget,
+                    State = state,
+                    StartTimestamp = From.AddHours(1),
+                    EndTimestamp = From.AddHours(2),
+                },
+            ],
+        };
+
+        var sources = LoopAnalysisService.MaskSources(
+            spans, [], new DeviceDateClock(new TimezoneTimeline([]), null, null), [], [], To.ToMills());
+
+        sources.TemporaryTargets.Should().HaveCount(masked);
     }
 
     [Theory]

@@ -18,6 +18,7 @@
     CompletionReason,
   } from "#lib/api/index.js";
   import * as trackersRemote from "#lib/api/generated/trackers.generated.remote.js";
+  import { hoursText, minutesText } from "#lib/utils/count-phrases.svelte.js";
 
   interface TrackerStartDialogProps {
     open: boolean;
@@ -158,8 +159,8 @@
           isPast: timeUntil < 0,
           relativeTime:
             Math.abs(hoursUntil) < 1
-              ? `${Math.abs(Math.round(hoursUntil * 60))} mins`
-              : `${Math.abs(hoursUntil).toFixed(1)} hours`,
+              ? minutesText(Math.abs(Math.round(hoursUntil * 60)))
+              : hoursText(Number(Math.abs(hoursUntil).toFixed(1))),
         };
       })
       .sort((a, b) => a.triggerTime.getTime() - b.triggerTime.getTime());

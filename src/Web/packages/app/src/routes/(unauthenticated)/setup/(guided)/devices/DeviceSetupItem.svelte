@@ -14,6 +14,7 @@
   import { Toggle } from "#lib/components/ui/toggle/index.js";
   import * as Collapsible from "#lib/components/ui/collapsible/index.js";
   import { FormError } from "#lib/forms/index.js";
+  import { daysText, hoursText } from "#lib/utils/count-phrases.svelte.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import {
     InsulinActionTimeNote,
@@ -186,15 +187,15 @@
   {@const days = offer.wearDays ?? 0}
   {@const hours = offer.wearHours ?? 0}
   {#if offer.wearTimeIsTypical}
-    {offer.deviceName}: no rated wear time. The tracker uses a typical wear time of {days} days.
-  {:else if hours === 0 && days === 1}
-    {offer.deviceName}: typically worn for 1 day
+    {offer.deviceName}: no rated wear time. The tracker uses a typical wear time
+    of {daysText(days)}.
   {:else if hours === 0}
-    {offer.deviceName}: typically worn for {days} days
+    {offer.deviceName}: typically worn for {daysText(days)}
   {:else if days === 0}
-    {offer.deviceName}: typically worn for {hours} hours
+    {offer.deviceName}: typically worn for {hoursText(hours)}
   {:else}
-    {offer.deviceName}: typically worn for {days} days and {hours} hours
+    {offer.deviceName}: typically worn for {daysText(days)} and
+    {hoursText(hours)}
   {/if}
 {/snippet}
 

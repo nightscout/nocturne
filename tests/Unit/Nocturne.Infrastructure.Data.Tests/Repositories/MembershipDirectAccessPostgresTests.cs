@@ -105,7 +105,8 @@ public class MembershipDirectAccessPostgresTests(MembershipDirectAccessPostgresT
     private async Task<IReadOnlyList<string>> PermissionsOfAsync(Site site, params Guid[] roles) =>
         MemberPermissions.Effective(
             (await site.Members.ListRolesAsync(site.Tenant, Ct)).Where(r => roles.Contains(r.Id)).Select(r => r.Permissions),
-            null).ToList();
+            null,
+            SubjectKind.Local).ToList();
 
     /// <summary>The access and direct access <paramref name="read"/> carries for the subject at <paramref name="now"/>.</summary>
     private static async Task<(TenantMemberAccess? Access, TenantMemberAccess? Direct)> ReadAsync(

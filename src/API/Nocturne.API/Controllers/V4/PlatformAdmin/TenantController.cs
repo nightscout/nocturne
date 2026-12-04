@@ -219,19 +219,27 @@ public class TenantController : ControllerBase
             oidcIdentities.Select(i => new OidcIdentityDto(i.Id, i.ProviderName, i.Email)).ToList()));
     }
 
-    /// <summary>Attaches an OIDC identity to a member subject.</summary>
+    /// <summary>
+    /// Attaches an OIDC identity to a member subject. Returns 404 for a subject whose account is on
+    /// another server, which holds no way to sign in here.
+    /// </summary>
     [HttpPost("{id:guid}/members/{subjectId:guid}/credentials/oidc")]
     [RemoteCommand(Invalidates = ["GetMemberCredentials"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> AttachOidcIdentity(
         Guid id, Guid subjectId,
         [FromBody] AdminAttachOidcRequest request,
         [FromServices] ISubjectService subjectService,
+        [FromServices] ISubjectRepository subjects,
         CancellationToken ct)
     {
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
+
+        if (await subjects.GetSignInStateAsync(subjectId, ct) is not { } state || !AccountOfThisServer.Is(state.Kind))
+            return NotFound();
 
         var (outcome, _) = await subjectService.AttachOidcIdentityAsync(
             subjectId, request.ProviderId, request.OidcSubjectId, request.Issuer, request.Email, emailVerified: false);
@@ -316,7 +324,8 @@ public class TenantController : ControllerBase
         CancellationToken ct) =>
         IssueCodeAsync(
             id, subjectId, LoginCodePurpose.Login, dbContextFactory, loginCodeService,
-            async token => await subjects.GetSignInStateAsync(subjectId, token) is { IsActive: true }
+            async token => await subjects.GetSignInStateAsync(subjectId, token) is { IsActive: true } state
+                && AccountOfThisServer.Is(state.Kind)
                 && await tenantMembers.IsMemberAsync(subjectId, id, token),
             ct);
 
@@ -464,13 +473,7 @@ public class TenantController : ControllerBase
         if (authContext?.SubjectId is not { } subjectId)
             return false;
 
-        var tenant = await _tenantService.GetByIdAsync(tenantId, ct);
-        if (tenant == null) return false;
-
-        var member = tenant.Members.FirstOrDefault(m => m.SubjectId == subjectId);
-        if (member == null) return false;
-
-        return member.Roles.Any(r => r.Slug == RoleSeeds.Owner);
+        return await _tenantService.IsOwnerAsync(tenantId, subjectId, ct);
     }
 }
 

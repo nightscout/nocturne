@@ -6,9 +6,12 @@ using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.API.Tests.Reports;
@@ -27,6 +30,7 @@ public class ReportRunCacheRecordTests
         public readonly Mock<ICarbIntakeRepository> Carbs = new();
         public readonly Mock<ITempBasalRepository> Temps = new();
         public readonly Mock<IBasalInjectionRepository> Injections = new();
+        public readonly Mock<IBasalSegmentService> Schedule = MockBasalSegments.None();
 
         /// <summary>Records every 50 minutes over 20 days, each kind offset from the others, and some on the ranges' edges.</summary>
         public Stores()
@@ -66,16 +70,38 @@ public class ReportRunCacheRecordTests
 
         public IServiceProvider Reader() => new ServiceCollection()
             .AddSingleton(Boluses.Object).AddSingleton(Carbs.Object).AddSingleton(Temps.Object).AddSingleton(Injections.Object)
+            .AddSingleton(Schedule.Object)
             .AddSingleton<Core.Contracts.Analytics.IStatisticsService>(new StatisticsService(new RecordDatasetTests.FixedTime(Now)))
             .AddSingleton<TimeProvider>(new RecordDatasetTests.FixedTime(Now))
             .AddAnalyticsReaders()
             .BuildServiceProvider();
 
+        /// <summary>A basal schedule of 1 U/h over whatever window it is asked for.</summary>
+        public Stores WithBasalSchedule()
+        {
+            Schedule.Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+                .Returns((long from, long to, CancellationToken _) => new[] { new BasalSegment(from, to, 1.0, 1.0, "Default") }.ToAsyncEnumerable());
+            return this;
+        }
+
+        /// <summary>No basal injection in any window, so the basal schedule counts.</summary>
+        public Stores WithoutInjections()
+        {
+            Injections.Setup(i => i.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), It.IsAny<int>(),
+                    It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
+            return this;
+        }
+
+        public int ScheduleReads => Schedule.Invocations.Count;
+
         public int Reads => Boluses.Invocations.Count + Carbs.Invocations.Count + Temps.Invocations.Count + Injections.Invocations.Count;
     }
 
-    private static ReportDatasetRequest Request(IServiceProvider services, DateTimeOffset from, DateTimeOffset to, ReportRunCache? cache, ReportReadLog? log = null) =>
-        new(new GlucoseStatisticsParameters(), ReportPanelKind.StatTiles, from, to, false, new HashSet<string> { Scope.GlucoseRead, Scope.TreatmentsRead },
+    private static ReportDatasetRequest Request(
+        IServiceProvider services, DateTimeOffset from, DateTimeOffset to, ReportRunCache? cache, ReportReadLog? log = null, bool therapy = false) =>
+        new(new GlucoseStatisticsParameters(), ReportPanelKind.StatTiles, from, to, false,
+            new HashSet<string>(therapy ? [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead] : [Scope.GlucoseRead, Scope.TreatmentsRead]),
             services, log ?? new ReportReadLog(), RunCache: cache, Now: Now);
 
     public static TheoryData<string, double, double> Inside => new()
@@ -168,5 +194,116 @@ public class ReportRunCacheRecordTests
         b.Should().BeSameAs(a, "the schedule active now is the same for every range");
         await c.Should().ThrowAsync<InvalidOperationException>();
         reads.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task The_insulin_figures_of_a_range_are_computed_once_and_refused_to_another_reader()
+    {
+        var stores = new Stores();
+        var owner = stores.Reader();
+        var cache = new ReportRunCache();
+
+        var first = await cache.InsulinFiguresAsync(Request(owner, Now.AddDays(-14), Now, cache), CancellationToken.None);
+        var reads = stores.Reads;
+        var again = await cache.InsulinFiguresAsync(Request(owner, Now.AddDays(-14), Now, cache), CancellationToken.None);
+        var other = () => cache.InsulinFiguresAsync(Request(stores.Reader(), Now.AddDays(-14), Now, cache), CancellationToken.None);
+
+        first.Should().NotBeNull();
+        again.Should().BeSameAs(first);
+        stores.Reads.Should().Be(reads, "the second ask reads and computes nothing");
+        await other.Should().ThrowAsync<InvalidOperationException>("the figures held belong to the reader that read them");
+    }
+
+    [Fact]
+    public async Task The_insulin_figures_of_a_range_with_no_record_are_none()
+    {
+        var stores = new Stores();
+        var cache = new ReportRunCache();
+
+        var figures = await cache.InsulinFiguresAsync(Request(stores.Reader(), Now.AddDays(-60), Now.AddDays(-50), cache), CancellationToken.None);
+
+        figures.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Without_therapy_read_the_insulin_figures_read_no_schedule_and_say_the_basal_is_not_exact()
+    {
+        var stores = new Stores().WithBasalSchedule().WithoutInjections();
+        var cache = new ReportRunCache();
+
+        var figures = await cache.InsulinFiguresAsync(Request(stores.Reader(), Now.AddDays(-14), Now, cache), CancellationToken.None);
+
+        figures!.IsBasalEstimated.Should().BeTrue();
+        stores.ScheduleReads.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task With_therapy_read_every_range_inside_a_read_of_the_schedule_takes_it_from_that_read()
+    {
+        var stores = new Stores().WithBasalSchedule().WithoutInjections();
+        var reader = stores.Reader();
+        var cache = new ReportRunCache();
+        var log = new ReportReadLog();
+
+        await cache.BasalScheduleAsync(Request(reader, Now.AddDays(-14), Now, cache, log, therapy: true), CancellationToken.None);
+        var inside = await cache.InsulinFiguresAsync(Request(reader, Now.AddDays(-9), Now.AddDays(-2), cache, log, therapy: true), CancellationToken.None);
+
+        inside!.IsBasalEstimated.Should().BeFalse("a schedule of 1 U/h covers the range");
+        stores.ScheduleReads.Should().Be(1);
+        log.Datasets.Should().Contain("profiles");
+    }
+
+    private static long Mills(DateTimeOffset at) => at.ToUnixTimeMilliseconds();
+
+    public static TheoryData<string, double, double> ReadsTheWideReadCovers => new()
+    {
+        { "strictly inside", 13, 11 },
+        { "from the same start", 14, 12 },
+        { "to the same end", 2, 0 },
+    };
+
+    [Theory]
+    [MemberData(nameof(ReadsTheWideReadCovers))]
+    public async Task A_wider_read_of_the_schedule_replaces_the_narrower_reads_it_covers(string covered, double fromDays, double toDays)
+    {
+        var stores = new Stores().WithBasalSchedule();
+        var reader = stores.Reader();
+        var cache = new ReportRunCache();
+        var (from, to) = (Now.AddDays(-fromDays), Now.AddDays(-toDays));
+
+        await cache.BasalScheduleAsync(Request(reader, from, to, cache, therapy: true), CancellationToken.None);
+        await cache.BasalScheduleAsync(Request(reader, Now.AddDays(-14), Now, cache, therapy: true), CancellationToken.None);
+        var again = await cache.BasalScheduleAsync(Request(reader, from, to, cache, therapy: true), CancellationToken.None);
+
+        (again.Segments.Single().StartMills, again.Segments.Single().EndMills).Should().Be((Mills(Now.AddDays(-14)), Mills(Now)), $"the narrower read ({covered}) is replaced by the wide one");
+        stores.ScheduleReads.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_read_of_the_schedule_keeps_a_read_the_new_one_does_not_cover()
+    {
+        var stores = new Stores().WithBasalSchedule();
+        var reader = stores.Reader();
+        var cache = new ReportRunCache();
+
+        await cache.BasalScheduleAsync(Request(reader, Now.AddDays(-2), Now.AddDays(-1), cache, therapy: true), CancellationToken.None);
+        await cache.BasalScheduleAsync(Request(reader, Now.AddDays(-14), Now.AddDays(-13), cache, therapy: true), CancellationToken.None);
+        await cache.BasalScheduleAsync(Request(reader, Now.AddDays(-2), Now.AddDays(-1), cache, therapy: true), CancellationToken.None);
+
+        stores.ScheduleReads.Should().Be(2, "the read of the later days is kept, and taken from again");
+    }
+
+    [Fact]
+    public async Task A_range_that_only_overlaps_a_read_of_the_schedule_is_read_in_full()
+    {
+        var stores = new Stores().WithBasalSchedule();
+        var reader = stores.Reader();
+        var cache = new ReportRunCache();
+
+        await cache.BasalScheduleAsync(Request(reader, Now.AddDays(-4), Now.AddDays(-2), cache, therapy: true), CancellationToken.None);
+        var across = await cache.BasalScheduleAsync(Request(reader, Now.AddDays(-3), Now.AddDays(-1), cache, therapy: true), CancellationToken.None);
+
+        across.Segments.Single().StartMills.Should().Be(Mills(Now.AddDays(-3)));
+        stores.ScheduleReads.Should().Be(2);
     }
 }

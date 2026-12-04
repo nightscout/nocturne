@@ -170,6 +170,7 @@ describe('replay in the shape the app reads', () => {
 		expect(data.iobSeries[0].value).toBe(3);
 		expect(data.maxCob).toBe(30);
 		expect(data.maxIob).toBe(3);
+		expect(data.minIob).toBe(0);
 	});
 });
 

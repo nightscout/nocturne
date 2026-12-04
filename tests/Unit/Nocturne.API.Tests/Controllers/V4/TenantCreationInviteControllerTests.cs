@@ -24,7 +24,7 @@ public class TenantCreationInviteControllerTests
         services.AddSingleton<ProblemDetailsFactory>(new TestProblemDetailsFactory());
         var subjects = new Mock<ISubjectRepository>();
         subjects.Setup(r => r.GetSignInStateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SubjectSignInState(IsActive: true, IsPlatformAdmin: true));
+            .ReturnsAsync(new SubjectSignInState(IsActive: true, IsPlatformAdmin: true, Nocturne.Core.Models.Authorization.SubjectKind.Local));
         services.AddSingleton(subjects.Object);
         var http = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
         if (subjectId is { } id)

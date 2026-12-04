@@ -212,7 +212,7 @@ public class WidgetSummaryService : IWidgetSummaryService
             var reading = await _iobCobReader.ReadTotalAsync(now, live: true, cancellationToken);
             var onBoard = OnBoardFigures.Of(reading);
             response.IobKnown = onBoard.Insulin is not null;
-            response.NoInsulinActionTime = reading.Iob.Iob is null;
+            response.NoInsulinActionTime = reading.NoInsulinActionTime;
             response.Iob = onBoard.Insulin ?? 0;
             response.CobKnown = onBoard.Carbs is not null;
             response.Cob = onBoard.Carbs ?? 0;
@@ -229,9 +229,9 @@ public class WidgetSummaryService : IWidgetSummaryService
 
     /// <summary>
     /// Sets <see cref="V4SummaryResponse.BasalInjection"/> for a tenant with basal injections and no
-    /// temp basals in <see cref="PumpLookback"/>, the test
-    /// <c>StatisticsController.AddScheduledBasalFallbackAsync</c> applies. The rate is the piece of
-    /// <see cref="StatisticsService.BasalInjectionPieces"/> that covers now.
+    /// temp basals in <see cref="PumpLookback"/>. Unlike <see cref="InsulinDeliveryReader.InjectionsReach"/>, which asks
+    /// whether a dose runs inside a window, a last dose that no longer covers now still shows; it then has no rate.
+    /// The rate is the piece of <see cref="StatisticsService.BasalInjectionPieces"/> that covers now.
     /// </summary>
     private async Task ReadBasalInjectionAsync(
         V4SummaryResponse response,

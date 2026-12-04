@@ -130,9 +130,10 @@
         changedAt={null}
         onkeep={() => (opening = null)}
         ondiscard={() => {
+          const made = replacing.report;
           opening = null;
           draft.clear();
-          void begin(replacing.report);
+          void begin(made);
         }}
       />
     {/if}

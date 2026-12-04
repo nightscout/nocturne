@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.Connectors.Core.Utilities;
 
@@ -11,10 +12,19 @@ namespace Nocturne.Connectors.Core.Utilities;
 ///     <see cref="IsMalformedRecord"/>); a catch that goes on without a store the connector holds takes
 ///     the store's failure (<see cref="IsStoreFailure"/>). Anything else is a defect in the connector and
 ///     fails the run so it is seen. A catch that fails or records the whole type or run takes everything
-///     but the caller's cancellation (<see cref="CallerCancellation.IsNot"/>).
+///     but the caller's cancellation (<see cref="CallerCancellation.IsNot"/>). A catch that takes
+///     <see cref="HttpRequestException"/> leaves out a final refusal (<see cref="IsFinalRefusal"/>).
 /// </summary>
 public static class ConnectorFaults
 {
+    /// <summary>
+    ///     A request a connector client did not send, and would refuse again
+    ///     (<see cref="OutboundRefusedException.IsFinal"/>). It is an <see cref="HttpRequestException"/>,
+    ///     so a connector catch of that type leaves it out with this filter. It then reaches the run or
+    ///     the sign-in, which record its message as the failure and do not send it again.
+    /// </summary>
+    public static bool IsFinalRefusal(Exception? ex) => ex is OutboundRefusedException { IsFinal: true };
+
     /// <summary>
     ///     One malformed vendor record: a timestamp or number that will not parse, a value outside the
     ///     range a conversion accepts, a JSON element of the wrong kind, or a missing key. A mapper

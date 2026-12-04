@@ -75,14 +75,16 @@ public static class ChartColorMapper
         };
 
     public static ChartColor FromOverride(string state) =>
-        state switch
-        {
-            "Boost" => ChartColor.PumpModeBoost,
-            "Exercise" => ChartColor.PumpModeExercise,
-            "Sleep" => ChartColor.PumpModeSleep,
-            "EaseOff" => ChartColor.PumpModeEaseOff,
-            _ => ChartColor.Override,
-        };
+        EnumNames.TryParseDefined<PumpModeState>(state, out var mode)
+            ? mode switch
+            {
+                PumpModeState.Boost => ChartColor.PumpModeBoost,
+                PumpModeState.Exercise => ChartColor.PumpModeExercise,
+                PumpModeState.Sleep => ChartColor.PumpModeSleep,
+                PumpModeState.EaseOff => ChartColor.PumpModeEaseOff,
+                _ => ChartColor.Override,
+            }
+            : ChartColor.Override;
 
     public static ChartColor FillFromBasalOrigin(BasalDeliveryOrigin origin) =>
         origin switch

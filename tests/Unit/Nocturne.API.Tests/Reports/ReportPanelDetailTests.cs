@@ -112,7 +112,7 @@ public class Phase6ReviewTests
     public void Each_comparison_row_says_which_way_it_moved()
     {
         var comparison = PeriodComparisonCalculator.Build(Side(60, 160), Side(70, 160), Nocturne.Core.Models.V4.GlucoseUnit.MgDl);
-        var rows = PeriodComparisonDataset.Rows(comparison, treatments: false).ToDictionary(r => (string)r["metric"]!);
+        var rows = PeriodComparisonDataset.Rows(comparison, treatments: false, basalEstimated: false).ToDictionary(r => (string)r["metric"]!);
 
         rows["inRange"]["direction"].Should().Be("up");
         rows["mean"]["direction"].Should().Be("flat");
