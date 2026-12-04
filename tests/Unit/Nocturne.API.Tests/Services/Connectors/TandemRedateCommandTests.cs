@@ -3,6 +3,7 @@ using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Connectors.Tandem;
 using Nocturne.Connectors.Tandem.Configurations;
+using Nocturne.Connectors.Tandem.EventParser;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Identity;
@@ -49,6 +50,137 @@ public class TandemRedateCommandTests
         parsed.Should().BeNull();
         error.Should().Be(expected);
     }
+
+    [Fact]
+    public void Parses_an_apply_that_moves_the_zone_moves_too()
+    {
+        var (parsed, error) = TandemRedateCommand.Parse(["--rezone", "--tenant", "rhys", "--apply"]);
+
+        error.Should().BeNull();
+        parsed.Should().Be(new TandemRedateCommand.Arguments("rhys", new TandemRedateOptions(null, null, null, Apply: true, Rezone: true)));
+    }
+
+    [Fact]
+    public void The_report_names_each_set_by_its_pump_time_and_each_stretch_by_how_far_its_clock_ran_ahead()
+    {
+        var report = new TandemRedateReport(
+            Applied: false, Stopped: false, Rezone: false, ZoneSkipped: 0, ZoneLeftDeleted: 0, "<serial>", "<assignment>", "America/New_York (TenantZone)",
+            [(new DateOnly(2026, 10, 25), new DateOnly(2026, 12, 4)), (new DateOnly(2026, 12, 30), new DateOnly(2027, 1, 5))],
+            [
+                new TandemClockChange(0, 251212, "LID_DATE_CHANGED", TimeSpan.FromDays(64), new DateTime(2026, 10, 28, 21, 53, 10),
+                    new DateOnly(2026, 10, 28), new DateOnly(2026, 12, 31), null, null),
+                new TandemClockChange(0, 251213, "LID_TIME_CHANGED", new TimeSpan(0, 0, -2, -28, -75), new DateTime(2026, 12, 31, 21, 53, 28),
+                    null, null, new TimeOnly(21, 53, 28, 75), new TimeOnly(21, 51)),
+                new TandemClockChange(0, 300000, "LID_TIME_CHANGED", null, new DateTime(2026, 11, 20, 9, 0, 0), null, null, null, null),
+            ],
+            [],
+            [],
+            [
+                new TandemClockStretch(0, 251230, 265374, 3812, new DateTime(2026, 12, 31, 21, 56, 0), new DateTime(2027, 1, 4, 19, 48, 0),
+                    new DateTime(2026, 10, 29, 1, 58, 34), new DateTime(2026, 11, 1, 23, 50, 34),
+                    TimeSpan.FromDays(64) - new TimeSpan(0, 0, 3, 5, 73), TimeSpan.FromDays(64) + new TimeSpan(0, 0, 56, 54, 927)),
+                new TandemClockStretch(0, 347670, 371060, 9000, new DateTime(2026, 11, 23, 9, 30, 0), new DateTime(2026, 11, 29, 11, 0, 0),
+                    new DateTime(2026, 11, 23, 15, 29, 22), new DateTime(2026, 11, 29, 16, 59, 22), -new TimeSpan(0, 59, 22), -new TimeSpan(0, 59, 22)),
+                new TandemClockStretch(0, 371080, 391622, 7000, new DateTime(2026, 11, 29, 13, 30, 0), new DateTime(2026, 12, 4, 6, 0, 0),
+                    new DateTime(2026, 11, 29, 18, 30, 0), new DateTime(2026, 12, 4, 11, 0, 0), null, null),
+            ],
+            new Dictionary<TandemClockReading, int> { [TandemClockReading.Zone] = 7000, [TandemClockReading.ClockChange] = 12812 },
+            0,
+            [
+                new TandemRedateTable("sensor_glucose", 10, 10,
+                    new TandemRedateMoves(1, Move(2027, 1, 1, 2026, 10, 29), Move(2027, 1, 5, 2026, 11, 1)),
+                    new TandemRedateMoves(2, Move(2026, 10, 25, 2026, 10, 26), Move(2026, 11, 15, 2026, 11, 16)),
+                    0, 0, 0, 0, 0, 0, 1, 0, 0, 0),
+                new TandemRedateTable("boluses", 0, 0, TandemRedateMoves.None, TandemRedateMoves.None,
+                    0, 0, 0, 0, 0, null, null, null, 0, 0),
+            ],
+            0, 0);
+        var output = new StringWriter();
+
+        TandemRedateCommand.Write(report, "site", output);
+
+        output.ToString().Split(Environment.NewLine).Should().ContainInOrder(
+            "Tandem re-date of tenant 'site': DRY RUN, nothing written",
+            "Pump dates read: 2026-10-25 to 2026-12-04",
+            "Pump dates read: 2026-12-30 to 2027-01-05",
+            "Clock changes: 3",
+            "  group 0 seq 251212 LID_DATE_CHANGED at pump 2026-10-28 21:53:10: date 2026-10-28 -> 2026-12-31, shift +64.00:00:00",
+            "  group 0 seq 251213 LID_TIME_CHANGED at pump 2026-12-31 21:53:28: time 21:53:28.075 -> 21:51:00.000, shift -00:02:28.0750000",
+            "  group 0 seq 300000 LID_TIME_CHANGED at pump 2026-11-20 09:00:00: set unreadable, shift unreadable",
+            "Clock stretches: 3",
+            "  group 0 seq 251230..265374: 3812 events, pump 2026-12-31 21:56:00 to 2027-01-04 19:48:00, "
+                + "UTC 2026-10-29 01:58:34 to 2026-11-01 23:50:34, pump clock ahead of the zone by +64d -00:03:05.0730000 "
+                + "at its first event, +64d +00:56:54.9270000 at its last (the zone changed its offset within it)",
+            "  group 0 seq 347670..371060: 9000 events, pump 2026-11-23 09:30:00 to 2026-11-29 11:00:00, "
+                + "UTC 2026-11-23 15:29:22 to 2026-11-29 16:59:22, pump clock ahead of the zone by -00:59:22",
+            "  group 0 seq 371080..391622: 7000 events, pump 2026-11-29 13:30:00 to 2026-12-04 06:00:00, "
+                + "UTC 2026-11-29 18:30:00 to 2026-12-04 11:00:00, read in the zone",
+            "Events read: 19812 (Zone 7000, ClockChange 12812)",
+            "  sensor_glucose       clock  first 2027-01-01 00:00:00 -> 2026-10-29 00:00:00; last 2027-01-05 00:00:00 -> 2026-11-01 00:00:00",
+            "  sensor_glucose       zone   first 2026-10-25 00:00:00 -> 2026-10-26 00:00:00; last 2026-11-15 00:00:00 -> 2026-11-16 00:00:00");
+        output.ToString().Should().Contain(" clock ").And.Contain(" zone ").And.NotContain("boluses              clock");
+    }
+
+    [Fact]
+    public void A_run_that_moves_zone_moves_says_so_and_names_both_classes_in_its_columns()
+    {
+        var report = new TandemRedateReport(
+            Applied: false, Stopped: false, Rezone: true, ZoneSkipped: 0, ZoneLeftDeleted: 0, "<serial>", "<assignment>", "America/New_York (TenantZone)",
+            [], [], [], [], [], new Dictionary<TandemClockReading, int>(), 0, [], 0, 0);
+        var output = new StringWriter();
+
+        TandemRedateCommand.Write(report, "site", output);
+
+        var lines = output.ToString().Split(Environment.NewLine);
+        lines.Should().Contain("Tandem re-date of tenant 'site': DRY RUN, nothing written, zone moves included");
+        lines.Single(line => line.StartsWith("table", StringComparison.Ordinal))
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries).Should().Equal(
+                "table", "mapped", "stored", "clock", "zone", "restorable", "zone-restorable", "user-deleted", "unattributed",
+                "not-stored", "unmatched", "ahead-before", "ahead-after", "written", "skipped");
+    }
+
+    [Fact]
+    public void A_run_warns_of_a_set_missing_from_the_clock_changes_and_of_a_set_after_the_newest_event()
+    {
+        var missing = new TandemClockChange(0, 4000, "LID_TIME_CHANGED", TimeSpan.FromHours(-1), new DateTime(2026, 11, 10, 10, 0, 0),
+            null, null, new TimeOnly(10, 0), new TimeOnly(9, 0));
+        var later = new TandemClockChange(0, 371071, "LID_TIME_CHANGED", TimeSpan.FromMinutes(59), new DateTime(2026, 11, 29, 12, 0, 10),
+            null, null, new TimeOnly(12, 0, 10), new TimeOnly(12, 59, 10));
+        var report = new TandemRedateReport(
+            Applied: false, Stopped: false, Rezone: false, ZoneSkipped: 0, ZoneLeftDeleted: 0, "<serial>", "<assignment>", "America/New_York (TenantZone)",
+            [], [missing, later], [missing], [later], [], new Dictionary<TandemClockReading, int>(), 0, [], 0, 0);
+        var output = new StringWriter();
+
+        TandemRedateCommand.Write(report, "site", output);
+
+        output.ToString().Split(Environment.NewLine).Should().ContainInOrder(
+            "Warning: the clock change at seq 4000, pump 2026-11-10 10:00:00, is in the events but not in the pump's clock "
+                + "changes, so the clock is not read across it.",
+            "Warning: the clock change at seq 371071, pump 2026-11-29 12:00:10, comes after the newest event read, so the "
+                + "events before it are read as if it had not been made. An apply is refused.");
+    }
+
+    [Fact]
+    public void An_apply_without_rezone_says_how_many_zone_moves_it_did_not_write_and_how_many_rows_it_left_deleted()
+    {
+        var report = new TandemRedateReport(
+            Applied: true, Stopped: false, Rezone: false, ZoneSkipped: 3, ZoneLeftDeleted: 2, "<serial>", "<assignment>", "America/New_York (TenantZone)",
+            [], [], [], [], [], new Dictionary<TandemClockReading, int>(), 0, [], 0, 0);
+        var output = new StringWriter();
+
+        TandemRedateCommand.Write(report, "site", output);
+
+        output.ToString().Split(Environment.NewLine).Should().Contain("Zone moves not written: 3; rows left deleted that --rezone restores: 2.");
+        TandemRedateCommand.Write(report with { ZoneSkipped = 0 }, "site", output = new StringWriter());
+        output.ToString().Split(Environment.NewLine).Should().Contain("Zone moves not written: 0; rows left deleted that --rezone restores: 2.");
+        TandemRedateCommand.Write(report with { ZoneLeftDeleted = 0 }, "site", output = new StringWriter());
+        output.ToString().Split(Environment.NewLine).Should().Contain("Zone moves not written: 3; rows left deleted that --rezone restores: 0.");
+        TandemRedateCommand.Write(report with { ZoneSkipped = 0, ZoneLeftDeleted = 0 }, "site", output = new StringWriter());
+        output.ToString().Should().NotContain("Zone moves not written");
+    }
+
+    private static TandemRedateMove Move(int y, int m, int d, int y2, int m2, int d2) =>
+        new(new DateTime(y, m, d), new DateTime(y2, m2, d2));
 
     [Fact]
     public void One_pump_date_may_be_both_the_first_and_the_last()
