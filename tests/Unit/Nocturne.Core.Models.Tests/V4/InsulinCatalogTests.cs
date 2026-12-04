@@ -98,4 +98,58 @@ public class InsulinCatalogTests
         rapidActing.Should().Contain(f => f.Concentration == 40);
         rapidActing.Should().Contain(f => f.Concentration == 50);
     }
+
+    [Theory]
+    [InlineData("Tresiba®U100", "tresiba")]
+    [InlineData("Humalog", "humalog")]
+    [InlineData("HumalogU200", "humalog-u200")]
+    [InlineData("Humalog U-200 KwikPen", "humalog-u200")]
+    [InlineData("HUMALOGU200KwikPen", "humalog-u200")]
+    [InlineData("Humulin R U-500", "humulin-r-u500")]
+    [InlineData("NovoLog®", "novorapid")]
+    [InlineData("novolog", "novorapid")]
+    [InlineData("Liprolog", "humalog")]
+    [InlineData("Basaglar KwikPen", "lantus")]
+    [InlineData("Abasaglar®", "lantus")]
+    [InlineData("Semglee", "lantus")]
+    [InlineData("Rezvoglar", "lantus")]
+    public void MatchName_NamesAnIdOrAnAliasAsWholeWords_ReturnsItsFormulation(string name, string expectedId)
+    {
+        InsulinCatalog.MatchName(name)!.Id.Should().Be(expectedId);
+    }
+
+    [Theory]
+    [InlineData("NovoLog Mix 70/30")]
+    [InlineData("Humalog®MIX75/25")]
+    [InlineData("Basaglar Mix")]
+    [InlineData("Insulin Lispro")]
+    [InlineData("Humulin® N")]
+    [InlineData("NovoLogue")]
+    [InlineData("Lantusa")]
+    [InlineData("Basaglarx")]
+    [InlineData("Custom")]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public void MatchName_NamesNoFormulation_ReturnsNull(string? name)
+    {
+        InsulinCatalog.MatchName(name).Should().BeNull();
+    }
+
+    [Fact]
+    public void MatchName_AnIdOutranksAnAlias()
+    {
+        InsulinCatalog.MatchName("Liprolog Fiasp")!.Id.Should().Be("fiasp");
+        InsulinCatalog.MatchName("Fiasp Liprolog")!.Id.Should().Be("fiasp");
+    }
+
+    [Fact]
+    public void MatchName_EveryAliasOfTheCatalogueMatchesItsFormulation()
+    {
+        foreach (var formulation in InsulinCatalog.GetAll().Where(f => f.Aliases.Count > 0))
+        {
+            foreach (var alias in formulation.Aliases)
+                InsulinCatalog.MatchName($"{alias}®")!.Id.Should().Be(formulation.Id, alias);
+        }
+    }
 }
