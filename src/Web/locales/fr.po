@@ -246,6 +246,7 @@ msgstr ""
 #: src/lib/stores/alarm-state.svelte.ts
 #: src/lib/stores/alarm-state.svelte.ts
 #: src/lib/stores/alarm-state.svelte.ts
+#: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #: src/routes/(authenticated)/reports/glucose-distribution/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
@@ -268,6 +269,7 @@ msgstr ""
 #: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
 #: src/lib/stores/alarm-state.svelte.ts
 #: src/lib/stores/alarm-state.svelte.ts
+#: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/data-quality/compression-lows/+page.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #: src/routes/(authenticated)/reports/glucose-distribution/+page.svelte
@@ -843,6 +845,7 @@ msgstr ""
 #: src/lib/forms/FormGuard.test-harness.svelte
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 #: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
+#: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/custom/+page.svelte
 #: src/routes/(authenticated)/reports/custom/[id]/+page.svelte
 msgid "Name"
@@ -5386,6 +5389,7 @@ msgstr ""
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/VersionList.svelte
+#: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Target"
 msgstr ""
 
@@ -5470,7 +5474,6 @@ msgstr ""
 #~ msgstr ""
 
 #: src/lib/components/reports/ClinicalInsights.svelte
-#: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "For healthcare providers"
 msgstr ""
 
@@ -5530,7 +5533,6 @@ msgstr ""
 #~ msgstr ""
 
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
-#: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #: src/routes/(authenticated)/reports/heart-rate/+page.svelte
@@ -9480,14 +9482,12 @@ msgstr ""
 #. 0: formatNumber(totalReadings)
 #. 0: side.window.readings
 #. 0: formatNumber(readingCount)
-#. 0: formatNumber(readingCount)
 #. 0: readings.length
 #. 0: formatNumber(readingCount)
 #: src/lib/components/dashboard/widgets/DailySummaryWidget.svelte
 #: src/lib/components/dashboard/widgets/TirChartWidget.svelte
 #: src/lib/components/therapy-timeline/ChangeDetail.svelte
 #: src/routes/(authenticated)/reports/+page.svelte
-#: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/battery/+page.svelte
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 msgid "{0} readings"
@@ -10460,9 +10460,8 @@ msgstr ""
 #~ msgid "<0/> Print"
 #~ msgstr "<0/> Imprimer"
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "Summary <0/>"
-msgstr ""
+#~ msgid "Summary <0/>"
+#~ msgstr ""
 
 #. 0: expiresInDays
 #. 0: count
@@ -10471,26 +10470,21 @@ msgstr ""
 msgid "{0} days"
 msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "<0/> What is an AGP?"
-msgstr ""
+#~ msgid "<0/> What is an AGP?"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "How to read this chart"
-msgstr ""
+#~ msgid "How to read this chart"
+#~ msgstr ""
 
 #~ msgid "<0>The dark line</0> is your median (middle) glucose at each hour — what happens most often."
 #~ msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "<0>The darker shaded area</0> (25th-75th percentile) shows where you are 50% of the time."
-msgstr ""
+#~ msgid "<0>The darker shaded area</0> (25th-75th percentile) shows where you are 50% of the time."
+#~ msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "<0>The lighter shaded area</0> (10th-90th percentile) shows where you are 80% of the time."
-msgstr ""
+#~ msgid "<0>The lighter shaded area</0> (10th-90th percentile) shows where you are 80% of the time."
+#~ msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "Target: ≥70%"
 msgstr ""
@@ -10509,7 +10503,6 @@ msgstr ""
 #~ msgid "Below Range"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "Target: <4%"
 msgstr ""
@@ -10517,7 +10510,6 @@ msgstr ""
 #~ msgid "Above Range"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "Target: <25%"
 msgstr ""
@@ -10528,9 +10520,8 @@ msgstr ""
 #~ msgid "<0/> Time in Range Distribution"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "How your time is distributed across glucose ranges"
-msgstr ""
+#~ msgid "How your time is distributed across glucose ranges"
+#~ msgstr ""
 
 #~ msgid "<0/> Pattern Observations"
 #~ msgstr ""
@@ -11470,6 +11461,7 @@ msgstr ""
 #: src/lib/components/people/PeoplePage.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/reports/print/ReportPrintHeader.svelte
+#: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/steps/+page.svelte
 msgid "Period"
 msgstr ""
@@ -15284,9 +15276,8 @@ msgstr ""
 msgid "To start fresh, stop all services and remove volumes:"
 msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "Median glucose with percentile bands showing your typical daily pattern"
-msgstr ""
+#~ msgid "Median glucose with percentile bands showing your typical daily pattern"
+#~ msgstr ""
 
 #~ msgid "Risk is indicated in percentiles — 0 is lowest risk and 100 is highest risk"
 #~ msgstr ""
@@ -16834,9 +16825,8 @@ msgstr ""
 #~ msgid "The AGP is a standardized report format recommended by diabetes organizations worldwide. It's designed to quickly show patterns that help optimize treatment."
 #~ msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "This AGP follows international consensus guidelines. The modal day view with 10th-90th percentile bands helps identify variability patterns and timing of excursions."
-msgstr ""
+#~ msgid "This AGP follows international consensus guidelines. The modal day view with 10th-90th percentile bands helps identify variability patterns and timing of excursions."
+#~ msgstr ""
 
 #~ msgid "Use this report with your care team to identify specific times of day that need attention and to track progress over time."
 #~ msgstr ""
@@ -19742,7 +19732,6 @@ msgstr ""
 #: src/lib/components/wrapped/slides/names.svelte.ts
 #: src/lib/utils/insight-messages.svelte.ts
 #: src/routes/(authenticated)/reports/+page.svelte
-#: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 #: src/routes/(authenticated)/reports/year-overview/+page.svelte
@@ -19899,6 +19888,7 @@ msgstr ""
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/components/reports/year-overview/ColorFocusPreview.test-harness.svelte
 #: src/routes/(authenticated)/reports/+page.svelte
+#: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Average glucose"
 msgstr ""
 
@@ -20433,45 +20423,34 @@ msgstr ""
 #~ msgid "<0/> Measured Against Consensus Targets"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "Each figure from this window next to the international consensus target for it"
-msgstr ""
+#~ msgid "Each figure from this window next to the international consensus target for it"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "Time in target range"
-msgstr ""
+#~ msgid "Time in target range"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "Coefficient of variation (CV)"
-msgstr ""
+#~ msgid "Coefficient of variation (CV)"
+#~ msgstr ""
 
 #. 0: glucoseText(70, unit); 1: label
-#. 0: bg(edges.low); 1: bgLabel()
 #: src/lib/components/wrapped/slides/names.svelte.ts
-#: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Time below {0} {1}"
 msgstr ""
 
-#. 0: observation.target
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "Consensus target: {0}"
-msgstr ""
+#~ msgid "Consensus target: {0}"
+#~ msgstr ""
 
 #~ msgid "The percentile bands above show when in the day variation and excursions occur. Discuss any patterns with your care team."
 #~ msgstr ""
 
 #. 0: formatMediumDateTime(new Date(lastUpdated))
-#. 0: formatMediumDateTime(new Date(lastUpdated))
 #. 0: formatLongDate(review.lastUpdated)
-#: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 #: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
 msgid "Last updated {0}."
 msgstr ""
 
 #. 0: formatNumericDate(startDate); 1: formatNumericDate(endDate)
-#. 0: formatNumericDate(startDate); 1: formatNumericDate(endDate)
-#: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 msgid "Data from {0} – {1}. <0/>"
 msgstr ""
@@ -21484,6 +21463,7 @@ msgstr ""
 #: src/lib/components/people/attention-phrases.svelte.ts
 #: src/lib/components/people/people-sort-text.svelte.ts
 #: src/lib/components/reports/TIRStackedChart.svelte
+#: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/ehba1c/+page.svelte
 #: src/routes/(authenticated)/reports/glucose-distribution/+page.svelte
 msgid "Very high"
@@ -22311,7 +22291,6 @@ msgstr ""
 #~ msgid "<0>The shaded band</0> ({0}) is the consensus target range. The consensus target is at least 70% of time in this zone."
 #~ msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 msgid "From mean glucose"
 msgstr ""
@@ -22444,6 +22423,7 @@ msgstr ""
 
 #: src/lib/components/patient/PatientClinicalForm.svelte
 #: src/lib/components/reports/print/ReportPrintHeader.svelte
+#: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Date of birth"
 msgstr ""
 
@@ -22709,7 +22689,6 @@ msgstr ""
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/utils/insight-messages.svelte.ts
 #: src/routes/(authenticated)/reports/+page.svelte
-#: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Time below range"
 msgstr ""
 
@@ -22793,7 +22772,6 @@ msgstr ""
 #: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/components/people/people-sort-text.svelte.ts
 #: src/lib/components/reports/loop-analysis/EventList.svelte
-#: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "Below range"
 msgstr ""
@@ -22801,7 +22779,6 @@ msgstr ""
 #: src/lib/components/people/PeopleRoster.svelte
 #: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/components/people/people-sort-text.svelte.ts
-#: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "Above range"
 msgstr ""
@@ -22996,13 +22973,11 @@ msgstr ""
 msgid "In Portainer, go to <0>Settings › App Templates</0> and set the URL to:"
 msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "The percentile bands above show when in the day variation and excursions occur."
-msgstr ""
+#~ msgid "The percentile bands above show when in the day variation and excursions occur."
+#~ msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "The AGP is a standardized report format recommended by diabetes organizations worldwide. It shows how glucose varies across a typical day."
-msgstr ""
+#~ msgid "The AGP is a standardized report format recommended by diabetes organizations worldwide. It shows how glucose varies across a typical day."
+#~ msgstr ""
 
 #: src/routes/(authenticated)/reports/basal-analysis/BasalAnalysisContent.svelte
 msgid "Wider bands mean the delivered rate varied more at that hour"
@@ -23445,6 +23420,7 @@ msgstr ""
 #: src/lib/components/people/people-sort-text.svelte.ts
 #: src/lib/components/reports/TIRStackedChart.svelte
 #: src/lib/components/reports/sleep/single-night/OvernightLowsCard.svelte
+#: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/glucose-distribution/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Very low"
@@ -26112,18 +26088,14 @@ msgstr ""
 #. 0: variability.coefficientOfVariationTarget
 #. 0: variability.coefficientOfVariationTarget
 #. 0: variability.coefficientOfVariationTarget
-#. 0: variability.coefficientOfVariationTarget
-#: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 msgid "Target: ≤{0}%"
 msgstr ""
 
-#. 0: variability.coefficientOfVariationTarget
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "{0}% or below"
-msgstr ""
+#~ msgid "{0}% or below"
+#~ msgstr ""
 
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "<0/> Target met"
@@ -29772,13 +29744,11 @@ msgstr ""
 #~ msgid "No discrepancies found. The responses match."
 #~ msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "Your typical daily glucose pattern: a standardized clinical report"
-msgstr ""
+#~ msgid "Your typical daily glucose pattern: a standardized clinical report"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "<0>The dark line</0> is your median (middle) glucose at each hour. It shows what happens most often."
-msgstr ""
+#~ msgid "<0>The dark line</0> is your median (middle) glucose at each hour. It shows what happens most often."
+#~ msgstr ""
 
 #~ msgid "Time in Range: stacked comparison"
 #~ msgstr ""
@@ -30218,9 +30188,8 @@ msgstr ""
 msgid "Consensus target range:"
 msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "<0>The shaded band</0> <1/> is the consensus target range. The consensus target is at least 70% of time in this range."
-msgstr ""
+#~ msgid "<0>The shaded band</0> <1/> is the consensus target range. The consensus target is at least 70% of time in this range."
+#~ msgstr ""
 
 #. 0: bgRangeOr(edges?.targetBottom, edges?.targetTop)
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
@@ -34772,25 +34741,20 @@ msgstr ""
 msgid "Error loading AGP report"
 msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "The <0>ambulatory glucose profile</0> shows what a \"typical\" day looks like for your glucose levels. It overlays all your daily readings to reveal consistent patterns."
-msgstr ""
+#~ msgid "The <0>ambulatory glucose profile</0> shows what a \"typical\" day looks like for your glucose levels. It overlays all your daily readings to reveal consistent patterns."
+#~ msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "<0/> Glucose pattern (24-hour overlay)"
-msgstr ""
+#~ msgid "<0/> Glucose pattern (24-hour overlay)"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "<0/> Time in range distribution"
-msgstr ""
+#~ msgid "<0/> Time in range distribution"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "<0/> Measured against consensus targets"
-msgstr ""
+#~ msgid "<0/> Measured against consensus targets"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "About this report"
-msgstr ""
+#~ msgid "About this report"
+#~ msgstr ""
 
 #: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 msgid "Last month"
@@ -44460,6 +44424,7 @@ msgstr ""
 #: src/lib/components/people/PeopleRoster.svelte
 #: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Time in ranges"
 msgstr ""
 
@@ -44977,7 +44942,9 @@ msgid "{0} before to {1} after"
 msgstr ""
 
 #. 0: b.min; 1: b.max; 2: unit
+#. 0: bgText(edges.targetBottom!); 1: bgText(edges.targetTop!); 2: bgLabel()
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
+#: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "{0} to {1} {2}"
 msgstr ""
 
@@ -57430,4 +57397,104 @@ msgstr ""
 
 #: src/lib/components/wrapped/slides/Trivia.svelte
 msgid "Each dot is one day, placed by its readings at midnight and at noon. On the bright ones, the two were the same."
+msgstr ""
+
+#. 0: goal
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Goal: less than {0}%"
+msgstr ""
+
+#. 0: bgText(edges.veryHigh!); 1: bgLabel()
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Above {0} {1}"
+msgstr ""
+
+#. 0: bgText(edges.targetTop!); 1: bgText(edges.veryHigh!); 2: bgLabel()
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Above {0} to {1} {2}"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "High and very high"
+msgstr ""
+
+#. 0: targets.targetTIR
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Goal: {0}% or more"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Each 5% increase gives a clinical benefit."
+msgstr ""
+
+#. 0: bgText(edges.veryLow!); 1: bgText(edges.low!); 2: bgLabel()
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "{0} to below {1} {2}"
+msgstr ""
+
+#. 0: bgText(edges.veryLow!); 1: bgLabel()
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Below {0} {1}"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Low and very low"
+msgstr ""
+
+#. 0: bg(targets.targetMeanGlucose); 1: bgLabel()
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Goal: less than {0} {1}"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Glucose management indicator (GMI)"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Glucose variability (%CV)"
+msgstr ""
+
+#. 0: targets.targetCV
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Goal: {0}% or less"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Time CGM active"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Report details"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Each 1% of time in range is about 15 minutes in a day."
+msgstr ""
+
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Glucose metrics"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Ambulatory glucose profile (AGP)"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "The glucose of all days in the period, shown on one day from midnight to midnight. It shows the median, the 25th to 75th percentiles and the 5th to 95th percentiles."
+msgstr ""
+
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Daily glucose profiles"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Each day from midnight to midnight."
+msgstr ""
+
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Could not get the days. Try again."
+msgstr ""
+
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "The days cannot be shown."
 msgstr ""
