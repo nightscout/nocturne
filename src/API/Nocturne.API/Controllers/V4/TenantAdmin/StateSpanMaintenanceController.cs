@@ -16,27 +16,14 @@ namespace Nocturne.API.Controllers.V4.TenantAdmin;
 [Route("api/v4/admin/state-spans")]
 [Produces("application/json")]
 [RequireSuperuser]
-public class StateSpanMaintenanceController(
-    IStateSpanService stateSpanService,
-    ILogger<StateSpanMaintenanceController> logger) : ControllerBase
+public class StateSpanMaintenanceController(IStateSpanService stateSpanService) : ControllerBase
 {
     /// <inheritdoc cref="IStateSpanService.FoldStoredSpansAsync"/>
     [HttpPost("fold")]
     [RemoteCommand]
     [ProducesResponseType(typeof(StateSpanFoldResult), 200)]
-    [ProducesResponseType(500)]
-    public async Task<ActionResult<StateSpanFoldResult>> FoldStoredSpans(CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            var result = await stateSpanService.FoldStoredSpansAsync(cancellationToken);
-            return Ok(result);
-        }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "Failed to fold stored state spans");
-            return Problem(detail: "Failed to fold state spans", statusCode: 500, title: "Internal Server Error");
-        }
-    }
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+    [ErrorEnvelope]
+    public async Task<ActionResult<StateSpanFoldResult>> FoldStoredSpans(CancellationToken cancellationToken = default) =>
+        Ok(await stateSpanService.FoldStoredSpansAsync(cancellationToken));
 }

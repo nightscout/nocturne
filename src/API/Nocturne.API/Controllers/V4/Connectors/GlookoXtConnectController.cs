@@ -31,6 +31,7 @@ namespace Nocturne.API.Controllers.V4.Connectors;
 // Completing the flow writes a year-long token for a real patient account into the shared demo
 // tenant, where every visitor is the same member; refused before the code is burned.
 [DenyDemoSubject]
+[ErrorEnvelope]
 public class GlookoXtConnectController(
     IConnectorConfigurationService configService,
     IServiceProvider services,
