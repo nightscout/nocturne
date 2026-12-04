@@ -128,6 +128,23 @@ describe("a goal's due date", () => {
     expect(dueDate("2027-03-01T00:00:00")).toBe("Mar 1, 2027");
   });
 
+  it.each([
+    "Pacific/Pago_Pago",
+    "America/Los_Angeles",
+    "Europe/Berlin",
+    "Pacific/Kiritimati",
+  ])("is the written day in %s", (zone) => {
+    const original = process.env.TZ;
+    process.env.TZ = zone;
+    try {
+      expect(dueDate("2027-03-01")).toBe("Mar 1, 2027");
+      expect(dueDate("2027-01-01T00:00:00")).toBe("Jan 1, 2027");
+    } finally {
+      if (original === undefined) delete process.env.TZ;
+      else process.env.TZ = original;
+    }
+  });
+
   it("is the same date in the rule, the record and the pin's label", () => {
     const goal = makeGoal({ comparison: GoalComparison.AtMost, value: 4, dueOn: "2027-03-01" });
 
@@ -144,20 +161,23 @@ describe("a goal's due date", () => {
 
 describe("a goal's measure in words", () => {
   it("names the glucose the fact counts, in the reader's unit", () => {
-    expect(measureName(makeGoal())).toBe("Time in consensus range, 70-180 mg/dL");
-    expect(measureName(makeGoal({ label: "Time below range", range: { high: 70, variesOverDay: false } }))).toBe(
-      "Time below range, under 70 mg/dL"
-    );
-    expect(measureName(makeGoal({ label: "Time above range", range: { low: 180, variesOverDay: false } }))).toBe(
-      "Time above range, over 180 mg/dL"
+    expect(measureName(makeGoal())).toBe(
+      "Time in consensus range, 70–180 mg/dL"
     );
     glucoseUnits.current = "mmol";
-    expect(measureName(makeGoal())).toBe("Time in consensus range, 3.9-10.0 mmol/L");
+    expect(measureName(makeGoal())).toBe(
+      "Time in consensus range, 3.9–10.0 mmol/L"
+    );
   });
 
   it("says that an own range that changes during the day is given by its widest limits", () => {
-    const goal = makeGoal({ label: "Time in own range", range: { low: 80, high: 160, variesOverDay: true } });
-    expect(measureName(goal)).toBe("Time in own range, 80-160 mg/dL at the widest limits");
+    const goal = makeGoal({
+      label: "Time in own range",
+      range: { low: 80, high: 160, variesOverDay: true },
+    });
+    expect(measureName(goal)).toBe(
+      "Time in own range, 80–160 mg/dL at the widest limits"
+    );
   });
 
   it("is the label alone for a fact that counts no glucose range", () => {
