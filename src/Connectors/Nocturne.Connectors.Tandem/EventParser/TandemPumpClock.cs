@@ -80,8 +80,11 @@ public sealed record TandemClockStretch(
 /// <para>The newest stretch is the anchor, not the stretch after each set: a user sets a clock wrong as
 /// well as right, and a stretch the pump logged ahead of time is put back only by the set that ended it.
 /// A user who moves the clock for daylight saving the evening before the zone does has set it right
-/// early: when the sets before the anchor moved the clock by what the zone moves it by within a day
-/// after them, the anchor holds the zone's offset after that move, from the sets on.</para>
+/// early: when the sets before the anchor moved the clock by what the zone moves it by within about a
+/// day after them, the anchor holds the zone's offset after that move from the sets on. An event of it
+/// is read at that offset while that reading falls within that day and the zone does not read it at
+/// that offset itself; any other is read in the zone, so a later move of the zone is the zone's own,
+/// whichever events are read with it.</para>
 /// <para>The pump-logs API returns about two in five of the pump's sequence numbers, but its
 /// <c>clockChanges</c> hold every set the pump ever logged, whatever dates are asked for (a read of
 /// 2026 returns the sets made when the pump was first set up). So an event that was not read hides no
@@ -284,9 +287,9 @@ public sealed class TandemPumpClock
     }
 
     /// <summary>
-    /// The instant and the offset after it of the move the zone makes within a day after the last set
-    /// before <paramref name="anchorStart"/>, when the last set, or the last few, moved the clock by as
-    /// much, the same way; otherwise <c>null</c>.
+    /// The offset after the move the zone makes within about a day after the last set before
+    /// <paramref name="anchorStart"/>, and the end of that day, when the last set, or the last few,
+    /// moved the clock by as much, the same way; otherwise <c>null</c>.
     /// </summary>
     /// <remarks>
     /// <para>Each set's time is read in the anchor's clock: its pump time moved by its own shift and
@@ -297,9 +300,10 @@ public sealed class TandemPumpClock
     /// off by the move itself, so the day searched is widened by the shift tried either side.</para>
     /// <para>A set of the zone's size made within the day before its move is taken for it even when the
     /// clock was that far wrong: one genuine set of an hour the evening before, or two genuine sets that
-    /// add up to it. The dry run shows such a stretch as ahead of the zone by the move.</para>
+    /// add up to it. The dry run shows such a stretch as ahead of the zone by the move. A trip and a move
+    /// of the zone in the same day are not matched.</para>
     /// </remarks>
-    private static (DateTime At, TimeSpan Offset)? MoveSetEarly(
+    private static (TimeSpan Offset, DateTime Until)? MoveSetEarly(
         TandemTimeResolver zone, List<TandemPumpEvent> span, int anchorStart)
     {
         DateTime? last = null;
@@ -316,31 +320,14 @@ public sealed class TandemPumpClock
                 return null;
 
             var from = last.Value - shift.Duration();
-            var seconds = (long)(TimeSpan.FromDays(1) + 2 * shift.Duration()).TotalSeconds;
+            var until = from + TimeSpan.FromDays(1) + 2 * shift.Duration();
             var before = zone.OffsetAt(from);
-            var after = zone.OffsetAt(from.AddSeconds(seconds));
+            var after = zone.OffsetAt(until);
             if (before != after && (shift - (after - before)).Duration() <= DeviceClockSkew.Tolerance)
-                return (MoveWithin(zone, from, seconds), after);
+                return (after, until);
         }
 
         return null;
-    }
-
-    /// <summary>The instant the zone's offset changes, which lies within <paramref name="seconds"/> after <paramref name="from"/>.</summary>
-    private static DateTime MoveWithin(TandemTimeResolver zone, DateTime from, long seconds)
-    {
-        var before = zone.OffsetAt(from);
-        long earlier = 0, later = seconds;
-        while (later - earlier > 1)
-        {
-            var middle = (earlier + later) / 2;
-            if (zone.OffsetAt(from.AddSeconds(middle)) == before)
-                earlier = middle;
-            else
-                later = middle;
-        }
-
-        return from.AddSeconds(later);
     }
 
     private static void ReadSpan(
@@ -355,28 +342,23 @@ public sealed class TandemPumpClock
         while (anchorStart > 0 && !IsClockChange(span[anchorStart - 1]))
             anchorStart--;
 
+        var early = MoveSetEarly(zone, span, anchorStart);
+        var offset = early?.Offset ?? ZoneOffsetLater(TandemTimeResolver.WallClock(span[anchorStart].RawTimestampSeconds));
         DateTime? floor = null;
-        DateTime? zoneMoves = null;
-        var offset = TimeSpan.Zero;
-        if (anchorStart > 0)
-        {
-            var wall = TandemTimeResolver.WallClock(span[anchorStart].RawTimestampSeconds);
-            var first = zone.ResolveLater(wall);
-            floor = first.Utc;
-            offset = wall - first.Utc;
-            if (MoveSetEarly(zone, span, anchorStart) is { } move)
-            {
-                offset = move.Offset;
-                floor = move.At;
-                zoneMoves = move.At;
-            }
-        }
-
         for (var i = anchorStart; i < end; i++)
-            readings[(span[i].SequenceGroup, span[i].SeqNum)] =
-                zoneMoves is { } at && TandemTimeResolver.WallClock(span[i].RawTimestampSeconds) - offset < at
-                    ? new Reading(TandemClockReading.ClockChange, offset, null, offset)
-                    : new Reading(anchor, null, floor, TimeSpan.Zero);
+        {
+            var key = (span[i].SequenceGroup, span[i].SeqNum);
+            var wall = TandemTimeResolver.WallClock(span[i].RawTimestampSeconds);
+            if (early is { } move && wall - move.Offset < move.Until && ZoneOffsetLater(wall) != move.Offset)
+            {
+                readings[key] = new Reading(TandemClockReading.ClockChange, move.Offset, null, move.Offset);
+                continue;
+            }
+
+            if (anchorStart > 0)
+                floor ??= zone.ResolveLater(wall).Utc;
+            readings[key] = new Reading(anchor, null, floor, TimeSpan.Zero);
+        }
 
         for (var i = anchorStart - 1; i >= 0; i--)
         {
@@ -398,6 +380,8 @@ public sealed class TandemPumpClock
             var days = TimeSpan.FromDays(Math.Round((offset - zoneOffset).TotalDays));
             readings[key] = new Reading(TandemClockReading.ClockChange, offset, null, offset - days);
         }
+
+        TimeSpan ZoneOffsetLater(DateTime wall) => wall - zone.ResolveLater(wall).Utc;
     }
 
     private List<TandemClockStretch> StretchesOf(List<TandemPumpEvent> logged)
@@ -444,8 +428,8 @@ public sealed class TandemPumpClock
     /// <param name="Kind">How the event's time is read.</param>
     /// <param name="Offset">The fixed offset of a stretch worked back from a set, or <c>null</c> to read it in the zone.</param>
     /// <param name="NotBefore">
-    /// The instant no event of the stretch precedes: that of the first event after the set it follows, or
-    /// the zone's move that set made early.
+    /// The instant no event of the stretch precedes: the later reading of the first event after the set it
+    /// follows that is read in the zone.
     /// </param>
     /// <param name="Local">The UTC offset of the record: <paramref name="Offset"/> less the whole days the pump's date was wrong by.</param>
     private readonly record struct Reading(TandemClockReading Kind, TimeSpan? Offset, DateTime? NotBefore, TimeSpan Local);
