@@ -95,7 +95,7 @@ public class TreatmentEditKeyTests : IDisposable
 
         _service = new TreatmentService(
             store, _decomposer.Object, Mock.Of<ITreatmentCache>(), Mock.Of<IDataEventSink<Treatment>>(),
-            Mock.Of<IPatientInsulinRepository>(), NullLogger<TreatmentService>.Instance, _rejected.Object);
+            NullLogger<TreatmentService>.Instance, _rejected.Object);
     }
 
     public void Dispose()

@@ -203,15 +203,7 @@ public class BasalInjectionController(
             return this.BadRequestProblem("Referenced insulin was not active at injection time.");
         }
 
-        model.InsulinContext = new TreatmentInsulinContext
-        {
-            PatientInsulinId = insulin.Id,
-            InsulinName = insulin.Name,
-            Dia = insulin.Dia,
-            Peak = insulin.Peak,
-            Curve = insulin.Curve,
-            Concentration = insulin.Concentration,
-        };
+        model.InsulinContext = TreatmentInsulinContext.From(insulin);
 
         return null;
     }
