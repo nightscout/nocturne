@@ -133,10 +133,7 @@ public class SystemEventRepository : ISystemEventRepository
     public async Task<int> UpdateStoredAsync(
         IEnumerable<SystemEvent> events,
         CancellationToken cancellationToken = default)
-    {
-        var batch = events.ToList();
-        return batch.Count == 0 ? 0 : (await SaveBatchAsync(batch, insertMissing: false, cancellationToken)).Count;
-    }
+        => (await SaveBatchAsync(events.ToList(), insertMissing: false, cancellationToken)).Count;
 
     /// <summary>
     /// Upserts <paramref name="events"/> by <c>OriginalId</c> with one save, leaving the rows a save

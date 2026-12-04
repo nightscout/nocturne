@@ -37,12 +37,13 @@ internal sealed record TandemRedateOptions(string? PumpSerial, DateOnly? From, D
 /// Of the changed, the ones whose new time lies outside every run of the log that holds a clock change in use.
 /// </param>
 /// <param name="Restorable">
-/// Records whose row a system actor deleted and the re-date would move, which an apply restores and re-dates.
+/// Records every deleted row of which a system actor deleted, and which the re-date would move. An apply
+/// restores the newest of those rows and re-dates it.
 /// </param>
-/// <param name="UserDeleted">Records whose row a person deleted, which are left deleted.</param>
+/// <param name="UserDeleted">Records with a row a person deleted, which are left deleted.</param>
 /// <param name="Unattributed">
-/// Records whose row was deleted before the mutation audit log's horizon, so who deleted it cannot be
-/// told. They are left deleted.
+/// Records with no row a person deleted but one deleted before the mutation audit log's horizon, so who
+/// deleted it cannot be told. They are left deleted.
 /// </param>
 /// <param name="NotStored">The rest: no live row, and none to restore.</param>
 /// <param name="Unmatched">Stored rows in the dates read that no record matched, or null where not counted.</param>
@@ -340,14 +341,16 @@ internal sealed class TandemRedate(
         var byLegacyId = attributed
             .GroupBy(pair => tombstones[pair.Key])
             .ToDictionary(group => group.Key, group => group.ToList());
+        // Disjoint: any Person tombstone makes a record user-deleted, else any Unknown makes it unattributed, else it is restorable.
         var restorable = byLegacyId.Values
-            .Select(rows => rows.FirstOrDefault(pair => pair.Value.Actor == DeletionActor.System))
-            .Where(pair => pair.Value is { } row && row.At != at(wanted[tombstones[pair.Key]]))
+            .Where(rows => rows.All(pair => pair.Value.Actor == DeletionActor.System))
+            .Select(rows => rows.OrderByDescending(pair => pair.Value.DeletedAt).ThenByDescending(pair => pair.Key).First())
+            .Where(pair => pair.Value.At != at(wanted[tombstones[pair.Key]]))
             .Select(pair => pair.Key)
             .ToList();
-        var userDeleted = byLegacyId.Count(pair => pair.Value.All(row => row.Value.Actor != DeletionActor.System)
-            && pair.Value.Any(row => row.Value.Actor == DeletionActor.Person));
-        var unattributed = byLegacyId.Count(pair => pair.Value.All(row => row.Value.Actor == DeletionActor.Unknown));
+        var userDeleted = byLegacyId.Count(pair => pair.Value.Any(row => row.Value.Actor == DeletionActor.Person));
+        var unattributed = byLegacyId.Count(pair => pair.Value.Any(row => row.Value.Actor == DeletionActor.Unknown)
+            && pair.Value.All(row => row.Value.Actor != DeletionActor.Person));
 
         var matched = stored.Select(pair => (Row: pair.Value, Mapped: wanted[pair.Key])).Concat(unkeyed ?? []).ToList();
         var plan = Changes(matched, at, redate, context);

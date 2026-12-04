@@ -310,6 +310,28 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         await command.ExecuteNonQueryAsync();
     }
 
+    /// <summary>
+    /// Deletes temp basal <paramref name="id"/> <paramref name="olderAgo"/> ago and stores a second
+    /// tombstone of the same record, deleted <paramref name="newerAgo"/> ago, as a sync that re-created the
+    /// record after a system sweep and a later delete leave. Returns the second tombstone's id.
+    /// </summary>
+    private async Task<Guid> TwoTombstonesAsync(Guid id, TimeSpan olderAgo, bool olderByUser, TimeSpan newerAgo, bool newerByUser)
+    {
+        var newer = Guid.CreateVersion7();
+        await ExecuteAsync(
+            "UPDATE temp_basals SET deleted_at = now() - @ago, deleted_by_user = @byUser WHERE id = @id",
+            ("ago", olderAgo), ("byUser", olderByUser), ("id", id));
+        await ExecuteAsync(
+            """
+            INSERT INTO temp_basals
+            SELECT (jsonb_populate_record(NULL::temp_basals, to_jsonb(t)
+                || jsonb_build_object('id', @newer, 'deleted_at', now() - @ago, 'deleted_by_user', @byUser))).*
+            FROM temp_basals t WHERE t.id = @id
+            """,
+            ("newer", newer), ("ago", newerAgo), ("byUser", newerByUser), ("id", id));
+        return newer;
+    }
+
     private Task DeleteAsync(string table, Guid id, bool byUser) =>
         ExecuteAsync($"UPDATE {table} SET deleted_at = now(), deleted_by_user = @byUser WHERE id = @id",
             ("byUser", byUser), ("id", id));
@@ -454,6 +476,48 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         {
             await ClearAuditLogAsync();
         }
+    }
+
+    [Fact]
+    public async Task A_record_a_person_deleted_after_a_system_sweep_is_not_restored()
+    {
+        await SyncWithoutTheSetAsync();
+        await ClearAuditLogAsync();
+        var swept = (await RowsAsync("temp_basals")).Single(b => b.PumpRecordId == "102");
+        var personDeleted = await TwoTombstonesAsync(
+            swept.Id, TimeSpan.FromHours(2), olderByUser: false, TimeSpan.FromHours(1), newerByUser: true);
+
+        var dryRun = await RedateAsync(apply: false);
+        var applied = await RedateAsync(apply: true);
+
+        foreach (var report in new[] { dryRun, applied })
+            Table(report, "temp_basals").Should().Match<TandemRedateTable>(t =>
+                t.Restorable == 0 && t.UserDeleted == 1 && t.Unattributed == 0);
+        applied.Restored.Should().Be(0);
+        (await RowsAsync("temp_basals")).Where(b => b.LegacyId == swept.LegacyId)
+            .Should().HaveCount(2).And.OnlyContain(b => b.DeletedAt != null && b.At == Utc(13, 30))
+            .And.Contain(b => b.Id == personDeleted);
+    }
+
+    [Fact]
+    public async Task A_record_the_system_deleted_twice_is_restored_once_from_its_newest_tombstone()
+    {
+        await SyncWithoutTheSetAsync();
+        await ClearAuditLogAsync();
+        var swept = (await RowsAsync("temp_basals")).Single(b => b.PumpRecordId == "102");
+        var newest = await TwoTombstonesAsync(
+            swept.Id, TimeSpan.FromHours(2), olderByUser: false, TimeSpan.FromHours(1), newerByUser: false);
+
+        var dryRun = await RedateAsync(apply: false);
+        var applied = await RedateAsync(apply: true);
+
+        Table(dryRun, "temp_basals").Should().Match<TandemRedateTable>(t =>
+            t.Restorable == 1 && t.UserDeleted == 0 && t.Unattributed == 0);
+        applied.Restored.Should().Be(1);
+        var rows = (await RowsAsync("temp_basals")).Where(b => b.LegacyId == swept.LegacyId).ToList();
+        rows.Should().ContainSingle(b => b.DeletedAt == null)
+            .Which.Should().Match<StoredRow>(b => b.Id == newest && b.At == Utc(12, 30) && b.End == Utc(13, 10));
+        rows.Single(b => b.Id == swept.Id).DeletedAt.Should().NotBeNull();
     }
 
     [Fact]

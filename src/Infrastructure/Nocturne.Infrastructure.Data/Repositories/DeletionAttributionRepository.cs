@@ -37,7 +37,8 @@ public class DeletionAttributionRepository(INocturneDbContextFactory contexts) :
                     OR (a.action = 'bulk_delete' AND a.entity_id IS NULL
                         AND a.created_at BETWEEN r.deleted_at - interval '1 minute' AND r.deleted_at + interval '1 minute')
                     OR (a.action = 'allow_reimport' AND a.created_at >= r.deleted_at - interval '1 minute'))),
-              @since::timestamptz IS NULL OR r.deleted_at >= @since::timestamptz + interval '1 minute'
+              @since::timestamptz IS NULL OR r.deleted_at >= @since::timestamptz + interval '1 minute',
+              r.deleted_at
             FROM {table} r
             WHERE r.id = ANY(@ids) AND r.deleted_at IS NOT NULL
             """;
@@ -62,7 +63,10 @@ public class DeletionAttributionRepository(INocturneDbContextFactory contexts) :
                 var actor = reader.GetBoolean(2) ? DeletionActor.Person
                     : reader.GetBoolean(3) ? DeletionActor.System
                     : DeletionActor.Unknown;
-                found[reader.GetGuid(0)] = new DeletedRow(actor, DateTime.SpecifyKind(reader.GetDateTime(1), DateTimeKind.Utc));
+                found[reader.GetGuid(0)] = new DeletedRow(
+                    actor,
+                    DateTime.SpecifyKind(reader.GetDateTime(1), DateTimeKind.Utc),
+                    DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc));
             }
         }
 
