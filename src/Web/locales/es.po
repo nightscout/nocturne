@@ -404,6 +404,7 @@ msgstr "N"
 #: src/lib/components/layout/AppSidebar.svelte
 #: src/lib/components/reports/print/ReportPrintHeader.svelte
 #: src/lib/components/trackers/ReservoirReportDialog.svelte
+#: src/lib/components/wrapped/engine/CodaLayout.svelte
 #: src/routes/(authenticated)/compatibility/+page.svelte
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
@@ -2098,6 +2099,7 @@ msgstr "{0} min"
 #. 0: minutesBefore ?? "–"
 #. 0: Math.round(value)
 #. 0: min
+#. 0: n
 #. 0: therapy.delay ?? "-"
 #: src/lib/components/alerts/AdvancedSection.svelte
 #: src/lib/components/clock-builder/ElementInspector.svelte
@@ -2107,6 +2109,7 @@ msgstr "{0} min"
 #: src/lib/components/reports/loop-analysis/EventCohortBuilder.svelte
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
 #: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
+#: src/lib/components/wrapped/slides/names.svelte.ts
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 #, python-brace-format
 msgid "{0} min"
@@ -2630,6 +2633,7 @@ msgstr "<0/> Descargando..."
 #: src/lib/components/support/IssueCreatorDialog.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
 #: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
+#: src/lib/components/wrapped/engine/StoryPlayer.svelte
 msgid "Close"
 msgstr "Cerrar"
 
@@ -3167,6 +3171,7 @@ msgstr "Sincronización completada"
 #: src/lib/components/treatments/CarbBreakdownBar.svelte
 #: src/lib/components/treatments/TreatmentFoodEntryEditDialog.svelte
 #: src/lib/components/treatments/TreatmentFoodSelectorDialog.svelte
+#: src/lib/components/wrapped/slides/names.svelte.ts
 #: src/routes/(authenticated)/notifications/+page.svelte
 #: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Other"
@@ -4139,6 +4144,8 @@ msgstr "Limitado"
 #: src/lib/components/meals/MealsTable.svelte
 #: src/lib/components/meals/MealsTable.svelte
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
+#: src/lib/components/wrapped/slides/Meals.svelte
+#: src/lib/components/wrapped/slides/Meals.svelte
 #: src/routes/(authenticated)/meals/+page.svelte
 msgid "Meal"
 msgstr "Comida"
@@ -4318,6 +4325,7 @@ msgstr "Resumen"
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
+#: src/lib/components/wrapped/engine/chapter-titles.svelte.ts
 #: src/lib/navigation/app-navigation.svelte.ts
 #: src/routes/(authenticated)/meals/+page.svelte
 msgid "Meals"
@@ -4618,6 +4626,7 @@ msgstr "Ninguna comida coincide con los filtros actuales."
 #: src/lib/components/status-pills/BasalPill.svelte
 #: src/lib/components/trackers/TrackerCoversField.svelte
 #: src/lib/components/treatments/edit-dialog/BolusFormFields.svelte
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
 #: src/lib/constants/entry-category-labels.svelte.ts
 #: src/routes/(authenticated)/reports/day-in-review/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
@@ -4899,6 +4908,7 @@ msgstr "Rol"
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/patient/InsulinFormFields.svelte
+#: src/lib/components/wrapped/slides/Moments.svelte
 msgid "hours"
 msgstr "horas"
 
@@ -5362,7 +5372,6 @@ msgstr "No hay ningún perfil seleccionado para editar."
 
 #: src/lib/components/rbac/PermissionCategorySelector.svelte
 #: src/lib/components/rbac/permission-categories.svelte.ts
-#: src/lib/components/settings/TokenScopeSelector.svelte
 msgid "No access"
 msgstr "Sin acceso"
 
@@ -5579,6 +5588,8 @@ msgid "Range"
 msgstr "Intervalo"
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+#: src/lib/components/wrapped/slides/Coda.svelte
 #: src/lib/navigation/report-navigation.svelte.ts
 #: src/routes/(authenticated)/reports/day-in-review/+page.svelte
 #: src/routes/(authenticated)/reports/glucose-distribution/+page.svelte
@@ -5688,6 +5699,9 @@ msgstr "Carbohidratos totales:"
 #. 0: formatCarbDisplay(treatmentSummary?.totals?.food?.protein)
 #. 0: formatCarbDisplay(treatmentSummary?.totals?.food?.fat)
 #. 0: event.grams
+#. 0: count
+#. 0: g
+#. 0: numberText(slide.carbNumber?.grams ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
@@ -5702,6 +5716,9 @@ msgstr "Carbohidratos totales:"
 #: src/lib/components/reports/DailyInsulinSummary.svelte
 #: src/lib/components/reports/DailyInsulinSummary.svelte
 #: src/lib/components/reports/loop-analysis/EventList.svelte
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+#: src/lib/components/wrapped/slides/Odd.svelte
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
 #, python-brace-format
 msgid "{0} g"
 msgstr "{0} g"
@@ -5778,6 +5795,8 @@ msgstr "GRI"
 #. 0: formatInsulinDisplay(entry.units)
 #. 0: Math.round(reservoirUnits)
 #. 0: d.totalDailyDose.toFixed(1)
+#. 0: decimalText(u, 1)
+#. 0: decimalText(slide.signatureBolus?.units ?? 0, 2)
 #. 0: insulinStats?.avgBolus?.toFixed(1) ?? "--"
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
@@ -5792,6 +5811,8 @@ msgstr "GRI"
 #: src/lib/components/people/PersonEntries.svelte
 #: src/lib/components/people/PersonRow.svelte
 #: src/lib/components/reports/GlycemicRiskIndexChart.svelte
+#: src/lib/components/wrapped/slides/Odd.svelte
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 #, python-brace-format
 msgid "{0} U"
@@ -5976,6 +5997,7 @@ msgstr "<0/> Intentar de nuevo"
 #: src/routes/(authenticated)/settings/connectors/+page.svelte
 #: src/routes/(authenticated)/settings/members/history/+page.svelte
 #: src/routes/(authenticated)/settings/profile/+page.svelte
+#: src/routes/(authenticated)/wrapped/+page.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 #: src/routes/(unauthenticated)/setup/steps/Finish.svelte
 msgid "Try again"
@@ -6057,8 +6079,9 @@ msgstr "No se pudieron cargar los datos retrospectivos"
 #~ msgid "ArrowRight"
 #~ msgstr "Flecha derecha"
 
-#~ msgid "Home"
-#~ msgstr "Inicio"
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "Home"
+msgstr "Inicio"
 
 #: src/lib/components/reports/RetrospectiveTimeScrubber.svelte
 msgid "Time scrubber - use arrow keys to navigate, space to play/pause"
@@ -7872,8 +7895,12 @@ msgstr "No se encontraron registros."
 #~ msgid "{0}U avg"
 #~ msgstr ""
 
-#~ msgid "{0} meals"
-#~ msgstr ""
+#. 0: count
+#. 0: count
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} meals"
+msgstr ""
 
 #~ msgid "{0}g/day"
 #~ msgstr ""
@@ -10635,7 +10662,9 @@ msgid "Summary <0/>"
 msgstr "Resumen <0/>"
 
 #. 0: expiresInDays
+#. 0: count
 #: src/lib/components/members/CreateInviteCard.svelte
+#: src/lib/components/wrapped/share/card-text.svelte.ts
 #, python-brace-format
 msgid "{0} days"
 msgstr "{0} días"
@@ -11589,6 +11618,7 @@ msgstr "CGM"
 #: src/lib/components/people/people-filter-text.svelte.ts
 #: src/lib/components/reports/AidSystemUseCard.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Pump"
 msgstr "Bomba"
 
@@ -11760,6 +11790,7 @@ msgstr "Patrones diarios de pasos con superposición de glucosa"
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/wizard/WizardProgress.svelte
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
 #: src/lib/utils/data-type-labels.svelte.ts
 #: src/routes/(authenticated)/reports/steps/+page.svelte
@@ -14795,11 +14826,13 @@ msgstr "No vinculado"
 
 #: ../portal/src/lib/components/features/AlarmsDemo.svelte
 #: src/lib/components/alerts/PlaybackStrip.svelte
+#: src/lib/components/wrapped/engine/StoryPlayer.svelte
 msgid "Pause"
 msgstr "Pausar"
 
 #: ../portal/src/lib/components/features/AlarmsDemo.svelte
 #: src/lib/components/alerts/PlaybackStrip.svelte
+#: src/lib/components/wrapped/engine/StoryPlayer.svelte
 msgid "Play"
 msgstr "Reproducir"
 
@@ -15659,9 +15692,8 @@ msgstr "Por {0}"
 msgid "{0} - Nocturne Blog"
 msgstr "{0} - Blog de Nocturne"
 
-#: src/lib/components/settings/TokenScopeSelector.svelte
-msgid "Covered by Health"
-msgstr "Cubierto por Health"
+#~ msgid "Covered by Health"
+#~ msgstr "Cubierto por Health"
 
 #: src/routes/(authenticated)/+layout.svelte
 msgid "An unexpected error occurred"
@@ -15741,6 +15773,10 @@ msgstr "Alertas activas ({0})"
 #. 0: bg(bounds.high); 1: bg(bounds.urgentHigh)
 #. 0: from; 1: to
 #. 0: relativeMinutes(slotMinute(minutes, slot)); 1: relativeMinutes(slotMinute(minutes, slot + 1))
+#. 0: from; 1: to
+#. 0: from; 1: to
+#. 0: hourText(0, view.hour12); 1: hourText(6, view.hour12)
+#. 0: hourText(6, view.hour12); 1: hourText(10, view.hour12)
 #. 0: mFrom; 1: mTo
 #. 0: rFrom; 1: rTo
 #: src/lib/components/people/WallLegend.svelte
@@ -15748,6 +15784,10 @@ msgstr "Alertas activas ({0})"
 #: src/lib/components/people/WallLegend.svelte
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 #: src/lib/components/reports/loop-analysis/EventResponseBody.svelte
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+#: src/lib/components/wrapped/slides/Rhythm.svelte
+#: src/lib/components/wrapped/slides/Rhythm.svelte
 #: src/routes/(authenticated)/settings/audit/+page.svelte
 #: src/routes/(authenticated)/settings/audit/+page.svelte
 #, python-brace-format
@@ -17144,10 +17184,12 @@ msgstr "{0} pp"
 #. 0: minutes / 60
 #. 0: minutesAfter == null ? "–" \\: minutesAfter / 60
 #. 0: e.event.timeToNadirHours.toFixed(1)
+#. 0: numberText(slide.longestRun?.hours ?? 0)
 #: src/lib/components/people/attention-phrases.svelte.ts
 #: src/lib/components/reports/loop-analysis/EventCohortBuilder.svelte
 #: src/lib/components/reports/loop-analysis/EventCohortBuilder.svelte
 #: src/lib/components/reports/sensor-integrity/HypoAfterNoiseLog.svelte
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
 #, python-brace-format
 msgid "{0} h"
 msgstr "{0} h"
@@ -20048,6 +20090,8 @@ msgstr "{0} · últimos 14 días"
 #: src/lib/components/dashboard/widgets/TirChartWidget.svelte
 #: src/lib/components/people/people-sort-text.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/components/wrapped/slides/Coda.svelte
+#: src/lib/components/wrapped/slides/names.svelte.ts
 #: src/lib/utils/insight-messages.svelte.ts
 #: src/routes/(authenticated)/reports/+page.svelte
 #: src/routes/(authenticated)/reports/agp/+page.svelte
@@ -20767,7 +20811,9 @@ msgstr "Tiempo en rango objetivo"
 msgid "Coefficient of variation (CV)"
 msgstr "Coeficiente de variación (CV)"
 
+#. 0: glucoseText(70, unit); 1: label
 #. 0: bg(edges.low); 1: bgLabel()
+#: src/lib/components/wrapped/slides/names.svelte.ts
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 #, python-brace-format
 msgid "Time below {0} {1}"
@@ -20825,7 +20871,9 @@ msgstr "Informe generado a partir de {0} eventos basales entre {1} y {2}"
 #~ msgstr "<0/> Volver a la vista anterior"
 
 #. 0: range
+#. 0: bgEdges(s.targetLow, s.targetHigh)
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+#: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 #, python-brace-format
 msgid "Target {0}"
 msgstr "Objetivo {0}"
@@ -27169,6 +27217,8 @@ msgstr "Tiempo no utilizado: {0}."
 #: src/lib/components/people/PersonProfile.svelte
 #: src/lib/components/reports/custom/workspace/DayGroups.svelte
 #: src/lib/components/reports/loop-analysis/AggregateReadout.svelte
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+#: src/lib/components/wrapped/slides/Moments.svelte
 #: src/lib/teams/link-expiry.svelte.ts
 #: src/lib/teams/link-expiry.svelte.ts
 #: src/lib/teams/link-expiry.svelte.ts
@@ -27405,11 +27455,9 @@ msgstr "Intervalo objetivo activo"
 msgid "Target range hidden: your access does not include it"
 msgstr "Intervalo objetivo oculto: tu acceso no lo incluye"
 
-#. 0: bg(s.targetLow); 1: bg(s.targetHigh)
-#: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 #, python-brace-format
-msgid "Target {0}–{1}"
-msgstr "Objetivo {0}–{1}"
+#~ msgid "Target {0}–{1}"
+#~ msgstr "Objetivo {0}–{1}"
 
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 msgid "No basal delivery in this range"
@@ -29421,11 +29469,9 @@ msgstr "La glucemia bajó de {0} {1}"
 msgid "Another meal, correction or rise in the window"
 msgstr "Otra comida, corrección o subida durante el intervalo"
 
-#. 0: bg(rules?.startLowMgdl ?? 0); 1: bg(rules?.startHighMgdl ?? 0); 2: bgLabel()
-#: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 #, python-brace-format
-msgid "Glucose was outside {0}–{1} {2} at the start"
-msgstr "La glucemia estaba fuera de {0}–{1} {2} al inicio"
+#~ msgid "Glucose was outside {0}–{1} {2} at the start"
+#~ msgstr "La glucemia estaba fuera de {0}–{1} {2} al inicio"
 
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 msgid "Glucose was moving at the start"
@@ -33399,6 +33445,8 @@ msgstr "Análisis del sistema automatizado"
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+#: src/lib/components/wrapped/slides/names.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
 #: src/routes/(authenticated)/reports/data-quality/+page.svelte
 msgid "Compression lows"
@@ -40706,7 +40754,9 @@ msgid "Step {0}: {1}"
 msgstr "Paso {0}: {1}"
 
 #. 0: steps.length
+#. 0: count
 #: ../portal/src/lib/components/docs/install/InstallGuideBar.svelte
+#: src/lib/components/wrapped/share/card-text.svelte.ts
 #, python-brace-format
 msgid "{0} steps"
 msgstr "{0} pasos"
@@ -40818,6 +40868,8 @@ msgid "Before you start"
 msgstr "Antes de empezar"
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: src/lib/components/wrapped/engine/chapter-titles.svelte.ts
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
 msgid "Your setup"
 msgstr "Tu configuración"
 
@@ -43259,6 +43311,7 @@ msgid "<0/> Open the matching report"
 msgstr "<0/> Abrir el informe correspondiente"
 
 #: src/lib/components/reports/custom/CustomReportRun.svelte
+#: src/lib/components/wrapped/share/ShareButton.svelte
 msgid "Making the image"
 msgstr "Generando la imagen"
 
@@ -49526,6 +49579,7 @@ msgstr "12 meses"
 msgid "heatmap"
 msgstr "mapa de calor"
 
+#: src/lib/components/wrapped/slides/Numbers.svelte
 #: src/lib/navigation/report-navigation.svelte.ts
 #: src/lib/utils/data-type-labels.svelte.ts
 msgid "glucose readings"
@@ -54561,6 +54615,8 @@ msgstr ""
 #: src/lib/components/teams/TeamGroupDetail.svelte
 #: src/lib/components/teams/TeamGroupsList.svelte
 #: src/lib/components/teams/TeamHeader.svelte
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+#: src/lib/components/wrapped/slides/Crew.svelte
 msgid "# person"
 msgid_plural "# people"
 msgstr[0] ""
@@ -56473,12 +56529,12 @@ msgstr ""
 #. 0: minutesText(minutes)
 #: src/lib/components/clock/ClockAlertBand.svelte
 msgid "Snoozed for all people for {0}."
-msgstr ""
+msgstr "Alerta aplazada para todos durante {0}."
 
 #. 0: minutesText(minutes)
 #: src/lib/components/clock/ClockAlertBand.svelte
 msgid "Hold to snooze for {0}"
-msgstr ""
+msgstr "Mantén pulsado para aplazar durante {0}"
 
 #. 0: minutesText( snoozeMinutes )
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
@@ -56548,4 +56604,1766 @@ msgstr ""
 #. 0: insulin; 1: insulin
 #: src/lib/components/patient/InsulinActionTimeNote.svelte
 msgid "{0} is not the primary insulin, so Nocturne cannot calculate insulin on board or predictions. Make {1} the primary insulin in Devices to use its action time."
+msgstr ""
+
+#: src/lib/constants/scope-labels.svelte.ts
+msgid "Data sources"
+msgstr "Fuentes de datos"
+
+#: src/lib/constants/scope-labels.svelte.ts
+msgid "Apps and services that send data to your record"
+msgstr "Aplicaciones y servicios que envían datos a tu registro"
+
+#: src/lib/components/settings/ApiTokenCreateDialog.svelte
+msgid "Some permissions are above your own access. Set them lower to create the token."
+msgstr "Algunos permisos superan tu nivel de acceso. Reduce su nivel para crear el token."
+
+#: src/lib/components/settings/ApiTokenCreateDialog.svelte
+msgid "Cannot load the permissions. Close this window and try again."
+msgstr "No se han podido cargar los permisos. Cierra esta ventana y vuelve a intentarlo."
+
+#: src/lib/components/settings/ApiTokenCreateDialog.svelte
+msgid "Loading permissions"
+msgstr "Cargando permisos"
+
+#. 0: parent
+#: src/lib/components/settings/TokenScopeSelector.svelte
+msgid "Covered by {0}"
+msgstr "Incluido en {0}"
+
+#: src/lib/components/settings/TokenScopeSelector.svelte
+#: src/lib/components/settings/TokenScopeSelector.svelte
+msgid "You do not have this access."
+msgstr "No tienes este permiso."
+
+#. 0: bgRange(rules?.startLowMgdl ?? 0, rules?.startHighMgdl ?? 0)
+#: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
+msgid "Glucose was outside {0} at the start"
+msgstr "La glucemia estaba fuera del intervalo {0} al inicio"
+
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "Your year in review - Nocturne"
+msgstr ""
+
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "Your year in review is not open"
+msgstr ""
+
+#. 0: status.year; 1: dates.opens; 2: dates.closes
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "Your {0} review opens on {1} and stays open until {2}."
+msgstr ""
+
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "Not enough data for a year in review"
+msgstr ""
+
+#. 0: status.year
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "A year in review needs at least seven days of glucose readings from {0}."
+msgstr ""
+
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "A year in review needs at least seven days of glucose readings from the year it covers."
+msgstr ""
+
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "Your access shows only the last 24 hours"
+msgstr ""
+
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "A year in review needs the full year of data. To see it, ask the account owner for full history."
+msgstr ""
+
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "Not available on a shared link"
+msgstr ""
+
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "A year in review is only for the account owner and the people they invite."
+msgstr ""
+
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "You cannot see glucose data"
+msgstr ""
+
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "A year in review is made from glucose readings. To see it, ask the account owner for access to glucose data."
+msgstr ""
+
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "No time zone is set"
+msgstr ""
+
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "A year in review needs a time zone to find the start and end of each day. Set a time zone in the settings."
+msgstr ""
+
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "Your year in review is not available"
+msgstr ""
+
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "There is no year in review to show now."
+msgstr ""
+
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "Loading your year"
+msgstr ""
+
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "Could not load your year in review"
+msgstr ""
+
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "The server did not send your year in review. Try again."
+msgstr ""
+
+#. 0: year
+#: src/lib/components/wrapped/engine/CodaLayout.svelte
+msgid "Your {0} card"
+msgstr ""
+
+#: src/lib/components/wrapped/engine/CodaLayout.svelte
+msgid "Card actions"
+msgstr ""
+
+#: src/lib/components/wrapped/engine/Cover.svelte
+msgid "Your"
+msgstr ""
+
+#: src/lib/components/wrapped/engine/Cover.svelte
+msgid "Sunrise: your card"
+msgstr ""
+
+#: src/lib/components/wrapped/engine/Cover.svelte
+msgid "One night, from dusk to dawn. Stay up with us."
+msgstr ""
+
+#: src/lib/components/wrapped/engine/Cover.svelte
+msgid "Your story plays by itself."
+msgstr ""
+
+#: src/lib/components/wrapped/engine/StoryPlayer.svelte
+#: src/lib/components/wrapped/engine/StoryPlayer.svelte
+#: src/lib/components/wrapped/slides/WrappedNotice.svelte
+msgid "Cover"
+msgstr ""
+
+#. 0: current + 1; 1: entries.length; 2: label(entry)
+#: src/lib/components/wrapped/engine/StoryPlayer.svelte
+msgid "Slide {0} of {1}: {2}"
+msgstr ""
+
+#. 0: year
+#. 0: year
+#. 0: year
+#: src/lib/components/wrapped/engine/StoryPlayer.svelte
+#: src/lib/components/wrapped/engine/StoryPlayer.svelte
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "Your {0}"
+msgstr ""
+
+#: src/lib/components/wrapped/engine/StoryPlayer.svelte
+msgid "Previous slide"
+msgstr ""
+
+#: src/lib/components/wrapped/engine/StoryPlayer.svelte
+msgid "Next slide"
+msgstr ""
+
+#: src/lib/components/wrapped/engine/chapter-titles.svelte.ts
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your year"
+msgstr ""
+
+#: src/lib/components/wrapped/engine/chapter-titles.svelte.ts
+msgid "The year in numbers"
+msgstr ""
+
+#: src/lib/components/wrapped/engine/chapter-titles.svelte.ts
+msgid "Your best moments"
+msgstr ""
+
+#: src/lib/components/wrapped/engine/chapter-titles.svelte.ts
+msgid "Your rhythm"
+msgstr ""
+
+#: src/lib/components/wrapped/engine/chapter-titles.svelte.ts
+msgid "Oddly specific"
+msgstr ""
+
+#: src/lib/components/wrapped/engine/chapter-titles.svelte.ts
+msgid "Nights"
+msgstr ""
+
+#: src/lib/components/wrapped/engine/chapter-titles.svelte.ts
+msgid "Growth"
+msgstr ""
+
+#: src/lib/components/wrapped/engine/chapter-titles.svelte.ts
+msgid "Coming back"
+msgstr ""
+
+#: src/lib/components/wrapped/engine/chapter-titles.svelte.ts
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your crew"
+msgstr ""
+
+#: src/lib/components/wrapped/engine/chapter-titles.svelte.ts
+msgid "Sunrise"
+msgstr ""
+
+#. 0: year
+#: src/lib/components/wrapped/entry/WrappedEntryPrompt.svelte
+msgid "Your {0} in review is ready"
+msgstr ""
+
+#. 0: year
+#: src/lib/components/wrapped/entry/WrappedEntryPrompt.svelte
+msgid "See what went well in {0}."
+msgstr ""
+
+#: src/lib/components/wrapped/entry/WrappedEntryPrompt.svelte
+msgid "Dismiss year in review"
+msgstr ""
+
+#: src/lib/components/wrapped/share/ShareButton.svelte
+msgid "Could not make the image. Try again."
+msgstr ""
+
+#: src/lib/components/wrapped/share/ShareButton.svelte
+msgid "Image shared."
+msgstr ""
+
+#: src/lib/components/wrapped/share/ShareButton.svelte
+msgid "Could not share the image. Save it, then share it from your files."
+msgstr ""
+
+#: src/lib/components/wrapped/share/ShareButton.svelte
+msgid "<0/> Share your card"
+msgstr ""
+
+#: src/lib/components/wrapped/share/ShareButton.svelte
+#: src/lib/components/wrapped/share/ShareButton.svelte
+msgid "Share this slide"
+msgstr ""
+
+#: src/lib/components/wrapped/share/ShareButton.svelte
+msgid "Share your card"
+msgstr ""
+
+#: src/lib/components/wrapped/share/ShareButton.svelte
+msgid "The image shows only what this card shows."
+msgstr ""
+
+#: src/lib/components/wrapped/share/ShareButton.svelte
+msgid "The image shows only what this slide shows."
+msgstr ""
+
+#: src/lib/components/wrapped/share/ShareButton.svelte
+msgid "The image is ready"
+msgstr ""
+
+#: src/lib/components/wrapped/share/ShareButton.svelte
+msgid "<0/> Share"
+msgstr ""
+
+#: src/lib/components/wrapped/share/ShareButton.svelte
+msgid "<0/> Save image"
+msgstr ""
+
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+#: src/lib/components/wrapped/slides/Coda.svelte
+#: src/lib/components/wrapped/slides/Rhythm.svelte
+msgid "You are"
+msgstr ""
+
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "One night, from dusk to dawn."
+msgstr ""
+
+#. 0: count
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} glucose readings"
+msgstr ""
+
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "Your sensor kept count all year."
+msgstr ""
+
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+#: src/lib/components/wrapped/slides/Numbers.svelte
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "# sensor"
+msgid_plural "# sensors"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: sensors
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "You changed {0}."
+msgstr ""
+
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "# site"
+msgid_plural "# sites"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: sensors; 1: sites
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "You changed {0} and {1}."
+msgstr ""
+
+#. 0: doses
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} insulin doses you gave"
+msgstr ""
+
+#. 0: meals
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} meals you counted"
+msgstr ""
+
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "You made a lot of choices this year."
+msgstr ""
+
+#. 0: changes
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} changes your loop made, so you did not have to."
+msgstr ""
+
+#. 0: night
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} of the insulin at night came from your loop"
+msgstr ""
+
+#. 0: day
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} of the insulin in the day came from you"
+msgstr ""
+
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "You and your loop *shared the work*."
+msgstr ""
+
+#. 0: tir; 1: low; 2: high; 3: unit
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} in range, {1} to {2} {3}, from midnight to midnight"
+msgstr ""
+
+#. 0: date
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "Your best day was {0}."
+msgstr ""
+
+#. 0: hours
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} hours in range with no break. Your longest run."
+msgstr ""
+
+#. 0: days
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} stayed in range from start to end."
+msgstr ""
+
+#. 0: month
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} was your best month."
+msgstr ""
+
+#. 0: tir
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} of the time in range"
+msgstr ""
+
+#. 0: span
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "Your golden hour is {0}."
+msgstr ""
+
+#. 0: day
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} is your day."
+msgstr ""
+
+#. 0: date
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "Your most typical day was {0}."
+msgstr ""
+
+#. 0: count
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} meals stayed steady."
+msgstr ""
+
+#. 0: meals
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "You gave a pre-bolus for {0}."
+msgstr ""
+
+#. 0: meals
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "You went for a walk after {0}."
+msgstr ""
+
+#. 0: value
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "Your glucose's favorite number was {0}."
+msgstr ""
+
+#. 0: shown
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} never came up"
+msgstr ""
+
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "In range, your glucose hit every number *but one*."
+msgstr ""
+
+#. 0: count
+#. 0: count
+#. 0: count
+#. 0: count
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} times"
+msgstr ""
+
+#. 0: times
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "Your glucose read the same both ways {0}."
+msgstr ""
+
+#. 0: values; 1: unit; 2: times
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} {1} came up {2}."
+msgstr ""
+
+#. 0: times
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "Your glucose hit the date {0}."
+msgstr ""
+
+#. 0: times
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "Your glucose matched the clock {0}."
+msgstr ""
+
+#. 0: days
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "On {0}, noon matched midnight."
+msgstr ""
+
+#. 0: times
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "Five readings in a row, all the same. {0}."
+msgstr ""
+
+#. 0: numberText(slide.milestone.nth ?? 0); 1: time; 2: weekdayDateText(at)
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "Reading number {0} came at {1} on {2}."
+msgstr ""
+
+#. 0: span; 1: date
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "Your flattest hour: {0} on {1}."
+msgstr ""
+
+#. 0: grams
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "Your favorite carb number was {0}."
+msgstr ""
+
+#. 0: count
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} units"
+msgstr ""
+
+#. 0: units
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "Your signature dose was {0}."
+msgstr ""
+
+#. 0: count
+#. 0: numberText(slide.teacup?.millilitres ?? 0, 1)
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "{0} mL"
+msgstr ""
+
+#. 0: volume
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "All year, your insulin would fill {0}."
+msgstr ""
+
+#. 0: metres
+#. 0: towerText(metres)
+#. 0: towerText(slide.tower?.metres ?? 0)
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+#: src/lib/components/wrapped/slides/Odd.svelte
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "{0} m"
+msgstr ""
+
+#. 0: height
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "Stacked 1 mm each, your readings would stand {0} tall."
+msgstr ""
+
+#. 0: steps
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "You walked {0} this year."
+msgstr ""
+
+#. 0: count
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} time zones"
+msgstr ""
+
+#. 0: zones
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "Your glucose went to {0} with you."
+msgstr ""
+
+#. 0: count
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} heartbeats"
+msgstr ""
+
+#. 0: beats
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "Your watch counted about {0} this year."
+msgstr ""
+
+#. 0: count
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} times your sensor probably read low from pressure at night."
+msgstr ""
+
+#. 0: date
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "Your best night was {0}."
+msgstr ""
+
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "Your steadiest hour of the year was one you *slept through*."
+msgstr ""
+
+#. 0: date
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "On {0}, your loop worked all night."
+msgstr ""
+
+#. 0: name; 1: from; 2: to
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} went from {1} to {2}."
+msgstr ""
+
+#. 0: minutes
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} minutes, typically, from the start of a low to its end"
+msgstr ""
+
+#. 0: lows
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "Lows happen. You came back from {0} of them."
+msgstr ""
+
+#. 0: people
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "{0} followed along this year."
+msgstr ""
+
+#. 0: view.year
+#. 0: view.year
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+#: src/lib/components/wrapped/slides/Crew.svelte
+msgid "Your setup, {0}"
+msgstr ""
+
+#. 0: year
+#: src/lib/components/wrapped/share/card-text.svelte.ts
+msgid "Your {0} in review"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Crew.svelte
+msgid "# second"
+msgid_plural "# seconds"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: numberText(crew.hero.times ?? 0); 1: plural(crew.hero.medianSeconds ?? 0, ["# second", "# seconds"])
+#: src/lib/components/wrapped/slides/Crew.svelte
+msgid "<0/> answered {0} of your alerts, typically in {1}."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Crew.svelte
+msgid "# time"
+msgid_plural "# times"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: plural(crew.alerts ?? 0, ["# time", "# times"])
+#: src/lib/components/wrapped/slides/Crew.svelte
+msgid "Your alerts got an answer {0}. You did not do this alone."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Crew.svelte
+msgid "You did not do this alone."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Crew.svelte
+msgid "<0/> followed along this year."
+msgstr ""
+
+#. 0: since.getFullYear() === view.year ? dayMonthText(since) \\: dayMonthYearText(since)
+#: src/lib/components/wrapped/slides/Crew.svelte
+msgid "With Nocturne since {0}. Every reading and every dose in one place."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Growth.svelte
+#: src/lib/components/wrapped/slides/Growth.svelte
+msgid "Last 90 days"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Growth.svelte
+#: src/lib/components/wrapped/slides/Growth.svelte
+msgid "First 90 days"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Growth.svelte
+msgid "More time where you want to be."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Growth.svelte
+msgid "Less time out of range."
+msgstr ""
+
+#. 0: growth.better === WrappedDirection.Up ? "More time where you want to be." \\: "Less time out of range."
+#: src/lib/components/wrapped/slides/Growth.svelte
+msgid "Each dot is 1% of your time. {0} You did that."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Growth.svelte
+msgid "Each dot is 0.1%."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Growth.svelte
+msgid "Each dot is 1%."
+msgstr ""
+
+#. 0: per === 10 ? "Each dot is 0.1%." \\: "Each dot is 1%."
+#: src/lib/components/wrapped/slides/Growth.svelte
+msgid "{0} Lower is better, and you got it lower. You did that."
+msgstr ""
+
+#. 0: growthFigureName(growth.figure, view.unit)
+#: src/lib/components/wrapped/slides/Growth.svelte
+msgid "{0} went from <0/> to <1/>."
+msgstr ""
+
+#. 0: glucoseText(70, view.unit); 1: view.unitLabel
+#: src/lib/components/wrapped/slides/Growth.svelte
+msgid "minutes, typically, from the start of a low to back above {0} {1}. Each dot is one low, placed by the minutes it took."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Growth.svelte
+msgid "Lows happen. You came back from <0/> of them."
+msgstr ""
+
+#. 0: glucoseText(best.high?.mgdl ?? 0, view.unit); 1: view.unitLabel; 2: clockText(best.high?.minute ?? 0, view.hour12)
+#: src/lib/components/wrapped/slides/Moments.svelte
+msgid "Highest {0} {1}, {2}"
+msgstr ""
+
+#. 0: glucoseText(best.low?.mgdl ?? 0, view.unit); 1: view.unitLabel; 2: clockText(best.low?.minute ?? 0, view.hour12)
+#: src/lib/components/wrapped/slides/Moments.svelte
+msgid "Lowest {0} {1}, {2}"
+msgstr ""
+
+#. 0: glucoseText(view.range.low, view.unit); 1: glucoseText(view.range.high, view.unit); 2: view.unitLabel
+#: src/lib/components/wrapped/slides/Moments.svelte
+msgid "in range, {0} to {1} {2}, from midnight to midnight"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Moments.svelte
+msgid "Your best day was <0/>."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Moments.svelte
+msgid "in range with no break. Your longest run."
+msgstr ""
+
+#. 0: weekdayText(((start.getDay() + 6) % 7) + 1); 1: clockText(minuteOfDay(start), view.hour12); 2: weekdayText(((end.getDay() + 6) % 7) + 1); 3: clockText(minuteOfDay(end), view.hour12); 4: glucoseText(view.range.low, view.unit); 5: glucoseText(view.range.high, view.unit); 6: view.unitLabel
+#: src/lib/components/wrapped/slides/Moments.svelte
+msgid "From {0} {1} to {2} {3}, glucose stayed between {4} and {5} {6} all the time."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Moments.svelte
+msgid "<0/> stayed in range from start to end."
+msgstr ""
+
+#. 0: glucoseText(view.range.low, view.unit); 1: glucoseText(view.range.high, view.unit); 2: view.unitLabel
+#: src/lib/components/wrapped/slides/Moments.svelte
+msgid "Each column is one day of your year, a week to a row, as tall as its time in range. The bright ones never left {0} to {1} {2}."
+msgstr ""
+
+#. 0: glucoseText(view.range.low, view.unit); 1: glucoseText(view.range.high, view.unit); 2: view.unitLabel
+#: src/lib/components/wrapped/slides/Moments.svelte
+msgid "of the time in range, {0} to {1} {2}. Each dot is one day."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Moments.svelte
+msgid "<0/> was your best month."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Meals.svelte
+msgid "meals stayed steady."
+msgstr ""
+
+#. 0: numberText(steady.percent ?? 0, 1); 1: curves.length; 2: glucoseText(view.range.low, view.unit); 3: glucoseText(view.range.high, view.unit); 4: view.unitLabel
+#: src/lib/components/wrapped/slides/Meals.svelte
+msgid "That is {0}% of the meals with enough readings. Here are {1} of them. For three hours after each one, glucose stayed between {2} and {3} {4}."
+msgstr ""
+
+#. 0.0: numberText(pre.count ?? 0)
+#: src/lib/components/wrapped/slides/Meals.svelte
+msgid "You gave a pre-bolus for <0>{0} meals</0>."
+msgstr ""
+
+#. 0: numberText(typical); 1: numberText(pre.percent ?? 0, 1)
+#: src/lib/components/wrapped/slides/Meals.svelte
+msgid "Each dot is one meal, placed by the minutes before it that the insulin went in. Typically {0} minutes before you ate. That is {1}% of the meals you gave insulin for."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Meals.svelte
+msgid "1 h"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Meals.svelte
+msgid "2 h"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Meals.svelte
+msgid "3 h"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Meals.svelte
+msgid "<0/>After a walk"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Meals.svelte
+msgid "<0/>With no walk"
+msgstr ""
+
+#. 0.0: numberText(walks.count ?? 0)
+#: src/lib/components/wrapped/slides/Meals.svelte
+msgid "You went for a walk after <0>{0} meals</0>."
+msgstr ""
+
+#. 0: glucoseText(walks.smallerRiseMgdl ?? 0, view.unit); 1: view.unitLabel
+#: src/lib/components/wrapped/slides/Meals.svelte
+msgid "After a walk, the rise after your meal was {0} {1} smaller."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Nights.svelte
+msgid "times your sensor probably read low from pressure at night."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Nights.svelte
+msgid "Each bright star is one of them. A sensor under you can read low when you are not."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Nights.svelte
+msgid "Your best night was <0/>."
+msgstr ""
+
+#. 0: hourText(22, view.hour12); 1: hourText(7, view.hour12); 2: numberText(night.tirPercent ?? 0)
+#: src/lib/components/wrapped/slides/Nights.svelte
+msgid "From {0} to {1}, glucose was in range {2}% of the time."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Nights.svelte
+msgid "Asleep, most nights"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Nights.svelte
+msgid "Your steadiest hour of the year was one you <0>slept through</0>."
+msgstr ""
+
+#. 0: hourText(hour, view.hour12); 1: hourText(hour + 1, view.hour12)
+#: src/lib/components/wrapped/slides/Nights.svelte
+msgid "Each column is one hour of the day, with a sample of the readings from that hour. The calmest is {0} to {1}, while you were asleep."
+msgstr ""
+
+#. 0: numberText(changes.length)
+#: src/lib/components/wrapped/slides/Nights.svelte
+msgid "{0} changes to your insulin"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Nights.svelte
+msgid "On <0/>, your loop worked all night."
+msgstr ""
+
+#. 0.0: numberText(changes.length); 0: glucoseText(busy.wakeMgdl ?? 0, view.unit); 1: view.unitLabel
+#: src/lib/components/wrapped/slides/Nights.svelte
+msgid "It changed course <0>{0} times</0> overnight. You woke up at {0} {1}."
+msgstr ""
+
+#. 0: dayMonthText(since)
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "Your sensor kept count since {0}."
+msgstr ""
+
+#. 0: dayMonthText(since)
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "glucose readings since {0}"
+msgstr ""
+
+#. 0: glucoseText(view.range.low, view.unit); 1: glucoseText(view.range.high, view.unit); 2: view.unitLabel
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "The date goes around the ring. Higher glucose is further out. The two dashed rings are {0} and {1} {2}."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "You changed <0/> and <1/>."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "You changed <0/>."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "Each circle is one sensor. Your readings fill them in the order of the year."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "insulin doses you gave"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "meals you counted"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "Each dot is one."
+msgstr ""
+
+#. 0: numberText(per)
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "Each dot is {0}."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "Each dot is one change to your insulin."
+msgstr ""
+
+#. 0: numberText(per)
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "Each dot is {0} changes to your insulin."
+msgstr ""
+
+#. 0.0: numberText(unannounced)
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "Your loop also took care of <0>{0} rises</0> with no carbs entered."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "changes your loop made, so you did not have to."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "<0/>Your loop"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "<0/>You"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "You and your loop <0>shared the work</0>."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "At night, your loop gave <0/> of the insulin. In the day, you gave <1/>. Each column is one hour of the day, split by who gave the insulin."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Rhythm.svelte
+msgid "Your last 90 days"
+msgstr ""
+
+#. 0.0: hourText(hour, view.hour12); 0.1: hourText(hour + 1, view.hour12)
+#: src/lib/components/wrapped/slides/Rhythm.svelte
+msgid "Your golden hour is <0>{0} to {1}</0>."
+msgstr ""
+
+#. 0: numberText(slide.goldenHour.tirPercent ?? 0)
+#: src/lib/components/wrapped/slides/Rhythm.svelte
+msgid "A sample of readings from across your year, by time of day. In this hour you were in range {0}% of the time, more than in any other waking hour."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Rhythm.svelte
+msgid "<0/> is your day."
+msgstr ""
+
+#. 0: numberText(slide.weekday.tirPercent ?? 0)
+#: src/lib/components/wrapped/slides/Rhythm.svelte
+msgid "Each dot is one day, placed by its time in range. On this day of the week you were in range {0}% of the time, more than on any other."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Rhythm.svelte
+msgid "Your most typical day was <0/>."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Rhythm.svelte
+msgid "The faint dots are a sample of readings from across your year, by time of day. The bright line is that one day. If your year were one day, it would look like this."
+msgstr ""
+
+#. 0: shownText(columnWidth(scale), view.unit); 1: view.unitLabel; 2: shownText(fav.value ?? 0, view.unit)
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "Each column is {0} {1} wide, as tall as the count of readings in it. The bright column holds {2}."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "Each column is one value, as tall as the count of readings that showed it."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "Your glucose's favorite number was <0/>."
+msgstr ""
+
+#. 0.0: numberText(fav.times ?? 0)
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "It came up <0>{0} times</0>, more than any other number. <1/> The dots are a sample of your readings."
+msgstr ""
+
+#. 0: time
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "at {0}"
+msgstr ""
+
+#. 0: shownText(example.value, view.unit); 1: view.unitLabel; 2: time
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "Like {0} {1} at {2}: the same digits as the time."
+msgstr ""
+
+#. 0: shownText(example.value, view.unit); 1: view.unitLabel; 2: time
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "Like {0} {1} at {2}: the hour, then the tens of minutes."
+msgstr ""
+
+#. 0.0: numberText(match.count ?? 0)
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "Your glucose matched the clock <0>{0} times</0>."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "<0/> Each bright dot is one of them, at its time of day."
+msgstr ""
+
+#. 0.0: clockText(startMinute, view.hour12); 0.1: clockText((startMinute + 60) % 1440, view.hour12); 0: weekdayDateText(parseIsoDate(flat.date))
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "Your flattest hour: <0>{0} to {1}</0> on {0}."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "In that hour, your glucose moved only <0/>. That is almost as flat as a sensor can see."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "Each dot is one carb entry, stacked by size."
+msgstr ""
+
+#. 0: numberText(per)
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "Each dot is about {0} carb entries, stacked by size."
+msgstr ""
+
+#. 0.0: numberText(carbs.grams ?? 0)
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "Your favorite carb number was <0>{0} g</0>."
+msgstr ""
+
+#. 0.0: numberText(carbs.times ?? 0); 0: per === 1 ? "Each dot is one carb entry, stacked by size." \\: `Each dot is about ${numberText(per)} carb entries, stacked by size.`
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "You entered it <0>{0} times</0>. {0}"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "Each dot is one dose you gave, stacked by size."
+msgstr ""
+
+#. 0: numberText(per)
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "Each dot is about {0} doses you gave, stacked by size."
+msgstr ""
+
+#. 0.0: decimalText(dose.units ?? 0, 2)
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "Your signature dose was <0>{0} units</0>."
+msgstr ""
+
+#. 0.0: numberText(dose.times ?? 0); 0: per === 1 ? "Each dot is one dose you gave, stacked by size." \\: `Each dot is about ${numberText(per)} doses you gave, stacked by size.`
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "You gave it <0>{0} times</0>, more than any other dose. {0}"
+msgstr ""
+
+#. 0: name; 1: numberText(held.ml)
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "{0}, {1} mL"
+msgstr ""
+
+#. 0: name
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "That is more than {0} holds."
+msgstr ""
+
+#. 0: name
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "That fills {0}."
+msgstr ""
+
+#. 0: percent; 1: name
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "That fills about {0}% of {1}."
+msgstr ""
+
+#. 0.0: numberText(ml, 1)
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "All year, your insulin came to <0>{0} mL</0>."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "<0/> It is <1/> units of insulin."
+msgstr ""
+
+#. 0: landmark; 1: towerText(landmarkMetres)
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "{0}, {1} m"
+msgstr ""
+
+#. 0.0: towerText(metres)
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "Stacked 1 mm each, your readings would stand <0>{0} m</0> tall."
+msgstr ""
+
+#. 0: landmark; 1: numberText(t.readings ?? 0)
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "That is taller than {0}. All {1} of them, one on top of the next."
+msgstr ""
+
+#. 0.0: compactText(steps.total ?? 0)
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "You walked <0>{0} steps</0> this year."
+msgstr ""
+
+#. 0: numberText(steps.km ?? 0); 1: route.phrase; 2: numberText(steps.routeKm ?? 0)
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "That is about {0} km, more than {1} ({2} km). Each dot is one day, placed by how far you walked to that day. Larger dots are days with more steps."
+msgstr ""
+
+#. 0.0: numberText(zones.count ?? rows.length)
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "Your glucose went to <0>{0} time zones</0> with you."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "Each dot is a reading, in the time zone you were in that day. Your sensor kept up all the way."
+msgstr ""
+
+#. 0.0: compactText(beats.total ?? 0)
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "Your watch counted about <0>{0} heartbeats</0> this year."
+msgstr ""
+
+#. 0.0: numberText(beats.perReading ?? 0)
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "In the hours with heart rate data, that is about <0>{0} beats</0> from one glucose reading to the next. Here they are."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/WrappedNotice.svelte
+msgid "<0/> Back to the dashboard"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your readings"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your sensors and sites"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your doses and meals"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your loop"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Who gave the insulin"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your best day"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your longest time in range"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your full days in range"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your best month"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your best hour"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your best weekday"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your most typical day"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your type"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Steady meals"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Insulin before meals"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Walks after meals"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your favorite number"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "The number you never saw"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Repeated digits"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Glucose that matched the date"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Glucose that matched the clock"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Noon and midnight"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Five in a row"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your milestone reading"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your flattest hour"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your favorite carb number"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your signature dose"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your insulin by volume"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your readings, stacked"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your steps"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your time zones"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your heartbeats"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your best night"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your calmest hour"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your loop's busiest night"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "How you grew"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Coming back from lows"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your devices"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your card"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "The Night Owl"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "The Early Bird"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "The Weekend Rider"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "The Steady Hand"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "The Planner"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "The Walker"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "The Climber"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your nights are your steadiest hours."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your mornings are your steadiest hours."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your weekends are your steadiest days."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your glucose stayed calm through the year."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "You gave insulin before you ate, meal after meal."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "You often went for a walk after you ate."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Your time in range went up through the year."
+msgstr ""
+
+#. 0: whole; 1: hourText(0, hour12); 2: hourText(6, hour12)
+#. 0: whole; 1: hourText(6, hour12); 2: hourText(10, hour12)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0}% in range from {1} to {2}"
+msgstr ""
+
+#. 0: whole
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0}% of nights in range from start to end"
+msgstr ""
+
+#. 0: hourText(value, hour12)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Calmest hour: {0}"
+msgstr ""
+
+#. 0: whole
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0}% in range on weekends"
+msgstr ""
+
+#. 0: whole
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0}% in range on weekdays"
+msgstr ""
+
+#. 0: whole
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0}% in range over the year"
+msgstr ""
+
+#. 0: tenth
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Glucose variability (CV): {0}%"
+msgstr ""
+
+#. 0: whole
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "A pre-bolus for {0}% of meals"
+msgstr ""
+
+#. 0: whole
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Insulin typically {0} minutes before a meal"
+msgstr ""
+
+#. 0: whole
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0}% of the meals with enough readings stayed in range"
+msgstr ""
+
+#. 0: whole
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "A walk after {0}% of meals"
+msgstr ""
+
+#. 0: whole
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0}% in range in your first 90 days"
+msgstr ""
+
+#. 0: whole
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0}% in range in your last 90 days"
+msgstr ""
+
+#. 0: n
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0}+ min"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Christ the Redeemer"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Niagara Falls"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Big Ben"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+#: src/lib/components/wrapped/slides/names.svelte.ts
+#: src/lib/components/wrapped/slides/names.svelte.ts
+#: src/lib/components/wrapped/slides/names.svelte.ts
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Sydney"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Canberra"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Melbourne"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Brisbane"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Cairns"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Perth"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Auckland"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Wellington"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Cape Reinga"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Bluff"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "London"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Brighton"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Edinburgh"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Land's End"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "John o' Groats"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Saint-Jean"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Santiago"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Paris"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Rome"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Lisbon"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Berlin"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+#: src/lib/components/wrapped/slides/names.svelte.ts
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "New York"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Boston"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Chicago"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Springer Mountain"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Katahdin"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Los Angeles"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Toronto"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Montreal"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Vancouver"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Tokyo"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Osaka"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Seoul"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Busan"
+msgstr ""
+
+#. 0: glucoseText(180, unit); 1: label
+#. 0: glucoseText(250, unit); 1: label
+#: src/lib/components/wrapped/slides/names.svelte.ts
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Time above {0} {1}"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Glucose variability (CV)"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "AID app"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Sensors"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Doses you gave"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Loop changes"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Loop insulin at night"
+msgstr ""
+
+#. 0: numberText(slide.sharedWork?.nightLoopPercent ?? 0)
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "{0}%"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Best day"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Longest run in range"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Full days in range"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Best month"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Golden hour"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Your day"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Most typical day"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Meals with a pre-bolus"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Favorite number"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Date matches"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Clock matches"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Noon matched midnight"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Milestone reading"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Flattest hour"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Favorite carb number"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Signature dose"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Readings, stacked"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Time zones"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Heartbeats"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Best night"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Calmest hour"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Busiest loop night"
+msgstr ""
+
+#. 0: numberText(growth?.from ?? 0, digits); 1: numberText(growth?.to ?? 0, digits)
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "{0}% to {1}%"
+msgstr ""
+
+#. 0: glucoseText(70, view.unit); 1: unit
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
+msgid "Back above {0} {1}"
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "In range, your glucose hit every number <0>but one</0>."
+msgstr ""
+
+#. 0: shownText(all.lo, view.unit); 1: shownText(all.hi, view.unit); 2: view.unitLabel; 3: numberText(never.of ?? 0); 4: numberText(never.seen ?? 0)
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "From {0} to {1} {2}, there are {3} values. You got {4} of them. <0/> never came up. Each column is one value near it, as tall as the count of readings that showed it. The dots are a sample of your readings."
+msgstr ""
+
+#. 0.0: numberText(match.count ?? 0)
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "Your glucose hit the date <0>{0} times</0>."
+msgstr ""
+
+#. 0: shownText(match.example?.value ?? 0, view.unit); 1: view.unitLabel; 2: dayMonthText(example); 3: example.getDate(); 4: example.getMonth() + 1
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "Like {0} {1} on {2}: day {3}, month {4}. Each dot is one day of your year, a month to a row. The bright ones are the days it happened."
+msgstr ""
+
+#. 0: numberText(milestone.nth ?? 0); 1: weekdayDateText(at)
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "Reading number {0} came at <0/> on {1}."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "It was <0/>."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "Your glucose read the same both ways <0><0/> times</0>."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "<0/> came up <1/> times."
+msgstr ""
+
+#. 0: shownText(columnWidth(scale), view.unit); 1: view.unitLabel
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "Each column is {0} {1} wide, as tall as the count of readings in it. The bright part of a column is the readings that read the same from each end."
+msgstr ""
+
+#. 0: view.unitLabel
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "Each column is one value in {0}, as tall as the count of readings that showed it. The bright columns are the values that read the same from each end."
+msgstr ""
+
+#. 0: formatList(labels.slice(0, 2).map((v) => shownText(v, view.unit)))
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "Like {0}. <0/>"
+msgstr ""
+
+#. 0: shownText(columnWidth(scale), view.unit); 1: view.unitLabel
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "Each column is {0} {1} wide, as tall as the count of readings in it. The bright part of a column is the readings with the same digit two times."
+msgstr ""
+
+#. 0: view.unitLabel
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "Each column is one value in {0}, as tall as the count of readings that showed it. The bright columns are the values with the same digit two times."
+msgstr ""
+
+#. 0: numberText(example.length ?? 0); 1: shownText(example.value ?? 0, view.unit); 2: view.unitLabel; 3: clockText(example.minute ?? 0, view.hour12); 4: weekdayDateText(dateOfDay(view, example.day))
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "The longest: {0} readings at {1} {2}, from {3} on {4}."
+msgstr ""
+
+#. 0.0: numberText(five.count ?? 0)
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "Five readings in a row, all the same. <0>{0} times</0>."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "Each bright dash is a run of readings with no change, at its time of day. <0/>"
+msgstr ""
+
+#. 0: hourText(0, view.hour12); 1: glucoseText(NOON.lo, view.unit); 2: glucoseText(NOON.hi, view.unit); 3: view.unitLabel
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "At {0}, {1} to {2} {3}"
+msgstr ""
+
+#. 0: hourText(12, view.hour12)
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "At {0}"
+msgstr ""
+
+#. 0.0: numberText(noon.count ?? 0)
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "On <0>{0} days</0>, noon matched midnight."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "Each dot is one day, placed by its readings at midnight and at noon. On the bright ones, the two were the same."
 msgstr ""

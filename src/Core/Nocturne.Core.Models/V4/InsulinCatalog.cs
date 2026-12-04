@@ -1,9 +1,11 @@
+using System.Text.RegularExpressions;
+
 namespace Nocturne.Core.Models.V4;
 
 /// <summary>
 /// Static catalog of known insulin formulations with default pharmacokinetic properties.
 /// </summary>
-public static class InsulinCatalog
+public static partial class InsulinCatalog
 {
     /// <summary>The entry a person picks for an insulin the catalogue does not hold; it names no formulation.</summary>
     public const string CustomId = "custom";
@@ -68,4 +70,53 @@ public static class InsulinCatalog
     /// <returns>A read-only list of <see cref="InsulinFormulation"/> records in the given category.</returns>
     public static IReadOnlyList<InsulinFormulation> GetByCategory(InsulinCategory category) =>
         _formulations.Where(f => f.Category == category).ToList();
+
+    /// <summary>
+    /// The formulation a free-text insulin name ("Tresiba®U100", "NovoLog®", "Basaglar KwikPen")
+    /// holds, by an id or an alias whose words are in the name as whole words, in order, whatever the
+    /// case. Only an id or an alias names a formulation: the other words of a name do not, as
+    /// "Insulin" is in every generic name and "Humulin" is both Humulin R and Humulin N. Ids are tried
+    /// before aliases, the longest id first, so "HumalogU200" is Humalog U200 and not Humalog. A premix
+    /// ("Humalog Mix75/25") holds its rapid-acting brand's name but not its curve, so a name holding
+    /// "mix" matches nothing, as does <see cref="CustomId"/>.
+    /// </summary>
+    /// <returns>The formulation, or <c>null</c> when the catalogue holds none for the name.</returns>
+    public static InsulinFormulation? MatchName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Contains("mix", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var words = WordsOf(name);
+        return _namings.Where(n => HoldsInOrder(words, n.Words)).Select(n => n.Formulation).FirstOrDefault();
+    }
+
+    private static readonly IReadOnlyList<(InsulinFormulation Formulation, string[] Words)> _namings =
+    [
+        .. _formulations
+            .Where(f => f.Id != CustomId)
+            .OrderByDescending(f => f.Id.Length)
+            .Select(f => (f, f.Id.Split('-'))),
+        .. _formulations
+            .SelectMany(f => f.Aliases.Select(alias => (f, WordsOf(alias)))),
+    ];
+
+    private static string[] WordsOf(string name) =>
+        InsulinNameWordBreak().Split(ConcentrationHyphen().Replace(name, string.Empty));
+
+    private static bool HoldsInOrder(string[] words, string[] run) =>
+        Enumerable.Range(0, words.Length)
+            .Any(i => words.Skip(i).Take(run.Length).SequenceEqual(run, StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Breaks a name into words at every mark that is not a letter or digit, and around a
+    /// concentration written onto the brand or the pen ("HumalogU200", "HumalogU200KwikPen").
+    /// </summary>
+    [GeneratedRegex(@"[^\p{L}\p{N}]+|(?<=\p{L})(?=U\d{2,3}(?!\d))|(?<=U\d{2,3})(?=\p{L})")]
+    private static partial Regex InsulinNameWordBreak();
+
+    /// <summary>
+    /// The hyphen of a concentration written "U-500", which the ids hold as one word.
+    /// </summary>
+    [GeneratedRegex(@"(?<=\b[Uu])-(?=\d)")]
+    private static partial Regex ConcentrationHyphen();
 }

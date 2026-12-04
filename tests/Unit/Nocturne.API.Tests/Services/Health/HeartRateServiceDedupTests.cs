@@ -5,6 +5,7 @@ using Nocturne.API.Services.Health;
 using Nocturne.Infrastructure.Data.Repositories.Health;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Legacy;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -53,8 +54,8 @@ public class HeartRateServiceDedupTests
     {
         var (service, context) = CreateService();
 
-        await service.CreateHeartRatesAsync([Bucket("prelude-hr-5m-1000", 60)]);
-        await service.CreateHeartRatesAsync([Bucket("prelude-hr-5m-1000", 72)]);
+        await service.CreateHeartRatesAsync([Bucket("prelude-hr-5m-1000", 60)], WriteOrigin.Live);
+        await service.CreateHeartRatesAsync([Bucket("prelude-hr-5m-1000", 72)], WriteOrigin.Live);
 
         var rows = await context.HeartRates.AsNoTracking().ToListAsync();
         rows.Should().ContainSingle();
@@ -68,13 +69,13 @@ public class HeartRateServiceDedupTests
         bool deletedByUser, int expectedRows)
     {
         var (service, context) = CreateService();
-        await service.CreateHeartRatesAsync([Bucket("prelude-hr-5m-1000", 60)]);
+        await service.CreateHeartRatesAsync([Bucket("prelude-hr-5m-1000", 60)], WriteOrigin.Live);
         var row = await context.HeartRates.SingleAsync();
         row.DeletedAt = DateTime.UtcNow;
         context.Entry(row).Property<bool>("DeletedByUser").CurrentValue = deletedByUser;
         await context.SaveChangesAsync();
 
-        await service.CreateHeartRatesAsync([Bucket("prelude-hr-5m-1000", 72)]);
+        await service.CreateHeartRatesAsync([Bucket("prelude-hr-5m-1000", 72)], WriteOrigin.Live);
 
         var rows = await context.HeartRates.IgnoreQueryFilters().AsNoTracking().ToListAsync();
         rows.Should().HaveCount(expectedRows);
@@ -97,14 +98,14 @@ public class HeartRateServiceDedupTests
     public async Task Resync_of_a_deleted_record_keyed_by_id_is_skipped_or_revived_without_a_second_row(bool deletedByUser)
     {
         var (service, context) = CreateService();
-        await service.CreateHeartRatesAsync([GlookoShaped(60)]);
+        await service.CreateHeartRatesAsync([GlookoShaped(60)], WriteOrigin.Live);
         var row = await context.HeartRates.SingleAsync();
         row.DeletedAt = DateTime.UtcNow;
         context.Entry(row).Property<bool>("DeletedByUser").CurrentValue = deletedByUser;
         await context.SaveChangesAsync();
         context.ChangeTracker.Clear();
 
-        var written = await service.CreateHeartRatesAsync([GlookoShaped(72)]);
+        var written = await service.CreateHeartRatesAsync([GlookoShaped(72)], WriteOrigin.Live);
 
         var stored = await context.HeartRates.IgnoreQueryFilters().AsNoTracking().SingleAsync();
         stored.Id.Should().Be(Guid.Parse(GlookoId));
@@ -141,7 +142,7 @@ public class HeartRateServiceDedupTests
         await context.SaveChangesAsync();
         context.ChangeTracker.Clear();
 
-        await service.CreateHeartRatesAsync([Bucket("prelude-hr-5m-1000", 72)]);
+        await service.CreateHeartRatesAsync([Bucket("prelude-hr-5m-1000", 72)], WriteOrigin.Live);
 
         var rows = await context.HeartRates.IgnoreQueryFilters().AsNoTracking().ToListAsync();
         rows.Should().HaveCount(2);
@@ -154,7 +155,7 @@ public class HeartRateServiceDedupTests
     {
         var (service, context) = CreateService();
 
-        await service.CreateHeartRatesAsync([Bucket("a", 60), Bucket("b", 80)]);
+        await service.CreateHeartRatesAsync([Bucket("a", 60), Bucket("b", 80)], WriteOrigin.Live);
 
         (await context.HeartRates.AsNoTracking().ToListAsync()).Should().HaveCount(2);
     }

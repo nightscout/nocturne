@@ -8,11 +8,14 @@ import {
   type GoalRecordEntry,
   type GoalView,
 } from "@nocturne/api-client";
+import { formatCalendarDate } from "#lib/components/calendar/calendar-date.js";
 import { scopeLabels } from "#lib/constants/scope-labels.svelte.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import {
   bg,
   bgLabel,
+  bgRange,
+  bgText,
   formatLocale,
   formatMediumDate,
 } from "#lib/utils/formatting.js";
@@ -38,11 +41,6 @@ function written(value: number, places: number): string {
   return value.toLocaleString(formatLocale(), { minimumFractionDigits: places, maximumFractionDigits: places });
 }
 
-/** A glucose value in mg/dL as a number in the reader's unit, through the app's glucose conversion and at its places. */
-function glucose(mgdl: number): string {
-  return written(bg(mgdl), glucosePlaces());
-}
-
 /** The goal's terms: its fact's unit and its value. */
 type FiguredGoal = Pick<GoalView, "unit" | "value">;
 
@@ -52,7 +50,7 @@ type FiguredGoal = Pick<GoalView, "unit" | "value">;
  * which keeps a figure of 69.6% from reading as a goal of 70%.
  */
 function valueNumber(goal: FiguredGoal, value: number): string {
-  return isGlucose(goal) ? glucose(value) : written(value, placesOf(value));
+  return isGlucose(goal) ? bgText(value) : written(value, placesOf(value));
 }
 
 /** The unit as the page writes it after a number. */
@@ -78,13 +76,11 @@ export function figureParts(goal: FiguredGoal, value: number): { value: string; 
  * and day: a date read as an instant shows the day before to a reader west of UTC.
  */
 export function dueDate(dueOn: string): string {
-  const [year, month, day] = dueOn.slice(0, 10).split("-").map(Number);
-  return new Intl.DateTimeFormat(formatLocale(), {
+  return formatCalendarDate(dueOn.slice(0, 10), formatLocale(), {
     year: "numeric",
     month: "short",
     day: "numeric",
-    timeZone: "UTC",
-  }).format(Date.UTC(year, month - 1, day));
+  });
 }
 
 type RuledGoal = FiguredGoal & Pick<GoalView, "comparison" | "dueOn">;
@@ -107,9 +103,9 @@ function ruleInSentence(goal: RuledGoal): string {
 function countedRange(goal: Pick<GoalView, "range">): string | null {
   const low = goal.range?.low;
   const high = goal.range?.high;
-  if (low != null && high != null) return `${glucose(low)}-${glucose(high)} ${bgLabel()}`;
-  if (high != null) return `under ${glucose(high)} ${bgLabel()}`;
-  if (low != null) return `over ${glucose(low)} ${bgLabel()}`;
+  if (low != null && high != null) return bgRange(low, high);
+  if (high != null) return `under ${bgText(high)} ${bgLabel()}`;
+  if (low != null) return `over ${bgText(low)} ${bgLabel()}`;
   return null;
 }
 
@@ -135,7 +131,7 @@ function amount(goal: Pick<GoalView, "unit">, size: number): string {
     const shown = bg(size);
     return shown === 0
       ? `less than ${written(10 ** -places, places)} ${bgLabel()}`
-      : `${written(shown, places)} ${bgLabel()}`;
+      : `${bgText(size)} ${bgLabel()}`;
   }
   const number = written(size, placesOf(size));
   const unit = unitWords(goal);

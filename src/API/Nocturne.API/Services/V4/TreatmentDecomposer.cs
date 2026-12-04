@@ -496,19 +496,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         || string.Equals(treatment.EventType, TreatmentTypes.Smb, StringComparison.OrdinalIgnoreCase)
         || string.Equals(treatment.EventType, TreatmentTypes.AutomaticBolus, StringComparison.OrdinalIgnoreCase);
 
-    private static V4Models.TreatmentInsulinContext? ToInsulinContext(V4Models.PatientInsulin? insulin)
-        => insulin is null
-            ? null
-            : new V4Models.TreatmentInsulinContext
-            {
-                PatientInsulinId = insulin.Id,
-                InsulinName = insulin.Name,
-                Dia = insulin.Dia,
-                Peak = insulin.Peak,
-                Curve = insulin.Curve,
-                Concentration = insulin.Concentration,
-            };
-
     private static V4Models.ProfileActivation BuildProfileActivation(Treatment treatment, Guid? correlationId)
     {
         var isEffective = EffectiveProfileSwitch.Is(treatment);
@@ -2149,7 +2136,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             if (context is null && !primaryRead)
             {
-                primary = ToInsulinContext(await _insulinRepo.GetPrimaryBolusInsulinAsync(ct));
+                primary = await _insulinRepo.GetPrimaryBolusInsulinAsync(ct) is { } insulin
+                    ? V4Models.TreatmentInsulinContext.From(insulin)
+                    : null;
                 primaryRead = true;
             }
 

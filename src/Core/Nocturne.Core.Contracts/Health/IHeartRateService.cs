@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Contracts.Health;
@@ -69,11 +70,13 @@ public interface IHeartRateService
     Task<HeartRate?> GetHeartRateByIdAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Create new heart rate records with WebSocket broadcasting
+    /// Create new heart rate records with WebSocket broadcasting.
+    /// A <see cref="WriteOrigin.Backfill"/> create is not broadcast.
     /// </summary>
     /// <returns>Created records with assigned IDs</returns>
     Task<IEnumerable<HeartRate>> CreateHeartRatesAsync(
         IEnumerable<HeartRate> heartRates,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default
     );
 

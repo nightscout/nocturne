@@ -640,6 +640,30 @@ public class StatusServiceTests
     }
 
     [Fact]
+    public async Task GetLastModifiedAsync_SettingsStampIsTheNewestRow_ADeletedOneIncluded()
+    {
+        var older = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+        var newest = new DateTime(2026, 11, 2, 0, 0, 0, DateTimeKind.Utc);
+        var dbName = $"nocturne_lastmod_{Guid.NewGuid()}";
+        await using var context = TestDbContextFactory.CreateInMemoryContext(dbName);
+        context.TenantId = SettableTenantAccessor.DefaultTenantId;
+        var live = new SettingsEntity { Id = Guid.CreateVersion7(), Key = "live" };
+        var deleted = new SettingsEntity { Id = Guid.CreateVersion7(), Key = "deleted" };
+        context.Settings.AddRange(live, deleted);
+        await context.SaveChangesAsync();
+        deleted.DeletedAt = newest;
+        await context.SaveChangesAsync();
+        live.SysUpdatedAt = older;
+        deleted.SysUpdatedAt = newest;
+        await context.SaveChangesAsync();
+        var service = CreateStatusService(_configuration, context, dbName);
+
+        var result = await service.GetLastModifiedAsync();
+
+        result.Settings.Should().Be(newest, "a delete moves the collection's stamp, as upstream's isValid: false does");
+    }
+
+    [Fact]
     public async Task GetLastModifiedAsync_ShouldReturnTimestampsForAllCollections()
     {
         // Arrange
@@ -1621,7 +1645,6 @@ public class StatusServiceTests
                 Key = "test-setting",
                 Value = "{}",
                 SysUpdatedAt = now.AddHours(-6),
-                SrvModified = now.AddHours(-6),
             }
         );
 

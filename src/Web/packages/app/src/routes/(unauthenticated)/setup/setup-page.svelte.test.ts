@@ -450,9 +450,9 @@ describe("setup units step", () => {
     await expect.element(mmolCard()).toHaveAttribute("aria-checked", "true");
     await expect.element(mgdlCard()).toHaveAttribute("aria-checked", "false");
     await expect.element(mmolCard()).toHaveTextContent(/6\.1\s*mmol\/L/);
-    await expect.element(mmolCard()).toHaveTextContent(/3\.9-10 mmol\/L/);
+    await expect.element(mmolCard()).toHaveTextContent(/3\.9–10\.0 mmol\/L/);
     await expect.element(mgdlCard()).toHaveTextContent(/110\s*mg\/dL/);
-    await expect.element(mgdlCard()).toHaveTextContent(/70-180 mg\/dL/);
+    await expect.element(mgdlCard()).toHaveTextContent(/70–180 mg\/dL/);
     expect(unitsAnswer.asked).toContainEqual({ locale: navigator.language, fromNightscout: false });
   });
 

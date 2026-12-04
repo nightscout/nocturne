@@ -2,6 +2,7 @@ using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 
 namespace Nocturne.API.Services.Health;
@@ -48,8 +49,9 @@ public class StepCountService(
 
     public Task<IEnumerable<StepCount>> CreateStepCountsAsync(
         IEnumerable<StepCount> stepCounts,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default
-    ) => _series.CreateAsync(stepCounts, cancellationToken);
+    ) => _series.CreateAsync(stepCounts, origin, cancellationToken);
 
     public Task<StepCount?> UpdateStepCountAsync(
         string id,

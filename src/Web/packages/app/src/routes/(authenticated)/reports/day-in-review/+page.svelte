@@ -25,8 +25,9 @@
   import Filter from "@lucide/svelte/icons/funnel";
   import X from "@lucide/svelte/icons/x";
   import { getDayInReviewData } from "./data.remote";
-  import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { formatGlucoseValue, formatLongDate, getUnitLabel, time } from "#lib/utils/formatting.js";
+  import { formatGmi } from "#lib/utils/a1c-formatting.js";
+  import { formatLongDate, time } from "#lib/utils/formatting.js";
+  import { glucoseFigure, glucoseSpan, percentFigure } from "./day-figures.js";
   import {
     getRowTypeStyle,
     mergeTreatmentRows,
@@ -94,10 +95,6 @@
 
   // Format date for display
   const dateDisplay = $derived(formatLongDate(currentDate));
-
-  // Get units preference
-  const units = $derived(glucoseUnits.current);
-  const unitLabel = $derived(getUnitLabel(units));
 
   // Merge boluses and carb intakes into a single timeline using existing utility
   const treatmentRows = $derived(
@@ -336,33 +333,45 @@
         <div class="grid grid-cols-2 @lg:grid-cols-4 gap-x-6 gap-y-3 text-sm">
             <div>
               <div class="text-muted-foreground">Mean</div>
-              <div class="font-medium tabular-nums">{formatGlucoseValue(basicStats?.mean ?? 0, units)} {unitLabel}</div>
+              <div class="font-medium tabular-nums">
+                {glucoseFigure(basicStats, "mean")}
+              </div>
             </div>
 
             <div>
               <div class="text-muted-foreground">Median</div>
-              <div class="font-medium tabular-nums">{formatGlucoseValue(basicStats?.median ?? 0, units)} {unitLabel}</div>
+              <div class="font-medium tabular-nums">
+                {glucoseFigure(basicStats, "median")}
+              </div>
             </div>
 
             <div>
               <div class="text-muted-foreground">Std dev</div>
-              <div class="font-medium tabular-nums">{formatGlucoseValue(basicStats?.standardDeviation ?? 0, units)} {unitLabel}</div>
+              <div class="font-medium tabular-nums">
+                {glucoseFigure(basicStats, "standardDeviation")}
+              </div>
             </div>
 
             <div>
               <div class="text-muted-foreground">CV</div>
-              <div class="font-medium tabular-nums">{analysis?.glycemicVariability?.coefficientOfVariation?.toFixed(1) ?? "–"}%</div>
+              <div class="font-medium tabular-nums">
+                {percentFigure(
+                  analysis?.glycemicVariability?.coefficientOfVariation
+                )}
+              </div>
             </div>
 
             <div>
               <div class="text-muted-foreground">Range</div>
               <div class="font-medium tabular-nums">
-                {formatGlucoseValue(basicStats?.min ?? 0, units)} – {formatGlucoseValue(basicStats?.max ?? 0, units)} {unitLabel}
+                {glucoseSpan(basicStats)}
               </div>
             </div>
             <div>
               <div class="text-muted-foreground">GMI</div>
-              <div class="font-medium tabular-nums">{analysis?.gmi?.value ? `${analysis.gmi.value.toFixed(1)}%` : '–'}</div>
+              <div class="font-medium tabular-nums">
+                {formatGmi(analysis?.gmi?.value)}
+              </div>
             </div>
 
             <div>

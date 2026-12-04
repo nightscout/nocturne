@@ -3,7 +3,7 @@
   import TextureSwatch from "./print/TextureSwatch.svelte";
   import type { Snippet } from "svelte";
   import { cn } from "@nocturne/ui/utils";
-  import { glucoseValue, type GlucoseUnits } from "./format.js";
+  import { glucoseEdges, glucoseValue, type GlucoseUnits } from "./format.js";
   import type { ChartLabels } from "./labels.js";
   import type { LegendToggle } from "./options.js";
   import SystemEventIcon from "./icons/SystemEventIcon.svelte";
@@ -43,6 +43,8 @@
 
   interface Props {
     glucoseUnits: GlucoseUnits;
+    /** The regional format the glucose edges are written in. */
+    locale: string;
     labels: ChartLabels;
     /** Laid out for paper: event icons print in ink and the paper-only keys show. */
     printing?: boolean;
@@ -145,6 +147,7 @@
     targetLow = null,
     targetHigh = null,
     glucoseUnits,
+    locale,
     labels,
     printing = false,
   }: Props = $props();
@@ -160,7 +163,7 @@
       ? null
       : targetHigh == null || targetHigh === targetLow
         ? String(bg(targetLow))
-        : `${bg(targetLow)}–${bg(targetHigh)}`
+        : glucoseEdges(targetLow, targetHigh, glucoseUnits, locale)
   );
 </script>
 
@@ -265,7 +268,7 @@
   class="flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs @md:gap-4 @md:text-sm text-muted-foreground pt-2"
 >
   <!-- Glucose range indicators -->
-  {@render glucoseRangeIndicator("bg-glucose-in-range", labels.inRange, `${bg(lowThreshold)}–${bg(highThreshold)}`)}
+  {@render glucoseRangeIndicator("bg-glucose-in-range", labels.inRange, glucoseEdges(lowThreshold, highThreshold, glucoseUnits, locale))}
   {#if glucoseData.some((d) => d.sgv > veryHighThreshold)}
     {@render glucoseRangeIndicator("bg-glucose-very-high", labels.veryHigh, `>${bg(veryHighThreshold)}`)}
   {/if}

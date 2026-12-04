@@ -41,4 +41,17 @@ public record TreatmentInsulinContext
     /// Insulin concentration in units per mL at delivery time (e.g., 100, 200).
     /// </summary>
     public int Concentration { get; init; } = 100;
+
+    /// <summary>
+    /// The snapshot of <paramref name="insulin"/> a record takes when it is written.
+    /// </summary>
+    public static TreatmentInsulinContext From(PatientInsulin insulin) => new()
+    {
+        PatientInsulinId = insulin.Id,
+        InsulinName = insulin.Name,
+        Dia = insulin.Dia,
+        Peak = insulin.Peak,
+        Curve = insulin.Curve,
+        Concentration = insulin.Concentration,
+    };
 }

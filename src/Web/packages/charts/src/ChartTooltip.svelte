@@ -6,6 +6,7 @@
     formatCarbDisplay,
     formatClockTime,
     formatInsulinDisplay,
+    glucoseEdges,
     glucoseUnitLabel,
     glucoseValue,
   } from "./format.js";
@@ -69,7 +70,7 @@
   const targetValue = (low: number, high: number) => {
     const range =
       high !== low
-        ? `${glucoseValue(low, ctx.glucoseUnits)}–${glucoseValue(high, ctx.glucoseUnits)}`
+        ? glucoseEdges(low, high, ctx.glucoseUnits, ctx.format.locale)
         : glucoseValue(low, ctx.glucoseUnits);
     return `${range} ${glucoseUnitLabel(ctx.glucoseUnits)}`;
   };

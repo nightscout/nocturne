@@ -217,6 +217,7 @@ public class ActivityController : ControllerBase
             // ActivityService handles document processing, routing, and broadcasting
             var result = await _activityService.CreateActivitiesAsync(
                 activityList,
+                WriteOrigin.Live,
                 cancellationToken
             );
 
@@ -347,7 +348,7 @@ public class ActivityController : ControllerBase
             throw new RecreationBlockedException(
                 nameof(Activity), RecreationBlockedException.LegacyIdIdentity(activity.Id!));
 
-        var created = await _activityService.CreateActivitiesAsync([activity], cancellationToken);
+        var created = await _activityService.CreateActivitiesAsync([activity], WriteOrigin.Live, cancellationToken);
         return created.FirstOrDefault() is { } saved
             ? Ok(saved)
             : throw new InvalidOperationException("An error occurred while saving the activity");

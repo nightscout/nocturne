@@ -585,16 +585,19 @@ public sealed class WellKnownControllerTests
             .BeEquivalentTo(Scope.ValidRequestScopes);
     }
 
-    [Fact]
-    public async Task Openid_configuration_advertises_the_one_response_mode_authorize_uses()
+    [Theory]
+    [InlineData("/.well-known/openid-configuration")]
+    [InlineData("/.well-known/oauth-authorization-server")]
+    public async Task Discovery_advertises_the_one_response_mode_authorize_uses(string discoveryPath)
     {
-        using var discovery = await GetDiscoveryDocumentAsync(
-            "/.well-known/openid-configuration"
-        );
+        using var discovery = await GetDiscoveryDocumentAsync(discoveryPath);
 
         StringsOf(discovery, "response_modes_supported")
             .Should()
-            .Equal(["query"], "the code is returned in the query of the redirect URI");
+            .Equal(
+                ["query"],
+                "the code is returned in the query of the redirect URI; an absent member means query and fragment"
+            );
     }
 
     [Fact]
