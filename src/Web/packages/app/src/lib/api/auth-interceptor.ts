@@ -53,7 +53,7 @@ class AuthInterceptorState {
     // categories, so a 401 on an unshared one is expected and must not bounce the viewer to
     // login — they have no account to sign into. Mirrors the guest-session exemption above. A
     // public year-in-review viewer has no account on the instance either.
-    if (isAnonymousHost(window.location.host, this.baseDomain)) {
+    if (isAnonymousHost(window.location.hostname, this.baseDomain)) {
       return;
     }
 
