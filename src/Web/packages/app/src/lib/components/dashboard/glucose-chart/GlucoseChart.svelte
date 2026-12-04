@@ -25,7 +25,7 @@
 
   // Shell & tracks
   import GlucoseChartShell from "./GlucoseChartShell.svelte";
-  import { BasalTrack, SwimLaneTrack, ThresholdRules, GlucoseTrack, PredictionTrack, IobCobTrack, DeviceEventMarkers, SystemEventMarkers, TrackerMarkers, BgCheckMarkers, ChartHighlight, ChartTooltip } from "@nocturne/charts";
+  import { BasalTrack, SwimLaneTrack, ThresholdRules, TemporaryTargetTrack, GlucoseTrack, PredictionTrack, IobCobTrack, DeviceEventMarkers, SystemEventMarkers, TrackerMarkers, BgCheckMarkers, ChartHighlight, ChartTooltip } from "@nocturne/charts";
   import { openDayInReview } from "./day-in-review";
 
   import ChartEntryActions from "./ChartEntryActions.svelte";
@@ -89,6 +89,7 @@
         () => engine.glucoseData,
         {
           iobData: () => engine.iobData,
+          noInsulinActionTime: () => engine.noInsulinActionTime,
           cobData: () => engine.cobData,
           basalData: () => engine.basalData,
         },
@@ -148,6 +149,7 @@
     <BasalTrack />
     <SwimLaneTrack />
     <ThresholdRules />
+    <TemporaryTargetTrack />
     <GlucoseTrack
       lineColorMode={chartLineColorMode.current}
       lineColor={chartLineColor.current}
@@ -196,6 +198,7 @@
         highThreshold={engine.thresholds.high}
         lowThreshold={engine.thresholds.low}
         iob={inspection.context.iob}
+        noInsulinActionTime={inspection.context.noInsulinActionTime}
         cob={inspection.context.cob}
         basalRate={inspection.context.basalRate}
         scheduledBasalRate={inspection.context.scheduledBasalRate}
@@ -225,6 +228,7 @@
         profileName={inspection.context.profileName}
         activityStates={inspection.context.activityStates}
         iob={inspection.context.iob}
+        noInsulinActionTime={inspection.context.noInsulinActionTime}
         isStaleBasal={inspection.context.isStaleBasal}
         dataSource={inspection.context.dataSource}
         glucoseData={engine.glucoseData}
@@ -251,6 +255,7 @@
         carbMealPeriod={inspection.context.nearbyCarbs?.mealPeriod}
         carbDataSource={inspection.context.nearbyCarbs?.dataSource}
         iob={inspection.context.iob}
+        noInsulinActionTime={inspection.context.noInsulinActionTime}
         cob={inspection.context.cob}
         glucoseValue={inspection.glucosePoint.sgv}
         glucoseData={engine.glucoseData}

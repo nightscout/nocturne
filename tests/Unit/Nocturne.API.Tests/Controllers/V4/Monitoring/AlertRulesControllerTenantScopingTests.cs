@@ -13,7 +13,6 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Monitoring;
@@ -107,15 +106,15 @@ public class AlertRulesControllerTenantScopingTests
             new TenantMembershipRepository(factory, AccountLinkRoutes.Off),
             new SubjectRepository(factory, AccountLinkRoutes.Off),
             new AlertRepository(factory),
-            new AlertRuleRepository(factory),
-            MockTenantAccessor.Create(tenantId).Object,
+            new AlertRuleRepository(factory, TimeProvider.System),
+            SettableTenantAccessor.Resolved(tenantId),
             Mock.Of<IAlertReferenceService>(),
             Mock.Of<IAlertDeliveryService>(),
             Mock.Of<IRuleScopeClassifier>(),
             new NoConditionIssues(),
             Mock.Of<ISecretEncryptionService>(),
             Rearms.Unannounced(),
-            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>()),
+            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
     }
 

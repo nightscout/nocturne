@@ -19,7 +19,7 @@ namespace Nocturne.API.Tests.Integration;
 /// second must wait on the first and then replace its row; without the session locks it misses the
 /// uncommitted row, inserts, and fails a unique index once the first commits.
 /// </summary>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class SleepSessionUpsertConcurrencyTests : ApiIntegrationTestBase
 {
@@ -155,7 +155,7 @@ public class SleepSessionUpsertConcurrencyTests : ApiIntegrationTestBase
                 await transaction.CommitAsync();
                 return result;
             });
-            return (firstResult, await secondTask!.WaitAsync(TimeSpan.FromSeconds(30)));
+            return (firstResult, await secondTask!.WaitAsync(Eventually.DefaultPatience));
         }
         finally
         {
@@ -163,7 +163,7 @@ public class SleepSessionUpsertConcurrencyTests : ApiIntegrationTestBase
             {
                 try
                 {
-                    await secondTask.WaitAsync(TimeSpan.FromSeconds(30));
+                    await secondTask.WaitAsync(Eventually.DefaultPatience);
                 }
                 catch (Exception ex)
                 {

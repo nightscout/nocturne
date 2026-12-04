@@ -110,6 +110,20 @@ public class ConnectorPropertyAttribute : Attribute
     /// </summary>
     public bool SendsRecords { get; set; }
 
+    /// <summary>
+    ///     Whether the connector sends this value in a request header, which holds it to
+    ///     <see cref="Utilities.ConnectorHeaderValue"/>.
+    /// </summary>
+    public bool SentInHeader { get; set; }
+
+    /// <summary>
+    ///     Whether the value is bound without the spaces, tabs and line breaks around it
+    ///     (<see cref="Utilities.ConnectorHeaderValue.Trim"/>). <see cref="SentInHeader"/> implies it.
+    ///     Set alone on a value the connector sends in a header that no person types, so no save
+    ///     refuses it.
+    /// </summary>
+    public bool TrimmedWhenBound { get; set; }
+
     public string GetKeyName() => Key.ToString();
 
     /// <summary>

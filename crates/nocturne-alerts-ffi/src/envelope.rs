@@ -21,8 +21,10 @@ use nocturne_alerts_core::eval::{Env, eval_node};
 use nocturne_alerts_core::excursion::{ExcursionTracker, TrackerState, TrackerStateKind};
 use nocturne_alerts_core::facts::{self, ContextFact, RuleConditions};
 use nocturne_alerts_core::leaf_identity::nodes_with_paths;
+use nocturne_alerts_core::lifecycle::Lifecycle;
 use nocturne_alerts_core::model::{ConditionKind, Container, Node, parse_payload};
 use nocturne_alerts_core::paths::{AUTO_RESOLVE_ROOT, node_child_path};
+use nocturne_alerts_core::supersession::Supersession;
 use nocturne_alerts_core::sustained::{TimerOp, TimerState, TimerStore};
 use nocturne_alerts_core::wall_clock::references_wall_clock;
 
@@ -115,6 +117,10 @@ struct EvaluateRequest {
     tracker: Option<WireTracker>,
     #[serde(default)]
     include_leaves: bool,
+    /// The relation and the open set an opening reads (engine-semantics.md
+    /// §6.5.6); absent or null, no rule is silent.
+    #[serde(default)]
+    supersession: Option<Supersession>,
 }
 
 #[derive(Deserialize)]
@@ -140,6 +146,20 @@ pub(crate) struct WireTracker {
     /// next held evaluation.
     #[serde(default)]
     held_since: Option<DateTime<Utc>>,
+    /// The open excursion's lifecycle (engine-semantics.md §6.5); dropped on
+    /// restore while no excursion is open.
+    #[serde(default)]
+    acknowledged_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    snoozed_until: Option<DateTime<Utc>>,
+    #[serde(default)]
+    snooze_count: u32,
+    #[serde(default)]
+    silenced_since: Option<DateTime<Utc>>,
+    #[serde(default)]
+    renotify_count: u32,
+    #[serde(default)]
+    renotify_from: Option<DateTime<Utc>>,
 }
 
 impl WireTracker {
@@ -161,6 +181,26 @@ impl WireTracker {
         if let Some(at) = self.held_since {
             check_timestamp(at, "tracker.held_since")?;
         }
+        if let Some(at) = self.acknowledged_at {
+            check_timestamp(at, "tracker.acknowledged_at")?;
+        }
+        if let Some(at) = self.snoozed_until {
+            check_timestamp(at, "tracker.snoozed_until")?;
+        }
+        if let Some(at) = self.silenced_since {
+            check_timestamp(at, "tracker.silenced_since")?;
+        }
+        if let Some(at) = self.renotify_from {
+            check_timestamp(at, "tracker.renotify_from")?;
+        }
+        let lifecycle = Lifecycle {
+            acknowledged_at: self.acknowledged_at,
+            snoozed_until: self.snoozed_until,
+            snooze_count: self.snooze_count,
+            silenced_since: self.silenced_since,
+            renotify_count: self.renotify_count,
+            renotify_from: self.renotify_from,
+        };
         let restored = match TrackerStateKind::from_wire(s) {
             Some(state) => TrackerState {
                 state,
@@ -170,9 +210,11 @@ impl WireTracker {
                 hysteresis_started_at: self.hysteresis_started_at,
                 awaiting_rearm: self.awaiting_rearm,
                 held_since: self.held_since,
+                lifecycle,
             },
             None => TrackerState {
                 held_since: self.held_since,
+                lifecycle,
                 ..TrackerState::recovered(
                     self.active_excursion_ordinal,
                     self.last_excursion_ordinal,
@@ -200,6 +242,7 @@ pub(crate) fn evaluate(request_json: &str) -> Result<Value, String> {
     check_timestamp(req.now, "now")?;
 
     let mut state = EngineState::new();
+    state.supersession = req.supersession.unwrap_or_default();
     seed_timers(&mut state.timers, rule.id, &req.timers, &req.not_true)?;
     if let Some(tracker) = &req.tracker {
         tracker.restore(&mut state.tracker, rule.id)?;
@@ -221,7 +264,8 @@ pub(crate) fn evaluate(request_json: &str) -> Result<Value, String> {
 }
 
 /// The tracker after evaluation: empty until the rule has state.
-/// `last_excursion_ordinal` is present once the rule has opened an excursion.
+/// `last_excursion_ordinal` is present once the rule has opened an excursion,
+/// and each lifecycle field once it is set.
 pub(crate) fn tracker_json(tracker: &ExcursionTracker, rule_id: Uuid) -> Value {
     let mut t = Map::new();
     if let Some(s) = tracker.state(rule_id) {
@@ -242,6 +286,7 @@ pub(crate) fn tracker_json(tracker: &ExcursionTracker, rule_id: Uuid) -> Value {
         if let Some(at) = s.held_since {
             t.insert("held_since".into(), format_instant(at).into());
         }
+        s.lifecycle.write(&mut t);
     }
     Value::Object(t)
 }

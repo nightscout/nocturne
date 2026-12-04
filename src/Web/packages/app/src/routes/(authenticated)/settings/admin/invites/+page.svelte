@@ -44,11 +44,16 @@
   const policyQuery = getPolicy();
   const policy = $derived(policyQuery.current);
   let policySaving = $state(false);
-  let policyError = $state<{ field: keyof PlatformPolicyUpdate; message: string } | null>(null);
+  /** The policy switches this page sets. The policy also has members that are not switches. */
+  type PolicySwitch = keyof Pick<
+    PlatformPolicyUpdate,
+    "allowOwnerSlugChange" | "restrictTeamCreationToAdmins"
+  >;
+  let policyError = $state<{ field: PolicySwitch; message: string } | null>(null);
   let ownerSlugChange = $derived(policy?.allowOwnerSlugChange ?? false);
   let restrictTeamCreation = $derived(policy?.restrictTeamCreationToAdmins ?? false);
 
-  async function savePolicy(field: keyof PlatformPolicyUpdate, value: boolean) {
+  async function savePolicy(field: PolicySwitch, value: boolean) {
     policySaving = true;
     policyError = null;
     try {

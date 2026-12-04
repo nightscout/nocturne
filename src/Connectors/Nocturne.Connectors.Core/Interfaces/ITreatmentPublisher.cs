@@ -47,20 +47,24 @@ public interface ITreatmentPublisher
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestTreatmentTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The newest record <paramref name="source"/> has stored of the one treatment type
     /// <paramref name="type"/> lands as, or <c>null</c> when it has stored none. Unlike
-    /// <see cref="GetLatestTreatmentTimestampAsync(string, CancellationToken)"/>, which answers
+    /// <see cref="GetLatestTreatmentTimestampAsync(string, DateTime, CancellationToken)"/>, which answers
     /// for every treatment type at once, a sibling type's newer record cannot stand in for it.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="type"/> is not a treatment type.</exception>
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestTreatmentTimestampAsync(
         SyncDataType type,
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -94,8 +98,9 @@ public interface ITreatmentPublisher
     /// comes back.
     /// </summary>
     /// <remarks>
-    /// A treatment stored only as a state span (an override, a temporary target) is never written
-    /// again: there is no stored row to compare it with.
+    /// A changed override or temporary target is written onto its state span in place, which settles
+    /// the spans around it. One whose span was stored with no fingerprint of the source is taken as
+    /// it stands. A stored profile switch is never written again.
     /// </remarks>
     /// <returns>How many were written, or null when the write failed.</returns>
     Task<int?> PublishRecentTreatmentsAsync(

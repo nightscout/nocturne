@@ -11,11 +11,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Controllers.V4.Health;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Audit;
-using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Health.GoogleHealth;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -27,7 +25,6 @@ using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Health;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -36,8 +33,7 @@ using Nocturne.Infrastructure.Data.Repositories.Health;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
-using Nocturne.Core.Models.Authorization;
+using Npgsql;
 
 namespace Nocturne.API.Tests.Health.GoogleHealth;
 
@@ -69,7 +65,7 @@ public class GoogleHealthTests : IDisposable
         await db.SaveChangesAsync();
         var services = new ServiceCollection();
         services.AddSingleton(db.AsFactory());
-        services.AddSingleton(Mock.Of<ITenantAccessor>());
+        services.AddSingleton<ITenantAccessor>(new SettableTenantAccessor());
         services.AddLogging();
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<IGoogleHealthWorkStore, GoogleHealthWorkRepository>();
@@ -383,8 +379,8 @@ public class GoogleHealthTests : IDisposable
         try
         {
             await coordinator.ReportAsync(tenant, GoogleHealthSyncPhase.Reading);
-            Assert.False(await coordinator.QueueAsync(tenant, 4, default).WaitAsync(TimeSpan.FromSeconds(5)));
-            await coordinator.ReportAsync(tenant, GoogleHealthSyncPhase.Integrating).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(await coordinator.QueueAsync(tenant, 4, default).WaitAsync(Eventually.DefaultPatience));
+            await coordinator.ReportAsync(tenant, GoogleHealthSyncPhase.Integrating).WaitAsync(Eventually.DefaultPatience);
             Assert.Equal(GoogleHealthSyncPhase.Integrating, (await coordinator.ProgressAsync(tenant, default))!.Phase);
         }
         finally { await operation!.DisposeAsync(); }
@@ -1521,6 +1517,74 @@ public class GoogleHealthTests : IDisposable
         Assert.False(store.Secrets.ContainsKey("refreshToken"));
     }
 
+    private async Task<(GoogleHealthService Service, InMemoryGoogleHealthGrantHolders Holders)> ServiceRefusingASecondAccountAsync(
+        List<string>? revoked = null, TestConnectorStore? store = null)
+    {
+        store ??= new TestConnectorStore();
+        var accounts = 0;
+        var holders = new InMemoryGoogleHealthGrantHolders();
+        var handler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"openid {{GoogleHealthClient.MetricsScope}}"}"""),
+            "/v1/userinfo" => Json($$"""{"sub":"account-{{store.ArmSecretsReadFailureOnAccount(++accounts)}}"}"""),
+            "/revoke" => Revoked(request, revoked ?? []),
+            _ => Json("{}")
+        });
+        var service = Service(store, handler, Guid.NewGuid(), holders: holders);
+        await ConnectAsync(service);
+        await service.DisconnectAsync(Guid.NewGuid(), default);
+        return (service, holders);
+    }
+
+    [Fact]
+    public async Task A_failed_release_of_the_hold_on_an_unstored_grant_does_not_hide_why_the_sign_in_was_refused()
+    {
+        var (service, holders) = await ServiceRefusingASecondAccountAsync();
+        holders.ReleaseFailure = new NpgsqlException("connection refused");
+
+        var error = await Assert.ThrowsAsync<GoogleHealthException>(() => ConnectAsync(service));
+
+        Assert.Equal("account_mismatch", error.Message);
+    }
+
+    [Fact]
+    public async Task A_down_store_behind_the_connectors_view_while_releasing_the_hold_does_not_hide_why_the_sign_in_was_refused()
+    {
+        var store = new TestConnectorStore();
+        var (service, _) = await ServiceRefusingASecondAccountAsync(store: store);
+        store.SecretsReadFailure = new ConnectorStoreUnavailableException(
+            "connection refused", new NpgsqlException("connection refused"));
+
+        var error = await Assert.ThrowsAsync<GoogleHealthException>(() => ConnectAsync(service));
+
+        Assert.Equal("account_mismatch", error.Message);
+    }
+
+    [Fact]
+    public async Task A_hold_that_cannot_be_recorded_does_not_keep_an_unstored_grant_live_or_hide_the_refusal()
+    {
+        var revoked = new List<string>();
+        var (service, holders) = await ServiceRefusingASecondAccountAsync(revoked);
+        revoked.Clear();
+        holders.ReleaseFailure = new GoogleHealthGrantHolderNotRecordedException(Guid.NewGuid());
+
+        var error = await Assert.ThrowsAsync<GoogleHealthException>(() => ConnectAsync(service));
+
+        Assert.Equal("account_mismatch", error.Message);
+        Assert.Single(revoked);
+    }
+
+    [Theory]
+    [InlineData(typeof(NullReferenceException))]
+    [InlineData(typeof(TimeoutException))]
+    public async Task A_defect_releasing_the_hold_on_an_unstored_grant_reaches_the_caller(Type defect)
+    {
+        var (service, holders) = await ServiceRefusingASecondAccountAsync();
+        holders.ReleaseFailure = (Exception)Activator.CreateInstance(defect)!;
+
+        await Assert.ThrowsAsync(defect, () => ConnectAsync(service));
+    }
+
     [Fact]
     public async Task A_grant_the_cancelled_callback_never_stored_is_revoked()
     {
@@ -1666,7 +1730,7 @@ public class GoogleHealthTests : IDisposable
         var failedTenant = Guid.NewGuid();
         var failedStore = new TestConnectorStore { FailTokenSaves = true };
         var failed = Service(failedStore, Google(revoked, _ => "shared-account"), failedTenant, holders: holders);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => ConnectAsync(failed));
+        await Assert.ThrowsAsync<NpgsqlException>(() => ConnectAsync(failed));
         Assert.DoesNotContain(failedTenant, holders.Holders.Keys);
         revoked.Clear();
         var other = Service(new TestConnectorStore(), Google(revoked, _ => "shared-account"), Guid.NewGuid(), holders: holders);
@@ -1780,7 +1844,6 @@ public class GoogleHealthTests : IDisposable
     {
         // Every step waits on a signal; this only fails a hang, and a CI runner collecting coverage across
         // the unit assemblies at once can stall the thread pool for seconds.
-        var patience = TimeSpan.FromSeconds(30);
         var scanning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var revoking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseRevoke = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1805,10 +1868,10 @@ public class GoogleHealthTests : IDisposable
         var store = new TestConnectorStore();
         var coordinator = InMemoryGoogleHealthCoordinator.Create();
         var tenant = Guid.NewGuid();
-        var service = Service(store, handler, tenant, coordinator, revokeTimeout: patience);
+        var service = Service(store, handler, tenant, coordinator, revokeTimeout: Eventually.DefaultPatience);
         await ConnectAsync(service);
         var preview = service.PreviewAsync(Guid.NewGuid(), default);
-        await scanning.Task.WaitAsync(patience);
+        await scanning.Task.WaitAsync(Eventually.DefaultPatience);
         using var browser = new CancellationTokenSource();
         var disconnect = service.DisconnectAsync(Guid.NewGuid(), browser.Token);
         browser.Cancel();
@@ -1816,8 +1879,8 @@ public class GoogleHealthTests : IDisposable
         var requestId = (await coordinator.DisconnectRequestAsync(tenant, default))!.RequestId;
         try
         {
-            await revoking.Task.WaitAsync(patience);
-            await scanCancelled.Task.WaitAsync(patience);
+            await revoking.Task.WaitAsync(Eventually.DefaultPatience);
+            await scanCancelled.Task.WaitAsync(Eventually.DefaultPatience);
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => preview);
             var status = await service.StatusAsync(default);
             Assert.False(status.Connected);
@@ -1826,8 +1889,8 @@ public class GoogleHealthTests : IDisposable
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.PreviewAsync(Guid.NewGuid(), default));
         }
         finally { releaseRevoke.TrySetResult(); }
-        await disconnect.WaitAsync(patience);
-        await recoveredDisconnect.WaitAsync(patience);
+        await disconnect.WaitAsync(Eventually.DefaultPatience);
+        await recoveredDisconnect.WaitAsync(Eventually.DefaultPatience);
         Assert.False((await service.StatusAsync(default)).IsDisconnecting);
         Assert.False(store.Secrets.ContainsKey("refreshToken"));
         Assert.True(store.Secrets.ContainsKey("accountKey"));
@@ -1854,15 +1917,14 @@ public class GoogleHealthTests : IDisposable
                 default: return Json("{}");
             }
         });
-        var patience = TimeSpan.FromSeconds(30);
         var service = Service(new TestConnectorStore(), handler, Guid.NewGuid(), time: time, revokeTimeout: TimeSpan.FromMinutes(5));
         await ConnectAsync(service);
 
         var disconnect = service.DisconnectAsync(Guid.NewGuid(), default);
-        await revoking.Task.WaitAsync(patience);
+        await revoking.Task.WaitAsync(Eventually.DefaultPatience);
         Assert.False(disconnect.IsCompleted);
         time.Advance(TimeSpan.FromMinutes(5));
-        await disconnect.WaitAsync(patience);
+        await disconnect.WaitAsync(Eventually.DefaultPatience);
 
         var status = await service.StatusAsync(default);
         Assert.False(status.Connected);
@@ -1886,16 +1948,15 @@ public class GoogleHealthTests : IDisposable
                     return Json("{}");
             }
         });
-        var patience = TimeSpan.FromSeconds(30);
         var service = Service(new TestConnectorStore(), handler, Guid.NewGuid(), time: time);
         await ConnectAsync(service);
 
         var preview = service.PreviewAsync(Guid.NewGuid(), default);
-        await reading.Task.WaitAsync(patience);
+        await reading.Task.WaitAsync(Eventually.DefaultPatience);
         Assert.False(preview.IsCompleted);
         time.Advance(TimeSpan.FromMinutes(3));
 
-        var error = await Assert.ThrowsAsync<GoogleHealthException>(() => preview.WaitAsync(patience));
+        var error = await Assert.ThrowsAsync<GoogleHealthException>(() => preview.WaitAsync(Eventually.DefaultPatience));
         Assert.Equal("google_unavailable", error.Message);
         Assert.Equal("preview_timeout", error.Stage);
     }
@@ -1929,16 +1990,14 @@ public class GoogleHealthTests : IDisposable
         TimeSpan? revokeTimeout = null)
     {
         var platformOptions = new FixedGoogleHealthPlatformSettings(platform ?? Platform());
-        var tenant = new Mock<ITenantAccessor>();
-        tenant.SetupGet(value => value.IsResolved).Returns(true);
-        tenant.SetupGet(value => value.TenantId).Returns(tenantId);
+        var tenant = SettableTenantAccessor.Resolved(tenantId);
         var http = new HttpClient(handler, false);
         _httpClients.Add(http);
         var oauth = new GoogleHealthAuthTokenProvider(
             http,
             tokenCache ?? new ConnectorTokenCache(),
             new ConnectorServerResolver<GoogleHealthConnectorConfiguration>(null, null, null),
-            tenant.Object,
+            tenant,
             platformOptions,
             NullLogger<GoogleHealthAuthTokenProvider>.Instance,
             Mock.Of<IRetryDelayStrategy>());
@@ -1950,11 +2009,11 @@ public class GoogleHealthTests : IDisposable
             new GoogleHealthClient(http),
             oauth,
             new GoogleHealthSessionStore(store.Configurations, oauth,
-                holders ?? new InMemoryGoogleHealthGrantHolders(), tenant.Object, platformOptions,
+                holders ?? new InMemoryGoogleHealthGrantHolders(), tenant, platformOptions,
                 NullLogger<GoogleHealthSessionStore>.Instance, time ?? TimeProvider.System, revokeTimeout),
             store.Configurations,
             store.Loader,
-            tenant.Object,
+            tenant,
             store.State,
             patientRecords.Object,
             platformOptions,
@@ -1995,6 +2054,19 @@ public class GoogleHealthTests : IDisposable
         public bool FailConfigurationSaves { get; set; }
         public bool FailTokenSaves { get; set; }
         public bool FailActivationWrite { get; set; }
+        public Exception? SecretsReadFailure { get; set; }
+        private int? secretReadsBeforeFailure;
+
+        /// <summary>
+        /// Once the second account is looked up, the read that follows the account check fails with
+        /// <see cref="SecretsReadFailure"/>: the session store's read when it releases the hold.
+        /// </summary>
+        public int ArmSecretsReadFailureOnAccount(int account)
+        {
+            if (account == 2 && SecretsReadFailure is not null) secretReadsBeforeFailure = 1;
+            return account;
+        }
+
         public async Task<bool> EnabledAsync() => (await Loader.LoadForTenantAsync(default)).Enabled;
 
         public InMemoryConnectorStateStore State { get; } = new();
@@ -2010,7 +2082,7 @@ public class GoogleHealthTests : IDisposable
                     It.IsAny<CancellationToken>()))
                 .Callback<string, JsonDocument, string?, CancellationToken>((_, document, _, _) =>
                 {
-                    if (FailConfigurationSaves) throw new InvalidOperationException("configuration store unavailable");
+                    if (FailConfigurationSaves) throw new NpgsqlException("configuration store unavailable");
                     Store(ConnectorEnabledKey.CarryOver(
                         document.RootElement.GetRawText(), configuration?.RootElement.GetRawText() ?? "{}"));
                     OnSave?.Invoke();
@@ -2026,13 +2098,18 @@ public class GoogleHealthTests : IDisposable
                 .Returns<string, CancellationToken>((_, ct) =>
                 {
                     ct.ThrowIfCancellationRequested();
+                    if (secretReadsBeforeFailure-- == 0 && SecretsReadFailure is { } failure)
+                    {
+                        SecretsReadFailure = null;
+                        return Task.FromException<Dictionary<string, string>>(failure);
+                    }
                     return Task.FromResult(new Dictionary<string, string>(secrets, StringComparer.OrdinalIgnoreCase));
                 });
             void RecordSecrets(Dictionary<string, string> values, CancellationToken ct, bool invalidatesCaches)
             {
                 ct.ThrowIfCancellationRequested();
                 if (FailTokenSaves && values.ContainsKey("refreshToken"))
-                    throw new InvalidOperationException("secret store unavailable");
+                    throw new NpgsqlException("secret store unavailable");
                 secrets = new Dictionary<string, string>(values, StringComparer.OrdinalIgnoreCase);
                 if (invalidatesCaches) OnSave?.Invoke();
             }
@@ -2054,7 +2131,7 @@ public class GoogleHealthTests : IDisposable
                 .Callback<string, DateTime?, DateTime?, string?, DateTime?, bool?, CancellationToken>(
                     (_, attempt, success, error, errorAt, healthy, _) =>
                     {
-                        if (FailActivationWrite && healthy == true) throw new InvalidOperationException("health store unavailable");
+                        if (FailActivationWrite && healthy == true) throw new NpgsqlException("health store unavailable");
                         if (response is null) return;
                         if (attempt is not null) response.LastSyncAttempt = attempt;
                         if (success is not null) response.LastSuccessfulSync = success;
@@ -2131,6 +2208,7 @@ public class GoogleHealthTests : IDisposable
     /// <summary>The tenant <paramref name="db"/> is on, read live, as the writer's scope accessor reads it.</summary>
     private static ITenantAccessor TenantOf(NocturneDbContext db)
     {
+        // A mock because the answer is read from the context on each call, and the test repins the context.
         var tenant = new Mock<ITenantAccessor>();
         tenant.SetupGet(a => a.TenantId).Returns(() => db.TenantId);
         return tenant.Object;

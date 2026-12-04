@@ -46,7 +46,7 @@ public class LegacyTreatmentRoundTripTests : IDisposable
 
     public LegacyTreatmentRoundTripTests()
     {
-        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, SqliteNpgsqlJson.Translate);
+        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
         _context = _db.CreateContext();
 
         IAuditContext caller = new AuditContext
@@ -102,6 +102,7 @@ public class LegacyTreatmentRoundTripTests : IDisposable
             tempBasalRepo, bolusRepo, carbRepo, bgCheckRepo, noteRepo, deviceEventRepo, bolusCalcRepo,
             ProfileActivationTestDeps.Repository(_context),
             Mock.Of<IStateSpanService>(),
+            new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);
 
         _service = new TreatmentService(

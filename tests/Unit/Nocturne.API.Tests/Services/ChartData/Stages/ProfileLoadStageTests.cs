@@ -103,12 +103,15 @@ public class ProfileLoadStageTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_WithNoProfiles_UsesDefaultsAndNoTarget()
+    public async Task ExecuteAsync_WithNoProfiles_UsesDefaultThresholdsNoTargetAndNoScheduledRate()
     {
         // Arrange
         _therapySettingsResolver
             .Setup(s => s.HasDataAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
+        _basalRateResolver
+            .Setup(r => r.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((double?)null);
 
         var stage = CreateStage();
         var context = CreateContext();
@@ -124,7 +127,7 @@ public class ProfileLoadStageTests
         result.Thresholds.VeryHigh.Should().Be(250);
         result.Thresholds.TargetLow.Should().BeNull();
         result.Thresholds.TargetHigh.Should().BeNull();
-        result.DefaultBasalRate.Should().Be(1.0);
+        result.DefaultBasalRate.Should().BeNull();
     }
 
     [Theory]

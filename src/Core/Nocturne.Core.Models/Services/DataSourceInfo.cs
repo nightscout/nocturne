@@ -248,6 +248,9 @@ public enum UploaderPlatform
     [JsonStringEnumMemberName("ios")] iOS,
     [JsonStringEnumMemberName("desktop")] Desktop,
     [JsonStringEnumMemberName("web")] Web,
+
+    /// <summary>One app with a build for Android and one for iOS.</summary>
+    [JsonStringEnumMemberName("mobile")] Mobile,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<UploaderCategory>))]

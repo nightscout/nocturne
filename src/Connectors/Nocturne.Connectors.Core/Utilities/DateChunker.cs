@@ -1,3 +1,5 @@
+using Nocturne.Core.Models;
+
 namespace Nocturne.Connectors.Core.Utilities;
 
 public static class DateChunker
@@ -9,7 +11,7 @@ public static class DateChunker
         while (current < to)
         {
             var chunkEnd = current + chunkSize;
-            if (chunkEnd > to) chunkEnd = to;
+            chunkEnd = TimeBounds.Earlier(chunkEnd, to);
             yield return (current, chunkEnd);
             current = chunkEnd;
         }

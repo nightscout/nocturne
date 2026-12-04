@@ -6,7 +6,6 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.Seeding;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Health;
@@ -19,7 +18,6 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Services.Demo.Configuration;
 using Nocturne.Services.Demo.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Seeding;
@@ -63,7 +61,7 @@ public class SampleDataLiveFeedTests : IDisposable
     private async Task StoreAsync(SampleDataTimeline timeline)
     {
         await using var db = await Factory.CreateAsync();
-        await SampleDataTimeline.WriteAsync(db, timeline, _time.GetUtcNow(), CancellationToken.None);
+        await SampleDataTimeline.WriteAsync(db, timeline, CancellationToken.None);
     }
 
     private async Task<SampleDataTimeline?> StoredAsync()
@@ -107,7 +105,7 @@ public class SampleDataLiveFeedTests : IDisposable
             .ReturnsAsync(0);
 
         return new SampleDataLiveFeed(
-            MockTenantAccessor.Create(_tenantId).Object,
+            SettableTenantAccessor.Resolved(_tenantId),
             Factory,
             entries.Object,
             treatments.Object,
@@ -181,6 +179,59 @@ public class SampleDataLiveFeedTests : IDisposable
             .Select(e => (e.Entry.Mills, e.Entry.Sgv))
             .OrderBy(e => e.Mills)
             .Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task A_demo_person_is_carried_on_as_their_archetype_generates()
+    {
+        var rory = DemoArchetypes.Find("rory")!;
+        await StoreAsync(Seeded with { ArchetypeKey = rory.Key });
+        _time.Advance(TimeSpan.FromMinutes(40));
+        var now = _time.GetUtcNow();
+
+        await Feed().AdvanceAsync(null, CancellationToken.None);
+
+        var expected = new DemoDataGenerator(
+                Options.Create(rory.ConfigurationFor(1)),
+                new DemoClock(_time, TimeZoneInfo.FindSystemTimeZoneById(Zone)),
+                NullLogger<DemoDataGenerator>.Instance,
+                NullLoggerFactory.Instance)
+            .ContinueTimeline(Seeded.FirstDay, SeedEnd.UtcDateTime)
+            .TakeWhile(s => s.Utc < now.UtcDateTime)
+            .SelectMany(DemoCoverageSeeds.PrimaryReadings)
+            .Where(e => e.Mills >= Mills(SeedEnd) && e.Mills < Mills(now))
+            .Select(e => (e.Mills, e.Sgv))
+            .OrderBy(e => e.Mills)
+            .ToList();
+
+        expected.Should().NotBeEmpty();
+        _entries.Select(e => (e.Entry.Mills, e.Entry.Sgv)).OrderBy(e => e.Mills).Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task A_quiet_sensor_stays_quiet_as_the_feed_carries_the_person_on()
+    {
+        await StoreAsync(Seeded with { ArchetypeKey = "katie" });
+        _time.Advance(TimeSpan.FromHours(3));
+
+        var cursor = await Feed().AdvanceAsync(null, CancellationToken.None);
+
+        cursor.Should().NotBeNull();
+        _entries.Should().BeEmpty();
+        _statuses.Should().BeEmpty("a person with no loop uploads no loop status");
+        (await StoredAsync())!.WrittenThrough.Should().Be(_time.GetUtcNow().UtcDateTime);
+    }
+
+    [Fact]
+    public async Task A_timeline_naming_no_archetype_the_table_holds_is_dropped()
+    {
+        await StoreAsync(Seeded with { ArchetypeKey = "nobody" });
+        _time.Advance(TimeSpan.FromMinutes(20));
+
+        var cursor = await Feed().AdvanceAsync(null, CancellationToken.None);
+
+        cursor.Should().BeNull();
+        _entries.Should().BeEmpty();
     }
 
     [Fact]
@@ -287,37 +338,15 @@ public class SampleDataLiveFeedTests : IDisposable
     }
 
     [Fact]
-    public async Task The_timeline_round_trips_and_an_unreadable_row_reads_as_none()
+    public async Task The_timeline_round_trips_and_a_rewrite_replaces_it()
     {
         await StoreAsync(Seeded);
         (await StoredAsync()).Should().Be(Seeded);
 
-        await using (var db = await Factory.CreateAsync())
-        {
-            var row = await db.Settings.SingleAsync(s => s.Key == SampleDataTimeline.SettingsKey);
-            row.Value = "not json";
-            await db.SaveChangesAsync();
-        }
+        var advanced = Seeded with { WrittenThrough = Seeded.WrittenThrough.AddMinutes(5), ArchetypeKey = null };
+        await StoreAsync(advanced);
 
-        (await StoredAsync()).Should().BeNull();
-    }
-
-    [Fact]
-    public void The_timeline_row_is_reserved_from_the_settings_collection()
-    {
-        SettingsKeys.IsReserved(SampleDataTimeline.SettingsKey).Should().BeTrue();
-    }
-
-    [Fact]
-    public void The_feed_is_registered_only_when_configured()
-    {
-        static IConfiguration Config(string? value) => new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { [SampleDataLiveFeed.EnabledKey] = value })
-            .Build();
-
-        SampleDataLiveFeed.IsEnabled(Config(null)).Should().BeFalse();
-        SampleDataLiveFeed.IsEnabled(Config("false")).Should().BeFalse();
-        SampleDataLiveFeed.IsEnabled(Config("true")).Should().BeTrue();
+        (await StoredAsync()).Should().Be(advanced);
     }
 
     private List<string> Snapshot() =>

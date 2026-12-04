@@ -26,6 +26,7 @@ export interface ChartLabels {
 	automatic: string;
 	override: string;
 	overrides: string;
+	temporaryTarget: string;
 	profile: string;
 	activity: string;
 	sleep: string;

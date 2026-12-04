@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "name": "smart-snooze-off",
+  "description": "with smart snooze off a lapse ends the snooze without asking for its conditions or reading the trend",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "condition_met": true
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:00:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 5,
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": false,
+            "conditions": [
+              {
+                "type": "threshold",
+                "threshold": {
+                  "operator": "<",
+                  "value": 80
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:05:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": false,
+            "conditions": [
+              {
+                "type": "threshold",
+                "threshold": {
+                  "operator": "<",
+                  "value": 80
+                }
+              }
+            ]
+          }
+        },
+        "readings": [
+          {
+            "at": "2026-01-05T11:54:00Z",
+            "mgdl": 50
+          },
+          {
+            "at": "2026-01-05T11:59:00Z",
+            "mgdl": 60
+          },
+          {
+            "at": "2026-01-05T12:04:00Z",
+            "mgdl": 75
+          }
+        ]
+      }
+    }
+  ]
+}

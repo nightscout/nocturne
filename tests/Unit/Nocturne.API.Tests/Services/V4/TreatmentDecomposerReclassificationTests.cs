@@ -42,7 +42,7 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
 
     public TreatmentDecomposerReclassificationTests()
     {
-        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, SqliteNpgsqlJson.Translate, _statements);
+        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, "test", _statements);
         _context = _db.CreateContext();
         _factory = new TestNocturneDbContextFactory(_context);
 
@@ -75,6 +75,7 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         else
         {
             StateSpanMapper.UpdateEntity(entity, span);
+            (entity.EndTimestamp, entity.SupersededById) = (span.EndTimestamp, null);
         }
 
         _context.SaveChanges();

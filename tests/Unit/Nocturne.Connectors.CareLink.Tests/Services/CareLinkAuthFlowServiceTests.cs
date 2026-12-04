@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Connectors.CareLink.Services;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.Connectors.CareLink.Tests.Services;
@@ -145,6 +146,52 @@ public class CareLinkAuthFlowServiceTests
         result!.AccessToken.Should().Be("new-access-token");
         shouldRetry.Should().BeFalse();
         handler.Requests.Count(r => r.Method == HttpMethod.Get && r.Url.Contains("/authorize")).Should().Be(3);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.MultipleChoices, 2)]
+    [InlineData(HttpStatusCode.BadRequest, 1)]
+    public async Task LoginAsync_FollowsALocationOnlyOnA3xx(HttpStatusCode status, int authorizeRequests)
+    {
+        var handler = new CareLinkFakeHandler
+        {
+            CredentialPostUrl = "https://carelink-login.example/login",
+            AuthorizeResponses =
+            [
+                new CareLinkFakeHandler.AuthorizeResponse(
+                    status, "https://carelink-login.example/authorize?step=2", null),
+                new CareLinkFakeHandler.AuthorizeResponse(HttpStatusCode.OK, null,
+                    "<form action=\"https://carelink-login.example/login\">" +
+                    "<input type=\"hidden\" name=\"state\" value=\"abc\"></form>"),
+            ],
+        };
+        using var flow = new CareLinkAuthFlowService(NullLogger.Instance, handler);
+
+        await flow.LoginAsync("user", "pass", "EU", CancellationToken.None);
+
+        handler.Requests.Count(r => r.Method == HttpMethod.Get && r.Url.Contains("/authorize"))
+            .Should().Be(authorizeRequests);
+    }
+
+    [Theory]
+    [InlineData("http:a.example/x")]
+    [InlineData("http:/a.example/x")]
+    public async Task LoginAsync_RedirectWhoseAddressDoesNotParse_EndsTheSignInWithoutNamingIt(string location)
+    {
+        var handler = new CareLinkFakeHandler
+        {
+            AuthorizeResponses = [new CareLinkFakeHandler.AuthorizeResponse(HttpStatusCode.Found, location, null)],
+        };
+        var logger = new ListLogger();
+        using var flow = new CareLinkAuthFlowService(logger, handler);
+
+        var (result, shouldRetry) = await flow.LoginAsync("user", "pass", "EU", CancellationToken.None);
+
+        result.Should().BeNull();
+        shouldRetry.Should().BeFalse();
+        handler.Requests.Count(r => r.Method == HttpMethod.Get && r.Url.Contains("/authorize")).Should().Be(1);
+        logger.Warnings.Should().ContainSingle(w => w.Contains("302") && w.Contains("did not parse"));
+        logger.Text.Should().NotContain(text => text.Contains("a.example"));
     }
 
     [Fact]

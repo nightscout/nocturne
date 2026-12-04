@@ -25,6 +25,8 @@ export type InspectionDialog =
 
 export interface InspectionContext {
   iob?: number;
+  /** The server's reason `iob` is unknown. */
+  noInsulinActionTime: boolean;
   cob?: number;
   basalRate?: number;
   scheduledBasalRate?: number;
@@ -77,6 +79,7 @@ export interface PointInspection {
 /** Series data getters needed for context gathering */
 export interface InspectionSeriesData {
   iobData: () => SeriesPoint[];
+  noInsulinActionTime: () => boolean;
   cobData: () => SeriesPoint[];
   basalData: () => ChartBasalPoint[];
 }
@@ -160,8 +163,10 @@ export function createPointInspection(
     const isStale = finders.isStaleBasalTime(time);
 
     context = {
-      iob: iobVal?.value,
-      cob: cobVal?.value,
+      iob: iobVal?.value ?? undefined,
+      noInsulinActionTime:
+        iobVal?.value == null && seriesData.noInsulinActionTime(),
+      cob: cobVal?.value ?? undefined,
       basalRate: basal?.rate ?? basalDelivery?.rate,
       scheduledBasalRate: basal?.scheduledRate,
       basalOrigin: basal?.origin ?? basalDelivery?.origin,

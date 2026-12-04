@@ -47,20 +47,7 @@ public class ActivityDecomposer : IActivityDecomposer
     }
 
     /// <inheritdoc />
-    public ActivityDestination Classify(Activity activity)
-    {
-        var props = activity.AdditionalProperties;
-        if (props != null && props.ContainsKey("bpm"))
-            return ActivityDestination.HeartRate;
-        if (props != null
-            && (props.ContainsKey("metric")
-                || (props.ContainsKey("steps")
-                    && string.Equals(activity.Type, "steps-total", StringComparison.OrdinalIgnoreCase))))
-            return ActivityDestination.StepCount;
-        if (ActivityStateSpanMapper.IsSleepType(activity.Type))
-            return ActivityDestination.SleepSession;
-        return ActivityDestination.StateSpan;
-    }
+    public ActivityDestination Classify(Activity activity) => ActivityRouting.Classify(activity);
 
     /// <summary>
     /// Precedence is mills, <c>timestamp</c>, <c>timeStamp</c>, <c>created_at</c>, then

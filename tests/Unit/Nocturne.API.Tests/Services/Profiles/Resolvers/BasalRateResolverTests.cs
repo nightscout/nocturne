@@ -76,14 +76,14 @@ public class BasalRateResolverTests : IDisposable
     }
 
     [Fact]
-    public async Task ReturnsDefaultWhenNoScheduleExists()
+    public async Task ReturnsNoRateWhenNoScheduleExists()
     {
         _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
             .ReturnsAsync(Array.Empty<BasalSchedule>());
 
         var result = await _sut.GetBasalRateAsync(NoonMills);
 
-        result.Should().Be(1.0);
+        result.Should().BeNull();
     }
 
     [Fact]
@@ -129,15 +129,27 @@ public class BasalRateResolverTests : IDisposable
         }
 
         [Fact]
-        public async Task NoSpans_ReturnsDefaultRateEverywhere()
+        public async Task NoSpans_ReturnsNoRateAnywhere()
         {
             SetupSpans();
 
             var rateAt = await _sut.BuildResolverAsync(MidnightMills, EndOfDayMills);
 
-            rateAt(MidnightMills).Should().Be(1.0);
-            rateAt(MidnightMills + 43_200_000).Should().Be(1.0); // noon
-            rateAt(EndOfDayMills).Should().Be(1.0);
+            rateAt(MidnightMills).Should().BeNull();
+            rateAt(MidnightMills + 43_200_000).Should().BeNull(); // noon
+            rateAt(EndOfDayMills).Should().BeNull();
+        }
+
+        [Fact]
+        public async Task ASpanWhoseProfileHasNoSchedule_HasNoRate()
+        {
+            _repo.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Array.Empty<BasalSchedule>());
+            SetupSpans(new ProfileSpan("Default", MidnightMills, EndOfDayMills, null));
+
+            var rateAt = await _sut.BuildResolverAsync(MidnightMills, EndOfDayMills);
+
+            rateAt(NoonMills).Should().BeNull();
         }
 
         [Fact]
@@ -215,7 +227,7 @@ public class BasalRateResolverTests : IDisposable
             var schedule = MakeSchedule((0, 2.0));
             _repo.Setup(r => r.GetByProfileNameAsync("Profile2", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new[] { schedule });
-            // "Default" is NOT set up — returns null → DefaultBasalRate fallback
+            // "Default" is NOT set up, so it has no schedule.
 
             var spanStart = MidnightMills + 3_600_000;
             SetupSpans(
@@ -225,7 +237,7 @@ public class BasalRateResolverTests : IDisposable
             var rateAt = await _sut.BuildResolverAsync(MidnightMills, EndOfDayMills);
 
             rateAt(spanStart).Should().Be(2.0);      // exactly at start — Profile2 active
-            rateAt(spanStart - 1).Should().Be(1.0);  // one ms before — Default, whose schedule is null → DefaultBasalRate
+            rateAt(spanStart - 1).Should().BeNull(); // one ms before, under Default, which has no schedule
         }
 
         [Fact]
@@ -263,8 +275,8 @@ public class BasalRateResolverTests : IDisposable
                 at < editedVersion.Timestamp ? olderVersion : editedVersion);
         var beforeEdit = NoonMills - 2 * 3_600_000;
 
-        double early;
-        double late;
+        double? early;
+        double? late;
         if (earlyLookupFirst)
         {
             early = await _sut.GetBasalRateAsync(beforeEdit);

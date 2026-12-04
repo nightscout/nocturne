@@ -1,368 +1,169 @@
+import type {} from "@vitest/browser-playwright";
 import { render } from "vitest-browser-svelte";
-import { carbRatioFormat, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { page } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { MetricComparison, PeriodComparison } from "@nocturne/api-client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { page as pageState } from "$app/state";
+import type { CustomReportRunResponse } from "@nocturne/api-client";
+import { applyPreferences, carbRatioFormat, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
-import { GlucoseUnit, PeriodComparisonMetric, TimeZoneUnavailableReason } from "#lib/api/index.js";
-
-let served: PeriodComparison;
-let requested: { units: GlucoseUnit }[];
+import { getTemplateRun } from "#lib/api/report-template-run.remote.js";
 
 vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
   getV4ApiLimits: () => ({ current: { maxDateSpanDays: 366 } }),
 }));
+vi.mock("#lib/api/report-template-run.remote.js", () => ({ getTemplateRun: vi.fn() }));
 
-vi.mock("#lib/api/reports.remote.js", () => ({
-  getReportsComparison: (input: { units: GlucoseUnit }) => {
-    requested.push(input);
-    return remoteQuery(() => served);
-  },
+const urlParams = vi.hoisted(() => ({
+  preset: "custom",
+  aFrom: "2026-09-01",
+  aTo: "2026-09-14",
+  bFrom: "2026-09-15",
+  bTo: "2026-09-28",
+  aLabel: "Before",
+  bLabel: "After",
+  update: (() => {}) as (...args: unknown[]) => void,
 }));
-
-vi.mock("runed/kit", () => ({
-  useSearchParams: () => ({
-    preset: "custom",
-    aFrom: "2026-09-01",
-    aTo: "2026-09-01",
-    bFrom: "2026-09-02",
-    bTo: "2026-09-02",
-    aLabel: "A",
-    bLabel: "B",
-    update: vi.fn(),
-  }),
-}));
-
-vi.mock("#lib/components/reports/TIRStackedChart.svelte", () =>
-  import("#lib/test-stubs/Empty.test-stub.svelte")
-);
+vi.mock("runed/kit", () => ({ useSearchParams: () => urlParams }));
 
 import ComparisonReport from "./ComparisonReport.svelte";
 
-function metric(key: PeriodComparisonMetric, figures: Partial<MetricComparison>): MetricComparison {
-  return { metric: key, valueDecimals: 1, deltaDecimals: 1, ...figures };
-}
+type Row = { metric: string; group: string; label: string; a: number | null; b: number | null; delta: number | null; unit: string; direction?: string; changePercent?: number | null; color?: string };
 
-function comparison(metrics: MetricComparison[], units = GlucoseUnit.MgDl): PeriodComparison {
+const USER = { subjectId: "0193b6a0-0000-7000-8000-0000000000c1", name: "Reader" };
+const READER = ["glucose.read", "reports.read"];
+
+let asked: Parameters<typeof getTemplateRun>[0][];
+let rows: Row[];
+let timeZoneUnavailableReason: string | undefined;
+
+function run(): CustomReportRunResponse {
+  const field = (name: string, label: string) => ({ name, label, kind: "text" });
   return {
-    units,
-    periodA: { hasData: true },
-    periodB: { hasData: true },
-    metrics,
-  };
+    spec: { version: 1 },
+    errors: [],
+    result: {
+      spec: { version: 1, title: "Period comparison" },
+      units: "mg/dl",
+      summary: "",
+      warnings: [],
+      timeZoneUnavailableReason,
+      panels: [
+        {
+          id: "comparison",
+          title: "Two periods side by side",
+          kind: "comparison",
+          status: "ok",
+          window: { from: 0, to: 1 },
+          fields: [field("metric", "Figure key"), field("label", "Figure"), field("a", "Before"), field("b", "After"), field("delta", "Change")],
+          rows,
+          summary: "",
+        },
+      ],
+    },
+  } as unknown as CustomReportRunResponse;
 }
 
 async function cells(label: string) {
   const locator = page.getByText(label, { exact: true });
   await expect.element(locator).toBeVisible();
-  const row = locator.element().parentElement!;
-  return Array.from(row.children).map((cell) => cell.textContent?.trim());
+  return Array.from(locator.element().parentElement!.children).map((cell) => cell.textContent?.trim());
 }
 
-async function bar(label: string) {
-  await cells(label);
-  const row = page.getByText(label, { exact: true }).element().parentElement!;
-  const fill = row.children[3].children[1] as HTMLElement;
-  return {
-    flat: fill.classList.contains("w-0.5"),
-    side: fill.classList.contains("right-1/2") ? "down" : fill.classList.contains("left-1/2") ? "up" : "flat",
-    width: fill.style.getPropertyValue("--bar-w"),
-  };
-}
-
-describe("served figures", () => {
-  beforeEach(() => {
-    requested = [];
-    served = comparison([
-      metric(PeriodComparisonMetric.HypoMinutesPerDay, {
-        valueA: 0,
-        valueB: 30,
-        delta: 30,
-        valueDecimals: 0,
-        deltaDecimals: 0,
-      }),
-      metric(PeriodComparisonMetric.HypoEventsPerDay, {
-        valueA: 0.03,
-        valueB: 0.04,
-        delta: 0.01,
-        percentChange: 33.3,
-        valueDecimals: 2,
-        deltaDecimals: 2,
-      }),
-      metric(PeriodComparisonMetric.HyperMinutesPerDay, {
-        valueA: 60,
-        valueB: 60,
-        delta: 0,
-        percentChange: 0,
-        valueDecimals: 0,
-        deltaDecimals: 0,
-      }),
-      metric(PeriodComparisonMetric.HyperEventsPerDay, {
-        valueA: 2,
-        valueB: 2,
-        delta: 0,
-        percentChange: 0,
-        valueDecimals: 2,
-        deltaDecimals: 2,
-      }),
-      metric(PeriodComparisonMetric.Gmi, {
-        valueA: 7.1,
-        valueB: 7.0,
-        delta: -0.06,
-        percentChange: -0.85,
-        deltaDecimals: 2,
-      }),
-    ]);
-  });
-
-  it("shows each metric at the precision the API served it at", async () => {
-    render(ComparisonReport, { today: "2026-09-02" });
-    const duration = await cells("Hypo time / day");
-    expect(duration.slice(1, 3)).toEqual(["0m", "30m"]);
-    expect(duration[4]).toBe("+30m");
-    const events = await cells("Hypo events / day");
-    expect(events.slice(1, 3)).toEqual(["0.03", "0.04"]);
-    expect(events[4]).toBe("+0.01");
-    const gmi = await cells("GMI");
-    expect(gmi.slice(1, 3)).toEqual(["7.1%", "7.0%"]);
-    expect(gmi[4]).toBe("−0.06 pp");
-  });
-
-  it("reads a served zero change as no change", async () => {
-    render(ComparisonReport, { today: "2026-09-02" });
-    expect((await cells("Hyper time / day"))[4]).toBe("±0m");
-    expect((await cells("Hyper events / day"))[4]).toBe("±0");
-    expect(await bar("Hyper events / day")).toMatchObject({ flat: true, width: "0%" });
-  });
-
-  it("draws a bar for a small change the API did not round away", async () => {
-    render(ComparisonReport, { today: "2026-09-02" });
-    expect(await bar("GMI")).toMatchObject({ side: "down", width: `${(0.85 / 60) * 50}%` });
-  });
-
-  it("scales the bar by the served percent change up to the cap", async () => {
-    served = comparison([
-      metric(PeriodComparisonMetric.Gri, { valueA: 40, valueB: 52, delta: 12, percentChange: 30, valueDecimals: 0, deltaDecimals: 0 }),
-      metric(PeriodComparisonMetric.Cv, { valueA: 20, valueB: 50, delta: 30, percentChange: 150 }),
-    ]);
-    render(ComparisonReport, { today: "2026-09-02" });
-    expect(await bar("Glycemic risk index")).toMatchObject({ side: "up", width: "25%" });
-    expect(await bar("Variability (CV)")).toMatchObject({ side: "up", width: "50%" });
-  });
-
-  it("fills the half bar in the change's direction when the API served no percent", async () => {
-    render(ComparisonReport, { today: "2026-09-02" });
-    expect(await bar("Hypo time / day")).toMatchObject({ side: "up", width: "50%" });
-    expect((await cells("Hypo time / day"))[4]).toBe("+30m");
-  });
-
-  it("shows no data and no change for a metric the API served no value for", async () => {
-    served = comparison([
-      metric(PeriodComparisonMetric.HypoMinutesPerDay, { valueB: 0, valueDecimals: 0, deltaDecimals: 0 }),
-      metric(PeriodComparisonMetric.HypoEventsPerDay, { valueB: 0, valueDecimals: 2, deltaDecimals: 2 }),
-    ]);
-    render(ComparisonReport, { today: "2026-09-02" });
-    const duration = await cells("Hypo time / day");
-    expect(duration.slice(1, 3)).toEqual(["No data", "0m"]);
-    expect(duration[4]).toBe("—");
-    const events = await cells("Hypo events / day");
-    expect(events.slice(1, 3)).toEqual(["No data", "0.00"]);
-    expect(events[4]).toBe("—");
-    expect(await bar("Hypo time / day")).toMatchObject({ flat: true, width: "0%" });
-  });
+beforeEach(() => {
+  asked = [];
+  timeZoneUnavailableReason = undefined;
+  rows = [
+    { metric: "inRange", group: "Time in each range", label: "In range", a: 60, b: 65.5, delta: 5.5, unit: "%", direction: "up" },
+    { metric: "lowMinutesPerDay", group: "Overview", label: "Time low per day", a: 0, b: 90, delta: 90, unit: "min", direction: "up" },
+    { metric: "highMinutesPerDay", group: "Overview", label: "Time high per day", a: 60, b: 60, delta: 0, unit: "min", direction: "neither" },
+    { metric: "sd", group: "Variability and risk", label: "Standard deviation", a: 40, b: 38, delta: -2, unit: "mg/dL", direction: "down" },
+    { metric: "icr", group: "Insulin and carbs", label: "Carb ratio", a: 7.04, b: 8, delta: 0.96, unit: "g/U", direction: "up" },
+  ];
+  pageState.data = { user: USER, effectivePermissions: READER };
+  applyPreferences({ glucoseUnits: "mg/dl" });
+  vi.mocked(getTemplateRun).mockImplementation(((input: Parameters<typeof getTemplateRun>[0]) => {
+    asked.push(input);
+    return remoteQuery(run);
+  }) as unknown as typeof getTemplateRun);
 });
 
-describe("grouped comparison rows", () => {
-  const percentRows = [
-    [PeriodComparisonMetric.TirTarget, "Time in range"],
-    [PeriodComparisonMetric.VeryLowPercent, "Time Very Low (%)"],
-    [PeriodComparisonMetric.LowPercent, "Time Low (%)"],
-    [PeriodComparisonMetric.HighPercent, "Time High (%)"],
-    [PeriodComparisonMetric.VeryHighPercent, "Time Very High (%)"],
-    [PeriodComparisonMetric.BasalPercent, "Basal share of insulin"],
-    [PeriodComparisonMetric.CgmActivePercent, "CGM active time"],
-  ] as const;
+afterEach(() => {
+  carbRatioFormat.current = "1:x";
+  glucoseUnits.current = "mg/dl";
+});
 
-  const figureRows = [
-    [PeriodComparisonMetric.Lbgi, "LBGI"],
-    [PeriodComparisonMetric.Hbgi, "HBGI"],
-    [PeriodComparisonMetric.Adrr, "ADRR"],
-    [PeriodComparisonMetric.BolusesPerDay, "Manual boluses / day"],
-    [PeriodComparisonMetric.Icr, "ICR"],
-    [PeriodComparisonMetric.Gri, "Glycemic risk index"],
-    [PeriodComparisonMetric.DaysWithData, "Days with data"],
-    [PeriodComparisonMetric.ReadingsPerDay, "Readings / day"],
-  ] as const;
+describe("the comparison page", () => {
+  it("runs the comparison template over the periods it shows, with their names, in the viewer's unit", async () => {
+    glucoseUnits.current = "mmol";
+    render(ComparisonReport, { today: "2026-09-28" });
 
-  const glucoseRows = [
-    [PeriodComparisonMetric.Mean, "Mean glucose"],
-    [PeriodComparisonMetric.Sd, "Standard deviation"],
-    [PeriodComparisonMetric.Median, "Median glucose"],
-    [PeriodComparisonMetric.Mage, "MAGE"],
-    [PeriodComparisonMetric.Conga, "CONGA"],
-  ] as const;
-
-  const wholeNumbers = [
-    ...glucoseRows.map(([key]) => key),
-    PeriodComparisonMetric.CarbsPerDay,
-    PeriodComparisonMetric.Gri,
-    PeriodComparisonMetric.DaysWithData,
-    PeriodComparisonMetric.ReadingsPerDay,
-    PeriodComparisonMetric.HyperMinutesPerDay,
-    PeriodComparisonMetric.HypoMinutesPerDay,
-  ];
-  const twoDecimals = [
-    PeriodComparisonMetric.Icr,
-    PeriodComparisonMetric.HyperEventsPerDay,
-    PeriodComparisonMetric.HypoEventsPerDay,
-  ];
-
-  const servedDecimals = (key: PeriodComparisonMetric) => {
-    if (key === PeriodComparisonMetric.Gmi) return { valueDecimals: 1, deltaDecimals: 2 };
-    const digits = wholeNumbers.includes(key) ? 0 : twoDecimals.includes(key) ? 2 : 1;
-    return { valueDecimals: digits, deltaDecimals: digits };
-  };
-
-  const rising = (key: PeriodComparisonMetric, from: number, to: number) =>
-    metric(key, {
-      valueA: from,
-      valueB: to,
-      delta: to - from,
-      percentChange: ((to - from) / from) * 100,
-      ...servedDecimals(key),
+    await cells("In range");
+    expect(asked.at(-1)).toEqual({
+      template: "comparison",
+      units: "mmol",
+      periods: { a: { label: "Before", from: "2026-09-01", to: "2026-09-14" }, b: { label: "After", from: "2026-09-15", to: "2026-09-28" } },
     });
-
-  beforeEach(() => {
-    requested = [];
-    served = comparison([
-      ...percentRows.map(([key]) => rising(key, 50, 55)),
-      ...figureRows.map(([key]) => rising(key, 10, 11)),
-      ...glucoseRows.map(([key]) => rising(key, 100, 110)),
-      rising(PeriodComparisonMetric.InsulinPerDay, 44.2, 46.9),
-      rising(PeriodComparisonMetric.BasalPerDay, 20.5, 24.6),
-      rising(PeriodComparisonMetric.CarbsPerDay, 150, 180),
-      rising(PeriodComparisonMetric.HyperMinutesPerDay, 60, 70),
-      rising(PeriodComparisonMetric.HyperEventsPerDay, 2, 3),
-      rising(PeriodComparisonMetric.HypoMinutesPerDay, 60, 70),
-      rising(PeriodComparisonMetric.HypoEventsPerDay, 2, 3),
-      rising(PeriodComparisonMetric.Gmi, 7, 7.5),
-      rising(PeriodComparisonMetric.Cv, 30, 33),
-    ]);
   });
 
-  it("names ADRR in the time zone note when the API carries a reason", async () => {
-    served.timeZoneUnavailableReason = TimeZoneUnavailableReason.NotConfigured;
-    render(ComparisonReport, { today: "2026-09-02" });
+  it("draws each figure for both periods, with minutes as durations and percentages changing in points", async () => {
+    render(ComparisonReport, { today: "2026-09-28" });
+
+    const low = await cells("Time low per day");
+    expect([low[1], low[2], low[4]]).toEqual(["0m", "1h 30m", "+1h 30m"]);
+    expect((await cells("Time high per day"))[4]).toBe("±0m");
+    const inRange = await cells("In range");
+    expect([inRange[1], inRange[2], inRange[4]]).toEqual(["60%", "65.5%", "+5.5 pp"]);
+    const sd = await cells("Standard deviation");
+    expect([sd[1], sd[2], sd[4]]).toEqual(["40 mg/dL", "38 mg/dL", "−2 mg/dL"]);
+  });
+
+  it("writes the carb ratio in the viewer's format", async () => {
+    render(ComparisonReport, { today: "2026-09-28" });
+    const ratio = await cells("Carb ratio");
+    expect([ratio[1], ratio[2]]).toEqual(["1:7.0", "1:8.0"]);
+  });
+
+  it("writes the carb ratio and its change in units per 10 g when the viewer reads it so", async () => {
+    carbRatioFormat.current = "U/10g";
+    render(ComparisonReport, { today: "2026-09-28" });
+    const ratio = await cells("Carb ratio");
+    expect([ratio[1], ratio[2], ratio[4]]).toEqual(["1.42 U/10 g", "1.25 U/10 g", "−0.17 U/10 g"]);
+  });
+
+  it("groups the figures under the report's headings", async () => {
+    render(ComparisonReport, { today: "2026-09-28" });
+    for (const heading of ["Time in each range", "Overview", "Variability and risk", "Insulin and carbs"])
+      await expect.element(page.getByRole("heading", { name: heading })).toBeVisible();
+  });
+
+  it("names ADRR in the time zone note when the run has no time zone", async () => {
+    timeZoneUnavailableReason = "NotConfigured";
+    render(ComparisonReport, { today: "2026-09-28" });
     await expect.element(page.getByText(/average daily risk range \(ADRR\) is not shown/)).toBeVisible();
     await expect.element(page.getByText(/do not have a time zone/)).toBeVisible();
   });
 
-  it("shows no time zone note when the API carries no reason", async () => {
-    render(ComparisonReport, { today: "2026-09-02" });
-    await cells("ADRR");
+  it("shows no time zone note when the run has one", async () => {
+    render(ComparisonReport, { today: "2026-09-28" });
+    await cells("In range");
     await expect.element(page.getByText(/average daily risk range \(ADRR\) is not shown/)).not.toBeInTheDocument();
   });
 
-  it("renders each group heading in order, the overview first", async () => {
-    render(ComparisonReport, { today: "2026-09-02" });
-    await expect.element(page.getByText("Overview", { exact: true })).toBeVisible();
-    const headings = [
-      "Overview",
-      "Range detail",
-      "Variability and risk",
-      "Insulin and carbs",
-      "Data quality",
-    ];
-    for (const h of headings) {
-      await expect.element(page.getByRole("heading", { name: h, level: 3 })).toBeVisible();
-    }
-    const tops = headings.map((h) => page.getByText(h, { exact: true }).element().getBoundingClientRect().top);
-    expect(tops).toEqual([...tops].sort((x, y) => x - y));
-  });
-
-  it("shows every served row for both periods with a change", async () => {
-    render(ComparisonReport, { today: "2026-09-02" });
-    for (const [, label] of [...percentRows, ...figureRows, ...glucoseRows]) {
-      const row = await cells(label);
-      expect(row[1], `${label} period A`).not.toBe("No data");
-      expect(row[2], `${label} period B`).not.toBe("No data");
-      expect(row[4], `${label} change`).toMatch(/^\+/);
-    }
-  });
-
-  it("shows the API's per-day insulin unchanged", async () => {
-    render(ComparisonReport, { today: "2026-09-02" });
-    const insulin = await cells("Total insulin / day");
-    expect(insulin.slice(1, 3)).toEqual(["44.2 U", "46.9 U"]);
-    expect(insulin[4]).toBe("+2.7 U");
-    expect((await cells("Basal / day")).slice(1, 3)).toEqual(["20.5 U", "24.6 U"]);
-    expect((await cells("Carbs / day")).slice(1, 3)).toEqual(["150 g", "180 g"]);
-    expect((await cells("ICR")).slice(1, 3)).toEqual(["1:10.0", "1:11.0"]);
-  });
-
-  it("converts a served ICR to units per 10 g from the two decimals the API served", async () => {
-    served = comparison([
-      metric(PeriodComparisonMetric.Icr, {
-        valueA: 7.04,
-        valueB: 8,
-        delta: 0.96,
-        percentChange: 13.6,
-        valueDecimals: 2,
-        deltaDecimals: 2,
-      }),
-    ]);
-    carbRatioFormat.current = "U/10g";
-    try {
-      render(ComparisonReport, { today: "2026-09-02" });
-      expect((await cells("ICR")).slice(1, 3)).toEqual(["1.42 U/10 g", "1.25 U/10 g"]);
-    } finally {
-      carbRatioFormat.current = "1:x";
-    }
-  });
-
-  it("shows glucose rows in the units the API served them in", async () => {
-    served = comparison(
-      [
-        metric(PeriodComparisonMetric.Sd, { valueA: 2.2, valueB: 2.4, delta: 0.2, percentChange: 9 }),
-      ],
-      GlucoseUnit.Mmol
+  it("opens the same periods and names in the builder", async () => {
+    render(ComparisonReport, { today: "2026-09-28" });
+    await expect.element(page.getByRole("link", { name: "Open as custom report" })).toHaveAttribute(
+      "href",
+      "/reports/custom/new?template=comparison&aFrom=2026-09-01&aTo=2026-09-14&aLabel=Before&bFrom=2026-09-15&bTo=2026-09-28&bLabel=After"
     );
-    render(ComparisonReport, { today: "2026-09-02" });
-    const sd = await cells("Standard deviation");
-    expect(sd.slice(1, 3)).toEqual(["2.2 mmol/L", "2.4 mmol/L"]);
-    expect(sd[4]).toBe("+0.2 mmol/L");
   });
 
-  it("asks for glucose in the viewer's unit", async () => {
-    glucoseUnits.current = "mmol";
-    try {
-      render(ComparisonReport, { today: "2026-09-02" });
-      await cells("Standard deviation");
-      expect(requested.at(-1)?.units).toBe(GlucoseUnit.Mmol);
-    } finally {
-      glucoseUnits.current = "mg/dl";
-    }
-  });
-
-  it("shows the personal range row only when the API serves it", async () => {
-    render(ComparisonReport, { today: "2026-09-02" });
-    await cells("Time Very Low (%)");
-    expect(page.getByText("Time in personal range", { exact: true }).elements()).toHaveLength(0);
-  });
-
-  it("shows time in the personal range for both periods when served", async () => {
-    served.metrics = [
-      ...(served.metrics ?? []),
-      metric(PeriodComparisonMetric.PersonalRangePercent, {
-        valueA: 55,
-        valueB: 61.5,
-        delta: 6.5,
-        percentChange: 11.8,
-      }),
-    ];
-    render(ComparisonReport, { today: "2026-09-02" });
-    const row = await cells("Time in personal range");
-    expect(row.slice(1, 3)).toEqual(["55.0%", "61.5%"]);
-    expect(row[4]).toBe("+6.5 pp");
+  it.each([
+    { reader: "without reports.read", data: { user: USER, effectivePermissions: ["glucose.read"] } },
+    { reader: "on a share or guest link", data: { user: null, effectivePermissions: READER } },
+  ])("offers no builder to a reader $reader", async ({ data }) => {
+    pageState.data = data;
+    render(ComparisonReport, { today: "2026-09-28" });
+    await cells("In range");
+    expect(page.getByRole("link", { name: "Open as custom report" }).query()).toBeNull();
   });
 });

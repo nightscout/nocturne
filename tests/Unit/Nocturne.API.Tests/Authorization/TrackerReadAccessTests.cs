@@ -108,7 +108,7 @@ public class TrackerReadAccessTests
                 It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DashboardChartData { TrackerMarkers = [new TrackerMarkerDto()] });
 
-        var controller = new ChartDataController(service.Object, NullLogger<ChartDataController>.Instance)
+        var controller = new ChartDataController(service.Object)
         {
             ControllerContext = new ControllerContext { HttpContext = ContextFor(caller) },
         };

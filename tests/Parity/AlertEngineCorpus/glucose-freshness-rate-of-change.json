@@ -8,10 +8,10 @@
       "name": "rule-1",
       "condition_type": "rate_of_change",
       "condition_params": {
-        "direction": "falling",
-        "rate": 2
+        "schema_version": 2,
+        "operator": "<=",
+        "value": -2
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     }
   ],

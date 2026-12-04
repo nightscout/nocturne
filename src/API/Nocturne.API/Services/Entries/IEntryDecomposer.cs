@@ -63,10 +63,19 @@ internal interface IEntryDecomposer
     /// <param name="origin">Write classification, as for <see cref="DecomposeAsync"/>.</param>
     /// <param name="ct">Cancels the operation.</param>
     /// <returns>
-    /// A <see cref="DecompositionResult"/> with the records created, updated and left unchanged, whose
+    /// An <see cref="InvalidatingDecomposition{TRecord}"/> with the records created, updated and left unchanged, and
+    /// the entries that deleted the reading they name, whose
     /// <see cref="DecompositionResult.CorrelationId"/> is the first entry's. Entries with unrecognised
     /// types are skipped.
     /// </returns>
-    Task<DecompositionResult> DecomposeBatchAsync(
+    Task<InvalidatingDecomposition<Entry>> DecomposeBatchAsync(
         IReadOnlyList<Entry> entries, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// Inserts the rows <paramref name="entries"/> decompose into when none of them is stored yet, mapped and
+    /// attributed to devices as <see cref="DecomposeBatchAsync"/> does, each under a fresh correlation id, with one
+    /// <see cref="WriteOrigin.Backfill"/> bulk create a table.
+    /// </summary>
+    /// <exception cref="ArgumentException">An entry is of a type Nocturne does not store. No row is inserted.</exception>
+    Task ImportSeededAsync(IReadOnlyList<Entry> entries, CancellationToken ct = default);
 }

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
@@ -14,19 +15,12 @@ namespace Nocturne.Connectors.Glooko.Services;
 public class GlookoCredentialVerifier(
     CredentialVerificationTokenProvider<GlookoAuthTokenProvider> tokenProvider,
     IConnectorRegistration<GlookoConnectorConfiguration> registration,
-    IConnectorConfigurationService configService)
+    [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService configService)
     : ConnectorCredentialVerifier<GlookoConnectorConfiguration>(registration, configService)
 {
     public override string ConnectorId => "glooko";
 
-    protected override async Task<ConnectorCredentialVerificationResult> VerifyConfiguredAsync(
-        GlookoConnectorConfiguration config, CancellationToken ct)
-    {
-        var authenticated = await tokenProvider.Provider.VerifyCredentialsAsync(config, ct);
-
-        return authenticated
-            ? ConnectorCredentialVerificationResult.Verified()
-            : ConnectorCredentialVerificationResult.Failed(
-                "Glooko did not accept the sign-in. Check the email, password, and server region.");
-    }
+    protected override Task<ConnectorCredentialVerificationResult> VerifyConfiguredAsync(
+        GlookoConnectorConfiguration config, CancellationToken ct) =>
+        tokenProvider.Provider.VerifyCredentialsAsync(config, ct);
 }

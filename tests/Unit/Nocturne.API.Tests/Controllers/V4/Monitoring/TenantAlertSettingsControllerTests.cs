@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
@@ -120,7 +121,7 @@ public class TenantAlertSettingsControllerTests
             },
             CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
 
         // No never-active window row, no settings upsert.
         await using var db = new NocturneDbContext(options) { TenantId = Tenant };

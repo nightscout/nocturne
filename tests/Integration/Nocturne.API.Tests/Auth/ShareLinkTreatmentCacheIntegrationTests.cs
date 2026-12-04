@@ -21,7 +21,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// <c>count=5</c> reaches the database every time and stands as the control for what row level
 /// security lets the share see.
 /// </remarks>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class ShareLinkTreatmentCacheIntegrationTests : ApiIntegrationTestBase
 {
@@ -39,8 +39,7 @@ public class ShareLinkTreatmentCacheIntegrationTests : ApiIntegrationTestBase
     {
         await base.InitializeAsync();
 
-        await using var conn = new NpgsqlConnection(await GetPostgresConnectionStringAsync());
-        await conn.OpenAsync();
+        await using var conn = await OpenPostgresAsync();
         var (adminId, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, Fixture.TenantId, "Share Admin");
         _admin = AuthTestHelpers.CreateBearerClient(
             Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, adminId));

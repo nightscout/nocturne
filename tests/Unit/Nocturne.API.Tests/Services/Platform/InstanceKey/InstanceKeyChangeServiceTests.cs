@@ -1,32 +1,29 @@
 using System.Text.Json;
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
-using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
-using Nocturne.Core.Models;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Abstractions;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Shared.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.Platform.InstanceKey;
 
@@ -38,12 +35,15 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
     private readonly ISecretEncryptionService _oldKey = Encryption("the-old-instance-key");
     private readonly ISecretEncryptionService _newKey = Encryption("the-new-instance-key");
     private readonly ScanClock _clock = new(new DateTimeOffset(2026, 10, 27, 12, 0, 0, TimeSpan.Zero));
+    // Never moves, so the snapshot never starts its unawaited refresh past the TTL, which would read the
+    // shared connection while the test does.
+    private readonly FakeTimeProvider _snapshotClock = new(new DateTimeOffset(2026, 10, 27, 12, 0, 0, TimeSpan.Zero));
     private readonly SqliteTestDatabase _database = TestDbContextFactory.CreateSqlite();
     private readonly List<Sent> _sent = [];
-    private readonly List<InAppNotificationEntity> _active = [];
+    private readonly List<InAppNotification> _active = [];
     private readonly List<(string UserId, string Type, string SourceId, NotificationArchiveReason Reason)> _archived = [];
     private readonly Dictionary<Guid, string[]> _owners = [];
-    private readonly ListLogger _log = new();
+    private readonly ListLogger<InstanceKeyChangeService> _log = new();
     private ISecretEncryptionService _key;
     private string? _failFor;
     private readonly ServiceProvider _provider;
@@ -64,7 +64,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
 
         var services = new ServiceCollection();
         services.AddSingleton(_database.ContextFactory);
-        services.AddScoped<ITenantAccessor, StubTenantAccessor>();
+        services.AddScoped<ITenantAccessor, SettableTenantAccessor>();
         services.AddScoped(sp => _database.ContextFactory.AsNocturneFactory(sp.GetRequiredService<ITenantAccessor>().TenantId));
         services.AddScoped(_ => owners.Object);
         services.AddScoped(_ => repository.Object);
@@ -72,6 +72,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
             new RecordingNotifications(sp.GetRequiredService<ITenantAccessor>(), this));
         services.AddTransient(_ => _key);
         services.AddTransient<IConnectorConfigurationRepository, ConnectorConfigurationRepository>();
+        services.AddSingleton(TimeProvider.System);
         services.AddScoped<IAlertRuleRepository, AlertRuleRepository>();
         services.AddTransient<UndecryptableSecretScanner>();
         _provider = services.BuildServiceProvider();
@@ -107,7 +108,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
 
         _sent.Should().HaveCount(2).And.OnlyContain(s =>
             s.TenantId == Affected
-            && s.Type == InstanceKeyChangeService.TenantNoticeType
+            && s.Type == InAppNotificationType.SystemInstanceKeyChanged.ToWireString()
             && s.Urgency == NotificationUrgency.Urgent
             && s.SourceId == generation.ToString());
         _sent.Select(s => s.UserId).Should().BeEquivalentTo(OwnersOf(Affected));
@@ -129,7 +130,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
 
         await CreateService().ReconcileAsync(generation, CancellationToken.None);
 
-        var json = InAppNotificationRepository.SerializeMetadata(_sent[0].Metadata)!;
+        var json = InAppNotificationMapper.SerializeMetadata(_sent[0].Metadata)!;
         using var document = JsonDocument.Parse(json);
         document.RootElement.GetProperty("AlertChannels")[0].EnumerateObject().Select(p => p.Name)
             .Should().Equal("ruleId", "ruleName", "destination");
@@ -143,7 +144,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
 
         var affected = _database.ContextFactory.AsNocturneFactory(Affected);
         var found = await new UndecryptableSecretScanner(
-            affected, new ConnectorConfigurationRepository(affected), new AlertRuleRepository(affected), _newKey).ScanTenantAsync(CancellationToken.None);
+            affected, new ConnectorConfigurationRepository(affected), new AlertRuleRepository(affected, TimeProvider.System), _newKey).ScanTenantAsync(CancellationToken.None);
 
         found.AlertChannels.Select(c => (c.RuleName, c.Destination)).Should().Equal(
             ("Bare", ""), ("Mixed", "a.example.com"));
@@ -175,7 +176,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
         var notice = _sent.Should().ContainSingle().Subject;
         notice.Should().Match<Sent>(s => s.UserId == admin.ToString()
             && s.TenantId == Unaffected
-            && s.Type == InstanceKeyChangeService.PlatformNoticeType
+            && s.Type == InAppNotificationType.SystemInstanceKeyChangedPlatform.ToWireString()
             && s.Urgency == NotificationUrgency.Urgent);
         ((IEnumerable<string>)notice.Metadata["PlatformSettings"]).Should().Equal("discord");
     }
@@ -218,8 +219,8 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
         await service.ExecuteTask!;
 
         _archived.Should().BeEquivalentTo(
-            OwnersOf(Affected).Select(o => (o, InstanceKeyChangeService.TenantNoticeType, generation, NotificationArchiveReason.Completed))
-                .Append((admin.ToString(), InstanceKeyChangeService.PlatformNoticeType, generation, NotificationArchiveReason.Completed)));
+            OwnersOf(Affected).Select(o => (o, InAppNotificationType.SystemInstanceKeyChanged.ToWireString(), generation, NotificationArchiveReason.Completed))
+                .Append((admin.ToString(), InAppNotificationType.SystemInstanceKeyChangedPlatform.ToWireString(), generation, NotificationArchiveReason.Completed)));
         (await CheckAsync())!.Outstanding.Should().BeFalse();
 
         _sent.Clear();
@@ -270,7 +271,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
         _sent.Where(s => s.TenantId == Affected).Select(s => s.UserId).Should().BeEquivalentTo(OwnersOf(Affected));
         _sent.Should().OnlyContain(s => s.SourceId == secondChange);
         _archived.Should().BeEquivalentTo(OwnersOf(Unaffected)
-            .Select(o => (o, InstanceKeyChangeService.TenantNoticeType, firstChange, NotificationArchiveReason.Superseded)));
+            .Select(o => (o, InAppNotificationType.SystemInstanceKeyChanged.ToWireString(), firstChange, NotificationArchiveReason.Superseded)));
     }
 
     [Theory]
@@ -341,8 +342,8 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
         _sent.Should().OnlyContain(s => s.TenantId == Affected && s.SourceId == rollback)
             .And.Subject.Select(s => s.UserId).Should().BeEquivalentTo(OwnersOf(Affected), "once per owner");
         _archived.Should().BeEquivalentTo(
-            OwnersOf(Affected).Select(o => (o, InstanceKeyChangeService.TenantNoticeType, newerChange, NotificationArchiveReason.Superseded))
-                .Concat(OwnersOf(Unaffected).Select(o => (o, InstanceKeyChangeService.TenantNoticeType, newerChange, NotificationArchiveReason.Completed))));
+            OwnersOf(Affected).Select(o => (o, InAppNotificationType.SystemInstanceKeyChanged.ToWireString(), newerChange, NotificationArchiveReason.Superseded))
+                .Concat(OwnersOf(Unaffected).Select(o => (o, InAppNotificationType.SystemInstanceKeyChanged.ToWireString(), newerChange, NotificationArchiveReason.Completed))));
         _log.Entries.Should().NotContain(e => e.Message.Contains("two instance keys"));
     }
 
@@ -369,7 +370,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
             _provider,
             new InstanceKeyCheck(root, _key),
             new OwnerNoticeLedger(root),
-            new ActiveTenantSnapshot(new TenantRepository(snapshotContexts ?? root), _clock, NullLogger<ActiveTenantSnapshot>.Instance),
+            new ActiveTenantSnapshot(new TenantRepository(snapshotContexts ?? root), _snapshotClock, NullLogger<ActiveTenantSnapshot>.Instance),
             new TenantMembershipRepository(root, AccountLinkRoutes.Off),
             _clock,
             _log);
@@ -378,7 +379,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
     private static async Task RunAsync(InstanceKeyChangeService service)
     {
         await service.StartAsync(CancellationToken.None);
-        await service.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10));
+        await service.ExecuteTask!.WaitAsync(Eventually.DefaultPatience);
     }
 
     /// <summary>
@@ -539,7 +540,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
             lock (test._sent)
             {
                 test._sent.Add(new Sent(tenant.TenantId, userId, type, sourceId!, urgency, actions ?? [], metadata!));
-                test._active.Add(new InAppNotificationEntity
+                test._active.Add(new InAppNotification
                 {
                     Id = Guid.NewGuid(), UserId = userId, Type = type, Source = InstanceKeyChangeService.Source,
                     SourceId = sourceId,
@@ -605,30 +606,5 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
             Failed = true;
             throw failure;
         }
-    }
-
-    private sealed class ListLogger : ILogger<InstanceKeyChangeService>
-    {
-        public List<(LogLevel Level, string Message)> Entries { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(
-            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            lock (Entries)
-                Entries.Add((logLevel, formatter(state, exception)));
-        }
-    }
-
-    private sealed class StubTenantAccessor : ITenantAccessor
-    {
-        public TenantContext? Context { get; private set; }
-        public Guid TenantId => Context?.TenantId ?? Guid.Empty;
-        public bool IsResolved => Context is not null;
-
-        public void SetTenant(TenantContext context) => Context = context;
     }
 }

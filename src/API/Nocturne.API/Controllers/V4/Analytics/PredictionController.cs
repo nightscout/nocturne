@@ -132,15 +132,24 @@ public class PredictionController : ControllerBase
     [RequireScope(Scope.TherapyRead)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(ProfileSnapshotResponse), 200)]
+    [ProducesResponseType(typeof(ProblemDetails), 409)]
     [ProducesResponseType(typeof(ProblemDetails), 500)]
     [ErrorEnvelope]
     public async Task<ActionResult<ProfileSnapshotResponse>> GetProfileSnapshot(
         [FromQuery] string? profileId = null,
         CancellationToken cancellationToken = default)
     {
-        var result = await _profileSnapshotService.BuildAsync(profileId, cancellationToken);
+        if (await _profileSnapshotService.BuildAsync(profileId, cancellationToken) is not { } result)
+        {
+            return this.ProblemWithCode(
+                NoInsulinSetCode,
+                "No insulin action time is set, so there is no forecast. Set a rapid-acting insulin and its action time.",
+                StatusCodes.Status409Conflict);
+        }
         return Ok(result);
     }
+
+    internal const string NoInsulinSetCode = "no_insulin_set";
 }
 
 /// <summary>

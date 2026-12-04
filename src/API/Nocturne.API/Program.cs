@@ -13,10 +13,13 @@ using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.BackgroundServices;
+using Nocturne.API.Services.Connectors.Tandem;
+using Nocturne.API.Services.Demo;
 using Nocturne.API.Services.DevOnly;
 using Nocturne.API.Services.Docs;
 using Nocturne.API.Services.Health.GoogleHealth;
 using Nocturne.API.Services.Health.Oura;
+using Nocturne.API.Services.Peers;
 using Nocturne.API.Services.Seeding;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Models.Authorization;
@@ -45,7 +48,10 @@ using FluentValidation;
 using FluentValidation.AspNetCore;
 using JwtOptions = Nocturne.Core.Models.Configuration.JwtOptions;
 
-var builder = WebApplication.CreateBuilder(args);
+var builder = WebApplication.CreateBuilder(
+    TandemRedateCommand.IsInvoked(args) ? [] : args);
+if (TandemRedateCommand.IsInvoked(args))
+    TandemRedateCommand.QuietLogging(builder.Services);
 
 // Try to find appsettings.json in solution root first, fallback to current directory
 var configPath = Directory.GetCurrentDirectory();
@@ -175,12 +181,14 @@ builder.Services.AddScoped<IConnectorPurgeGuard, OuraImportPurgeGuard>();
 builder.Services.AddDevOnlyGoogleHealthMock(builder.Environment, builder.Configuration);
 builder.Services.AddDevOnlyEversenseMock(builder.Environment, builder.Configuration);
 
-// Consumed by the dev-only admin controllers (Development) and the demo admin
-// controller's seed-extras endpoint (demo container, all environments).
+// Consumed by the dev-only admin controllers (Development) and the demo seed job the demo
+// admin controller requests (demo container, all environments).
 builder.Services.AddScoped<SampleDataSeeder>();
+builder.Services.AddScoped<ISampleDataHistoryWriter, SampleDataHistoryWriter>();
+builder.Services.AddScheduledJob<DemoSampleSeedJob>();
 builder.Services.AddScoped<SampleDataLiveFeed>();
-if (SampleDataLiveFeed.IsEnabled(builder.Configuration))
-    builder.Services.AddHostedService<SampleDataLiveFeedService>();
+builder.Services.AddSingleton(SampleDataFeedScope.From(builder.Configuration));
+builder.Services.AddHostedService<SampleDataLiveFeedService>();
 
 builder.Services.AddSingleton<ReadAccessLogWriter>();
 builder.Services.AddHostedService<ReadAccessLogDrain>();
@@ -190,6 +198,7 @@ builder.Services.AddControllers(options =>
     options.Filters.Add<NightscoutJsonFilter>();
     options.Filters.Add<TenantCacheVaryFilter>();
     options.Filters.Add<RecreationBlockedFilter>();
+    options.Filters.Add<RemoteAccountAccessFilter>();
     options.Filters.AddService<ReadAccessAuditFilter>();
     options.AddNocturneBindingConventions();
 })
@@ -214,6 +223,7 @@ builder.Services.AddOpenApi("nocturne", options =>
 {
     options.ShouldInclude = ApiDocumentMembership.InNocturneDocument;
     options.AddOperationTransformer<SummaryToDescriptionOperationTransformer>();
+    options.AddOperationTransformer<RequiredQueryParameterOperationTransformer>();
     options.AddOperationTransformer<ControllerTagOperationTransformer>();
     options.AddOperationTransformer<SecurityRequirementOperationTransformer>();
     options.AddSchemaTransformer<NumericSchemaTransformer>();
@@ -227,6 +237,7 @@ builder.Services.AddOpenApi("nightscout", options =>
 {
     options.ShouldInclude = ApiDocumentMembership.InNightscoutDocument;
     options.AddOperationTransformer<SummaryToDescriptionOperationTransformer>();
+    options.AddOperationTransformer<RequiredQueryParameterOperationTransformer>();
     options.AddOperationTransformer<ControllerTagOperationTransformer>();
     options.AddOperationTransformer<SecurityRequirementOperationTransformer>();
     options.AddSchemaTransformer<NumericSchemaTransformer>();
@@ -246,6 +257,7 @@ builder.Services.AddAlertingAndMonitoring(builder.Configuration);
 builder.Services.AddConnectorInfrastructure(builder.Configuration);
 builder.Services.AddMigrationServices();
 builder.Services.AddCustomReports();
+builder.Services.AddPeers(builder.Configuration);
 
 
 // Configure JWT authentication - derive signing key from instance key
@@ -255,6 +267,7 @@ var secretKey = isTesting
         : "test-instance-key-for-unit-tests-minimum-length"
     : InstanceKeyDigest.RequireKey(builder.Configuration);
 var key = Encoding.UTF8.GetBytes(secretKey);
+builder.Services.AddSingleton<IAuditEntityIdKey>(new AuditEntityIdKey(key));
 
 builder
     .Services.AddAuthentication(options =>
@@ -327,6 +340,14 @@ builder.Services.AddOptions<CorsOptions>().Configure<IConfiguration>((options, c
         DocsSiteCorsPolicy.Configure(policy, DocsSiteCorsPolicy.Origins(configuration))));
 
 var app = builder.Build();
+
+if (TandemRedateCommand.IsInvoked(args))
+{
+    Environment.ExitCode = await TandemRedateCommand.RunAsync(
+        app.Services, args, Console.Out, CancellationToken.None);
+    return;
+}
+
 var docsSiteOrigins = DocsSiteCorsPolicy.Origins(app.Configuration);
 
 var loopApnsKeyId = app.Services.GetRequiredService<IOptions<LoopConfiguration>>().Value.ApnsKeyId;
@@ -668,6 +689,8 @@ if (!isNSwagGeneration && !app.Environment.IsEnvironment("Testing"))
     // migrations (it depends on the widened share_token column) and before the server accepts
     // requests, so no request can read a column in the old format.
     await CredentialAtRestStartupTask.RunAsync(app.Services);
+
+    await Nocturne.API.Services.Alerts.ConditionSchemaMigration.RunAsync(app.Services);
 
     app.Lifetime.ApplicationStarted.Register(() => _ = app.Services
         .GetRequiredService<Nocturne.API.Services.V4.RawMmolProfileNotifier>()

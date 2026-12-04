@@ -43,7 +43,7 @@ public partial class ChildScopeGuardTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantJobScope.cs: TenantJobScope.Open",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantJobScope.cs: TenantJobScope.OpenFor",
 
-        // Startup and hosted services: no caller is waiting on them.
+        // Startup, hosted services and operator commands: no caller is waiting on them.
         "src/API/Nocturne.API/Program.cs: GlobalStatement",
         "src/API/Nocturne.API/Hubs/HubConnectionRevalidator.cs: HubConnectionRevalidator.RevalidateAsync",
         "src/API/Nocturne.API/Services/Alerts/AlertRuleConditionAuditService.cs: AlertRuleConditionAuditService.ExecuteAsync",
@@ -54,6 +54,7 @@ public partial class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/BackgroundServices/NocturneRemoteConnectorBackgroundService.cs: NocturneRemoteConnectorBackgroundService.StartRealtimeListenersAsync",
         "src/API/Nocturne.API/Services/Chat/ChatIdentityPendingLinkCleanupService.cs: ChatIdentityPendingLinkCleanupService.SweepAsync",
         "src/API/Nocturne.API/Services/Compatibility/DiscrepancyMaintenanceService.cs: DiscrepancyMaintenanceService.PerformMaintenanceAsync",
+        "src/API/Nocturne.API/Services/Connectors/Tandem/TandemRedateCommand.cs: TandemRedateCommand.RunAsync",
         "src/API/Nocturne.API/Services/Health/GoogleHealth/GoogleHealthWorker.cs: GoogleHealthWorker.ProcessRequestsAsync",
         "src/API/Nocturne.API/Services/Health/GoogleHealth/GoogleHealthWorker.cs: GoogleHealthWorker.SyncTenantAsync",
         "src/API/Nocturne.API/Services/Health/GoogleHealth/PostgresGoogleHealthGrantHolders.cs: PostgresGoogleHealthGrantHolders.AdoptAsync",
@@ -100,8 +101,9 @@ public partial class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Auth/ShareLinkRotatedNotifier.cs: ShareLinkRotatedNotifier.NotifyAsync",
         "src/API/Nocturne.API/Services/Connectors/ConnectorCursorResetJobService.cs: ConnectorResetJob.ExecuteAsync",
         "src/API/Nocturne.API/Services/Connectors/ConnectorSyncService.cs: ConnectorSyncService.TriggerSyncAsync",
+        "src/API/Nocturne.API/Services/Demo/DemoTenantService.cs: DemoTenantService.WriteGoalsAsync",
         "src/API/Nocturne.API/Services/Devices/SensorSessionInferenceRunner.cs: SensorSessionInferenceRunner.RunAsync",
-        "src/API/Nocturne.API/Services/Identity/TeamRenameAnnouncer.cs: TeamRenameAnnouncer.AnnounceToAsync",
+        "src/API/Nocturne.API/Services/Identity/SiteNotices.cs: SiteNotices.RunAsync",
         "src/API/Nocturne.API/Services/Migration/MigrationJobService.cs: MigrationJob.CreateTenantScope",
         "src/API/Nocturne.API/Services/Migration/MigrationJobService.cs: MigrationJob.ExecuteApiMigrationAsync",
         "src/API/Nocturne.API/Services/Migration/MigrationJobService.cs: MigrationJob.ExecuteMongoMigrationAsync",
@@ -114,6 +116,11 @@ public partial class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/V4/LoopClosedLoopStamper.cs: LoopClosedLoopStamper.RunAsync",
         "src/API/Nocturne.API/Services/V4/TempBasalRateReresolver.cs: TempBasalRateReresolver.RunAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/DemoDataPurgeRepository.cs: DemoDataPurgeRepository.ReportInTenantAsync",
+
+        // Notices a sender outside the tenant puts in members' trays. The operator's request has no
+        // tenant of its own to read as; each returns only the ids of the notices the sender wrote.
+        "src/API/Nocturne.API/Services/Notifications/External/ExternalNotificationService.cs: ExternalNotificationService.SendAsync",
+        "src/API/Nocturne.API/Services/Notifications/External/ExternalNotificationService.cs: ExternalNotificationService.WithdrawAsync",
     ];
 
     private static readonly IReadOnlyList<string> Openers = Scan();

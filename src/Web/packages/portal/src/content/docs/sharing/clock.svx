@@ -10,7 +10,7 @@ title: Clocks
 # Clocks
 
 A **clock** turns your glucose into a full-screen display (the number, a trend
-arrow, how much it's changed) that refreshes on its own. It's made for a screen
+arrow, how much it has changed) that refreshes on its own. It is made for a screen
 you read across the room: a bedside clock, a tablet on the kitchen counter, a
 monitor on a desk.
 
@@ -33,11 +33,53 @@ set, so a phone on a nightstand and a wall-mounted monitor can each get their ow
 <Screenshot id="clock-builder" />
 
 Keep in mind who can see the screen the clock will sit on. A clock shows whatever
-you put on it, so for a display in a shared room it's worth keeping to the current
+you put on it, so for a display in a shared room it is worth keeping to the current
 number and trend.
 
-When you're happy with it, use the **Copy link** button in the editor's toolbar to
-get its address.
+When you are happy with it, select **Set up a screen**, in the editor's toolbar or on
+the clock in the **Clock** section. It shows the clock's link as a QR code and as
+text. Scan the code with the device that will show the clock, or open the link on
+it. The device does not need to sign in. The sheet also says what the screen shows,
+who can see it, what it can do when an alert fires, and how to stop it. If the
+clock has changes that are not saved, Nocturne saves them first, because the device
+shows the saved clock.
+
+The **Copy link** button in the editor's toolbar copies the link only.
+
+## Keeping the screen on
+
+While the clock is open, it asks the browser to keep the screen on. Touch the
+screen to show the clock's toolbar. It shows **Screen stays on** when the browser
+keeps the screen on. Some browsers cannot do this, and a battery saver can stop
+it. Then the toolbar says that the screen can sleep. Set the sleep time on that
+device instead.
+
+## What a clock can show
+
+| Piece | What it shows |
+| --- | --- |
+| Glucose, change, arrow, age | The latest reading, how much it changed, its trend and how old it is. |
+| Summary | The time in range over the last 1, 3, 6, 12 or 24 hours. |
+| Forecast | The glucose forecast 15, 30, 45 or 60 minutes ahead. |
+| IOB, COB | The insulin and carbs on board now. |
+| Basal | The basal rate now. |
+| Tracker, Trackers | One tracker, or all trackers in the categories you select, with the time left. |
+| Chart | A glucose chart over the last hours, with the tracks you select. |
+| Time, Text | The time of day, and a label you write. |
+
+The editor shows your real values while you build the clock. A piece with no value
+to show is empty on the clock. For example, IOB is empty when no insulin or pump
+data gives a value. If a screen cannot get new values three times in a row, the
+pieces other than glucose go empty until it gets new values again.
+
+To add a piece, you must have access to the data it shows. Every clock shows the
+latest glucose reading, so a clock needs access to glucose. IOB needs access to
+treatments, and trackers need access to alerts. The access must be given
+to you directly on this site. Access that you have only through a team does not
+count, because a clock shows the data to each person who has its link.
+
+A clock shows a piece only while you, its owner, have that access. If your access
+is removed, the piece goes empty on every screen that shows the clock.
 
 ## Alarms on a clock
 
@@ -45,18 +87,62 @@ In the clock's display settings, **Show firing alerts** puts a band across the
 top of the clock while an alarm is firing, with the rule's name and severity.
 **Let viewers mark alerts as seen** adds a **Seen** button to that band. Pressing
 it records that the alarm was seen at this clock, under the clock's name. It
-doesn't acknowledge or silence anything. Anyone holding the clock's link can
+does not acknowledge or silence anything. Anyone holding the clock's link can
 press it, so it tells you the alarm was seen at that screen, not who saw it.
+
+**Let viewers acknowledge alerts** and **Let viewers snooze alerts** add buttons
+that a person at the clock holds down. Acknowledge stops the alarm for all people,
+also on their phones. Snooze stops it for 15 minutes for each press. Nocturne can make the snooze
+longer while glucose goes back to range. A clock
+cannot snooze an urgent alarm. With both off, the clock shows alarms and cannot
+stop them.
+
+### Sound on this screen
+
+A clock makes no sound until a person at the screen turns it on. Browsers play
+sound only after a person touches the page. Touch the screen to show the toolbar,
+then select **Sound on this screen**. The screen plays a short tone. It then plays
+the alarm sound while it shows an alarm that sounds in Nocturne: an urgent or
+warning alarm that nobody acknowledged or snoozed. **Seen** does not stop the
+sound. The sound stops when the alarm ends, or when a person acknowledges or
+snoozes it.
+
+Sound plays only while the clock page is open and the screen is on. If the screen
+can sleep while the sound is on, the clock shows a warning. If the browser stops
+the sound, or the page loads again, the clock shows **Start the sound again**.
+Select it to start the sound.
+
+## Is a screen showing it?
+
+Each clock in the **Clock** section, and the editor's toolbar, shows the status of
+the screens that have the clock open:
+
+| Status | What it means |
+| --- | --- |
+| On now | A screen shows the clock page now. |
+| Screen asleep | The clock page is open, but it is hidden. For example, a different tab is in front, or the browser app is in the background. |
+| Last seen ... | No screen has had the clock page open for a few minutes. The time is the last time that a screen had it open. |
+| Not opened yet | No screen has opened the clock. |
+
+A locked phone or tablet usually stops the clock page. The status shows "Screen
+asleep", or sometimes "On now", for a few minutes. Then it shows "Last seen".
+
+The clock cannot detect a desktop monitor that turns off. The status stays "On now".
+
+If two screens have the clock open, the status shows the screen that sent its status last.
+
+The link gives access to the clock. Thus, a person who has the link can open the
+clock and make the status show "On now".
 
 ## The link
 
-That link is **public**: anyone you give it to can open it with no login, on any
+That link is **public**: anyone you give it to can open it with no sign-in, on any
 device, and it keeps showing your latest reading. It works **whether or not** you
-have turned on the [public share link](/docs/sharing/public-link); a clock is its
+have turned on the [public share link](/docs/sharing/public-link). A clock is its
 own, separate thing, and turning public access off does not switch a clock off.
 
 The address ends in a long code, like
-`/clock/0c8f3a1e-9b7d-7e42-a1c5-2f6b9d4e8a30`. That code is the key: there's no
+`/clock/0c8f3a1e-9b7d-7e42-a1c5-2f6b9d4e8a30`. That code is the key: there is no
 list of clocks to browse and nothing to guess your way to, so the link works for
 whoever holds it.
 
@@ -72,7 +158,7 @@ whoever holds it.
     </p>
     <ul class="list-disc space-y-1 pl-5">
       <li>
-        <strong>There's no directory.</strong> Clocks aren't listed anywhere, so
+        <strong>There is no directory.</strong> Clocks are not listed anywhere, so
         nothing hands out codes and a link only opens a clock if you already have its
         exact one.
       </li>
@@ -86,7 +172,7 @@ whoever holds it.
     <p>
       To picture that scale,
       <a href="https://everyuuid.com" target="_blank" rel="noopener noreferrer" class="underline">everyuuid.com</a>
-      lets you scroll through every possible UUID; you would never reach the end.
+      lets you scroll through every possible UUID. You would never reach the end.
     </p>
   </div>
 </details>
@@ -94,15 +180,17 @@ whoever holds it.
 ## Turning one off
 
 A clock link has no expiry and no password: it works until you delete the clock.
-Delete it in the **Clock** section and its link stops working right away. Deleting
-and recreating a clock gives it a brand-new code, so the old link can't be reused.
+Delete it in the **Clock** section and its link stops working right away. Within about
+a minute, a screen that has the clock open shows that the clock cannot be found, and
+stops its sound. Deleting
+and recreating a clock gives it a brand-new code, so the old link cannot be reused.
 
 <Callout type="tip" title="When to use it: a glucose clock by the bed">
 
   You want your current number visible on a small screen on the nightstand, without
   unlocking a phone or signing in each time. Build a clock with the value and trend,
   open its link on that device, and leave it on. Anyone in the room can read it at a
-  glance. If you'd rather it not be reachable any more, delete the clock and the
+  glance. If you do not want it to be reachable any more, delete the clock and the
   link goes dead.
 
 </Callout>

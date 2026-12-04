@@ -48,9 +48,9 @@ public class StatisticsComputeLimitTests
     {
         const string host = "AbC123.share.example.com";
 
-        var upper = ServiceRegistrationExtensions.StatisticsComputePartitionKey(
+        var upper = ServiceRegistrationExtensions.TenantHostPartitionKey(
             ContextFor(host));
-        var lower = ServiceRegistrationExtensions.StatisticsComputePartitionKey(
+        var lower = ServiceRegistrationExtensions.TenantHostPartitionKey(
             ContextFor(host.ToLowerInvariant()));
 
         upper.Should().Be(lower,

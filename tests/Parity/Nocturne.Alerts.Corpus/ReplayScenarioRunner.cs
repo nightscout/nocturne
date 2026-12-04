@@ -66,13 +66,15 @@ public static class ReplayScenarioRunner
         return new AlertRuleSnapshot(
             alertRule.Id, Guid.Empty, alertRule.Name, alertRule.ConditionType, alertRule.ConditionParams,
             AlertRuleSeverity.Warning, "{}", 0, alertRule.AutoResolveEnabled, alertRule.AutoResolveParams,
-            OnUnknown: alertRule.OnUnknown, GlucoseFreshnessMinutes: alertRule.GlucoseFreshnessMinutes);
+            OnUnknown: alertRule.OnUnknown, GlucoseFreshnessMinutes: alertRule.GlucoseFreshnessMinutes,
+            Supersedes: rule.Supersedes);
     }
 
     private static string KindWire(AlertReplayTransition kind) => kind switch
     {
         AlertReplayTransition.Fired => "fired",
         AlertReplayTransition.SuppressedByDnd => "suppressed_by_dnd",
+        AlertReplayTransition.Superseded => "superseded",
         AlertReplayTransition.HysteresisStarted => "hysteresis_started",
         AlertReplayTransition.HysteresisResumed => "hysteresis_resumed",
         AlertReplayTransition.Closed => "closed",

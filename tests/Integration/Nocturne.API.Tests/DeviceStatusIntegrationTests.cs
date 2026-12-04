@@ -12,7 +12,7 @@ namespace Nocturne.API.Tests.Integration;
 /// <summary>
 /// Integration tests for DeviceStatus and Health endpoints against the API running in-process on real PostgreSQL.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 [Parity]
 public class DeviceStatusIntegrationTests : ApiIntegrationTestBase
@@ -383,6 +383,7 @@ public class DeviceStatusIntegrationTests : ApiIntegrationTestBase
 
     private async Task<List<JsonElement>> HistoryAsync(long cursor)
     {
+        await SettleHistoryAsync();
         var body = await AuthenticatedClient.GetFromJsonAsync<JsonElement>(
             $"/api/v3/devicestatus/history/{cursor}?limit=1000");
         return body.GetProperty("result").EnumerateArray().ToList();

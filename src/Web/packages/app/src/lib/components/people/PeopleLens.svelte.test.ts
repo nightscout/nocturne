@@ -17,6 +17,9 @@ import {
   makeReviewEntry,
   makeStatistics,
 } from "./people-fixtures.js";
+import { untilAClickOn } from "./roster-clicks.js";
+import { handlers } from "./people-overview-mock.js";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const overview = $state<{ data: TenantOverviewResponse | undefined; error: unknown }>({
   data: undefined,
@@ -41,6 +44,7 @@ const nav = vi.hoisted(() => ({
 }));
 
 vi.mock("$app/navigation", () => ({
+  goto: async () => {},
   replaceState: (url: string | URL) => {
     nav.address = new URL(url, nav.address.href);
   },
@@ -49,51 +53,40 @@ vi.mock("$app/navigation", () => ({
   },
 }));
 
-vi.mock("#lib/utils/poll-while-visible.svelte.js", () => ({
-  pollWhileVisible: (tick: () => void) => {
+vi.mock("#lib/utils/refresh-on-return.svelte.js", () => ({
+  refreshOnVisible: (tick: () => void) => {
     poll.tick = tick;
   },
 }));
 
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
 
-vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
-  getPerson: ({ tenantId }: { tenantId: string }) => ({
-    get current() {
-      const person = overview.data?.tenants?.find((p) => p.tenantId === tenantId);
-      return person ? makeDetail(person) : undefined;
-    },
-    error: undefined,
-    loading: false,
-    refresh: async () => {},
-  }),
-  getOverview: () => ({
-    get current() {
-      return overview.data;
-    },
-    get error() {
-      return overview.error;
-    },
-    loading: false,
+vi.mock(
+  "#lib/api/generated/myTenants.generated.remote.js",
+  () => import("./people-overview-mock.js")
+);
+
+handlers.person = ({ tenantId }) =>
+  remoteQuery(() => {
+    const person = overview.data?.tenants?.find((p) => p.tenantId === tenantId);
+    return person ? makeDetail(person) : undefined;
+  });
+handlers.overview = () =>
+  remoteQuery(() => overview.data, {
+    error: () => overview.error,
     refresh: () => overviewRefresh.run(),
-  }),
-  getReview: (args: unknown) => {
-    reviewCalls.args.push(args);
-    return {
-      get current() {
-        const days = (args as { days: number }).days;
-        return Object.hasOwn(byDays, days) ? byDays[days] : review.data;
-      },
-      get error() {
-        return review.error;
-      },
-      get loading() {
-        return review.loading;
-      },
+  });
+handlers.review = (args) => {
+  reviewCalls.args.push(args);
+  return remoteQuery(
+    () => (Object.hasOwn(byDays, args.days) ? byDays[args.days] : review.data),
+    {
+      error: () => review.error,
+      loading: () => review.loading,
       refresh: () => reviewRefresh.run(),
-    };
-  },
-}));
+    }
+  );
+};
 
 import PeoplePage from "./PeoplePage.svelte";
 
@@ -158,7 +151,7 @@ describe("PeoplePage lens", () => {
     overview.data = { tenants: crowd(5) };
     render(PeoplePage);
 
-    await expect.element(page.getByText("Reading age")).toBeVisible();
+    await expect.element(page.getByText("Pump battery")).toBeVisible();
     expect(checked("Now")).toBe("true");
     expect(page.getByRole("radio", { name: "14 days" }).elements()).toHaveLength(0);
     expect(reviewCalls.args).toHaveLength(0);
@@ -175,7 +168,7 @@ describe("PeoplePage lens", () => {
       .toHaveAttribute("href", "/people/wall");
 
     await page.getByRole("radio", { name: "Review" }).click();
-    await expect.element(page.getByText("Distribution")).toBeVisible();
+    await expect.element(page.getByText("Time in ranges")).toBeVisible();
     expect(page.getByRole("link", { name: "Wall display" }).elements()).toHaveLength(0);
 
     await page.getByRole("radio", { name: "Now" }).click();
@@ -185,7 +178,7 @@ describe("PeoplePage lens", () => {
   it("draws no reading as current once the overview read has failed", async () => {
     overview.data = { tenants: crowd(5) };
     render(PeoplePage);
-    await expect.element(page.getByText("Reading age")).toBeVisible();
+    await expect.element(page.getByText("Pump battery")).toBeVisible();
     expect(document.body.innerHTML).toContain("bg-glucose-in-range");
 
     overview.error = new Error("The read failed.");
@@ -199,13 +192,13 @@ describe("PeoplePage lens", () => {
     overview.data = { tenants: people };
     review.data = reviewOf(people);
     render(PeoplePage);
-    await expect.element(page.getByText("Reading age")).toBeVisible();
+    await expect.element(page.getByText("Pump battery")).toBeVisible();
     const before = linkedNames();
 
     await page.getByRole("radio", { name: "Review" }).click();
 
-    await expect.element(page.getByText("Distribution")).toBeVisible();
-    expect(page.getByText("Reading age").elements()).toHaveLength(0);
+    await expect.element(page.getByText("Time in ranges")).toBeVisible();
+    expect(page.getByText("Pump battery").elements()).toHaveLength(0);
     expect(linkedNames()).toEqual(before);
     for (const name of ["14 days", "30 days", "90 days"]) {
       await expect.element(page.getByRole("radio", { name })).toBeVisible();
@@ -213,7 +206,7 @@ describe("PeoplePage lens", () => {
     expect(checked("14 days")).toBe("true");
 
     await page.getByRole("radio", { name: "Now" }).click();
-    await expect.element(page.getByText("Reading age")).toBeVisible();
+    await expect.element(page.getByText("Pump battery")).toBeVisible();
     expect(page.getByRole("radio", { name: "14 days" }).elements()).toHaveLength(0);
   });
 
@@ -222,7 +215,7 @@ describe("PeoplePage lens", () => {
     overview.data = { tenants: people };
     review.data = reviewOf(people);
     render(PeoplePage);
-    await expect.element(page.getByText("Reading age")).toBeVisible();
+    await expect.element(page.getByText("Pump battery")).toBeVisible();
 
     await page.getByRole("radio", { name: "Review" }).click();
     await expect.poll(() => nav.address.search).toBe("?lens=review&days=14");
@@ -240,9 +233,9 @@ describe("PeoplePage lens", () => {
     review.data = reviewOf(people);
     openAt("?lens=review&days=90");
 
-    await expect.element(page.getByText("Distribution")).toBeVisible();
+    await expect.element(page.getByText("Time in ranges")).toBeVisible();
     expect(checked("90 days")).toBe("true");
-    expect(reviewCalls.args.at(-1)).toEqual({ days: 90 });
+    expect(reviewCalls.args.at(-1)).toEqual({ rules: "All", days: 90 });
   });
 
   it.each(["?lens=nonsense&days=30", "?days=30", "?lens=REVIEW"])(
@@ -251,7 +244,7 @@ describe("PeoplePage lens", () => {
       overview.data = { tenants: crowd(5) };
       openAt(search);
 
-      await expect.element(page.getByText("Reading age")).toBeVisible();
+      await expect.element(page.getByText("Pump battery")).toBeVisible();
       expect(checked("Now")).toBe("true");
       expect(reviewCalls.args).toHaveLength(0);
     }
@@ -265,9 +258,9 @@ describe("PeoplePage lens", () => {
       review.data = reviewOf(people);
       openAt(`?lens=review&days=${days}`);
 
-      await expect.element(page.getByText("Distribution")).toBeVisible();
+      await expect.element(page.getByText("Time in ranges")).toBeVisible();
       expect(checked("14 days")).toBe("true");
-      expect(reviewCalls.args.at(-1)).toEqual({ days: 14 });
+      expect(reviewCalls.args.at(-1)).toEqual({ rules: "All", days: 14 });
     }
   );
 
@@ -276,12 +269,12 @@ describe("PeoplePage lens", () => {
     overview.data = { tenants: people };
     review.data = reviewOf(people);
     openAt("?lens=review&days=14");
-    await expect.element(page.getByText("Distribution")).toBeVisible();
-    expect(reviewCalls.args.at(-1)).toEqual({ days: 14 });
+    await expect.element(page.getByText("Time in ranges")).toBeVisible();
+    expect(reviewCalls.args.at(-1)).toEqual({ rules: "All", days: 14 });
 
     await page.getByRole("radio", { name: "30 days" }).click();
 
-    await expect.poll(() => reviewCalls.args.at(-1)).toEqual({ days: 30 });
+    await expect.poll(() => reviewCalls.args.at(-1)).toEqual({ rules: "All", days: 30 });
   });
 
   it("refreshes the overview on its poll and does not read the statistics again", async () => {
@@ -297,7 +290,7 @@ describe("PeoplePage lens", () => {
       reviewReads += 1;
     };
     openAt("?lens=review&days=14");
-    await expect.element(page.getByText("Distribution")).toBeVisible();
+    await expect.element(page.getByText("Time in ranges")).toBeVisible();
     const callsBefore = reviewCalls.args.length;
 
     poll.tick();
@@ -357,7 +350,7 @@ describe("PeoplePage lens", () => {
     expect(linkedNames()).toEqual(people.map((p) => p.displayName));
   });
 
-  it("uses the large layout in Review at 4 people and names the chosen period", async () => {
+  it("names the chosen period in the change of each row at 4 people", async () => {
     const people = crowd(4);
     overview.data = { tenants: people };
     review.data = makeReview(
@@ -370,9 +363,9 @@ describe("PeoplePage lens", () => {
     openAt("?lens=review&days=30");
 
     await expect.element(page.getByText("Person0")).toBeVisible();
-    expect(
-      page.getByTestId("review-change-sentence").first().element().textContent?.trim()
-    ).toBe("Down 3 points from the previous 30 days.");
+    await expect
+      .element(page.getByTestId("review-change").first())
+      .toHaveAttribute("aria-label", "Down 3 points from the previous 30 days");
   });
 
   it("never shows one period's figures under another", async () => {
@@ -407,16 +400,16 @@ describe("PeoplePage lens", () => {
     overview.data = { tenants: people };
     review.data = reviewOf(people);
     openAt("?lens=review&days=30");
-    await expect.element(page.getByText("Distribution")).toBeVisible();
+    await expect.element(page.getByText("Time in ranges")).toBeVisible();
 
     pageState.url = new URL("http://localhost/");
     nav.afterNavigate();
-    await expect.element(page.getByText("Reading age")).toBeVisible();
+    await expect.element(page.getByText("Pump battery")).toBeVisible();
     expect(checked("Now")).toBe("true");
 
     pageState.url = new URL("http://localhost/?lens=review&days=90");
     nav.afterNavigate();
-    await expect.element(page.getByText("Distribution")).toBeVisible();
+    await expect.element(page.getByText("Time in ranges")).toBeVisible();
     expect(checked("90 days")).toBe("true");
   });
 
@@ -425,7 +418,7 @@ describe("PeoplePage lens", () => {
     overview.data = { tenants: people };
     review.data = reviewOf(people);
     openAt("");
-    await expect.element(page.getByText("Reading age")).toBeVisible();
+    await expect.element(page.getByText("Pump battery")).toBeVisible();
 
     pageState.url = new URL("http://localhost/");
     Object.assign(pageState, {
@@ -439,7 +432,7 @@ describe("PeoplePage lens", () => {
   });
 
   it.each([320, 390])(
-    "keeps the title at full width and puts both controls on their own row at %ipx",
+    "keeps the title at full width and puts both controls under it, within the screen, at %ipx",
     async (width) => {
       await page.viewport(width, 900);
       const people = crowd(5);
@@ -455,10 +448,10 @@ describe("PeoplePage lens", () => {
       const lines = subtitle.element().getBoundingClientRect().height / 20;
       expect(lines).toBeLessThanOrEqual(3);
       expect(subtitle.element().getBoundingClientRect().width).toBeGreaterThan(width - 150);
-      for (const name of ["View", "Period"]) {
+      for (const name of ["Now or review", "Period"]) {
         const group = page.getByRole("group", { name }).element().getBoundingClientRect();
         expect(group.top).toBeGreaterThanOrEqual(title.bottom);
-        expect(group.width).toBeGreaterThan(width - 60);
+        expect(group.right).toBeLessThanOrEqual(width);
       }
       expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
     }
@@ -480,7 +473,7 @@ describe("PeoplePage address", () => {
   it("states what the page shows after each step of Review, Now, select, close", async () => {
     setUp();
     openAt("");
-    await expect.element(page.getByText("Reading age")).toBeVisible();
+    await expect.element(page.getByText("Pump battery")).toBeVisible();
 
     await page.getByRole("radio", { name: "Review" }).click();
     await expect.poll(() => nav.address.search).toBe("?lens=review&days=14");
@@ -506,7 +499,7 @@ describe("PeoplePage address", () => {
   it("keeps the lens and the period through Now, Review with 30 days, select", async () => {
     setUp();
     openAt("");
-    await expect.element(page.getByText("Reading age")).toBeVisible();
+    await expect.element(page.getByText("Pump battery")).toBeVisible();
 
     await page.getByRole("radio", { name: "Review" }).click();
     await page.getByRole("radio", { name: "30 days" }).click();
@@ -523,6 +516,31 @@ describe("PeoplePage address", () => {
     await page.getByRole("radio", { name: "Review" }).click();
     await expect.poll(() => nav.address.search).toBe("?lens=review&days=30&person=person2");
   });
+
+  it.each(["review-bar", "review-profile"])(
+    "opens the person from a click on their %s",
+    async (testId) => {
+      await page.viewport(1400, 900);
+      setUp();
+      openAt("?lens=review&days=14");
+      const chart = page.getByTestId(testId).nth(1);
+      await expect.element(chart).toBeVisible();
+
+      const handler =
+        testId === "review-bar"
+          ? chart.element().closest('[data-testid="review-ranges-group"]')!
+          : chart
+              .element()
+              .closest('[role="row"]')!
+              .querySelector('[data-testid="person-row"]')!;
+      await untilAClickOn(chart.element(), handler);
+      // Forced, so the click lands where the chart is drawn whatever takes it there, as a pointer's would.
+      await chart.click({ force: true });
+
+      await expect.element(page.getByTestId("person-panel")).toBeVisible();
+      expect(nav.address.searchParams.get("person")).toBe("person1");
+    }
+  );
 
   it("drops a person who leaves the list from the address and keeps the lens", async () => {
     setUp();

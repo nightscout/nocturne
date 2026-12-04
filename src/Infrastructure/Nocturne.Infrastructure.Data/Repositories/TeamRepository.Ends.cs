@@ -37,13 +37,14 @@ public partial class TeamRepository
         if (access is null)
             return null;
 
-        return await TeamReasonChanges.ReadAsync(unit, [access.Id], subjectId: null, (context, _) =>
+        var changes = await TeamReasonChanges.ReadAsync(unit, [access.Id], subjectId: null, (context, _) =>
         {
             TeamAudit.StageAccessStopped(
                 context, access, access.Team!.Name, access.AccessRoles.Select(r => r.TenantRole!.Slug), TeamAudit.StoppedHow);
             context.TeamTenantAccess.Remove(access);
             return Task.CompletedTask;
         }, ct);
+        return changes.WithStaffNotices(teamId, [tenantId]);
     }
 
     /// <summary>
@@ -64,10 +65,23 @@ public partial class TeamRepository
         if (!await CanDeleteAsync(db, teamId, callerSubjectId, ct))
             return (TeamDeletion.Refused, null);
 
-        var accesses = await AccessOfTeamAcrossSitesAsync(db, teamId, ct);
-        return (TeamDeletion.Deleted, await TeamReasonChanges.ReadAsync(
+        var (changes, sites) = await LockedRemovalAsync(unit, team, ct);
+        return (TeamDeletion.Deleted, changes.WithStaffNotices(teamId, sites));
+    }
+
+    /// <summary>
+    /// Reads the team reasons that stand on <paramref name="team"/>'s access and stages its removal after them
+    /// (<see cref="RemoveAsync"/>), for a caller that holds the team's manager lock. Returns the sites it had access to
+    /// with them.
+    /// </summary>
+    private static async Task<(TeamReasonChanges Changes, IReadOnlyList<Guid> Sites)> LockedRemovalAsync(
+        DbUnitOfWork unit, TeamEntity team, CancellationToken ct)
+    {
+        var accesses = await AccessOfTeamAcrossSitesAsync(unit.Context, team.Id, ct);
+        var changes = await TeamReasonChanges.ReadAsync(
             unit, accesses.Select(a => a.Access.Id).ToList(), subjectId: null,
-            (context, token) => RemoveAsync(context, team, token), ct));
+            (context, token) => RemoveAsync(context, team, token), ct);
+        return (changes, [.. accesses.Select(a => a.Access.TenantId)]);
     }
 
     /// <summary>
@@ -90,11 +104,12 @@ public partial class TeamRepository
             return null;
 
         var accesses = await AccessOfTeamAcrossSitesAsync(db, teamId, ct);
-        return await TeamReasonChanges.ReadAsync(unit, accesses.Select(a => a.Access.Id).ToList(), staffSubjectId, (context, _) =>
+        var changes = await TeamReasonChanges.ReadAsync(unit, accesses.Select(a => a.Access.Id).ToList(), staffSubjectId, (context, _) =>
         {
             context.TeamMembers.Remove(member);
             TeamAudit.StageStaffRemoved(context, teamId, staffSubjectId);
             return Task.CompletedTask;
         }, ct);
+        return changes.WithStaffNotices(teamId, accesses.Select(a => a.Access.TenantId));
     }
 }

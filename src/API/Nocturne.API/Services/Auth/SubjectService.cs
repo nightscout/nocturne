@@ -463,6 +463,7 @@ public class SubjectService : ISubjectService
             Email = record.Email,
             IsActive = record.IsActive,
             IsSystemSubject = record.IsSystemSubject,
+            Kind = record.Kind,
             IsPlatformAdmin = record.IsPlatformAdmin,
             CreatedAt = record.CreatedAt,
             LastLoginAt = record.LastLoginAt,

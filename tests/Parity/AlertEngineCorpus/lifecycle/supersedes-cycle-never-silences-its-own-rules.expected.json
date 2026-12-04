@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "scenario": "supersedes-cycle-never-silences-its-own-rules",
+  "steps": [
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "none"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "none"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "silenced"
+      },
+      "tracker": {
+        "state": "active",
+        "silenced_since": "2026-01-05T12:03:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "renotify",
+        "released": true
+      },
+      "tracker": {
+        "state": "active"
+      }
+    }
+  ]
+}

@@ -35,7 +35,7 @@ public partial class ConnectorHttpClientConstructionTests
     [Fact]
     public void NoConnectorConstructsItsOwnHttpTransport()
     {
-        var offenders = ConnectorSources()
+        var offenders = RepositoryTree.ConnectorSources()
             .Where(file => !MayBuildATransport.Contains(Path.GetFileName(file)))
             .Where(file => TransportConstruction().IsMatch(File.ReadAllText(file)))
             .Select(file => Path.GetFileName(file))
@@ -48,29 +48,14 @@ public partial class ConnectorHttpClientConstructionTests
     }
 
     [Fact]
-    public void TheScanSeesTheConnectorSources()
+    public void EveryAllowedTransportFileExists()
     {
-        // Without this the scan above passes by finding no files at all — a moved directory or a
-        // changed build layout would turn it into a test of nothing.
-        var sources = ConnectorSources();
-
-        sources.Should().HaveCountGreaterThan(100,
-            "the connector projects are hundreds of files; finding almost none means the scan " +
-            "lost the source tree rather than that the tree is clean");
+        var sources = RepositoryTree.ConnectorSources();
 
         foreach (var allowed in MayBuildATransport)
         {
             sources.Select(Path.GetFileName).Should().Contain(allowed,
                 "the allowlist has to name files that exist, or it is quietly permitting nothing");
         }
-    }
-
-    private static List<string> ConnectorSources()
-    {
-        var connectors = Path.Combine(RepositoryTree.Root(), "src", "Connectors");
-
-        return [.. Directory.EnumerateFiles(connectors, "*.cs", SearchOption.AllDirectories)
-            .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
-                           && !file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))];
     }
 }

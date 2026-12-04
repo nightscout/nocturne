@@ -18,7 +18,7 @@ namespace Nocturne.API.Tests.Integration;
 /// Random profile document sequences decomposed two ways leave the same settings and schedules,
 /// once the columns that name a row rather than describe it are normalised.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class ProfileBatchEquivalenceTests : ApiIntegrationTestBase
 {
@@ -128,8 +128,7 @@ public class ProfileBatchEquivalenceTests : ApiIntegrationTestBase
 
     private async Task<Dictionary<string, List<string>>> DecomposeAsync(Func<IServiceProvider, Task> decompose, bool liveOnly)
     {
-        await using var conn = new NpgsqlConnection(await GetPostgresConnectionStringAsync());
-        await conn.OpenAsync();
+        await using var conn = await OpenPostgresAsync();
         await DecomposedRows.TruncateAsync(conn, Tables);
 
         await WithTenantScopeAsync(async services =>

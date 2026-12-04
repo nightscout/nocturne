@@ -80,7 +80,7 @@ internal static class GlucoseSummary
         }
 
         if (omittedFields is { Count: > 0 })
-            text.Append($"Fields omitted: {string.Join(", ", omittedFields)} (scope not granted).").Append('\n');
+            text.Append(ReportOmittedField.Line(omittedFields)).Append('\n');
 
         return text.ToString().TrimEnd();
     }

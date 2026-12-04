@@ -1,14 +1,15 @@
-import type { ConditionNode, GlucoseLimitPayload, PredictedCondition } from "./types";
-import { AlertWeekday, PumpModeState, StateSpanCategory } from "@nocturne/api-client";
+import { windowTally, type ConditionNode, type GlucoseCountCondition, type GlucoseLimitPayload, type PredictedCondition } from "./types";
+import { AlertWeekday, AlertWindowExtreme, PumpModeState, StateSpanCategory } from "@nocturne/api-client";
 import {
 	bg,
+	bgDelta,
 	bgLabel,
 	convertRateToDisplayUnits,
 	formatList,
 	weekdayLabel,
 } from "#lib/utils/formatting.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-import { plural } from "#lib/utils/plural.js";
+import { daysText, minutesText } from "#lib/utils/count-phrases.svelte.js";
 import { forecastCurveLabel, glucoseBucketLabel, limitFactWords, sensorStateLabel } from "./alert-labels.svelte";
 
 /**
@@ -18,6 +19,10 @@ import { forecastCurveLabel, glucoseBucketLabel, limitFactWords, sensorStateLabe
  */
 export interface SummarizeContext {
 	resolveAlertName?: (id: string) => string | undefined;
+}
+
+export function ratePerMinuteText(mgdlPerMinute: number): string {
+	return `${convertRateToDisplayUnits(mgdlPerMinute, glucoseUnits.current)} ${bgLabel()} per minute`;
 }
 
 /**
@@ -57,9 +62,7 @@ export function summarizeCondition(
 			const p = node.threshold;
 			if (!p) return "";
 			return withMargin(
-				p.direction === "below"
-					? `Glucose below ${limitPhrase(p)}`
-					: `Glucose above ${limitPhrase(p)}`,
+				thresholdChip(p.operator, limitPhrase(p)),
 				p.clear_margin,
 				(m) => `${bg(m)} ${bgLabel()}`,
 			);
@@ -67,20 +70,18 @@ export function summarizeCondition(
 		case "rate_of_change": {
 			const p = node.rate_of_change;
 			if (!p) return "";
-			const perMinute = (mgdl: number) =>
-				`${convertRateToDisplayUnits(mgdl, glucoseUnits.current)} ${bgLabel()} per minute`;
-			return withMargin(rateChip(p.direction, perMinute(p.rate ?? 0)), p.clear_margin, perMinute);
+			return withMargin(rateChip(p.operator, p.value ?? 0), p.clear_margin, ratePerMinuteText);
 		}
 		case "staleness": {
 			const p = node.staleness;
 			if (!p) return "";
-			return `Sensor data age ${opSymbol(p.operator)} ${formatMinutes(p.value ?? 0)}`;
+			return `Sensor data age ${opSymbol(p.operator)} ${minutesText(p.minutes ?? 0)}`;
 		}
 		case "predicted": {
 			const p = node.predicted;
 			if (!p) return "";
 			return withMargin(
-				`${forecastChip(p)} ${opSymbol(p.operator)} ${limitPhrase(p)} in ${formatMinutes(p.within_minutes ?? 0)}`,
+				`${forecastChip(p)} ${opSymbol(p.operator)} ${limitPhrase(p)} in ${minutesText(p.within_minutes ?? 0)}`,
 				p.clear_margin,
 				(m) => `${bg(m)} ${bgLabel()}`,
 			);
@@ -102,6 +103,33 @@ export function summarizeCondition(
 				p.clear_margin,
 				(m) => `${m} g`,
 			);
+		}
+		case "glucose_change": {
+			const p = node.glucose_change;
+			if (!p) return "";
+			return withMargin(
+				`Glucose change in ${minutesText(p.window_minutes ?? 0)} ${opSymbol(p.operator)} ${bgDelta(p.value ?? 0)} ${bgLabel()}`,
+				p.clear_margin,
+				(m) => `${bg(m)} ${bgLabel()}`,
+			);
+		}
+		case "glucose_extreme": {
+			const p = node.glucose_extreme;
+			if (!p) return "";
+			const minutes = minutesText(p.window_minutes ?? 0);
+			const limit = `${opSymbol(p.operator)} ${bg(p.value ?? 0)} ${bgLabel()}`;
+			return withMargin(
+				p.of === AlertWindowExtreme.Max
+					? `Highest glucose in ${minutes} ${limit}`
+					: `Lowest glucose in ${minutes} ${limit}`,
+				p.clear_margin,
+				(m) => `${bg(m)} ${bgLabel()}`,
+			);
+		}
+		case "glucose_count": {
+			const p = node.glucose_count;
+			if (!p) return "";
+			return readingCountChip(p);
 		}
 		case "trend": {
 			const p = node.trend;
@@ -143,12 +171,12 @@ export function summarizeCondition(
 		case "site_age": {
 			const p = node.site_age;
 			if (!p) return "";
-			return `Site age ${opSymbol(p.operator)} ${formatHours(p.value ?? 0)}`;
+			return `Site age ${opSymbol(p.operator)} ${minutesText(p.minutes ?? 0)}`;
 		}
 		case "sensor_age": {
 			const p = node.sensor_age;
 			if (!p) return "";
-			return `Sensor age ${opSymbol(p.operator)} ${formatDays(p.value ?? 0)}`;
+			return `Sensor age ${opSymbol(p.operator)} ${minutesText(p.minutes ?? 0)}`;
 		}
 		case "alert_state": {
 			const p = node.alert_state;
@@ -160,12 +188,12 @@ export function summarizeCondition(
 		case "loop_stale": {
 			const p = node.loop_stale;
 			if (!p) return "";
-			return `Loop stale ${opSymbol(p.operator)} ${formatMinutes(p.minutes ?? 0)}`;
+			return `Loop stale ${opSymbol(p.operator)} ${minutesText(p.minutes ?? 0)}`;
 		}
 		case "loop_enaction_stale": {
 			const p = node.loop_enaction_stale;
 			if (!p) return "";
-			return `Loop enaction stale ${opSymbol(p.operator)} ${formatMinutes(p.minutes ?? 0)}`;
+			return `Loop enaction stale ${opSymbol(p.operator)} ${minutesText(p.minutes ?? 0)}`;
 		}
 		case "pump_suspended": {
 			const p = node.pump_suspended;
@@ -209,7 +237,7 @@ export function summarizeCondition(
 			const p = node.transmitter_battery;
 			if (!p) return "";
 			return withMargin(transmitterChip(p.metric, p.operator, p.value), p.clear_margin, (m) =>
-				p.metric === "days" ? formatDays(m) : `${m}`,
+				p.metric === "days" ? daysText(m) : `${m}`,
 			);
 		}
 		case "override_active": {
@@ -234,7 +262,7 @@ export function summarizeCondition(
 		case "signal_loss": {
 			const p = node.signal_loss;
 			if (!p) return "";
-			return `No data for at least ${formatMinutes(p.timeout_minutes ?? 0)}`;
+			return `No data for at least ${minutesText(p.timeout_minutes ?? 0)}`;
 		}
 		case "glucose_bucket": {
 			const p = node.glucose_bucket;
@@ -244,12 +272,12 @@ export function summarizeCondition(
 		case "time_since_last_carb": {
 			const p = node.time_since_last_carb;
 			if (!p) return "";
-			return `Time since last carb ${opSymbol(p.operator)} ${formatMinutes(p.minutes ?? 0)}`;
+			return `Time since last carb ${opSymbol(p.operator)} ${minutesText(p.minutes ?? 0)}`;
 		}
 		case "time_since_last_bolus": {
 			const p = node.time_since_last_bolus;
 			if (!p) return "";
-			return `Time since last bolus ${opSymbol(p.operator)} ${formatMinutes(p.minutes ?? 0)}`;
+			return `Time since last bolus ${opSymbol(p.operator)} ${minutesText(p.minutes ?? 0)}`;
 		}
 		case "sensor_state": {
 			const p = node.sensor_state;
@@ -286,7 +314,7 @@ export function summarizeCondition(
 }
 
 function withDuration(chip: string, minutes: number | undefined): string {
-	return minutes ? `${chip} for ${formatMinutes(minutes)}` : chip;
+	return minutes ? `${chip} for ${minutesText(minutes)}` : chip;
 }
 
 /** A margin of 0 is the same as none, so it is not said. */
@@ -309,6 +337,16 @@ function limitPhrase(p: GlucoseLimitPayload): string {
 	return fact;
 }
 
+/** A reading count as the summary says it: the readings it counts, then what it compares the tally with. */
+function readingCountChip(p: GlucoseCountCondition): string {
+	const reading = `${opSymbol(p.reading?.operator)} ${bg(p.reading?.value ?? 0)} ${bgLabel()}`;
+	const minutes = minutesText(p.window_minutes ?? 0);
+	if (windowTally(p) === "percent") {
+		return `Percent of readings ${reading} in ${minutes} ${opSymbol(p.percent?.operator)} ${p.percent?.value ?? 0}%`;
+	}
+	return `Number of readings ${reading} in ${minutes} ${opSymbol(p.count?.operator)} ${p.count?.value ?? 0}`;
+}
+
 /** Which forecast a predicted condition reads, as the summary names it. */
 function forecastChip(p: PredictedCondition): string {
 	if (p.min_of?.length) return `Lowest of ${formatList(p.min_of.map(forecastCurveLabel), "conjunction")}`;
@@ -317,15 +355,25 @@ function forecastChip(p: PredictedCondition): string {
 	return "Predicted glucose";
 }
 
-function rateChip(direction: string | undefined, rate: string): string {
-	switch (direction) {
-		case "falling":
-			return `Glucose falling at least ${rate}`;
-		case "rising":
-			return `Glucose rising at least ${rate}`;
+/** A threshold in words for the sides a schema 1 threshold had, else by its symbol. */
+function thresholdChip(operator: string | undefined, limit: string): string {
+	switch (operator) {
+		case "<":
+			return `Glucose below ${limit}`;
+		case ">":
+			return `Glucose above ${limit}`;
 		default:
-			return `Glucose changing at least ${rate}`;
+			return `Glucose ${opSymbol(operator)} ${limit}`;
 	}
+}
+
+/** A rate that bounds a fall or a rise in words, else by its symbol and signed value. */
+function rateChip(operator: string | undefined, value: number): string {
+	if (value < 0 && operator === "<=") return `Glucose falling at least ${ratePerMinuteText(-value)}`;
+	if (value < 0 && operator === "<") return `Glucose falling more than ${ratePerMinuteText(-value)}`;
+	if (value > 0 && operator === ">=") return `Glucose rising at least ${ratePerMinuteText(value)}`;
+	if (value > 0 && operator === ">") return `Glucose rising more than ${ratePerMinuteText(value)}`;
+	return `Rate of change ${opSymbol(operator)} ${ratePerMinuteText(value)}`;
 }
 
 function transmitterChip(
@@ -341,7 +389,7 @@ function transmitterChip(
 		case "resistance":
 			return `Transmitter resistance ${opSymbol(operator)} ${value}`;
 		case "days":
-			return `Transmitter age ${opSymbol(operator)} ${formatDays(value ?? 0)}`;
+			return `Transmitter age ${opSymbol(operator)} ${daysText(value ?? 0)}`;
 		default:
 			return "";
 	}
@@ -473,24 +521,10 @@ function opSymbol(op: string | undefined): string {
 	}
 }
 
-function formatMinutes(minutes: number): string {
-	if (minutes >= 60 && minutes % 60 === 0) return plural(minutes / 60, ["# hour", "# hours"]);
-	return plural(minutes, ["# minute", "# minutes"]);
-}
-
-/** Like {@link formatMinutes}, but keeps the sign for negative durations
+/** Like {@link minutesText}, but keeps the sign for negative durations
  *  (tracker_age uses negative minutes for "before the scheduled event"). */
 function formatSignedMinutes(minutes: number): string {
-	return minutes < 0 ? `-${formatMinutes(-minutes)}` : formatMinutes(minutes);
-}
-
-function formatHours(hours: number): string {
-	if (hours >= 24 && hours % 24 === 0) return formatDays(hours / 24);
-	return plural(hours, ["# hour", "# hours"]);
-}
-
-function formatDays(days: number): string {
-	return plural(days, ["# day", "# days"]);
+	return minutes < 0 ? `-${minutesText(-minutes)}` : minutesText(minutes);
 }
 
 function shortId(id: string): string {

@@ -50,6 +50,7 @@ import { illustrations } from "#lib/stores/illustrations.svelte.js";
 import * as appState from "$app/state";
 import { SHELL_DATA_KEY, SHELL_REVALIDATE_INTERVAL_MS } from "#lib/constants/shell-data.js";
 import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
+import { changeTabVisibility, setTabHidden } from "#lib/test-stubs/tab-visibility.js";
 
 const BASE = new Date("2026-09-21T12:00:00Z").getTime();
 
@@ -81,11 +82,15 @@ function layoutData(overrides: Partial<LayoutData> = {}): LayoutData {
     baseDomain: null,
     guestExpiresAt: null,
     nextResetAt: null,
+    nextVisitorResetAt: null,
+    demoKind: null,
     lastSignIn: null,
     dashboardSlugs: [],
     effectivePermissions: [],
     limitTo24Hours: false,
     refusedAsDemoSubject: false,
+    refusedStaffWritesAsDemoSubject: false,
+    demoPersona: null,
     onboardingComplete: true,
     pillRows: { desktop: 1, mobile: 1 },
     sidebarOpen: true,
@@ -103,15 +108,6 @@ function layoutData(overrides: Partial<LayoutData> = {}): LayoutData {
   };
 }
 
-function setHidden(hidden: boolean) {
-  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
-}
-
-function changeVisibility(hidden: boolean) {
-  setHidden(hidden);
-  document.dispatchEvent(new Event("visibilitychange"));
-}
-
 describe("authenticated layout", () => {
   beforeEach(() => {
     vi.spyOn(EngineHost.prototype, "warm").mockResolvedValue(true);
@@ -123,7 +119,7 @@ describe("authenticated layout", () => {
 
   afterEach(() => {
     vi.useRealTimers();
-    setHidden(false);
+    setTabHidden(false);
     navigation.invalidate.mockClear();
     navigation.afterNavigate.mockClear();
     shell.probe.mockReset();
@@ -323,12 +319,24 @@ describe("authenticated layout", () => {
 
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+      // Idle callbacks run as microtasks, so the test pins the layout's own deferral and reads no real clock.
+      const cancelledIdle = new Set<number>();
+      let idleHandles = 0;
+      vi.stubGlobal("requestIdleCallback", (callback: () => void) => {
+        const handle = ++idleHandles;
+        queueMicrotask(() => {
+          if (!cancelledIdle.has(handle)) callback();
+        });
+        return handle;
+      });
+      vi.stubGlobal("cancelIdleCallback", (handle: number) => cancelledIdle.add(handle));
       vi.setSystemTime(BASE);
       vi.spyOn(performance, "now").mockImplementation(() => Date.now() - BASE);
     });
 
     afterEach(() => {
       illustrations.current = "animated";
+      vi.unstubAllGlobals();
     });
 
     it("holds the warm-up off for five seconds from navigation", async () => {
@@ -338,7 +346,7 @@ describe("authenticated layout", () => {
       expect(warm()).not.toHaveBeenCalled();
 
       await vi.advanceTimersByTimeAsync(100);
-      await vi.waitFor(() => expect(warm()).toHaveBeenCalledOnce());
+      expect(warm()).toHaveBeenCalledOnce();
     });
 
     it("waits for the current reading when the page has one", async () => {
@@ -353,7 +361,7 @@ describe("authenticated layout", () => {
 
       (initialize.mock.contexts[0] as RealtimeStore).currentReadingLoaded = true;
       await vi.advanceTimersByTimeAsync(0);
-      await vi.waitFor(() => expect(warm()).toHaveBeenCalledOnce());
+      expect(warm()).toHaveBeenCalledOnce();
     });
 
     it("does not warm with illustrations off", async () => {
@@ -385,8 +393,8 @@ describe("authenticated layout", () => {
     }
 
     async function returnToTab() {
-      changeVisibility(true);
-      changeVisibility(false);
+      changeTabVisibility(true);
+      changeTabVisibility(false);
       await vi.waitFor(() => expect(shell.probe).toHaveBeenCalled());
       await vi.advanceTimersByTimeAsync(0);
     }
@@ -446,8 +454,8 @@ describe("authenticated layout", () => {
       await mountWith();
       vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
 
-      changeVisibility(true);
-      changeVisibility(false);
+      changeTabVisibility(true);
+      changeTabVisibility(false);
       await vi.advanceTimersByTimeAsync(0);
 
       expect(shell.probe).not.toHaveBeenCalled();
@@ -464,7 +472,7 @@ describe("authenticated layout", () => {
     it("does not probe while the tab is hidden", async () => {
       await mountWith();
 
-      changeVisibility(true);
+      changeTabVisibility(true);
       await vi.advanceTimersByTimeAsync(SHELL_REVALIDATE_INTERVAL_MS * 3);
 
       expect(shell.probe).not.toHaveBeenCalled();
@@ -477,8 +485,8 @@ describe("authenticated layout", () => {
 
       screen.unmount();
       await vi.advanceTimersByTimeAsync(SHELL_REVALIDATE_INTERVAL_MS * 3);
-      changeVisibility(true);
-      changeVisibility(false);
+      changeTabVisibility(true);
+      changeTabVisibility(false);
 
       expect(shell.probe).not.toHaveBeenCalled();
     });

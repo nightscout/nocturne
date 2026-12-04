@@ -101,9 +101,6 @@ public sealed record ScenarioRule
     [JsonPropertyName("condition_params")]
     public required JsonElement ConditionParams { get; init; }
 
-    [JsonPropertyName("hysteresis_minutes")]
-    public int HysteresisMinutes { get; init; }
-
     [JsonPropertyName("auto_resolve_enabled")]
     public bool AutoResolveEnabled { get; init; }
 
@@ -122,6 +119,12 @@ public sealed record ScenarioRule
     /// <summary>When the rule was last enabled; absent is not recorded.</summary>
     [JsonPropertyName("enabled_at")]
     public DateTime? EnabledAt { get; init; }
+
+    /// <summary>The rules it silences while open; replay reads it (engine-semantics.md §6.5.6).</summary>
+    public List<Guid>? Supersedes { get; init; }
+
+    /// <summary>Its repeat policy in the engine's wire shape (engine-semantics.md §6.5.7); absent repeats nothing.</summary>
+    public JsonElement? Renotify { get; init; }
 }
 
 public sealed record ScenarioTick
@@ -130,6 +133,17 @@ public sealed record ScenarioTick
     public required DateTime At { get; init; }
 
     public required ScenarioContext Context { get; init; }
+
+    /// <summary>The relation and the open set every rule's evaluation on the tick reads; absent finds no rule silent.</summary>
+    public ScenarioSupersession? Supersession { get; init; }
+}
+
+/// <summary>The evaluate envelope's <c>supersession</c> (engine-semantics.md §6.5.6).</summary>
+public sealed record ScenarioSupersession
+{
+    public Dictionary<Guid, List<Guid>> Supersedes { get; init; } = [];
+
+    public List<Guid> Open { get; init; } = [];
 }
 
 /// <summary>
@@ -156,6 +170,7 @@ public sealed record ScenarioContext
     /// <summary>Named curves by wire name; a name the host has no member for is not read.</summary>
     [JsonPropertyName("prediction_curves")] public Dictionary<string, List<ScenarioPrediction>>? PredictionCurves { get; init; }
     [JsonPropertyName("aps_determination")] public ScenarioApsDetermination? ApsDetermination { get; init; }
+    [JsonPropertyName("glucose_series")] public List<ScenarioSeriesPoint>? GlucoseSeries { get; init; }
     [JsonPropertyName("active_alerts")] public List<ScenarioActiveAlert>? ActiveAlerts { get; init; }
     [JsonPropertyName("last_aps_cycle_at")] public DateTime? LastApsCycleAt { get; init; }
     [JsonPropertyName("last_aps_enacted_at")] public DateTime? LastApsEnactedAt { get; init; }
@@ -192,12 +207,21 @@ public sealed record ScenarioContext
 public sealed record ScenarioSensorState(
     [property: JsonPropertyName("state")] string State,
     [property: JsonPropertyName("since")] DateTime? Since,
-    [property: JsonPropertyName("until")] DateTime? Until = null);
+    [property: JsonPropertyName("until")] DateTime? Until = null,
+    [property: JsonPropertyName("once_lapsed")] ScenarioLapsedSensorState? OnceLapsed = null);
+
+public sealed record ScenarioLapsedSensorState(
+    [property: JsonPropertyName("state")] string State,
+    [property: JsonPropertyName("since")] DateTime? Since);
 
 public sealed record ScenarioApsDetermination(
     [property: JsonPropertyName("at")] DateTime At,
     [property: JsonPropertyName("eventual_mgdl")] decimal? EventualMgdl,
     [property: JsonPropertyName("carbs_required_grams")] decimal? CarbsRequiredGrams);
+
+public sealed record ScenarioSeriesPoint(
+    [property: JsonPropertyName("at")] DateTime At,
+    [property: JsonPropertyName("mgdl")] decimal Mgdl);
 
 public sealed record ScenarioPrediction(
     [property: JsonPropertyName("offset_minutes")] int OffsetMinutes,
@@ -306,6 +330,9 @@ public sealed record ExpectedRuleResult
     [JsonPropertyName("close_reason")]
     public string? CloseReason { get; init; }
 
+    /// <summary>An opening the engine silenced (engine-semantics.md §6.5.6); carried only when true.</summary>
+    public bool? Silent { get; init; }
+
     /// <summary>The evaluation's hold reached the engine's bound (§6.4); carried only when true.</summary>
     [JsonPropertyName("held_too_long")]
     public bool? HeldTooLong { get; init; }
@@ -384,6 +411,9 @@ public sealed record ExpectedTrackerState
     /// <summary>When the rule's current hold began; present only while it is held (§6.4).</summary>
     [JsonPropertyName("held_since")]
     public DateTime? HeldSince { get; init; }
+
+    /// <summary>Since when the open excursion has been silent (engine-semantics.md §6.5.6); present only while it is.</summary>
+    public DateTime? SilencedSince { get; init; }
 }
 
 public sealed record ExpectedTimerOp(

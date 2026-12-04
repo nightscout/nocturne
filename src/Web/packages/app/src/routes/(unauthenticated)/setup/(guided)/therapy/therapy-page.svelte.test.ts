@@ -76,7 +76,10 @@ beforeEach(() => {
   therapy.enter.mockReset().mockResolvedValue({});
   hubRefresh.mockReset().mockResolvedValue(undefined);
   actionTime.refresh.mockReset().mockResolvedValue(undefined);
-  actionTime.value = { source: InsulinActionTimeSource.Default, hours: 3, primaryInsulinName: "Fiasp" };
+  actionTime.value = {
+    source: InsulinActionTimeSource.Unset,
+    primaryInsulinName: "Fiasp",
+  };
 });
 
 // The units persist to localStorage, which later test files in the browser run share.
@@ -169,11 +172,13 @@ describe("therapy settings, nothing yet", () => {
       .toHaveTextContent(
         "Any schedule left out uses Nocturne's built-in default instead. If you use any of these settings, enter your insulin sensitivity and target range as well."
       );
-    await expect.element(page.getByTestId("action-time")).toHaveAttribute("data-source", "Default");
+    await expect
+      .element(page.getByTestId("action-time"))
+      .toHaveAttribute("data-source", "Unset");
     await expect
       .element(page.getByTestId("action-time"))
       .toHaveTextContent(
-        "Until your therapy settings are set up, Nocturne uses the default of 3 hours for insulin on board and predictions, not the action time of Fiasp."
+        "Fiasp has no action time, so Nocturne cannot calculate insulin on board or predictions. Set its action time in Devices."
       );
   });
 
@@ -334,7 +339,7 @@ describe("therapy settings, imported from Nightscout", () => {
 });
 
 describe("therapy settings, entered here", () => {
-  it("calls the profile's model-default action time the default, since nobody entered one", async () => {
+  it("names an entered profile's action time as the profile's, never as a default", async () => {
     tenant.relationship = { relationship: "Caregiver", patientName: "Sam" };
     reviewState = reviewOf(TherapySource.Entered);
     actionTime.value = { source: InsulinActionTimeSource.Profile, hours: 3 };
@@ -343,7 +348,7 @@ describe("therapy settings, entered here", () => {
     await expect
       .element(page.getByTestId("action-time"))
       .toHaveTextContent(
-        "No action time is set in Sam's profile, so Nocturne uses the default of 3 hours for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+        "Nocturne uses the action time in Sam's profile, 3 hours, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
       );
   });
 

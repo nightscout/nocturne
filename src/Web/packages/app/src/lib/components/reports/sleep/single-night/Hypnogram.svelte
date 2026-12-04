@@ -59,16 +59,16 @@
 
   const basalPoints = $derived.by(() => {
     if (basalQuery.error) return [];
-    return (basalQuery.current ?? [])
+    return (basalQuery.current?.points ?? [])
       .filter((p) => p.timestamp != null)
       .toSorted((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0));
   });
-  const hasBasal = $derived(basalPoints.length > 0);
-  const maxBasalRate = $derived.by(() => {
-    if (!hasBasal) return 1;
-    const max = Math.max(...basalPoints.map((p) => Math.max(p.rate ?? 0, p.scheduledRate ?? 0)));
-    return max > 0 ? max : 1;
-  });
+  const maxBasalRate = $derived(
+    basalQuery.error ? undefined : basalQuery.current?.maxBasalRate
+  );
+  const hasBasal = $derived(
+    basalPoints.length > 0 && maxBasalRate !== undefined
+  );
 
   interface StageSpan {
     start: Date;
@@ -127,8 +127,8 @@
   // Basal lane mapping + rendering, mirroring the glucose chart's BasalTrack:
   // a scheduled-rate step line under the delivered rate, colored by origin.
   const basalFloor = $derived(basalTop + BASAL_LANE_HEIGHT - 2);
-  function basalLaneY(rate: number): number {
-    return basalFloor - (rate / maxBasalRate) * (BASAL_LANE_HEIGHT - 4);
+  function basalLaneY(rate: number, max: number): number {
+    return basalFloor - (rate / max) * (BASAL_LANE_HEIGHT - 4);
   }
 
   // Matches BasalTrack.getBasalOpacity so temp/manual delivery reads stronger
@@ -143,21 +143,36 @@
     }
   }
 
-  /** Step-after path over scheduledRate, held until the next point (last held to windowEnd). */
-  function buildScheduledPath(xScale: (d: Date) => number): string {
+  /**
+   * Step-after path over scheduledRate, held until the next point (last held to
+   * windowEnd). A point with no scheduled rate has no schedule covering it, so
+   * it breaks the path.
+   */
+  function buildScheduledPath(
+    xScale: (d: Date) => number,
+    max: number
+  ): string {
     let d = "";
+    let inRun = false;
     for (let i = 0; i < basalPoints.length; i++) {
       const p = basalPoints[i];
+      if (p.scheduledRate == null) {
+        inRun = false;
+        continue;
+      }
       const x1 = xScale(new Date(p.timestamp ?? 0));
       const x2 =
         i < basalPoints.length - 1 ? xScale(new Date(basalPoints[i + 1].timestamp ?? 0)) : xScale(windowEnd);
-      const y = basalLaneY(p.scheduledRate ?? 0);
-      d += `${i === 0 ? "M" : "L"} ${x1} ${y} L ${x2} ${y} `;
+      const y = basalLaneY(p.scheduledRate, max);
+      d += `${inRun ? "L" : "M"} ${x1} ${y} L ${x2} ${y} `;
+      inRun = true;
     }
     return d.trim();
   }
 
-  const hasScheduledBasal = $derived(basalPoints.some((p) => (p.scheduledRate ?? 0) > 0));
+  const hasScheduledBasal = $derived(
+    basalPoints.some((p) => p.scheduledRate != null)
+  );
 
   // Glucose overlay spans the stage-lane region.
   const glucoseScale = $derived(scaleLinear([0, glucoseYMax], [stagesHeight, 0]));
@@ -323,7 +338,7 @@
           {/if}
 
           <!-- Basal swim lane -->
-          {#if hasBasal}
+          {#if hasBasal && maxBasalRate !== undefined}
             <Rect
               x={context.xScale(windowStart)}
               y={basalTop}
@@ -343,13 +358,14 @@
             {#each basalPoints as point, i (i)}
               {@const segStart = new Date(point.timestamp ?? 0)}
               {@const segEnd = i < basalPoints.length - 1 ? new Date(basalPoints[i + 1].timestamp ?? 0) : windowEnd}
-              {@const h = basalFloor - basalLaneY(point.rate ?? 0)}
+              {@const h =
+                basalFloor - basalLaneY(point.rate ?? 0, maxBasalRate)}
               {#if h > 0}
                 {@const x1 = context.xScale(segStart)}
                 {@const x2 = context.xScale(segEnd)}
                 <Rect
                   x={x1}
-                  y={basalLaneY(point.rate ?? 0)}
+                  y={basalLaneY(point.rate ?? 0, maxBasalRate)}
                   width={Math.max(x2 - x1, 1)}
                   height={h}
                   fill={resolveChartColor(point.fillColor ?? "insulin-basal")}
@@ -361,7 +377,10 @@
             <!-- Scheduled rate, dashed step line -->
             {#if hasScheduledBasal}
               <Path
-                pathData={buildScheduledPath((d) => context.xScale(d))}
+                pathData={buildScheduledPath(
+                  (d) => context.xScale(d),
+                  maxBasalRate
+                )}
                 fill="none"
                 class="stroke-muted-foreground/50 pointer-events-none [stroke-dasharray:3_3]"
                 strokeWidth={1}

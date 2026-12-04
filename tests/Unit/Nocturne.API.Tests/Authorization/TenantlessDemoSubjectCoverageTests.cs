@@ -70,14 +70,37 @@ public class TenantlessDemoSubjectCoverageTests
             ["PlatformController.GetTenants"] = "lists the caller's own memberships, which for the demo subject is the demo tenant",
             ["MyTenantsController.GetOverview"] = "aggregates over the caller's own memberships, which for the demo subject is the demo tenant",
             ["MyTenantsController.GetReview"] = "aggregates over the caller's own memberships, which for the demo subject is the demo tenant",
+            ["MyTenantsController.GetGroups"] = "lists the groups the caller is in as staff, which for the demo subject are the synthetic demo clinic's, tabbed on the people list it already reads",
             ["MyTenantsController.GetPerson"] = "reads one of the caller's own memberships, which for the demo subject is the demo tenant",
+            ["MyTenantsController.GetPersonReview"] = "reads one of the caller's own memberships, which for the demo subject is the demo tenant",
             ["OverviewAdmissionController.GetOverviewAdmission"] = "lists the ids of the caller's own memberships, which for the demo subject is the demo tenant",
             ["MyTenantsController.GetMyTenants"] = "lists the caller's own memberships, which for the demo subject is the demo tenant",
 
             ["PlatformController.GetTransitionStatus"] = "reports the deployment's multitenancy configuration, not subject state",
 
             ["UserPreferencesController.GetPreferences"] = "returns the caller's own units and formats, which for the demo subject are the demo account's public display defaults",
+
+            ["TeamsController.GetMyTeams"] = DemoClinicRead,
+            ["TeamsController.GetTeam"] = DemoClinicRead,
+            ["PeopleViewsController.GetPeopleViews"] = DemoClinicRead,
+            ["FlagRulesController.GetFlagRules"] = DemoClinicRead,
+            ["FlagRulesController.GetTeamFlagRules"] = DemoClinicRead,
+            ["FlagRulesController.PreviewFlagRule"] = DemoClinicRead,
+            ["FlagRulesController.GetFlagRuleFacts"] = "returns the reports engine's static list of facts and suggested rules; it reads no subject",
+
+            ["PeopleViewsController.CreatePeopleView"] = DemoClinicStaffWrite,
+            ["PeopleViewsController.UpdatePeopleView"] = DemoClinicStaffWrite,
+            ["PeopleViewsController.DeletePeopleView"] = DemoClinicStaffWrite,
+            ["PeopleViewsController.ReorderPeopleViews"] = DemoClinicStaffWrite,
         };
+
+    private const string DemoClinicRead =
+        "opened as a read (DemoSubjectTeamSurfaceTests): a demo subject is in no team but the synthetic demo clinic, "
+        + "so it reads that clinic, its own views and the rules of its team, all synthetic";
+
+    private const string DemoClinicStaffWrite =
+        "opened as a staff write (DemoSubjectTeamSurfaceTests): refused unless the demo subject is staff of a team, and "
+        + "then it changes only the caller's own views";
 
     private const string DevOnly =
         "lives in the .DevOnly namespace, which DevOnlyExcludingControllerFeatureProvider drops "
@@ -109,6 +132,8 @@ public class TenantlessDemoSubjectCoverageTests
             ["DevAuthController.Login"] = DevOnly,
             ["DevAuthController.LoginJson"] = DevOnly,
 
+            ["PeerIdentityController.GetIdentity"] = "serves the server's identity document to other servers, from configuration and its public signing keys; reads no session",
+
             ["OidcController.GetProviders"] = "lists the deployment's enabled identity providers so the sign-in page can render its buttons; reads no session",
             ["OidcController.Login"] = "starts the identity-provider sign-in and redirects to the provider; reads no session",
             ["OidcController.Callback"] = "mints the session; the subject comes from the provider's token response, not from any session on the request",
@@ -125,6 +150,7 @@ public class TenantlessDemoSubjectCoverageTests
             ["SetupController.OwnerOidc"] = FirstRunOnly,
             ["SetupController.OidcCallback"] = FirstRunOnly,
 
+            ["PageViewController.RecordPageView"] = "adds one to an instance-wide count of a known route id; reads no session and stores nothing about the caller or the tenant",
             ["StatusController.GetStatus"] = "reports the deployment's version, settings and setup state to any caller, signed in or not; reads no session",
             ["SupportController.AcceptRelayedIssue"] = "files the posted form as a GitHub issue on the operator's PAT, for another instance's server; reads no session and names no tenant, and is 404 unless the instance opted in to relaying",
             ["SupportController.GetSupportConfig"] = "returns the operator's own support and billing links from deployment configuration; reads no session and names no tenant",

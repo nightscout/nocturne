@@ -24,6 +24,7 @@ use nocturne_alerts_core::context::SensorContext;
 use nocturne_alerts_core::engine::{
     EngineState, Rule, RuleOutcome, WireRule, evaluate_tick, format_instant,
 };
+use nocturne_alerts_core::supersession::Supersession;
 
 // ---------------------------------------------------------------------------
 // Scenario wire format (ScenarioModels.cs)
@@ -40,6 +41,10 @@ struct ScenarioFile {
 struct ScenarioTick {
     at: DateTime<Utc>,
     context: SensorContext,
+    /// The host's relation and open set for the tick (engine-semantics.md
+    /// §6.5.6); absent, no rule is silent.
+    #[serde(default)]
+    supersession: Supersession,
 }
 
 // ---------------------------------------------------------------------------
@@ -68,6 +73,7 @@ fn run_scenario(scenario: &ScenarioFile) -> Value {
         .ticks
         .iter()
         .map(|tick| {
+            state.supersession = tick.supersession.clone();
             let outcomes = evaluate_tick(&rules, &tick.context, tick.at, &mut state);
             json!({
                 "at": format_instant(tick.at),

@@ -1,0 +1,286 @@
+<script lang="ts">
+  import type { AlertRenotify } from "@nocturne/api-client";
+  import { Button } from "#lib/components/ui/button/index.js";
+  import { Input } from "#lib/components/ui/input/index.js";
+  import { Label } from "#lib/components/ui/label/index.js";
+  import { Switch } from "#lib/components/ui/switch/index.js";
+  import * as Select from "#lib/components/ui/select/index.js";
+  import Plus from "@lucide/svelte/icons/plus";
+  import X from "@lucide/svelte/icons/x";
+  import { channelLabel } from "./channelText.svelte";
+  import { findChannelMeta } from "./channelMeta";
+  import { highestLevel, type ChannelDef } from "./types";
+
+  interface Props {
+    /** How often the open alert is sent again, and its escalation steps; null sends it once. */
+    renotify: AlertRenotify | null;
+    /** This rule's channels, as edited; each carries the level it starts at. */
+    channels: ChannelDef[];
+  }
+
+  let { renotify = $bindable(), channels = $bindable() }: Props = $props();
+
+  const MAX_STEPS = 9;
+  const MAX_LEVEL = 9;
+  const MAX_INTERVAL_MINUTES = 1440;
+  const DEFAULT_INTERVAL_MINUTES = 15;
+
+  const steps = $derived(renotify?.steps ?? []);
+  const highest = $derived(highestLevel(renotify));
+  const levels = $derived(Array.from({ length: highest + 1 }, (_, l) => l));
+  const lastLevel = $derived(steps.at(-1)?.level ?? 0);
+  const addBlocked = $derived(
+    steps.length >= MAX_STEPS
+      ? "An alert can have 9 steps at most."
+      : lastLevel >= MAX_LEVEL
+        ? "The last step uses level 9, the highest level."
+        : undefined
+  );
+  const intervalError = $derived(
+    renotify && !wholeIn(renotify.intervalMinutes, 1, MAX_INTERVAL_MINUTES)
+      ? "Use a whole number from 1 to 1440."
+      : undefined
+  );
+  const effectiveLevels = $derived(
+    channels.map((c) => ((c.fromLevel ?? 0) <= highest ? (c.fromLevel ?? 0) : 0))
+  );
+  const firstAlertChannels = $derived(effectiveLevels.filter((l) => l === 0).length);
+
+  function wholeIn(value: number | undefined, min: number, max: number): boolean {
+    return value !== undefined && Number.isInteger(value) && value >= min && value <= max;
+  }
+
+  function afterError(i: number): string | undefined {
+    const floor = i === 0 ? 1 : (steps[i - 1].after ?? 0) + 1;
+    return wholeIn(steps[i].after, floor, Number.MAX_SAFE_INTEGER)
+      ? undefined
+      : i === 0
+        ? "Use a whole number, 1 or more."
+        : `Use a whole number more than ${floor - 1}.`;
+  }
+
+  function levelFloor(i: number): number {
+    return i === 0 ? 1 : (steps[i - 1].level ?? 0) + 1;
+  }
+
+  function levelError(i: number): string | undefined {
+    return (steps[i].level ?? 0) >= levelFloor(i) ? undefined : `Use a level higher than level ${levelFloor(i) - 1}.`;
+  }
+
+  function setOn(on: boolean): void {
+    renotify = on ? { intervalMinutes: DEFAULT_INTERVAL_MINUTES, steps: [] } : null;
+  }
+
+  function wholeNumber(raw: string): number | undefined {
+    return raw === "" ? undefined : Number(raw);
+  }
+
+  function setInterval(raw: string): void {
+    if (renotify) renotify = { ...renotify, intervalMinutes: wholeNumber(raw) };
+  }
+
+  function setStep(i: number, field: "after" | "level", value: number | undefined): void {
+    if (!renotify) return;
+    renotify = {
+      ...renotify,
+      steps: steps.map((s, j) => (j === i ? { ...s, [field]: value } : s)),
+    };
+  }
+
+  function addStep(): void {
+    if (!renotify || addBlocked) return;
+    const last = steps.at(-1);
+    renotify = {
+      ...renotify,
+      steps: [...steps, { after: (last?.after ?? 0) + 1, level: (last?.level ?? 0) + 1 }],
+    };
+  }
+
+  function removeStep(i: number): void {
+    if (renotify) renotify = { ...renotify, steps: steps.filter((_, j) => j !== i) };
+  }
+
+  function levelLabel(level: number): string {
+    return level === 0 ? "Level 0 (every alert)" : `Level ${level}`;
+  }
+
+  function channelName(c: ChannelDef): string {
+    const meta = findChannelMeta(c.channelType);
+    const kind = meta ? channelLabel(meta.type) : c.channelType;
+    return c.destinationLabel ? `${kind}: ${c.destinationLabel}` : kind;
+  }
+
+  /** Whether the channel is the only one that gets the first alert, so it cannot wait for a later one. */
+  function holdsTheFirstAlert(i: number): boolean {
+    return effectiveLevels[i] === 0 && firstAlertChannels === 1;
+  }
+</script>
+
+<div class="space-y-4" data-testid="alert-repeat">
+  <div class="flex items-center gap-2">
+    <Switch id="alert-repeat-on" checked={renotify !== null} onCheckedChange={setOn} />
+    <Label for="alert-repeat-on" variant="option">Send the alert again until someone acknowledges it</Label>
+  </div>
+
+  {#if renotify}
+    <div class="space-y-1.5">
+      <Label for="alert-repeat-interval">Minutes between alerts</Label>
+      <Input
+        id="alert-repeat-interval"
+        type="number"
+        class="max-w-32"
+        min="1"
+        max={MAX_INTERVAL_MINUTES}
+        step="1"
+        aria-invalid={intervalError !== undefined}
+        aria-describedby={intervalError ? "alert-repeat-interval-error" : "alert-repeat-interval-help"}
+        value={renotify.intervalMinutes ?? ""}
+        oninput={(e: Event & { currentTarget: HTMLInputElement }) => setInterval(e.currentTarget.value)}
+      />
+      {#if intervalError}
+        <p id="alert-repeat-interval-error" class="text-xs text-destructive">{intervalError}</p>
+      {:else}
+        <p id="alert-repeat-interval-help" class="text-xs text-muted-foreground">
+          A whole number from 1 to 1440. A snooze stops the alert from repeating until the snooze ends.
+        </p>
+      {/if}
+    </div>
+
+    <div class="space-y-2">
+      <p class="text-sm font-medium">Levels</p>
+      <p class="text-xs text-muted-foreground">
+        A level tells a channel or a phone how strongly to show the alert. Each step sets a higher
+        level after the alert repeats a number of times.
+      </p>
+      <ul class="space-y-2">
+        {#each steps as step, i (i)}
+          {@const after = afterError(i)}
+          {@const level = levelError(i)}
+          <li class="space-y-1" data-testid="alert-repeat-step">
+            <div class="flex flex-wrap items-center gap-2">
+              <Label size="sm" for="alert-repeat-after-{i}">After the alert repeats</Label>
+              <Input
+                id="alert-repeat-after-{i}"
+                type="number"
+                class="max-w-20"
+                min={i === 0 ? 1 : (steps[i - 1].after ?? 0) + 1}
+                step="1"
+                aria-invalid={after !== undefined}
+                aria-describedby={after ? `alert-repeat-after-${i}-error` : undefined}
+                value={step.after ?? ""}
+                oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
+                  setStep(i, "after", wholeNumber(e.currentTarget.value))}
+              />
+              <Label size="sm" for="alert-repeat-level-{i}">times, use</Label>
+              <Select.Root
+                type="single"
+                value={String(step.level ?? levelFloor(i))}
+                onValueChange={(v) => setStep(i, "level", Number(v))}
+              >
+                <Select.Trigger
+                  id="alert-repeat-level-{i}"
+                  size="sm"
+                  class="w-28"
+                  aria-invalid={level !== undefined}
+                  aria-describedby={level ? `alert-repeat-level-${i}-error` : undefined}
+                >
+                  {levelLabel(step.level ?? levelFloor(i))}
+                </Select.Trigger>
+                <Select.Content>
+                  {#each Array.from({ length: MAX_LEVEL }, (_, l) => l + 1) as option (option)}
+                    <Select.Item
+                      value={String(option)}
+                      label={levelLabel(option)}
+                      disabled={option < levelFloor(i)}
+                    />
+                  {/each}
+                </Select.Content>
+              </Select.Root>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Remove step {i + 1}"
+                onclick={() => removeStep(i)}
+              >
+                <X class="h-4 w-4" />
+              </Button>
+            </div>
+            {#if after}
+              <p id="alert-repeat-after-{i}-error" class="text-xs text-destructive">{after}</p>
+            {/if}
+            {#if level}
+              <p id="alert-repeat-level-{i}-error" class="text-xs text-destructive">{level}</p>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+      {#if steps.length > 1}
+        <p class="text-xs text-muted-foreground">
+          Each step starts after more repeats, and uses a higher level, than the step before it.
+        </p>
+      {/if}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onclick={addStep}
+        disabled={addBlocked !== undefined}
+        aria-describedby={addBlocked ? "alert-repeat-steps-full" : undefined}
+      >
+        <Plus class="h-4 w-4" />
+        Add a step
+      </Button>
+      {#if addBlocked}
+        <p id="alert-repeat-steps-full" class="text-xs text-muted-foreground">{addBlocked}</p>
+      {/if}
+    </div>
+
+    {#if steps.length > 0}
+      <div class="space-y-2" data-testid="alert-repeat-channel-levels">
+        <p class="text-sm font-medium">Channel levels</p>
+        <p class="text-xs text-muted-foreground">
+          A channel gets the alert at its level or a higher level. The first alert is level 0.
+        </p>
+        <ul class="space-y-2">
+          {#each channels as channel, i (channel._uid ?? i)}
+            {@const holds = holdsTheFirstAlert(i)}
+            <li class="flex flex-wrap items-center gap-2">
+              <Label size="sm" for="alert-channel-level-{i}" class="min-w-40">{channelName(channel)}</Label>
+              <Select.Root
+                type="single"
+                value={String(effectiveLevels[i])}
+                onValueChange={(v) => {
+                  channels[i].fromLevel = Number(v);
+                }}
+              >
+                <Select.Trigger
+                  id="alert-channel-level-{i}"
+                  size="sm"
+                  class="w-44"
+                  aria-describedby={holds ? "alert-channel-level-first" : undefined}
+                >
+                  {levelLabel(effectiveLevels[i])}
+                </Select.Trigger>
+                <Select.Content>
+                  {#each levels as level (level)}
+                    <Select.Item value={String(level)} label={levelLabel(level)} disabled={holds && level > 0} />
+                  {/each}
+                </Select.Content>
+              </Select.Root>
+            </li>
+          {/each}
+        </ul>
+        {#if channels.length > 0 && firstAlertChannels === 0}
+          <p class="text-xs text-destructive" data-testid="alert-repeat-no-first-alert">
+            The first alert goes to no channel. Set one channel to level 0.
+          </p>
+        {:else if firstAlertChannels === 1}
+          <p id="alert-channel-level-first" class="text-xs text-muted-foreground">
+            One channel must get the first alert, so the only channel at level 0 stays at level 0.
+          </p>
+        {/if}
+      </div>
+    {/if}
+  {/if}
+</div>

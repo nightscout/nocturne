@@ -23,7 +23,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// filter through the predicate's sub-queries as <c>HomeAssistantHub</c>'s catch-up does; SQL whose
 /// table name is built from pieces or comes from outside the literal; and a receiver it takes for a
 /// type, a capitalised name that does not end in <c>Context</c> (<c>ReportDataSources.AlertExcursions</c>,
-/// a string).
+/// a source of records, not the table).
 /// </remarks>
 [Trait("Category", "Unit")]
 public class AlertRowQueryGuardTests
@@ -34,6 +34,7 @@ public class AlertRowQueryGuardTests
     [
         nameof(AlertExcursionQueries.OfCondition),
         nameof(AlertExcursionQueries.StandingNotices),
+        nameof(AlertExcursionQueries.ResolvedNotices),
         nameof(AlertExcursionQueries.OfStandingNotices),
     ];
 
@@ -70,8 +71,6 @@ public class AlertRowQueryGuardTests
             "reads a named excursion's rule and whether it is a notice",
         ["src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/AlertRepository.cs:AlertRepository.ResolveInstancesForExcursionAsync"] =
             "the resolution of a named excursion, which resolves a notice as it resolves an excursion",
-        ["src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/AlertRepository.cs:AlertRepository.UpdateInstanceAsync"] =
-            "writes a named instance",
         ["src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/AlertRepository.cs:AlertRepository.DestinationsForExcursion"] =
             "the recipients a named excursion was delivered to, which a notice's resolution clears too",
         ["src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/AlertRepository.cs:AlertRepository.MarkInstanceSuppressedAsync"] =
@@ -83,6 +82,8 @@ public class AlertRowQueryGuardTests
         ["src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/AlertTrackerRepository.cs:AlertTrackerRepository.SetHysteresisStartedAsync"] =
             "the engine's own excursion, named by the tracker state; never a notice",
         ["src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/AlertTrackerRepository.cs:AlertTrackerRepository.ClearHysteresisAsync"] =
+            "the engine's own excursion, named by the tracker state; never a notice",
+        ["src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/AlertTrackerRepository.cs:AlertTrackerRepository.GetTrackerStateAsync"] =
             "the engine's own excursion, named by the tracker state; never a notice",
     };
 

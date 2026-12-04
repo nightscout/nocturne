@@ -44,6 +44,7 @@
     findNearbyDeviceEvent,
     findActivePumpMode,
     findActiveOverride,
+    findActiveTemporaryTarget,
     findActiveProfile,
     findActiveActivities,
     findActiveTempBasal,
@@ -64,6 +65,15 @@
   const showActivitySpans = $derived(ctx.legend?.activitySpans ?? false);
   const showAlarms = $derived(ctx.legend?.alarms ?? true);
 
+  /** As the therapy timeline writes a target: one value, or low–high. */
+  const targetValue = (low: number, high: number) => {
+    const range =
+      high !== low
+        ? `${glucoseValue(low, ctx.glucoseUnits)}–${glucoseValue(high, ctx.glucoseUnits)}`
+        : glucoseValue(low, ctx.glucoseUnits);
+    return `${range} ${glucoseUnitLabel(ctx.glucoseUnits)}`;
+  };
+
   const staleBasalData = $derived(ctx.view.staleBasalData);
   const labels = $derived(ctx.labels);
   const time = (v: unknown) => (v instanceof Date ? formatClockTime(v, ctx.format) : String(v));
@@ -79,6 +89,7 @@
     {@const activeCob = findCob(data.time)}
     {@const activePumpMode = findActivePumpMode(data.time)}
     {@const activeOverride = findActiveOverride(data.time)}
+    {@const activeTemporaryTarget = findActiveTemporaryTarget(data.time)}
     {@const activeProfile = findActiveProfile(data.time)}
     {@const activeActivities = findActiveActivities(data.time)}
     {@const activeTempBasal = findActiveTempBasal(data.time)}
@@ -126,7 +137,7 @@
           class="font-medium"
         />
       {/if}
-      {#if showIob && activeIob}
+      {#if showIob && activeIob?.value != null}
         <Tooltip.Item
           label={labels.iob}
           value={activeIob.value}
@@ -134,7 +145,7 @@
           color="var(--iob-basal)"
         />
       {/if}
-      {#if showCob && activeCob && activeCob.value > 0}
+      {#if showCob && activeCob?.value != null && activeCob.value > 0}
         <Tooltip.Item
           label={labels.cob}
           value={labels.carbAmount(activeCob.value.toFixed(0))}
@@ -226,6 +237,15 @@
           label={labels.pumpMode}
           value={activePumpMode.state}
           color={activePumpMode.color}
+          class="font-medium"
+        />
+      {/if}
+      {#if activeTemporaryTarget}
+        {@const value = targetValue(activeTemporaryTarget.low, activeTemporaryTarget.high)}
+        <Tooltip.Item
+          label={labels.temporaryTarget}
+          value={activeTemporaryTarget.reason ? `${value} · ${activeTemporaryTarget.reason}` : value}
+          color="var(--foreground)"
           class="font-medium"
         />
       {/if}

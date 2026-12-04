@@ -27,7 +27,7 @@ public class AlertExcursionReceiptEntity : ITenantScoped
 
     [Column("actor_kind")]
     [MaxLength(32)]
-    public AlertReceiptActorKind ActorKind { get; set; }
+    public AlertActorKind ActorKind { get; set; }
 
     /// <summary>
     /// The member's subject, the guest link's grant, the Public subject or the clock face, by

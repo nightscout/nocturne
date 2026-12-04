@@ -16,6 +16,7 @@ using Nocturne.Core.Models.Projections;
 using Nocturne.Core.Models.V4;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Controllers.V4;
 
@@ -29,12 +30,12 @@ public class PatientRecordControllerTests
     private readonly Mock<IDeviceReattributionService> _reattribution;
     private readonly Mock<ISensorSessionInferenceRunner> _sessionInference = new();
     private readonly Mock<ISensorSessionInferenceService> _inference = new();
-    private readonly Mock<ITenantAccessor> _tenantAccessor = new();
     private readonly Mock<ITenantCache> _tenantCache = new();
     private readonly Mock<IDeviceTrackerProvisioner> _trackerProvisioner = new();
     private readonly PatientRecordController _controller;
 
     private static readonly TenantContext Tenant = new(Guid.NewGuid(), "sleepy", "Sleepy", true, IsDemo: false);
+    private readonly SettableTenantAccessor _tenantAccessor = new(Tenant);
 
     public PatientRecordControllerTests()
     {
@@ -54,7 +55,7 @@ public class PatientRecordControllerTests
             _reattribution.Object,
             _sessionInference.Object,
             _trackerProvisioner.Object,
-            _tenantAccessor.Object,
+            _tenantAccessor,
             _tenantCache.Object,
             TempBasalTestDeps.NoReresolution(),
             NullLogger<PatientRecordController>.Instance)
@@ -62,7 +63,6 @@ public class PatientRecordControllerTests
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };
 
-        _tenantAccessor.Setup(t => t.Context).Returns(Tenant);
         _sessionInference
             .Setup(r => r.RunAsync(
                 It.IsAny<TenantContext>(), It.IsAny<Func<ISensorSessionInferenceService, CancellationToken, Task>>(),
@@ -453,5 +453,30 @@ public class PatientRecordControllerTests
         captured.Should().NotBeNull();
         captured.Should().Contain((a, 0));
         captured.Should().Contain((b, 1));
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public async Task CreateInsulin_IsPrimaryWhenNoCurrentPrimarySharesItsRoleOrWhenAsked(
+        bool primaryRecorded, bool askedPrimary, bool expectedPrimary)
+    {
+        var basal = new PatientInsulin { Id = Guid.NewGuid(), Role = InsulinRole.Basal, IsCurrent = true, IsPrimary = true, Dia = 24 };
+        var bolus = new PatientInsulin { Id = Guid.NewGuid(), Role = InsulinRole.Bolus, IsCurrent = true, IsPrimary = primaryRecorded, Dia = 4 };
+        _insulinRepo.Setup(r => r.GetCurrentAsync(It.IsAny<CancellationToken>())).ReturnsAsync([basal, bolus]);
+        PatientInsulin? sent = null;
+        _insulinRepo
+            .Setup(r => r.CreateAsync(It.IsAny<PatientInsulin>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<PatientInsulin, WriteOrigin, CancellationToken>((m, _, _) => sent = m)
+            .ReturnsAsync((PatientInsulin m, WriteOrigin _, CancellationToken _) => m);
+
+        await _controller.CreateInsulin(new PatientInsulin
+        {
+            Id = Guid.NewGuid(), Name = "Humalog", Role = InsulinRole.Bolus, IsCurrent = true, Dia = 4, IsPrimary = askedPrimary,
+        });
+
+        sent!.IsPrimary.Should().Be(expectedPrimary);
+        _insulinRepo.Verify(r => r.SetPrimaryAsync(sent.Id, It.IsAny<CancellationToken>()), expectedPrimary ? Times.Once() : Times.Never());
     }
 }

@@ -35,12 +35,17 @@ public class TenantControllerAttachOidcTests
             .Setup(s => s.AttachOidcIdentityAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>()))
             .ReturnsAsync((OidcLinkOutcome.AlreadyLinkedToOther, (Guid?)null));
+        var local = Guid.NewGuid();
+        var subjects = new Mock<ISubjectRepository>();
+        subjects.Setup(s => s.GetSignInStateAsync(local, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SubjectSignInState(IsActive: true, IsPlatformAdmin: false, SubjectKind.Local));
 
         var result = await _controller.AttachOidcIdentity(
             Guid.NewGuid(),
-            Guid.NewGuid(),
+            local,
             new AdminAttachOidcRequest(Guid.NewGuid(), "oidc-sub", "https://issuer.example", null),
             _subjectService.Object,
+            subjects.Object,
             CancellationToken.None);
 
         var objectResult = result.Should().BeOfType<ObjectResult>().Subject;
@@ -48,6 +53,47 @@ public class TenantControllerAttachOidcTests
         var problem = objectResult.Value.Should().BeOfType<ProblemDetails>().Subject;
         problem.Detail.Should().Be("This provider account is already linked to another Nocturne user.");
         problem.Extensions.Should().ContainKey("error").WhoseValue.Should().Be("AlreadyLinkedToOther");
+    }
+
+    [Fact]
+    public async Task AttachOidcIdentity_to_an_account_of_another_server_is_not_found_and_attaches_nothing()
+    {
+        var remote = Guid.NewGuid();
+        var subjects = new Mock<ISubjectRepository>();
+        subjects.Setup(s => s.GetSignInStateAsync(remote, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SubjectSignInState(IsActive: true, IsPlatformAdmin: false, SubjectKind.Remote));
+
+        var result = await _controller.AttachOidcIdentity(
+            Guid.NewGuid(),
+            remote,
+            new AdminAttachOidcRequest(Guid.NewGuid(), "oidc-sub", "https://issuer.example", null),
+            _subjectService.Object,
+            subjects.Object,
+            CancellationToken.None);
+
+        result.Should().BeOfType<NotFoundResult>();
+        _subjectService.Verify(
+            s => s.AttachOidcIdentityAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task AttachOidcIdentity_to_a_subject_with_no_row_is_not_found_and_attaches_nothing()
+    {
+        var result = await _controller.AttachOidcIdentity(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            new AdminAttachOidcRequest(Guid.NewGuid(), "oidc-sub", "https://issuer.example", null),
+            _subjectService.Object,
+            Mock.Of<ISubjectRepository>(),
+            CancellationToken.None);
+
+        result.Should().BeOfType<NotFoundResult>();
+        _subjectService.Verify(
+            s => s.AttachOidcIdentityAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>()),
+            Times.Never);
     }
 
     [Theory]

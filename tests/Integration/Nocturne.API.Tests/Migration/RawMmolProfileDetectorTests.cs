@@ -4,11 +4,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.V4;
+using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
-using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -23,7 +24,7 @@ namespace Nocturne.API.Tests.Integration.Migration;
 /// them: a store it could prove raw holds mg/dL values written in one batch, and every other store holds
 /// what was uploaded.
 /// </summary>
-public sealed class RawMmolProfileStoresFixture : IAsyncLifetime
+public sealed class RawMmolProfileStoresFixture() : MigratedDatabase("raw_mmol_profile_stores")
 {
     internal static readonly Guid TenantA = Guid.Parse("a1111111-1111-7111-8111-111111112355");
     internal static readonly Guid TenantB = Guid.Parse("b2222222-2222-7222-8222-222222222355");
@@ -120,29 +121,22 @@ public sealed class RawMmolProfileStoresFixture : IAsyncLifetime
         new(Guid.CreateVersion7(), TenantB, Snapshot("mmol", RawTargets, RawIsf), Deleted: true),
     ];
 
-    /// <summary>The database as the runtime role.</summary>
-    internal string AppConnectionString { get; private set; } = string.Empty;
-
-    public async Task InitializeAsync()
+    public override async Task InitializeAsync()
     {
-        var database = await SharedPostgres.CreateMigratedDatabaseAsync("raw_mmol_profile_stores");
-        AppConnectionString = database.AppConnectionString;
+        await base.InitializeAsync();
 
-        await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
+        await using var conn = new NpgsqlConnection(MigratorConnectionString);
         await conn.OpenAsync();
-        await Execute(conn, $"""
-            INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at) VALUES
-              ('{TenantA}', 'tenant-a', 'Tenant A', true, now(), now()),
-              ('{TenantB}', 'tenant-b', 'Tenant B', true, now(), now());
-            """);
+        await conn.SeedTenantAsync(TenantA, "tenant-a", "Tenant A");
+        await conn.SeedTenantAsync(TenantB, "tenant-b", "Tenant B");
 
         foreach (var store in Stores)
             await SeedStoreAsync(conn, store);
         foreach (var activation in Activations)
         {
-            await Context(conn, activation.Tenant);
+            await conn.PinTenantAsync(activation.Tenant);
             var deleted = activation.Deleted ? $"'{Seeded:O}'" : "NULL";
-            await Execute(conn, $"""
+            await conn.ExecuteAsync($"""
                 INSERT INTO profile_activations
                   (id, tenant_id, start_timestamp, phase, origin, base_profile_name, percentage, timeshift_ms,
                    snapshot, snapshot_is_customized, sys_created_at, sys_updated_at, deleted_at)
@@ -152,18 +146,16 @@ public sealed class RawMmolProfileStoresFixture : IAsyncLifetime
         }
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
-
     private static async Task SeedStoreAsync(NpgsqlConnection conn, Store store)
     {
-        await Context(conn, store.Tenant);
+        await conn.PinTenantAsync(store.Tenant);
         string Key(string? value) => value is null ? "NULL" : $"'{value}'";
         var correlation = store.Correlation is { } c ? $"'{c}'" : "NULL";
         var deleted = store.Deleted ? $"'{Seeded:O}'" : "NULL";
         var timestamp = store.Timestamp ?? Seeded;
         if (store.Owner)
         {
-            await Execute(conn, $"""
+            await conn.ExecuteAsync($"""
                 INSERT INTO therapy_settings
                   (id, tenant_id, timestamp, profile_name, units, dia, carbs_hr, delay, per_gi_values, is_default,
                    is_externally_managed, legacy_id, correlation_id, sys_created_at, sys_updated_at, deleted_at)
@@ -173,7 +165,7 @@ public sealed class RawMmolProfileStoresFixture : IAsyncLifetime
         }
         if (store.Targets is not null)
         {
-            await Execute(conn, $"""
+            await conn.ExecuteAsync($"""
                 INSERT INTO target_range_schedules
                   (id, tenant_id, timestamp, profile_name, entries_json, legacy_id, correlation_id, sys_created_at, sys_updated_at, deleted_at)
                 VALUES ('{store.TargetId}', '{store.Tenant}', '{store.TargetTimestamp ?? timestamp:O}', '{store.Name}', '{store.Targets}'::jsonb,
@@ -182,23 +174,13 @@ public sealed class RawMmolProfileStoresFixture : IAsyncLifetime
         }
         if (store.Sensitivity is not null)
         {
-            await Execute(conn, $"""
+            await conn.ExecuteAsync($"""
                 INSERT INTO sensitivity_schedules
                   (id, tenant_id, timestamp, profile_name, entries_json, legacy_id, correlation_id, sys_created_at, sys_updated_at, deleted_at)
                 VALUES ('{store.SensitivityId}', '{store.Tenant}', '{store.IsfTimestamp ?? timestamp:O}', '{store.Name}', '{store.Sensitivity}'::jsonb,
                    {Key(store.LegacyId)}, {correlation}, '{Seeded:O}', '{store.IsfUpdated ?? Seeded:O}', {deleted});
                 """);
         }
-    }
-
-    private static Task Context(NpgsqlConnection conn, Guid tenant) =>
-        Execute(conn, $"SELECT set_config('app.current_tenant_id', '{tenant}', false);");
-
-    private static async Task Execute(NpgsqlConnection conn, string sql)
-    {
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = sql;
-        await cmd.ExecuteNonQueryAsync();
     }
 }
 
@@ -223,10 +205,7 @@ public class RawMmolProfileDetectorTests : IClassFixture<RawMmolProfileStoresFix
     public async Task DisposeAsync() => await _dataSource.DisposeAsync();
 
     private INocturneDbContextFactory Contexts(Guid tenant) =>
-        new OptionsFactory(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(_dataSource)
-            .AddInterceptors(new TenantConnectionInterceptor())
-            .Options).AsNocturneFactory(tenant);
+        TestDbContextFactory.ForOptions(TestContexts.Options(_dataSource), tenant);
 
     private RawMmolProfileDetector Detector(Guid tenant) => new(Contexts(tenant));
 
@@ -368,6 +347,7 @@ public class RawMmolProfileDetectorTests : IClassFixture<RawMmolProfileStoresFix
             new TargetRangeScheduleRepository(contexts, audit, NullLogger<TargetRangeScheduleRepository>.Instance),
             Mock.Of<ITempBasalRateReresolver>(),
             Mock.Of<ILoopClosedLoopStamper>(),
+            Mock.Of<IProfileProjectionService>(),
             audit,
             NullLogger<ProfileDecomposer>.Instance);
     }
@@ -471,10 +451,5 @@ public class RawMmolProfileDetectorTests : IClassFixture<RawMmolProfileStoresFix
 
         listedA.Should().NotContain(i => i.Id == other.TargetId);
         listedB.Select(i => i.Id).Should().Equal(other.TargetId);
-    }
-
-    private sealed class OptionsFactory(DbContextOptions<NocturneDbContext> options) : IDbContextFactory<NocturneDbContext>
-    {
-        public NocturneDbContext CreateDbContext() => new(options);
     }
 }

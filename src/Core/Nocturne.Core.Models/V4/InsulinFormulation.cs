@@ -21,6 +21,11 @@ public record InsulinFormulation
     public required string Name { get; init; }
 
     /// <summary>
+    /// Other brand names of the same insulin at the same concentration (e.g., "NovoLog" for NovoRapid).
+    /// </summary>
+    public IReadOnlyList<string> Aliases { get; init; } = [];
+
+    /// <summary>
     /// Pharmacokinetic category of this formulation.
     /// </summary>
     /// <seealso cref="V4.InsulinCategory"/>

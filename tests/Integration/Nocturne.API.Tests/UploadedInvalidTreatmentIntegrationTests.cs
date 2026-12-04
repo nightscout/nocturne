@@ -34,6 +34,12 @@ public class UploadedInvalidTreatmentIntegrationTests : ApiIntegrationTestBase
     public UploadedInvalidTreatmentIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
         : base(fixture, output) { }
 
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        await SetPrimaryBolusInsulinAsync();
+    }
+
     private static readonly string[] Kinds =
     [
         "Correction Bolus", "Meal Bolus", "Temp Basal", "Profile Switch", "Temporary Target",
@@ -146,6 +152,7 @@ public class UploadedInvalidTreatmentIntegrationTests : ApiIntegrationTestBase
 
     private async Task<Live> LiveAsync(HttpClient client)
     {
+        await SettleHistoryAsync();
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var onBoard = await WithTenantScopeAsync(async sp =>
         {
@@ -163,8 +170,11 @@ public class UploadedInvalidTreatmentIntegrationTests : ApiIntegrationTestBase
             onBoard.Total.Cob?.Cob ?? 0);
     }
 
-    private static async Task<JsonArray> HistoryAsync(HttpClient client) =>
-        (await GetAsync(client, "/api/v3/treatments/history/0"))["result"]!.AsArray();
+    private async Task<JsonArray> HistoryAsync(HttpClient client)
+    {
+        await SettleHistoryAsync();
+        return (await GetAsync(client, "/api/v3/treatments/history/0"))["result"]!.AsArray();
+    }
 
     private static bool IsDeleted(JsonNode? treatment) => treatment?["isValid"]?.GetValue<bool>() == false;
 
@@ -389,6 +399,18 @@ public class UploadedInvalidTreatmentIntegrationTests : ApiIntegrationTestBase
         IsDeleted(JsonNode.Parse(await put.Content.ReadAsStringAsync())).Should().BeTrue();
         (await LiveAsync(client)).Should().Be(Live.None);
         (await HistoryAsync(client)).Should().Contain(t => IsDeleted(t));
+    }
+
+    [Fact]
+    public async Task A_v3_search_naming_isValid_lists_no_treatment_stored_deleted()
+    {
+        var client = CreateAuthenticatedClient();
+        await UploadAsync(client, Treatment("Correction Bolus", NewId(), isValid: false), v3: false);
+        (await GetAsync(client, "/api/v1/treatments?find[isValid]=false&count=100")).AsArray().Should().ContainSingle();
+
+        var search = await GetAsync(client, "/api/v3/treatments?isValid$eq=false&limit=100");
+
+        search["result"]!.AsArray().Should().BeEmpty();
     }
 
     [Theory]

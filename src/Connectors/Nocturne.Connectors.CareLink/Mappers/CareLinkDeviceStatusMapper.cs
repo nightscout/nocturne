@@ -8,14 +8,10 @@ public static class CareLinkDeviceStatusMapper
 {
     private const string GuardianFamily = "Guardian";
 
-    public static DeviceStatus? Map(CareLinkData? data)
+    public static DeviceStatus? Map(CareLinkData? data, double pumpOffsetMs)
     {
         if (data == null)
             return null;
-
-        var pumpOffsetMs = CareLinkTimestampParser.CalculatePumpOffsetMs(
-            data.MedicalDeviceTime ?? "",
-            data.CurrentServerTime);
 
         var timestamp = CareLinkTimestampParser.ParseSgTimestamp(data.MedicalDeviceTime, pumpOffsetMs);
         var mills = timestamp.HasValue
@@ -48,12 +44,12 @@ public static class CareLinkDeviceStatusMapper
                     Percent = data.MedicalDeviceBatteryLevelPercent,
                 },
                 Reservoir = data.ReservoirRemainingUnits,
-                Clock = data.MedicalDeviceTime,
+                Clock = CareLinkTimestampParser.ToPumpTime(data.MedicalDeviceTime, pumpOffsetMs),
                 Iob = data.ActiveInsulin != null
                     ? new PumpIob
                     {
                         Iob = data.ActiveInsulin.Amount,
-                        Timestamp = data.ActiveInsulin.Datetime,
+                        Timestamp = CareLinkTimestampParser.ToPumpTime(data.ActiveInsulin.Datetime, pumpOffsetMs),
                     }
                     : null,
                 Manufacturer = "Medtronic",

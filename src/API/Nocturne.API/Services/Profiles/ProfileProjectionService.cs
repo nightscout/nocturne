@@ -49,6 +49,10 @@ public class ProfileProjectionService : IProfileProjectionService
             : null;
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<StoredTombstone>> GetProfileTombstonesAsync(string id, CancellationToken ct = default) =>
+        _therapyRepo.GetDocumentTombstonesAsync(id, ct);
+
+    /// <inheritdoc />
     /// <remarks>
     /// Exact keys are tried before the served <see cref="MongoObjectId.Coerce"/> forms, so a stored
     /// ObjectId wins over a prefix or hash match.
@@ -282,7 +286,7 @@ public class ProfileProjectionService : IProfileProjectionService
             ? inForce
             : ProfileStoreTimeline.From(rows.Select(StoreRow).ToList()).DocumentDefaultOf(id)!;
 
-        return new Profile
+        var profile = new Profile
         {
             Id = id,
             DefaultProfile = defaultProfile,
@@ -299,6 +303,8 @@ public class ProfileProjectionService : IProfileProjectionService
             IsExternallyManaged = head.IsExternallyManaged,
             Store = store,
         };
+        ProfileUploaderFields.Restore(profile, head.AdditionalProperties);
+        return profile;
     }
 
     private static ProfileStoreRow StoreRow(TherapySettings settings) =>
@@ -319,7 +325,7 @@ public class ProfileProjectionService : IProfileProjectionService
 
         var profileData = new ProfileData
         {
-            Dia = settings.Dia,
+            Dia = settings.Dia > 0 ? settings.Dia : null,
             CarbsHr = settings.CarbsHr,
             Delay = settings.Delay,
             Timezone = settings.Timezone,

@@ -55,12 +55,23 @@ internal sealed class TreatmentDecomposition : GroupedDecomposition
 
     /// <summary>
     /// Marks treatments the client sent under the id reads serve a stored treatment by, which now carry
-    /// that treatment's upsert key (<see cref="LegacyTreatmentStore.KeyToServedAsync"/>): the client
+    /// that treatment's upsert key (<see cref="LegacyTreatmentStore.KeyToServedAsync{T}"/>): the client
     /// named the stored treatment, whatever its key looks like.
     /// </summary>
     internal void KeyedToServed(IEnumerable<Treatment> treatments) => _keyedToServed.UnionWith(treatments);
 
     internal bool IsKeyedToServed(Treatment treatment) => _keyedToServed.Contains(treatment);
+
+    /// <summary>
+    /// The batch indices of the treatments that leave a record stored, as <see cref="Of"/> reports them:
+    /// created, updated or unchanged. Each call walks every record once, so a caller testing many
+    /// treatments calls it once.
+    /// </summary>
+    public IReadOnlySet<int> Stored()
+    {
+        var groups = StoredRecords.Select(GroupOf).OfType<Guid>().ToHashSet();
+        return Enumerable.Range(0, Groups.Count).Where(i => !StoresNothing(i) && groups.Contains(Groups[i])).ToHashSet();
+    }
 
     /// <summary>
     /// What the treatment at <paramref name="index"/> leaves stored, as a decomposition of its own: the

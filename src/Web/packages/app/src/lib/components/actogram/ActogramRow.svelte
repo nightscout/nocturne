@@ -16,6 +16,7 @@
     findNearestPoint,
     hasShiftedHourMarks,
     hourMarksOf,
+    resolveTooltipTime,
     type ActogramDay,
     type ActogramPoint,
     type ActogramRowContext,
@@ -177,7 +178,7 @@
         {#if d}
           <div class="space-y-1 text-xs">
             <div class="font-medium tabular-nums">
-              {time(d.time)}
+              {time(resolveTooltipTime(d))}
             </div>
             {#if d.bgPoint}
               <div class="flex items-center gap-1.5">

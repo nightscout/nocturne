@@ -179,6 +179,18 @@ public static class HttpContextExtensions
     }
 
     /// <summary>
+    /// The scopes <paramref name="caller"/>'s grant allows, for a tenantless endpoint that resolves each tenant's scopes
+    /// itself. MemberScopeMiddleware has not applied the membership restriction there: the service resolves it per
+    /// tenant through MemberScopeResolver, which needs the credential type to know whether the token's scopes are a
+    /// ceiling at all. PlatformAccess is a superuser auth type, matching MemberScopeMiddleware's handling: it never
+    /// reaches membership resolution there, so it stands in a full-access grant.
+    /// </summary>
+    public static IReadOnlySet<string> GetTenantlessTokenScopes(this HttpContext context, AuthContext caller) =>
+        caller.AuthType is AuthType.PlatformAccess
+            ? new HashSet<string> { Scope.FullAccess }
+            : context.GetGrantedScopes();
+
+    /// <summary>
     /// Check if the current request has a specific OAuth scope.
     /// Handles readwrite implying read, and * implying everything.
     /// </summary>
@@ -262,7 +274,7 @@ public static class HttpContextExtensions
     /// before anything is written.
     /// </summary>
     public static ObjectResult CallerAccessFromTeamProblem(this ControllerBase controller) =>
-        controller.ProblemWithCode(MemberAccessFromTeam.Code, MemberAccessFromTeam.CallerDetail, StatusCodes.Status409Conflict);
+        controller.ProblemWithCode(CallerAccessFromTeam.Code, CallerAccessFromTeam.Detail, StatusCodes.Status409Conflict);
 
     /// <summary>
     /// Clamps every read on the request's services to the last 24 hours, through
@@ -351,6 +363,18 @@ public static class HttpContextExtensions
                 .GetSignInStateAsync(subjectId, ct) is not { IsActive: true }
             || await HasSessionEndedAsync(context, auth, ct));
 
+    /// <summary>
+    /// Whether the caller signed in with a session that an action minting a credential would refuse:
+    /// <see cref="IsCallerInactiveAsync"/> when the request resolved a tenant, otherwise
+    /// <see cref="IsCallerSubjectInactiveAsync"/>. Every other credential answers false.
+    /// </summary>
+    public static async Task<bool> IsSessionCallerInactiveAsync(this HttpContext context, CancellationToken ct) =>
+        context.GetAuthContext() is { } auth
+        && CallerSessionLiveness.IsSessionCaller(auth)
+        && (auth.TenantId is not null
+            ? await context.IsCallerInactiveAsync(ct)
+            : await context.IsCallerSubjectInactiveAsync(ct));
+
     private static async Task<bool> HasSessionEndedAsync(HttpContext context, AuthContext auth, CancellationToken ct) =>
         CallerSessionLiveness.IsSessionCaller(auth)
         && await context.RequestServices.GetRequiredService<CallerSessionLiveness>().HasEndedAsync(auth, ct);
@@ -374,15 +398,11 @@ public static class HttpContextExtensions
                 .GetStateAsync(tenantId, grantId, ct) is not { } presented)
             return new CredentialMaker(subjectId, accessEndsAt);
 
-        var endsAt = Earlier(accessEndsAt, presented.ExpiresAt);
+        var endsAt = TimeBounds.Earlier(accessEndsAt, presented.ExpiresAt);
         return presented.CreatedBySubjectId is { } maker && maker != subjectId
             ? new CredentialMaker(maker, endsAt)
             : new CredentialMaker(subjectId, endsAt);
     }
-
-    /// <summary>The earlier of two ends, where null is no end.</summary>
-    internal static DateTime? Earlier(DateTime? first, DateTime? second) =>
-        first is { } a && second is { } b ? (a < b ? a : b) : first ?? second;
 
     /// <summary>
     /// Whether the caller may remove the expiry of a device credential, so it outlasts the member who

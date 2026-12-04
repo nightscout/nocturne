@@ -27,7 +27,7 @@ export interface ChartThresholdsDto {
 
 export interface TimeSeriesPointDto {
 	timestamp?: number;
-	value?: number;
+	value?: number | null;
 }
 
 export interface BasalPointDto {
@@ -116,6 +116,15 @@ export interface ChartStateSpanDto {
 	profileActivation?: ProfileActivationDto | undefined;
 }
 
+export interface ChartTemporaryTargetDto {
+	id?: string;
+	startMills?: number;
+	endMills?: number | undefined;
+	low?: number;
+	high?: number;
+	reason?: string | undefined;
+}
+
 export interface BasalDeliverySpanDto {
 	id?: string;
 	startMills?: number;
@@ -151,11 +160,11 @@ export interface DashboardChartDataDto {
 	iobSeries?: TimeSeriesPointDto[];
 	cobSeries?: TimeSeriesPointDto[];
 	basalSeries?: BasalPointDto[];
-	defaultBasalRate?: number;
-	maxBasalRate?: number;
-	minIob?: number;
-	maxIob?: number;
-	maxCob?: number;
+	maxBasalRate: number;
+	minIob: number;
+	maxIob: number;
+	maxCob: number;
+	noInsulinActionTime?: boolean;
 	glucoseData?: GlucosePointDto[];
 	thresholds?: ChartThresholdsDto;
 	bolusMarkers?: BolusMarkerDto[];
@@ -165,6 +174,7 @@ export interface DashboardChartDataDto {
 	pumpModeSpans?: ChartStateSpanDto[];
 	profileSpans?: ChartStateSpanDto[];
 	overrideSpans?: ChartStateSpanDto[];
+	temporaryTargetSpans?: ChartTemporaryTargetDto[];
 	activitySpans?: ChartStateSpanDto[];
 	tempBasalSpans?: ChartStateSpanDto[];
 	basalDeliverySpans?: BasalDeliverySpanDto[];

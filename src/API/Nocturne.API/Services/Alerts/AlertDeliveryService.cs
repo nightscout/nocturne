@@ -23,7 +23,11 @@ namespace Nocturne.API.Services.Alerts;
 /// DND suppression is the caller's responsibility — by the time DispatchAsync is called we
 /// already know the rule should reach the user. Snooze is enforced here instead, because it
 /// belongs to the instance rather than the rule: <see cref="DispatchAsync"/> sends nothing, on
-/// any channel, for an instance under <see cref="AlertSnooze"/>. Real-time
+/// any channel, for an instance under <see cref="AlertSnooze"/>, or whose excursion is silent
+/// (docs/alerts/engine-semantics.md §6.5.6). A send goes at the level of the instance's latest
+/// re-notification, 0 before the first (docs/alerts/engine-semantics.md §6.5.7), to the channels
+/// whose <see cref="AlertRuleChannelSnapshot.FromLevel"/> is at or below it, and its payload carries
+/// that level and the re-notification's cause; a notice goes to every channel. Real-time
 /// <see cref="ISignalRBroadcastService"/> notifications and the <see cref="IEngineAlarmRelay"/> alarm
 /// are sent alongside channel deliveries, whatever the channels.
 /// </remarks>
@@ -46,14 +50,8 @@ internal sealed class AlertDeliveryService(
 
     /// <inheritdoc/>
     /// <remarks>
-    /// A call for an instance some earlier call already dispatched sends only what that call left
-    /// owed: a channel with no delivery row, or one whose row is still <c>pending</c> (written, and
-    /// the process died before its provider answered). A row <c>delivered</c>, <c>failed</c> (the
-    /// provider answered and refused, which is not retried) or <c>expired</c> is done. With nothing
-    /// owed it sends nothing, not even the broadcast; otherwise the broadcast and the alarm go out
-    /// again with the sends. A chat-bot row stays <c>pending</c> until the bot reports it, so such a
-    /// call can send a chat message twice: the safe way to fail. An instance already resolved, by a
-    /// close that ran while its opening was still owed, is not dispatched.
+    /// <inheritdoc/>
+    /// The start of the latest send is <see cref="AlertInstanceEntity.RenotifiedAt"/>.
     /// </remarks>
     public Task DispatchAsync(
         Guid alertInstanceId,
@@ -84,7 +82,11 @@ internal sealed class AlertDeliveryService(
         var instance = await db.AlertInstances
             .AsNoTracking()
             .Where(i => i.Id == alertInstanceId)
-            .Select(i => new { i.SnoozedUntil, i.ResolvedAt })
+            .Select(i => new
+            {
+                i.SnoozedUntil, i.ResolvedAt, i.RenotifiedAt, i.RenotifyLevel, i.RenotifyCause,
+                Silenced = i.AlertExcursion!.SilencedAt != null,
+            })
             .FirstOrDefaultAsync(ct);
         if (owedOnly && instance?.ResolvedAt is not null)
         {
@@ -102,9 +104,19 @@ internal sealed class AlertDeliveryService(
             return;
         }
 
+        if (instance?.Silenced == true)
+        {
+            logger.LogInformation(
+                "Alert instance {InstanceId} is silent while a rule that supersedes it is open; dispatch skipped",
+                alertInstanceId);
+            return;
+        }
+
+        var latestSend = instance?.RenotifiedAt;
         var earlier = owedOnly
             ? await db.AlertDeliveries
-                .Where(d => d.AlertInstanceId == alertInstanceId && !d.IsTest)
+                .Where(d => d.AlertInstanceId == alertInstanceId && !d.IsTest
+                            && (latestSend == null || d.CreatedAt >= latestSend))
                 .ToListAsync(ct)
             : [];
 
@@ -112,6 +124,17 @@ internal sealed class AlertDeliveryService(
         var configured = channels.Count;
         if (notice)
             channels = [.. channels.Where(c => c.ChannelType != ChannelType.DeviceAction)];
+        else if (instance?.RenotifiedAt is not null)
+        {
+            payload = payload with
+            {
+                Level = instance.RenotifyLevel,
+                Cause = AlertRenotifyCauses.FromStored(instance.RenotifyCause),
+            };
+            channels = AtLevel(channels, payload.Level);
+        }
+        else
+            channels = AtLevel(channels, 0);
 
         var muted = channels.Count == 0
             ? null
@@ -131,14 +154,7 @@ internal sealed class AlertDeliveryService(
         // the hub's subscribers are not its recipients.
         if (!notice)
         {
-            try
-            {
-                await broadcastService.BroadcastAlertEventAsync("alert_dispatch", payload);
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Failed to broadcast alert_dispatch for instance {InstanceId}", alertInstanceId);
-            }
+            await broadcastService.BroadcastAlertEventAsync("alert_dispatch", payload);
         }
 
         await alarmRelay.RaiseAsync(payload, ct);
@@ -150,9 +166,16 @@ internal sealed class AlertDeliveryService(
             var anchor = NoChannelAnchor(
                 tenantId, alertInstanceId, payloadJson, timeProvider.GetUtcNow().UtcDateTime, isTest: false);
             if (configured > 0)
-                anchor.LastError = payload.Kind.IsHeld()
-                    ? "No channel of the rule carries a notice that it has waited for usable data"
-                    : "No channel of the rule carries a notice that it cannot be evaluated";
+                anchor.LastError = payload.Kind switch
+                {
+                    _ when !notice => $"No channel of the rule starts at level {payload.Level} or below",
+                    _ when payload.Kind.IsHeld() => "No channel of the rule carries a notice that it has waited for usable data",
+                    AlertPayloadKind.PartlyUnevaluable =>
+                        "No channel of the rule carries a notice that its auto-resolve or smart-snooze conditions cannot be evaluated",
+                    AlertPayloadKind.RepeatUnevaluable =>
+                        "No channel of the rule carries a notice that its repeat settings cannot be evaluated",
+                    _ => "No channel of the rule carries a notice that it cannot be evaluated",
+                };
             db.AlertDeliveries.Add(anchor);
             await db.SaveChangesAsync(ct);
             return;
@@ -181,20 +204,46 @@ internal sealed class AlertDeliveryService(
 
         var states = await StatesAsync(channels, ct);
 
-        // Hand each persisted row to its provider. Provider failures are caught and recorded
-        // on the delivery row; one bad webhook does not abort the rest of the batch.
         foreach (var (delivery, channel) in deliveries)
+            await DispatchIsolatedAsync(delivery, channel, states, payload, DispatchKind.Send, ct);
+    }
+
+    private static IReadOnlyList<AlertRuleChannelSnapshot> AtLevel(IReadOnlyList<AlertRuleChannelSnapshot> channels, int level) =>
+        [.. channels.Where(c => c.FromLevel <= level)];
+
+    private enum DispatchKind { Send, TestFire, DryRun }
+
+    /// <summary>
+    /// Hands one delivery to its provider so that no failure of the provider call stops the deliveries
+    /// after it. Every such failure is isolated, a defect included, because the rows are already
+    /// persisted and a provider reports a bad URL or secret as an <see cref="InvalidOperationException"/>,
+    /// which no failure predicate separates from a defect. It is logged at error and, unless the
+    /// delivery is a <see cref="DispatchKind.DryRun"/> with no row, recorded on its row; a store failure
+    /// in that recording is not isolated.
+    /// </summary>
+    private async Task DispatchIsolatedAsync(
+        AlertDeliveryEntity delivery,
+        AlertRuleChannelSnapshot channel,
+        AlertChannelStates states,
+        AlertPayload payload,
+        DispatchKind kind,
+        CancellationToken ct)
+    {
+        try
         {
-            try
+            await DispatchToProviderAsync(delivery, channel, states, payload, ct);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            if (kind == DispatchKind.DryRun)
             {
-                await DispatchToProviderAsync(delivery, channel, states, payload, ct);
+                logger.LogError(ex, "Failed to dispatch dry-run delivery via {ChannelType}", delivery.ChannelType);
+                return;
             }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Failed to dispatch delivery {DeliveryId} via {ChannelType}",
-                    delivery.Id, delivery.ChannelType);
-                await MarkFailedAsync(delivery.Id, ex.Message, ct);
-            }
+
+            logger.LogError(ex, "Failed to dispatch {Kind} delivery {DeliveryId} via {ChannelType}",
+                kind, delivery.Id, delivery.ChannelType);
+            await MarkFailedAsync(delivery.Id, ex.Message, ct);
         }
     }
 
@@ -242,11 +291,11 @@ internal sealed class AlertDeliveryService(
 
             return ChannelDestinations.ResolvesFromLinkedIdentity(channel.ChannelType)
                    && ChannelDestinations.PlatformOf(channel.ChannelType) is { } platform
-                   && ChatIdentities.Contains((platform, channel.Destination));
+                   && ChatIdentities.Contains((platform, ChannelDestinations.LinkKey(channel.ChannelType, channel.Destination)));
         }
     }
 
-    public async Task<Guid> TestFireAsync(
+    public async Task<AlertTestFire> TestFireAsync(
         Guid alertRuleId,
         IReadOnlyList<AlertRuleChannelSnapshot> channels,
         AlertPayload payload,
@@ -297,20 +346,13 @@ internal sealed class AlertDeliveryService(
 
         // Broadcast so the firing toast renders for SignalR-connected web clients —
         // mirrors the real-fire UX so users learn what a real fire feels like.
-        try
-        {
-            await broadcastService.BroadcastAlertEventAsync("alert_test_fire", payload);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to broadcast alert_test_fire for rule {RuleId}", alertRuleId);
-        }
+        await broadcastService.BroadcastAlertEventAsync("alert_test_fire", payload);
 
         if (channels.Count == 0)
         {
             db.AlertDeliveries.Add(NoChannelAnchor(tenantId, instance.Id, JsonSerializer.Serialize(payload), now, isTest: true));
             await db.SaveChangesAsync(ct);
-            return instance.Id;
+            return new AlertTestFire(instance.Id, []);
         }
 
         var payloadJson = JsonSerializer.Serialize(payload);
@@ -336,22 +378,13 @@ internal sealed class AlertDeliveryService(
         await db.SaveChangesAsync(ct);
 
         var states = await StatesAsync(channels, ct);
+        var notSent = NotSent(channels, states);
         for (var i = 0; i < deliveryRows.Count; i++)
         {
-            var delivery = deliveryRows[i];
-            try
-            {
-                await DispatchToProviderAsync(delivery, channels[i], states, payload, ct);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Test-fire delivery {DeliveryId} via {ChannelType} failed",
-                    delivery.Id, delivery.ChannelType);
-                await MarkFailedAsync(delivery.Id, ex.Message, ct);
-            }
+            await DispatchIsolatedAsync(deliveryRows[i], channels[i], states, payload, DispatchKind.TestFire, ct);
         }
 
-        return instance.Id;
+        return new AlertTestFire(instance.Id, notSent);
     }
 
     public async Task<IReadOnlyList<AlertChannelNotSent>> TestFireDryRunAsync(
@@ -359,44 +392,45 @@ internal sealed class AlertDeliveryService(
         AlertPayload payload,
         CancellationToken ct)
     {
-        try
-        {
-            await broadcastService.BroadcastAlertEventAsync("alert_test_fire", payload);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to broadcast alert_test_fire (dry-run)");
-        }
+        await broadcastService.BroadcastAlertEventAsync("alert_test_fire", payload);
 
         // Push directly to providers without persisting delivery rows. Failures are logged
         // but not retryable — there's no row to mark failed. Dry-run callers know this is
         // an editor preview, not an audit-tracked send.
         var states = await StatesAsync(channels, ct);
-        var notSent = new List<AlertChannelNotSent>();
-        foreach (var (channel, index) in channels.Select((c, i) => (c, i)))
+        var notSent = NotSent(channels, states);
+        var skipped = notSent.Select(n => n.Index).ToHashSet();
+        for (var i = 0; i < channels.Count; i++)
         {
-            if (states.Of(channel) is { IsActive: false } verdict)
-            {
-                notSent.Add(new AlertChannelNotSent(index, channel.ChannelType, verdict.State));
+            if (skipped.Contains(i))
                 continue;
-            }
 
-            try
+            var channel = channels[i];
+            var fauxDelivery = new AlertDeliveryEntity
             {
-                var fauxDelivery = new AlertDeliveryEntity
-                {
-                    Id = Guid.CreateVersion7(),
-                    ChannelType = channel.ChannelType,
-                    Destination = channel.Destination,
-                };
-                await DispatchToProviderAsync(fauxDelivery, channel, states, payload, ct);
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Test-fire dry-run dispatch via {ChannelType} failed", channel.ChannelType);
-            }
+                Id = Guid.CreateVersion7(),
+                ChannelType = channel.ChannelType,
+                Destination = channel.Destination,
+            };
+            await DispatchIsolatedAsync(fauxDelivery, channel, states, payload, DispatchKind.DryRun, ct);
         }
 
+        return notSent;
+    }
+
+    /// <summary>
+    /// The channels a test fire does not send to, by position in <paramref name="channels"/>: those
+    /// <see cref="DispatchToProviderAsync"/> skips for their state.
+    /// </summary>
+    private static List<AlertChannelNotSent> NotSent(
+        IReadOnlyList<AlertRuleChannelSnapshot> channels, AlertChannelStates states)
+    {
+        var notSent = new List<AlertChannelNotSent>();
+        for (var i = 0; i < channels.Count; i++)
+        {
+            if (states.Of(channels[i]) is { IsActive: false } verdict)
+                notSent.Add(new AlertChannelNotSent(i, channels[i].ChannelType, verdict.State));
+        }
         return notSent;
     }
 
@@ -428,6 +462,9 @@ internal sealed class AlertDeliveryService(
         await using var db = await contextFactory.CreateAsync(ct);
         var delivery = await db.AlertDeliveries.FirstOrDefaultAsync(d => d.Id == deliveryId, ct);
         if (delivery is null) return;
+        // The platform's failure of this same message can land first; see MarkSentMessageFailedAsync.
+        if (delivery.Status == "failed" && platformMessageId is not null
+                                        && delivery.PlatformMessageId == platformMessageId) return;
 
         delivery.Status = "delivered";
         delivery.DeliveredAt = timeProvider.GetUtcNow().UtcDateTime;
@@ -445,6 +482,19 @@ internal sealed class AlertDeliveryService(
         delivery.Status = "failed";
         delivery.RetryCount++;
         delivery.LastError = error;
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task MarkSentMessageFailedAsync(Guid deliveryId, string platformMessageId, string error, CancellationToken ct)
+    {
+        await using var db = await contextFactory.CreateAsync(ct);
+        var delivery = await db.AlertDeliveries.FirstOrDefaultAsync(d => d.Id == deliveryId, ct);
+        if (delivery is null) return;
+
+        delivery.Status = "failed";
+        delivery.RetryCount++;
+        delivery.LastError = error;
+        delivery.PlatformMessageId = platformMessageId;
         await db.SaveChangesAsync(ct);
     }
 

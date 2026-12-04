@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using Nocturne.Core.Constants;
 
 namespace Nocturne.Infrastructure.Data.Entities;
 
@@ -8,8 +9,15 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// Maps to Nocturne.Core.Models.StateSpan
 /// </summary>
 [Table("state_spans")]
-public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped, IDuplicateFlagged, IWriterStamped, IWriteBackTracked
+public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped, IDuplicateFlagged, IWriterStamped, IWriteBackTracked, IUpstreamFingerprinted
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("upstream_fingerprint")]
+    public string? UpstreamFingerprint { get; set; }
+
+    string? IUpstreamFingerprinted.UpstreamSource => Source;
+
     /// <inheritdoc />
     [AuditIgnored]
     [Column("is_duplicate")]
@@ -41,7 +49,7 @@ public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped
     /// State within category (e.g., "Automatic", "Manual", "Connected")
     /// </summary>
     [Column("state")]
-    [MaxLength(100)]
+    [MaxLength(ColumnLengths.StateSpan.State)]
     [Required]
     public string State { get; set; } = string.Empty;
 
@@ -61,7 +69,7 @@ public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped
     /// Data source identifier (e.g., "glooko", "nightscout")
     /// </summary>
     [Column("source")]
-    [MaxLength(50)]
+    [MaxLength(ColumnLengths.StateSpan.Source)]
     public string? Source { get; set; }
 
     /// <inheritdoc />
@@ -80,7 +88,7 @@ public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped
     /// <c>StateSpan.OriginalId</c>.
     /// </summary>
     [Column("original_id")]
-    [MaxLength(255)]
+    [MaxLength(ColumnLengths.StateSpan.LegacyId)]
     public string? LegacyId { get; set; }
 
     /// <summary>

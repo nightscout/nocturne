@@ -20,9 +20,8 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 /// mid-window schedule edits are reflected (matching the per-instant behavior of <see cref="IBasalRateResolver"/>).
 /// An activation that carries its own schedules is one assignment. Every other stretch reads the store
 /// <see cref="IActiveProfileResolver.GetProfileSpansForRangeAsync"/> names for it, sub-divided by schedule
-/// version. When that store has no schedule rows, an assignment with no entries is emitted:
-/// <see cref="BasalCalculator"/> renders that as a constant 1.0 U/hr fallback, identical to
-/// <c>BasalRateResolver</c>'s point fallback.
+/// version. A stretch with no schedule yields no segment, as <see cref="IBasalSegmentService"/> states;
+/// <see cref="BasalCalculator"/> renders no entries as nothing.
 ///
 /// Per-window assemble cache (5s TTL) in <see cref="ITenantCache"/> absorbs the multi-period dashboard
 /// pattern where 1d/3d/7d/30d/90d are requested back-to-back.
@@ -51,16 +50,30 @@ internal sealed class BasalSegmentService : IBasalSegmentService
         _cache = cache;
     }
 
-    public async IAsyncEnumerable<BasalSegment> GetSegmentsAsync(
+    public IAsyncEnumerable<BasalSegment> GetSegmentsAsync(
         long fromMills,
         long toMills,
-        [EnumeratorCancellation] CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        SegmentsAsync(fromMills, toMills, null, ct);
+
+    public IAsyncEnumerable<BasalSegment> GetSegmentsAsync(
+        long fromMills,
+        long toMills,
+        string specProfile,
+        CancellationToken ct = default) =>
+        SegmentsAsync(fromMills, toMills, specProfile, ct);
+
+    private async IAsyncEnumerable<BasalSegment> SegmentsAsync(
+        long fromMills,
+        long toMills,
+        string? specProfile,
+        [EnumeratorCancellation] CancellationToken ct)
     {
         if (toMills <= fromMills)
             yield break;
 
         var window = new BasalWindow(fromMills, toMills);
-        var assignments = await GetAssignmentsAsync(window, ct);
+        var assignments = await GetAssignmentsAsync(window, specProfile, ct);
 
         foreach (var seg in BasalCalculator.BuildSegments(window, assignments))
         {
@@ -71,21 +84,25 @@ internal sealed class BasalSegmentService : IBasalSegmentService
 
     private async Task<IReadOnlyList<ScheduleAssignment>> GetAssignmentsAsync(
         BasalWindow window,
+        string? specProfile,
         CancellationToken ct)
     {
         return await _cache.GetOrCreateLocalAsync(
-            $"basal-assignments:{window.StartMills}:{window.EndMills}",
-            () => BuildAssignmentsAsync(window, ct),
+            $"basal-assignments:{window.StartMills}:{window.EndMills}:{specProfile}",
+            () => BuildAssignmentsAsync(window, specProfile, ct),
             TimeSpan.FromSeconds(CacheTtlSeconds),
             ct);
     }
 
     private async Task<IReadOnlyList<ScheduleAssignment>> BuildAssignmentsAsync(
         BasalWindow window,
+        string? specProfile,
         CancellationToken ct)
     {
-        var spans = await _activeProfileResolver.GetProfileSpansForRangeAsync(
-            window.StartMills, window.EndMills, ct);
+        var active = await _activeProfileResolver.GetProfileSpansForRangeAsync(window.StartMills, window.EndMills, ct);
+        IReadOnlyList<ProfileSpan> spans = specProfile is null
+            ? active
+            : [.. active.Select(s => s with { ProfileName = specProfile, Schedules = null })];
 
         // For each profile name, load schedule and settings version history.
         var patientTimezone = (await _patientRecordRepo.GetAsync(ct))?.Timezone;
@@ -135,22 +152,10 @@ internal sealed class BasalSegmentService : IBasalSegmentService
         double percentage,
         long timeshiftMs)
     {
-        if (toMills <= fromMills) yield break;
-        if (!byProfile.TryGetValue(profileName, out var resources))
-        {
-            // Unknown profile — emit a single empty-entries assignment; calculator falls back to 1.0 U/hr.
-            yield return new ScheduleAssignment(fromMills, toMills, profileName, [], percentage, timeshiftMs, null);
+        if (toMills <= fromMills || !byProfile.TryGetValue(profileName, out var resources))
             yield break;
-        }
 
-        var schedules = resources.Schedules;
-        if (schedules.Length == 0)
-        {
-            yield return new ScheduleAssignment(fromMills, toMills, profileName, [], percentage, timeshiftMs, resources.TimeZoneAt(fromMills));
-            yield break;
-        }
-
-        foreach (var slice in ProfileVersionCache.Slice(schedules, fromMills, toMills, BeforeFirstVersion.Newest))
+        foreach (var slice in ProfileVersionCache.Slice(resources.Schedules, fromMills, toMills, BeforeFirstVersion.Newest))
             yield return new ScheduleAssignment(
                 slice.StartMills, slice.EndMills, profileName,
                 slice.Version.Entries, percentage, timeshiftMs, resources.TimeZoneAt(slice.StartMills));

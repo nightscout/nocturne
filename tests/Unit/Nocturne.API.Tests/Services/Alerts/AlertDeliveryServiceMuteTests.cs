@@ -7,6 +7,7 @@ using Nocturne.API.Services.Chat;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -48,15 +49,10 @@ public class AlertDeliveryServiceMuteTests
             .AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(NullLogger<>))
             .AddSingleton<InAppProvider>()
             .BuildServiceProvider();
-        return new AlertDeliveryService(
+        return DeliveryServices.Build(
             factory.Object.AsNocturneFactory(),
-            new TenantMembershipRepository(factory.Object.AsNocturneFactory(), AccountLinkRoutes.Off),
-            Mock.Of<ITenantAccessor>(a => a.TenantId == Tenant),
-            Mock.Of<ISignalRBroadcastService>(),
-            Mock.Of<IEngineAlarmRelay>(),
-            services,
-            NullLogger<AlertDeliveryService>.Instance,
-            TimeProvider.System);
+            SettableTenantAccessor.Resolved(Tenant),
+            providers: services);
     }
 
     private static AlertPayload Payload(Guid excursionId) => new()
@@ -208,7 +204,7 @@ public class AlertDeliveryServiceMuteTests
         NotificationFor(Guid subjectId) =>
         n => n.CreateNotificationAsync(
             subjectId.ToString(),
-            InAppProvider.NotificationType,
+            InAppNotificationType.AlertFiring.ToWireString(),
             It.IsAny<string>(),
             It.IsAny<NotificationCategory?>(),
             It.IsAny<NotificationUrgency?>(),

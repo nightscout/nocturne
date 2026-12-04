@@ -3,10 +3,12 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.Authentication;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Controllers.V4.PlatformAdmin;
 
@@ -48,7 +50,8 @@ public class TenantDirectGrantController : ControllerBase
 
     /// <summary>
     /// Create a direct grant for an active member of the tenant. The plaintext token is returned
-    /// once and cannot be retrieved again. A member who is not active is answered as a non-member is.
+    /// once and cannot be retrieved again. A member who is not active, or whose account is on
+    /// another server, is answered as a non-member is.
     /// </summary>
     /// <param name="tenantId">The tenant the grant is bound to.</param>
     /// <param name="request">The subject to issue the grant to, plus label and scopes.</param>
@@ -65,10 +68,10 @@ public class TenantDirectGrantController : ControllerBase
             return Challenge();
 
         if (!await _tenantMemberService.IsMemberAsync(request.SubjectId, tenantId, ct)
-            || await _subjects.GetSignInStateAsync(request.SubjectId, ct) is not { IsActive: true })
+            || await _subjects.GetSignInStateAsync(request.SubjectId, ct) is not { IsActive: true } state
+            || !AccountOfThisServer.Is(state.Kind))
         {
-            return Problem(
-                detail: "Subject is not a member of this tenant", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Subject is not a member of this tenant");
         }
 
         var result = await _directGrantService.CreateAsync(
@@ -82,7 +85,7 @@ public class TenantDirectGrantController : ControllerBase
 
         if (result.Error != null)
         {
-            return Problem(detail: result.Error, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(result.Error);
         }
 
         return Ok(result.Response);

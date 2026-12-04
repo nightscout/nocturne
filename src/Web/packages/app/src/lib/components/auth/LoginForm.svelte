@@ -14,6 +14,8 @@
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
   import * as InputOTP from "#lib/components/ui/input-otp/index.js";
   import { FormError, FormField, useSubmission } from "#lib/forms/index.js";
+  import { signInFailedError } from "#lib/forms/submit-messages.svelte.js";
+  import type { PasskeyLoginCompleteResponse } from "@nocturne/api-client";
   import { WebAuthnAbortService } from "@simplewebauthn/browser";
   import {
     getOidcProviders,
@@ -26,6 +28,7 @@
   } from "#lib/api/generated/passkeys.generated.remote.js";
   import { getTrustedDevicePolicy } from "#lib/api/generated/totps.generated.remote.js";
   import { goToReturnUrl } from "#lib/navigation/return-url.js";
+  import { plural } from "#lib/utils/plural.js";
   import { invalidateAll } from "$app/navigation";
   import { page } from "$app/state";
   import FirstRecoveryCodes from "./FirstRecoveryCodes.svelte";
@@ -35,7 +38,7 @@
     runPasskeyAssertion,
     type CeremonyOptionsResponse,
   } from "./passkey-login";
-  import { completePasskeySignIn, settleSignIn, type SignInResult } from "./sign-in-result";
+  import { completePasskeySignIn, settleSignIn } from "./sign-in-result";
   import { brandColors } from "./brand-colors";
   import { isLastUsed, withLastUsedFirst } from "./last-sign-in";
   import { signInMethodLabels } from "./labels";
@@ -52,10 +55,12 @@
     /** A step-up token from an identity-provider sign-in that still needs the authenticator code. */
     pendingStepUpToken?: string;
     /**
-     * Told when the form starts and stops showing first recovery codes. A dialog that holds the
-     * form must not close while they show, since they are shown nowhere else.
+     * Told when a passkey sign-in starts and stops being in flight, and while first recovery codes
+     * show. A dialog that holds the form must not close in between: the request finishes whether
+     * or not the form is still there, and the codes are shown nowhere else. Told false when the
+     * form unmounts.
      */
-    onShowingRecoveryCodes?: (showing: boolean) => void;
+    onBusyChange?: (busy: boolean) => void;
   }
 
   let {
@@ -63,7 +68,7 @@
     onSuccess,
     tenantless = false,
     pendingStepUpToken,
-    onShowingRecoveryCodes,
+    onBusyChange,
   }: Props = $props();
 
   const oidcQuery = getOidcProviders();
@@ -106,12 +111,8 @@
    */
   let passkeyError = $state<string | null>(null);
 
-  const recovery = useSubmission({
-    fallback: "Could not sign you in just now. Try again.",
-  });
-  const authenticator = useSubmission({
-    fallback: "Could not sign you in just now. Try again.",
-  });
+  const recovery = useSubmission({ fallback: signInFailedError() });
+  const authenticator = useSubmission({ fallback: signInFailedError() });
 
   // Browser support
   let passkeysSupported = $state(
@@ -131,17 +132,21 @@
 
   let issuedRecoveryCodes = $state<string[]>([]);
 
+  const busy = $derived(isLoading || mode === "recovery-codes");
+
+  $effect(() => onBusyChange?.(busy));
+  $effect(() => () => onBusyChange?.(false));
+
   async function finishSignIn() {
     if (onSuccess) {
       await invalidateAll();
-      onShowingRecoveryCodes?.(false);
       onSuccess();
     } else {
       await goToReturnUrl(returnUrl, { refreshAll: true });
     }
   }
 
-  async function handleAuthResult(result: SignInResult) {
+  async function handleAuthResult(result: PasskeyLoginCompleteResponse) {
     const outcome = await settleSignIn(result);
 
     if (outcome.state === "refused") {
@@ -161,7 +166,6 @@
     if (outcome.recoveryCodes.length > 0) {
       issuedRecoveryCodes = outcome.recoveryCodes;
       mode = "recovery-codes";
-      onShowingRecoveryCodes?.(true);
       return;
     }
 
@@ -214,21 +218,26 @@
   $effect(() => {
     if (mode !== "username" || tenantless || !passkeysSupported) return;
 
-    let abandoned = false;
-
     void offerPasskeyInAutofill(async () => {
-      const result = await runPasskeyAssertion(
-        discoverableLoginOptions,
-        completePasskeySignIn,
-        true
-      );
-      if (!abandoned) await handleAuthResult(result);
+      let submitted = false;
+      try {
+        await handleAuthResult(
+          await runPasskeyAssertion(
+            discoverableLoginOptions,
+            (assertion) => {
+              submitted = true;
+              isLoading = true;
+              return completePasskeySignIn(assertion);
+            },
+            true
+          )
+        );
+      } finally {
+        if (submitted) isLoading = false;
+      }
     }).catch(() => {});
 
-    return () => {
-      abandoned = true;
-      WebAuthnAbortService.cancelCeremony();
-    };
+    return () => WebAuthnAbortService.cancelCeremony();
   });
 
   function loginWithProvider(providerId: string) {
@@ -584,11 +593,10 @@
             />
             <div class="space-y-1">
               <Label for="totp-trust-device">
-                {#if trustDays === 1}
-                  Trust this device for 1 day
-                {:else}
-                  Trust this device for {trustDays} days
-                {/if}
+                {plural(trustDays, [
+                  "Trust this device for # day",
+                  "Trust this device for # days",
+                ])}
               </Label>
               <p id="totp-trust-device-help" class="text-xs text-muted-foreground">
                 You will not need a code on this device during that time.

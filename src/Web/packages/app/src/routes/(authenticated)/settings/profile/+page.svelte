@@ -34,6 +34,7 @@
   import { relativeAge } from "#lib/utils/formatting.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import ProfileSchedules from "#lib/components/schedule/ProfileSchedules.svelte";
+  import { hoursText } from "#lib/utils/count-phrases.svelte.js";
   import ProfileSwitchDialog from "#lib/components/profile/ProfileSwitchDialog.svelte";
   import ActiveProfileActivation from "#lib/components/profile/ActiveProfileActivation.svelte";
   import RawMmolSchedulesAlert from "#lib/components/profile/RawMmolSchedulesAlert.svelte";
@@ -420,7 +421,7 @@
               <div class="space-y-1">
                 <span class="text-xs text-muted-foreground">DIA</span>
                 <p class="font-medium">
-                  {therapy.dia ?? "-"} hours
+                  {therapy.dia == null ? "-" : hoursText(therapy.dia)}
                 </p>
               </div>
               <div class="space-y-1">
@@ -499,7 +500,9 @@
             <div class="grid grid-cols-2 @xl:grid-cols-4 gap-4 text-sm">
               <div>
                 <span class="text-muted-foreground">DIA</span>
-                <p class="font-medium">{therapy.dia ?? "-"} hours</p>
+                <p class="font-medium">
+                  {therapy.dia == null ? "-" : hoursText(therapy.dia)}
+                </p>
               </div>
               <div>
                 <span class="text-muted-foreground">Carbs/hr</span>

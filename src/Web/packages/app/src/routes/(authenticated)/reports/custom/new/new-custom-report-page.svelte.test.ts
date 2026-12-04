@@ -4,8 +4,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { liveCatalogue } from "#lib/components/reports/custom/workspace/catalogue.fixtures.js";
-import { BUILDER_KIND, BUILDER_VERSION } from "#lib/components/reports/custom/workspace/saved-state.js";
-import { runOf, statisticsTemplate } from "../custom-report-fixtures.js";
+import {
+  BUILDER_KIND,
+  BUILDER_VERSION,
+} from "#lib/components/reports/custom/workspace/saved-state.js";
+import {
+  chartTemplate,
+  runOf,
+  statisticsTemplate,
+} from "../custom-report-fixtures.js";
 import type { CustomReportCatalogue } from "@nocturne/api-client";
 
 type Spec = { panels: { id: string; tracks?: { layers: { id: string }[] }[] }[]; builder?: { kind: string; version: number; state: unknown } };
@@ -15,12 +22,27 @@ const calls = vi.hoisted(() => ({ runs: [] as { spec: Spec }[], creates: [] as {
 let refusal: unknown = null;
 /** Whether a preview run fails, as one does when the API cannot be reached. */
 let runsFail = false;
+/** The errors the engine gives for each preview run. */
+let previewErrors: { message: string }[] = [];
 /** The catalogue the page reads. */
 let known: CustomReportCatalogue = liveCatalogue;
 /** Whether each signal has data in a range, as the catalogue reads it. */
 let availability: (arg: { hours: number }) => unknown = ({ hours }) => ({ hours, signals: [] });
 /** Adds to a run's result what a test needs the engine to say, such as day counts. */
 let decorate: (result: { panels: { tracks?: { layers: Record<string, unknown>[] }[] }[] }) => void = () => {};
+
+/** What the undo toasts said. */
+const toasts = vi.hoisted(() => [] as string[]);
+
+vi.mock("svelte-sonner", () => ({
+  toast: Object.assign(
+    (message: string) => {
+      toasts.push(message);
+      return toasts.length;
+    },
+    { error: () => 0, success: () => 0, dismiss: () => {} },
+  ),
+}));
 
 vi.mock("#lib/api/report-image.remote.js", () => ({ drawReportPanelImage: () => Promise.resolve("") }));
 
@@ -33,14 +55,15 @@ vi.mock("#lib/api/generated/customReports.generated.remote.js", () => ({
   getCustomReportCatalogue: () => remoteQuery(() => known),
   getCustomReportSignalAvailability: (arg: unknown) => remoteQuery(() => availability(arg as { hours: number })),
   getCustomReports: () => remoteQuery(() => []),
-  getCustomReportTemplates: () => remoteQuery(() => [statisticsTemplate]),
+  getCustomReportTemplates: () =>
+    remoteQuery(() => [statisticsTemplate, chartTemplate]),
   runCustomReport: remoteCommand((arg) => {
     const run = arg as { spec: Spec };
     calls.runs.push(run);
     if (runsFail) return Promise.reject(new Error("offline"));
     const answer = runOf(run.spec as unknown as Record<string, unknown>);
     decorate(answer.result as never);
-    return answer;
+    return { ...answer, errors: previewErrors };
   }),
   createCustomReport: remoteCommand((arg) => {
     const request = arg as { name: string; spec: Spec };
@@ -53,7 +76,8 @@ vi.mock("#lib/api/generated/customReports.generated.remote.js", () => ({
 type Navigation = { type: string; to: { url: URL } | null; cancel: () => void };
 const guards = vi.hoisted(() => [] as ((navigation: Navigation) => void)[]);
 
-vi.mock("$app/navigation", () => ({
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   goto: (url: string) => {
     calls.gotos.push(url);
     return Promise.resolve();
@@ -103,6 +127,8 @@ describe("a new custom report", () => {
     calls.gotos.length = 0;
     refusal = null;
     runsFail = false;
+    previewErrors = [];
+    toasts.length = 0;
     known = liveCatalogue;
     decorate = () => {};
     availability = ({ hours }) => ({ hours, signals: [] });
@@ -135,7 +161,7 @@ describe("a new custom report", () => {
     await start("Is there a dawn rise?");
     const before = calls.runs.length;
 
-    await page.getByTestId("signal-rail").getByRole("button", { name: "Remove Target range" }).click();
+    await page.getByTestId("signal-rail").getByRole("button", { name: "Remove target range", exact: true }).click();
 
     await vi.waitFor(() => expect(calls.runs.length).toBeGreaterThan(before), { timeout: 3000 });
     expect(layerIds(calls.runs.at(-1)!.spec)).toEqual(["glucoseWide", "glucose"]);
@@ -204,7 +230,7 @@ describe("a new custom report", () => {
   it("clears the spinner after a failed run and shows only the failure", async () => {
     await start("Is there a dawn rise?");
     runsFail = true;
-    await page.getByTestId("signal-rail").getByRole("button", { name: "Remove Target range" }).click();
+    await page.getByTestId("signal-rail").getByRole("button", { name: "Remove target range", exact: true }).click();
 
     await expect.element(page.getByText("The preview could not be made.")).toBeVisible();
     await vi.waitFor(() => expect(document.querySelectorAll("[data-testid='chart-preview'] [aria-busy='true']").length).toBe(0));
@@ -222,8 +248,12 @@ describe("a new custom report", () => {
     await page.getByText("Days with a low against all other days", { exact: true }).click();
 
     const counts = page.getByTestId("day-count");
-    await expect.element(counts.nth(0)).toHaveTextContent("4 of 29 days. One day is only partly in the range and is in neither group.");
-    await expect.element(counts.nth(1)).toHaveTextContent("24 of 29 days. One day is only partly in the range and is in neither group. 2 days are before the history your access reads.");
+    const partly = "One day is only partly in the range and is in neither group.";
+    await expect.element(counts.nth(0).getByText("4 of 29 days.")).toBeVisible();
+    await expect.element(counts.nth(0).getByText(partly)).toBeVisible();
+    await expect.element(counts.nth(1).getByText("24 of 29 days.")).toBeVisible();
+    await expect.element(counts.nth(1).getByText(partly)).toBeVisible();
+    await expect.element(counts.nth(1).getByText("2 days are before the history your access reads.")).toBeVisible();
   });
 
   it("says why a group of events is not shown, from the run's cohorts", async () => {
@@ -267,11 +297,11 @@ describe("a new custom report", () => {
     await expect.element(page.getByRole("dialog").getByRole("button", { name: "Time in range", exact: true })).toBeVisible();
     await page.getByRole("dialog").getByRole("button", { name: "Time in range", exact: true }).click();
     await expect.element(page.getByText("Timeline cannot show this signal.")).toBeVisible();
-    await page.getByRole("button", { name: "Switch to Day by day" }).click();
+    await page.getByRole("button", { name: "Switch to day by day", exact: true }).click();
 
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     await expect.element(page.getByRole("radio", { name: "Day by day" })).toHaveAttribute("data-state", "on");
-    await expect.element(page.getByTestId("signal-rail").getByRole("button", { name: "Remove Time in range" })).toBeVisible();
+    await expect.element(page.getByTestId("signal-rail").getByRole("button", { name: "Remove time in range", exact: true })).toBeVisible();
   });
 
   it("adds a signal another view draws as a new chart, and keeps this chart", async () => {
@@ -283,7 +313,7 @@ describe("a new custom report", () => {
 
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     await vi.waitFor(() => expect(page.getByTestId("report-blocks").getByRole("listitem").elements().filter((e) => e.matches("li[data-block-kind]"))).toHaveLength(2));
-    await expect.element(page.getByTestId("signal-rail").getByRole("button", { name: "Remove Time in range" })).toBeVisible();
+    await expect.element(page.getByTestId("signal-rail").getByRole("button", { name: "Remove time in range", exact: true })).toBeVisible();
     await vi.waitFor(() => expect(document.activeElement?.getAttribute("data-testid")).toBe("add-signal"));
   });
 
@@ -292,14 +322,14 @@ describe("a new custom report", () => {
 
     await page.getByTestId("add-signal").click();
     await page.getByRole("button", { name: "Activity and body" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Star Heart rate" }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: "Star heart rate", exact: true }).first().click();
     await userEvent.keyboard("{Escape}");
     await expect.element(page.getByTestId("add-signal")).toHaveFocus();
 
     await page.getByTestId("add-signal").click();
     const starred = page.getByRole("region", { name: "Starred" });
     await expect.element(starred.getByRole("button", { name: "Heart rate", exact: true })).toBeVisible();
-    await expect.element(starred.getByRole("button", { name: "Star Heart rate" })).toHaveAttribute("aria-pressed", "true");
+    await expect.element(starred.getByRole("button", { name: "Star heart rate", exact: true })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("says once how many signals need a shorter range, and applies the range that fits", async () => {
@@ -388,10 +418,34 @@ describe("a new custom report", () => {
     await vi.waitFor(() => expect(document.activeElement?.getAttribute("data-signal-chip")).toBe("glucose"));
   });
 
+  it("names the kind of an untitled block it removed", async () => {
+    render(NewCustomReportPage, {});
+    await page.getByText("Blank report", { exact: true }).click();
+    await page.getByRole("button", { name: "Add a table" }).click();
+    const remove = page.getByRole("button", { name: "Remove", exact: true });
+    await remove.first().click();
+    await vi.waitFor(() => expect(toasts).toEqual(["Nocturne removed the chart."]));
+
+    await remove.first().click();
+    await vi.waitFor(() => expect(toasts).toEqual(["Nocturne removed the chart.", "Nocturne removed the table."]));
+  });
+
+  it("names the kind of an untitled block whose settings the engine refused", async () => {
+    previewErrors = [{ message: "The engine cannot run it." }];
+    render(NewCustomReportPage, {});
+    await page.getByText("Blank report", { exact: true }).click();
+    await page.getByRole("button", { name: "Add a table" }).click();
+    await page.getByRole("button", { name: "Remove", exact: true }).first().click();
+
+    await expect
+      .element(page.getByTestId("save-blocked"))
+      .toHaveTextContent("Change the table first. The report engine cannot run its settings.");
+  });
+
   it("moves the focus to Narrow when a group's only narrowing is removed", async () => {
     await start("What does a later breakfast do?");
     const row = page.getByTestId("moment-row").first();
-    await row.getByRole("button", { name: /^Remove time of day/ }).click();
+    await row.getByRole("button", { name: "Remove time of day from group A", exact: true }).click();
 
     await vi.waitFor(() => expect(document.activeElement?.textContent?.trim()).toBe("Narrow"));
   });
@@ -447,6 +501,8 @@ describe("the safety net of a new report", () => {
     guards.length = 0;
     refusal = null;
     runsFail = false;
+    previewErrors = [];
+    toasts.length = 0;
     known = liveCatalogue;
     decorate = () => {};
     availability = ({ hours }) => ({ hours, signals: [] });
@@ -492,5 +548,118 @@ describe("the safety net of a new report", () => {
     await vi.waitFor(() => expect(calls.gotos.map(String)).toContain("/reports/custom/new-id"));
     expect(navigate("link", "/reports")).toBe(false);
     expect(localStorage.length).toBe(0);
+  });
+});
+
+describe("a ready-made report handed off to the new report page", () => {
+  beforeEach(async () => {
+    calls.runs.length = 0;
+    calls.creates.length = 0;
+    calls.gotos.length = 0;
+    guards.length = 0;
+    refusal = null;
+    runsFail = false;
+    previewErrors = [];
+    toasts.length = 0;
+    known = liveCatalogue;
+    decorate = () => {};
+    availability = ({ hours }) => ({ hours, signals: [] });
+    localStorage.clear();
+    pageState.data = { ...MEMBER };
+    pageState.url = new URL("http://localhost/reports/custom/new");
+    await page.viewport(1280, 900);
+  });
+
+  it("opens the report the link names over the link's days, and drops the link's parameters", async () => {
+    pageState.url = new URL(
+      "http://localhost/reports/custom/new?template=glucose&days=14&tab=x"
+    );
+    render(NewCustomReportPage, {});
+
+    await expect.element(page.getByTestId("report-workspace")).toBeVisible();
+    await expect
+      .element(page.getByLabelText("Report title"))
+      .toHaveValue("Glucose chart");
+    await vi.waitFor(() => expect(calls.runs.length).toBeGreaterThan(0));
+    expect(calls.runs[0].spec).toMatchObject({ range: { hours: 336 } });
+    expect(pageState.url.searchParams.has("template")).toBe(false);
+    expect(pageState.url.searchParams.has("days")).toBe(false);
+    expect(pageState.url.searchParams.get("tab")).toBe("x");
+  });
+
+  it("asks before it replaces an unsaved new report, and keeps the report until the member chooses", async () => {
+    const first = render(NewCustomReportPage, {});
+    await page.getByText("Is there a dawn rise?", { exact: true }).click();
+    await page.getByLabelText("Report title").fill("Mornings, unsaved");
+    await vi.waitFor(() => expect(localStorage.length).toBe(1));
+    first.unmount();
+
+    pageState.url = new URL(
+      "http://localhost/reports/custom/new?template=glucose&days=14"
+    );
+    render(NewCustomReportPage, {});
+
+    const question = page.getByTestId("draft-conflict");
+    await expect
+      .element(question)
+      .toHaveTextContent(
+        'You have unsaved changes to a new report. Opening "Glucose chart" replaces them.'
+      );
+    await expect
+      .element(page.getByLabelText("Report title"))
+      .toHaveValue("Mornings, unsaved");
+    expect(pageState.url.searchParams.has("template")).toBe(false);
+
+    await question.getByRole("button", { name: "Discard my changes" }).click();
+    await expect
+      .element(page.getByLabelText("Report title"))
+      .toHaveValue("Glucose chart");
+    expect(page.getByTestId("draft-conflict").elements()).toHaveLength(0);
+  });
+
+  it("keeps the unsaved report when the member keeps their changes", async () => {
+    const first = render(NewCustomReportPage, {});
+    await page.getByText("Is there a dawn rise?", { exact: true }).click();
+    await page.getByLabelText("Report title").fill("Mornings, unsaved");
+    await vi.waitFor(() => expect(localStorage.length).toBe(1));
+    first.unmount();
+
+    pageState.url = new URL(
+      "http://localhost/reports/custom/new?template=glucose&days=14"
+    );
+    render(NewCustomReportPage, {});
+
+    await page
+      .getByTestId("draft-conflict")
+      .getByRole("button", { name: "Keep my changes" })
+      .click();
+    await expect
+      .element(page.getByTestId("draft-conflict"))
+      .not.toBeInTheDocument();
+    await new Promise((settled) => setTimeout(settled, 500));
+    expect(calls.runs.some((run) => layerIds(run.spec).includes("iob"))).toBe(
+      false
+    );
+    await expect
+      .element(page.getByLabelText("Report title"))
+      .toHaveValue("Mornings, unsaved");
+  });
+
+  it("says so when the link names a report that cannot open, and shows the questions", async () => {
+    pageState.url = new URL(
+      "http://localhost/reports/custom/new?template=no-such-report&days=14"
+    );
+    render(NewCustomReportPage, {});
+
+    await expect
+      .element(page.getByTestId("template-not-found"))
+      .toHaveTextContent(
+        'Nocturne could not open the ready-made report "no-such-report".'
+      );
+    await expect
+      .element(page.getByRole("heading", { name: "Start with a question" }))
+      .toBeVisible();
+    expect(page.getByTestId("report-workspace").elements()).toHaveLength(0);
+    expect(pageState.url.searchParams.has("template")).toBe(false);
   });
 });

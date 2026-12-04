@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "name": "renotify-without-a-policy-repeats-nothing",
+  "description": "a rule without renotify has no clock: its opening starts none and a repeat is none",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "condition_met": true
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:30:00Z",
+      "action": {
+        "type": "repeat"
+      }
+    }
+  ]
+}

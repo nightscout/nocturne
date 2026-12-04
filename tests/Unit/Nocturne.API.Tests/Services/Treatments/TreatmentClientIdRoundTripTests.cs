@@ -58,7 +58,7 @@ public class TreatmentClientIdRoundTripTests : IDisposable
 
     public TreatmentClientIdRoundTripTests()
     {
-        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, SqliteNpgsqlJson.Translate);
+        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
         _context = _db.CreateContext();
 
         IAuditContext apiSecretCaller = new AuditContext
@@ -119,6 +119,7 @@ public class TreatmentClientIdRoundTripTests : IDisposable
             tempBasalRepo.Object, bolusRepo, carbRepo, bgCheckRepo, noteRepo, deviceEventRepo, bolusCalcRepo,
             ProfileActivationTestDeps.Repository(_context),
             Mock.Of<IStateSpanService>(),
+            new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);
 
         _service = new TreatmentService(
@@ -395,7 +396,7 @@ public class TreatmentClientIdRoundTripTests : IDisposable
         {
             var bolus = ctx.Boluses.Single();
             bolus.LegacyId.Should().Be(syncIdentifier);
-            bolus.AdditionalPropertiesJson.Should().BeNull();
+            bolus.AdditionalPropertiesJson.Should().Be("""{"enteredBy":"Loop"}""");
         }
 
         var projected = (await _service.GetTreatmentsAsync(count: 10)).Should().ContainSingle().Subject;
@@ -408,6 +409,6 @@ public class TreatmentClientIdRoundTripTests : IDisposable
         await UploadAsync("""{"id":null,"enteredBy":"Trio","eventType":"Carb Correction","carbs":30,"created_at":"2026-01-01T12:00:00.000Z"}""");
 
         await using var ctx = _db.CreateContext();
-        ctx.CarbIntakes.Single().AdditionalPropertiesJson.Should().BeNull();
+        ctx.CarbIntakes.Single().AdditionalPropertiesJson.Should().Be("""{"enteredBy":"Trio"}""");
     }
 }

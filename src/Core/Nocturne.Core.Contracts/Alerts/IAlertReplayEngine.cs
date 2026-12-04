@@ -50,6 +50,9 @@ public enum AlertReplayTransition
 {
     Fired,
     SuppressedByDnd,
+
+    /// <summary>The excursion opened silent: a rule that supersedes its rule was open (docs/alerts/engine-semantics.md §6.5.6).</summary>
+    Superseded,
     HysteresisStarted,
     HysteresisResumed,
 

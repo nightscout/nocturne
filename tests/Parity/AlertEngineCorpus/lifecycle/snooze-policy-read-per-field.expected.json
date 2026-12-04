@@ -1,0 +1,164 @@
+{
+  "schema_version": 1,
+  "scenario": "snooze-policy-read-per-field",
+  "steps": [
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "malformed_policy": true,
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:05:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "malformed_policy": true,
+      "transition": {
+        "type": "renotify",
+        "lapse": "smart-snooze-off"
+      },
+      "tracker": {
+        "state": "active",
+        "snooze_count": 1
+      }
+    },
+    {
+      "malformed_policy": true,
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:11:00Z",
+        "snooze_count": 2
+      }
+    },
+    {
+      "malformed_policy": true,
+      "transition": {
+        "type": "snooze_extended",
+        "lapse": "trend-recovering"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:21:00Z",
+        "snooze_count": 3
+      }
+    },
+    {
+      "malformed_policy": true,
+      "transition": {
+        "type": "renotify",
+        "lapse": "max-count"
+      },
+      "tracker": {
+        "state": "active",
+        "snooze_count": 3
+      }
+    },
+    {
+      "transition": {
+        "type": "closed",
+        "excursion_ordinal": 1,
+        "close_reason": "manual"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 2
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:28:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "snooze_extended",
+        "lapse": "trend-recovering"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:38:00Z",
+        "snooze_count": 2
+      }
+    },
+    {
+      "malformed_policy": true,
+      "transition": {
+        "type": "renotify",
+        "lapse": "smart-snooze-off"
+      },
+      "tracker": {
+        "state": "active",
+        "snooze_count": 2
+      }
+    },
+    {
+      "malformed_policy": true,
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:44:00Z",
+        "snooze_count": 3
+      }
+    },
+    {
+      "malformed_policy": true,
+      "transition": {
+        "type": "renotify",
+        "lapse": "smart-snooze-off"
+      },
+      "tracker": {
+        "state": "active",
+        "snooze_count": 3
+      }
+    },
+    {
+      "transition": {
+        "type": "refused",
+        "refusal": "snooze_limit"
+      },
+      "tracker": {
+        "state": "active",
+        "snooze_count": 3
+      }
+    },
+    {
+      "transition": {
+        "type": "refused",
+        "refusal": "snooze_limit"
+      },
+      "tracker": {
+        "state": "active",
+        "snooze_count": 3
+      }
+    }
+  ]
+}

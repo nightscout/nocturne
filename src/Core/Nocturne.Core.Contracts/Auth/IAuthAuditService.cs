@@ -100,6 +100,17 @@ public interface IAuthAuditService
         Guid? tenantId = null);
 
     /// <summary>
+    /// Logs an event that belongs to the instance and to no tenant, with no tenant id whatever
+    /// tenant the request is pinned to. Its details say <see cref="AuthAuditKind.Global"/>.
+    /// </summary>
+    /// <param name="eventType">One of the <see cref="AuthAuditEventType"/> constants.</param>
+    /// <param name="actor">Who performed the action; as for <see cref="LogAsync"/>.</param>
+    Task LogInstanceWideAsync(string eventType, bool success,
+        string? ipAddress = null, string? userAgent = null,
+        string? errorMessage = null, string? detailsJson = null,
+        AuthAuditActor? actor = null);
+
+    /// <summary>
     /// Logs a role given to or taken from a subject across every tenant, as a row of
     /// <see cref="AuthAuditKind.Global"/>, whatever tenant the request is pinned to.
     /// </summary>

@@ -75,6 +75,12 @@ const connected = (
     types
   );
 
+const scanReturns = (result: GoogleHealthStatus) =>
+  googleHealthMocks.preview.mockImplementation(async () => {
+    googleHealthMocks.status.mockResolvedValue(result);
+    return result;
+  });
+
 const refreshInventory = () =>
   page.getByRole("button", { name: "Refresh inventory", exact: true }).click();
 
@@ -424,7 +430,7 @@ describe("Google Health connector page", () => {
 
   it("shows the scanned inventory the preview returns", async () => {
     googleHealthMocks.status.mockResolvedValue(connected());
-    googleHealthMocks.preview.mockResolvedValue(
+    scanReturns(
       connected({}, [
         type("steps"),
         type("heart-rate", {
@@ -445,17 +451,16 @@ describe("Google Health connector page", () => {
     "clears stale inventory feedback after retrying %s",
     async (errorCode) => {
       googleHealthMocks.status.mockResolvedValue(connected());
-      googleHealthMocks.preview
-        .mockRejectedValueOnce({
-          status: errorCode === "already_running" ? 400 : 502,
-          body: { message: errorCode },
-        })
-        .mockResolvedValue(
-          connected({}, [
-            type("steps"),
-            type("heart-rate", { found: GoogleHealthFound.Found, count: 42 }),
-          ])
-        );
+      googleHealthMocks.preview.mockRejectedValueOnce({
+        status: errorCode === "already_running" ? 400 : 502,
+        body: { message: errorCode },
+      });
+      scanReturns(
+        connected({}, [
+          type("steps"),
+          type("heart-rate", { found: GoogleHealthFound.Found, count: 42 }),
+        ])
+      );
       render(GoogleHealthPage);
       await refreshInventory();
       const feedback = page.getByRole(errorCode === "already_running" ? "status" : "alert");

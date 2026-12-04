@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "name": "supersedes-release-quiet",
+  "description": "a release sends nothing when the excursion is snoozed or acknowledged and clears the silence all the same; in hysteresis it keeps the silence until the excursion resumes",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "condition_met": true,
+      "supersession": {
+        "supersedes": {
+          "00000000-0000-0000-0000-000000000001": [
+            "00000000-0000-0000-0000-000000000002"
+          ]
+        },
+        "open": [
+          "00000000-0000-0000-0000-000000000001"
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:01:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "action": {
+        "type": "snooze",
+        "minutes": 30
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:02:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "action": {
+        "type": "supersession",
+        "supersession": {
+          "supersedes": {
+            "00000000-0000-0000-0000-000000000001": [
+              "00000000-0000-0000-0000-000000000002"
+            ]
+          },
+          "open": []
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:03:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "action": {
+        "type": "supersession",
+        "supersession": {
+          "supersedes": {
+            "00000000-0000-0000-0000-000000000001": [
+              "00000000-0000-0000-0000-000000000002"
+            ]
+          },
+          "open": [
+            "00000000-0000-0000-0000-000000000001"
+          ]
+        }
+      }
+    },
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:04:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "condition_met": false
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:05:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "action": {
+        "type": "supersession",
+        "supersession": {
+          "supersedes": {
+            "00000000-0000-0000-0000-000000000001": [
+              "00000000-0000-0000-0000-000000000002"
+            ]
+          },
+          "open": []
+        }
+      }
+    },
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:06:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "condition_met": true
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:07:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "action": {
+        "type": "supersession",
+        "supersession": {
+          "supersedes": {
+            "00000000-0000-0000-0000-000000000001": [
+              "00000000-0000-0000-0000-000000000002"
+            ]
+          },
+          "open": []
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:08:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "action": {
+        "type": "supersession",
+        "supersession": {
+          "supersedes": {
+            "00000000-0000-0000-0000-000000000001": [
+              "00000000-0000-0000-0000-000000000002"
+            ]
+          },
+          "open": [
+            "00000000-0000-0000-0000-000000000001"
+          ]
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:09:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:10:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "action": {
+        "type": "supersession",
+        "supersession": {
+          "supersedes": {
+            "00000000-0000-0000-0000-000000000001": [
+              "00000000-0000-0000-0000-000000000002"
+            ]
+          },
+          "open": []
+        }
+      }
+    }
+  ]
+}

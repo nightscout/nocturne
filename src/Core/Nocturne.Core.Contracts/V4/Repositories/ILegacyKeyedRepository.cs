@@ -182,13 +182,13 @@ public interface ILegacyKeyedRepository<TRecord>
     Task<TRecord?> GetByLegacyIdHashAsync(string objectId, CancellationToken ct = default);
 
     /// <summary>
-    /// Whether a record the user deleted answers to <paramref name="id"/> under any key the lookups
-    /// above resolve: its own id, the 24-hex prefix of that id, its legacy id, or the echo of a
-    /// legacy id (<see cref="GetByLegacyIdUuidPrefixAsync"/>, <see cref="GetByLegacyIdHashAsync"/>),
-    /// or, on a type keyed on a sync identifier, that identifier whatever its data source. A record
-    /// the system swept does not count.
+    /// The deleted records that answer to <paramref name="id"/> under any key the lookups above
+    /// resolve: their own id, the 24-hex prefix of that id, their legacy id, or the echo of a legacy id
+    /// (<see cref="GetByLegacyIdUuidPrefixAsync"/>, <see cref="GetByLegacyIdHashAsync"/>), or, on a type
+    /// keyed on a sync identifier, that identifier whatever its data source. Each says whether the
+    /// user deleted it or the system swept it.
     /// </summary>
-    Task<bool> IsDeletedByUserAsync(string id, CancellationToken ct = default);
+    Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default);
 
     /// <summary>
     /// Records whose server write stamp (<see cref="IV4Record.ModifiedAt"/>, reported as
@@ -197,6 +197,14 @@ public interface ILegacyKeyedRepository<TRecord>
     /// records are included, stamped with their delete (<see cref="HistoryRecord{T}"/>).
     /// </summary>
     Task<IReadOnlyList<HistoryRecord<TRecord>>> GetModifiedSinceAsync(long cursorMills, int limit, CancellationToken ct = default);
+
+    /// <summary>
+    /// <see cref="IV4Repository{T}.GetAsync"/> over the rows stored deleted as well as the live ones, with
+    /// the same window, source, duplicate rule and order: one row per dose, a deleted one flagged
+    /// (<see cref="HistoryRecord{T}"/>). A deleted copy that another copy stands in for is not listed.
+    /// </summary>
+    Task<IReadOnlyList<HistoryRecord<TRecord>>> GetIncludingDeletedAsync(
+        DateTime? from, DateTime? to, string? source, int limit, bool descending, CancellationToken ct = default);
 
     /// <summary>
     /// The stored, non-empty correlation id of each live row carrying one of
@@ -212,6 +220,18 @@ public interface ILegacyKeyedRepository<TRecord>
     /// </summary>
     Task<IReadOnlySet<string>> GetHeldLegacyIdsAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
+
+    /// <summary>The ids among <paramref name="legacyIds"/> a deleted row is stored under, whoever deleted it.</summary>
+    Task<IReadOnlySet<string>> GetDeletedLegacyIdsAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// Stores <paramref name="records"/> as rows already deleted, in one save: nothing reads them live,
+    /// and nothing a live write sets off (deduplication, a change broadcast) runs for them. The rows
+    /// are a system delete whatever the scope's audit actor, so a later upload of their ids writes them
+    /// again.
+    /// </summary>
+    Task StoreDeletedAsync(IReadOnlyCollection<TRecord> records, CancellationToken ct = default);
 
     /// <summary>
     /// The ids among <paramref name="legacyIds"/> held, as <see cref="GetHeldLegacyIdsAsync"/> holds
@@ -310,4 +330,25 @@ public interface ILegacyKeyedRepository<TRecord>
 
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteByLegacyIdAsync(string legacyId, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// Deletes the live records stored under <paramref name="legacyIds"/> or with <paramref name="ids"/>,
+    /// which their client sent again with <c>isValid: false</c>, and broadcasts their delete. A copy
+    /// another source reported, which deduplication linked to a deleted record, is promoted in its place
+    /// rather than deleted: that source still reports the record.
+    /// </summary>
+    /// <returns>Number of records deleted.</returns>
+    Task<int> InvalidateAsync(
+        IReadOnlyCollection<string> legacyIds, IReadOnlyCollection<Guid> ids, WriteOrigin origin,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Deletes <paramref name="source"/>'s live records stored under <paramref name="legacyIds"/>, which
+    /// that source no longer holds, and broadcasts their delete. Other sources' records are left alone,
+    /// and a copy deduplication linked to a deleted record is promoted in its place, as
+    /// <see cref="InvalidateAsync"/> promotes one.
+    /// </summary>
+    /// <returns>Number of records deleted.</returns>
+    Task<int> DeleteFromSourceAsync(
+        string source, IReadOnlyCollection<string> legacyIds, WriteOrigin origin, CancellationToken ct = default);
 }

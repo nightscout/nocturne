@@ -14,6 +14,7 @@ using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 
@@ -32,26 +33,10 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
     private static readonly DateTime CampEnds = new(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime After = new(2026, 12, 2, 0, 0, 0, DateTimeKind.Utc);
 
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var database = await SharedPostgres.CreateMigratedDatabaseAsync("membership_lapse");
-            AppConnectionString = database.AppConnectionString;
-            MigratorConnectionString = database.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("membership_lapse");
 
     private static NocturneDbContext Context(string connectionString, Guid tenant) =>
-        new(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(connectionString)
-            .AddInterceptors(new TenantConnectionInterceptor())
-            .Options) { TenantId = tenant };
+        TestContexts.Context(connectionString, tenant);
 
     private sealed record Site(
         string App, string Migrator, Guid Tenant, SuppliedContextFactory Factory, TenantMembershipRepository Members, Guid Owner,
@@ -63,10 +48,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
     {
         var (app, migrator) = on ?? (database.AppConnectionString, database.MigratorConnectionString);
         var tenant = Guid.NewGuid();
-        await ExecuteAsync(migrator, $"""
-            INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-            VALUES ('{tenant}', '{slug}-{tenant:N}', 'membership-lapse', true, now(), now());
-            """);
+        await NpgsqlTestCommands.SeedTenantAsync(migrator, tenant, $"{slug}-{tenant:N}", "membership-lapse");
 
         var factory = new SuppliedContextFactory(() => Context(app, tenant));
         var members = new TenantMembershipRepository(factory, AccountLinkRoutes.Off);
@@ -104,7 +86,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
         var reason = Guid.CreateVersion7();
         var ends = endsAt is { } end ? $"'{end:O}'" : "NULL";
         var (teamAccessSql, teamAccess) = TeamReasonSql.NewAccess(site.Tenant, "Camp");
-        return ExecuteAsync(site.Migrator, $"""
+        return NpgsqlTestCommands.ExecuteAsync(site.Migrator, $"""
             {teamAccessSql}
             INSERT INTO tenant_member_reasons (id, tenant_member_id, kind, source_id, limit_to_24_hours, access_ends_at)
             VALUES ('{reason}', '{member}', 'team', '{teamAccess}', false, {ends});
@@ -182,7 +164,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
         var subjects = new SubjectRepository(site.Factory, AccountLinkRoutes.Off);
         var username = $"lapse-{lapsing.Subject:N}";
         var email = $"{username}@example.com";
-        await ExecuteAsync(site.Migrator, $"""
+        await NpgsqlTestCommands.ExecuteAsync(site.Migrator, $"""
             UPDATE subjects SET username = '{username}', email = '{email}', email_confirmed_at = now()
              WHERE id = '{lapsing.Subject}';
             """);
@@ -212,7 +194,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
             var roles = (await site.Members.ListRolesAsync(site.Tenant, Ct)).Where(r => roleIds.Contains(r.Id)).ToList();
             return path == RecomputingRead.RoleNames
                 ? roles.Select(r => r.Name).ToHashSet()
-                : MemberPermissions.Effective(roles.Select(r => r.Permissions), null).ToHashSet();
+                : MemberPermissions.Effective(roles.Select(r => r.Permissions), null, SubjectKind.Local).ToHashSet();
         }
 
         (await ReadAsync(T0)).Should().BeEquivalentTo(await ExpectedAsync(site.ViewerRole, site.CaretakerRole));
@@ -231,7 +213,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
         var site = await SiteAsync("sweep", (fresh.AppConnectionString, fresh.MigratorConnectionString));
         var bad = await LapsingAsync(site, "sweep-bad");
         var good = await LapsingAsync(site, "sweep-good");
-        await ExecuteAsync(site.Migrator, $$"""
+        await NpgsqlTestCommands.ExecuteAsync(site.Migrator, $$"""
             UPDATE tenant_member_reasons SET direct_permissions = '{"not":"a list"}'::jsonb
              WHERE tenant_member_id = '{{bad.Member}}' AND kind = 'direct';
             """);
@@ -243,6 +225,28 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
         (await LapseAsync(site, good.Member)).Should().BeNull();
         (await RolesAsync(site, good.Member)).Should().Equal(site.ViewerRole);
         (await LapseAsync(site, bad.Member)).Should().Be(CampEnds);
+    }
+
+    [Theory]
+    [InlineData("""{"not":"a list"}""")]
+    [InlineData("[1,2]")]
+    [InlineData("[[\"a\"]]")]
+    [InlineData("\"text\"")]
+    [InlineData("5")]
+    [InlineData("null")]
+    public async Task A_direct_permissions_value_that_is_not_a_list_of_strings_fails_the_recompute_as_a_membership_failure(string malformed)
+    {
+        var site = await SiteAsync("malformed");
+        var bad = await LapsingAsync(site, "malformed-bad");
+        await NpgsqlTestCommands.ExecuteAsync(site.Migrator, $$"""
+            UPDATE tenant_member_reasons SET direct_permissions = '{{malformed}}'::jsonb
+             WHERE tenant_member_id = '{{bad.Member}}' AND kind = 'direct';
+            """);
+
+        var act = () => MembershipReasons.RecomputeAsync(site.Factory, site.Tenant, bad.Subject, After, Ct);
+
+        var failure = (await act.Should().ThrowAsync<Exception>()).Which;
+        MembershipReasons.IsMembershipFailure(failure).Should().BeTrue();
     }
 
     [Fact]
@@ -274,7 +278,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
         var write = site.Members.SetDirectPermissionsAsync(site.Tenant, lapsing.Member, ["glucose.read"], After, Ct);
         await PostgresLockWaits.UntilWaitingAsync(site.App, 2, recompute, write);
         await held.RollbackAsync();
-        await Task.WhenAll(recompute, write).WaitAsync(TimeSpan.FromSeconds(30));
+        await Task.WhenAll(recompute, write).WaitAsync(Eventually.DefaultPatience);
 
         var row = (await site.Members.GetMemberAsync(site.Tenant, lapsing.Member, Ct))!;
         row.DirectPermissions.Should().Equal("glucose.read");
@@ -294,7 +298,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
         ReplaceRolesUnlessLastOwner,
         RemoveMemberUnlessLastOwner,
         DeleteRole,
-        RemoveMembershipsOfSubject,
+        DeleteSubjectEvenLastOwner,
         Recompute,
         DeleteSubject,
         RemoveMembersOfTenant,
@@ -309,7 +313,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
     [InlineData(Writer.ReplaceRolesUnlessLastOwner)]
     [InlineData(Writer.RemoveMemberUnlessLastOwner)]
     [InlineData(Writer.DeleteRole)]
-    [InlineData(Writer.RemoveMembershipsOfSubject)]
+    [InlineData(Writer.DeleteSubjectEvenLastOwner)]
     [InlineData(Writer.Recompute)]
     [InlineData(Writer.DeleteSubject)]
     [InlineData(Writer.RemoveMembersOfTenant)]
@@ -335,20 +339,22 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
             Writer.Add => site.Members.AddMemberAsync(new NewTenantMember(site.Tenant, subject, [site.ViewerRole]) { How = MembershipJoinHow.Direct, By = null }, Ct),
             Writer.SetDirectPermissions => site.Members.SetDirectPermissionsAsync(site.Tenant, member, ["glucose.read"], T0, Ct),
             Writer.SetLimitTo24Hours => site.Members.SetLimitTo24HoursAsync(site.Tenant, member, true, T0, Ct),
-            Writer.SetAccessEndUnlessOwner => site.Members.SetAccessEndUnlessOwnerAsync(site.Tenant, member, After, T0, Ct),
+            Writer.SetAccessEndUnlessOwner => OwnerGuardedWrites.SetAccessEndUnlessOwnerAsync(site.Factory, AccountLinkRoutes.Off, site.Tenant, member, After, T0, Ct),
             Writer.ReplaceRoles => site.Members.ReplaceRolesAsync(site.Tenant, member, [site.CaretakerRole], [], T0, Ct),
-            Writer.ReplaceRolesUnlessLastOwner => site.Members.ReplaceRolesUnlessLastOwnerAsync(site.Tenant, member, [site.CaretakerRole], [], T0, Ct),
-            Writer.RemoveMemberUnlessLastOwner => site.Members.RemoveMemberUnlessLastOwnerAsync(site.Tenant, member, MembershipEndHow.Removed, T0, Ct),
+            Writer.ReplaceRolesUnlessLastOwner => OwnerGuardedWrites.ReplaceRolesUnlessLastOwnerAsync(
+                site.Factory, AccountLinkRoutes.Off, site.Tenant, member, [site.CaretakerRole], [], T0, Ct),
+            Writer.RemoveMemberUnlessLastOwner => OwnerGuardedWrites.RemoveMemberUnlessLastOwnerAsync(
+                site.Factory, AccountLinkRoutes.Off, site.Tenant, member, MembershipEndHow.Removed, T0, Ct),
             Writer.DeleteRole => site.Members.DeleteRoleAsync(site.Tenant, site.CaretakerRole, T0, Ct),
-            Writer.RemoveMembershipsOfSubject => site.Members.RemoveMembershipsOfSubjectAsync(subject, Ct),
+            Writer.DeleteSubjectEvenLastOwner => SubjectDeletions.DeleteEvenLastOwnerAsync(site.Factory, AccountLinkRoutes.Off, subject, Ct),
             Writer.Recompute => MembershipReasons.RecomputeAsync(site.Factory, site.Tenant, subject, T0, Ct),
-            Writer.DeleteSubject => new SubjectRepository(site.Factory, AccountLinkRoutes.Off).DeleteAsync(subject, Ct),
+            Writer.DeleteSubject => SubjectDeletions.DeleteAsync(site.Factory, AccountLinkRoutes.Off, subject, Ct),
             _ => DevSnapshotMemberships.RemoveMembersOfTenantAsync(own, site.Tenant, Ct),
         };
 
         await PostgresLockWaits.UntilBlockedAsync(site.App, write);
         await held.RollbackAsync();
-        await write.WaitAsync(TimeSpan.FromSeconds(30));
+        await write.WaitAsync(Eventually.DefaultPatience);
     }
 
     [Fact]
@@ -358,7 +364,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
         var site = await SiteAsync("startup", (fresh.AppConnectionString, fresh.MigratorConnectionString));
         var lapsing = await LapsingAsync(site, "startup-member");
 
-        var logger = new RecordingLogger();
+        var logger = new ListLogger();
         await DatabaseInitializationExtensions.ReconcileMembershipReasonsAsync(site.Migrator, After, TeamWrites.Apply(After), logger, Ct);
 
         logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Information && e.Message.Contains("Recomputed 1 memberships"));
@@ -378,7 +384,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
         var member = (await site.Members.FindMemberAsync(site.Tenant, subject, Ct))!.Id;
         await AddReasonAsync(site, member, site.CaretakerRole, endsAt: null);
 
-        var logger = new RecordingLogger();
+        var logger = new ListLogger();
         await DatabaseInitializationExtensions.ReconcileMembershipReasonsAsync(site.Migrator, T0, TeamWrites.Apply(T0), logger, Ct);
 
         logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Warning && e.Message.Contains(member.ToString()));
@@ -397,7 +403,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
         var site = await SiteAsync("fails");
         var bad = await LapsingAsync(site, "fails-bad");
         var good = await LapsingAsync(site, "fails-good");
-        await ExecuteAsync(site.Migrator, $$"""
+        await NpgsqlTestCommands.ExecuteAsync(site.Migrator, $$"""
             UPDATE tenant_member_reasons SET direct_permissions = '{"not":"a list"}'::jsonb
              WHERE tenant_member_id = '{{bad.Member}}' AND kind = 'direct';
             """);
@@ -452,14 +458,14 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
         var site = await SiteAsync("resync", (fresh.AppConnectionString, fresh.MigratorConnectionString));
         var written = await DirectOnlyAsync(site, "resync-written");
         var started = await DirectOnlyAsync(site, "resync-started");
-        await ExecuteAsync(site.Migrator, $"""
+        await NpgsqlTestCommands.ExecuteAsync(site.Migrator, $"""
             UPDATE tenant_members SET next_reason_lapse_at = '{CampEnds:O}' WHERE id IN ('{written}', '{started}');
             """);
 
         (await site.Members.SetLimitTo24HoursAsync(site.Tenant, written, false, T0, Ct)).Should().BeTrue();
         (await LapseAsync(site, written)).Should().BeNull();
 
-        var logger = new RecordingLogger();
+        var logger = new ListLogger();
         await DatabaseInitializationExtensions.ReconcileMembershipReasonsAsync(site.Migrator, T0, TeamWrites.Apply(T0), logger, Ct);
         logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Warning && e.Message.Contains(started.ToString()));
         (await LapseAsync(site, started)).Should().BeNull();
@@ -501,7 +507,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
         await PostgresLockWaits.UntilBlockedAsync(site.App, adoption);
         await held.RollbackAsync();
 
-        (await adoption.WaitAsync(TimeSpan.FromSeconds(30))).Should().BeTrue();
+        (await adoption.WaitAsync(Eventually.DefaultPatience)).Should().BeTrue();
         (await site.Members.FindMemberAsync(site.Tenant, holder, Ct)).Should().NotBeNull();
     }
 
@@ -529,26 +535,5 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
         (await site.Members.AddMemberAsync(new NewTenantMember(site.Tenant, subject, [site.ViewerRole]) { How = MembershipJoinHow.Direct, By = null }, Ct))
             .Should().BeTrue();
         return (await site.Members.FindMemberAsync(site.Tenant, subject, Ct))!.Id;
-    }
-
-    private static async Task ExecuteAsync(string connectionString, string sql)
-    {
-        await using var conn = new NpgsqlConnection(connectionString);
-        await conn.OpenAsync();
-        await using var cmd = new NpgsqlCommand(sql, conn);
-        await cmd.ExecuteNonQueryAsync();
-    }
-
-    private sealed class RecordingLogger : ILogger
-    {
-        public List<(LogLevel Level, string Message)> Entries { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(
-            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Entries.Add((logLevel, formatter(state, exception)));
     }
 }

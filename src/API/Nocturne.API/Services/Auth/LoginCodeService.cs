@@ -2,7 +2,7 @@ using System.Linq.Expressions;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Connectors.Core.Utilities;
-using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -119,6 +119,14 @@ public interface ILoginCodeService
         string? ipAddress,
         string? userAgent,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Spends every outstanding code of <see cref="LoginCodeService.SessionStartingPurposes"/> for
+    /// <paramref name="subjectId"/> on the context's tenant. Such a code is a bearer link that
+    /// outlives the situation it was issued for, so it stops working once the member enrols a way
+    /// to sign in.
+    /// </summary>
+    Task VoidRecoveryCodesAsync(NocturneDbContext dbContext, Guid subjectId, CancellationToken ct = default);
 }
 
 /// <summary>A minted login code and the moment it stops being redeemable.</summary>
@@ -197,10 +205,10 @@ public class LoginCodeService : ILoginCodeService
     /// The throttle of <see cref="IssueEmailedAsync"/>, counted from the stored codes, spent or not,
     /// which <see cref="PruneAsync"/> keeps for the window.
     /// </summary>
-    private static async Task<bool> MayEmailAsync(
+    private async Task<bool> MayEmailAsync(
         NocturneDbContext dbContext, Guid subjectId, LoginCodePurpose purpose, CancellationToken ct)
     {
-        var now = DateTime.UtcNow;
+        var now = Now;
         var since = now - EmailWindow;
         var issued = await dbContext.LoginCodes.AsNoTracking()
             .Where(c => c.SubjectId == subjectId && c.Purpose == purpose && c.CreatedAt > since)
@@ -209,19 +217,14 @@ public class LoginCodeService : ILoginCodeService
         return issued.Count < EmailsPerWindow && !issued.Any(at => at > now - EmailInterval);
     }
 
-    /// <summary>
-    /// Spends every outstanding code of <see cref="SessionStartingPurposes"/> for
-    /// <paramref name="subjectId"/> on the context's tenant. Such a code is a bearer link that
-    /// outlives the situation it was issued for, so it stops working once the member enrols a way
-    /// to sign in.
-    /// </summary>
-    public static Task VoidRecoveryCodesAsync(NocturneDbContext dbContext, Guid subjectId, CancellationToken ct = default) =>
+    /// <inheritdoc />
+    public Task VoidRecoveryCodesAsync(NocturneDbContext dbContext, Guid subjectId, CancellationToken ct = default) =>
         VoidAsync(dbContext, subjectId, SessionStartingPurposes, ct);
 
-    private static Task VoidAsync(
+    private Task VoidAsync(
         NocturneDbContext dbContext, Guid subjectId, IReadOnlyList<LoginCodePurpose> purposes, CancellationToken ct)
     {
-        var now = DateTime.UtcNow;
+        var now = Now;
         return dbContext.LoginCodes
             .Where(c => c.SubjectId == subjectId && c.ConsumedAt == null && purposes.Contains(c.Purpose))
             .ExecuteUpdateAsync(s => s.SetProperty(c => c.ConsumedAt, now), ct);
@@ -229,12 +232,16 @@ public class LoginCodeService : ILoginCodeService
 
     private readonly IJwtService _jwtService;
     private readonly IAuthAuditService _auditService;
+    private readonly TimeProvider _time;
 
-    public LoginCodeService(IJwtService jwtService, IAuthAuditService auditService)
+    public LoginCodeService(IJwtService jwtService, IAuthAuditService auditService, TimeProvider time)
     {
         _jwtService = jwtService;
         _auditService = auditService;
+        _time = time;
     }
+
+    private DateTime Now => _time.GetUtcNow().UtcDateTime;
 
     /// <inheritdoc />
     public async Task<LoginCode> IssueAsync(
@@ -299,9 +306,9 @@ public class LoginCodeService : ILoginCodeService
     /// on them. The count cannot miss a code the prune drops, because it reads later than the prune and
     /// the prune keeps every emailed code inside the window.
     /// </summary>
-    private static Task PruneAsync(NocturneDbContext dbContext, CancellationToken ct)
+    private Task PruneAsync(NocturneDbContext dbContext, CancellationToken ct)
     {
-        var now = DateTime.UtcNow;
+        var now = Now;
         var counted = now - EmailWindow;
         return dbContext.LoginCodes
             .Where(c => (c.ConsumedAt != null || c.ExpiresAt <= now)
@@ -312,7 +319,7 @@ public class LoginCodeService : ILoginCodeService
     private async Task<MintedCode> MintAsync(
         NocturneDbContext dbContext, Guid subjectId, LoginCodePurpose purpose, string? email, CancellationToken ct)
     {
-        var now = DateTime.UtcNow;
+        var now = Now;
 
         var superseded = SupersededBy(purpose);
         if (superseded.Count > 0)
@@ -326,7 +333,6 @@ public class LoginCodeService : ILoginCodeService
             CodeHash = HashUtils.Sha256Hex(code),
             Purpose = purpose,
             Email = email,
-            CreatedAt = now,
             ExpiresAt = now.Add(LifetimeOf(purpose)),
         };
 
@@ -354,7 +360,7 @@ public class LoginCodeService : ILoginCodeService
         Func<RedeemedLoginCode, CancellationToken, Task<bool>>? admits = null,
         CancellationToken ct = default)
     {
-        var found = await LiveCodes(dbContext, code, purposes, DateTime.UtcNow)
+        var found = await LiveCodes(dbContext, code, purposes, Now)
             .Select(c => new RedeemedLoginCode(c.SubjectId, c.Purpose, c.Email) { CodeId = c.Id })
             .FirstOrDefaultAsync(ct);
         return found is not null && admits is not null && !await admits(found, ct) ? null : found;
@@ -373,11 +379,14 @@ public class LoginCodeService : ILoginCodeService
     /// A login code and a recovery session act as their member, signing them in or enrolling a
     /// way to, so neither works once the member is deactivated. The recovery purposes are admitted
     /// by their own rules, each of which already requires an active member. An email confirmation
-    /// only confirms an address, which gives an inactive account nothing.
+    /// only confirms an address, which gives an inactive account nothing. A code of any purpose is
+    /// a local way in or towards one, so none works for a remote account
+    /// (<see cref="SubjectKind.Remote"/>).
     /// </summary>
     internal static readonly Expression<Func<LoginCodeEntity, bool>> UsableByItsSubject = c =>
-        (c.Purpose != LoginCodePurpose.Login && c.Purpose != LoginCodePurpose.RecoverySession)
-        || c.Subject!.IsActive;
+        AccountOfThisServer.Is(c.Subject!.Kind)
+        && ((c.Purpose != LoginCodePurpose.Login && c.Purpose != LoginCodePurpose.RecoverySession)
+            || c.Subject!.IsActive);
 
     /// <inheritdoc />
     public async Task<RedeemedLoginCode?> RedeemAsync(
@@ -390,10 +399,8 @@ public class LoginCodeService : ILoginCodeService
         string? userAgent,
         CancellationToken ct = default)
     {
-        var now = NocturneDbContext.AtStoredPrecision(DateTime.UtcNow);
-        Guid? claimedId = null;
-
-        var redeemed = await dbContext.ExecuteInTransactionAsync<RedeemedLoginCode?>(async token =>
+        var now = NocturneDbContext.AtStoredPrecision(Now);
+        var redeemed = await dbContext.ExecuteInTransactionJudgedByCommitAsync<RedeemedLoginCode?>(async token =>
         {
             var live = await LiveCodes(dbContext, code, purposes, now)
                 .Select(c => new { c.Id, c.SubjectId, c.Purpose, c.Email })
@@ -414,18 +421,14 @@ public class LoginCodeService : ILoginCodeService
                 .ExecuteUpdateAsync(s => s.SetProperty(c => c.ConsumedAt, now), token);
             if (claimed == 0)
                 return null;
-            claimedId = live.Id;
-
             if (withSpend is not null)
                 await withSpend(found, token);
 
             return found;
         },
         // withSpend's writes through other contexts have committed by the time this commit fails,
-        // so a commit that landed must not run them again; the claim's own stamp says it landed.
-        verifySucceeded: async (found, token) =>
-            found is not null && claimedId is { } id
-            && await dbContext.LoginCodes.AnyAsync(c => c.Id == id && c.ConsumedAt == now, token),
+        // so a commit that landed must not run them again.
+        standsWithoutCheck: found => found is null,
         ct: ct);
         var subjectId = redeemed?.SubjectId;
 

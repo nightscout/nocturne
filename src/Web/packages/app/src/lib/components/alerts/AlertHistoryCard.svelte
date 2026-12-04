@@ -16,7 +16,7 @@
   import { conditionLabel } from "./conditionLabel.svelte";
   import { resolutionReasonText } from "./holdText.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
-  import { formatElapsedDuration } from "#lib/utils/duration.js";
+  import { formatElapsedDuration } from "#lib/utils/duration.svelte.js";
 
   interface Props {
     history: AlertHistoryResponse | null;

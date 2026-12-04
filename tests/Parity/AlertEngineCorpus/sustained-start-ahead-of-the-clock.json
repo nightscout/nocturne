@@ -8,22 +8,23 @@
       "name": "rule-1",
       "condition_type": "sustained",
       "condition_params": {
+        "schema_version": 2,
         "minutes": 10,
         "child": {
           "type": "threshold",
           "threshold": {
-            "direction": "below",
-            "value": 70
+            "value": 70,
+            "operator": "<"
           }
         }
-      },
-      "hysteresis_minutes": 0
+      }
     },
     {
       "id": "00000000-0000-0000-0000-000000000002",
       "name": "rule-2",
       "condition_type": "sustained",
       "condition_params": {
+        "schema_version": 2,
         "minutes": 10,
         "child": {
           "type": "override_active",
@@ -31,8 +32,7 @@
             "is_active": true
           }
         }
-      },
-      "hysteresis_minutes": 0
+      }
     }
   ],
   "ticks": [

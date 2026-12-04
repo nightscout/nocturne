@@ -30,11 +30,11 @@ export function transformChartData(data: DashboardChartDataDto) {
   return {
     iobSeries: (data.iobSeries ?? []).map((p) => ({
       time: new Date(p.timestamp ?? 0),
-      value: p.value ?? 0,
+      value: p.value ?? null,
     })),
     cobSeries: (data.cobSeries ?? []).map((p) => ({
       time: new Date(p.timestamp ?? 0),
-      value: p.value ?? 0,
+      value: p.value ?? null,
     })),
     basalSeries: (data.basalSeries ?? []).map((p) => ({
       timestamp: p.timestamp,
@@ -44,11 +44,11 @@ export function transformChartData(data: DashboardChartDataDto) {
       fillColor: resolveChartColor(p.fillColor ?? "insulin-basal"),
       strokeColor: resolveChartColor(p.strokeColor ?? "insulin-basal"),
     })),
-    defaultBasalRate: data.defaultBasalRate ?? 1.0,
-    maxBasalRate: data.maxBasalRate ?? 3.0,
-    maxIob: data.maxIob ?? 5.0,
-    minIob: data.minIob ?? 0,
-    maxCob: data.maxCob ?? 100.0,
+    maxBasalRate: data.maxBasalRate,
+    maxIob: data.maxIob,
+    minIob: data.minIob,
+    maxCob: data.maxCob,
+    noInsulinActionTime: data.noInsulinActionTime === true,
 
     glucoseData: (data.glucoseData ?? []).map((p) => ({
       time: new Date(p.time ?? 0),
@@ -90,6 +90,14 @@ export function transformChartData(data: DashboardChartDataDto) {
     pumpModeSpans: mapSpans(data.pumpModeSpans),
     profileSpans: mapSpans(data.profileSpans),
     overrideSpans: mapSpans(data.overrideSpans),
+    temporaryTargetSpans: (data.temporaryTargetSpans ?? []).map((t) => ({
+      id: t.id ?? "",
+      startTime: new Date(t.startMills ?? 0),
+      endTime: t.endMills != null ? new Date(t.endMills) : null,
+      low: t.low ?? 0,
+      high: t.high ?? 0,
+      reason: t.reason ?? null,
+    })),
     activitySpans: mapSpans(data.activitySpans),
     tempBasalSpans: mapSpans(data.tempBasalSpans),
     basalDeliverySpans: (data.basalDeliverySpans ?? []).map((s) => ({
