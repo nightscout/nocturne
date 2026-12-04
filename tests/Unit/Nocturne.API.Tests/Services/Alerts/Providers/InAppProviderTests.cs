@@ -1,10 +1,14 @@
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.ClientDevices;
+using Npgsql;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Alerts.Providers;
@@ -51,7 +55,7 @@ public class InAppProviderTests
 
         _notification.Verify(n => n.CreateNotificationAsync(
             Recipient,
-            InAppProvider.NotificationType,
+            InAppNotificationType.AlertFiring.ToWireString(),
             "Low glucose",
             NotificationCategory.Alert,
             NotificationUrgency.Warn,
@@ -118,6 +122,73 @@ public class InAppProviderTests
     }
 
     [Fact]
+    public async Task SendAsync_UnevaluableNotice_IsNotMirroredToDevices()
+    {
+        string? type = null, title = null, subtitle = null;
+        NotificationCategory? category = null;
+        NotificationUrgency? urgency = null;
+        _notification
+            .Setup(n => n.CreateNotificationAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+            .Callback<string, string, string, NotificationCategory?, NotificationUrgency?, string?, string?, string?, string?,
+                List<NotificationActionDto>?, ResolutionConditions?, Dictionary<string, object>?, CancellationToken>(
+                (_, t, ti, c, u, _, _, s, _, _, _, _, _) =>
+                {
+                    (type, title, category, urgency, subtitle) = (t, ti, c, u, s);
+                })
+            .ReturnsAsync(new InAppNotificationDto());
+
+        await _sut.SendAsync(
+            Recipient,
+            MakePayload(AlertRuleSeverity.Critical) with { Kind = AlertPayloadKind.Unevaluable },
+            CancellationToken.None);
+
+        type.Should().Be(InAppNotificationType.AlertUnevaluable.ToWireString());
+        DeviceNotificationMirror.Qualifies(new InAppNotificationDto
+        {
+            Type = type!,
+            Title = title!,
+            Subtitle = subtitle,
+            Category = category!.Value,
+            Urgency = urgency!.Value,
+        }).Should().BeFalse("its subtitle is a label key the desktop cannot resolve");
+    }
+
+    [Fact]
+    public async Task SendAsync_PartlyUnevaluableNotice_IsTheUnevaluableTypeWithItsOwnSubtitle_AndIsArchivedAsOne()
+    {
+        string? type = null, title = null, subtitle = null;
+        List<NotificationActionDto>? actions = null;
+        _notification
+            .Setup(n => n.CreateNotificationAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+            .Callback<string, string, string, NotificationCategory?, NotificationUrgency?, string?, string?, string?, string?,
+                List<NotificationActionDto>?, ResolutionConditions?, Dictionary<string, object>?, CancellationToken>(
+                (_, t, ti, _, _, _, _, s, _, a, _, _, _) =>
+                {
+                    (type, title, subtitle, actions) = (t, ti, s, a);
+                })
+            .ReturnsAsync(new InAppNotificationDto());
+        var payload = MakePayload(AlertRuleSeverity.Info) with { Kind = AlertPayloadKind.PartlyUnevaluable };
+
+        await _sut.SendAsync(Recipient, payload, CancellationToken.None);
+
+        (type, title, subtitle).Should().Be(
+            (InAppNotificationType.AlertUnevaluable.ToWireString(), payload.RuleName, NotificationLabel.AlertPartlyUnevaluableSubtitle.ToWireString()));
+        actions.Should().BeNullOrEmpty("there is no excursion to acknowledge");
+        InAppProvider.NotificationTypeFor(new ExcursionRuleSnapshot(Guid.NewGuid(), payload.RuleName, IsUnevaluableNotice: true))
+            .Should().Be(type, "resolving the notice archives the notifications of the type it created");
+    }
+
+    [Fact]
     public async Task SendAsync_ReportsTheRecipientReached()
     {
         (await _sut.SendAsync(Recipient, MakePayload(), CancellationToken.None)).Should().BeTrue();
@@ -154,5 +225,38 @@ public class InAppProviderTests
             It.IsAny<ResolutionConditions?>(),
             It.IsAny<Dictionary<string, object>?>(),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private void CreationThrows(Exception failure) =>
+        _notification.Setup(n => n.CreateNotificationAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<NotificationCategory?>(),
+                It.IsAny<NotificationUrgency?>(),
+                It.IsAny<string?>(),
+                It.IsAny<string?>(),
+                It.IsAny<string?>(),
+                It.IsAny<string?>(),
+                It.IsAny<List<NotificationActionDto>?>(),
+                It.IsAny<ResolutionConditions?>(),
+                It.IsAny<Dictionary<string, object>?>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(failure);
+
+    [Theory]
+    [InlineData(typeof(NpgsqlException))]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(NullReferenceException))]
+    public async Task SendAsync_AFailureReachesTheCallerAndIsLoggedByNoOneHere(Type failureType)
+    {
+        var failure = (Exception)Activator.CreateInstance(failureType, "failed")!;
+        CreationThrows(failure);
+        var logger = new ListLogger<InAppProvider>();
+
+        var send = () => new InAppProvider(_notification.Object, logger).SendAsync(Recipient, MakePayload(), CancellationToken.None);
+
+        (await send.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(failure);
+        logger.Entries.Should().BeEmpty("the delivery service logs the failure once");
     }
 }

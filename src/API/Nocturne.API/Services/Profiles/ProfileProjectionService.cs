@@ -1,3 +1,4 @@
+using System.Globalization;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Profiles;
@@ -46,6 +47,10 @@ public class ProfileProjectionService : IProfileProjectionService
         && await _therapyRepo.GetDocumentRowsAsync(documentId, ct) is { Count: > 0 } rows
             ? (await AssembleDocumentsAsync([rows], ct))[0]
             : null;
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<StoredTombstone>> GetProfileTombstonesAsync(string id, CancellationToken ct = default) =>
+        _therapyRepo.GetDocumentTombstonesAsync(id, ct);
 
     /// <inheritdoc />
     /// <remarks>
@@ -281,15 +286,15 @@ public class ProfileProjectionService : IProfileProjectionService
             ? inForce
             : ProfileStoreTimeline.From(rows.Select(StoreRow).ToList()).DocumentDefaultOf(id)!;
 
-        return new Profile
+        var profile = new Profile
         {
             Id = id,
             DefaultProfile = defaultProfile,
             StartDate = UploaderTimestamp.ParseUtcDateTime(head.StartDate) == head.Timestamp
                 ? head.StartDate
-                : head.Timestamp.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+                : head.Timestamp.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
             Mills = head.Mills,
-            CreatedAt = head.CreatedAt.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            CreatedAt = head.CreatedAt.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
             SrvModified = srvModified,
             Units = head.Units ?? "mg/dL",
             EnteredBy = head.EnteredBy,
@@ -298,6 +303,8 @@ public class ProfileProjectionService : IProfileProjectionService
             IsExternallyManaged = head.IsExternallyManaged,
             Store = store,
         };
+        ProfileUploaderFields.Restore(profile, head.AdditionalProperties);
+        return profile;
     }
 
     private static ProfileStoreRow StoreRow(TherapySettings settings) =>
@@ -318,7 +325,7 @@ public class ProfileProjectionService : IProfileProjectionService
 
         var profileData = new ProfileData
         {
-            Dia = settings.Dia,
+            Dia = settings.Dia > 0 ? settings.Dia : null,
             CarbsHr = settings.CarbsHr,
             Delay = settings.Delay,
             Timezone = settings.Timezone,

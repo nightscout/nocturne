@@ -1,5 +1,4 @@
 using Nocturne.Core.Clinical.Statistics;
-using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.Tests.Statistics;
@@ -22,7 +21,7 @@ public class StatisticsServiceReportsTests
         IEnumerable<Bolus>? boluses = null,
         IEnumerable<CarbIntake>? carbs = null) =>
         _service.CalculatePunchCard(
-            glucose, boluses ?? [], [], carbs ?? [], [], [],
+            glucose, boluses ?? [], [], carbs ?? [], [], PumpSuspensions.None, [],
             from, to, zone ?? TimeZoneInfo.Utc, now ?? Now);
 
     [Fact]
@@ -86,7 +85,7 @@ public class StatisticsServiceReportsTests
         _service.CalculatePeriodStatistics(
             1, June1, June1.AddDays(1),
             Enumerable.Range(0, readings).Select(i => Reading(June1.AddMinutes(5 * i), 120)).ToList(),
-            boluses ?? [], [], [], [], carbs ?? [], [],
+            boluses ?? [], [], [], PumpSuspensions.None, [], carbs ?? [], [],
             new DateTimeOffset(June1.AddDays(1), TimeSpan.Zero).ToUnixTimeMilliseconds(), TimeZoneInfo.Utc);
 
     [Fact]
@@ -251,7 +250,7 @@ public class StatisticsServiceReportsTests
         cts.Cancel();
 
         var act = () => _service.CalculatePunchCard(
-            [], [], [], [], [], [], new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 2),
+            [], [], [], [], [], PumpSuspensions.None, [], new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 2),
             TimeZoneInfo.Utc, Now, cts.Token);
 
         act.Should().Throw<OperationCanceledException>();

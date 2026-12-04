@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatLocale, formatNumericDate } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import {
     Card,
     CardContent,
@@ -24,7 +25,7 @@
   import { getBatteryReportData } from "#lib/api/battery.remote.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
-  import { formatMinutesDuration } from "#lib/utils/duration.js";
+  import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { batteryArtwork } from "#lib/watercolour-icons.js";
 
@@ -395,7 +396,7 @@
       <p>
         Data collected from {allDevices.length} device{allDevices.length !== 1
           ? "s"
-          : ""} over {reportsParams.dayCount} days
+          : ""} over {plural(reportsParams.dayCount, ["# day", "# days"])}
       </p>
       <p class="text-muted-foreground/60">
         Battery statistics are calculated from device status reports sent by

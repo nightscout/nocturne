@@ -1,9 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Mappers.V4;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
 
@@ -22,26 +25,28 @@ public static class DecomposedTreatmentTables
 {
     public static IReadOnlyList<DecomposedTreatmentTable> All { get; } =
     [
-        new DecomposedTreatmentTable<BolusEntity>(typeof(Bolus), db => db.Boluses, InWindow),
-        new DecomposedTreatmentTable<TempBasalEntity>(typeof(TempBasal), db => db.TempBasals, InWindow),
-        new DecomposedTreatmentTable<CarbIntakeEntity>(typeof(CarbIntake), db => db.CarbIntakes, InWindow),
-        new DecomposedTreatmentTable<BGCheckEntity>(typeof(BGCheck), db => db.BGChecks, InWindow),
-        new DecomposedTreatmentTable<NoteEntity>(typeof(Note), db => db.Notes, InWindow),
-        new DecomposedTreatmentTable<DeviceEventEntity>(typeof(DeviceEvent), db => db.DeviceEvents, InWindow),
-        new DecomposedTreatmentTable<BolusCalculationEntity>(typeof(BolusCalculation), db => db.BolusCalculations, InWindow),
-        new DecomposedTreatmentTable<ProfileActivationEntity>(typeof(ProfileActivation), db => db.ProfileActivations, ServedInWindow),
+        Table<Bolus, BolusEntity>(db => db.Boluses, ObservationWindow.InWindow, BolusMapper.ToEntity),
+        Table<TempBasal, TempBasalEntity>(db => db.TempBasals, ObservationWindow.InWindow, TempBasalMapper.ToEntity),
+        Table<CarbIntake, CarbIntakeEntity>(db => db.CarbIntakes, ObservationWindow.InWindow, CarbIntakeMapper.ToEntity),
+        Table<BGCheck, BGCheckEntity>(db => db.BGChecks, ObservationWindow.InWindow, BGCheckMapper.ToEntity),
+        Table<Note, NoteEntity>(db => db.Notes, ObservationWindow.InWindow, NoteMapper.ToEntity),
+        Table<DeviceEvent, DeviceEventEntity>(db => db.DeviceEvents, ObservationWindow.InWindow, DeviceEventMapper.ToEntity),
+        Table<BolusCalculation, BolusCalculationEntity>(db => db.BolusCalculations, ObservationWindow.InWindow, BolusCalculationMapper.ToEntity),
+        Table<ProfileActivation, ProfileActivationEntity>(db => db.ProfileActivations, ServedInWindow, ProfileActivationMapper.ToEntity),
     ];
 
-    /// <summary>The rows of <paramref name="rows"/> whose event time is inside the window, bounds inclusive.</summary>
-    public static IQueryable<T> InWindow<T>(IQueryable<T> rows, DateTime? from, DateTime? to)
-        where T : IV4TimeSeriesEntity
-    {
-        if (from.HasValue)
-            rows = rows.Where(e => e.Timestamp >= from.Value);
-        if (to.HasValue)
-            rows = rows.Where(e => e.Timestamp <= to.Value);
-        return rows;
-    }
+    private static DecomposedTreatmentTable<TEntity> Table<TModel, TEntity>(
+        Func<NocturneDbContext, DbSet<TEntity>> rowsOf,
+        Func<IQueryable<TEntity>, DateTime?, DateTime?, IQueryable<TEntity>> inWindow,
+        Func<TModel, TEntity> toEntity)
+        where TModel : IV4Record
+        where TEntity : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent
+        => new(typeof(TModel), rowsOf, inWindow, record => toEntity((TModel)record));
+
+    /// <summary>The table whose rows <paramref name="record"/> is stored as.</summary>
+    internal static DecomposedTreatmentTable Of(IV4Record record) =>
+        All.FirstOrDefault(t => t.Model.IsInstanceOfType(record))
+        ?? throw new ArgumentException($"{record.GetType().Name} is not a decomposed treatment record", nameof(record));
 
     /// <summary>
     /// The activations a window delete takes: those decomposed from a treatment, which every window
@@ -49,11 +54,14 @@ public static class DecomposedTreatmentTables
     /// </summary>
     private static IQueryable<ProfileActivationEntity> ServedInWindow(
         IQueryable<ProfileActivationEntity> rows, DateTime? from, DateTime? to) =>
-        InWindow(rows, from, to).Where(a => a.LegacyId != null);
+        rows.InWindow(from, to).Where(a => a.LegacyId != null);
 }
 
 /// <summary>A legacy id one of <see cref="DecomposedTreatmentTables"/> stores, and its row's event time.</summary>
 public sealed record StoredLegacyId(string LegacyId, DateTime At);
+
+/// <summary>A live row of a record write-back sends, the documents of that send, and what the row stores of earlier ones.</summary>
+internal sealed record SentRow(Guid Id, IReadOnlyList<string> Documents, string? Stored);
 
 /// <summary>One of <see cref="DecomposedTreatmentTables"/>.</summary>
 public abstract class DecomposedTreatmentTable(Type model)
@@ -90,12 +98,46 @@ public abstract class DecomposedTreatmentTable(Type model)
     internal abstract Task<IEnumerable<(string Key, bool Live)>> BlockingAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct);
 
+    /// <summary>Stages <paramref name="record"/> as a row already soft-deleted at <paramref name="deletedAt"/>.</summary>
+    internal abstract void AddDeleted(NocturneDbContext db, IV4Record record, DateTime deletedAt);
+
+    /// <summary>The ids of <paramref name="legacyIds"/> a soft-deleted row is stored under, whoever deleted it.</summary>
+    internal abstract Task<List<string>> DeletedAsync(
+        NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct);
+
     internal abstract Task<List<(string LegacyId, string? Fingerprint)>> FingerprintsFromSourceAsync(
         NocturneDbContext db, string source, string[] legacyIds, CancellationToken ct);
 
-    /// <summary>Stamps this source's rows that carry no fingerprint yet.</summary>
+    /// <summary>
+    /// Stamps this source's rows under <paramref name="legacyIds"/> that carry no fingerprint yet, each
+    /// with the fingerprint at its id's index in <paramref name="fingerprints"/>, in one statement.
+    /// </summary>
     internal abstract Task StampUnfingerprintedAsync(
-        NocturneDbContext db, string source, IReadOnlyDictionary<string, string> fingerprints, CancellationToken ct);
+        NocturneDbContext db, string source, string[] legacyIds, string[] fingerprints, CancellationToken ct);
+
+    /// <summary>The correlation id of each row of this table among <paramref name="ids"/> that has one.</summary>
+    internal abstract Task<List<(Guid Id, Guid CorrelationId)>> CorrelationsAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct);
+
+    /// <summary>
+    /// The live rows of a record of <paramref name="byRow"/>, <paramref name="byLegacyId"/> or, unkeyed,
+    /// <paramref name="byCorrelation"/>, matched in that order, each with its record's documents and
+    /// what it stores (<see cref="WriteBackFingerprint"/>).
+    /// </summary>
+    internal abstract Task<List<SentRow>> SentRowsAsync(
+        NocturneDbContext db,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> byLegacyId,
+        IReadOnlyDictionary<Guid, IReadOnlyList<string>> byRow,
+        IReadOnlyDictionary<Guid, IReadOnlyList<string>> byCorrelation,
+        CancellationToken ct);
+
+    /// <summary>Sets what each row of <paramref name="stored"/> stores of write-back, in one statement.</summary>
+    internal abstract Task StampSentAsync(NocturneDbContext db, IReadOnlyDictionary<Guid, string> stored, CancellationToken ct);
+
+    /// <summary>The ids of <paramref name="legacyIds"/> a row of this table holds a sent fingerprint under.</summary>
+    internal abstract Task<List<string>> SentUpstreamAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct);
+
+    /// <summary>The ids of this table's live rows among <paramref name="rowIds"/> that hold a sent fingerprint.</summary>
+    internal abstract Task<List<Guid>> SentLiveRowsAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct);
 
     /// <summary>This source's live rows and user tombstones under <paramref name="legacyIds"/>.</summary>
     internal abstract Task<List<(StoredLegacyId Row, bool Live)>> ClientIdRowsAsync(
@@ -113,8 +155,9 @@ public abstract class DecomposedTreatmentTable(Type model)
 internal sealed class DecomposedTreatmentTable<T>(
     Type model,
     Func<NocturneDbContext, DbSet<T>> rowsOf,
-    Func<IQueryable<T>, DateTime?, DateTime?, IQueryable<T>> inWindow) : DecomposedTreatmentTable(model)
-    where T : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted
+    Func<IQueryable<T>, DateTime?, DateTime?, IQueryable<T>> inWindow,
+    Func<IV4Record, T> toEntity) : DecomposedTreatmentTable(model)
+    where T : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent
 {
     public override Task<AuditedSoftDeleteResult<Guid>> SoftDeleteAsync(
         NocturneDbContext db, string[] legacyIds, string? source, IAuditContext audit, string scope,
@@ -122,53 +165,120 @@ internal sealed class DecomposedTreatmentTable<T>(
         => db.AuditedSoftDeleteWithIdsAsync(
             rowsOf(db).Where(e => e.LegacyId != null && legacyIds.Contains(e.LegacyId)
                          && (source == null || e.DataSource == source)),
-            audit, scope, ct, duplicates);
+            audit, scope, duplicates, ct);
 
     public override Task<int> SoftDeleteInWindowAsync(
         NocturneDbContext db, DateTime? from, DateTime? to, IAuditContext audit, string scope, CancellationToken ct)
-        => db.AuditedSoftDeleteAsync(inWindow(rowsOf(db), from, to), audit, scope, ct);
+        => db.AuditedSoftDeleteAsync(inWindow(rowsOf(db), from, to), audit, scope, ct: ct);
 
     public override Task<List<Guid>> IdsInWindowAsync(NocturneDbContext db, DateTime? from, DateTime? to, CancellationToken ct)
         => inWindow(rowsOf(db), from, to).AsNoTracking().Select(e => e.Id).ToListAsync(ct);
 
     public override Task<List<StoredLegacyId>> StoredFromSourceAsync(
         NocturneDbContext db, string source, DateTime from, DateTime to, CancellationToken ct)
-        => StoredAt(inWindow(rowsOf(db).AsNoTracking(), from, to)
-                .Where(e => e.DataSource == source && e.LegacyId != null))
-            .ToListAsync(ct);
+        => inWindow(rowsOf(db).AsNoTracking(), from, to).StoredFromSource(source).ToListAsync(ct);
 
     internal override async Task<IEnumerable<(string Key, bool Live)>> BlockingAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct)
+        => (await db.GetBlockingLegacyIdsAsync<T>(legacyIds, ct)).Rows();
+
+    internal override void AddDeleted(NocturneDbContext db, IV4Record record, DateTime deletedAt)
     {
-        var blocks = await db.GetBlockingLegacyIdsAsync<T>(legacyIds, ct);
-        return blocks.Held.Select(id => (id, !blocks.DeletedByUser.Contains(id)));
+        var row = toEntity(record);
+        row.DeletedAt = deletedAt;
+        rowsOf(db).Add(row);
     }
 
-    internal override async Task<List<(string LegacyId, string? Fingerprint)>> FingerprintsFromSourceAsync(
+    internal override async Task<List<string>> DeletedAsync(
+        NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct)
+    {
+        var deleted = await rowsOf(db).IncludingDeleted().AsNoTracking()
+            .Where(e => e.DeletedAt != null && e.LegacyId != null && legacyIds.Contains(e.LegacyId))
+            .Select(e => e.LegacyId!)
+            .Distinct()
+            .ToListAsync(ct);
+        deleted.AddRange(await db.HeldKeysAsync<T>(RecreationBlockKind.LegacyId, legacyIds, ct));
+        return deleted;
+    }
+
+    internal override Task<List<(string LegacyId, string? Fingerprint)>> FingerprintsFromSourceAsync(
         NocturneDbContext db, string source, string[] legacyIds, CancellationToken ct)
-        => (await FromSource(rowsOf(db).AsNoTracking(), source, legacyIds)
-                .Select(e => new { LegacyId = e.LegacyId!, e.UpstreamFingerprint })
+        => rowsOf(db).FingerprintsFromSourceAsync(source, legacyIds, ct);
+
+    internal override Task StampUnfingerprintedAsync(
+        NocturneDbContext db, string source, string[] legacyIds, string[] fingerprints, CancellationToken ct)
+        => rowsOf(db).StampUnfingerprintedAsync(source, legacyIds, fingerprints, ct);
+
+    internal override async Task<List<(Guid Id, Guid CorrelationId)>> CorrelationsAsync(
+        NocturneDbContext db, Guid[] ids, CancellationToken ct)
+        => (await rowsOf(db).AsNoTracking()
+                .Where(e => ids.Contains(e.Id) && e.CorrelationId != null && e.CorrelationId != Guid.Empty)
+                .Select(e => new { e.Id, CorrelationId = e.CorrelationId!.Value })
                 .ToListAsync(ct))
-            .Select(e => (e.LegacyId, e.UpstreamFingerprint))
+            .Select(e => (e.Id, e.CorrelationId))
             .ToList();
 
-    internal override async Task StampUnfingerprintedAsync(
-        NocturneDbContext db, string source, IReadOnlyDictionary<string, string> fingerprints, CancellationToken ct)
+    internal override async Task<List<SentRow>> SentRowsAsync(
+        NocturneDbContext db,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> byLegacyId,
+        IReadOnlyDictionary<Guid, IReadOnlyList<string>> byRow,
+        IReadOnlyDictionary<Guid, IReadOnlyList<string>> byCorrelation,
+        CancellationToken ct)
     {
-        foreach (var (legacyId, fingerprint) in fingerprints)
+        string[] ids = [.. byLegacyId.Keys];
+        Guid[] rowIds = [.. byRow.Keys];
+        Guid[] groups = [.. byCorrelation.Keys];
+        var rows = await rowsOf(db).AsNoTracking()
+            .Where(e => (e.LegacyId != null && ids.Contains(e.LegacyId))
+                || rowIds.Contains(e.Id)
+                || (e.LegacyId == null && e.CorrelationId != null && groups.Contains(e.CorrelationId.Value)))
+            .Select(e => new { e.Id, e.LegacyId, e.CorrelationId, e.WriteBackSentFingerprint })
+            .ToListAsync(ct);
+
+        var sent = new List<SentRow>(rows.Count);
+        foreach (var row in rows)
         {
-            await FromSource(rowsOf(db), source, [legacyId])
-                .Where(e => e.UpstreamFingerprint == null)
-                .ExecuteUpdateAsync(u => u.SetProperty(e => e.UpstreamFingerprint, fingerprint), ct);
+            if (byRow.TryGetValue(row.Id, out var documents)
+                || (row.LegacyId is { } legacyId && byLegacyId.TryGetValue(legacyId, out documents))
+                || (row.LegacyId is null && row.CorrelationId is { } group && byCorrelation.TryGetValue(group, out documents)))
+                sent.Add(new SentRow(row.Id, documents, row.WriteBackSentFingerprint));
         }
+
+        return sent;
     }
+
+    internal override async Task StampSentAsync(NocturneDbContext db, IReadOnlyDictionary<Guid, string> stored, CancellationToken ct)
+    {
+        if (stored.Count == 0)
+            return;
+
+        Guid[] rowIds = [.. stored.Keys];
+        string[] values = [.. stored.Values];
+        await rowsOf(db)
+            .Where(e => rowIds.Contains(e.Id))
+            .ExecuteUpdateAsync(u => u.SetProperty(
+                e => e.WriteBackSentFingerprint, e => values[Array.IndexOf(rowIds, e.Id)]), ct);
+    }
+
+    internal override Task<List<string>> SentUpstreamAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct)
+        => rowsOf(db).IncludingDeleted().AsNoTracking()
+            .Where(e => e.LegacyId != null && legacyIds.Contains(e.LegacyId) && e.WriteBackSentFingerprint != null)
+            .Select(e => e.LegacyId!)
+            .Distinct()
+            .ToListAsync(ct);
+
+    internal override Task<List<Guid>> SentLiveRowsAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct)
+        => rowsOf(db).AsNoTracking()
+            .Where(e => rowIds.Contains(e.Id) && e.DeletedAt == null && e.WriteBackSentFingerprint != null)
+            .Select(e => e.Id)
+            .ToListAsync(ct);
 
     internal override async Task<List<(StoredLegacyId Row, bool Live)>> ClientIdRowsAsync(
         NocturneDbContext db, string source, string[] legacyIds, CancellationToken ct)
     {
-        var stored = FromSource(BlockingRows(db).AsNoTracking(), source, legacyIds);
-        var live = await StoredAt(stored.Where(e => e.DeletedAt == null)).ToListAsync(ct);
-        var deleted = await StoredAt(stored.Where(e => e.DeletedAt != null)).ToListAsync(ct);
+        var stored = BlockingRows(db).AsNoTracking().FromSource(source, legacyIds);
+        var live = await stored.Where(e => e.DeletedAt == null).StoredAt().ToListAsync(ct);
+        var deleted = await stored.Where(e => e.DeletedAt != null).StoredAt().ToListAsync(ct);
         return
         [
             .. live.Select(r => (r, Live: true)),
@@ -177,7 +287,7 @@ internal sealed class DecomposedTreatmentTable<T>(
     }
 
     internal override Task<int> RekeyAsync(NocturneDbContext db, string source, string from, string to, CancellationToken ct)
-        => FromSource(BlockingRows(db), source, [from]).ExecuteUpdateAsync(u => u.SetProperty(e => e.LegacyId, to), ct);
+        => BlockingRows(db).FromSource(source, [from]).ExecuteUpdateAsync(u => u.SetProperty(e => e.LegacyId, to), ct);
 
     internal override async Task AddTombstoneCopiesAsync(
         NocturneDbContext db, string source, string legacyId, string[] copyTo, CancellationToken ct)
@@ -185,17 +295,11 @@ internal sealed class DecomposedTreatmentTable<T>(
         if (copyTo.Length == 0)
             return;
 
-        var tombstones = await FromSource(BlockingRows(db).AsNoTracking(), source, [legacyId])
+        var tombstones = await BlockingRows(db).AsNoTracking().FromSource(source, [legacyId])
             .Where(e => e.DeletedAt != null).ToListAsync(ct);
         DecomposedTreatmentKeys.AddTombstoneCopies(db, tombstones, copyTo, (e, id) => e.LegacyId = id);
     }
 
     private IQueryable<T> BlockingRows(NocturneDbContext db) =>
         rowsOf(db).IncludingDeleted().WhereBlocksRecreation();
-
-    private static IQueryable<StoredLegacyId> StoredAt(IQueryable<T> rows)
-        => rows.Select(e => new StoredLegacyId(e.LegacyId!, e.Timestamp));
-
-    private static IQueryable<T> FromSource(IQueryable<T> query, string source, string[] legacyIds)
-        => query.Where(e => e.DataSource == source && e.LegacyId != null && legacyIds.Contains(e.LegacyId));
 }

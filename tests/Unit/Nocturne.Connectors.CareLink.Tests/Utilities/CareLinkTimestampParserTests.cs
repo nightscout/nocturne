@@ -7,30 +7,14 @@ namespace Nocturne.Connectors.CareLink.Tests.Utilities;
 public class CareLinkTimestampParserTests
 {
     [Fact]
-    public void CalculatePumpOffset_ReturnsCorrectOffset_WhenPumpIsAheadOfServer()
+    public void ParseSgTimestamp_LandsOnTheRightInstant_ForAHalfHourZone()
     {
-        var pumpTimeString = "2024-01-15T14:30:00";
-        var serverTimeMs = new DateTimeOffset(2024, 1, 15, 13, 30, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
-        var offsetMs = CareLinkTimestampParser.CalculatePumpOffsetMs(pumpTimeString, serverTimeMs);
-        offsetMs.Should().Be(TimeSpan.FromHours(1).TotalMilliseconds);
-    }
+        var serverTimeMs = new DateTimeOffset(2024, 1, 15, 4, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var offsetMs = CareLinkPumpOffset.Resolve("2024-01-15T13:30:00", serverTimeMs, null)!.Ms;
 
-    [Fact]
-    public void CalculatePumpOffset_ReturnsNegativeOffset_WhenPumpIsBehindServer()
-    {
-        var pumpTimeString = "2024-01-15T08:30:00";
-        var serverTimeMs = new DateTimeOffset(2024, 1, 15, 13, 30, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
-        var offsetMs = CareLinkTimestampParser.CalculatePumpOffsetMs(pumpTimeString, serverTimeMs);
-        offsetMs.Should().Be(TimeSpan.FromHours(-5).TotalMilliseconds);
-    }
+        var result = CareLinkTimestampParser.ParseSgTimestamp("2024-01-15T13:25:00", offsetMs);
 
-    [Fact]
-    public void CalculatePumpOffset_RoundsToNearestHour()
-    {
-        var pumpTimeString = "2024-01-15T14:33:00";
-        var serverTimeMs = new DateTimeOffset(2024, 1, 15, 13, 30, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
-        var offsetMs = CareLinkTimestampParser.CalculatePumpOffsetMs(pumpTimeString, serverTimeMs);
-        offsetMs.Should().Be(TimeSpan.FromHours(1).TotalMilliseconds);
+        result.Should().Be(new DateTime(2024, 1, 15, 3, 55, 0, DateTimeKind.Utc));
     }
 
     [Fact]

@@ -21,6 +21,9 @@ public class GlookoConnectorInstaller()
     protected override void InstallAdditional(IServiceCollection services, GlookoConnectorConfiguration config)
     {
         services.AddConnectorCredentialVerifier<GlookoCredentialVerifier>();
+        services.AddHttpClient(GlookoAuthTokenProvider.RegionLookupClientName)
+            .ConfigureConnectorClient(
+                null, userAgent: GlookoConstants.UserAgent, timeout: GlookoConstants.RegionLookupTimeout);
 
         // Glooko XT (Server = XT): the Socket.IO data client and the sign-in client the connect
         // controller drives. Same outbound guard as every connector client.

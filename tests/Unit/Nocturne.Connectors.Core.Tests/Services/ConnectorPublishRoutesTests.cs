@@ -33,8 +33,6 @@ public class ConnectorPublishRoutesTests
         protected override string ConnectorSource => "test";
         public override string ServiceName => "Test";
 
-        public override Task<bool> AuthenticateAsync() => Task.FromResult(true);
-
         protected override Task<SyncResult> PerformSyncInternalAsync(
             SyncRequest request, TestConfig config, CancellationToken cancellationToken)
             => throw new NotSupportedException();
@@ -97,6 +95,7 @@ public class ConnectorPublishRoutesTests
         new(typeof(BodyWeight), [SyncDataType.BodyWeight], PublishOriginFamily.Live, "PublishBodyWeightsAsync"),
         new(typeof(StepCount), [SyncDataType.Steps], PublishOriginFamily.Live, "PublishStepCountsAsync"),
         new(typeof(HeartRate), [SyncDataType.HeartRate], PublishOriginFamily.Live, "PublishHeartRatesAsync"),
+        new(typeof(SleepSession), [SyncDataType.Sleep], PublishOriginFamily.Live, "PublishSleepSessionsAsync"),
     ];
 
     /// <summary>Accepts every publish and answers every resume watermark with no prior data.</summary>
@@ -369,7 +368,7 @@ public class ConnectorPublishRoutesTests
             publishes.Should().ContainSingle(because).Which.Member.Should().Be(expected.Member, because);
 
             var origins = publishes[0].Arguments.OfType<WriteOrigin>().ToList();
-            if (expected.Member is "PublishBodyWeightsAsync" or "PublishStepCountsAsync" or "PublishHeartRatesAsync")
+            if (expected.Member is "PublishBodyWeightsAsync" or "PublishStepCountsAsync" or "PublishHeartRatesAsync" or "PublishSleepSessionsAsync")
                 origins.Should().BeEmpty($"{because}, a member that takes no origin");
             else
                 origins.Should().Equal(

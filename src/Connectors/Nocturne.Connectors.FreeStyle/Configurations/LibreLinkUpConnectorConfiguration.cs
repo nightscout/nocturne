@@ -18,10 +18,10 @@ namespace Nocturne.Connectors.FreeStyle.Configurations;
     "Connect to LibreView for CGM data",
     "FreeStyle Libre",
     SupportsHistoricalSync = false,
-    MaxHistoricalDays = 7,
     SupportsManualSync = true,
     SupportedDataTypes = [SyncDataType.Glucose, SyncDataType.DeviceEvents],
-    SensorReadingIntervalSeconds = 300
+    SensorReadingIntervalSeconds = 300,
+    LegacyIdPrefix = "libre"
 )]
 public class LibreLinkUpConnectorConfiguration : BaseConnectorConfiguration
 {

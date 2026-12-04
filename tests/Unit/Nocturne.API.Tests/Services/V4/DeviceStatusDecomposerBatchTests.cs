@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.V4;
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
@@ -26,6 +25,7 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
     private readonly Mock<IPumpSnapshotRepository> _pumpRepoMock;
     private readonly Mock<IUploaderSnapshotRepository> _uploaderRepoMock;
     private readonly Mock<IDeviceStatusExtrasRepository> _extrasRepoMock;
+    private readonly Mock<ISensorStateReportRepository> _sensorStateRepoMock = new();
     private readonly Mock<IStateSpanService> _stateSpanServiceMock;
     private readonly List<StateSpan> _spans;
     private readonly Mock<IDeviceService> _deviceServiceMock;
@@ -68,16 +68,18 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
             .Setup(x => x.BulkCreateAsync(It.IsAny<IEnumerable<V4Models.DeviceStatusExtras>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<V4Models.DeviceStatusExtras> records, WriteOrigin origin, CancellationToken _) => [.. records]);
 
-        _decomposer = new DeviceStatusDecomposer(
-            _apsRepoMock.Object,
-            _pumpRepoMock.Object,
-            _uploaderRepoMock.Object,
-            _extrasRepoMock.Object,
-            _stateSpanServiceMock.Object,
-            _deviceServiceMock.Object,
-            Mock.Of<IAuditContext>(),
-            Mock.Of<ILoopClosedLoopStamper>(),
-            TimeProvider.System, NullLogger<DeviceStatusDecomposer>.Instance);
+        _sensorStateRepoMock
+            .Setup(x => x.BulkCreateAsync(It.IsAny<IEnumerable<V4Models.SensorStateReport>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<V4Models.SensorStateReport> records, WriteOrigin origin, CancellationToken _) => [.. records]);
+
+        _decomposer = DeviceStatusDecomposerDoubles.Build(
+            aps: _apsRepoMock.Object,
+            pump: _pumpRepoMock.Object,
+            uploader: _uploaderRepoMock.Object,
+            extras: _extrasRepoMock.Object,
+            sensorState: _sensorStateRepoMock.Object,
+            stateSpans: _stateSpanServiceMock.Object,
+            devices: _deviceServiceMock.Object);
     }
 
     public void Dispose()
@@ -428,8 +430,9 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
     /// <summary>
     /// A batch costs a fixed set of repository and service calls whatever its size: one stored
     /// correlation-id read per snapshot table, one device resolution, one patient-device read, one
-    /// span read per category, one bulk write per table, one stored-extras read for the statuses that
-    /// write no snapshot, one pump timeline and one APS marks read, one span update and one span upsert.
+    /// span read per category and one of the pump-mode spans the guards look for, one bulk write per table,
+    /// one stored-extras read for the statuses that write no snapshot, one pump timeline and one APS marks
+    /// read, one span update and one span upsert.
     /// </summary>
     [Fact]
     public async Task DecomposeBatchAsync_CostsTheSameCallsForOneStatusAsForFifty()
@@ -450,9 +453,11 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
             ["uploader.BulkUpsertAsync"] = 1,
             ["extras.FindStoredAsync"] = 1,
             ["extras.BulkCreateAsync"] = 1,
+            ["sensorStates.BulkCreateAsync"] = 1,
             ["devices.ResolveManyAsync"] = 1,
             ["devices.GetPatientDeviceLinksAsync"] = 1,
             ["spans.GetStateSpansAroundAsync"] = 2,
+            ["spans.GetStateSpansKeyedOrEndingAsync"] = 1,
             ["spans.UpdateStateSpansAsync"] = 1,
             ["spans.UpsertStateSpansAsync"] = 1,
             ["loop.AfterSnapshotsWrittenAsync"] = 1,
@@ -470,6 +475,7 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
         var pump = new Mock<IPumpSnapshotRepository>();
         var uploader = new Mock<IUploaderSnapshotRepository>();
         var extras = new Mock<IDeviceStatusExtrasRepository>();
+        var sensorStates = new Mock<ISensorStateReportRepository>();
         var spans = new Mock<IStateSpanService>();
         var devices = new Mock<IDeviceService>();
         var loop = new Mock<ILoopClosedLoopStamper>();
@@ -486,6 +492,8 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
                 [.. candidates.Select(_ => (V4Models.DeviceStatusExtras?)null)]);
         extras.Setup(x => x.BulkCreateAsync(It.IsAny<IEnumerable<V4Models.DeviceStatusExtras>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<V4Models.DeviceStatusExtras> records, WriteOrigin _, CancellationToken _) => [.. records]);
+        sensorStates.Setup(x => x.BulkCreateAsync(It.IsAny<IEnumerable<V4Models.SensorStateReport>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<V4Models.SensorStateReport> records, WriteOrigin _, CancellationToken _) => [.. records]);
         pump.Setup(x => x.GetTimelineAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         aps.Setup(x => x.GetMarksAsync(It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -505,9 +513,9 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
             },
         ]);
 
-        var decomposer = new DeviceStatusDecomposer(
-            aps.Object, pump.Object, uploader.Object, extras.Object, spans.Object, devices.Object,
-            Mock.Of<IAuditContext>(), loop.Object, TimeProvider.System, NullLogger<DeviceStatusDecomposer>.Instance);
+        var decomposer = DeviceStatusDecomposerDoubles.Build(
+            aps.Object, pump.Object, uploader.Object, extras.Object, sensorStates.Object,
+            stateSpans: spans.Object, devices: devices.Object, closedLoop: loop.Object);
 
         var statuses = Enumerable.Range(0, count).Select(i => new DeviceStatus
         {
@@ -537,7 +545,7 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
         return new (string Name, Mock Mock)[]
             {
                 ("aps", aps), ("pump", pump), ("uploader", uploader), ("extras", extras),
-                ("spans", spans), ("devices", devices), ("loop", loop),
+                ("sensorStates", sensorStates), ("spans", spans), ("devices", devices), ("loop", loop),
             }
             .SelectMany(m => m.Mock.Invocations.Select(call => $"{m.Name}.{call.Method.Name}"))
             .GroupBy(name => name)

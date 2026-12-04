@@ -138,8 +138,7 @@ public sealed record LoopSimulation
         ccpPercentage: null,
         ccpTimeshiftMs: 0,
         sensitivityEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = ProfileIsf }],
-        carbRatioEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = ProfileCr }],
-        basalEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = ProfileBasal }]))]);
+        carbRatioEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = ProfileCr }]))]);
 
     private void Bolus(long mills, double units, bool automatic, double[] absolute, int step)
     {

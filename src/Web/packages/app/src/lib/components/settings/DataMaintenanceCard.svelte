@@ -8,7 +8,7 @@
   } from "#lib/components/ui/card/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { foldStoredSpans } from "#lib/api/generated/stateSpanMaintenances.generated.remote.js";
-  import type { StateSpanFoldResult } from "#lib/api/generated/nocturne-api-client.js";
+  import type { StateSpanFoldResult } from "@nocturne/api-client";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import Layers from "@lucide/svelte/icons/layers";
   import Link2 from "@lucide/svelte/icons/link-2";
@@ -19,7 +19,8 @@
   import DemoDataSection from "#lib/components/connectors/DemoDataSection.svelte";
   import { page } from "$app/state";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
-  import { canManageConnectors } from "#lib/authorization/connector-management.js";
+  import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
+  import { getDemoDataPresence } from "#lib/api/generated/services.generated.remote.js";
 
   // The two tools answer to different gates: deduplication is RequireSuperuser, so it resolves to
   // the wildcard; deleting demo data is tenant.settings and refuses the demo visitor. Data
@@ -28,7 +29,9 @@
   const effectivePermissions = $derived(page.data.effectivePermissions ?? []);
 
   const canDeduplicate = $derived(satisfiesScope(effectivePermissions, "*"));
-  const canManageData = $derived(canManageConnectors(effectivePermissions, page.data.refusedAsDemoSubject));
+  const canManageData = $derived(canChangeTenantSettings(effectivePermissions, page.data.refusedAsDemoSubject));
+  const demoData = $derived(canManageData ? getDemoDataPresence() : null);
+  const canRemoveDemoData = $derived(demoData?.current?.hasDemoData === true);
   let showDeduplicationDialog = $state(false);
   let isDeduplicating = $state(false);
 
@@ -54,7 +57,7 @@
   let showDemoDataDialog = $state(false);
 </script>
 
-{#if canDeduplicate || canManageData}
+{#if canDeduplicate || canRemoveDemoData}
   <Card>
     <CardHeader>
       <CardTitle class="flex items-center gap-2">
@@ -114,9 +117,9 @@
           <div class="flex-1">
             <h4 class="font-medium">Fold contiguous pump modes</h4>
             <p class="text-sm text-muted-foreground mt-1">
-              Merge pump-mode and connectivity spans that touch or sit within a minute of each
-              other into one span per continuous state. New imports are folded as they arrive; this
-              applies the same rule to spans already stored.
+              Merge pump mode and connectivity spans that touch or are less than one minute
+              apart, so that each continuous state has one span. Nocturne merges new imports when
+              they arrive. This tool applies the same rule to the spans that you already have.
             </p>
             <Button
               variant="outline"
@@ -145,7 +148,7 @@
         </div>
       {/if}
 
-      {#if canManageData}
+      {#if canRemoveDemoData}
         <div class="flex items-start gap-4 p-4 rounded-lg border bg-card">
           <div
             class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10"
@@ -171,9 +174,13 @@
     </CardContent>
   </Card>
 
-  <DemoDataSection bind:open={showDemoDataDialog} />
   <DeduplicationDialog
     bind:open={showDeduplicationDialog}
     bind:isDeduplicating
   />
+{/if}
+
+<!-- Outside the card, so the result stays on screen after the deletion hides the action. -->
+{#if canManageData}
+  <DemoDataSection bind:open={showDemoDataDialog} />
 {/if}

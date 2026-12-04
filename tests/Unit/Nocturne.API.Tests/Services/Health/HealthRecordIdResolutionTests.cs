@@ -211,7 +211,7 @@ public class HealthRecordIdResolutionTests
             new HeartRate { Timestamp = Taken.AddHours(1), Bpm = 88, DataSource = "other" },
         ]);
 
-        (await service.GetLatestTimestampAsync("prelude")).Should().Be(Taken.AddMinutes(5));
-        (await service.GetLatestTimestampAsync("never-synced")).Should().BeNull();
+        (await service.GetLatestTimestampAsync("prelude", DateTime.MaxValue)).Should().Be(Taken.AddMinutes(5));
+        (await service.GetLatestTimestampAsync("never-synced", DateTime.MaxValue)).Should().BeNull();
     }
 }

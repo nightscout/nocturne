@@ -22,14 +22,13 @@ internal sealed class SensorSessionInferenceJob : IScheduledJob
 
     public JobEnrolment Enrolment => JobEnrolment.PerTenant;
 
+    public bool SkipsInactiveTenants => true;
+
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        if (run.Tenant!.IsActive)
-        {
-            var now = run.StartedAt.UtcDateTime;
-            await run.Services.GetRequiredService<ISensorSessionInferenceService>()
-                .InferAsync(now - SensorSessionInferenceService.LiveWindow, now, ct);
-        }
+        var now = run.StartedAt.UtcDateTime;
+        await run.Services.GetRequiredService<ISensorSessionInferenceService>()
+            .InferAsync(now - SensorSessionInferenceService.LiveWindow, now, ct);
 
         return JobOutcome.Resume(null, run.StartedAt + Interval);
     }

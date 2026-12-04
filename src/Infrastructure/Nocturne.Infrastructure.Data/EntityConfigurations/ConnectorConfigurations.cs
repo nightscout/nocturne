@@ -58,6 +58,15 @@ internal sealed class ConnectorResetJobEntityConfiguration : IEntityTypeConfigur
     }
 }
 
+internal sealed class GoogleHealthWorkEntityConfiguration : IEntityTypeConfiguration<GoogleHealthWorkEntity>
+{
+    public void Configure(EntityTypeBuilder<GoogleHealthWorkEntity> entity)
+    {
+        entity.HasKey(e => e.TenantId);
+        entity.Property(e => e.TenantId).ValueGeneratedNever();
+    }
+}
+
 internal sealed class GoogleHealthGrantHolderEntityConfiguration : IEntityTypeConfiguration<GoogleHealthGrantHolderEntity>
 {
     public void Configure(EntityTypeBuilder<GoogleHealthGrantHolderEntity> entity)
@@ -67,5 +76,16 @@ internal sealed class GoogleHealthGrantHolderEntityConfiguration : IEntityTypeCo
             .WithMany()
             .HasForeignKey(e => e.TenantId)
             .OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class MyFitnessPalMatchingSettingsEntityConfiguration
+    : IEntityTypeConfiguration<MyFitnessPalMatchingSettingsEntity>
+{
+    public void Configure(EntityTypeBuilder<MyFitnessPalMatchingSettingsEntity> entity)
+    {
+        entity.HasIndex(e => e.TenantId)
+            .IsUnique()
+            .HasDatabaseName("ix_myfitnesspal_matching_settings_tenant_id");
     }
 }

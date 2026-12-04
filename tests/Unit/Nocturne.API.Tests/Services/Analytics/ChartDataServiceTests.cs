@@ -1,17 +1,15 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.ChartData;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
-using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Services.Analytics;
 
@@ -862,8 +860,8 @@ public class ChartDataServiceTests
         public void EmptyInputs_ReturnsEmpty()
         {
             var result = ChartDataService.MapTrackerMarkers(
-                Enumerable.Empty<TrackerDefinitionEntity>(),
-                Enumerable.Empty<TrackerInstanceEntity>(),
+                Enumerable.Empty<TrackerDefinition>(),
+                Enumerable.Empty<TrackerInstance>(),
                 TestMills,
                 TestMills + 86400000L
             );
@@ -875,33 +873,23 @@ public class ChartDataServiceTests
         public void FiltersInstancesByTimeRange_DurationMode()
         {
             var defId = Guid.NewGuid();
-            var definition = new TrackerDefinitionEntity
-            {
-                Id = defId,
-                CreatedBy = "user1",
-                Name = "CGM Sensor",
-                Category = TrackerCategory.Sensor,
-                Icon = "activity",
-                Mode = TrackerMode.Duration,
-                LifespanHours = 24, // 1 day lifespan
-            };
+            var definition = TrackerDefinition.Restore(defId, "CGM Sensor", createdBy: "user1", category: TrackerCategory.Sensor, icon: "activity", mode: TrackerMode.Duration, lifespanHours: 24);
 
             var startTime = TestMills;
             var endTime = TestMills + (48L * 60 * 60 * 1000); // +2 days
 
             // Instance started at startTime: ExpectedEndAt = startTime + 24h = within range
             var startedAtDateTime = DateTimeOffset.FromUnixTimeMilliseconds(startTime).UtcDateTime;
-            var inRangeInstance = new TrackerInstanceEntity
+            var inRangeInstance = new TrackerInstance
             {
                 Id = Guid.NewGuid(),
-                DefinitionId = defId,
                 CreatedBy = "user1",
                 StartedAt = startedAtDateTime, // expires at startTime + 24h
                 Definition = definition,
             };
 
-            var defs = new List<TrackerDefinitionEntity> { definition };
-            var instances = new List<TrackerInstanceEntity> { inRangeInstance };
+            var defs = new List<TrackerDefinition> { definition };
+            var instances = new List<TrackerInstance> { inRangeInstance };
 
             var result = ChartDataService.MapTrackerMarkers(defs, instances, startTime, endTime);
 
@@ -917,15 +905,7 @@ public class ChartDataServiceTests
         public void EventMode_UsesScheduledAt()
         {
             var defId = Guid.NewGuid();
-            var definition = new TrackerDefinitionEntity
-            {
-                Id = defId,
-                CreatedBy = "user1",
-                Name = "Doctor Appointment",
-                Category = TrackerCategory.Appointment,
-                Icon = "calendar",
-                Mode = TrackerMode.Event,
-            };
+            var definition = TrackerDefinition.Restore(defId, "Doctor Appointment", createdBy: "user1", category: TrackerCategory.Appointment, icon: "calendar", mode: TrackerMode.Event);
 
             var startTime = TestMills;
             var endTime = TestMills + (24L * 60 * 60 * 1000);
@@ -934,10 +914,9 @@ public class ChartDataServiceTests
             var scheduledTime = DateTimeOffset
                 .FromUnixTimeMilliseconds(TestMills + (12L * 60 * 60 * 1000))
                 .UtcDateTime;
-            var instance = new TrackerInstanceEntity
+            var instance = new TrackerInstance
             {
                 Id = Guid.NewGuid(),
-                DefinitionId = defId,
                 CreatedBy = "user1",
                 StartedAt = DateTime.UtcNow.AddDays(-7),
                 ScheduledAt = scheduledTime,
@@ -964,12 +943,7 @@ public class ChartDataServiceTests
             var otherDefId = Guid.NewGuid();
 
             // Definition for a different ID
-            var otherDef = new TrackerDefinitionEntity
-            {
-                Id = otherDefId,
-                Name = "Other",
-                Category = TrackerCategory.Battery,
-            };
+            var otherDef = TrackerDefinition.Restore(otherDefId, "Other", category: TrackerCategory.Battery);
 
             // Instance referencing a definition not in the list
             // Use event mode with ScheduledAt for simpler setup
@@ -977,19 +951,13 @@ public class ChartDataServiceTests
                 .FromUnixTimeMilliseconds(TestMills + (6L * 60 * 60 * 1000))
                 .UtcDateTime;
 
-            var instance = new TrackerInstanceEntity
+            var instance = new TrackerInstance
             {
                 Id = Guid.NewGuid(),
-                DefinitionId = defId,
                 CreatedBy = "user1",
                 StartedAt = DateTime.UtcNow,
                 ScheduledAt = scheduledTime,
-                Definition = new TrackerDefinitionEntity
-                {
-                    Id = defId,
-                    Mode = TrackerMode.Event,
-                    // Minimal definition just to make ExpectedEndAt work
-                },
+                Definition = TrackerDefinition.Restore(defId, string.Empty, mode: TrackerMode.Event),
             };
 
             var startTime = TestMills;
@@ -1014,19 +982,11 @@ public class ChartDataServiceTests
         public void InstanceWithoutExpectedEndAt_Excluded()
         {
             var defId = Guid.NewGuid();
-            var definition = new TrackerDefinitionEntity
-            {
-                Id = defId,
-                Name = "No Lifespan",
-                Category = TrackerCategory.Custom,
-                Mode = TrackerMode.Duration,
-                LifespanHours = null, // no lifespan => ExpectedEndAt = null
-            };
+            var definition = TrackerDefinition.Restore(defId, "No Lifespan", category: TrackerCategory.Custom, mode: TrackerMode.Duration, lifespanHours: null);
 
-            var instance = new TrackerInstanceEntity
+            var instance = new TrackerInstance
             {
                 Id = Guid.NewGuid(),
-                DefinitionId = defId,
                 CreatedBy = "user1",
                 StartedAt = DateTime.UtcNow,
                 Definition = definition,
@@ -1046,21 +1006,14 @@ public class ChartDataServiceTests
         public void Results_OrderedByTime()
         {
             var defId = Guid.NewGuid();
-            var definition = new TrackerDefinitionEntity
-            {
-                Id = defId,
-                Name = "Sensor",
-                Category = TrackerCategory.Sensor,
-                Mode = TrackerMode.Event,
-            };
+            var definition = TrackerDefinition.Restore(defId, "Sensor", category: TrackerCategory.Sensor, mode: TrackerMode.Event);
 
             var startTime = TestMills;
             var endTime = TestMills + (24L * 60 * 60 * 1000);
 
-            var instance1 = new TrackerInstanceEntity
+            var instance1 = new TrackerInstance
             {
                 Id = Guid.NewGuid(),
-                DefinitionId = defId,
                 CreatedBy = "user1",
                 StartedAt = DateTime.UtcNow,
                 ScheduledAt = DateTimeOffset
@@ -1068,10 +1021,9 @@ public class ChartDataServiceTests
                     .UtcDateTime,
                 Definition = definition,
             };
-            var instance2 = new TrackerInstanceEntity
+            var instance2 = new TrackerInstance
             {
                 Id = Guid.NewGuid(),
-                DefinitionId = defId,
                 CreatedBy = "user1",
                 StartedAt = DateTime.UtcNow,
                 ScheduledAt = DateTimeOffset
@@ -1275,6 +1227,17 @@ public class ChartDataServiceTests
         [InlineData("Suspended", ChartColor.PumpModeSuspended)]
         [InlineData("Off", ChartColor.PumpModeOff)]
         public void FromPumpMode_KnownStates(string state, ChartColor expected)
+        {
+            ChartColorMapper.FromPumpMode(state).Should().Be(expected);
+        }
+
+        [Theory]
+        [InlineData("suspended", ChartColor.PumpModeSuspended)]
+        [InlineData("SUSPENDED", ChartColor.PumpModeSuspended)]
+        [InlineData("automatic", ChartColor.PumpModeAutomatic)]
+        [InlineData("8", ChartColor.PumpModeManual)]
+        [InlineData(" Suspended", ChartColor.PumpModeManual)]
+        public void FromPumpMode_ReadsTheStateAsThePumpModeLinesDo(string state, ChartColor expected)
         {
             ChartColorMapper.FromPumpMode(state).Should().Be(expected);
         }
@@ -1565,7 +1528,7 @@ public class ChartDataServiceTests
         {
             var running = Basal(Start - 20 * Minute, Start + 10 * Minute);
 
-            Spans(ChartDataService.SelectDisplayTempBasals([running], Start, End, End)).Should().Equal(Span(running));
+            Spans(ChartDataService.SelectDisplayTempBasals([running], PumpSuspensions.None, Start, End, End)).Should().Equal(Span(running));
         }
 
         [Fact]
@@ -1573,7 +1536,7 @@ public class ChartDataServiceTests
         {
             var ended = Basal(Start - 60 * Minute, Start - 10 * Minute);
 
-            ChartDataService.SelectDisplayTempBasals([ended], Start, End, End).Should().BeEmpty();
+            ChartDataService.SelectDisplayTempBasals([ended], PumpSuspensions.None, Start, End, End).Should().BeEmpty();
         }
 
         [Fact]
@@ -1581,7 +1544,7 @@ public class ChartDataServiceTests
         {
             var later = Basal(End + Minute, End + 30 * Minute);
 
-            ChartDataService.SelectDisplayTempBasals([later], Start, End, End).Should().BeEmpty();
+            ChartDataService.SelectDisplayTempBasals([later], PumpSuspensions.None, Start, End, End).Should().BeEmpty();
         }
 
         [Fact]
@@ -1590,7 +1553,7 @@ public class ChartDataServiceTests
             var running = Basal(Start - 3 * 60 * Minute, null);
             var later = Basal(Start + 30 * Minute, Start + 60 * Minute);
 
-            Spans(ChartDataService.SelectDisplayTempBasals([running, later], Start, End, End))
+            Spans(ChartDataService.SelectDisplayTempBasals([running, later], PumpSuspensions.None, Start, End, End))
                 .Should().Equal((Start - 3 * 60 * Minute, Start + 30 * Minute), Span(later));
         }
 
@@ -1599,7 +1562,7 @@ public class ChartDataServiceTests
         {
             var cancel = Cancel(Start - 4 * 60 * Minute);
 
-            ChartDataService.SelectDisplayTempBasals([cancel], Start, End, End).Should().BeEmpty();
+            ChartDataService.SelectDisplayTempBasals([cancel], PumpSuspensions.None, Start, End, End).Should().BeEmpty();
         }
 
         [Fact]
@@ -1608,7 +1571,7 @@ public class ChartDataServiceTests
             var touching = Basal(Start - 30 * Minute, Start);
             var overlapping = Basal(Start - 30 * Minute, Start + Minute);
 
-            Spans(ChartDataService.SelectDisplayTempBasals([touching, overlapping], Start, End, End)).Should().Equal(Span(overlapping));
+            Spans(ChartDataService.SelectDisplayTempBasals([touching, overlapping], PumpSuspensions.None, Start, End, End)).Should().Equal(Span(overlapping));
         }
 
         [Fact]
@@ -1616,7 +1579,7 @@ public class ChartDataServiceTests
         {
             var open = Basal(Start + 30 * Minute, null);
 
-            Spans(ChartDataService.SelectDisplayTempBasals([open], Start, End, End))
+            Spans(ChartDataService.SelectDisplayTempBasals([open], PumpSuspensions.None, Start, End, End))
                 .Should().Equal((Start + 30 * Minute, End));
         }
 
@@ -1626,7 +1589,7 @@ public class ChartDataServiceTests
             var now = Start + 90 * Minute;
             var open = Basal(Start + 30 * Minute, null);
 
-            Spans(ChartDataService.SelectDisplayTempBasals([open], Start, End, now))
+            Spans(ChartDataService.SelectDisplayTempBasals([open], PumpSuspensions.None, Start, End, now))
                 .Should().Equal((Start + 30 * Minute, now));
         }
 
@@ -1637,7 +1600,7 @@ public class ChartDataServiceTests
             cancelled.Rate = 2.0;
             var cancel = Cancel(Start - 3 * Minute);
 
-            ChartDataService.SelectDisplayTempBasals([cancelled, cancel], Start, End, End)
+            ChartDataService.SelectDisplayTempBasals([cancelled, cancel], PumpSuspensions.None, Start, End, End)
                 .Should().NotContain(tb => tb.Rate == 2.0);
         }
 
@@ -1651,7 +1614,7 @@ public class ChartDataServiceTests
                 correlationId: null);
 
             var spans = ChartDataService.MapBasalDeliverySpans(
-                ChartDataService.SelectDisplayTempBasals([temp, cancel], Start, End, End));
+                ChartDataService.SelectDisplayTempBasals([temp, cancel], PumpSuspensions.None, Start, End, End));
 
             spans.Select(s => (s.StartMills, s.EndMills, s.Rate)).Should().Equal((Start, Start + 10 * Minute, 2.0));
         }
@@ -1664,7 +1627,7 @@ public class ChartDataServiceTests
             var mirror = Basal(Start + 10 * Minute, Start + 40 * Minute);
             mirror.Device = "tidepool";
 
-            ChartDataService.SelectDisplayTempBasals([mirror, loop], Start, End, End)
+            ChartDataService.SelectDisplayTempBasals([mirror, loop], PumpSuspensions.None, Start, End, End)
                 .Select(tb => (tb.Device, tb.StartMills, tb.EndMills!.Value))
                 .Should().Equal(
                     ("openaps://Trio", Start, Start + 30 * Minute),
@@ -1746,20 +1709,15 @@ public class ChartDataServiceTests
                     It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync([running]);
 
-            var basalRate = new Mock<IBasalRateResolver>();
-            basalRate
-                .Setup(r => r.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(0.8);
             var segments = new Mock<IBasalSegmentService>();
             segments
                 .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-                .Returns(AsyncEnumerable.Empty<BasalSegment>());
+                .Returns((long from, long to, CancellationToken _) =>
+                    new[] { new BasalSegment(from, to, 0.8, 0.8, "Default") }.ToAsyncEnumerable());
 
             var series = await Service(
                     repository.Object,
                     new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(now)),
-                    hasTherapySettings: true,
-                    basalRate.Object,
                     segments.Object)
                 .GetBasalSeriesAsync(Start, End);
 
@@ -1802,7 +1760,7 @@ public class ChartDataServiceTests
             using var cts = new CancellationTokenSource();
 
             var series = await Service(
-                    repository.Object, TimeProvider.System, hasTherapySettings: true,
+                    repository.Object, TimeProvider.System,
                     segments: segments.Object, stateSpans: stateSpans.Object)
                 .GetBasalSeriesAsync(Start, End, cts.Token);
 
@@ -1817,25 +1775,96 @@ public class ChartDataServiceTests
                 Times.Once);
         }
 
+        [Fact]
+        public async Task APumpSuspensionNoTempBasalCovers_DrawsZeroSuspendedDelivery_NotTheSchedule()
+        {
+            var repository = new Mock<ITempBasalRepository>();
+            repository
+                .Setup(r => r.GetAsync(
+                    It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                    It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
+            var segments = new Mock<IBasalSegmentService>();
+            segments
+                .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+                .Returns(new[] { new BasalSegment(Start, End, 1.0, 1.0, "Default") }.ToAsyncEnumerable());
+            var stateSpans = MockStateSpans.With(
+                MockStateSpans.Suspension(Start + 10 * Minute, Start + 40 * Minute));
+
+            var series = await Service(
+                    repository.Object, TimeProvider.System,
+                    segments: segments.Object, stateSpans: stateSpans.Object)
+                .GetBasalSeriesAsync(Start, End);
+
+            series.Select(p => (p.Timestamp, p.Rate, p.Origin)).Should().Equal(
+                (Start, 1.0, BasalDeliveryOrigin.Inferred),
+                (Start + 10 * Minute, 0.0, BasalDeliveryOrigin.Suspended),
+                (Start + 40 * Minute, 1.0, BasalDeliveryOrigin.Inferred));
+        }
+
+        [Theory]
+        [InlineData(0.8, 2.0)]
+        [InlineData(null, 2.5)]
+        public async Task WithAxis_SizesTheAxisFromTheScheduledRateAtTheWindowEnd(double? scheduled, double expected)
+        {
+            var repository = new Mock<ITempBasalRepository>();
+            repository
+                .Setup(r => r.GetAsync(
+                    It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                    It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
+            var rates = new Mock<IBasalRateResolver>();
+            rates.Setup(r => r.GetBasalRateAsync(End, null, It.IsAny<CancellationToken>())).ReturnsAsync(scheduled);
+
+            var response = await Service(repository.Object, TimeProvider.System, rates: rates.Object)
+                .GetBasalSeriesWithAxisAsync(Start, End);
+
+            response.MaxBasalRate.Should().Be(expected);
+            response.Points.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task WithAxis_ReachesTheHighestRateDrawn()
+        {
+            var high = new TempBasal
+            {
+                StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(Start + 10 * Minute).UtcDateTime,
+                EndTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(Start + 20 * Minute).UtcDateTime,
+                Rate = 4.5,
+                Origin = TempBasalOrigin.Algorithm,
+            };
+            var repository = new Mock<ITempBasalRepository>();
+            repository
+                .Setup(r => r.GetAsync(
+                    It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                    It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([high]);
+            var rates = new Mock<IBasalRateResolver>();
+            rates.Setup(r => r.GetBasalRateAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>())).ReturnsAsync(0.8);
+
+            var response = await Service(repository.Object, TimeProvider.System, rates: rates.Object)
+                .GetBasalSeriesWithAxisAsync(Start, End);
+
+            response.MaxBasalRate.Should().Be(4.5);
+            response.Points.Should().Contain(p => p.Rate == 4.5);
+        }
+
         private static ChartDataService Service(
             ITempBasalRepository repository,
             TimeProvider timeProvider,
-            bool hasTherapySettings = false,
-            IBasalRateResolver? basalRate = null,
             IBasalSegmentService? segments = null,
-            IStateSpanRepository? stateSpans = null)
+            IStateSpanRepository? stateSpans = null,
+            IBolusRepository? boluses = null,
+            IBasalRateResolver? rates = null)
         {
-            var settings = new Mock<ITherapySettingsResolver>();
-            settings.Setup(s => s.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(hasTherapySettings);
             return new ChartDataService(
                 [],
                 Mock.Of<IChartDataAssembler>(),
-                new BasalSeriesBuilder(
-                    settings.Object, segments ?? Mock.Of<IBasalSegmentService>(), NullLogger<BasalSeriesBuilder>.Instance),
+                new BasalSeriesBuilder(segments ?? MockBasalSegments.None().Object, NullLogger<BasalSeriesBuilder>.Instance),
+                rates ?? Mock.Of<IBasalRateResolver>(),
                 repository,
+                boluses ?? Mock.Of<IBolusRepository>(),
                 stateSpans ?? NoOverrides(),
-                settings.Object,
-                basalRate ?? Mock.Of<IBasalRateResolver>(),
                 timeProvider,
                 NullLogger<ChartDataService>.Instance);
         }
@@ -1882,11 +1911,11 @@ public class ChartDataServiceTests
             var service = new ChartDataService(
                 [],
                 Mock.Of<IChartDataAssembler>(),
-                new BasalSeriesBuilder(Mock.Of<ITherapySettingsResolver>(), Mock.Of<IBasalSegmentService>(), NullLogger<BasalSeriesBuilder>.Instance),
-                repository.Object,
-                NoOverrides(),
-                Mock.Of<ITherapySettingsResolver>(),
+                new BasalSeriesBuilder(MockBasalSegments.None().Object, NullLogger<BasalSeriesBuilder>.Instance),
                 Mock.Of<IBasalRateResolver>(),
+                repository.Object,
+                Mock.Of<IBolusRepository>(),
+                NoOverrides(),
                 new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(End)),
                 NullLogger<ChartDataService>.Instance);
 
@@ -1948,9 +1977,9 @@ public class ChartDataServiceTests
             var records = new List<TempBasal> { manual, loop };
 
             var wide = ChartDataService.MapTempBasalSpans(
-                ChartDataService.SelectDisplayTempBasals(records, Start - Minute, Start + 90 * Minute, Start + 90 * Minute));
+                ChartDataService.SelectDisplayTempBasals(records, PumpSuspensions.None, Start - Minute, Start + 90 * Minute, Start + 90 * Minute));
             var late = ChartDataService.MapTempBasalSpans(
-                ChartDataService.SelectDisplayTempBasals(records, Start + 30 * Minute, Start + 90 * Minute, Start + 90 * Minute));
+                ChartDataService.SelectDisplayTempBasals(records, PumpSuspensions.None, Start + 30 * Minute, Start + 90 * Minute, Start + 90 * Minute));
 
             wide.Select(s => s.Id).Should().Equal(manual.Id.ToString(), $"{manual.Id}:{Start + 20 * Minute}");
             late.Select(s => s.Id).Should().Equal($"{manual.Id}:{Start + 20 * Minute}");

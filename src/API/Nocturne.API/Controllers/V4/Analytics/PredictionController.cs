@@ -63,6 +63,7 @@ public class PredictionController : ControllerBase
     [ProducesResponseType(typeof(GlucosePredictionResponse), 200)]
     [ProducesResponseType(typeof(ProblemDetails), 404)]
     [ProducesResponseType(typeof(ProblemDetails), 500)]
+    [ErrorEnvelope]
     public async Task<ActionResult<GlucosePredictionResponse>> GetPredictions(
         [FromQuery] string? profileId = null,
         CancellationToken cancellationToken = default)
@@ -86,11 +87,6 @@ public class PredictionController : ControllerBase
             // tenant on the default DeviceStatus source. Not a client fault.
             _logger.LogWarning(ex, "No prediction data available");
             return Problem(detail: ex.Message, statusCode: 404, title: "Not Found");
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error getting predictions");
-            return Problem(detail: "Failed to calculate predictions", statusCode: 500, title: "Internal Server Error");
         }
     }
 
@@ -136,22 +132,24 @@ public class PredictionController : ControllerBase
     [RequireScope(Scope.TherapyRead)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(ProfileSnapshotResponse), 200)]
+    [ProducesResponseType(typeof(ProblemDetails), 409)]
     [ProducesResponseType(typeof(ProblemDetails), 500)]
+    [ErrorEnvelope]
     public async Task<ActionResult<ProfileSnapshotResponse>> GetProfileSnapshot(
         [FromQuery] string? profileId = null,
         CancellationToken cancellationToken = default)
     {
-        try
+        if (await _profileSnapshotService.BuildAsync(profileId, cancellationToken) is not { } result)
         {
-            var result = await _profileSnapshotService.BuildAsync(profileId, cancellationToken);
-            return Ok(result);
+            return this.ProblemWithCode(
+                NoInsulinSetCode,
+                "No insulin action time is set, so there is no forecast. Set a rapid-acting insulin and its action time.",
+                StatusCodes.Status409Conflict);
         }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error building profile snapshot for profile: {ProfileId}", profileId ?? "default");
-            return Problem(detail: "Failed to build profile snapshot", statusCode: 500, title: "Internal Server Error");
-        }
+        return Ok(result);
     }
+
+    internal const string NoInsulinSetCode = "no_insulin_set";
 }
 
 /// <summary>

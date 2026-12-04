@@ -1,17 +1,16 @@
 {
   "schema_version": 1,
   "name": "signal-loss-timeout-lifecycle",
-  "description": "true once now - LastReadingAt reaches timeout_minutes (inclusive); resumed readings feed false, starting hysteresis and then closing (hysteresis_minutes 0)",
+  "description": "true once now - LastReadingAt reaches timeout_minutes (inclusive); resumed readings feed false, starting hysteresis and then closing",
   "rules": [
     {
       "id": "00000000-0000-0000-0000-000000000001",
       "name": "rule-1",
       "condition_type": "signal_loss",
       "condition_params": {
+        "schema_version": 2,
         "timeout_minutes": 15
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     }
   ],

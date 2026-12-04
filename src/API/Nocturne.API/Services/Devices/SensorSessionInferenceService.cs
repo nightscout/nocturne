@@ -95,12 +95,12 @@ public sealed class SensorSessionInferenceService(
         if (cgm is null)
             return;
 
-        var historyTo = Earlier(to, liveFrom);
+        var historyTo = TimeBounds.Earlier(to, liveFrom);
         for (var windowFrom = from; windowFrom < historyTo; windowFrom += HistoryWindow)
-            await ReconcileAsync([(device, cgm)], windowFrom, Earlier(windowFrom + HistoryWindow, historyTo), WriteOrigin.Backfill, ct);
+            await ReconcileAsync([(device, cgm)], windowFrom, TimeBounds.Earlier(windowFrom + HistoryWindow, historyTo), WriteOrigin.Backfill, ct);
 
         if (to > liveFrom)
-            await ReconcileAsync([(device, cgm)], Later(from, liveFrom), to, WriteOrigin.Live, ct);
+            await ReconcileAsync([(device, cgm)], TimeBounds.Later(from, liveFrom), to, WriteOrigin.Live, ct);
     }
 
     /// <inheritdoc />
@@ -115,9 +115,9 @@ public sealed class SensorSessionInferenceService(
     private static (DateTime From, DateTime To) RegisteredRange(PatientDevice device, DateTime from, DateTime to)
     {
         if (device.StartDate is { } start)
-            from = Later(from, start.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddDays(-1));
+            from = TimeBounds.Later(from, start.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddDays(-1));
         if (device.EndDate is { } end)
-            to = Earlier(to, end.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc).AddDays(1));
+            to = TimeBounds.Earlier(to, end.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc).AddDays(1));
         return (from, to);
     }
 
@@ -179,10 +179,6 @@ public sealed class SensorSessionInferenceService(
         => device.DeviceCategory == DeviceCategory.CGM && device.CatalogId is { } catalogId
             ? DeviceCatalog.GetById(catalogId)?.Cgm
             : null;
-
-    private static DateTime Later(DateTime a, DateTime b) => a > b ? a : b;
-
-    private static DateTime Earlier(DateTime a, DateTime b) => a < b ? a : b;
 
     private async Task ReconcileAsync(
         IReadOnlyList<(PatientDevice Device, CgmProperties Cgm)> cgms, DateTime from, DateTime to, WriteOrigin origin,

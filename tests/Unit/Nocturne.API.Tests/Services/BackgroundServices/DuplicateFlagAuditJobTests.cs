@@ -3,7 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Services.BackgroundServices;
-using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -48,14 +48,10 @@ public class DuplicateFlagAuditJobTests
         outcome.Should().Be(JobOutcome.Resume(null, Now + TimeSpan.FromDays(1)));
     }
 
+    /// <summary>An inactive tenant's row is left to the scheduler, which does not claim it.</summary>
     [Fact]
-    public async Task An_inactive_tenant_is_parked_without_an_audit()
-    {
-        var outcome = await RunAsync(active: false);
-
-        _dedup.VerifyNoOtherCalls();
-        outcome.Should().Be(JobOutcome.Resume(null, Now + IScheduledJob.InactiveTenantRecheck));
-    }
+    public void An_inactive_tenants_row_is_not_claimed() =>
+        new DuplicateFlagAuditJob(_logger).SkipsInactiveTenants.Should().BeTrue();
 
     [Fact]
     public void The_audit_is_enrolled_per_tenant_and_spread_over_its_day()

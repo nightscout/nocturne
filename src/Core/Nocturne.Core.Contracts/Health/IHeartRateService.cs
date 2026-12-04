@@ -54,11 +54,14 @@ public interface IHeartRateService
 
     /// <summary>
     /// Returns the latest heart rate timestamp written by <paramref name="source"/> (a connector's
-    /// resume watermark), or <c>null</c> when that source has written none.
+    /// resume watermark), or <c>null</c> when that source has written none at or before
+    /// <paramref name="notAfter"/>.
     /// </summary>
     /// <param name="source">The data source to scope to.</param>
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default
     );
 

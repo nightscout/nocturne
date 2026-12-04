@@ -29,28 +29,64 @@ public sealed class BasalSegmentServiceTests : IDisposable
 
     public void Dispose() => _cache.Dispose();
 
-    private static BasalSchedule Version(long fromMills, double rate) => new()
+    private static BasalSchedule Version(long fromMills, double rate, string profile = "Default") => new()
     {
-        ProfileName = "Default",
+        ProfileName = profile,
         Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(fromMills).UtcDateTime,
         Entries = [new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = rate }],
     };
+
+    private BasalSegmentService Service() => new(
+        _activeProfile.Object,
+        _schedules.Object,
+        Mock.Of<ITherapySettingsRepository>(),
+        Mock.Of<IPatientRecordRepository>(),
+        TestTenantCache.Create(_cache));
+
+    private async Task<IReadOnlyList<BasalSegment>> SegmentsAsync() =>
+        await Service().GetSegmentsAsync(From, To).ToListAsync();
+
+    [Fact]
+    public async Task WithNoScheduleVersion_ThereIsNoSegment()
+    {
+        _schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        (await SegmentsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task WithNoActiveProfile_ThereIsNoSegment()
+    {
+        _activeProfile
+            .Setup(a => a.GetProfileSpansForRangeAsync(From, To, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        (await SegmentsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AProfileWithNoSchedule_LeavesItsSpanUncovered()
+    {
+        _activeProfile
+            .Setup(a => a.GetProfileSpansForRangeAsync(From, To, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ProfileSpan("Default", From, From + Hour, null), new ProfileSpan("Empty", From + Hour, To, null)]);
+        _schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Version(From, 0.7)]);
+        _schedules.Setup(r => r.GetByProfileNameAsync("Empty", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        (await SegmentsAsync()).Should().NotBeEmpty()
+            .And.OnlyContain(s => s.UnitsPerHour == 0.7 && s.EndMills <= From + Hour);
+    }
 
     [Fact]
     public async Task BeforeTheFirstScheduleVersion_TheNewestIsRead()
     {
         _schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
             .ReturnsAsync([Version(From + 2 * Hour, 1.2), Version(From + Hour, 0.8)]);
-        var service = new BasalSegmentService(
-            _activeProfile.Object,
-            _schedules.Object,
-            Mock.Of<ITherapySettingsRepository>(),
-            Mock.Of<IPatientRecordRepository>(),
-            TestTenantCache.Create(_cache));
 
-        var segments = new List<BasalSegment>();
-        await foreach (var segment in service.GetSegmentsAsync(From, To))
-            segments.Add(segment);
+        var segments = await SegmentsAsync();
 
         segments.Where(s => s.StartMills < From + Hour)
             .Should().NotBeEmpty().And.OnlyContain(s => s.UnitsPerHour == 1.2);
@@ -58,5 +94,61 @@ public sealed class BasalSegmentServiceTests : IDisposable
             .Should().NotBeEmpty().And.OnlyContain(s => s.UnitsPerHour == 0.8);
         segments.Where(s => s.StartMills >= From + 2 * Hour)
             .Should().NotBeEmpty().And.OnlyContain(s => s.UnitsPerHour == 1.2);
+    }
+
+    [Fact]
+    public async Task ANamedProfile_IsReadOverTheWholeWindow_UnderTheAdjustmentInForceAtEachInstant()
+    {
+        _activeProfile
+            .Setup(a => a.GetProfileSpansForRangeAsync(From, To, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new ProfileSpan("Default", From, From + Hour, new CircadianAdjustment(50, 0)),
+                new ProfileSpan("Default", From + Hour, To, new CircadianAdjustment(200, 0)),
+            ]);
+        _schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Version(From, 0.7)]);
+        _schedules.Setup(r => r.GetByProfileNameAsync("Night", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Version(From, 0.8, "Night")]);
+
+        var segments = await Service().GetSegmentsAsync(From, To, "Night").ToListAsync();
+
+        segments.Should().OnlyContain(s => s.ProfileName == "Night");
+        segments.Where(s => s.StartMills < From + Hour)
+            .Should().NotBeEmpty().And.OnlyContain(s => s.UnitsPerHour == 0.4 && s.EndMills <= From + Hour);
+        segments.Where(s => s.StartMills >= From + Hour)
+            .Should().NotBeEmpty().And.OnlyContain(s => s.UnitsPerHour == 1.6);
+        segments[0].StartMills.Should().Be(From);
+        segments[^1].EndMills.Should().Be(To);
+    }
+
+    [Fact]
+    public async Task ANamedProfile_IsReadFromTheStore_NotFromTheActivationsOwnSchedules()
+    {
+        _activeProfile
+            .Setup(a => a.GetProfileSpansForRangeAsync(From, To, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ProfileSpan("Default", From, To, null,
+                new ProfileActivationSnapshot { Basal = [new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = 2.0 }] })]);
+        _schedules.Setup(r => r.GetByProfileNameAsync("Night", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Version(From, 0.8, "Night")]);
+
+        var segments = await Service().GetSegmentsAsync(From, To, "Night").ToListAsync();
+
+        segments.Should().NotBeEmpty().And.OnlyContain(s => s.UnitsPerHour == 0.8);
+    }
+
+    [Fact]
+    public async Task ANamedProfileRead_DoesNotAnswerFromTheActiveProfilesCachedWindow()
+    {
+        _schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Version(From, 0.7)]);
+        _schedules.Setup(r => r.GetByProfileNameAsync("Night", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Version(From, 0.4, "Night")]);
+        var service = Service();
+
+        var active = await service.GetSegmentsAsync(From, To).ToListAsync();
+        var named = await service.GetSegmentsAsync(From, To, "Night").ToListAsync();
+
+        active.Should().OnlyContain(s => s.UnitsPerHour == 0.7);
+        named.Should().OnlyContain(s => s.UnitsPerHour == 0.4);
     }
 }

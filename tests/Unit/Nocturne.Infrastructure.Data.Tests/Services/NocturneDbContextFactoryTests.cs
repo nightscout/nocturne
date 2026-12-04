@@ -1,3 +1,4 @@
+using Nocturne.Tests.Shared.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -27,6 +28,7 @@ public class NocturneDbContextFactoryTests : IAsyncDisposable
         services.AddScoped<IAuditContext, StubAuditContext>();
         services.AddSingleton<FactoryHoldingSingleton>();
         services.AddDataServices();
+        services.AddSingleton(AccountLinkRoutes.Off);
         _provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
@@ -180,14 +182,6 @@ public class NocturneDbContextFactoryTests : IAsyncDisposable
     private sealed class FactoryHoldingSingleton(INocturneDbContextFactory factory)
     {
         public INocturneDbContextFactory Factory { get; } = factory;
-    }
-
-    private sealed class SettableTenantAccessor : ITenantAccessor
-    {
-        public Guid TenantId => Context?.TenantId ?? Guid.Empty;
-        public bool IsResolved => Context is not null;
-        public TenantContext? Context { get; private set; }
-        public void SetTenant(TenantContext context) => Context = context;
     }
 
     private sealed class StubAuditContext : IAuditContext

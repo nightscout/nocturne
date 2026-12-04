@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # The app's coverage (web-app-unit, web-app-browser) is collected for main's trend only. A pull
+  # request's report leaves the app out rather than show it without the browser suite.
+  APP_COVERAGE: ${{ github.event_name != 'pull_request' }}
+
 # A pull request's new push cancels its previous run. A push to main gets its own group, so every
 # main commit is tested to the end: its coverage becomes the pull requests' baseline.
 concurrency:
@@ -31,9 +36,11 @@ jobs:
       e2e: ${{ steps.filter.outputs.e2e == 'true' || github.event_name != 'pull_request' }}
       migrations: ${{ steps.filter.outputs.migrations == 'true' || github.event_name != 'pull_request' }}
       crates: ${{ steps.filter.outputs.crates == 'true' || github.event_name != 'pull_request' }}
+      alertsSwift: ${{ steps.filter.outputs.alertsSwift == 'true' || github.event_name != 'pull_request' }}
       desktop: ${{ steps.filter.outputs.desktop == 'true' || github.event_name != 'pull_request' }}
       composeBundle: ${{ steps.filter.outputs.composeBundle == 'true' || github.event_name != 'pull_request' }}
       sdk: ${{ steps.filter.outputs.sdk == 'true' || github.event_name != 'pull_request' }}
+      slots: ${{ steps.filter.outputs.slots == 'true' || github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@v5
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -87,9 +94,14 @@ jobs:
               - *alert-crates
               - *crates-workspace
               - 'crates/clippy.toml'
+              - 'crates/rust-toolchain.toml'
               - 'src/API/**'
               - 'tests/Parity/**'
               - 'tests/Unit/Nocturne.Alerts.Native.Tests/**'
+            alertsSwift:
+              - '.github/workflows/tests.yml'
+              - 'crates/**'
+              - 'tests/Parity/AlertEngineCorpus/**'
             desktop:
               - *shared
               - 'src/Web/packages/desktop/src-tauri/**'
@@ -97,6 +109,10 @@ jobs:
               - *shared
               - 'sdk/**'
               - '.github/workflows/sdk-publish.yml'
+            slots:
+              - '.github/workflows/tests.yml'
+              - 'scripts/lib/**'
+              - 'scripts/test-gate.sh'
             composeBundle:
               - *shared
               - 'src/Aspire/**'
@@ -239,49 +255,70 @@ jobs:
         with:
           name: api-client
           path: |
+            src/Web/packages/api-client/src/
             src/Web/packages/app/src/lib/api/generated/
             src/Web/packages/app/src/lib/api/api-client.generated.ts
           if-no-files-found: error
           retention-days: 1
 
+  # Two runners: tests/Unit/Nocturne.API.Tests, which alone takes as long as every other unit
+  # assembly together, and the rest as one solution, so those assemblies are tested concurrently.
+  # The build job packed the nocturne_alerts cdylib into every output, so a native test may not skip.
   unit:
+    name: unit (${{ matrix.part }})
     needs: [changes, build]
     if: needs.changes.outputs.dotnet == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [api, others]
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
       - uses: ./.github/actions/dotnet-build-output
-      # One solution of the unit test projects, so the assemblies are tested concurrently. The build
-      # job packed the nocturne_alerts cdylib into every output, so a native test may not skip.
       - name: Test
         env:
           NOCTURNE_ALERTS_REQUIRE_NATIVE: "1"
+          PART: ${{ matrix.part }}
         run: |
           set -euo pipefail
-          sln="$RUNNER_TEMP/unit/unit.slnx"
-          dotnet new sln -n unit -o "$RUNNER_TEMP/unit" --format slnx
-          dotnet sln "$sln" add --include-references false tests/Unit/*/*.csproj
-          dotnet test "$sln" --no-build \
+          api=tests/Unit/Nocturne.API.Tests/Nocturne.API.Tests.csproj
+          if [ "$PART" = api ]; then
+            target=$api
+          else
+            target="$RUNNER_TEMP/unit/unit.slnx"
+            dotnet new sln -n unit -o "$RUNNER_TEMP/unit" --format slnx
+            projects=()
+            for project in tests/Unit/*/*.csproj; do
+              [ "$project" = "$api" ] || projects+=("$project")
+            done
+            dotnet sln "$target" add --include-references false "${projects[@]}"
+          fi
+          dotnet test "$target" --no-build \
             --filter "Category!=Integration" \
             --logger "trx;LogFileName=unit.trx" \
             --settings tests/coverage.runsettings \
             --collect "XPlat Code Coverage" \
             --test-adapter-path .coverlet \
-            --results-directory TestResults/unit
+            --results-directory TestResults/unit \
+            -- RunConfiguration.TreatNoTestsAsError=true
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: coverage-dotnet-unit
+          name: coverage-dotnet-unit-${{ matrix.part }}
           path: TestResults/unit/**/coverage.cobertura.xml
           if-no-files-found: ignore
           retention-days: 7
+      # Kept on success too: the classes SlowestClassesFirst lists come from its timings.
       - uses: actions/upload-artifact@v6
-        if: failure()
+        if: always()
         with:
-          name: unit-trx
-          path: "**/*.trx"
+          name: unit-trx-${{ matrix.part }}
+          path: TestResults/unit/**/*.trx
+          if-no-files-found: ignore
+          retention-days: 30
 
   # Rust alert engine: tests, lints and formats the crates workspace, including the golden corpus
   # (tests/Parity/AlertEngineCorpus), the engine's normative spec. The corpus is frozen: a missing
@@ -321,6 +358,42 @@ jobs:
           cargo clippy --workspace --all-targets --all-features -- -D warnings
           cargo fmt --check -p nocturne-alerts-core -p nocturne-alerts-ffi
 
+  # The alert engine as a Swift package: the UniFFI bindings and static libraries for the Apple
+  # targets, assembled into an xcframework, then one corpus scenario replayed through the generated
+  # Swift. macOS, because xcodebuild and the Apple SDKs exist nowhere else.
+  alerts-swift:
+    needs: changes
+    if: needs.changes.outputs.alertsSwift == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          toolchain: stable
+      - name: Cache cargo
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            crates/target
+            !crates/target/swift
+          # Sources, not just the lockfile: see the alerts-ffi-parity job. The script rebuilds
+          # crates/target/swift, which would only duplicate every static library in the cache.
+          key: cargo-swift-${{ runner.os }}-${{ hashFiles('crates/Cargo.lock', 'crates/nocturne-alerts-*/**/*.rs', 'crates/**/Cargo.toml', 'crates/nocturne-alerts-ffi/scripts/build-xcframework.sh') }}
+      - name: Build the xcframework and Swift bindings
+        run: crates/nocturne-alerts-ffi/scripts/build-xcframework.sh
+      - name: Swift package tests
+        working-directory: crates/nocturne-alerts-ffi/swift
+        run: swift test
+      - name: Link the iOS Simulator slice
+        working-directory: crates/nocturne-alerts-ffi/swift
+        run: xcodebuild build-for-testing -scheme NocturneAlerts -destination 'generic/platform=iOS Simulator'
+      - name: Build against the iOS device slice
+        working-directory: crates/nocturne-alerts-ffi/swift
+        run: xcodebuild build -scheme NocturneAlerts -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
+
   # The desktop Companion's Tauri crate. Windows only: tauri-winrt-notification's `windows`
   # dependency does not compile elsewhere (see desktop-release.yml). generate_context! embeds
   # frontendDist at compile time, so an empty one stands in for the web build no test reads.
@@ -337,7 +410,9 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
-          toolchain: stable
+          # Pinned below 1.100: cargo-llvm-cov 0.9.1 reads Cargo 1.100's build-dir layout on Windows
+          # as an uninstrumented binary and fails the report ("no coverage data found").
+          toolchain: 1.99.1
           components: clippy, rustfmt, llvm-tools-preview
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
@@ -389,11 +464,30 @@ jobs:
         uses: actions/download-artifact@v5
         with:
           name: api-client
-          path: src/Web/packages/app/src/lib/api
+          path: src/Web/packages
+      # translator-merge.yml reads and writes catalogs with a vendored copy of the pofile Wuchale
+      # uses, since it installs nothing, and copies a few of Wuchale's loading rules. This keeps the
+      # copy identical to the installed one and fails on a Wuchale upgrade, so the rules are rechecked.
+      - name: Translator merge
+        if: ${{ !cancelled() }}
+        run: |
+          wuchale=$(node -p 'require("fs").realpathSync("node_modules/wuchale")')
+          installed=$(node -p 'require("module").createRequire(process.argv[1] + "/package.json").resolve("pofile")' "$wuchale")
+          cmp "$installed" ../../.github/scripts/vendor/pofile/po.js || {
+            echo "::error::Wuchale's pofile ($installed) differs from .github/scripts/vendor/pofile/po.js. Copy it there."
+            exit 1
+          }
+          version=$(node -p 'require(process.argv[1] + "/package.json").version' "$wuchale")
+          expected=$(node -p 'require("../../.github/scripts/translator-merge.cjs").WUCHALE_VERSION')
+          [ "$version" = "$expected" ] || {
+            echo "::error::Wuchale is $version; translator-merge.cjs copies the loading rules of $expected. Check itemKey and readCatalog against wuchale/dist/pofile.js and adapters.js, then update WUCHALE_VERSION."
+            exit 1
+          }
+          node --test ../../.github/scripts/translator-merge.test.cjs
       - name: Typecheck Svelte packages
         if: ${{ !cancelled() && steps.client.outcome == 'success' }}
         run: |
-          pnpm --filter @nightscout/glucose-chart --filter @nocturne/coach --filter @nocturne/ui --filter @nocturne/cms --filter @nocturne/desktop run check
+          pnpm --filter @nocturne/charts --filter @nocturne/coach --filter @nocturne/ui --filter @nocturne/cms --filter @nocturne/desktop run check
       - name: Typecheck app
         if: ${{ !cancelled() && steps.client.outcome == 'success' }}
         run: pnpm --filter @nocturne/app run check
@@ -420,6 +514,9 @@ jobs:
       - name: CMS unit tests
         if: ${{ !cancelled() && steps.client.outcome == 'success' }}
         run: pnpm --filter @nocturne/cms exec vitest run --coverage
+      - name: Charts unit tests
+        if: ${{ !cancelled() && steps.client.outcome == 'success' }}
+        run: pnpm --filter @nocturne/charts exec vitest run
       - name: Scalar plugin typecheck and unit tests
         if: ${{ !cancelled() }}
         run: |
@@ -458,6 +555,62 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The docs alert simulator runs the alert engine compiled to WebAssembly from crates/. This builds
+  # it as the portal build does and runs the simulator's condition trees through it
+  # (engine.wasm.test.ts), so a change to the simulator's tree builders or to the engine that makes
+  # them disagree fails here. web-static runs the same file without the engine, which skips it; a crates-only
+  # change runs no web-static, so this job runs for either filter.
+  portal-alerts-engine:
+    needs: changes
+    if: needs.changes.outputs.web == 'true' || needs.changes.outputs.crates == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: src/Web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: src/Web
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          targets: wasm32-unknown-unknown
+      # The key and paths of portal-pages.yml's WebAssembly build, so a pull request restores the
+      # cache main's portal deploy saved. Sources, not just the lockfile: see the alerts-ffi-parity job.
+      - name: Cache cargo
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            crates/target
+            src/Web/vendor/water-ui/target
+          key: cargo-wasm-${{ runner.os }}-${{ hashFiles('crates/Cargo.lock', 'crates/**/*.rs', 'crates/**/Cargo.toml') }}
+      # The build script installs the wasm-bindgen CLI that matches Cargo.lock into
+      # crates/target/tools when it is missing. The cache above misses on every crates change, so the
+      # CLI has its own key, which changes only with its version.
+      - name: wasm-bindgen version
+        id: wasm-bindgen
+        working-directory: crates
+        run: |
+          version=$(awk '$0 == "name = \"wasm-bindgen\"" { getline; gsub(/version = |"/, ""); print; exit }' Cargo.lock)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Cache the wasm-bindgen CLI
+        uses: actions/cache@v5
+        with:
+          path: crates/target/tools
+          key: wasm-bindgen-cli-${{ runner.os }}-${{ steps.wasm-bindgen.outputs.version }}
+      - name: Build the alert engine for WebAssembly
+        run: pnpm --filter @nocturne/portal run alerts-engine
+      - name: Simulator trees in the engine
+        env:
+          ALERTS_ENGINE_REQUIRED: "true"
+        run: |
+          pnpm --filter @nocturne/portal exec svelte-kit sync
+          pnpm --filter @nocturne/portal exec vitest run src/lib/components/docs/alert-simulator/engine.wasm.test.ts
+
   # Lints every user-facing string against the ASD-STE100 rules in .vale/styles/Nocturne (the
   # simple-english skill). wuchale extracts the strings from source into locales/en.po first, so the
   # check reads this commit's strings, not the catalog the sync job last committed. Errors fail.
@@ -482,20 +635,27 @@ jobs:
           curl -sSL "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_64-bit.tar.gz"             | sudo tar -xz -C /usr/local/bin vale
           vale --version
       - name: Lint UI copy
-        run: pnpm run lint:copy --min=error
+        run: pnpm run lint:copy --min=error --gate-docs
 
+  # Two runners, as the test processes are CPU-bound: run side by side on one runner they took as
+  # long as one after another. Each process starts its own PostgreSQL container (tests/Shared
+  # SharedPostgres), migrated once and cloned per fixture.
   integration-db:
+    name: integration-db (${{ matrix.part }})
     needs: [changes, build]
     if: needs.changes.outputs.dotnet == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [integration-projects, unit-projects]
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
       - uses: ./.github/actions/dotnet-build-output
-      # One PostgreSQL container per test process (tests/Shared SharedPostgres), migrated once
-      # and cloned per fixture; each project runs as its own process, in parallel.
-      - name: Integration tests (Infrastructure.Data, Connectors, API Postgres tests)
+      - name: Infrastructure.Data and Connectors integration projects
+        if: matrix.part == 'integration-projects'
         run: |
           set -euo pipefail
           sln="$RUNNER_TEMP/integration/integration.slnx"
@@ -510,8 +670,9 @@ jobs:
             --collect "XPlat Code Coverage" \
             --test-adapter-path .coverlet \
             --results-directory TestResults/integration \
-            || exit 1
-      - name: Integration tests (API unit project, real Postgres)
+            -- RunConfiguration.TreatNoTestsAsError=true
+      - name: API unit project, real Postgres
+        if: matrix.part == 'unit-projects'
         run: |
           dotnet test tests/Unit/Nocturne.API.Tests/Nocturne.API.Tests.csproj \
             --no-build \
@@ -520,27 +681,39 @@ jobs:
             --settings tests/coverage.runsettings \
             --collect "XPlat Code Coverage" \
             --test-adapter-path .coverlet \
-            --results-directory TestResults/integration
+            --results-directory TestResults/integration \
+            -- RunConfiguration.TreatNoTestsAsError=true
+      - name: Infrastructure.Data unit project, real Postgres
+        if: ${{ !cancelled() && matrix.part == 'unit-projects' }}
+        run: |
+          dotnet test tests/Unit/Nocturne.Infrastructure.Data.Tests/Nocturne.Infrastructure.Data.Tests.csproj \
+            --no-build \
+            --filter "Category=Integration" \
+            --logger "trx;LogFileName=integration-data-unit.trx" \
+            --settings tests/coverage.runsettings \
+            --collect "XPlat Code Coverage" \
+            --test-adapter-path .coverlet \
+            --results-directory TestResults/integration \
+            -- RunConfiguration.TreatNoTestsAsError=true
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: coverage-dotnet-integration
+          name: coverage-dotnet-integration-${{ matrix.part }}
           path: TestResults/integration/**/coverage.cobertura.xml
           if-no-files-found: ignore
           retention-days: 7
       - uses: actions/upload-artifact@v6
         if: failure()
         with:
-          name: integration-db-trx
+          name: integration-db-trx-${{ matrix.part }}
           path: "**/*.trx"
 
-  # The app's node unit suite and its browser component suite (vitest browser mode, headless
-  # chromium), both on the build job's generated client.
-  web-app-tests:
+  # The app's node unit suite, on the build job's generated client (coverage: see APP_COVERAGE).
+  web-app-unit:
     needs: [changes, build]
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: src/Web/packages/app
@@ -552,59 +725,156 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           name: api-client
-          path: src/Web/packages/app/src/lib/api
-      - uses: ./.github/actions/setup-playwright
-        with:
-          working-directory: src/Web/packages/app
+          path: src/Web/packages
       - name: App unit tests
         run: |
           node tools/ensure-check-deps.mjs
           pnpm exec svelte-kit sync
-          pnpm exec vitest --config vitest.config.ts --run --coverage
-      - name: App browser component tests
-        if: ${{ !cancelled() }}
-        run: pnpm exec vitest --config vitest.browser.config.ts --run --coverage
+          args=(--config vitest.config.ts --run)
+          [ "$APP_COVERAGE" = true ] && args+=(--coverage)
+          pnpm exec vitest "${args[@]}"
       - uses: actions/upload-artifact@v6
-        if: always()
+        if: always() && env.APP_COVERAGE == 'true'
         with:
-          name: coverage-web-app
+          name: coverage-web-app-unit
           path: src/Web/packages/app/coverage/*/cobertura-coverage.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The app's browser component suite (vitest browser mode, headless chromium), split by file across
+  # runners: one runner's Vite server is the bottleneck, so the suite scales out rather than up. Each
+  # shard uploads its raw istanbul coverage, which the coverage job merges before writing Cobertura:
+  # a file loads in several shards, and only the raw maps add up the branch arms each one hit.
+  web-app-browser:
+    name: web-app-browser (${{ matrix.shard }}/${{ matrix.total }})
+    needs: [changes, build]
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+        total: [4]
+    defaults:
+      run:
+        working-directory: src/Web/packages/app
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: src/Web
+      - uses: actions/download-artifact@v5
+        with:
+          name: api-client
+          path: src/Web/packages
+      - uses: ./.github/actions/setup-playwright
+        with:
+          working-directory: src/Web/packages/app
+      - name: App browser component tests
+        env:
+          SHARD: ${{ matrix.shard }}/${{ matrix.total }}
+        run: |
+          node tools/ensure-check-deps.mjs
+          pnpm exec svelte-kit sync
+          args=(--config vitest.browser.config.ts --run --shard="$SHARD")
+          [ "$APP_COVERAGE" = true ] && args+=(--coverage --coverage.reporter=json --coverage.reporter=text-summary)
+          pnpm exec vitest "${args[@]}"
+      - uses: actions/upload-artifact@v6
+        if: always() && env.APP_COVERAGE == 'true'
+        with:
+          name: coverage-web-app-browser-${{ matrix.shard }}-of-${{ matrix.total }}
+          path: src/Web/packages/app/coverage/browser/coverage-final.json
           if-no-files-found: ignore
           retention-days: 7
 
   # tests/Integration/Nocturne.API.Tests: the API in-process on a real port against its own
   # database on the shared Postgres container, plus the Nightscout parity and migration suites
-  # (their own Nightscout, MongoDB and mock containers).
+  # (their own Nightscout, MongoDB and mock containers). The suite is split across runners: each
+  # test carries a CiRunner trait from its xUnit collection (CiRunners in
+  # Infrastructure/CiRunners.cs, whose CiRunnerTests read the runner list below), so a shard that
+  # fails fails this job and the runners together run every test. Every blocking .NET run sets
+  # TreatNoTestsAsError: should xUnit fall back to its own framework, no test carries the trait,
+  # and a filter matching nothing would otherwise pass.
   integration-api:
+    name: integration-api (${{ matrix.runner }})
     needs: [changes, build]
     if: needs.changes.outputs.dotnet == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2]
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
       - uses: ./.github/actions/dotnet-build-output
       - name: API integration, parity and migration tests
+        env:
+          RUNNER_INDEX: ${{ matrix.runner }}
         run: |
+          set -euo pipefail
+          filter="CiRunner=$RUNNER_INDEX"
+          quarantined=$(tests/quarantine.sh exclude)
+          [ -z "$quarantined" ] || filter+="&$quarantined"
           dotnet test tests/Integration/Nocturne.API.Tests/Nocturne.API.Tests.csproj --no-build \
-            --filter "$(tests/quarantine.sh exclude)" \
+            --filter "$filter" \
             --logger "trx;LogFileName=integration-api.trx" \
-            --results-directory TestResults/integration-api
-      # tests/quarantine.txt: tests failing on a known product bug. Run so they stay visible, and
-      # never fail the job; a quarantined test that passes means its line can go.
+            --settings tests/coverage.runsettings \
+            --collect "XPlat Code Coverage" \
+            --test-adapter-path .coverlet \
+            --results-directory TestResults/integration-api \
+            -- RunConfiguration.TreatNoTestsAsError=true
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: coverage-dotnet-integration-api-${{ matrix.runner }}
+          path: TestResults/integration-api/**/coverage.cobertura.xml
+          if-no-files-found: ignore
+          retention-days: 7
+      # Kept on success too: its per-test start and end times are what the shards are balanced by
+      # (tests/README.md).
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: integration-api-trx-${{ matrix.runner }}
+          path: TestResults/integration-api/*.trx
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # tests/quarantine.txt: tests failing on a known product bug. Run so they stay visible, and never
+  # fail: neither tests-passed nor coverage needs this job, and a quarantined test that passes means
+  # its line can go. A job of its own, as its process starts the same containers and hosts as a shard.
+  integration-api-quarantine:
+    needs: [changes, build]
+    if: needs.changes.outputs.dotnet == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-dotnet
+      - uses: ./.github/actions/dotnet-build-output
       - name: Quarantined tests (non-blocking)
-        if: ${{ !cancelled() }}
         continue-on-error: true
         run: |
+          set -euo pipefail
+          filter=$(tests/quarantine.sh include)
+          if [ -z "$filter" ]; then
+            echo "No test is quarantined."
+            exit 0
+          fi
           dotnet test tests/Integration/Nocturne.API.Tests/Nocturne.API.Tests.csproj --no-build \
-            --filter "$(tests/quarantine.sh include)" \
+            --filter "$filter" \
             --logger "trx;LogFileName=integration-api-quarantine.trx" \
             --results-directory TestResults/integration-api-quarantine
       - uses: actions/upload-artifact@v6
-        if: failure()
+        if: always()
         with:
-          name: integration-api-trx
-          path: "**/*.trx"
+          name: integration-api-quarantine-trx
+          path: TestResults/integration-api-quarantine/*.trx
+          if-no-files-found: ignore
+          retention-days: 30
 
   # The production API and web images, built once here (never pulled) for e2e and
   # migration-upgrade, which load them from artifacts. It starts beside `build` rather than after
@@ -741,10 +1011,11 @@ jobs:
           retention-days: 7
 
   # Merges the coverage every job above uploaded, writes the summary, posts it as the pull
-  # request's sticky comment, and applies the patch coverage gate. A fork's pull request runs with
+  # request's sticky comment, and applies the patch coverage gate. A pull request has no app
+  # coverage (see APP_COVERAGE), so neither its table nor its gate covers the app. A fork's pull request runs with
   # a read-only token, so its comment is posted by coverage-comment.yml from the uploaded report.
   coverage:
-    needs: [changes, unit, integration-db, web-static, web-app-tests, desktop-rust]
+    needs: [changes, unit, integration-db, integration-api, web-static, web-app-unit, web-app-browser, desktop-rust]
     if: >-
       ${{ !cancelled() && (needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.web == 'true'
       || needs.changes.outputs.desktop == 'true') }}
@@ -767,15 +1038,51 @@ jobs:
         with:
           node-version: "24"
           check-latest: true
+      # A lone matching artifact (an app-only pull request uploads only coverage-web-packages) is
+      # extracted straight into coverage-input, without its coverage-<name> folder, so the Cobertura
+      # globs below find each family by its file name at any depth rather than by that folder.
       - uses: actions/download-artifact@v5
         with:
           pattern: coverage-*
           path: coverage-input
-      - name: Merge the .NET reports
+      - uses: ./.github/actions/setup-pnpm
+        if: env.APP_COVERAGE == 'true'
+        with:
+          install: src/Web
+      # Without every shard's report the app is reported as incomplete, not as a lower figure. A
+      # shard's artifact is named <shard>-of-<total>, so any one that arrived gives the total.
+      - name: Merge the app's browser shards
+        id: app-browser
+        if: env.APP_COVERAGE == 'true'
+        working-directory: src/Web/packages/app
         run: |
           set -euo pipefail
           shopt -s globstar nullglob
-          reports=(coverage-input/coverage-dotnet-*/**/coverage.cobertura.xml)
+          dirs=("$GITHUB_WORKSPACE"/coverage-input/coverage-web-app-browser-*-of-*)
+          shards=("$GITHUB_WORKSPACE"/coverage-input/coverage-web-app-browser-*-of-*/**/coverage-final.json)
+          out="$GITHUB_WORKSPACE/coverage-input/coverage-web-app-browser/browser"
+          if [ ${#dirs[@]} -gt 0 ]; then
+            node tools/merge-coverage.mjs "$out" "${dirs[0]##*-of-}" "${shards[@]}"
+          else
+            echo "::warning::No browser shard uploaded coverage, so the app's coverage is incomplete."
+          fi
+          [ -f "$out/cobertura-coverage.xml" ] || echo "incomplete=true" >> "$GITHUB_OUTPUT"
+      - name: Merge the .NET reports
+        env:
+          DOTNET_TESTED: ${{ needs.changes.outputs.dotnet }}
+        run: |
+          set -euo pipefail
+          shopt -s globstar nullglob
+          # One report per .NET matrix entry; a missing one leaves the .NET figures short.
+          if [ "$DOTNET_TESTED" = true ]; then
+            for name in unit-api unit-others integration-integration-projects integration-unit-projects \
+                        integration-api-1 integration-api-2; do
+              found=(coverage-input/coverage-dotnet-"$name"/**/coverage.cobertura.xml)
+              [ ${#found[@]} -gt 0 ] \
+                || echo "::warning::coverage-dotnet-$name did not arrive, so the .NET coverage is incomplete."
+            done
+          fi
+          reports=(coverage-input/**/coverage.cobertura.xml)
           if [ ${#reports[@]} -eq 0 ]; then
             echo "No .NET coverage in this run."
             exit 0
@@ -796,17 +1103,22 @@ jobs:
           if [ -n "$run_id" ]; then
             gh run download "$run_id" --name coverage-baseline --dir baseline || echo "No baseline in run $run_id"
           fi
+      - name: Report script tests
+        run: node --test .github/scripts/coverage-report.test.mjs
       - name: Report
         id: report
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          APP_INCOMPLETE: ${{ steps.app-browser.outputs.incomplete }}
         run: |
           set -o pipefail
-          args=(--reports 'coverage-merged/Cobertura.xml,coverage-input/coverage-web-*/**/cobertura-coverage.xml,coverage-input/coverage-rust-*/**/cobertura.xml'
+          args=(--reports 'coverage-merged/Cobertura.xml,coverage-input/**/cobertura-coverage.xml,coverage-input/**/cobertura.xml'
                 --threshold "$COVERAGE_PATCH_THRESHOLD"
                 --out-markdown coverage.md --out-json coverage-summary.json)
           [ -f baseline/coverage-summary.json ] && args+=(--baseline baseline/coverage-summary.json)
           [ -n "$BASE_SHA" ] && args+=(--base "$BASE_SHA")
+          [ "$APP_COVERAGE" = true ] || args+=(--unmeasured app)
+          [ "$APP_INCOMPLETE" = true ] && args+=(--incomplete app)
           status=0
           node .github/scripts/coverage-report.mjs "${args[@]}" > /dev/null || status=$?
           cat coverage.md >> "$GITHUB_STEP_SUMMARY"
@@ -933,9 +1245,9 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           name: api-client
-          path: src/Web/packages/app/src/lib/api
+          path: src/Web/packages
       - name: Filter spec to SDK endpoints (V4 + OAuth)
-        run: node sdk/filter-v4-spec.js src/Web/packages/app/src/lib/api/generated/openapi.json sdk/openapi-v4.json
+        run: node sdk/filter-v4-spec.js src/Web/packages/api-client/src/openapi.json sdk/openapi-v4.json
       - name: Generate Java SDK
         uses: docker://openapitools/openapi-generator-cli:v7.21.0
         with:
@@ -948,6 +1260,24 @@ jobs:
       - name: Verify models tolerate unknown fields and enum values
         run: bash sdk/verify-tolerant-java-models.sh sdk/java/out
 
+  # The machine-wide slots scripts/test-gate.sh takes (scripts/lib/slots.sh). Agents run them in
+  # Git Bash on Windows, where every fork is far slower.
+  slots:
+    needs: changes
+    if: needs.changes.outputs.slots == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 20 || 5 }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash scripts/lib/slots.test.sh
+
   # The single check to require on the branch: green when every job it needs passed or was
   # skipped for want of relevant changes.
   tests-passed:
@@ -956,9 +1286,12 @@ jobs:
       - build
       - unit
       - alerts-ffi-parity
+      - alerts-swift
       - desktop-rust
       - web-static
-      - web-app-tests
+      - portal-alerts-engine
+      - web-app-unit
+      - web-app-browser
       - ui-copy
       - integration-db
       - integration-api
@@ -967,6 +1300,7 @@ jobs:
       - migration-upgrade
       - compose-bundle-drift
       - sdk-tolerant-models
+      - slots
       - coverage
     if: always()
     runs-on: ubuntu-latest

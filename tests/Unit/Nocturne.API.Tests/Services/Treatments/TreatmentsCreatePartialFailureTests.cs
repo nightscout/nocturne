@@ -49,6 +49,7 @@ public class TreatmentsCreatePartialFailureTests
             Mock.Of<IBolusCalculationRepository>(),
             Mock.Of<IProfileActivationRepository>(),
             Mock.Of<IStateSpanService>(),
+            new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);
 
         var service = new TreatmentService(
@@ -95,6 +96,20 @@ public class TreatmentsCreatePartialFailureTests
         body.GetProperty("status").GetInt32().Should().Be(500);
         body.GetProperty("message").GetString().Should().Be("Mongo Error");
         body.GetProperty("description").GetString().Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public async Task Post_WhenATreatmentHitsADefect_LeavesItToTheExceptionHandlerInsteadOfAnsweringAPartialBatch()
+    {
+        var defect = new InvalidOperationException("a second operation was started on this context");
+        _decomposer
+            .Setup(d => d.DecomposeAsync(
+                It.Is<Treatment>(t => t.Notes == "second"), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(defect);
+
+        var act = () => _controller.CreateTreatments(Batch());
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(defect);
     }
 
     [Fact]

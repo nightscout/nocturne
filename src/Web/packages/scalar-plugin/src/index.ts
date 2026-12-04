@@ -4,6 +4,7 @@ import Callout, { CALLOUT_TYPES, type CalloutType } from './components/Callout.s
 import Diagram from './components/Diagram.svelte';
 import ResourceList from './components/ResourceList.svelte';
 import ScopeTable from './components/ScopeTable.svelte';
+import layout from './layout.css?inline';
 
 type MarkdownHook = (context: { element: HTMLElement; source: string; signal: AbortSignal }) => void | (() => void);
 
@@ -71,4 +72,18 @@ const markdown: MarkdownHook = ({ element, source }) => {
   };
 };
 
-export default () => ({ name: 'nocturne', extensions: [], markdown });
+const LAYOUT_STYLE_ID = 'nocturne-scalar-layout';
+
+/** The plugin is the one asset both reference pages load, so it carries the layout fixes. */
+function addLayoutStyle() {
+  if (document.getElementById(LAYOUT_STYLE_ID)) return;
+  const style = document.createElement('style');
+  style.id = LAYOUT_STYLE_ID;
+  style.textContent = layout;
+  document.head.appendChild(style);
+}
+
+export default () => {
+  addLayoutStyle();
+  return { name: 'nocturne', extensions: [], markdown };
+};

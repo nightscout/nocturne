@@ -14,6 +14,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Alerts;
@@ -38,9 +39,9 @@ public class AlertSweepJobAutoResolveTests
     private async Task SweepAsync()
     {
         var rule = new AlertRuleSnapshot(
-            Guid.NewGuid(), Tenant, "rule", AlertConditionType.Threshold, """{"direction":"below","value":70}""",
+            Guid.NewGuid(), Tenant, "rule", AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""",
             AlertRuleSeverity.Warning, "{}", 0, AutoResolveEnabled: true,
-            AutoResolveParams: """{"type":"signal_loss","signal_loss":{"timeout_minutes":30}}""");
+            AutoResolveParams: """{"schema_version":2,"type":"signal_loss","signal_loss":{"timeout_minutes":30}}""");
 
         var repository = AlertSweepRuns.Repository(Tenant, () => _anySourceLastReadingAt);
         repository
@@ -76,8 +77,7 @@ public class AlertSweepJobAutoResolveTests
         services.AddSingleton(enricher.Object);
         services.AddSingleton(engine.Object);
         services.AddSingleton(Mock.Of<IExcursionResolutionHandler>());
-        services.AddScoped<ITenantAccessor>(_ => Mock.Of<ITenantAccessor>());
-        services.AddScoped<IAuditContext, AuditContext>();
+        services.AddSweepServices();
 
         await using var provider = services.BuildServiceProvider();
         await new AlertSweepJob(NullLogger<AlertSweepJob>.Instance).RunAsync(provider, Tenant, new DateTimeOffset(Now));

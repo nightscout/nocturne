@@ -1,0 +1,357 @@
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Legacy;
+using Nocturne.API.Services.Legacy.Socket;
+using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
+
+namespace Nocturne.API.Tests.Services.Legacy.Socket;
+
+/// <summary>Upstream v15.0.9's treatment <c>dbAdd</c> dedup, read from the domain's stored treatments.</summary>
+[Trait("Category", "Unit")]
+public class TreatmentSocketCollectionTests
+{
+    private const string At = "2026-12-03T04:00:00.000Z";
+    private const string StoredId = "5f0c00000000000000000001";
+    private const string SentId = "5f0c00000000000000000002";
+    private static readonly long T0 = DateTimeOffset.Parse(At).ToUnixTimeMilliseconds();
+
+    private readonly Mock<ITreatmentService> _treatments = new();
+    private readonly List<Treatment> _created = [];
+    private readonly TreatmentSocketCollection _collection;
+    private List<Treatment> _window = [];
+    private List<Treatment> _deleted = [];
+
+    public TreatmentSocketCollectionTests()
+    {
+        _treatments
+            .Setup(t => t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _window);
+        _treatments
+            .Setup(t => t.QueryTreatmentsAsync(It.IsAny<TreatmentQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _deleted);
+        _treatments
+            .Setup(t => t.CreateTreatmentsAsync(
+                It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Treatment> sent, WriteOrigin _, CancellationToken _) =>
+            {
+                var batch = sent.ToList();
+                _created.AddRange(batch);
+                return new BulkWrite<Treatment>(batch, 0);
+            });
+        _treatments
+            .Setup(t => t.UpdateTreatmentAsync(It.IsAny<string>(), It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, Treatment moved, CancellationToken _) => moved);
+
+        _collection = new TreatmentSocketCollection(
+            _treatments.Object,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance));
+    }
+
+    private Task<IReadOnlyList<LegacySocketStored>> Add(string json) =>
+        _collection.AddAsync(JsonNode.Parse(json)!.AsObject(), CancellationToken.None);
+
+    private static Treatment Stored(
+        string id, long mills, string eventType, double? insulin = null, double? carbs = null,
+        string? syncIdentifier = null, string? nsClientId = null) =>
+        new()
+        {
+            Id = id,
+            Mills = mills,
+            EventType = eventType,
+            Insulin = insulin,
+            Carbs = carbs,
+            SyncIdentifier = syncIdentifier,
+            AdditionalProperties = nsClientId is null ? null : new() { [TreatmentClientId.NsClientIdField] = nsClientId },
+        };
+
+    [Fact]
+    public async Task A_resend_with_the_same_NSCLIENT_ID_in_the_window_matches_the_stored_treatment()
+    {
+        _window = [Stored(StoredId, T0 + 1500, "Correction Bolus", insulin: 2, nsClientId: "n1")];
+
+        var answer = await Add($$"""{"created_at":"{{At}}","eventType":"Correction Bolus","insulin":1,"NSCLIENT_ID":"n1"}""");
+
+        answer.Should().ContainSingle().Which.Should().Match<LegacySocketStored>(
+            stored => !stored.Written && stored.Document["_id"]!.GetValue<string>() == StoredId);
+        _created.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Upstream finds an <c>NSCLIENT_ID</c> anywhere; the seam reads it only within the window, so a
+    /// re-send whose time moved further than that is stored again.
+    /// </summary>
+    [Fact]
+    public async Task An_NSCLIENT_ID_is_matched_only_within_the_window_around_the_new_treatments_time()
+    {
+        var answer = await Add($$"""{"created_at":"{{At}}","eventType":"Note","NSCLIENT_ID":"n1"}""");
+
+        _treatments.Verify(t => t.GetTreatmentsByRangeAsync(
+            T0 - TreatmentSocketCollection.SimilarWindowMills, T0 + TreatmentSocketCollection.SimilarWindowMills,
+            It.IsAny<CancellationToken>()), Times.Once);
+        answer.Should().ContainSingle().Which.Written.Should().BeTrue();
+        TreatmentClientId.NsClientIdOf(_created.Single()).Should().Be("n1");
+    }
+
+    [Fact]
+    public async Task A_treatment_that_names_no_client_id_matches_one_at_its_time_and_event_type_that_names_none()
+    {
+        _window = [Stored("s", T0, "Note", insulin: 5)];
+
+        var answer = await Add($$"""{"created_at":"{{At}}","eventType":"Note","insulin":1}""");
+
+        answer.Should().ContainSingle().Which.Written.Should().BeFalse();
+        _created.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_treatment_that_names_no_client_id_does_not_match_one_that_names_one()
+    {
+        _window = [Stored("s", T0, "Note", insulin: 5, syncIdentifier: "x")];
+
+        await Add($$"""{"created_at":"{{At}}","eventType":"Note","insulin":1}""");
+
+        _created.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("a", false)]
+    [InlineData("b", true)]
+    public async Task A_treatment_that_names_a_client_id_matches_only_one_with_the_same(string storedId, bool stores)
+    {
+        _window = [Stored("s", T0, "Note", insulin: 5, syncIdentifier: storedId)];
+
+        await Add($$"""{"created_at":"{{At}}","eventType":"Note","insulin":1,"syncIdentifier":"a"}""");
+
+        _created.Should().HaveCount(stores ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task A_similar_treatment_in_the_window_is_matched_and_takes_the_new_time()
+    {
+        _window = [Stored("s", T0 - 1000, "Meal Bolus", insulin: 2, carbs: 20)];
+
+        var answer = await Add($$"""{"created_at":"{{At}}","eventType":"Meal Bolus","insulin":2,"carbs":20}""");
+
+        answer.Should().ContainSingle().Which.Written.Should().BeFalse();
+        _treatments.Verify(t => t.UpdateTreatmentAsync(
+            "s", It.Is<Treatment>(moved => moved.Mills == T0), It.IsAny<CancellationToken>()), Times.Once);
+        _created.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_duration_the_new_treatment_does_not_send_is_not_compared()
+    {
+        var stored = Stored("s", T0 - 1000, "Temp Basal", insulin: 1);
+        stored.Absolute = 1;
+        stored.Duration = 120;
+        _window = [stored];
+
+        await Add($$"""{"created_at":"{{At}}","eventType":"Temp Basal","insulin":1,"absolute":1}""");
+
+        _created.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_treatment_whose_amount_differs_is_not_similar()
+    {
+        _window = [Stored("s", T0 - 1000, "Meal Bolus", carbs: 20)];
+
+        await Add($$"""{"created_at":"{{At}}","eventType":"Meal Bolus","carbs":30}""");
+
+        _created.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_treatment_the_user_deleted_blocks_its_resend()
+    {
+        _deleted = [Stored("s", T0, "Note", nsClientId: "n1")];
+        _treatments.Setup(t => t.IsTreatmentDeletedByUserAsync("s", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var answer = await Add($$"""{"created_at":"{{At}}","eventType":"Note","NSCLIENT_ID":"n1"}""");
+
+        answer.Should().BeEmpty();
+        _created.Should().BeEmpty();
+        _treatments.Verify(t => t.QueryTreatmentsAsync(
+            It.Is<TreatmentQuery>(query => query.Find!.Contains("find[isValid]=false")), It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public async Task A_deleted_treatment_the_user_did_not_delete_does_not_block_a_resend()
+    {
+        _deleted = [Stored("s", T0, "Note", nsClientId: "n1")];
+
+        await Add($$"""{"created_at":"{{At}}","eventType":"Note","NSCLIENT_ID":"n1"}""");
+
+        _created.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_treatment_whose_id_is_already_stored_stores_nothing()
+    {
+        _treatments.Setup(t => t.GetTreatmentByIdAsync("known", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Stored("known", T0 - 60_000, "Note"));
+
+        var answer = await Add($$"""{"_id":"known","created_at":"{{At}}","eventType":"Note"}""");
+
+        answer.Should().BeEmpty();
+        _created.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_new_treatment_with_an_id_is_stored_under_it()
+    {
+        var answer = await Add($$"""{"_id":"{{SentId}}","created_at":"{{At}}","eventType":"Note"}""");
+
+        _created.Single().Id.Should().Be(SentId);
+        answer.Single().Document["_id"]!.GetValue<string>().Should().Be(SentId);
+    }
+
+    [Fact]
+    public async Task A_new_treatment_without_an_id_is_stored_under_a_fresh_ObjectId()
+    {
+        var answer = await Add($$"""{"created_at":"{{At}}","eventType":"Note"}""");
+
+        _created.Single().Id.Should().MatchRegex("^[0-9a-f]{24}$");
+        answer.Should().ContainSingle().Which.Written.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_treatment_the_domain_refuses_stores_nothing()
+    {
+        _treatments
+            .Setup(t => t.CreateTreatmentsAsync(
+                It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TreatmentRefusedException("refused", new InvalidOperationException()));
+
+        var answer = await Add($$"""{"created_at":"{{At}}","eventType":"Note"}""");
+
+        answer.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_update_reads_the_stored_treatment_whole_and_answers_with_it_as_v1_serves_it()
+    {
+        var stored = Stored(StoredId, T0, "Note");
+        stored.DataSource = "loop-connector";
+        _treatments.Setup(t => t.GetTreatmentByIdAsync(StoredId, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        _window = [stored];
+
+        var found = await _collection.FindAsync(StoredId, CancellationToken.None);
+        var matched = await Add($$"""{"created_at":"{{At}}","eventType":"Note"}""");
+
+        found!["data_source"]!.GetValue<string>().Should().Be("loop-connector");
+        matched.Single().Document.ContainsKey("data_source").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_treatment_whose_batch_fails_stores_nothing()
+    {
+        _treatments
+            .Setup(t => t.CreateTreatmentsAsync(
+                It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TreatmentBatchFailedException([], 0, 1, false, new InvalidOperationException()));
+
+        (await Add($$"""{"created_at":"{{At}}","eventType":"Note"}""")).Should().BeEmpty();
+    }
+
+    public static TheoryData<BulkWrite<Treatment>> WritesThatStoredNothing() =>
+    [
+        new BulkWrite<Treatment>([new Treatment { Id = StoredId }], 1),
+        new BulkWrite<Treatment>([new Treatment { Id = StoredId }], 0)
+        {
+            Rejected = [new BulkWriteRejection<Treatment>(0, new Treatment(), "refused")],
+        },
+    ];
+
+    [Theory]
+    [MemberData(nameof(WritesThatStoredNothing))]
+    public async Task A_create_that_skipped_or_rejected_the_treatment_answers_nothing(BulkWrite<Treatment> write)
+    {
+        _treatments
+            .Setup(t => t.CreateTreatmentsAsync(
+                It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(write);
+
+        (await Add($$"""{"created_at":"{{At}}","eventType":"Note"}""")).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_deleted_treatment_is_looked_for_within_the_window()
+    {
+        await Add($$"""{"created_at":"{{At}}","eventType":"Note"}""");
+
+        _treatments.Verify(t => t.QueryTreatmentsAsync(
+            It.Is<TreatmentQuery>(query =>
+                query.Find!.Contains("find[created_at][$gte]=" + Uri.EscapeDataString("2026-12-03T03:59:58.000Z"))
+                && query.Find.Contains("find[created_at][$lte]=" + Uri.EscapeDataString("2026-12-03T04:00:02.000Z"))),
+            It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public async Task A_treatment_the_user_deleted_that_is_only_similar_blocks_its_resend()
+    {
+        _deleted = [Stored("s", T0 - 1000, "Meal Bolus", carbs: 20)];
+        _treatments.Setup(t => t.IsTreatmentDeletedByUserAsync("s", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        (await Add($$"""{"created_at":"{{At}}","eventType":"Meal Bolus","carbs":20}""")).Should().BeEmpty();
+        _created.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(2000, "Meal Bolus", false)]
+    [InlineData(2001, "Meal Bolus", true)]
+    [InlineData(1000, "Carb Correction", true)]
+    public async Task A_similar_treatment_is_within_two_seconds_and_of_the_same_event_type(
+        long apart, string eventType, bool stores)
+    {
+        _window = [Stored("s", T0 - apart, eventType, carbs: 20)];
+
+        await Add($$"""{"created_at":"{{At}}","eventType":"Meal Bolus","carbs":20}""");
+
+        _created.Should().HaveCount(stores ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData("\"carbs\":0", false)]
+    [InlineData("\"percent\":-50", true)]
+    [InlineData("\"duration\":30", true)]
+    public async Task A_similar_treatment_has_each_nonzero_amount_the_new_one_sends(string amount, bool stores)
+    {
+        var stored = Stored("s", T0 - 1000, "Temp Basal", carbs: 20);
+        stored.Percent = -20;
+        stored.Duration = 60;
+        _window = [stored];
+
+        await Add($$"""{"created_at":"{{At}}","eventType":"Temp Basal",{{amount}}}""");
+
+        _created.Should().HaveCount(stores ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task An_update_saves_the_record_under_the_id_it_names()
+    {
+        var replaced = await _collection.ReplaceAsync(
+            StoredId,
+            JsonNode.Parse($$"""{"_id":"{{SentId}}","created_at":"{{At}}","eventType":"Note"}""")!.AsObject(),
+            CancellationToken.None);
+
+        replaced.Should().BeTrue();
+        _treatments.Verify(t => t.UpdateTreatmentAsync(
+            StoredId, It.Is<Treatment>(record => record.Id == StoredId), It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public async Task An_update_the_domain_refuses_is_reported()
+    {
+        _treatments
+            .Setup(t => t.UpdateTreatmentAsync(It.IsAny<string>(), It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TreatmentRefusedException("refused", new InvalidOperationException()));
+
+        var replaced = await _collection.ReplaceAsync(
+            "s", JsonNode.Parse($$"""{"created_at":"{{At}}","eventType":"Note"}""")!.AsObject(), CancellationToken.None);
+
+        replaced.Should().BeFalse();
+    }
+}

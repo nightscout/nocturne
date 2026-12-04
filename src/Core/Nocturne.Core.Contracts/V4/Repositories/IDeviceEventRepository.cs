@@ -103,8 +103,24 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
     Task<IReadOnlyList<DeviceEvent>> GetAllCopiesAsync(
         DateTime from, DateTime to, IReadOnlyCollection<DeviceEventType> eventTypes, CancellationToken ct = default);
 
+    /// <summary>
+    /// <see cref="IPumpSnapshotRepository.GetArrivalsAsync"/> for the events of <paramref name="eventTypes"/> a
+    /// treatment was decomposed into, which carry its correlation id and legacy id, the copies deduplication
+    /// hides included.
+    /// </summary>
+    Task<IReadOnlyList<StoredArrival>> GetDecomposedArrivalsAsync(
+        DateTime from, DateTime? storedAfter, IReadOnlyCollection<DeviceEventType> eventTypes, int count,
+        CancellationToken ct = default);
+
     /// <summary>The events with <paramref name="ids"/>, deleted ones included, in no particular order.</summary>
     Task<IReadOnlyList<DeviceEvent>> GetIncludingDeletedAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+
+    /// <summary>
+    /// The first <paramref name="limit"/> events of <paramref name="eventTypes"/> in [<paramref name="from"/>,
+    /// <paramref name="to"/>), oldest first, the copies deduplication hides left out as <see cref="GetAsync"/> leaves them.
+    /// </summary>
+    Task<IReadOnlyList<DeviceEvent>> GetOfTypesAsync(
+        DateTime from, DateTime to, IReadOnlyCollection<DeviceEventType> eventTypes, int limit, CancellationToken ct = default);
 
     /// <summary>
     /// The events of <paramref name="eventTypes"/> in [<paramref name="from"/>, <paramref name="to"/>)
@@ -118,7 +134,9 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
     /// </summary>
     /// <remarks>Used by connectors to resume per-source sync without re-fetching already-stored data.</remarks>
     /// <param name="source">Optional data source filter. Pass <c>null</c> to search across all sources.</param>
-    Task<DateTime?> GetLatestTimestampAsync(string? source = null, CancellationToken ct = default);
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
+    /// <param name="ct">Cancels the read.</param>
+    Task<DateTime?> GetLatestTimestampAsync(string? source, DateTime notAfter, CancellationToken ct = default);
 
     /// <summary>Retrieve all <see cref="DeviceEvent"/> records sharing the same correlation identifier.</summary>
     /// <param name="correlationId">Correlation ID linking related records.</param>

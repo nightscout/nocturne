@@ -2,9 +2,9 @@
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
   import { findNearbyEntries } from "./engine/nearby-entries";
   import type { Snippet } from "svelte";
-  import type { TransformedChartData } from "#lib/utils/chart-data-transform.js";
+  import type { TransformedChartData } from "@nocturne/charts/core";
   import type { PredictionData } from "#lib/api/predictions.remote.js";
-  import type { GlucoseChartContext, LegendState } from "./chart-context.svelte";
+  import type { GlucoseChartContext, LegendState } from "@nocturne/charts";
   import type { EntryRecord } from "#lib/constants/entry-categories.js";
   import {
     createChartDataEngine,
@@ -19,22 +19,13 @@
     chartShowPoints,
     chartAreaMode,
     chartAreaOpacity,
+    predictionDisplayMode,
+    predictionEnabled,
   } from "#lib/stores/appearance-store.svelte.js";
 
   // Shell & tracks
   import GlucoseChartShell from "./GlucoseChartShell.svelte";
-  import BasalTrack from "./tracks/BasalTrack.svelte";
-  import SwimLaneTrack from "./tracks/SwimLaneTrack.svelte";
-  import ThresholdRules from "./tracks/ThresholdRules.svelte";
-  import GlucoseTrack from "./tracks/GlucoseTrack.svelte";
-  import PredictionTrack from "./tracks/PredictionTrack.svelte";
-  import IobCobTrack from "./tracks/IobCobTrack.svelte";
-  import DeviceEventMarkers from "./markers/DeviceEventMarkers.svelte";
-  import SystemEventMarkers from "./markers/SystemEventMarkers.svelte";
-  import TrackerMarkers from "./markers/TrackerMarkers.svelte";
-  import BgCheckMarkers from "./markers/BgCheckMarkers.svelte";
-  import ChartHighlight from "./tracks/ChartHighlight.svelte";
-  import ChartTooltip from "./ChartTooltip.svelte";
+  import { BasalTrack, SwimLaneTrack, ThresholdRules, TemporaryTargetTrack, GlucoseTrack, PredictionTrack, IobCobTrack, DeviceEventMarkers, SystemEventMarkers, TrackerMarkers, BgCheckMarkers, ChartHighlight, ChartTooltip } from "@nocturne/charts";
   import { openDayInReview } from "./day-in-review";
 
   import ChartEntryActions from "./ChartEntryActions.svelte";
@@ -98,6 +89,7 @@
         () => engine.glucoseData,
         {
           iobData: () => engine.iobData,
+          noInsulinActionTime: () => engine.noInsulinActionTime,
           cobData: () => engine.cobData,
           basalData: () => engine.basalData,
         },
@@ -157,6 +149,7 @@
     <BasalTrack />
     <SwimLaneTrack />
     <ThresholdRules />
+    <TemporaryTargetTrack />
     <GlucoseTrack
       lineColorMode={chartLineColorMode.current}
       lineColor={chartLineColor.current}
@@ -168,7 +161,7 @@
     />
     <BgCheckMarkers />
     {#if enablePredictions !== false}
-      <PredictionTrack />
+      <PredictionTrack displayMode={predictionDisplayMode.current} enabled={predictionEnabled.current} />
     {/if}
     <IobCobTrack
       onMarkerClick={enableInspection ? handleMarkerClick : undefined}
@@ -205,6 +198,7 @@
         highThreshold={engine.thresholds.high}
         lowThreshold={engine.thresholds.low}
         iob={inspection.context.iob}
+        noInsulinActionTime={inspection.context.noInsulinActionTime}
         cob={inspection.context.cob}
         basalRate={inspection.context.basalRate}
         scheduledBasalRate={inspection.context.scheduledBasalRate}
@@ -234,6 +228,7 @@
         profileName={inspection.context.profileName}
         activityStates={inspection.context.activityStates}
         iob={inspection.context.iob}
+        noInsulinActionTime={inspection.context.noInsulinActionTime}
         isStaleBasal={inspection.context.isStaleBasal}
         dataSource={inspection.context.dataSource}
         glucoseData={engine.glucoseData}
@@ -260,6 +255,7 @@
         carbMealPeriod={inspection.context.nearbyCarbs?.mealPeriod}
         carbDataSource={inspection.context.nearbyCarbs?.dataSource}
         iob={inspection.context.iob}
+        noInsulinActionTime={inspection.context.noInsulinActionTime}
         cob={inspection.context.cob}
         glucoseValue={inspection.glucosePoint.sgv}
         glucoseData={engine.glucoseData}

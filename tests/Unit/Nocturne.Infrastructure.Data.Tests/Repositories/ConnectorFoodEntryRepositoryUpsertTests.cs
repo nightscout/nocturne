@@ -151,6 +151,42 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
         _written.Should().Equal(typeof(Food));
     }
 
+    private async Task BlockFoodAsync(string externalKey)
+    {
+        _context.RecreationBlocks.Add(new RecreationBlockEntity
+        {
+            TenantId = TenantId,
+            RecordTable = _context.Model.FindEntityType(typeof(FoodEntity))!.GetTableName()!,
+            KeyKind = RecreationBlockKind.ExternalKey,
+            Key = externalKey,
+            DeletedAt = DateTime.UtcNow,
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+    }
+
+    [Fact]
+    public async Task AFoodWhoseRowWasErased_IsNotWrittenAgainAndTheEntryIsNotLinkedToIt()
+    {
+        await BlockFoodAsync($"{Source}|food-1");
+
+        await _repository.UpsertAsync([Import()]);
+
+        (await _context.Foods.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
+        (await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync()).FoodId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ABlockOfAnotherSourcesFood_HoldsNothing()
+    {
+        await BlockFoodAsync("cronometer-connector|food-1");
+
+        await _repository.UpsertAsync([Import()]);
+
+        (await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync()).FoodId
+            .Should().Be((await _context.Foods.AsNoTracking().SingleAsync()).Id);
+    }
+
     [Fact]
     public async Task AFoodTheUserDeleted_StaysDeletedAndTheEntryIsNotLinkedToIt()
     {

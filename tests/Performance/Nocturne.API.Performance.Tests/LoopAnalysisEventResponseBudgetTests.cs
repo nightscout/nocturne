@@ -24,9 +24,17 @@ public class LoopAnalysisEventResponseBudgetTests(ITestOutputHelper output)
     private const long Day = 24 * 60 * Minute;
     private static readonly TimeZoneInfo Zone = TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney");
 
-    [Fact]
+    /// <param name="excursions">
+    /// Instead: the starts of lows and highs (a low a day at 03:00), all other highs, and a
+    /// minutes-since-meal condition, over the longest window before the event.
+    /// </param>
+    /// <param name="sixGroups">Instead: six groups, the most a custom report asks for, over the longest window both ways.</param>
+    [Theory]
     [Trait("Category", "Performance")]
-    public void NinetyDaysOfMealsAndRises_ComputeWithinBudget()
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void NinetyDaysOfMealsAndRises_ComputeWithinBudget(bool excursions, bool sixGroups)
     {
         var to = new DateTimeOffset(2024, 9, 1, 0, 0, 0, TimeSpan.FromHours(10)).ToUnixTimeMilliseconds();
         var from = to - 90 * Day;
@@ -47,7 +55,8 @@ public class LoopAnalysisEventResponseBudgetTests(ITestOutputHelper output)
                 Origin = TempBasalOrigin.Algorithm, Device = "pump",
             });
             var sinceMeal = minuteOfDay % 360;
-            glucose.Add(new GlucoseSample(t, sinceMeal < 60 ? 110 + sinceMeal * 1.5 : Math.Max(110, 200 - (sinceMeal - 60) * 0.6)));
+            glucose.Add(new GlucoseSample(t, excursions && minuteOfDay is >= 180 and < 220 ? 60
+                : sinceMeal < 60 ? 110 + sinceMeal * 1.5 : Math.Max(110, 200 - (sinceMeal - 60) * 0.6)));
             if (minuteOfDay % 360 == 0)
             {
                 boluses.Add(new Bolus { Timestamp = at, Insulin = 4 });
@@ -61,12 +70,34 @@ public class LoopAnalysisEventResponseBudgetTests(ITestOutputHelper output)
         var snapshot = new TherapySnapshot(
             dia: 5, carbsPerHour: 30, timezone: Zone, ccpPercentage: null, ccpTimeshiftMs: 0,
             sensitivityEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 50 }],
-            carbRatioEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 10 }],
-            basalEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 0.8 }]);
+            carbRatioEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 10 }]);
         var timeline = new TherapyTimeline([new TherapySegment(compareFrom - Day, end + 1, snapshot)]);
         var iob = new IobCalculator(null!, null!, null!, null!, null!, null!);
         var cob = new CobCalculator(NullLogger<CobCalculator>.Instance, iob, null!, null!, null!, null!);
-        var definition = new EventResponseDefinition
+        var definition = sixGroups ? new EventResponseDefinition
+        {
+            MinutesBefore = EventResponseDefinition.MinutesBeforeChoices[^1],
+            MinutesAfter = EventResponseDefinition.MinutesAfterChoices[^1],
+            Cohorts =
+            [
+                new EventCohortDefinition { Cohort = 1, Anchor = EventAnchorKind.Meal, FromMinute = 5 * 60, ToMinute = 10 * 60 },
+                new EventCohortDefinition { Cohort = 2, Anchor = EventAnchorKind.Meal, FromMinute = 11 * 60, ToMinute = 14 * 60 },
+                new EventCohortDefinition { Cohort = 3, Anchor = EventAnchorKind.Meal, Others = true },
+                new EventCohortDefinition { Cohort = 4, Anchor = EventAnchorKind.UnannouncedRise },
+                new EventCohortDefinition { Cohort = 5, Anchor = EventAnchorKind.HighStart, MinMinutesSinceMeal = 240 },
+                new EventCohortDefinition { Cohort = 6, Anchor = EventAnchorKind.AnyBolus },
+            ],
+        } : excursions ? new EventResponseDefinition
+        {
+            MinutesBefore = EventResponseDefinition.MinutesBeforeChoices[^1],
+            MinutesAfter = EventResponseDefinition.MinutesAfterChoices[^1],
+            Cohorts =
+            [
+                new EventCohortDefinition { Cohort = 1, Anchor = EventAnchorKind.LowStart },
+                new EventCohortDefinition { Cohort = 2, Anchor = EventAnchorKind.HighStart, MinMinutesSinceMeal = 240 },
+                new EventCohortDefinition { Cohort = 3, Anchor = EventAnchorKind.HighStart, Others = true },
+            ],
+        } : new EventResponseDefinition
         {
             MinutesAfter = EventResponseDefinition.MinutesAfterChoices[^1],
             Cohorts =
@@ -79,7 +110,7 @@ public class LoopAnalysisEventResponseBudgetTests(ITestOutputHelper output)
 
         var stopwatch = Stopwatch.StartNew();
 
-        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(temps, to);
+        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(temps, PumpSuspensions.None, to);
         var series = clipped.Select(tb => new BasalPoint
         {
             Timestamp = tb.StartMills, Rate = tb.Rate!.Value, Origin = BasalDeliveryOrigin.Algorithm,
@@ -96,7 +127,7 @@ public class LoopAnalysisEventResponseBudgetTests(ITestOutputHelper output)
                     new ScheduledBasal([new BasalSegment(start, end, 0.8, 0.8, "Default")], []).Segments(clipped),
                     boluses.Select(b => new InsulinDose(b.Mills, b.Insulin, b.Kind == BolusKind.Algorithm))),
                 Carbs = [.. carbs.Select(c => new CarbEvent(c.Mills, c.Carbs))],
-                IobCob = IobCobSeries.Build(iob, cob, boluses, carbs, temps, timeline, new ScheduledBasal(timeline.BasalSegments(), []), null, start, end - 1, end - 1, 5 * Minute),
+                IobCob = IobCobSeries.Build(iob, cob, boluses, carbs, temps, PumpSuspensions.None, timeline, new ScheduledBasal([new BasalSegment(compareFrom - Day, end + 1, 0.8, 0.8, "Default")], []), null, start, end - 1, end - 1, 5 * Minute),
                 CalculatedIobCobTime = DailyProfileCalculator.CalculableIobCobTime(
                     evidence, boluses.Select(b => b.Mills).Concat(carbs.Select(c => c.Mills))),
             },
@@ -118,7 +149,9 @@ public class LoopAnalysisEventResponseBudgetTests(ITestOutputHelper output)
 
         Assert.True(primary.Cohorts[1].Events > 0);
         Assert.True(primary.Cohorts[2].Events > 0, "the unannounced midnight rise is found every day");
-        Assert.Equal(108, primary.Cohorts[0].Slots.Count);
+        Assert.Equal(excursions || sixGroups ? 144 : 108, primary.Cohorts[0].Slots.Count);
+        if (excursions)
+            Assert.True(primary.Cohorts[0].Events >= 89, "a low a day");
         Assert.True(stopwatch.Elapsed < Budget, $"took {stopwatch.Elapsed}, budget {Budget}");
     }
 }

@@ -40,6 +40,30 @@ public sealed class RustAlertEngineException : Exception
         Rejection is { } error
         && (error.StartsWith("malformed condition", StringComparison.Ordinal)
             || error.StartsWith("unknown condition_type", StringComparison.Ordinal));
+
+    /// <summary>
+    /// The engine rejected the request's <c>renotify</c> as invalid (docs/alerts/engine-semantics.md
+    /// §6.5.7). The fault is in the stored repeat policy, not the engine. A lifecycle action reads
+    /// the policy while it parses its envelope, so there the refusal comes back inside the
+    /// envelope's parse error.
+    /// </summary>
+    public bool IsRenotifyRejection =>
+        Rejection is { } error
+        && (error.StartsWith("invalid renotify: ", StringComparison.Ordinal)
+            || error.StartsWith("invalid request envelope: invalid renotify: ", StringComparison.Ordinal));
+
+    /// <summary>
+    /// The rule a replay stopped at because it changed more often between two ticks than the
+    /// engine steps (docs/alerts/engine-semantics.md §8), else <see langword="null"/>.
+    /// </summary>
+    public Guid? ReplayStepLimitRule =>
+        Rejection is { } error
+        && error.StartsWith("rule ", StringComparison.Ordinal)
+        && error.Length >= 41
+        && error.Contains(" changes more than ", StringComparison.Ordinal)
+        && Guid.TryParse(error.AsSpan(5, 36), out var rule)
+            ? rule
+            : null;
 }
 
 /// <summary>
@@ -56,6 +80,68 @@ public static partial class RustAlertEngine
     /// <inheritdoc cref="AlertsInterop.GetTzdbVersion"/>
     public static string TzdbVersion() => AlertsInterop.GetTzdbVersion();
 
+    private static readonly Lazy<TimeSpan> Tolerance = new(AlertsInterop.GetClockTolerance);
+
+    /// <summary>
+    /// How far ahead of now an anchor may be and still read as now
+    /// (docs/alerts/engine-semantics.md §5.4); the bound a host selects an alert context's
+    /// reading by.
+    /// </summary>
+    public static TimeSpan ClockTolerance() => Tolerance.Value;
+
+    private static readonly Lazy<TimeSpan> Bound = new(AlertsInterop.GetHoldBound);
+
+    /// <summary>
+    /// How long a rule may hold before its hold is reported (docs/alerts/engine-semantics.md
+    /// §6.4); a held rule is evaluated on the sweep once its hold has lasted this long.
+    /// </summary>
+    public static TimeSpan HoldBound() => Bound.Value;
+
+    private static readonly Lazy<TimeSpan> TrendHistory = new(AlertsInterop.GetSnoozeTrendHistory);
+
+    /// <summary>
+    /// How far before now a host fetches readings for a lapsed snooze's trend gate
+    /// (docs/alerts/engine-semantics.md §6.5).
+    /// </summary>
+    public static TimeSpan SnoozeTrendHistory() => TrendHistory.Value;
+
+    private static readonly Lazy<bool> NextChangeReported = new(() => ReportsNextChange(AlertsInterop.Evaluate));
+
+    /// <summary>
+    /// Whether the loaded library reports <c>next_change_at</c> (docs/alerts/engine-semantics.md
+    /// §5.3). The field is omitted when there is none, so from a library that predates it every
+    /// result would read as "nothing changes"; a host records a next change only when this holds.
+    /// </summary>
+    public static bool ReportsNextChange() => NextChangeReported.Value;
+
+    /// <summary>
+    /// Whether <paramref name="evaluate"/> reports a next change for a signal loss due in ten
+    /// minutes, which has one.
+    /// </summary>
+    internal static bool ReportsNextChange(Func<string, string> evaluate)
+    {
+        var now = new DateTime(2026, 1, 5, 12, 0, 0, DateTimeKind.Utc);
+        var request = Serialize(new RustEvaluateRequest
+        {
+            Rule = new RustAlertRule
+            {
+                Id = Guid.Empty,
+                ConditionType = "signal_loss",
+                ConditionParams = JsonSerializer.SerializeToElement(new { schema_version = 2, timeout_minutes = 15 }),
+            },
+            Context = JsonSerializer.SerializeToElement(new { last_reading_at = now.AddMinutes(-5) }),
+            Now = now,
+        });
+        try
+        {
+            return GetRuleResult(ParseEvaluateResponse(evaluate(request)), leavesRequested: false).NextChangeAt is not null;
+        }
+        catch (RustAlertEngineException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>
     /// Evaluates one rule for one tick through the Rust engine.
     /// </summary>
@@ -70,7 +156,7 @@ public static partial class RustAlertEngine
     }
 
     /// <summary>
-    /// A successful evaluate envelope carries <c>result</c>, <c>timers</c> and <c>tracker</c>,
+    /// A successful evaluate envelope carries <c>result</c>, <c>timers</c>, <c>not_true</c> and <c>tracker</c>,
     /// and a tracker holding a <c>state</c> carries its <c>updated_at</c>.
     /// </summary>
     internal static RustEvaluateResponse ParseEvaluateResponse(string responseJson)
@@ -78,6 +164,7 @@ public static partial class RustAlertEngine
         var response = ParseResponse<RustEvaluateResponse>(responseJson, "evaluate");
         Require(response.Result is not null, "evaluate", "result");
         Require(response.Timers is not null, "evaluate", "timers");
+        Require(response.NotTrue is not null, "evaluate", "not_true");
         Require(response.Tracker is not null, "evaluate", "tracker");
         Require(response.Tracker!.State is null || response.Tracker.UpdatedAt is not null, "evaluate", "tracker.updated_at");
         return response;
@@ -92,14 +179,18 @@ public static partial class RustAlertEngine
         DateTime now,
         IReadOnlyDictionary<string, DateTime>? timers = null,
         RustTrackerState? tracker = null,
-        bool includeLeaves = true)
+        bool includeLeaves = false,
+        IReadOnlyDictionary<string, DateTime>? notTrue = null,
+        RustSupersession? supersession = null)
     {
         return Evaluate(new RustEvaluateRequest
         {
+            Supersession = supersession,
             Rule = rule,
             Context = context,
             Now = now,
             Timers = timers is null ? null : new Dictionary<string, DateTime>(timers),
+            NotTrue = notTrue is null ? null : new Dictionary<string, DateTime>(notTrue),
             Tracker = tracker,
             IncludeLeaves = includeLeaves,
         });
@@ -111,7 +202,7 @@ public static partial class RustAlertEngine
     /// <paramref name="leavesRequested"/>.
     /// </summary>
     /// <exception cref="RustAlertEngineException">The result payload was unparseable or incomplete.</exception>
-    public static RustRuleResult GetRuleResult(RustEvaluateResponse response, bool leavesRequested = true)
+    public static RustRuleResult GetRuleResult(RustEvaluateResponse response, bool leavesRequested = false)
     {
         ArgumentNullException.ThrowIfNull(response);
         Require(response.Result is not null, "evaluate", "result");
@@ -133,7 +224,9 @@ public static partial class RustAlertEngine
         Require(!leavesRequested || result.Leaves is not null, "evaluate", "result.leaves");
         Require(result.Transition is not null, "evaluate", "result.transition");
         Require((result.Transition == RustTransition.Closed) == (result.CloseReason is not null), "evaluate", "result.close_reason");
-        RequireTimerOps(result.TimerOps, "evaluate", "result.timer_ops");
+        Require(
+            result.Renotify is null || result.Renotify is { Type: RustLifecycleOutcome.Renotify, Interval: true },
+            "evaluate", "result.renotify");
         return result;
     }
 
@@ -153,13 +246,13 @@ public static partial class RustAlertEngine
         return ParseEvaluateNodeResponse(AlertsInterop.EvaluateNode(Serialize(request)));
     }
 
-    /// <summary>A successful evaluate_node envelope carries <c>value</c> and <c>timers</c>.</summary>
+    /// <summary>A successful evaluate_node envelope carries <c>value</c>, <c>timers</c> and <c>not_true</c>.</summary>
     internal static RustEvaluateNodeResponse ParseEvaluateNodeResponse(string responseJson)
     {
         var response = ParseResponse<RustEvaluateNodeResponse>(responseJson, "evaluate_node");
         Require(response.Value is not null, "evaluate_node", "value");
         Require(response.Timers is not null, "evaluate_node", "timers");
-        RequireTimerOps(response.TimerOps, "evaluate_node", "timer_ops");
+        Require(response.NotTrue is not null, "evaluate_node", "not_true");
         return response;
     }
 
@@ -239,6 +332,24 @@ public static partial class RustAlertEngine
     }
 
     /// <summary>
+    /// The context facts a stored rule reads, by wire name (docs/alerts/engine-semantics.md §5.2).
+    /// An unknown type or unevaluable body reads none, not an error.
+    /// </summary>
+    /// <exception cref="RustAlertEngineException">
+    /// The engine rejected the request (<c>ok: false</c>, a malformed envelope) or returned an
+    /// unparseable response.
+    /// </exception>
+    public static IReadOnlyList<string> RuleReads(RustRuleConditionsRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var response = ParseResponse<RustRuleReadsResponse>(
+            AlertsInterop.RuleReads(Serialize(request)), "rule_reads");
+        Require(response.Reads is not null, "rule_reads", "reads");
+        return response.Reads!;
+    }
+
+    /// <summary>
     /// The rule's condition trees as the engine reads them: every node's path, and each leaf's
     /// resolved kind and decoded operands (crates/nocturne-alerts-ffi/README.md, "Describe").
     /// </summary>
@@ -268,6 +379,34 @@ public static partial class RustAlertEngine
 
         var response = ParseResponse<RustValidateResponse>(AlertsInterop.Validate(Serialize(request)), "validate");
         Require(response.Issues is not null, "validate", "issues");
+        return response;
+    }
+
+    /// <summary>
+    /// Rewrites one stored condition tree from condition schema 1 to schema 2
+    /// (docs/alerts/engine-semantics.md §1.5). A tree that cannot be read as schema 1 is a
+    /// <see cref="RustMigrateOutcome.Failed"/> outcome, not an exception.
+    /// </summary>
+    /// <exception cref="RustAlertEngineException">
+    /// The engine rejected the request (<c>ok: false</c>, a malformed envelope) or returned a
+    /// response <see cref="ParseMigrateResponse"/> refuses.
+    /// </exception>
+    public static RustMigrateResponse Migrate(RustMigrateRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ParseMigrateResponse(AlertsInterop.Migrate(Serialize(request)));
+    }
+
+    /// <summary>
+    /// A successful migrate envelope carries <c>outcome</c>, a <c>tree</c> when it is
+    /// <c>migrated</c> and an <c>issue</c> when it is <c>failed</c>.
+    /// </summary>
+    internal static RustMigrateResponse ParseMigrateResponse(string responseJson)
+    {
+        var response = ParseResponse<RustMigrateResponse>(responseJson, "migrate");
+        Require(response.Outcome is not null, "migrate", "outcome");
+        Require(response.Outcome != RustMigrateOutcome.Migrated || response.Tree is { ValueKind: JsonValueKind.Object }, "migrate", "tree");
+        Require(response.Outcome != RustMigrateOutcome.Failed || response.Issue is not null, "migrate", "issue");
         return response;
     }
 
@@ -316,12 +455,6 @@ public static partial class RustAlertEngine
                 $"Rust alert engine rejected the {operation} request: {response.Error ?? "(no error message)"}",
                 response.Error);
         return response;
-    }
-
-    private static void RequireTimerOps(List<RustTimerOp>? ops, string operation, string field)
-    {
-        foreach (var op in ops ?? [])
-            Require((op.Op == RustTimerOpKind.Set) == (op.At is not null), operation, $"{field}.at");
     }
 
     private static void Require(bool present, string operation, string field)

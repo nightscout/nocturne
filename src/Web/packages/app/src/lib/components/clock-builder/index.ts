@@ -6,7 +6,7 @@
 
 export { default as AddElementMenu } from "./AddElementMenu.svelte";
 export { default as ClockBuilderHeader } from "./ClockBuilderHeader.svelte";
-export { default as ClockElementPreview } from "./ClockElementPreview.svelte";
+export { default as ClockPreviewDialog } from "./ClockPreviewDialog.svelte";
 export { default as DisplaySettings } from "./DisplaySettings.svelte";
 export { default as DropZone } from "./DropZone.svelte";
 export { default as ElementInspector } from "./ElementInspector.svelte";

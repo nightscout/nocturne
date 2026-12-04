@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Services.Analytics;
@@ -22,13 +23,13 @@ namespace Nocturne.API.Controllers.V1;
 [Route("api/v1/[controller]")]
 [Produces("application/json")]
 [ClientPropertyName("iob")]
+[ErrorEnvelope]
 public class IobController : ControllerBase
 {
     private readonly IIobCalculator _iobCalculator;
     private readonly IIobCobReader _iobCobReader;
     private readonly IIobCobSeriesReader _iobCobSeriesReader;
     private readonly TimeProvider _timeProvider;
-    private readonly ILogger<IobController> _logger;
 
     /// <summary>
     /// Initializes a new instance of <see cref="IobController"/>.
@@ -37,20 +38,17 @@ public class IobController : ControllerBase
     /// <param name="iobCobReader">Reader of the total IOB at an instant.</param>
     /// <param name="iobCobSeriesReader">Reader of the hourly series.</param>
     /// <param name="timeProvider">Clock for the default calculation time and the end of the hourly window.</param>
-    /// <param name="logger">Logger instance.</param>
     public IobController(
         IIobCalculator iobCalculator,
         IIobCobReader iobCobReader,
         IIobCobSeriesReader iobCobSeriesReader,
-        TimeProvider timeProvider,
-        ILogger<IobController> logger
+        TimeProvider timeProvider
     )
     {
         _iobCalculator = iobCalculator;
         _iobCobReader = iobCobReader;
         _iobCobSeriesReader = iobCobSeriesReader;
         _timeProvider = timeProvider;
-        _logger = logger;
     }
 
     /// <summary>
@@ -71,19 +69,11 @@ public class IobController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        try
-        {
-            var calculationTime = time ?? _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        var calculationTime = time ?? _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
 
-            var reading = await _iobCobReader.ReadTotalAsync(calculationTime, live: time is null, cancellationToken);
+        var reading = await _iobCobReader.ReadTotalAsync(calculationTime, live: time is null, cancellationToken);
 
-            return Ok(reading.Iob);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error calculating current IOB");
-            return StatusCode(500, new { error = "Internal server error" });
-        }
+        return Ok(Shown(reading.Iob));
     }
 
     /// <summary>
@@ -104,23 +94,21 @@ public class IobController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        try
-        {
-            var calculationTime = time ?? _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        var calculationTime = time ?? _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
 
-            var (boluses, tempBasals, _) = await _iobCobReader.ReadInputsAsync(calculationTime, cancellationToken);
+        var (boluses, tempBasals, _, suspensions) = await _iobCobReader.ReadInputsAsync(calculationTime, cancellationToken);
 
-            var iobResult = await _iobCalculator.CalculateFromTreatmentsAsync(
-                boluses, tempBasals, calculationTime, cancellationToken);
+        var iobResult = await _iobCalculator.CalculateFromTreatmentsAsync(
+            boluses, tempBasals, suspensions, calculationTime, cancellationToken);
 
-            return Ok(iobResult);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error calculating IOB from treatments");
-            return StatusCode(500, new { error = "Internal server error" });
-        }
+        return Ok(Shown(iobResult));
     }
+
+    /// <summary>
+    /// <paramref name="result"/>, or an empty body while its IOB is unknown: Nightscout's sandbox
+    /// offers no <c>iob</c> property at all when it has none, so no part of one is sent.
+    /// </summary>
+    private static IobResult Shown(IobResult result) => result.Iob is null ? new IobResult() : result;
 
     /// <summary>
     /// Calculate hourly IOB breakdown for charts and analysis
@@ -146,59 +134,51 @@ public class IobController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        try
+        if (intervalMinutes < 1 || intervalMinutes > 60)
         {
-            if (intervalMinutes < 1 || intervalMinutes > 60)
+            return BadRequest(new { error = "Interval must be between 1 and 60 minutes" });
+        }
+
+        if (hours < 1 || hours > 168) // Max 7 days
+        {
+            return BadRequest(new { error = "Hours must be between 1 and 168" });
+        }
+
+        var endTime = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        var calculationStartTime = startTime ?? (endTime - (hours * 60 * 60 * 1000));
+
+        var totalIntervals = (hours * 60) / intervalMinutes;
+        var intervalMs = intervalMinutes * 60 * 1000L;
+        var lastSlot = calculationStartTime + (totalIntervals - 1) * intervalMs;
+
+        var series = await _iobCobSeriesReader.ReadSeriesAsync(
+            new IobCobSeriesWindow(calculationStartTime, lastSlot, intervalMs), endTime, readCarbs: false, cancellationToken);
+
+        var hourlyData = series.Ticks.Select(tick =>
+        {
+            var timeStamp = DateTimeOffset.FromUnixTimeMilliseconds(tick.Mills);
+            return new HourlyIobData
             {
-                return BadRequest(new { error = "Interval must be between 1 and 60 minutes" });
-            }
-
-            if (hours < 1 || hours > 168) // Max 7 days
-            {
-                return BadRequest(new { error = "Hours must be between 1 and 168" });
-            }
-
-            var endTime = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
-            var calculationStartTime = startTime ?? (endTime - (hours * 60 * 60 * 1000));
-
-            var totalIntervals = (hours * 60) / intervalMinutes;
-            var intervalMs = intervalMinutes * 60 * 1000L;
-            var lastSlot = calculationStartTime + (totalIntervals - 1) * intervalMs;
-
-            var series = await _iobCobSeriesReader.ReadSeriesAsync(
-                new IobCobSeriesWindow(calculationStartTime, lastSlot, intervalMs), endTime, readCarbs: false, cancellationToken);
-
-            var hourlyData = series.Ticks.Select(tick =>
-            {
-                var timeStamp = DateTimeOffset.FromUnixTimeMilliseconds(tick.Mills);
-                return new HourlyIobData
-                {
-                    TimeSlot = tick.Mills,
-                    Hour = timeStamp.Hour,
-                    Minute = timeStamp.Minute,
-                    TimeLabel = timeStamp.ToString("HH:mm"),
-                    TotalIOB = tick.Iob,
-                    BolusIOB = tick.BolusIob ?? 0,
-                    BasalIOB = tick.BasalIob ?? 0,
-                };
-            }).ToList();
-
-            var response = new HourlyIobResponse
-            {
-                StartTime = calculationStartTime,
-                EndTime = endTime,
-                IntervalMinutes = intervalMinutes,
-                Hours = hours,
-                Data = hourlyData,
+                TimeSlot = tick.Mills,
+                Hour = timeStamp.Hour,
+                Minute = timeStamp.Minute,
+                TimeLabel = timeStamp.ToString("HH:mm", CultureInfo.InvariantCulture),
+                TotalIOB = tick.Iob,
+                BolusIOB = tick.Iob is null ? null : tick.BolusIob ?? 0,
+                BasalIOB = tick.Iob is null ? null : tick.BasalIob ?? 0,
             };
+        }).ToList();
 
-            return Ok(response);
-        }
-        catch (Exception ex)
+        var response = new HourlyIobResponse
         {
-            _logger.LogError(ex, "Error calculating hourly IOB");
-            return StatusCode(500, new { error = "Internal server error" });
-        }
+            StartTime = calculationStartTime,
+            EndTime = endTime,
+            IntervalMinutes = intervalMinutes,
+            Hours = hours,
+            Data = hourlyData,
+        };
+
+        return Ok(response);
     }
 }
 
@@ -223,7 +203,8 @@ public class HourlyIobData
     public int Hour { get; set; }
     public int Minute { get; set; }
     public string TimeLabel { get; set; } = string.Empty;
-    public double TotalIOB { get; set; }
-    public double BolusIOB { get; set; }
-    public double BasalIOB { get; set; }
+    /// <summary>Null while the tick's IOB is unknown, and so are its parts.</summary>
+    public double? TotalIOB { get; set; }
+    public double? BolusIOB { get; set; }
+    public double? BasalIOB { get; set; }
 }

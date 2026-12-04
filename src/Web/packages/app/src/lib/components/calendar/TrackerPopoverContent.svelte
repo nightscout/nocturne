@@ -6,6 +6,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { TrackerCategoryIcon } from "#lib/components/icons/index.js";
   import { cn } from "#lib/utils/index.js";
+  import { formatAge } from "#lib/components/trackers/age.svelte.js";
   import type {
     TrackerInstanceDto,
     TrackerDefinitionDto,
@@ -21,7 +22,6 @@
     category: TrackerCategory;
     startTime: string | null;
     level: string;
-    formatTrackerAge: (hours: number | undefined) => string;
     openCompletionDialog: (instance: TrackerInstanceDto, def: TrackerDefinitionDto | undefined, date: string) => void;
     def: TrackerDefinitionDto | undefined;
   }
@@ -31,7 +31,6 @@
     category,
     startTime,
     level,
-    formatTrackerAge,
     openCompletionDialog,
     def,
   }: Props = $props();
@@ -93,7 +92,7 @@
         <span>Due on this day</span>
       </div>
       <div class="text-muted-foreground">
-        Age: {formatTrackerAge(event.instance.ageHours)}
+        Age: {formatAge(event.instance.ageHours)}
       </div>
       <Button
         size="xs"

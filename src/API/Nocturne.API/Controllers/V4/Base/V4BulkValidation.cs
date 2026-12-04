@@ -5,11 +5,10 @@ using Nocturne.API.Models.Requests.V4;
 namespace Nocturne.API.Controllers.V4.Base;
 
 /// <summary>
-/// How a bulk endpoint names what it takes, in the three places a rejection message needs it:
-/// <c>"Bolus data is required"</c>, <c>"limited to 1000 boluses per request"</c>,
-/// <c>"Timestamp must be set on every bolus"</c>.
+/// How a bulk endpoint names what it takes, in the two places a rejection message needs it:
+/// <c>"Bolus data is required"</c> and <c>"limited to 1000 boluses per request"</c>.
 /// </summary>
-public readonly record struct V4BulkNaming(string Subject, string Singular, string Plural);
+public readonly record struct V4BulkNaming(string Subject, string Plural);
 
 /// <summary>
 /// The checks a V4 bulk create-or-update endpoint runs over its payload before it maps or
@@ -42,30 +41,21 @@ public static class V4BulkValidation
         int maxItems = MaxItems)
     {
         if (requests is not { Count: > 0 })
-            return controller.Problem(detail: $"{subject} data is required", statusCode: 400, title: "Bad Request");
+            return controller.BadRequestProblem($"{subject} data is required");
 
         if (requests.Count > maxItems)
-            return controller.Problem(detail: $"Bulk operations are limited to {maxItems} {plural} per request", statusCode: 400, title: "Bad Request");
+            return controller.BadRequestProblem($"Bulk operations are limited to {maxItems} {plural} per request");
 
         return null;
     }
 
     /// <summary>
-    /// Rejects a payload that is empty, longer than <see cref="MaxItems"/>, carries an unset
-    /// timestamp, or supplies a <c>SyncIdentifier</c> with no <c>DataSource</c> — which would
-    /// leave the row outside the (DataSource, SyncIdentifier) key the upsert matches on, so a
-    /// re-upload of the same record would insert a duplicate instead of updating it. Then runs
-    /// the registered <see cref="IValidator{T}"/> over each item.
+    /// Rejects a payload that is empty or longer than <see cref="MaxItems"/>, then runs the registered
+    /// <see cref="IValidator{T}"/> over each item through <see cref="ValidateEachAsync{TRequest}"/>.
     /// </summary>
-    /// <remarks>
-    /// FluentValidation's auto-validation filter does not descend into a root-array body, so the
-    /// per-item rules only run for a bulk payload because this chokepoint invokes them. The
-    /// validator is optional: a request type with none registered is not newly rejected.
-    /// </remarks>
     /// <param name="controller">The controller answering the request.</param>
     /// <param name="requests">The payload as bound from the body.</param>
     /// <param name="subject">The payload's name, as it opens the empty-payload message ("Bolus").</param>
-    /// <param name="singular">One item ("bolus").</param>
     /// <param name="plural">Many items ("boluses").</param>
     /// <param name="ct">Cancels the per-item validation.</param>
     /// <returns>The error response to return, or <c>null</c> when the payload is usable.</returns>
@@ -73,7 +63,6 @@ public static class V4BulkValidation
         this ControllerBase controller,
         IReadOnlyList<TRequest>? requests,
         string subject,
-        string singular,
         string plural,
         CancellationToken ct = default)
         where TRequest : IBulkUpsertRequest
@@ -81,14 +70,31 @@ public static class V4BulkValidation
         if (controller.ValidateBulkSize(requests, subject, plural) is { } invalid)
             return invalid;
 
-        var items = requests!;
+        return await controller.ValidateEachAsync(requests!, subject, ct);
+    }
 
-        if (items.Any(r => r.Timestamp == default))
-            return controller.Problem(detail: $"Timestamp must be set on every {singular}", statusCode: 400, title: "Bad Request");
-
-        if (items.Any(r => !string.IsNullOrEmpty(r.SyncIdentifier) && string.IsNullOrEmpty(r.DataSource)))
-            return controller.Problem(detail: "DataSource is required when SyncIdentifier is supplied", statusCode: 400, title: "Bad Request");
-
+    /// <summary>
+    /// Runs the registered <see cref="IValidator{T}"/> over each item of a bulk payload and rejects
+    /// the payload at the first item it refuses. A request type with no validator registered is not
+    /// rejected.
+    /// </summary>
+    /// <remarks>
+    /// FluentValidation's auto-validation filter does not descend into a root-array body, so the
+    /// per-item rules of a bulk payload run only where an action calls this. An endpoint whose request
+    /// is not an <see cref="IBulkUpsertRequest"/> sizes the payload with
+    /// <see cref="ValidateBulkSize{TRequest}"/> first.
+    /// </remarks>
+    /// <param name="controller">The controller answering the request.</param>
+    /// <param name="items">The payload as bound from the body.</param>
+    /// <param name="subject">The payload's name, as it opens the rejection message ("Bolus").</param>
+    /// <param name="ct">Cancels the per-item validation.</param>
+    /// <returns>The error response to return, or <c>null</c> when every item is valid.</returns>
+    public static async Task<ObjectResult?> ValidateEachAsync<TRequest>(
+        this ControllerBase controller,
+        IReadOnlyList<TRequest> items,
+        string subject,
+        CancellationToken ct = default)
+    {
         if (controller.HttpContext?.RequestServices?.GetService(typeof(IValidator<TRequest>)) is not IValidator<TRequest> validator)
             return null;
 
@@ -99,10 +105,7 @@ public static class V4BulkValidation
                 continue;
 
             var failure = result.Errors[0];
-            return controller.Problem(
-                detail: $"{subject} at index {index} is invalid: {failure.PropertyName}: {failure.ErrorMessage}",
-                statusCode: 400,
-                title: "Bad Request");
+            return controller.BadRequestProblem($"{subject} at index {index} is invalid: {failure.PropertyName}: {failure.ErrorMessage}");
         }
 
         return null;

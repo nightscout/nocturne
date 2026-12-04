@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using SocketIOClient;
 using SocketIOClient.Common;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Glooko.Xt;
 
@@ -39,13 +40,13 @@ public class GlookoXtSocketDataClient(ILogger<GlookoXtSocketDataClient> logger) 
             timeout.CancelAfter(GlookoXtConstants.RequestTimeout);
             await socket.ConnectAsync(timeout.Token);
         }
-        catch (OperationCanceledException ex) when (ConnectorFaults.IsTimeout(ex, ct))
+        catch (OperationCanceledException ex) when (CallerCancellation.IsTimeout(ex, ct))
         {
             socket.Dispose();
             throw new GlookoXtAuthenticationException(
                 "Glooko XT did not accept the connection within the time allowed.");
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, ct))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             socket.Dispose();
             throw new GlookoXtAuthenticationException(
@@ -201,7 +202,7 @@ public class GlookoXtSocketDataClient(ILogger<GlookoXtSocketDataClient> logger) 
 
                 return await ack.Task;
             }
-            catch (OperationCanceledException ex) when (ConnectorFaults.IsTimeout(ex, ct))
+            catch (OperationCanceledException ex) when (CallerCancellation.IsTimeout(ex, ct))
             {
                 throw new TimeoutException(
                     $"Glooko XT did not answer {eventName} within {GlookoXtConstants.RequestTimeout.TotalSeconds:0} seconds.");

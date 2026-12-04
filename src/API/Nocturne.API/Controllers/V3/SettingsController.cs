@@ -5,10 +5,8 @@ using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
+using Nocturne.API.Extensions;
 using Nocturne.Core.Models.Authorization;
-using Nocturne.Core.Constants;
-using Nocturne.API.Services.Realtime;
-using Nocturne.Core.Contracts.Effects;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.Repositories;
@@ -17,8 +15,9 @@ namespace Nocturne.API.Controllers.V3;
 
 /// <summary>
 /// Nightscout settings, with paging, field selection, sorting and filtering. A client can list,
-/// read, create, update and delete settings. Reads need the <c>therapy.read</c> scope and writes
-/// need <c>therapy.readwrite</c>.
+/// read, create, update and delete settings. Listing needs <see cref="Scope.SettingsAdmin"/>, reading
+/// one document by its identifier needs <see cref="Scope.TherapyRead"/>, and writes need
+/// <see cref="Scope.TherapyReadWrite"/>.
 /// </summary>
 /// <remarks>
 /// Provides full V3 API compatibility with Nightscout settings endpoints, at /api/v3/settings.
@@ -33,24 +32,25 @@ namespace Nocturne.API.Controllers.V3;
 public class SettingsController : BaseV3Controller<Settings>
 {
     private readonly ISettingsRepository _settings;
-    private readonly IWriteSideEffects _sideEffects;
 
     public SettingsController(
         ISettingsRepository settings,
-        IWriteSideEffects sideEffects,
         IDocumentProcessingService documentProcessingService,
         ILogger<SettingsController> logger
     )
         : base(documentProcessingService, logger)
     {
         _settings = settings;
-        _sideEffects = sideEffects;
     }
 
     /// <summary>
-    /// Get settings with V3 API features including pagination, field selection, and advanced filtering
-    /// Requires admin permissions as per legacy API v3 behavior
+    /// Get settings with V3 API features including pagination, field selection, and advanced filtering.
     /// </summary>
+    /// <remarks>
+    /// Upstream's v3 SEARCH of settings needs <c>api:settings:admin</c>, not the collection's read
+    /// permission, because AAPS keeps client-control pairing secrets there under identifiers a
+    /// reader would otherwise learn by listing them.
+    /// </remarks>
     /// <returns>V3 settings collection response</returns>
     [HttpGet]
     [NightscoutEndpoint("/api/v3/settings")]
@@ -59,63 +59,46 @@ public class SettingsController : BaseV3Controller<Settings>
     [ProducesResponseType(typeof(V3ErrorResponse), 403)]
     [ProducesResponseType(304)]
     [ProducesResponseType(500)]
-    [RequireScope(Scope.TherapyRead)]
+    [RequireScope(Scope.SettingsAdmin)]
     [ErrorEnvelope]
     public async Task<ActionResult> GetSettings(CancellationToken cancellationToken = default)
     {
-        _logger.LogDebug(
-            "V3 settings endpoint requested from {RemoteIpAddress}",
-            HttpContext?.Connection?.RemoteIpAddress?.ToString() ?? "unknown"
+        var parameters = ParseV3QueryParameters();
+
+        // Convert V3 parameters to backend query for compatibility
+        var findQuery = ConvertV3FilterToV1Find(parameters.Filter);
+
+        // Get settings using existing backend with V3 parameters
+        var settings = await _settings.GetSettingsWithAdvancedFilterAsync(
+            count: parameters.Limit,
+            skip: parameters.Offset,
+            findQuery: findQuery,
+            reverseResults: parameters.Sort.Descending,
+            cancellationToken: cancellationToken
         );
 
-        try
+        var settingsList = settings.ToList();
+
+        var lastModified = GetLastModified(settingsList.Cast<object>());
+
+        if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
         {
-            // CHECKME: Legacy API v3 requires api:settings:admin permission for settings access
-            // This is different from other collections which use api:{collection}:read
-            // We should validate admin permissions here when authentication is implemented
-
-            var parameters = ParseV3QueryParameters();
-
-            // Convert V3 parameters to backend query for compatibility
-            var findQuery = ConvertV3FilterToV1Find(parameters.Filter);
-
-            // Get settings using existing backend with V3 parameters
-            var settings = await _settings.GetSettingsWithAdvancedFilterAsync(
-                count: parameters.Limit,
-                skip: parameters.Offset,
-                findQuery: findQuery,
-                reverseResults: parameters.Sort.Descending,
-                cancellationToken: cancellationToken
-            );
-
-            var settingsList = settings.ToList();
-
-            var lastModified = GetLastModified(settingsList.Cast<object>());
-
-            if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
-            {
-                return StatusCode(304);
-            }
-
-            _logger.LogDebug(
-                "Successfully returned {Count} settings with V3 format",
-                settingsList.Count
-            );
-
-            // CreateV3CollectionResponse returns the {status, result} envelope IActionResult;
-            // wrapping it in Ok(...) again would serialize the ActionResult object itself.
-            return (ActionResult)CreateV3CollectionResponse(settingsList, parameters);
+            return StatusCode(304);
         }
-        catch (ArgumentException ex)
-        {
-            _logger.LogWarning(ex, "Invalid V3 settings request parameters");
-            return CreateV3ErrorResponse(400, "Invalid request parameters", ex.Message);
-        }
+
+        _logger.LogDebug(
+            "Successfully returned {Count} settings with V3 format",
+            settingsList.Count
+        );
+
+        // CreateV3CollectionResponse returns the {status, result} envelope IActionResult;
+        // wrapping it in Ok(...) again would serialize the ActionResult object itself.
+        return (ActionResult)CreateV3CollectionResponse(settingsList, parameters);
     }
 
     /// <summary>
-    /// Get a specific settings record by ID with V3 format
-    /// Requires admin permissions as per legacy API v3 behavior
+    /// Get a specific settings record by ID with V3 format. Upstream's v3 READ needs only
+    /// <c>api:settings:read</c>.
     /// </summary>
     /// <param name="id">Settings ID</param>
     /// <param name="cancellationToken">Cancellation token</param>
@@ -136,10 +119,8 @@ public class SettingsController : BaseV3Controller<Settings>
         _logger.LogDebug(
             "V3 settings by ID endpoint requested for ID {Id} from {RemoteIpAddress}",
             id,
-            HttpContext?.Connection?.RemoteIpAddress?.ToString() ?? "unknown"
+            HttpContext?.GetClientAddress() ?? "unknown"
         );
-
-        // CHECKME: Should validate admin permissions here
 
         var settings = await _settings.GetSettingsByIdAsync(id, cancellationToken);
 
@@ -162,8 +143,8 @@ public class SettingsController : BaseV3Controller<Settings>
     }
 
     /// <summary>
-    /// Create new settings records with V3 format and deduplication support
-    /// Requires admin permissions as per legacy API v3 behavior
+    /// Create new settings records with V3 format and deduplication support. Upstream's v3 CREATE
+    /// needs only <c>api:settings:create</c>.
     /// </summary>
     /// <param name="settingsData">Settings data to create (single object or array)</param>
     /// <param name="cancellationToken">Cancellation token</param>
@@ -182,56 +163,38 @@ public class SettingsController : BaseV3Controller<Settings>
         CancellationToken cancellationToken = default
     )
     {
-        _logger.LogDebug(
-            "V3 settings create endpoint requested from {RemoteIpAddress}",
-            HttpContext?.Connection?.RemoteIpAddress?.ToString() ?? "unknown"
+        var settingsRecords = ParseCreateRequestFromJsonElement(settingsData);
+
+        if (!settingsRecords.Any())
+        {
+            return CreateV3ErrorResponse(
+                400,
+                "Invalid request body",
+                "Request body must contain valid settings data"
+            );
+        }
+
+        // Process each settings record (validation, etc.)
+        foreach (var settings in settingsRecords)
+        {
+            if (ProcessSettingsForCreation(settings) is { } refused)
+            {
+                return refused;
+            }
+        }
+
+        // Create settings records with deduplication support
+        var createdRecords = await _settings.CreateSettingsAsync(
+            settingsRecords,
+            cancellationToken
         );
 
-        try
-        {
-            // CHECKME: Should validate admin permissions here
+        _logger.LogDebug(
+            "Successfully created {Count} settings records",
+            createdRecords.Count()
+        );
 
-            var settingsRecords = ParseCreateRequestFromJsonElement(settingsData);
-
-            if (!settingsRecords.Any())
-            {
-                return CreateV3ErrorResponse(
-                    400,
-                    "Invalid request body",
-                    "Request body must contain valid settings data"
-                );
-            }
-
-            // Process each settings record (validation, etc.)
-            foreach (var settings in settingsRecords)
-            {
-                ProcessSettingsForCreation(settings);
-            }
-
-            // Create settings records with deduplication support
-            var createdRecords = await _settings.CreateSettingsAsync(
-                settingsRecords,
-                cancellationToken
-            );
-
-            _logger.LogDebug(
-                "Successfully created {Count} settings records",
-                createdRecords.Count()
-            );
-
-            await _sideEffects.OnCreatedAsync(
-                RealtimeCategories.Settings,
-                createdRecords.ToList(),
-                cancellationToken: cancellationToken
-            );
-
-            return StatusCode(201, createdRecords.ToArray());
-        }
-        catch (ArgumentException ex)
-        {
-            _logger.LogWarning(ex, "Invalid V3 settings create request");
-            return CreateV3ErrorResponse(400, "Invalid request data", ex.Message);
-        }
+        return StatusCode(201, createdRecords.ToArray());
     }
 
     /// <summary>
@@ -262,7 +225,7 @@ public class SettingsController : BaseV3Controller<Settings>
         _logger.LogDebug(
             "V3 settings update endpoint requested for ID {Id} from {RemoteIpAddress}",
             id,
-            HttpContext?.Connection?.RemoteIpAddress?.ToString() ?? "unknown"
+            HttpContext?.GetClientAddress() ?? "unknown"
         );
 
         var validationError = ValidateV3CommonFields(settingsData);
@@ -279,7 +242,7 @@ public class SettingsController : BaseV3Controller<Settings>
         catch (JsonException ex)
         {
             _logger.LogWarning(ex, "Invalid JSON in V3 settings update request for ID {Id}", id);
-            return CreateV3ErrorResponse(400, "Invalid request data", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid request data");
         }
 
         if (settings == null)
@@ -291,14 +254,8 @@ public class SettingsController : BaseV3Controller<Settings>
             );
         }
 
-        if (SettingsKeys.IsReserved(id))
-        {
-            return CreateV3ErrorResponse(400, "Invalid request data", $"Settings key '{id}' is reserved.");
-        }
-
         settings.SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var inserted = await _settings.PutSettingsAsync(id, settings, cancellationToken);
-        await AnnounceWriteAsync(id, inserted, cancellationToken);
 
         if (!inserted)
         {
@@ -311,39 +268,6 @@ public class SettingsController : BaseV3Controller<Settings>
     }
 
     /// <summary>
-    /// Announce a PUT as upstream does: <c>create</c> for an insert, <c>update</c> for a replace,
-    /// carrying the document as it is now stored, so <c>identifier</c>, <c>srvModified</c> and the
-    /// writer's own fields arrive exactly as a READ serves them. AAPS acts on a client-control
-    /// command only through this event, and drops one without <c>srvModified</c>.
-    /// </summary>
-    private async Task AnnounceWriteAsync(string id, bool inserted, CancellationToken cancellationToken)
-    {
-        var stored = await _settings.GetSettingsByIdAsync(id, cancellationToken);
-        if (stored == null)
-        {
-            _logger.LogWarning("Settings {Id} was written but cannot be read back to announce it", id);
-            return;
-        }
-
-        if (inserted)
-        {
-            await _sideEffects.OnCreatedAsync(
-                RealtimeCategories.Settings,
-                [stored],
-                cancellationToken: cancellationToken
-            );
-        }
-        else
-        {
-            await _sideEffects.OnUpdatedAsync(
-                RealtimeCategories.Settings,
-                stored,
-                cancellationToken: cancellationToken
-            );
-        }
-    }
-
-    /// <summary>
     /// The document without the fields the server owns. A writer echoes back what it last read,
     /// and upstream sets these itself on every write rather than taking them from the body.
     /// </summary>
@@ -353,7 +277,9 @@ public class SettingsController : BaseV3Controller<Settings>
         foreach (var field in document.EnumerateObject())
         {
             // Case-insensitive, as the body binds: "_ID" would otherwise reach Settings.Id.
-            if (!ServerFields.Contains(field.Name, StringComparer.OrdinalIgnoreCase))
+            // A "key" that is not a string is the document's own field, not the settings key.
+            if (!ServerFields.Contains(field.Name, StringComparer.OrdinalIgnoreCase)
+                || IsDocumentKey(field))
             {
                 fields[field.Name] = JsonNode.Parse(field.Value.GetRawText());
             }
@@ -365,9 +291,12 @@ public class SettingsController : BaseV3Controller<Settings>
     private static readonly string[] ServerFields =
         ["_id", "identifier", "key", "srvCreated", "srvModified", "subject"];
 
+    private static bool IsDocumentKey(JsonProperty field) =>
+        string.Equals(field.Name, "key", StringComparison.OrdinalIgnoreCase)
+        && field.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array;
+
     /// <summary>
-    /// Delete a settings record by ID
-    /// Requires admin permissions as per legacy API v3 behavior
+    /// Delete a settings record by ID. Upstream's v3 DELETE needs only <c>api:settings:delete</c>.
     /// </summary>
     /// <param name="id">Settings ID to delete</param>
     /// <param name="cancellationToken">Cancellation token</param>
@@ -389,12 +318,9 @@ public class SettingsController : BaseV3Controller<Settings>
         _logger.LogDebug(
             "V3 settings delete endpoint requested for ID {Id} from {RemoteIpAddress}",
             id,
-            HttpContext?.Connection?.RemoteIpAddress?.ToString() ?? "unknown"
+            HttpContext?.GetClientAddress() ?? "unknown"
         );
 
-        // CHECKME: Should validate admin permissions here
-
-        var existing = await _settings.GetSettingsByIdAsync(id, cancellationToken);
         var deleted = await _settings.DeleteSettingsAsync(id, cancellationToken);
 
         if (!deleted)
@@ -407,12 +333,6 @@ public class SettingsController : BaseV3Controller<Settings>
         }
 
         _logger.LogDebug("Successfully deleted settings with ID {Id}", id);
-
-        await _sideEffects.OnDeletedAsync(
-            RealtimeCategories.Settings,
-            existing,
-            cancellationToken: cancellationToken
-        );
 
         return CreateV3DeleteResponse();
     }
@@ -431,7 +351,7 @@ public class SettingsController : BaseV3Controller<Settings>
         catch (JsonException ex)
         {
             _logger.LogWarning(ex, "Failed to parse settings data from JsonElement");
-            throw new ArgumentException("Invalid settings data format", ex);
+            throw new V3InvalidRequestException("Invalid request data");
         }
     }
 
@@ -440,7 +360,8 @@ public class SettingsController : BaseV3Controller<Settings>
     /// Follows the legacy API v3 behavior exactly
     /// </summary>
     /// <param name="settings">Settings record to process</param>
-    private void ProcessSettingsForCreation(Settings settings)
+    /// <returns>The 400 to answer when the record has no key; null otherwise</returns>
+    private ActionResult? ProcessSettingsForCreation(Settings settings)
     {
         // Legacy API v3 behavior: Settings don't have date fallback fields
         // Unlike other collections, settings collection in legacy API doesn't use fallbackGetDate
@@ -467,11 +388,12 @@ public class SettingsController : BaseV3Controller<Settings>
         // Validate required fields
         if (string.IsNullOrEmpty(settings.Key))
         {
-            throw new ArgumentException("Settings key is required");
+            return CreateV3ErrorResponse(400, "Invalid request data", "Settings key is required");
         }
 
         // Ensure key is unique-friendly (no spaces, special chars)
         settings.Key = settings.Key.Trim();
+        return null;
     }
 
     /// <summary>

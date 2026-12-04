@@ -5,7 +5,7 @@
   import Activity from "@lucide/svelte/icons/activity";
   import Syringe from "@lucide/svelte/icons/syringe";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
-  import { BasalDeliveryOrigin } from "#lib/api/index.js";
+  import { BasalDeliveryOrigin } from "@nocturne/charts/core";
   import { bg, bgLabel, formatLocale, time } from "#lib/utils/formatting.js";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.js";
   import { useApsPrediction } from "./aps-prediction.svelte";
@@ -27,6 +27,7 @@
     profileName?: string;
     activityStates?: string[];
     iob?: number;
+    noInsulinActionTime?: boolean;
     isStaleBasal: boolean;
     dataSource?: string;
     glucoseData: { time: Date; sgv: number; color: string }[];
@@ -52,6 +53,7 @@
     profileName,
     activityStates,
     iob,
+    noInsulinActionTime = false,
     isStaleBasal,
     dataSource,
     glucoseData,
@@ -108,10 +110,13 @@
   function formatSensitivity(ratio: number | undefined | null): string | null {
     if (ratio == null) return null;
     const deviation = Math.round((ratio - 1) * 100);
+    // @wc-include
     if (deviation === 0) return "0% (nominal)";
-    const label = deviation > 0 ? "more sensitive" : "less sensitive";
     const prefix = deviation > 0 ? `+${deviation}%` : `${deviation}%`;
-    return `${prefix} (${label})`;
+    // @wc-include
+    if (deviation > 0) return `${prefix} (more sensitive)`;
+    // @wc-include
+    return `${prefix} (less sensitive)`;
   }
 
   // Whether we have active modifiers to show
@@ -241,6 +246,11 @@
       <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
         <span class="text-muted-foreground">IOB</span>
         <span class="font-medium">{iob.toFixed(2)} U</span>
+      </div>
+    {:else if noInsulinActionTime}
+      <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
+        <span class="text-muted-foreground">IOB</span>
+        <span class="font-medium">No insulin action time</span>
       </div>
     {/if}
 

@@ -105,25 +105,20 @@ public class UISettingsControllerAlarmProfileTests
     }
 
     /// <summary>
-    /// An explicit JSON null binds over the property initialiser, so this row deserializes to a
-    /// <see cref="NotificationSettings"/> with no alarm configuration at all. Earlier versions could
-    /// write it; the read has to cope rather than treat it as a failed read.
+    /// An explicit JSON null binds over the property initialiser, so this column deserializes to no
+    /// alarm configuration at all. Earlier versions could write it; the read has to cope rather than
+    /// treat it as a failed read.
     /// </summary>
-    [Theory]
-    [InlineData("ui:settings:notifications", """{"alarmConfiguration":null}""")]
-    public async Task GetAlarmConfiguration_servesAnEmptyConfiguration_forALegacyNullAlarmRow(
-        string key,
-        string value
-    )
+    [Fact]
+    public async Task GetAlarmConfiguration_servesAnEmptyConfiguration_forALegacyNullAlarmColumn()
     {
         var database = NewDatabase();
-        database.Settings.Add(
-            new SettingsEntity
+        database.UISettings.Add(
+            new UISettingsEntity
             {
-                Id = Guid.CreateVersion7(),
-                Key = key,
-                Value = value,
-                IsActive = true,
+                TenantId = database.TenantId,
+                Notifications = """{"alarmConfiguration":null}""",
+                AlarmConfiguration = "null",
             }
         );
         await database.SaveChangesAsync();
@@ -145,7 +140,7 @@ public class UISettingsControllerAlarmProfileTests
     }
 
     [Fact]
-    public async Task AddOrUpdateAlarmProfile_reports500_whenTheServiceFails()
+    public async Task AddOrUpdateAlarmProfile_lets_theFailureEscape_whenTheServiceFails()
     {
         var settingsService = new Mock<IUISettingsService>();
         settingsService
@@ -153,25 +148,23 @@ public class UISettingsControllerAlarmProfileTests
                 It.IsAny<AlarmProfileConfiguration>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException());
 
-        var result = await NewController(settingsService.Object).AddOrUpdateAlarmProfile(
+        var act = () => NewController(settingsService.Object).AddOrUpdateAlarmProfile(
             new AlarmProfileConfiguration { Id = "night-high" });
 
-        result.Result.Should().BeOfType<ObjectResult>()
-            .Which.StatusCode.Should().Be(StatusCodes.Status500InternalServerError);
+        await act.Should().ThrowAsync<InvalidOperationException>();
     }
 
     [Fact]
-    public async Task DeleteAlarmProfile_reports500_whenTheServiceFails()
+    public async Task DeleteAlarmProfile_lets_theFailureEscape_whenTheServiceFails()
     {
         var settingsService = new Mock<IUISettingsService>();
         settingsService
             .Setup(s => s.DeleteAlarmProfileAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException());
 
-        var result = await NewController(settingsService.Object).DeleteAlarmProfile("night-high");
+        var act = () => NewController(settingsService.Object).DeleteAlarmProfile("night-high");
 
-        result.Result.Should().BeOfType<ObjectResult>()
-            .Which.StatusCode.Should().Be(StatusCodes.Status500InternalServerError);
+        await act.Should().ThrowAsync<InvalidOperationException>();
     }
 
     // ----- helpers -----

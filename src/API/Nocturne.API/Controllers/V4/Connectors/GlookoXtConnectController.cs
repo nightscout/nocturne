@@ -22,6 +22,8 @@ namespace Nocturne.API.Controllers.V4.Connectors;
 /// stores the token as the connector secret. The password is used once and never stored.
 /// </summary>
 [ApiController]
+[System.ComponentModel.DisplayName("Glooko XT Connect")]
+[Tags("Connectors")]
 [Route("api/v4/connectors/glooko/connect/xt")]
 [Authorize]
 [RequireScope(Scope.TenantSettings)]
@@ -92,7 +94,7 @@ public class GlookoXtConnectController(
         // The secret key is the camelCase form of the configuration property the sync reads.
         await configService.SaveSecretsAsync(ConnectorName,
             new Dictionary<string, string> { ["accessToken"] = step.Token },
-            User.Identity?.Name ?? "glookoxt-connect", ct);
+            User.Identity?.Name ?? "glookoxt-connect", saver: null, ct);
 
         await PersistEmailAsync(email, ct);
 

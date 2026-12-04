@@ -1,3 +1,4 @@
+using System.Globalization;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Notifications;
@@ -30,8 +31,8 @@ public sealed class ConnectorAttentionNotifier(
     ILogger<ConnectorAttentionNotifier> logger)
     : IConnectorAttentionNotifier
 {
-    public const string ReconnectRequiredType = "connector.reconnect_required";
-    public const string ReconnectSoonType = "connector.reconnect_soon";
+    private static readonly string ReconnectRequiredType = InAppNotificationType.ConnectorReconnectRequired.ToWireString();
+    private static readonly string ReconnectSoonType = InAppNotificationType.ConnectorReconnectSoon.ToWireString();
 
     /// <summary>The action the notification offers; the web app answers it by opening the connector's settings.</summary>
     public const string OpenActionId = "open";
@@ -63,42 +64,48 @@ public sealed class ConnectorAttentionNotifier(
                 var standing = active.Any(n => n.Type == type && string.Equals(n.SourceId, connectorId, StringComparison.OrdinalIgnoreCase));
 
                 if (type == wanted && !standing)
-                    await FileAsync(notifications, ownerSubjectId, type, connectorId, connectorDisplayName, attention!, cancellationToken);
+                    await FileAsync(notifications, ownerSubjectId, connectorId, connectorDisplayName, attention!, cancellationToken);
                 else if (type != wanted && standing)
                     await notifications.ArchiveBySourceAsync(ownerSubjectId, type, connectorId, NotificationArchiveReason.Completed, cancellationToken);
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             logger.LogError(ex, "Could not reconcile the reconnect notification for {Connector} on tenant {TenantId}", connectorId, tenantId);
         }
     }
 
     private static Task FileAsync(
-        IInAppNotificationService notifications, string ownerSubjectId, string type,
+        IInAppNotificationService notifications, string ownerSubjectId,
         string connectorId, string connectorDisplayName, ConnectorAttention attention, CancellationToken ct)
     {
+        var soon = attention.Kind == ConnectorAttentionKind.ReconnectSoon;
+
         // Title and action label are i18n keys the web app resolves (notification-labels.ts); the
         // subtitle names the connector and, when known, the day the sign-in stops working.
         var subtitle = attention.Deadline is { } deadline
-            ? $"{connectorDisplayName} · {deadline:yyyy-MM-dd}"
+            ? string.Create(CultureInfo.InvariantCulture, $"{connectorDisplayName} · {deadline:yyyy-MM-dd}")
             : connectorDisplayName;
 
         return notifications.CreateNotificationAsync(
             userId: ownerSubjectId,
-            type: type,
-            title: type == ReconnectRequiredType ? "connector_reconnect_required" : "connector_reconnect_soon",
+            type: soon
+                ? InAppNotificationType.ConnectorReconnectSoon.ToWireString()
+                : InAppNotificationType.ConnectorReconnectRequired.ToWireString(),
+            title: soon
+                ? NotificationLabel.ConnectorReconnectSoon.ToWireString()
+                : NotificationLabel.ConnectorReconnectRequired.ToWireString(),
             subtitle: subtitle,
             sourceId: connectorId,
-            actions: [new NotificationActionDto { ActionId = OpenActionId, Label = "connector_open_settings", Icon = "settings-2" }],
-            resolutionConditions: attention.Deadline is { } d && type == ReconnectSoonType
+            actions: [new NotificationActionDto { ActionId = OpenActionId, Label = NotificationLabel.ConnectorOpenSettings.ToWireString(), Icon = "settings-2" }],
+            resolutionConditions: attention.Deadline is { } d && soon
                 ? new ResolutionConditions { ExpiresAt = d }
                 : null,
             metadata: new Dictionary<string, object>
             {
                 ["connectorId"] = connectorId,
                 ["connectorName"] = connectorDisplayName,
-                ["deadline"] = attention.Deadline?.ToString("O") ?? string.Empty,
+                ["deadline"] = attention.Deadline?.ToString("O", CultureInfo.InvariantCulture) ?? string.Empty,
             },
             cancellationToken: ct);
     }

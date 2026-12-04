@@ -29,6 +29,8 @@ const JsonSchemaPropertySchema = z.looseObject({
    * The backend also stops requiring the property outside that condition.
    */
   "x-visibleWhen": optional(z.object({ property: z.string(), values: z.array(z.string()) })),
+  /** Whether this property holds a free-text address (x-address extension) */
+  "x-address": optional(z.boolean()),
 });
 
 export type JsonSchemaProperty = z.infer<typeof JsonSchemaPropertySchema>;
@@ -75,4 +77,12 @@ export function normalizeConnectorJsonSchema(
   }
 
   return parsed.data;
+}
+
+/**
+ * Whether the API marks a property as a free-text address. It gives only its masked form, and keeps
+ * the stored address for a save that leaves the property out.
+ */
+export function isAddress(property: JsonSchemaProperty | undefined): boolean {
+  return property?.["x-address"] === true;
 }

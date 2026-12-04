@@ -14,7 +14,8 @@
   } from "#lib/utils/formatting.js";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.js";
   import { entrySummary } from "#lib/utils/entry-summary.svelte.js";
-  import type { BolusCalculation, MealPeriod } from "#lib/api/index.js";
+  import type { BolusCalculation } from "#lib/api/index.js";
+  import type { MealPeriod } from "@nocturne/charts/core";
   import { CalculationType } from "#lib/api/index.js";
   import type { EntryRecord } from "#lib/constants/entry-categories.js";
   import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
@@ -41,6 +42,7 @@
     entry?: EntryRecord | null;
     correlatedRecords?: EntryRecord[];
     iob?: number;
+    noInsulinActionTime?: boolean;
     cob?: number;
     glucoseValue?: number;
     glucoseData: { time: Date; sgv: number; color: string }[];
@@ -67,6 +69,7 @@
     entry: _entry,
     correlatedRecords,
     iob,
+    noInsulinActionTime = false,
     cob,
     glucoseValue,
     glucoseData,
@@ -102,10 +105,8 @@
   const treatmentSummary = $derived.by(() => {
     const parts: string[] = [];
     if (bolusInsulin != null) {
-      let bolusText = `${formatInsulinDisplay(bolusInsulin)}U`;
-      if (bolusType) bolusText += ` ${bolusType}`;
-      else bolusText += " bolus";
-      parts.push(bolusText);
+      const units = formatInsulinDisplay(bolusInsulin);
+      parts.push(bolusType ? `${units}U ${bolusType}` : `${units}U bolus`);
     }
     if (carbGrams != null) {
       let carbText = `${formatCarbDisplay(carbGrams)}g carbs`;
@@ -192,7 +193,7 @@
     </Dialog.Header>
 
     <!-- Context row: IOB, COB, glucose, source -->
-    {#if iob != null || cob != null || glucoseValue != null || bolusSourceName || carbSourceName}
+    {#if iob != null || noInsulinActionTime || cob != null || glucoseValue != null || bolusSourceName || carbSourceName}
       <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
         {#if glucoseValue != null}
           <span class="text-muted-foreground">BG at time</span>
@@ -202,6 +203,9 @@
         {#if iob != null}
           <span class="text-muted-foreground">IOB</span>
           <span class="font-medium">{iob.toFixed(1)} U</span>
+        {:else if noInsulinActionTime}
+          <span class="text-muted-foreground">IOB</span>
+          <span class="font-medium">No insulin action time</span>
         {/if}
 
         {#if cob != null && cob > 0}

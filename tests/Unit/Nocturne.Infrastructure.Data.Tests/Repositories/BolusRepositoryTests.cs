@@ -104,8 +104,22 @@ public class BolusRepositoryTests : IDisposable
         await _repo.CreateAsync(new Bolus { Timestamp = aLatest, Insulin = 2.0, DataSource = "connector-a" }, WriteOrigin.Live);
         await _repo.CreateAsync(new Bolus { Timestamp = bNewer, Insulin = 3.0, DataSource = "connector-b" }, WriteOrigin.Live);
 
-        (await _repo.GetLatestTimestampAsync("connector-a")).Should().Be(aLatest);
-        (await _repo.GetLatestTimestampAsync()).Should().Be(bNewer, "a null source returns the tenant-wide latest");
+        (await _repo.GetLatestTimestampAsync("connector-a", DateTime.MaxValue)).Should().Be(aLatest);
+        (await _repo.GetLatestTimestampAsync(null, DateTime.MaxValue)).Should().Be(bNewer, "a null source returns the tenant-wide latest");
+    }
+
+    [Fact]
+    public async Task GetLatestTimestampAsync_IsTheNewestAtOrBeforeTheBound()
+    {
+        var real = new DateTime(2026, 11, 16, 0, 0, 0, DateTimeKind.Utc);
+        var ahead = new DateTime(2027, 1, 4, 19, 50, 0, DateTimeKind.Utc);
+        await _repo.CreateAsync(new Bolus { Timestamp = real.AddDays(-1), Insulin = 1.0, DataSource = "connector-a" }, WriteOrigin.Live);
+        await _repo.CreateAsync(new Bolus { Timestamp = real, Insulin = 2.0, DataSource = "connector-a" }, WriteOrigin.Live);
+        await _repo.CreateAsync(new Bolus { Timestamp = ahead, Insulin = 3.0, DataSource = "connector-a" }, WriteOrigin.Live);
+
+        (await _repo.GetLatestTimestampAsync("connector-a", real.AddDays(18))).Should().Be(real);
+        (await _repo.GetLatestTimestampAsync("connector-a", real)).Should().Be(real, "the bound is inclusive");
+        (await _repo.GetLatestTimestampAsync("connector-a", real.AddDays(-2))).Should().BeNull();
     }
 
     [Fact]
@@ -113,7 +127,7 @@ public class BolusRepositoryTests : IDisposable
     {
         await _repo.CreateAsync(new Bolus { Timestamp = DateTime.UtcNow, Insulin = 1.0, DataSource = "connector-b" }, WriteOrigin.Live);
 
-        (await _repo.GetLatestTimestampAsync("connector-a")).Should().BeNull();
+        (await _repo.GetLatestTimestampAsync("connector-a", DateTime.MaxValue)).Should().BeNull();
     }
 
     [Fact]

@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Routing;
+using Nocturne.API.Authorization;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Tests.Infrastructure;
@@ -76,6 +77,11 @@ public class AlertSurfaceWriteScopeTests
             // viewer and touches no excursion, instance, mute or delivery, so escalation is unchanged
             // for everyone, including the caller.
             ["AlertsController.MarkSeen"] = "append-only receipt; changes no alert state",
+
+            // A connected app's informational notices, gated on notifications.send. They are always
+            // Info and Informational, touch no alert, excursion or rule, and reach no device.
+            ["ExternalNotificationsController.Send"] = "informational notice gated on notifications.send; no alert state",
+            ["ExternalNotificationsController.Withdraw"] = "archives the app's own notices; no alert state",
         };
 
     /// <summary>
@@ -86,7 +92,7 @@ public class AlertSurfaceWriteScopeTests
     /// <c>InAppNotificationService.ExecuteActionAsync</c> hands the action to whichever
     /// <c>INotificationActionHandler</c> is registered for the notification's type, of which
     /// <c>AlertActionHandler</c> — the one that acknowledges the excursion — is only one. The
-    /// action confines the <c>device.notify</c> arm to <c>InAppProvider.NotificationType</c> before
+    /// action confines the <c>device.notify</c> arm to <c>InAppNotificationType.AlertFiring</c> before
     /// dispatching, so a caller admitted only by that scope reaches no other handler; that check is
     /// pinned by <c>NotificationsControllerExecuteActionScopeTests</c>. Membership here is asserted
     /// exhaustively by <see cref="OnlyTheExcursionAckPaths_AcceptADeviceCapabilityScope"/> so the
@@ -235,7 +241,7 @@ public class AlertSurfaceWriteScopeTests
             }
             else
             {
-                result.Should().BeOfType<ForbidResult>(
+                result.Should().BeOfType<ScopeForbiddenResult>(
                     $"the {role} role holds no alerts.readwrite, so it must not reach {key}");
             }
         }
@@ -269,7 +275,7 @@ public class AlertSurfaceWriteScopeTests
         foreach (var (controller, action) in GatedWriteActions())
         {
             Evaluate(controller, action, authenticated: true, guestScopes)
-                .Should().BeOfType<ForbidResult>(
+                .Should().BeOfType<ScopeForbiddenResult>(
                     $"a read-only guest session must not reach {controller.Name}.{action.Name}");
         }
     }
@@ -328,7 +334,7 @@ public class AlertSurfaceWriteScopeTests
             }
             else
             {
-                result.Should().BeOfType<ForbidResult>(
+                result.Should().BeOfType<ScopeForbiddenResult>(
                     $"a device capability grant must not reach {key}");
             }
         }

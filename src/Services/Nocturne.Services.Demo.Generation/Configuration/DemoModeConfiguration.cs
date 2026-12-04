@@ -23,6 +23,12 @@ public class DemoModeConfiguration
     public int ResetIntervalMinutes { get; set; } = 0;
 
     /// <summary>
+    /// Interval in minutes between visitor resets, which return the clinic persona's saved views and flag rules to
+    /// their seeds. Set to 0 to disable.
+    /// </summary>
+    public int VisitorResetIntervalMinutes { get; set; } = 60;
+
+    /// <summary>
     /// Initial glucose value in mg/dL.
     /// </summary>
     public int InitialGlucose { get; set; } = 120;
@@ -48,15 +54,23 @@ public class DemoModeConfiguration
     public string Device { get; set; } = "demo-cgm";
 
     /// <summary>
-    /// Number of days of historical data to generate on startup.
+    /// Number of days of historical data the demo host is seeded with. The clinic's people hold
+    /// <see cref="Nocturne.Core.Models.Demo.DemoClinic.PersonBackfillDays"/>.
     /// </summary>
-    public int BackfillDays { get; set; } = 90;
+    public int BackfillDays { get; set; } = 365;
 
     /// <summary>
     /// Seeds the generator's randomness so a timeline is reproducible. Unset in
     /// the running demo, where each start should differ.
     /// </summary>
     public int? RandomSeed { get; set; }
+
+    /// <summary>
+    /// The person the generator shapes its data for, with its own seed, scenario weights, therapy and
+    /// behaviour (<see cref="Nocturne.Services.Demo.Services.DemoArchetype.ConfigurationFor"/> sets the rest
+    /// of this configuration to match). Null for the demo host.
+    /// </summary>
+    public Nocturne.Services.Demo.Services.DemoArchetype? Archetype { get; set; }
 
     /// <summary>
     /// Base basal rate for insulin calculations (U/hr).
@@ -110,12 +124,12 @@ public class DemoModeConfiguration
     public int TempBasalDurationMinutes { get; set; } = 10;
 
     /// <summary>
-    /// Whether to clear existing demo data on service startup.
+    /// Clears and regenerates the demo data on every start, even when the existing data is fresh.
     /// </summary>
-    public bool ClearOnStartup { get; set; } = true;
+    public bool ClearOnStartup { get; set; }
 
     /// <summary>
-    /// Whether to regenerate historical data on service startup.
+    /// Regenerates the demo data on every start, even when the existing data is fresh.
     /// </summary>
-    public bool RegenerateOnStartup { get; set; } = true;
+    public bool RegenerateOnStartup { get; set; }
 }

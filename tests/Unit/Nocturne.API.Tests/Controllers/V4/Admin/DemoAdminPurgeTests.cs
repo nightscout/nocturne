@@ -22,7 +22,7 @@ public class DemoAdminPurgeTests
     private readonly Mock<IDemoDataPurge> _purge = new();
 
     private DemoAdminController Controller() =>
-        new(Mock.Of<ITenantService>(), null!, _tenants.Object, Mock.Of<ITenantMembershipRepository>(), _purge.Object);
+        new(Mock.Of<ITenantService>(), null!, _tenants.Object, _purge.Object);
 
     private void DemoTenantExists() =>
         _tenants

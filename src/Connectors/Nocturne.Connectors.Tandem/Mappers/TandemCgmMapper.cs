@@ -1,5 +1,9 @@
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.EventParser;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.Tandem.Mappers;
@@ -10,8 +14,15 @@ namespace Nocturne.Connectors.Tandem.Mappers;
 /// embedded EGV timestamp (which is correct for back-filled readings) rather than the event's
 /// store time, and out-of-range readings are reported as the Nightscout LOW/HIGH sentinels.
 /// </summary>
-public sealed class TandemCgmMapper(ILogger logger, TandemTimeResolver time)
+/// <remarks>
+/// An EGV timestamp later than the event's store time by more than the clock tolerance is not
+/// believed (<see cref="ReadingAt"/>): the pump cannot store a reading before it was taken, and the
+/// store time is what bounds a published record by now.
+/// </remarks>
+public sealed class TandemCgmMapper(ILogger logger, TandemPumpClock clock)
 {
+    private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<TandemConnectorConfiguration>();
+
     // Sentinels for out-of-range readings, mirroring the Tandem Source frontend's
     // CgmBuilder.determineGlucoseValue (via tconnectsync's determine_glucose_value).
     private const double GlucoseLimitLow = 40;
@@ -20,9 +31,9 @@ public sealed class TandemCgmMapper(ILogger logger, TandemTimeResolver time)
     private const double GlucoseValueHigh = 401;
 
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-    private readonly TandemTimeResolver _time = time ?? throw new ArgumentNullException(nameof(time));
+    private readonly TandemPumpClock _clock = clock ?? throw new ArgumentNullException(nameof(clock));
 
-    public List<SensorGlucose> Map(IEnumerable<TandemPumpEvent> events, DateTime now)
+    public List<SensorGlucose> Map(IEnumerable<TandemPumpEvent> events)
     {
         var records = new List<SensorGlucose>();
 
@@ -32,27 +43,36 @@ public sealed class TandemCgmMapper(ILogger logger, TandemTimeResolver time)
             if (mgdl == null)
                 continue;
 
-            var egvSeconds = ev.Raw("EGV TimeStamp") ?? 0;
-            var timestamp = egvSeconds > 0 ? _time.ToUtc(egvSeconds) : _time.ToUtc(ev.RawTimestampSeconds);
+            var (timestamp, utcOffset) = ReadingAt(ev, _clock).At;
 
             records.Add(new SensorGlucose
             {
-                Id = Guid.CreateVersion7(),
                 Timestamp = timestamp,
-                UtcOffset = _time.OffsetMinutesAt(timestamp),
+                UtcOffset = utcOffset,
                 Device = TandemMapHelpers.Source,
-                DataSource = TandemMapHelpers.Source,
-                SyncIdentifier = $"tandem_cgm_{ev.SeqNum}",
-                LegacyId = $"tandem_cgm_{ev.SeqNum}",
+                SyncIdentifier = LegacyIds.Of("cgm", TandemMapHelpers.EventKey(ev)),
+                LegacyId = LegacyIds.Of("cgm", TandemMapHelpers.EventKey(ev)),
                 Mgdl = mgdl.Value,
                 TrendRate = ev.Num("Rate"),
-                CreatedAt = now,
-                ModifiedAt = now,
             });
         }
 
         _logger.LogDebug("Mapped {Count} Tandem CGM readings", records.Count);
         return records;
+    }
+
+    /// <summary>
+    /// When the reading in <paramref name="ev"/> was taken, and whether it carried an EGV timestamp that
+    /// was not believed, so the store time stands in for it.
+    /// </summary>
+    public static (TimelineInstant At, bool EgvRejected) ReadingAt(TandemPumpEvent ev, TandemPumpClock clock)
+    {
+        var stored = clock.Resolve(ev);
+        if (ev.Raw("EGV TimeStamp") is not { } egvSeconds || egvSeconds <= 0)
+            return (stored, false);
+
+        var egv = clock.Resolve(ev, egvSeconds);
+        return egv.Utc > stored.Utc + DeviceClockSkew.Tolerance ? (stored, true) : (egv, false);
     }
 
     /// <summary>

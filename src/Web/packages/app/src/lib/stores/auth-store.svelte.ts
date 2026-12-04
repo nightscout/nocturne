@@ -24,6 +24,7 @@ import {
 import { remoteErrorMessage } from "#lib/api/remote-error.js";
 import { whenIdle } from "#lib/utils/when-idle.js";
 import { fresh } from "#lib/api/fresh-query.js";
+import { clearMemberStorage } from "#lib/stores/member-storage.js";
 
 const AUTH_STORE_KEY = "nocturne:app:auth-store";
 
@@ -75,14 +76,10 @@ export class AuthStore {
   private _user = $state<AuthUser | null>(null);
   private _error = $state<string | null>(null);
 
-  // Login dialog state
-  private _loginDialogOpen = $state(false);
-
   // Derived state
   state = $derived(this._state);
   user = $derived(this._user);
   error = $derived(this._error);
-  loginDialogOpen = $derived(this._loginDialogOpen);
 
   isAuthenticated = $derived(this._state === "authenticated" && this._user !== null);
   isLoading = $derived(this._state === "loading");
@@ -170,7 +167,13 @@ export class AuthStore {
     try {
       const session = await fresh(getSessionInfo());
 
-      if (session.isAuthenticated && session.subjectId) {
+      if (session.unavailable) {
+        // The API did not answer: the session may still be there, so nothing kept for it is removed.
+        this._error = "Failed to load session";
+        this._state = "unauthenticated";
+        this._user = null;
+        this._expiresAt = null;
+      } else if (session.isAuthenticated && session.subjectId) {
         this._user = {
           subjectId: session.subjectId,
           name: session.name ?? "User",
@@ -183,6 +186,7 @@ export class AuthStore {
         this._expiresAt = toDate(session.expiresAt);
         this._state = "authenticated";
       } else {
+        if (!session.isAuthenticated) clearMemberStorage();
         this._user = null;
         this._expiresAt = null;
         this._state = "unauthenticated";
@@ -207,6 +211,7 @@ export class AuthStore {
 
     try {
       const result = await logoutSessionRemote(providerId);
+      clearMemberStorage();
 
       // Clear local state
       this._user = null;
@@ -249,70 +254,32 @@ export class AuthStore {
         // "loading" state and briefly unmount everything gated on isAuthenticated.
         this._expiresAt = toDate(result.expiresAt);
         return true;
-      } else {
-        // Refresh failed, user needs to re-login
-        this._user = null;
-        this._expiresAt = null;
-        this._state = "unauthenticated";
-        return false;
       }
+      if (result.refused) return await this.confirmSession();
     } catch (e) {
       console.error("Session refresh failed:", e);
-      this._user = null;
-      this._expiresAt = null;
-      this._state = "unauthenticated";
-      return false;
     }
+    // The refresh failed without an answer: the session stays as it was, and the next check tries again.
+    return false;
   }
 
   /**
-   * Request login from the user via the login dialog
-   * Returns a promise that resolves when login completes (true) or is cancelled (false)
+   * After a refused refresh, asks the API whether the session is still there (another tab may have
+   * rotated the token): it takes the session's expiry when it is, and signs out, clearing what this
+   * browser keeps for the member, only when the API says it is gone.
    */
-  requestLogin(): Promise<boolean> {
-    return new Promise<boolean>((resolve) => {
-      // Store the resolver to be called when the dialog closes
-      this._loginResolver = resolve;
-
-      // Open the login dialog
-      this._loginDialogOpen = true;
-    });
-  }
-
-  /**
-   * Login resolver for the promise returned by requestLogin()
-   */
-  private _loginResolver: ((success: boolean) => void) | null = null;
-
-  /**
-   * Handle login dialog close
-   * @param success - Whether login was successful
-   */
-  handleLoginDialogClose(success: boolean): void {
-    this._loginDialogOpen = false;
-
-    if (this._loginResolver) {
-      this._loginResolver(success);
-      this._loginResolver = null;
+  private async confirmSession(): Promise<boolean> {
+    const session = await fresh(getSessionInfo());
+    if (session.unavailable) return false;
+    if (session.isAuthenticated) {
+      this._expiresAt = toDate(session.expiresAt);
+      return true;
     }
-  }
-
-  /**
-   * Open the login dialog manually
-   */
-  openLoginDialog(): void {
-    this._loginDialogOpen = true;
-  }
-
-  /**
-   * Close the login dialog manually
-   */
-  closeLoginDialog(): void {
-    this._loginDialogOpen = false;
-    if (this._loginResolver) {
-      this._loginResolver(false);
-      this._loginResolver = null;
-    }
+    clearMemberStorage();
+    this._user = null;
+    this._expiresAt = null;
+    this._state = "unauthenticated";
+    return false;
   }
 
   /**
@@ -331,7 +298,6 @@ export class AuthStore {
     this.cancelSessionLoad?.();
     this.cancelSessionLoad = null;
     this.stopExpiryCheck();
-    this.closeLoginDialog();
   }
 }
 

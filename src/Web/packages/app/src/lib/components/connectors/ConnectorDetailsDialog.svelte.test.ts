@@ -3,8 +3,8 @@ import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { error } from "@sveltejs/kit";
 import { page as pageState } from "$app/state";
-import { ApiException, type SyncResult } from "#lib/api/generated/nocturne-api-client.js";
-import { SyncRequestSchema } from "#lib/api/generated/schemas.js";
+import { ApiException, HistoryReachUnit, type SyncResult } from "@nocturne/api-client";
+import { SyncRequestSchema } from "@nocturne/api-client/schemas";
 
 let syncImpl: () => Promise<SyncResult>;
 let sentRequest: unknown;
@@ -56,7 +56,7 @@ describe("ConnectorDetailsDialog", () => {
     pageState.data = { effectivePermissions: ["tenant.settings"] };
   });
 
-  it("hides the manual sync controls from a member without tenant.settings", async () => {
+  it("hides the manual sync controls from a viewer", async () => {
     pageState.data = { effectivePermissions: ["glucose.read"] };
 
     render(ConnectorDetailsDialog, {
@@ -83,6 +83,31 @@ describe("ConnectorDetailsDialog", () => {
   });
 
   it("offers the manual sync controls to a member holding tenant.settings", async () => {
+    render(ConnectorDetailsDialog, {
+      props: {
+        open: true,
+        selectedConnector: {
+          id: "nightscout",
+          name: "Nightscout",
+          status: "Active",
+          state: "Configured",
+          isHealthy: true,
+        },
+        selectedConnectorCapabilities: {
+          supportsManualSync: true,
+          supportsHistoricalSync: true,
+        },
+      },
+    });
+
+    await expect
+      .element(page.getByRole("button", { name: "Sync a date range" }))
+      .toBeVisible();
+  });
+
+  it("offers the manual sync controls to a caretaker, who sets up data sources", async () => {
+    pageState.data = { effectivePermissions: ["glucose.read", "treatments.readwrite", "connectors.readwrite"] };
+
     render(ConnectorDetailsDialog, {
       props: {
         open: true,
@@ -322,5 +347,63 @@ describe("ConnectorDetailsDialog", () => {
     );
 
     vi.restoreAllMocks();
+  });
+
+  describe("history reach", () => {
+    function renderWithReach(
+      supportsHistoricalSync: boolean,
+      historyReach: { unit: HistoryReachUnit; amount: number }
+    ) {
+      render(ConnectorDetailsDialog, {
+        props: {
+          open: true,
+          selectedConnector: {
+            id: "dexcom",
+            name: "Dexcom",
+            status: "Active",
+            state: "Configured",
+            isHealthy: true,
+          },
+          selectedConnectorCapabilities: {
+            supportsManualSync: true,
+            supportsHistoricalSync,
+            historyReach,
+          },
+        },
+      });
+    }
+
+    it("states no reach for a connector without historical sync", async () => {
+      renderWithReach(false, { unit: HistoryReachUnit.Hours, amount: 12 });
+
+      await expect
+        .element(page.getByText("Historical sync is not supported for this connector."))
+        .toBeVisible();
+      expect(page.getByText("A date range with no start date").elements()).toHaveLength(0);
+    });
+
+    it("words the reach of a connector with historical sync", async () => {
+      renderWithReach(true, { unit: HistoryReachUnit.Months, amount: 6 });
+
+      await expect
+        .element(page.getByText("A date range with no start date gets the last 6 months of data."))
+        .toBeVisible();
+    });
+
+    it("uses the singular for one unit", async () => {
+      renderWithReach(true, { unit: HistoryReachUnit.Days, amount: 1 });
+
+      await expect
+        .element(page.getByText("A date range with no start date gets the last 1 day of data."))
+        .toBeVisible();
+    });
+
+    it("words the reach of a connector that serves its whole history", async () => {
+      renderWithReach(true, { unit: HistoryReachUnit.Whole, amount: 0 });
+
+      await expect
+        .element(page.getByText("A date range with no start date gets all of the history."))
+        .toBeVisible();
+    });
   });
 });

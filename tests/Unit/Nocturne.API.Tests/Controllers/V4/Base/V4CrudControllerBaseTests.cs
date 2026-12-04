@@ -1,9 +1,12 @@
 using FluentAssertions;
+using FluentValidation;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Validators.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
@@ -33,9 +36,16 @@ public class TestRecord : IV4Record
 public class TestCreateRequest : IBulkUpsertRequest
 {
     public DateTimeOffset Timestamp { get; set; }
+    public int? UtcOffset { get; set; }
     public string? Device { get; set; }
+    public string? App { get; set; }
     public string? DataSource { get; set; }
     public string? SyncIdentifier { get; set; }
+}
+
+public class TestCreateRequestValidator : AbstractValidator<TestCreateRequest>
+{
+    public TestCreateRequestValidator() => RuleFor(x => x.Timestamp).TimestampRequired();
 }
 
 public class TestUpdateRequest
@@ -53,14 +63,9 @@ public class TestCrudController(ITestRecordRepository repository)
 {
     public override string WriteScope => Scope.GlucoseReadWrite;
 
-    protected override V4BulkNaming BulkNaming => new("Test record", "record", "records");
+    protected override V4BulkNaming BulkNaming => new("Test record", "records");
 
-    protected override TestRecord MapCreateToModel(TestCreateRequest request) => new()
-    {
-        Timestamp = request.Timestamp.UtcDateTime,
-        Device = request.Device,
-        DataSource = request.DataSource,
-    };
+    protected override TestRecord MapCreateToModel(TestCreateRequest request) => new TestRecord().WithHeaderFrom(request);
 
     protected override TestRecord MapUpdateToModel(Guid id, TestUpdateRequest request, TestRecord existing) => new()
     {
@@ -242,17 +247,6 @@ public class V4CrudControllerBaseTests
     }
 
     [Fact]
-    public async Task Create_DefaultTimestamp_ReturnsBadRequest()
-    {
-        var request = new TestCreateRequest { Timestamp = default };
-
-        var result = await _controller.Create(request);
-
-        var objectResult = result.Result.Should().BeOfType<ObjectResult>().Subject;
-        objectResult.StatusCode.Should().Be(400);
-    }
-
-    [Fact]
     public async Task Update_Valid_ReturnsOk()
     {
         var id = Guid.NewGuid();
@@ -285,46 +279,6 @@ public class V4CrudControllerBaseTests
     }
 
     [Fact]
-    public async Task Update_DefaultTimestamp_ReturnsBadRequest()
-    {
-        var id = Guid.NewGuid();
-        var existing = new TestRecord { Id = id, Timestamp = DateTime.UtcNow };
-        var request = new TestUpdateRequest { Timestamp = default };
-        _repo.Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(existing);
-
-        var result = await _controller.Update(id, request);
-
-        var objectResult = result.Result.Should().BeOfType<ObjectResult>().Subject;
-        objectResult.StatusCode.Should().Be(400);
-    }
-
-    [Fact]
-    public async Task Create_DefaultTimestamp_IsRejectedBeforeTheBeforeCreateHookRuns()
-    {
-        var controller = Rejecting();
-
-        var result = await controller.Create(new TestCreateRequest { Timestamp = default });
-
-        Detail(result.Result).Should().Be("Timestamp must be set");
-        controller.BeforeCreateCalls.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task Update_DefaultTimestamp_IsRejectedBeforeTheBeforeUpdateHookRuns()
-    {
-        var id = Guid.NewGuid();
-        _repo.Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TestRecord { Id = id, Timestamp = DateTime.UtcNow });
-        var controller = Rejecting();
-
-        var result = await controller.Update(id, new TestUpdateRequest { Timestamp = default });
-
-        Detail(result.Result).Should().Be("Timestamp must be set");
-        controller.BeforeUpdateCalls.Should().Be(0);
-    }
-
-    [Fact]
     public async Task CreateBulk_FailedValidation_IsRejectedBeforeTheBeforeBulkHookRuns()
     {
         var controller = Rejecting();
@@ -335,7 +289,7 @@ public class V4CrudControllerBaseTests
             new TestCreateRequest { Timestamp = default },
         ]);
 
-        Detail(result.Result).Should().Be("Timestamp must be set on every record");
+        Detail(result.Result).Should().Be("Test record at index 1 is invalid: Timestamp: Timestamp is required");
         controller.BeforeCreateCalls.Should().Be(0);
     }
 
@@ -384,9 +338,12 @@ public class V4CrudControllerBaseTests
             Times.Never);
     }
 
+    private static readonly IServiceProvider RequestServices = RegisteredValidators.With(
+        services => services.AddSingleton<IValidator<TestCreateRequest>, TestCreateRequestValidator>());
+
     private RejectingCrudController Rejecting() => new(_repo.Object)
     {
-        ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { RequestServices = RequestServices } },
     };
 
     private static string? Detail(ActionResult? result)
@@ -436,22 +393,6 @@ public class V4CrudControllerBaseTests
         objectResult.StatusCode.Should().Be(400);
         objectResult.Value.Should().BeOfType<ProblemDetails>()
             .Which.Detail.Should().Be($"Bulk operations are limited to {V4BulkValidation.MaxItems} records per request");
-        _repo.Verify(
-            r => r.BulkCreateAsync(It.IsAny<IEnumerable<TestRecord>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-    }
-
-    [Fact]
-    public async Task CreateBulk_DefaultTimestampOnOneItem_RejectsTheWholeBatch()
-    {
-        var result = await _controller.CreateBulk(
-        [
-            new TestCreateRequest { Timestamp = DateTimeOffset.UtcNow },
-            new TestCreateRequest { Timestamp = default },
-        ]);
-
-        var objectResult = result.Result.Should().BeOfType<ObjectResult>().Subject;
-        objectResult.StatusCode.Should().Be(400);
         _repo.Verify(
             r => r.BulkCreateAsync(It.IsAny<IEnumerable<TestRecord>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);

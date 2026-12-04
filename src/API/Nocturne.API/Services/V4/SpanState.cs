@@ -26,6 +26,12 @@ internal sealed class SpanState
 
     public List<StateSpan> Opened { get; } = [];
 
+    /// <summary>The original ids of the spans the folds opened, each with the arrival the fold gave it.</summary>
+    public IReadOnlyDictionary<string, DateTime> OpenedArrivals() =>
+        Opened.Where(s => !string.IsNullOrEmpty(s.OriginalId) && s.CreatedAt is not null)
+            .GroupBy(s => s.OriginalId!, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Min(s => s.CreatedAt!.Value), StringComparer.Ordinal);
+
     public List<StateSpan> Changed { get; } = [];
 
     public void Change(StateSpan span)
@@ -58,9 +64,8 @@ internal sealed class SpanState
     /// <param name="owners">The owner of each span by instance; a written span is added under its source span's owner.</param>
     /// <param name="ct">Cancels the operation.</param>
     /// <param name="refuse">
-    /// Given, a value the store refuses (<see cref="StoreRefusal"/>) fails only its own span: the write
-    /// that held it is made again one span at a time, once, and each span refused is passed here and
-    /// writes nothing. Not given, the refusal fails the write.
+    /// Given, a span the store refuses is passed here and writes nothing, as
+    /// <see cref="StoreRefusal.WriteEachRefusedAloneAsync{T, TResult}"/> says. Not given, the refusal fails the write.
     /// </param>
     public async Task WriteAsync(
         IStateSpanService service, DecompositionResult result, Dictionary<StateSpan, Guid> owners,
@@ -113,44 +118,19 @@ internal sealed class SpanState
     }
 
     /// <summary>
-    /// One write of <paramref name="spans"/>, or, when <paramref name="refuse"/> is given and the store
-    /// refuses a value, one write per span. Each write is folded as it lands, one that threw after its
-    /// commit included, so a failure part way through the spans written one at a time keeps those
-    /// before it.
+    /// <see cref="StoreRefusal.WriteEachRefusedAloneAsync{T, TResult}"/> over <paramref name="spans"/>, each
+    /// write folded as it lands, one that threw after its commit included, so a failure part way through
+    /// the spans written one at a time keeps those before it.
     /// </summary>
-    private static async Task WriteEachRefusedAloneAsync<TWritten>(
+    private static Task WriteEachRefusedAloneAsync<TWritten>(
         List<StateSpan> spans,
         Func<IReadOnlyList<StateSpan>, Task<IReadOnlyList<TWritten>>> write,
         Action<IReadOnlyList<StateSpan>, IReadOnlyList<TWritten?>> fold,
         Action<StateSpan, DbUpdateException>? refuse)
     {
-        try
-        {
-            await AttemptAsync(spans);
-            return;
-        }
-        catch (DbUpdateException ex) when (refuse is not null && StoreRefusal.ReasonFor(ex) is not null)
-        {
-            if (spans.Count == 1)
-            {
-                refuse(spans[0], ex);
-                return;
-            }
-        }
+        return StoreRefusal.WriteEachRefusedAloneAsync(spans, WriteAndFoldAsync, refuse);
 
-        foreach (var span in spans)
-        {
-            try
-            {
-                await AttemptAsync([span]);
-            }
-            catch (DbUpdateException refused) when (StoreRefusal.ReasonFor(refused) is not null)
-            {
-                refuse!(span, refused);
-            }
-        }
-
-        async Task AttemptAsync(List<StateSpan> these)
+        async Task<IReadOnlyList<TWritten>> WriteAndFoldAsync(IReadOnlyList<StateSpan> these)
         {
             IReadOnlyList<TWritten> written;
             try
@@ -164,6 +144,7 @@ internal sealed class SpanState
             }
 
             fold(these, [.. written]);
+            return written;
         }
     }
 }

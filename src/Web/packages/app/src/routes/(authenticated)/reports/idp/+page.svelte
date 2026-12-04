@@ -29,10 +29,11 @@
   import ScheduleFooter from "#lib/components/reports/ScheduleFooter.svelte";
   import ActiveProfileHeading from "#lib/components/reports/ActiveProfileHeading.svelte";
   import AidSystemUseCard from "#lib/components/reports/AidSystemUseCard.svelte";
-  import TextureSwatch from "#lib/components/charts/print/TextureSwatch.svelte";
-  import { bgPatternClass } from "#lib/components/charts/print/chart-print-patterns.js";
+  import { TextureSwatch } from "@nocturne/charts/print";
+  import { bgPatternClass } from "@nocturne/charts/core";
   import { getIdpData } from "#lib/api/idp.remote.js";
   import { bg, bgLabel, formatMediumDateTime, formatNumber, formatNumericDate } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
 
@@ -87,7 +88,7 @@
         {formatNumericDate(startDate)} – {formatNumericDate(endDate)}
       </span>
       <span class="text-muted-foreground/50 print:hidden">•</span>
-      <span class="print:hidden">{dayCount} days</span>
+      <span class="print:hidden">{plural(dayCount, ["# day", "# days"])}</span>
       <span class="text-muted-foreground/50 print:hidden">•</span>
       <span>{formatNumber(readingCount)} readings</span>
     </div>

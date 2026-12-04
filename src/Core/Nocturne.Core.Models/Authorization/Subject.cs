@@ -30,6 +30,8 @@ public class Subject
     /// </summary>
     public bool IsSystemSubject { get; set; }
 
+    public SubjectKind Kind { get; set; }
+
     /// <summary>
     /// Whether this subject has platform-level admin access
     /// </summary>

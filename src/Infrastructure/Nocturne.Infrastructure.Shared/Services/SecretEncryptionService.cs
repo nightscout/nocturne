@@ -110,9 +110,7 @@ public class SecretEncryptionService : ISecretEncryptionService
     {
         if (!IsConfigured)
         {
-            throw new InvalidOperationException(
-                "Secret encryption is not configured. Ensure instance key is set."
-            );
+            throw new SecretEncryptionNotConfiguredException();
         }
 
         if (string.IsNullOrEmpty(plaintext))
@@ -144,9 +142,7 @@ public class SecretEncryptionService : ISecretEncryptionService
     {
         if (!IsConfigured)
         {
-            throw new InvalidOperationException(
-                "Secret encryption is not configured. Ensure instance key is set."
-            );
+            throw new SecretEncryptionNotConfiguredException();
         }
 
         if (string.IsNullOrEmpty(ciphertext))

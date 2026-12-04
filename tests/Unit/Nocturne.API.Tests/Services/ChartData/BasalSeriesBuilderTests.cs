@@ -36,12 +36,10 @@ public class BasalSeriesBuilderTests
     {
         var startTime = TestMills;
         var endTime = TestMills + 30 * 60 * 1000;
-        var therapySettings = new Mock<ITherapySettingsResolver>();
-        therapySettings.Setup(s => s.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
         var builder = new BasalSeriesBuilder(
-            therapySettings.Object, FlatSchedule(1.7).Object, NullLogger<BasalSeriesBuilder>.Instance);
+            FlatSchedule(1.7).Object, NullLogger<BasalSeriesBuilder>.Instance);
 
-        var result = await builder.BuildAsync(tempBasals: [], startTime, endTime, 1.0, [], CancellationToken.None);
+        var result = await builder.BuildAsync(tempBasals: [], startTime, endTime, [], CancellationToken.None);
 
         result.Should().NotBeEmpty();
         result.Should().AllSatisfy(p => p.Rate.Should().BeApproximately(1.7, 0.001));
@@ -59,11 +57,9 @@ public class BasalSeriesBuilderTests
             Rate = 0.4,
             Origin = TempBasalOrigin.Algorithm,
         };
-        var therapySettings = new Mock<ITherapySettingsResolver>();
-        therapySettings.Setup(s => s.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        var builder = new BasalSeriesBuilder(therapySettings.Object, FlatSchedule(1.2).Object, NullLogger<BasalSeriesBuilder>.Instance);
+        var builder = new BasalSeriesBuilder(FlatSchedule(1.2).Object, NullLogger<BasalSeriesBuilder>.Instance);
 
-        var result = await builder.BuildAsync([tempBasal], startTime, endTime, 1.0, [], CancellationToken.None);
+        var result = await builder.BuildAsync([tempBasal], startTime, endTime, [], CancellationToken.None);
 
         result[0].Timestamp.Should().Be(startTime);
         result[0].Rate.Should().BeApproximately(0.4, 0.001);
@@ -84,12 +80,10 @@ public class BasalSeriesBuilderTests
             Percent = percent,
             Origin = TempBasalOrigin.Manual,
         };
-        var therapySettings = new Mock<ITherapySettingsResolver>();
-        therapySettings.Setup(s => s.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        var builder = new BasalSeriesBuilder(therapySettings.Object, FlatSchedule(1.2).Object, NullLogger<BasalSeriesBuilder>.Instance);
+        var builder = new BasalSeriesBuilder(FlatSchedule(1.2).Object, NullLogger<BasalSeriesBuilder>.Instance);
 
         var result = await builder.BuildAsync(
-            [Temp(0, 30, 0.4, null), Temp(10, 40, null, -50)], startTime, endTime, 1.0, [], CancellationToken.None);
+            [Temp(0, 30, 0.4, null), Temp(10, 40, null, -50)], startTime, endTime, [], CancellationToken.None);
 
         result[0].Timestamp.Should().Be(startTime);
         result[0].Rate.Should().BeApproximately(0.4, 0.001);
@@ -101,42 +95,110 @@ public class BasalSeriesBuilderTests
 
     /// <summary>
     /// Injection (MDI) therapy produces no TempBasal records and often no therapy
-    /// profile either. The builder used to fall back to a flat 1 U/hr band, which
-    /// the chart draws identically to pump-confirmed delivery — inventing basal the
-    /// wearer never received. With no therapy settings there must be no series.
+    /// profile either. A flat band would draw like pump-confirmed delivery, inventing
+    /// basal the wearer never received. With no schedule there must be no series.
     /// </summary>
     [Fact]
-    public async Task BuildAsync_WithoutTherapySettings_ReturnsNoPointsRatherThanAFlatDefault()
+    public async Task BuildAsync_WithNoSchedule_ReturnsNoPointsRatherThanAFlatDefault()
     {
         var startTime = TestMills;
         var endTime = TestMills + 6 * 60 * 60 * 1000;
-        const double defaultBasalRate = 1.0;
 
-        var therapySettings = new Mock<ITherapySettingsResolver>();
-        therapySettings.Setup(s => s.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        var builder = new BasalSeriesBuilder(ScheduleOf().Object, NullLogger<BasalSeriesBuilder>.Instance);
 
-        var builder = new BasalSeriesBuilder(
-            therapySettings.Object,
-            FlatSchedule(1.0).Object,
-            NullLogger<BasalSeriesBuilder>.Instance);
-
-        var result = await builder.BuildAsync(
-            tempBasals: [],
-            startTime,
-            endTime,
-            defaultBasalRate,
-            [],
-            CancellationToken.None);
+        var result = await builder.BuildAsync(tempBasals: [], startTime, endTime, [], CancellationToken.None);
 
         result.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task BuildAsync_TimeNoScheduleCovers_GetsNoPointOfItsOwn_SoTheLastPointHoldsAcrossIt()
+    {
+        var startTime = TestMills;
+        var endTime = TestMills + 60 * Minute;
+        var tempBasal = new TempBasal
+        {
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(startTime + 30 * Minute).UtcDateTime,
+            EndTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(startTime + 40 * Minute).UtcDateTime,
+            Rate = 2.0,
+            Origin = TempBasalOrigin.Algorithm,
+        };
+        var builder = new BasalSeriesBuilder(
+            ScheduleOf((startTime, startTime + 20 * Minute, 1.0)).Object, NullLogger<BasalSeriesBuilder>.Instance);
+
+        var result = await builder.BuildAsync([tempBasal], startTime, endTime, [], CancellationToken.None);
+
+        result.Select(p => (p.Timestamp, p.Rate)).Should().Equal((startTime, 1.0), (startTime + 30 * Minute, 2.0));
+    }
+
+    [Fact]
+    public async Task BuildAsync_AScheduleEndingAsATempEnds_IsNotDrawnPastIt()
+    {
+        var startTime = TestMills;
+        var builder = new BasalSeriesBuilder(
+            ScheduleOf((startTime, startTime + 30 * Minute, 1.0)).Object, NullLogger<BasalSeriesBuilder>.Instance);
+
+        var result = await builder.BuildAsync(
+            [Temp(startTime + 20 * Minute, startTime + 30 * Minute, 2.0)], startTime, startTime + 60 * Minute, [], CancellationToken.None);
+
+        result.Select(p => (p.Timestamp, p.Rate)).Should().Equal((startTime, 1.0), (startTime + 20 * Minute, 2.0));
+    }
+
+    [Fact]
+    public async Task BuildAsync_AScheduleChangingAsATempStarts_IsDrawnOnlyAfterTheTemp()
+    {
+        var startTime = TestMills;
+        var builder = new BasalSeriesBuilder(
+            ScheduleOf((startTime, startTime + 30 * Minute, 1.0), (startTime + 30 * Minute, startTime + 60 * Minute, 3.0)).Object,
+            NullLogger<BasalSeriesBuilder>.Instance);
+
+        var result = await builder.BuildAsync(
+            [Temp(startTime + 30 * Minute, startTime + 40 * Minute, 2.0)], startTime, startTime + 60 * Minute, [], CancellationToken.None);
+
+        result.Select(p => (p.Timestamp, p.Rate)).Should().Equal(
+            (startTime, 1.0), (startTime + 30 * Minute, 2.0), (startTime + 40 * Minute, 3.0));
+    }
+
+    [Fact]
+    public async Task BuildAsync_AZeroLengthTempOfUnknownRate_AddsNoPointOfItsOwn()
+    {
+        var startTime = TestMills;
+        var builder = new BasalSeriesBuilder(FlatSchedule(1.0).Object, NullLogger<BasalSeriesBuilder>.Instance);
+
+        var result = await builder.BuildAsync(
+            [Temp(startTime + 30 * Minute, startTime + 30 * Minute, rate: null)], startTime, startTime + 60 * Minute, [],
+            CancellationToken.None);
+
+        result.Select(p => (p.Timestamp, p.Rate)).Should().Equal((startTime, 1.0), (startTime + 30 * Minute, 1.0));
+    }
+
+    [Fact]
+    public async Task BuildAsync_AScheduleChangeOfAThousandthOrLess_IsNotDrawn()
+    {
+        var startTime = TestMills;
+        var builder = new BasalSeriesBuilder(
+            ScheduleOf((startTime, startTime + 30 * Minute, 0.0), (startTime + 30 * Minute, startTime + 60 * Minute, 0.001)).Object,
+            NullLogger<BasalSeriesBuilder>.Instance);
+
+        var result = await builder.BuildAsync([], startTime, startTime + 60 * Minute, [], CancellationToken.None);
+
+        result.Select(p => (p.Timestamp, p.Rate)).Should().Equal((startTime, 0.0));
+    }
+
+    private static TempBasal Temp(long start, long end, double? rate) => new()
+    {
+        StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(start).UtcDateTime,
+        EndTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(end).UtcDateTime,
+        Rate = rate,
+        Origin = TempBasalOrigin.Algorithm,
+    };
+
     /// <summary>
     /// Real TempBasal records are pump-confirmed delivery and must still be drawn
-    /// when the therapy profile is missing — only the inferred fill is suppressed.
+    /// when there is no schedule; only the inferred fill is suppressed.
     /// </summary>
     [Fact]
-    public async Task BuildAsync_WithoutTherapySettings_StillReturnsRecordedTempBasals()
+    public async Task BuildAsync_WithNoSchedule_StillReturnsRecordedTempBasals()
     {
         var startTime = TestMills;
         var endTime = TestMills + 60 * 60 * 1000;
@@ -150,19 +212,12 @@ public class BasalSeriesBuilderTests
             Origin = TempBasalOrigin.Algorithm,
         };
 
-        var therapySettings = new Mock<ITherapySettingsResolver>();
-        therapySettings.Setup(s => s.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
-
-        var builder = new BasalSeriesBuilder(
-            therapySettings.Object,
-            FlatSchedule(1.0).Object,
-            NullLogger<BasalSeriesBuilder>.Instance);
+        var builder = new BasalSeriesBuilder(ScheduleOf().Object, NullLogger<BasalSeriesBuilder>.Instance);
 
         var result = await builder.BuildAsync(
             tempBasals: [tempBasal],
             startTime,
             endTime,
-            defaultBasalRate: 1.0,
             overrides: [],
             CancellationToken.None);
 
@@ -186,12 +241,10 @@ public class BasalSeriesBuilderTests
         Mock<IBasalSegmentService> schedule, long startTime, long endTime,
         IReadOnlyList<ScaleFactorInterval> overrides, params TempBasal[] temps)
     {
-        var therapySettings = new Mock<ITherapySettingsResolver>();
-        therapySettings.Setup(s => s.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
         var builder = new BasalSeriesBuilder(
-            therapySettings.Object, schedule.Object, NullLogger<BasalSeriesBuilder>.Instance);
+            schedule.Object, NullLogger<BasalSeriesBuilder>.Instance);
         return builder.BuildAsync(
-            [.. temps], startTime, endTime, 1.0, overrides, CancellationToken.None);
+            [.. temps], startTime, endTime, overrides, CancellationToken.None);
     }
 
     [Fact]

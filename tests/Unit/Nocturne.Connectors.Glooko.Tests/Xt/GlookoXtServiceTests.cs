@@ -137,8 +137,8 @@ public class GlookoXtServiceTests
             Publisher.Setup(p => p.Metadata.PublishStateSpansAsync(It.IsAny<IEnumerable<Nocturne.Core.Models.StateSpan>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
             Publisher.Setup(p => p.Metadata.PublishProfilesAsync(It.IsAny<IEnumerable<Nocturne.Core.Models.Profile>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
             Publisher.Setup(p => p.Metadata.PublishSystemEventsAsync(It.IsAny<IEnumerable<Nocturne.Core.Models.SystemEvent>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            Publisher.Setup(p => p.Glucose.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((DateTime?)null);
-            Publisher.Setup(p => p.Treatments.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((DateTime?)null);
+            Publisher.Setup(p => p.Glucose.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync((DateTime?)null);
+            Publisher.Setup(p => p.Treatments.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync((DateTime?)null);
 
             var resolver = new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null);
             var tenant = new Mock<ITenantAccessor>();

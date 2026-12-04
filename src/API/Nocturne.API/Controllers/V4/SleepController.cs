@@ -55,6 +55,8 @@ public class SleepController : ControllerBase
     {
         if (this.PrepareListPage(sort, ref limit, ref offset, out var descending) is { } invalid)
             return invalid;
+        if (this.RejectDateSpan(from, to) is { } overlong)
+            return overlong;
 
         var data = await _sleepService.GetSessionsAsync(from, to, type, source, limit, offset, descending, cancellationToken: cancellationToken);
         var total = await _sleepService.CountSessionsAsync(from, to, type, source, cancellationToken);
@@ -127,6 +129,9 @@ public class SleepController : ControllerBase
         // flat-record bulks' V4BulkValidation.MaxItems.
         if (this.ValidateBulkSize(sessions, "Sleep session", "sessions", maxItems: 100) is { } invalid)
             return invalid;
+
+        if (await this.ValidateEachAsync(sessions, "Sleep session", cancellationToken) is { } rejected)
+            return rejected;
 
         var results = new List<SleepSession>(sessions.Length);
         try

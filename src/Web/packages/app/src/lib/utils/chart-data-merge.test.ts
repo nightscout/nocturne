@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { markerKey, mergeChartData, replaceWindow } from "./chart-data-merge";
-import type { TransformedChartData } from "./chart-data-transform";
-import { resolveChartThresholds } from "#lib/constants/glucose-thresholds.js";
+import { mergeChartData, replaceWindow } from "./chart-data-merge";
+import type { TransformedChartData } from "@nocturne/charts/core";
+import { resolveChartThresholds } from "@nocturne/charts/core";
 
 function thresholds(
   overrides: Partial<TransformedChartData["thresholds"]> = {}
@@ -31,16 +31,17 @@ function chartData(
     pumpModeSpans: [],
     profileSpans: [],
     overrideSpans: [],
+    temporaryTargetSpans: [],
     activitySpans: [],
     tempBasalSpans: [],
     basalDeliverySpans: [],
     lastPumpSyncMills: null,
-    defaultBasalRate: 1,
     thresholds: thresholds(),
     maxIob: 0,
     minIob: 0,
     maxCob: 0,
     maxBasalRate: 0,
+    noInsulinActionTime: false,
     ...overrides,
   };
 }
@@ -135,6 +136,60 @@ describe("replaceWindow", () => {
   const T = (iso: string) => new Date(iso);
   const start = T("2026-08-29T10:00:00Z").getTime();
   const bolus = (iso: string, insulin: number) => ({ time: T(iso), insulin }) as never;
+
+  describe("the reason an IOB is unknown", () => {
+    const point = (iso: string, value: number | null) => ({
+      time: T(iso),
+      value,
+    });
+
+    it("clears when the refreshed window has no unknown IOB", () => {
+      const current = chartData({
+        iobSeries: [
+          point("2026-08-29T09:00:00Z", 1),
+          point("2026-08-29T10:30:00Z", null),
+        ],
+        noInsulinActionTime: true,
+      });
+      const recent = chartData({
+        iobSeries: [point("2026-08-29T10:30:00Z", 1.2)],
+      });
+
+      expect(replaceWindow(current, recent, start).noInsulinActionTime).toBe(
+        false
+      );
+    });
+
+    it("holds while an older point outside the window is still unknown", () => {
+      const current = chartData({
+        iobSeries: [
+          point("2026-08-29T09:00:00Z", null),
+          point("2026-08-29T10:30:00Z", 1),
+        ],
+      });
+      const recent = chartData({
+        iobSeries: [point("2026-08-29T10:30:00Z", 1.2)],
+      });
+
+      expect(replaceWindow(current, recent, start).noInsulinActionTime).toBe(
+        true
+      );
+    });
+
+    it("is set by an unknown point the refresh brings", () => {
+      const current = chartData({
+        iobSeries: [point("2026-08-29T10:30:00Z", 1)],
+      });
+      const recent = chartData({
+        iobSeries: [point("2026-08-29T10:30:00Z", null)],
+        noInsulinActionTime: true,
+      });
+
+      expect(replaceWindow(current, recent, start).noInsulinActionTime).toBe(
+        true
+      );
+    });
+  });
 
   it("shows a bolus moved within the window once", () => {
     const current = chartData({ bolusMarkers: [bolus("2026-08-29T10:00:00Z", 2)] });
@@ -432,26 +487,6 @@ describe("a meal with an offset carb marker", () => {
     );
 
     expect(merged.carbMarkers).toHaveLength(1);
-  });
-});
-
-describe("markerKey", () => {
-  const at = new Date("2026-08-29T10:00:00Z");
-
-  it("is the id when there is one", () => {
-    expect(markerKey("a1", at, 3)).toBe("a1");
-  });
-
-  it.each<{ kind: string; id: string | null | undefined }>([
-    { kind: "empty", id: "" },
-    { kind: "missing", id: undefined },
-    { kind: "null", id: null },
-  ])("falls back to time and position for a $kind id", ({ id }) => {
-    expect(markerKey(id, at, 3)).toBe(`${at.getTime()}-3`);
-  });
-
-  it("gives two id-less rows at one time distinct keys", () => {
-    expect(markerKey("", at, 0)).not.toBe(markerKey("", at, 1));
   });
 });
 

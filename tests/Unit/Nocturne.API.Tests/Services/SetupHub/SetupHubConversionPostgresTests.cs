@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.Realtime;
@@ -34,40 +35,17 @@ public class SetupHubConversionPostgresTests(SetupHubConversionPostgresTests.Dat
 {
     private const string OwnerId = "owner";
 
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var database = await SharedPostgres.CreateMigratedDatabaseAsync("setup_hub_conversion");
-            AppConnectionString = database.AppConnectionString;
-            MigratorConnectionString = database.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("setup_hub_conversion");
 
     private NocturneDbContext Context(Guid tenant) =>
-        new(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(database.AppConnectionString, o => o.EnableRetryOnFailure())
-            .AddInterceptors(new TenantConnectionInterceptor())
-            .Options) { TenantId = tenant };
+        TestContexts.Context(database.AppConnectionString, tenant, npgsql: TestContexts.Retrying);
 
     private async Task<Guid> SeedTenantAsync()
     {
         var tenant = Guid.NewGuid();
         await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
         await conn.OpenAsync();
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-            VALUES (@id, @slug, 'setup-hub-conversion-test', true, now(), now())
-            """;
-        cmd.Parameters.Add(new NpgsqlParameter("@id", tenant));
-        cmd.Parameters.Add(new NpgsqlParameter("@slug", $"hub-{tenant:N}"));
-        await cmd.ExecuteNonQueryAsync();
+        await conn.SeedTenantAsync(tenant, $"hub-{tenant:N}", "setup-hub-conversion-test");
         return tenant;
     }
 
@@ -93,7 +71,7 @@ public class SetupHubConversionPostgresTests(SetupHubConversionPostgresTests.Dat
                     Id = Guid.NewGuid(), EventType = DeviceEventType.SiteChange, Timestamp = DateTime.UtcNow.AddHours(-20),
                 });
             ConsumableTrackerWriter Writer() => new(
-                deviceEvents.Object, Mock.Of<ITrackerAlertRuleSyncService>(), Mock.Of<IDeviceEventReactor>(),
+                deviceEvents.Object, Mock.Of<ITrackerAlertRuleSyncService>(), Rearms.Unannounced(), Mock.Of<IDeviceEventReactor>(),
                 Mock.Of<ISignalRBroadcastService>(), TimeProvider.System, NullLogger<ConsumableTrackerWriter>.Instance);
 
             var hub = new DeviceSetupService(
@@ -103,12 +81,14 @@ public class SetupHubConversionPostgresTests(SetupHubConversionPostgresTests.Dat
                 new PatientInsulinRepository(factory, NullLogger<PatientInsulinRepository>.Instance),
                 Mock.Of<IDeviceReattributionService>(),
                 new TrackerRepository(Context(tenant).AsFactory()),
+                new TrackerRepository(Context(tenant).AsFactory()),
                 Mock.Of<ITrackerAlertRuleSyncService>(),
                 Mock.Of<ITherapySettingsResolver>(),
                 Writer(),
                 TimeProvider.System,
                 NullLogger<DeviceSetupService>.Instance);
             var conversion = new LegacyFallbackService(
+                new TrackerRepository(Context(tenant).AsFactory()),
                 new TrackerRepository(Context(tenant).AsFactory()),
                 deviceEvents.Object,
                 patientDevices,

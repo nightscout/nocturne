@@ -65,8 +65,9 @@ public interface IAlertReplayService
 /// <summary>A time a rule would have fired.</summary>
 /// <param name="At">The instant, UTC.</param>
 /// <param name="Kind">
-/// <see cref="AlertReplayEventKind.Fired"/>, or <see cref="AlertReplayEventKind.SuppressedByDnd"/>
-/// when Do Not Disturb would have kept it silent.
+/// <see cref="AlertReplayEventKind.Fired"/>, <see cref="AlertReplayEventKind.SuppressedByDnd"/>
+/// when Do Not Disturb would have kept it silent, or <see cref="AlertReplayEventKind.Superseded"/>
+/// when a rule that supersedes it would have.
 /// </param>
 public record AlertFiring(DateTime At, AlertReplayEventKind Kind);
 
@@ -88,8 +89,8 @@ public record AlertFiringSearchResult(
 
 /// <summary>
 /// Thrown when a replay request's resolved window is longer than the configured maximum
-/// (<c>AlertEvaluation:MaxReplayWindow</c>). Replay evaluates every enabled rule on a 5-minute
-/// tick and re-enriches each tick from the historical repositories, so an unbounded window is
+/// (<c>AlertEvaluation:MaxReplayWindow</c>). Replay evaluates every enabled rule at each reading
+/// and re-enriches each tick from the historical repositories, so an unbounded window is
 /// an unbounded amount of work and an unbounded transition log. The request is rejected so the
 /// caller narrows it, rather than being answered with a silently truncated window.
 /// </summary>
@@ -112,9 +113,31 @@ public sealed class ReplayWindowTooLargeException : Exception
 }
 
 /// <summary>
+/// Thrown when a rule changes more often between two replay ticks than the engine steps
+/// (docs/alerts/engine-semantics.md §8, the bound): the replay fails rather than return a result
+/// cut short.
+/// </summary>
+public sealed class ReplayStepLimitException : Exception
+{
+    public ReplayStepLimitException(Guid ruleId, string ruleName, Exception innerException)
+        : base($"The rule \"{ruleName}\" changes too often between two readings to replay.", innerException)
+    {
+        RuleId = ruleId;
+        RuleName = ruleName;
+    }
+
+    public Guid RuleId { get; }
+
+    public string RuleName { get; }
+}
+
+/// <summary>
 /// In-memory rule definition layered into a dry-run replay. Mirrors the editor's pre-save
 /// shape. <see cref="Id"/> is optional: when present and matching an existing rule it
 /// replaces it for the replay; otherwise the override is appended to the rule list.
+/// <see cref="OnUnknown"/> null is the stored rule's word when <see cref="Id"/> names one, else
+/// <c>hold</c>; <see cref="GlucoseFreshnessMinutes"/> null is the stored rule's bound in the same
+/// way, else the engine's default.
 /// </summary>
 public record ReplayRuleOverride(
     Guid? Id,
@@ -124,14 +147,17 @@ public record ReplayRuleOverride(
     Nocturne.Core.Models.Alerts.AlertRuleSeverity Severity,
     bool AllowThroughDnd,
     bool AutoResolveEnabled,
-    string? AutoResolveParams);
+    string? AutoResolveParams,
+    string? OnUnknown = null,
+    int? GlucoseFreshnessMinutes = null);
 
 /// <summary>
 /// Discriminator for the per-rule timeline events surfaced by replay. Defaults to
 /// <see cref="Fired"/> so existing callers reading this enum from a value-less event keep
 /// their semantics. <see cref="AutoResolved"/> mirrors the live engine's
-/// <c>resolution_reason="auto_resolve"</c> path; <see cref="SuppressedByDnd"/> mirrors the
-/// "instance created, dispatch skipped" outcome from <c>HandleExcursionOpened</c>.
+/// <c>resolution_reason="auto_resolve"</c> path; <see cref="SuppressedByDnd"/> and
+/// <see cref="Superseded"/> mirror the "instance created, dispatch skipped" outcome of an opening
+/// under Do Not Disturb, or while a rule that supersedes it is open (docs/alerts/engine-semantics.md §6.5.6).
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<AlertReplayEventKind>))]
 public enum AlertReplayEventKind
@@ -144,14 +170,18 @@ public enum AlertReplayEventKind
 
     [EnumMember(Value = "suppressed_by_dnd"), JsonStringEnumMemberName("suppressed_by_dnd")]
     SuppressedByDnd = 2,
+
+    [EnumMember(Value = "superseded"), JsonStringEnumMemberName("superseded")]
+    Superseded = 3,
 }
 
 /// <summary>
-/// A single point on a rule's replay timeline. <see cref="Kind"/> distinguishes the leading
-/// edge of firing, an auto-resolve close, and a fire that the live engine would have
-/// suppressed under DND. Continuous-fire periods still produce one <see cref="Kind.Fired"/>
-/// (or <see cref="Kind.SuppressedByDnd"/>) at the leading edge — re-fires after either a
-/// natural clear or an auto-resolve produce a second event.
+/// A single point on a rule's replay timeline. <see cref="Kind"/> distinguishes an excursion
+/// opening, an auto-resolve close, and an opening that the live engine would have suppressed
+/// under DND or while a rule that supersedes it is open. One excursion produces one
+/// <see cref="Kind.Fired"/> (or <see cref="Kind.SuppressedByDnd"/>, or <see cref="Kind.Superseded"/>) when it opens, however often its condition goes false
+/// and true again inside its hysteresis window; a new excursion after it closes, or after an
+/// auto-resolve, produces a second.
 /// </summary>
 public record AlertReplayEvent(
     DateTime At,

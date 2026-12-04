@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Infrastructure.Data.Entities;
@@ -69,7 +70,7 @@ public class TenantEntity : ISystemTimestamped
 
     /// <summary>The setup hub revision at which the owner dismissed the dashboard strip.</summary>
     [Column("setup_strip_dismissed_revision")]
-    [MaxLength(64)]
+    [MaxLength(ColumnLengths.Tenant.SetupStripDismissedRevision)]
     public string? SetupStripDismissedRevision { get; set; }
 
     /// <summary>
@@ -134,6 +135,13 @@ public class TenantEntity : ISystemTimestamped
     /// <summary>When the public share link was last accessed. Drives the owner's rotate signal.</summary>
     [Column("share_last_accessed_at")]
     public DateTime? ShareLastAccessedAt { get; set; }
+
+    /// <summary>
+    /// The subject the first-run setup owner step created for this tenant, while setup has not
+    /// completed as it (<c>ISubjectRepository.FindSetupOwnerCandidateAsync</c>).
+    /// </summary>
+    [Column("setup_owner_subject_id")]
+    public Guid? SetupOwnerSubjectId { get; set; }
 
     /// <summary>
     /// When the tenant record was created

@@ -11,7 +11,7 @@ namespace Nocturne.API.Services.Alerts.Providers;
 /// acknowledge, dismiss, or the excursion auto-archives on resolve.
 /// </summary>
 /// <remarks>
-/// The notification's <c>type</c> is the discriminator <see cref="NotificationType"/> and
+/// The notification's <c>type</c> is the discriminator <see cref="InAppNotificationType.AlertFiring"/> and
 /// <c>sourceId</c> is the excursion id. <c>CreateNotificationAsync</c> does NOT dedupe by
 /// (type, sourceId), so each escalation step appends a fresh row — the user sees one
 /// notification per step. The pair is consumed by <c>AlertActionHandler</c> (action
@@ -23,12 +23,37 @@ internal sealed class InAppProvider(
     IInAppNotificationService notificationService,
     ILogger<InAppProvider> logger)
 {
-    /// <summary>
-    /// Stable notification-type discriminator used by both the provider (creation) and the
-    /// action handler (archival on resolve / ack action). Keep in sync with
-    /// <c>AlertActionHandler.NotificationType</c>.
-    /// </summary>
-    public const string NotificationType = "alert.firing";
+    /// <summary>Every notification type an excursion or a notice can create.</summary>
+    public static readonly IReadOnlyList<string> AllNotificationTypes =
+    [
+        InAppNotificationType.AlertFiring.ToWireString(),
+        InAppNotificationType.AlertUnevaluable.ToWireString(),
+        InAppNotificationType.AlertHeld.ToWireString(),
+    ];
+
+    /// <summary>The type of the notifications the excursion, or notice, of <paramref name="rule"/> created.</summary>
+    public static string NotificationTypeFor(ExcursionRuleSnapshot rule) =>
+        rule.IsUnevaluableNotice ? InAppNotificationType.AlertUnevaluable.ToWireString()
+        : rule.IsHeldNotice ? InAppNotificationType.AlertHeld.ToWireString()
+        : InAppNotificationType.AlertFiring.ToWireString();
+
+    private static string NotificationTypeFor(AlertPayloadKind kind) => kind switch
+    {
+        AlertPayloadKind.Unevaluable or AlertPayloadKind.PartlyUnevaluable or AlertPayloadKind.RepeatUnevaluable =>
+            InAppNotificationType.AlertUnevaluable.ToWireString(),
+        AlertPayloadKind.Held or AlertPayloadKind.HeldClosed => InAppNotificationType.AlertHeld.ToWireString(),
+        _ => InAppNotificationType.AlertFiring.ToWireString(),
+    };
+
+    private static string? NoticeSubtitle(AlertPayloadKind kind) => kind switch
+    {
+        AlertPayloadKind.Unevaluable => NotificationLabel.AlertUnevaluableSubtitle.ToWireString(),
+        AlertPayloadKind.PartlyUnevaluable => NotificationLabel.AlertPartlyUnevaluableSubtitle.ToWireString(),
+        AlertPayloadKind.RepeatUnevaluable => NotificationLabel.AlertRepeatUnevaluableSubtitle.ToWireString(),
+        AlertPayloadKind.Held => NotificationLabel.AlertHeldSubtitle.ToWireString(),
+        AlertPayloadKind.HeldClosed => NotificationLabel.AlertHeldClosedSubtitle.ToWireString(),
+        _ => null,
+    };
 
     public const string AckActionId = "ack";
     public const string DismissActionId = "dismiss";
@@ -53,34 +78,24 @@ internal sealed class InAppProvider(
 
         var userId = subjectId.ToString();
 
-        var subtitle = BuildSubtitle(payload);
+        var notice = payload.Kind.IsNotice();
         var urgency = MapSeverity(payload);
 
-        try
-        {
-            await notificationService.CreateNotificationAsync(
-                userId: userId,
-                type: NotificationType,
-                title: payload.RuleName,
-                category: NotificationCategory.Alert,
-                urgency: urgency,
-                subtitle: subtitle,
-                sourceId: payload.ExcursionId.ToString(),
-                actions: AlertActions,
-                cancellationToken: ct);
+        await notificationService.CreateNotificationAsync(
+            userId: userId,
+            type: NotificationTypeFor(payload.Kind),
+            title: payload.RuleName,
+            category: NotificationCategory.Alert,
+            urgency: urgency,
+            subtitle: notice ? NoticeSubtitle(payload.Kind) : BuildSubtitle(payload),
+            sourceId: payload.ExcursionId.ToString(),
+            actions: notice ? null : AlertActions,
+            cancellationToken: ct);
 
-            logger.LogDebug(
-                "InApp notification created for instance {InstanceId} (user {UserId}, urgency {Urgency})",
-                payload.InstanceId, userId, urgency);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex,
-                "Failed to create InApp notification for instance {InstanceId}, user {UserId}",
-                payload.InstanceId, userId);
-            throw;
-        }
+        logger.LogDebug(
+            "InApp notification created for instance {InstanceId} (user {UserId}, urgency {Urgency})",
+            payload.InstanceId, userId, urgency);
+        return true;
     }
 
     private static NotificationUrgency MapSeverity(AlertPayload payload) => payload.Severity switch

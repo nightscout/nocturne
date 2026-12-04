@@ -1,4 +1,5 @@
 import { browser } from "$app/env";
+import { prefersReducedMotion } from "svelte/motion";
 import {
   PRESENTATIONS,
   setPresentation,
@@ -43,6 +44,14 @@ class Illustrations {
 }
 
 export const illustrations = new Illustrations();
+
+/**
+ * Whether artwork should skip its animation: illustrations are not animated, or the browser asks
+ * for reduced motion. Reactive on both, which water-ui's own `prefersReducedMotion()` is not.
+ */
+export function artworkMotionReduced(): boolean {
+  return illustrations.current !== "animated" || prefersReducedMotion.current;
+}
 
 /**
  * Whether watercolour the page could do without is worth loading or booting: not with

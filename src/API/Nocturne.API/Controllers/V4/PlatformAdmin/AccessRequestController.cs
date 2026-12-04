@@ -1,10 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Controllers.V4.Base;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
-using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -23,7 +23,7 @@ namespace Nocturne.API.Controllers.V4.PlatformAdmin;
 /// <c>platform_admin</c> role can list pending requests, approve them (activating the subject
 /// and adding them as a tenant member), or reject them (deleting the subject record).
 /// </remarks>
-/// <seealso cref="ISubjectService"/>
+/// <seealso cref="ISubjectDeletion"/>
 /// <seealso cref="IAccessRequestService"/>
 [ApiController]
 [System.ComponentModel.DisplayName("Access Requests")]
@@ -32,12 +32,10 @@ namespace Nocturne.API.Controllers.V4.PlatformAdmin;
 [Authorize(Roles = "platform_admin")]
 [AllowDuringSetup]
 public class AccessRequestController(
-    ITenantMembershipRepository members,
     ISubjectRepository subjects,
-    ISubjectService subjectService,
+    ISubjectDeletion subjectDeletion,
     IAccessRequestService accessRequests,
     ITenantAccessor tenantAccessor,
-    IInAppNotificationService notificationService,
     ILogger<AccessRequestController> logger) : ControllerBase
 {
     [HttpGet]
@@ -67,6 +65,9 @@ public class AccessRequestController(
         [FromBody] ApproveAccessRequestRequest request,
         CancellationToken ct)
     {
+        if (await HttpContext.IsCallerInactiveAsync(ct))
+            return Challenge();
+
         var result = await accessRequests.ApproveAsync(
             subjectId,
             tenantAccessor.Context?.TenantId,
@@ -82,7 +83,7 @@ public class AccessRequestController(
             case ApproveAccessRequestOutcome.Approved:
                 return Ok();
             case ApproveAccessRequestOutcome.NothingGranted:
-                return Problem(detail: "At least one role or direct permission is required", statusCode: 400, title: "Bad Request");
+                return this.BadRequestProblem("At least one role or direct permission is required");
             case ApproveAccessRequestOutcome.RoleGrantRefused:
                 var foreignRole = result.RoleGrant!.ErrorCode == RoleGrantValidation.ForeignRole;
                 return Problem(
@@ -98,7 +99,10 @@ public class AccessRequestController(
         }
     }
 
-    /// <inheritdoc cref="ISubjectService.DeleteSubjectAsync"/>
+    /// <summary>
+    /// Denies a pending access request by deleting its subject, with what they made
+    /// (<see cref="ISubjectDeletion"/>).
+    /// </summary>
     [HttpPost("{subjectId:guid}/deny")]
     [RemoteCommand(Invalidates = ["GetPendingRequests"])]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -111,29 +115,16 @@ public class AccessRequestController(
         if (subject is not { ApprovalStatus: nameof(ApprovalStatus.Pending) })
             return NotFound();
 
-        if (await subjectService.DeleteSubjectAsync(subjectId) is SubjectChange.LastOwnerOf lastOwnerOf)
+        var refusal = (await subjectDeletion.DeleteAsync(subjectId, evenLastOwner: false, ct)).Change switch
         {
-            return Problem(
-                detail: $"The subject is the last owner of: {string.Join(", ", lastOwnerOf.OwnedTenants.Select(t => t.Slug))}.",
-                statusCode: StatusCodes.Status409Conflict,
-                title: "Conflict");
-        }
-
-        var denyTenantContext = tenantAccessor.Context;
-        if (denyTenantContext != null)
-        {
-            var ownerIds = await members.GetOwnerSubjectIdsAsync(denyTenantContext.TenantId, ct);
-
-            foreach (var ownerId in ownerIds)
-            {
-                await notificationService.ArchiveBySourceAsync(
-                    ownerId.ToString(),
-                    "passkey.anonymous_login_request",
-                    subjectId.ToString(),
-                    NotificationArchiveReason.Dismissed,
-                    ct);
-            }
-        }
+            SubjectChange.LastOwnerOf lastOwnerOf =>
+                $"The subject is the only owner, or the last owner who can sign in, of: {string.Join(", ", lastOwnerOf.OwnedTenants.Select(t => t.Slug))}.",
+            SubjectChange.LastManagerOf lastManagerOf =>
+                $"The subject is the only manager, or the last manager who can sign in, of the team: {string.Join(", ", lastManagerOf.ManagedTeams.Select(t => t.Name))}.",
+            _ => null,
+        };
+        if (refusal is not null)
+            return Problem(detail: refusal, statusCode: StatusCodes.Status409Conflict, title: "Conflict");
 
         logger.LogInformation(
             "Access request denied: subject {SubjectId} ({Name}) deleted",

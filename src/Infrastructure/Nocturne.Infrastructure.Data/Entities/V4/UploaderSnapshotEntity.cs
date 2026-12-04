@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using Nocturne.Core.Constants;
 
 namespace Nocturne.Infrastructure.Data.Entities.V4;
 
@@ -21,14 +22,14 @@ public class UploaderSnapshotEntity : V4TimeSeriesEntityBase, ISyncDedupable, IW
     /// uploader retries of the same loop cycle don't duplicate the snapshot.
     /// </summary>
     [Column("sync_identifier")]
-    [MaxLength(256)]
+    [MaxLength(RecordColumnLengths.SyncIdentifier)]
     public string? SyncIdentifier { get; set; }
 
     /// <summary>
     /// Uploader/phone name
     /// </summary>
     [Column("name")]
-    [MaxLength(256)]
+    [MaxLength(ColumnLengths.UploaderSnapshot.Name)]
     public string? Name { get; set; }
 
     /// <summary>
@@ -59,7 +60,7 @@ public class UploaderSnapshotEntity : V4TimeSeriesEntityBase, ISyncDedupable, IW
     /// Uploader type identifier
     /// </summary>
     [Column("type")]
-    [MaxLength(128)]
+    [MaxLength(ColumnLengths.UploaderSnapshot.Type)]
     public string? Type { get; set; }
 
     /// <summary>

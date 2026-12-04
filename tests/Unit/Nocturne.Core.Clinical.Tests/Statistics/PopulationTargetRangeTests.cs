@@ -31,7 +31,7 @@ public class PopulationTargetRangeTests
             .ToList();
 
     private ExtendedGlucoseAnalytics Analyze(DiabetesPopulation population) =>
-        _sut.AnalyzeGlucoseDataExtended(HalfAbovePregnancyRange(), [], [], windowDays: 1, population);
+        _sut.AnalyzeGlucoseDataExtended(HalfAbovePregnancyRange(), [], [], windowDays: 1, startDate: null, endDate: null, population);
 
     [Theory]
     [InlineData(DiabetesPopulation.Pregnancy)]
@@ -87,6 +87,8 @@ public class PopulationTargetRangeTests
             [],
             [],
             windowDays: 1,
+            startDate: null,
+            endDate: null,
             population);
 
     [Theory]
@@ -125,7 +127,7 @@ public class PopulationTargetRangeTests
         double high)
     {
         var served = _sut
-            .AnalyzeGlucoseDataExtended([], [], [], windowDays: 1, population)
+            .AnalyzeGlucoseDataExtended([], [], [], windowDays: 1, startDate: null, endDate: null, population)
             .TimeInRange
             .Thresholds;
 

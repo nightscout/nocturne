@@ -1,11 +1,15 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.AspNetCore.Http;
 using Moq;
+using Nocturne.API.Services.NotificationActionHandlers;
 using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.Realtime;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Notifications;
+using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
-using Nocturne.Infrastructure.Data.Abstractions;
-using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Tests.Services.Notifications;
 
@@ -35,7 +39,7 @@ public class InAppNotificationServiceTests
 
     private const string Source = "meal_matching";
 
-    private static InAppNotificationEntity Notification(
+    private static InAppNotification Notification(
         string userId,
         DateTime? readAt = null,
         string? source = null,
@@ -57,7 +61,7 @@ public class InAppNotificationServiceTests
     /// Gives <see cref="Source"/> the requested number of active notifications, oldest first, and
     /// has create and archive echo back the row they were handed.
     /// </summary>
-    private List<InAppNotificationEntity> SeedActiveSource(int activeCount)
+    private List<InAppNotification> SeedActiveSource(int activeCount)
     {
         var active = Enumerable
             .Range(0, activeCount)
@@ -80,8 +84,8 @@ public class InAppNotificationServiceTests
                 active.First(n => n.Id == id));
         _repository
             .Setup(r => r.CreateAsync(
-                It.IsAny<InAppNotificationEntity>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((InAppNotificationEntity entity, CancellationToken _) => entity);
+                It.IsAny<InAppNotification>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((InAppNotification entity, CancellationToken _) => entity);
 
         return active;
     }
@@ -108,7 +112,7 @@ public class InAppNotificationServiceTests
         Assert.Equal("eleventh", created.Title);
         _repository.Verify(
             r => r.CreateAsync(
-                It.Is<InAppNotificationEntity>(e => e.Title == "eleventh" && e.Source == Source),
+                It.Is<InAppNotification>(e => e.Title == "eleventh" && e.Source == Source),
                 It.IsAny<CancellationToken>()),
             Times.Once);
         _repository.Verify(
@@ -167,7 +171,7 @@ public class InAppNotificationServiceTests
     {
         _repository
             .Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((InAppNotificationEntity?)null);
+            .ReturnsAsync((InAppNotification?)null);
 
         var result = await _service.MarkAsReadAsync(Guid.NewGuid(), "user-1");
 
@@ -240,7 +244,7 @@ public class InAppNotificationServiceTests
     [Fact]
     public async Task MarkAllAsReadAsync_BroadcastsEachUpdatedNotificationAndReturnsCount()
     {
-        var updated = new List<InAppNotificationEntity>
+        var updated = new List<InAppNotification>
         {
             Notification("user-1", readAt: DateTime.UtcNow),
             Notification("user-1", readAt: DateTime.UtcNow),
@@ -262,7 +266,7 @@ public class InAppNotificationServiceTests
     {
         _repository
             .Setup(r => r.MarkAllAsReadAsync("user-1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<InAppNotificationEntity>());
+            .ReturnsAsync(new List<InAppNotification>());
 
         var count = await _service.MarkAllAsReadAsync("user-1");
 
@@ -306,7 +310,7 @@ public class InAppNotificationServiceTests
     {
         _repository
             .Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((InAppNotificationEntity?)null);
+            .ReturnsAsync((InAppNotification?)null);
 
         var result = await _service.ArchiveNotificationAsync(
             Guid.NewGuid(), NotificationArchiveReason.Dismissed, "user-1");
@@ -353,7 +357,7 @@ public class InAppNotificationServiceTests
     {
         _repository
             .Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((InAppNotificationEntity?)null);
+            .ReturnsAsync((InAppNotification?)null);
 
         Assert.Null(await _service.GetNotificationTypeAsync(Guid.NewGuid(), "user-1"));
     }
@@ -382,5 +386,209 @@ public class InAppNotificationServiceTests
             b => b.BroadcastNotificationArchivedAsync(
                 "user-1", It.IsAny<InAppNotificationDto>(), NotificationArchiveReason.Dismissed),
             Times.Once);
+    }
+
+    private const string HandledType = "handled.type";
+
+    private InAppNotificationService ServiceWith(INotificationActionHandler? handler) =>
+        new(
+            _repository.Object,
+            _broadcast.Object,
+            Mock.Of<INotificationTemplateRegistry>(),
+            handler is null ? Array.Empty<INotificationActionHandler>() : [handler],
+            Mock.Of<ILogger<InAppNotificationService>>());
+
+    private Mock<INotificationActionHandler> HandlerReturning(NotificationActionResult result)
+    {
+        var handler = new Mock<INotificationActionHandler>();
+        handler.SetupGet(h => h.NotificationType).Returns(HandledType);
+        handler
+            .Setup(h => h.HandleAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(result);
+        return handler;
+    }
+
+    private InAppNotification Owned(string type, string? sourceId = null)
+    {
+        var entity = Notification("user-1") with { Type = type, SourceId = sourceId };
+        _repository
+            .Setup(r => r.GetByIdAsync(entity.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(entity);
+        _repository
+            .Setup(r => r.ArchiveAsync(
+                entity.Id, It.IsAny<NotificationArchiveReason>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(entity);
+        return entity;
+    }
+
+    private void VerifyArchivedOnce(Guid id, NotificationArchiveReason reason)
+    {
+        _repository.Verify(
+            r => r.ArchiveAsync(id, reason, It.IsAny<CancellationToken>()),
+            Times.Once);
+        _repository.Verify(
+            r => r.ArchiveAsync(
+                It.IsAny<Guid>(), It.IsAny<NotificationArchiveReason>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Theory]
+    [InlineData("dismiss", NotificationArchiveReason.Dismissed)]
+    [InlineData("navigate", NotificationArchiveReason.Completed)]
+    public async Task ExecuteActionAsync_WhenTheTypeHasNoHandler_ArchivesForTheBuiltInAction(
+        string actionId, NotificationArchiveReason expected)
+    {
+        var entity = Owned("glucose.compression_low_review");
+
+        var result = await ServiceWith(null).ExecuteActionAsync(entity.Id, actionId, "user-1");
+
+        result.Handled.Should().BeTrue();
+        VerifyArchivedOnce(entity.Id, expected);
+    }
+
+    [Theory]
+    [InlineData("dismiss", NotificationArchiveReason.Dismissed)]
+    [InlineData("navigate", NotificationArchiveReason.Completed)]
+    public async Task ExecuteActionAsync_WhenTheHandlerDeclinesABuiltInAction_ArchivesForIt(
+        string actionId, NotificationArchiveReason expected)
+    {
+        var entity = Owned(HandledType);
+        var handler = HandlerReturning(NotificationActionResult.NotHandled);
+
+        var result = await ServiceWith(handler.Object).ExecuteActionAsync(entity.Id, actionId, "user-1");
+
+        result.Handled.Should().BeTrue();
+        handler.Verify(
+            h => h.HandleAsync(
+                entity.Id, actionId, "user-1", It.IsAny<string?>(),
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        VerifyArchivedOnce(entity.Id, expected);
+    }
+
+    [Fact]
+    public async Task ExecuteActionAsync_DismissingAMealMatchWithoutTheFoodWriteScope_ArchivesAndLeavesTheEntryPending()
+    {
+        var entity = Owned("meal_matching.suggested_match", Guid.NewGuid().ToString());
+        var foodEntries = new Mock<IConnectorFoodEntryRepository>();
+        var accessor = new Mock<IHttpContextAccessor>();
+        accessor.SetupGet(a => a.HttpContext).Returns(new DefaultHttpContext());
+        var handler = new MealMatchActionHandler(
+            foodEntries.Object, Mock.Of<IMealMatchLinker>(), accessor.Object, Mock.Of<ILogger<MealMatchActionHandler>>());
+
+        var result = await ServiceWith(handler).ExecuteActionAsync(entity.Id, "dismiss", "user-1");
+
+        result.Handled.Should().BeTrue();
+        foodEntries.Verify(
+            r => r.DismissAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        VerifyArchivedOnce(entity.Id, NotificationArchiveReason.Dismissed);
+    }
+
+    [Fact]
+    public async Task ExecuteActionAsync_AcceptingAMealMatchWithoutTheTreatmentsWriteScope_IsRefusedForItLinksNothingAndKeepsTheNotification()
+    {
+        var entity = Owned("meal_matching.suggested_match", Guid.NewGuid().ToString());
+        var linker = new Mock<IMealMatchLinker>();
+        var accessor = new Mock<IHttpContextAccessor>();
+        accessor.SetupGet(a => a.HttpContext).Returns(new DefaultHttpContext());
+        var handler = new MealMatchActionHandler(
+            Mock.Of<IConnectorFoodEntryRepository>(), linker.Object, accessor.Object,
+            Mock.Of<ILogger<MealMatchActionHandler>>());
+
+        var result = await ServiceWith(handler).ExecuteActionAsync(entity.Id, "accept", "user-1");
+
+        result.Should().Be(NotificationActionResult.RefusedFor(Scope.TreatmentsReadWrite));
+        linker.Verify(
+            l => l.LinkAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<decimal>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        _repository.Verify(
+            r => r.ArchiveAsync(
+                It.IsAny<Guid>(), It.IsAny<NotificationArchiveReason>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task ExecuteActionAsync_WhenTheHandlerHandlesDismiss_RunsItAndArchivesOnceWithItsReason()
+    {
+        var entity = Owned(HandledType);
+        var handler = HandlerReturning(new NotificationActionResult(true, NotificationArchiveReason.ConditionMet));
+
+        var result = await ServiceWith(handler.Object).ExecuteActionAsync(entity.Id, "dismiss", "user-1");
+
+        result.Handled.Should().BeTrue();
+        handler.Verify(
+            h => h.HandleAsync(
+                entity.Id, "dismiss", "user-1", It.IsAny<string?>(),
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        VerifyArchivedOnce(entity.Id, NotificationArchiveReason.ConditionMet);
+    }
+
+    [Fact]
+    public async Task ExecuteActionAsync_WhenTheHandlerHandlesDismissWithoutArchiving_LeavesTheNotification()
+    {
+        var entity = Owned(HandledType);
+        var handler = HandlerReturning(NotificationActionResult.HandledNoArchive);
+
+        var result = await ServiceWith(handler.Object).ExecuteActionAsync(entity.Id, "dismiss", "user-1");
+
+        result.Handled.Should().BeTrue();
+        _repository.Verify(
+            r => r.ArchiveAsync(
+                It.IsAny<Guid>(), It.IsAny<NotificationArchiveReason>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task ExecuteActionAsync_WhenTheHandlerDeclinesAnotherAction_FailsWithoutArchiving()
+    {
+        var entity = Owned(HandledType);
+        var handler = HandlerReturning(NotificationActionResult.NotHandled);
+
+        var result = await ServiceWith(handler.Object).ExecuteActionAsync(entity.Id, "accept", "user-1");
+
+        result.Should().Be(NotificationActionResult.NotHandled);
+        _repository.Verify(
+            r => r.ArchiveAsync(
+                It.IsAny<Guid>(), It.IsAny<NotificationArchiveReason>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Theory]
+    [InlineData("dismiss")]
+    [InlineData("navigate")]
+    public async Task ExecuteActionAsync_WhenTheHandlerRefusesABuiltInActionForAScope_ReportsItAndKeepsTheNotification(
+        string actionId)
+    {
+        var entity = Owned(HandledType);
+        var handler = HandlerReturning(NotificationActionResult.RefusedFor("some.scope"));
+
+        var result = await ServiceWith(handler.Object).ExecuteActionAsync(entity.Id, actionId, "user-1");
+
+        result.Should().Be(NotificationActionResult.RefusedFor("some.scope"));
+        _repository.Verify(
+            r => r.ArchiveAsync(
+                It.IsAny<Guid>(), It.IsAny<NotificationArchiveReason>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task ExecuteActionAsync_WhenTheNotificationBelongsToAnotherUser_RunsNoHandler()
+    {
+        var entity = Owned(HandledType);
+        var handler = HandlerReturning(NotificationActionResult.Dismissed);
+
+        var result = await ServiceWith(handler.Object).ExecuteActionAsync(entity.Id, "dismiss", "someone-else");
+
+        result.Should().Be(NotificationActionResult.NotHandled);
+        handler.Verify(
+            h => h.HandleAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 }

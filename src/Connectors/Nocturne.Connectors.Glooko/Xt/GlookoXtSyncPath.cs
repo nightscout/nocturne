@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Glooko.Xt;
 
@@ -115,7 +116,7 @@ public class GlookoXtSyncPath(IGlookoXtDataClient dataClient, ILogger logger, Ti
                     names[id] = product.Name;
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, ct))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             logger.LogWarning(ex, "Could not read the Glooko XT device catalogue; records keep their sync source as device");
             return cached.Names ?? new Dictionary<long, string>();
@@ -131,7 +132,7 @@ public class GlookoXtSyncPath(IGlookoXtDataClient dataClient, ILogger logger, Ti
         {
             return await session.GetAccountAsync(ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, ct))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             logger.LogWarning(ex, "Could not read the Glooko XT account settings");
             return null;

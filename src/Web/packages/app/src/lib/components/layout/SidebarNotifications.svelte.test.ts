@@ -1,16 +1,20 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { toast } from "svelte-sonner";
 import { goto } from "$app/navigation";
+import { missingScopeError } from "#lib/forms/submit-messages.svelte.js";
 import {
+  InAppNotificationType,
+  NotificationLabel,
   NotificationUrgency,
   type InAppNotificationDto,
-} from "#lib/api/generated/nocturne-api-client.js";
+} from "@nocturne/api-client";
 
 const server = vi.hoisted(() => ({
   answer: (): Promise<unknown> => Promise.resolve(),
   executed: [] as string[],
+  read: [] as string[],
 }));
 
 vi.mock("#lib/api/generated/notifications.generated.remote.js", () => ({
@@ -18,7 +22,10 @@ vi.mock("#lib/api/generated/notifications.generated.remote.js", () => ({
     server.executed.push(actionId);
     return server.answer();
   },
-  markAsRead: () => server.answer(),
+  markAsRead: (id: string) => {
+    server.read.push(id);
+    return server.answer();
+  },
   markAllAsRead: () => server.answer(),
 }));
 
@@ -54,16 +61,70 @@ describe("SidebarNotifications", () => {
     vi.mocked(goto).mockClear();
     server.answer = () => Promise.resolve();
     server.executed = [];
+    server.read = [];
   });
+
+  it("marks an alert channel notice read when its link is followed, and runs no server action", async () => {
+    render(Harness, {
+      notifications: [
+        {
+          id: "ch1",
+          type: InAppNotificationType.AlertChannelNotSending,
+          urgency: NotificationUrgency.Warn,
+          title: NotificationLabel.AlertChannelStopped,
+          createdAt: new Date().toISOString(),
+          metadata: { alertRuleId: "rule-7", state: "stopped", channelType: "webhook" },
+        },
+      ],
+    });
+
+    const stayOnPage = (e: Event) => e.preventDefault();
+    document.addEventListener("click", stayOnPage);
+    onTestFinished(() => document.removeEventListener("click", stayOnPage));
+
+    await page.getByRole("button", { name: "Notifications" }).click();
+    await page.getByRole("link", { name: "Edit this alert" }).click();
+
+    await expect.poll(() => server.read).toEqual(["ch1"]);
+    expect(server.executed).toEqual([]);
+  });
+
+  it.each([InAppNotificationType.TeamStaffWaiting, InAppNotificationType.TeamStaffJoined])(
+    "marks a %s notice read when its link is followed, and runs no server action",
+    async (type) => {
+      render(Harness, {
+        notifications: [
+          {
+            id: "ts1",
+            type,
+            urgency: NotificationUrgency.Info,
+            title: type === InAppNotificationType.TeamStaffWaiting ? NotificationLabel.TeamStaffWaiting : NotificationLabel.TeamStaffJoined,
+            createdAt: new Date().toISOString(),
+            metadata: { team: "Ward 4", teamId: "0199a1b2-0000-7000-8000-0000000000bb", count: 2 },
+          },
+        ],
+      });
+
+      const stayOnPage = (e: Event) => e.preventDefault();
+      document.addEventListener("click", stayOnPage);
+      onTestFinished(() => document.removeEventListener("click", stayOnPage));
+
+      await page.getByRole("button", { name: "Notifications" }).click();
+      await page.getByRole("link", { name: "Open the team" }).click();
+
+      await expect.poll(() => server.read).toEqual(["ts1"]);
+      expect(server.executed).toEqual([]);
+    },
+  );
 
   it("lists what to enter again after an instance key change and opens the alerts", async () => {
     render(Harness, {
       notifications: [
         {
           id: "k1",
-          type: "system.instance_key_changed",
+          type: InAppNotificationType.SystemInstanceKeyChanged,
           urgency: NotificationUrgency.Urgent,
-          title: "instance_key_changed",
+          title: NotificationLabel.InstanceKeyChanged,
           createdAt: new Date().toISOString(),
           metadata: {
             Connectors: ["Dexcom", "Glooko"],
@@ -73,8 +134,8 @@ describe("SidebarNotifications", () => {
             ],
           },
           actions: [
-            { actionId: "open_connectors", label: "open_connectors" },
-            { actionId: "open_alerts", label: "open_alerts" },
+            { actionId: "open_connectors", label: NotificationLabel.OpenConnectors },
+            { actionId: "open_alerts", label: NotificationLabel.OpenAlerts },
           ],
         },
       ],
@@ -101,12 +162,12 @@ describe("SidebarNotifications", () => {
       notifications: [
         {
           id: "k2",
-          type: "system.instance_key_changed_platform",
+          type: InAppNotificationType.SystemInstanceKeyChangedPlatform,
           urgency: NotificationUrgency.Warn,
-          title: "instance_key_changed_platform",
+          title: NotificationLabel.InstanceKeyChangedPlatform,
           createdAt: new Date().toISOString(),
           metadata: { PlatformSettings: ["discord", "resend"] },
-          actions: [{ actionId: "open_platform_settings", label: "open_platform_settings" }],
+          actions: [{ actionId: "open_platform_settings", label: NotificationLabel.OpenPlatformSettings }],
         },
       ],
     });
@@ -126,7 +187,7 @@ describe("SidebarNotifications", () => {
       notifications: [
         {
           id: "n1",
-          type: "meal_matching.suggested_match",
+          type: InAppNotificationType.MealMatchingSuggestedMatch,
           urgency: NotificationUrgency.Info,
           title: "Meal match found",
           createdAt: new Date().toISOString(),
@@ -176,6 +237,26 @@ describe("SidebarNotifications", () => {
 
     await expect.element(page.getByText("Change site")).toBeVisible();
     expect(error).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the notification and names the missing scope when the server refuses the action for it", async () => {
+    const error = vi.spyOn(toast, "error");
+    const answer = pending();
+    render(Harness, { notifications: [changeSite] });
+
+    const bell = page.getByRole("button", { name: "Notifications" });
+    await bell.click();
+    await page.getByRole("button", { name: "Dismiss", exact: true }).click();
+    await bell.click();
+    await expect.element(page.getByText("No active notifications")).toBeVisible();
+
+    answer.reject({
+      status: 403,
+      body: { message: "This operation requires the 'treatments.readwrite' scope.", code: "missing_scope" },
+    });
+
+    await expect.element(page.getByText("Change site")).toBeVisible();
+    expect(error).toHaveBeenCalledExactlyOnceWith(missingScopeError());
   });
 
   it("leaves a notification off the tray when the server says it is gone", async () => {

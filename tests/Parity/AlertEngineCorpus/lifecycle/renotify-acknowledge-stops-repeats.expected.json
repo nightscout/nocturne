@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "scenario": "renotify-acknowledge-stops-repeats",
+  "steps": [
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_from": "2026-01-05T12:00:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "renotify",
+        "interval": true,
+        "count": 1,
+        "level": 1
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_count": 1,
+        "renotify_from": "2026-01-05T12:10:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:12:00Z",
+        "renotify_count": 1,
+        "renotify_from": "2026-01-05T12:10:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "none"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:12:00Z",
+        "renotify_count": 1,
+        "renotify_from": "2026-01-05T12:10:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "none"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:12:00Z",
+        "renotify_count": 1,
+        "renotify_from": "2026-01-05T12:10:00Z"
+      }
+    }
+  ]
+}

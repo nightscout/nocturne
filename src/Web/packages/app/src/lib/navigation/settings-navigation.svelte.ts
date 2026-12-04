@@ -23,6 +23,7 @@ import Syringe from "@lucide/svelte/icons/syringe";
 import User from "@lucide/svelte/icons/user";
 import UserPlus from "@lucide/svelte/icons/user-plus";
 import Users from "@lucide/svelte/icons/users";
+import UsersRound from "@lucide/svelte/icons/users-round";
 import { satisfiesScope } from "#lib/authorization/scopes.js";
 
 /** One settings destination. */
@@ -35,6 +36,8 @@ export type SettingsLink = {
   strict?: boolean;
   /** Scopes of which the viewer must hold at least one to be offered the link. */
   anyScope?: readonly string[];
+  /** Not offered to a viewer the API refuses the teams' reads. */
+  needsTeamReads?: boolean;
 };
 
 /**
@@ -56,6 +59,8 @@ export interface SettingsViewer {
   grantedScopes: readonly string[];
   /** Whether the viewer administers the platform. */
   isPlatformAdmin: boolean;
+  /** Whether the viewer may read teams. Absent reads as they may. */
+  canReadTeams?: boolean;
 }
 
 function settingsGroups(): SettingsGroup[] {
@@ -63,7 +68,7 @@ function settingsGroups(): SettingsGroup[] {
     {
       id: "personal",
       title: "My settings",
-      description: "Your sign-in, your display, and your linked chat accounts.",
+      description: "Your sign-in, your display, your teams, and your linked chat accounts.",
       links: [
         {
           title: "Account",
@@ -76,6 +81,13 @@ function settingsGroups(): SettingsGroup[] {
           description: "Theme, units, language, and display preferences.",
           href: "/settings/appearance",
           icon: Palette,
+        },
+        {
+          title: "Teams",
+          description: "The teams that you are a member of.",
+          href: "/settings/teams",
+          icon: UsersRound,
+          needsTeamReads: true,
         },
         {
           title: "Discord",
@@ -224,8 +236,9 @@ export function visibleSettingsGroups(viewer: SettingsViewer): SettingsGroup[] {
       ...group,
       links: group.links.filter(
         (link) =>
-          !link.anyScope ||
-          link.anyScope.some((scope) => satisfiesScope(viewer.grantedScopes, scope))
+          !(link.needsTeamReads && viewer.canReadTeams === false) &&
+          (!link.anyScope ||
+            link.anyScope.some((scope) => satisfiesScope(viewer.grantedScopes, scope)))
       ),
     }))
     .filter((group) => group.links.length > 0);

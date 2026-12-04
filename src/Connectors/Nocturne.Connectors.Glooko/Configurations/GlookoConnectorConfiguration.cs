@@ -1,6 +1,7 @@
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models.Services;
 
 namespace Nocturne.Connectors.Glooko.Configurations;
 
@@ -18,6 +19,8 @@ namespace Nocturne.Connectors.Glooko.Configurations;
     "Import data from Glooko platform",
     "Glooko",
     SupportsHistoricalSync = true,
+    HistoryReachUnit = HistoryReachUnit.Months,
+    HistoryReachAmount = GlookoConstants.FullWalkMonths,
     SupportsManualSync = true,
     DefaultActiveThresholdMinutes = 180,
     DefaultStaleThresholdMinutes = 360,
@@ -35,7 +38,8 @@ namespace Nocturne.Connectors.Glooko.Configurations;
         SyncDataType.Profiles,
         SyncDataType.Notes,
         SyncDataType.Activity
-    ]
+    ],
+    LegacyIdPrefix = "glooko"
 )]
 public class GlookoConnectorConfiguration : BaseConnectorConfiguration
 {
@@ -57,7 +61,7 @@ public class GlookoConnectorConfiguration : BaseConnectorConfiguration
     /// </summary>
     [ConnectorProperty(ConnectorPropertyKey.Password, Required = true, Secret = true,
         VisibleWhen = ConnectorPropertyKey.Server,
-        VisibleWhenValues = [GlookoConstants.RegionCA, GlookoConstants.RegionDEFR, GlookoConstants.RegionEU, GlookoConstants.RegionUS])]
+        VisibleWhenValues = [GlookoConstants.RegionAuto, GlookoConstants.RegionCA, GlookoConstants.RegionDEFR, GlookoConstants.RegionEU, GlookoConstants.RegionUS])]
     public string Password { get; init; } = string.Empty;
 
     /// <summary>
@@ -72,19 +76,24 @@ public class GlookoConnectorConfiguration : BaseConnectorConfiguration
     public bool IsXt => GlookoConstants.IsXt(Server);
 
     /// <summary>
-    ///     Glooko server region.
+    ///     Glooko server region, or <see cref="GlookoConstants.RegionAuto"/> to ask Glooko which
+    ///     server holds the account.
     /// </summary>
     [ConnectorProperty(ConnectorPropertyKey.Server,
-        DefaultValue = GlookoConstants.RegionUS,
-        AllowedValues = [GlookoConstants.RegionCA, GlookoConstants.RegionDEFR, GlookoConstants.RegionEU, GlookoConstants.RegionUS, GlookoConstants.RegionXT])]
-    public string Server { get; init; } = GlookoConstants.RegionUS;
+        DefaultValue = GlookoConstants.RegionAuto,
+        AllowedValues =
+        [
+            GlookoConstants.RegionAuto, GlookoConstants.RegionCA, GlookoConstants.RegionDEFR,
+            GlookoConstants.RegionEU, GlookoConstants.RegionUS, GlookoConstants.RegionXT,
+        ])]
+    public string Server { get; init; } = GlookoConstants.RegionAuto;
 
     /// <summary>
     ///     Use v3 API for additional data types (alarms, automatic boluses, consumables).
     ///     This provides a single API call instead of multiple v2 calls.
     /// </summary>
     [ConnectorProperty(ConnectorPropertyKey.UseV3Api, DefaultValue = "true",
-        VisibleWhen = ConnectorPropertyKey.Server, VisibleWhenValues = [GlookoConstants.RegionCA, GlookoConstants.RegionDEFR, GlookoConstants.RegionEU, GlookoConstants.RegionUS])]
+        VisibleWhen = ConnectorPropertyKey.Server, VisibleWhenValues = [GlookoConstants.RegionAuto, GlookoConstants.RegionCA, GlookoConstants.RegionDEFR, GlookoConstants.RegionEU, GlookoConstants.RegionUS])]
     public bool UseV3Api { get; set; } = true;
 
     /// <summary>
@@ -92,7 +101,7 @@ public class GlookoConnectorConfiguration : BaseConnectorConfiguration
     ///     Only use this if you want Glooko to fill gaps in your primary CGM data.
     /// </summary>
     [ConnectorProperty(ConnectorPropertyKey.V3IncludeCgmBackfill, DefaultValue = "false",
-        VisibleWhen = ConnectorPropertyKey.Server, VisibleWhenValues = [GlookoConstants.RegionCA, GlookoConstants.RegionDEFR, GlookoConstants.RegionEU, GlookoConstants.RegionUS])]
+        VisibleWhen = ConnectorPropertyKey.Server, VisibleWhenValues = [GlookoConstants.RegionAuto, GlookoConstants.RegionCA, GlookoConstants.RegionDEFR, GlookoConstants.RegionEU, GlookoConstants.RegionUS])]
     public bool V3IncludeCgmBackfill { get; set; } = false;
 
     /// <summary>
@@ -127,6 +136,17 @@ public class GlookoConnectorConfiguration : BaseConnectorConfiguration
     ///     Experimental; off by default.
     /// </summary>
     [ConnectorProperty(ConnectorPropertyKey.UseSsv2Sync, DefaultValue = "false",
-        VisibleWhen = ConnectorPropertyKey.Server, VisibleWhenValues = [GlookoConstants.RegionCA, GlookoConstants.RegionDEFR, GlookoConstants.RegionEU, GlookoConstants.RegionUS])]
+        VisibleWhen = ConnectorPropertyKey.Server, VisibleWhenValues = [GlookoConstants.RegionAuto, GlookoConstants.RegionCA, GlookoConstants.RegionDEFR, GlookoConstants.RegionEU, GlookoConstants.RegionUS])]
     public bool UseSsv2Sync { get; set; } = false;
+
+    /// <summary>
+    ///     The whole history on SSV2, whose cursors start at the account's first record. The
+    ///     windowed V2/V3 path and Glooko XT, which has no SSV2, read the registration's
+    ///     <see cref="GlookoConstants.FullWalkMonths"/>.
+    /// </summary>
+    public override ConnectorHistoryReach HistoryReach() =>
+        UsesSsv2 ? ConnectorHistoryReach.Whole : base.HistoryReach();
+
+    /// <summary>Whether the sync runs on SSV2: <see cref="UseSsv2Sync"/> on a classic region.</summary>
+    public bool UsesSsv2 => UseSsv2Sync && !IsXt;
 }

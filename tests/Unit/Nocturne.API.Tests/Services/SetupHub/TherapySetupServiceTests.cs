@@ -4,12 +4,14 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.API.Services.SetupHub.Items;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.SetupHub;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -68,7 +70,7 @@ public class TherapySetupServiceTests : IDisposable
             TimeProvider.System);
     }
 
-    private SetupHubService Hub() => new(_factory, new TenantRepository(_factory), new TenantMembershipRepository(_factory), [new TherapyItem(_factory)]);
+    private SetupHubService Hub() => new(_factory, new TenantRepository(_factory), new TenantMembershipRepository(_factory, AccountLinkRoutes.Off), [new TherapyItem(_factory)]);
 
     private ProfileDecomposer Decomposer() => new(
         SettingsRepo,
@@ -78,6 +80,7 @@ public class TherapySetupServiceTests : IDisposable
         new TargetRangeScheduleRepository(_factory, _audit, NullLogger<TargetRangeScheduleRepository>.Instance),
         TempBasalTestDeps.NoReresolution(),
         Moq.Mock.Of<ILoopClosedLoopStamper>(),
+        Moq.Mock.Of<IProfileProjectionService>(),
         _audit,
         NullLogger<ProfileDecomposer>.Instance);
 
@@ -342,16 +345,21 @@ public class TherapySetupServiceTests : IDisposable
         };
     }
 
-    [Fact]
-    public async Task TheController_RefusesAMemberWhoIsNotAnOwner()
+    [Theory]
+    [InlineData(nameof(SetupTherapyController.GetTherapyReview))]
+    [InlineData(nameof(SetupTherapyController.ConfirmTherapySettings))]
+    [InlineData(nameof(SetupTherapyController.EnterTherapySettings))]
+    public void TheController_RefusesAMemberWhoIsNotAnOwner(string action)
     {
-        var controller = Controller(Scope.TherapyReadWrite);
-        var request = new EnterTherapySettingsRequest { GlucoseUnits = "mg/dl", Basal = One(0.8) };
+        var refusal = ActionGate.Evaluate(
+                typeof(SetupTherapyController),
+                action,
+                new HashSet<string>([Scope.TherapyReadWrite]),
+                new AuthContext { IsAuthenticated = true, SubjectId = Guid.CreateVersion7() })
+            .Should().BeOfType<ScopeForbiddenResult>().Subject;
 
-        (await controller.GetTherapyReview(CancellationToken.None)).Result.Should().BeOfType<ForbidResult>();
-        (await controller.ConfirmTherapySettings(CancellationToken.None)).Result.Should().BeOfType<ForbidResult>();
-        (await controller.EnterTherapySettings(request, CancellationToken.None)).Result.Should().BeOfType<ForbidResult>();
-        (await _db.TherapySettings.AnyAsync()).Should().BeFalse();
+        refusal.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        refusal.Scopes.Should().Contain(Scope.FullAccess);
     }
 
     [Fact]

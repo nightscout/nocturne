@@ -64,6 +64,18 @@ export function factLabel(kind: LeafKind): string {
       return "Day of week";
     case "alert_state":
       return "Other rule state";
+    case "sensor_state":
+      return "Sensor state";
+    case "eventual_glucose":
+      return "Eventual glucose";
+    case "carbs_required":
+      return "Carbs needed";
+    case "glucose_change":
+      return "Glucose change";
+    case "glucose_extreme":
+      return "Lowest or highest glucose";
+    case "glucose_count":
+      return "Reading count";
     default: {
       const unhandled: never = kind;
       return unhandled;
@@ -100,9 +112,9 @@ export function factDescription(kind: LeafKind): string {
     case "reservoir":
       return "The units of insulin left in the pump";
     case "site_age":
-      return "The hours since the last infusion site change";
+      return "The time since the last infusion site change";
     case "sensor_age":
-      return "The days since the sensor started";
+      return "The time since the sensor started";
     case "tracker_age":
       return "Time since a tracker's start (Duration) or scheduled time (Event), negative before the event. A tracker with no active instance never matches";
     case "pump_battery":
@@ -135,6 +147,18 @@ export function factDescription(kind: LeafKind): string {
       return "The day is one of the weekdays you select";
     case "alert_state":
       return "A different alert is active, or acknowledged";
+    case "sensor_state":
+      return "The CGM sensor reports a state, for example warm-up or an error";
+    case "eventual_glucose":
+      return "The glucose that the loop expects at the end of its forecast is above or below a level";
+    case "carbs_required":
+      return "The grams of carbs that the loop says are necessary to prevent a low";
+    case "glucose_change":
+      return "The change from the oldest to the newest reading in a time window";
+    case "glucose_extreme":
+      return "The lowest or highest reading in a time window is above or below a level";
+    case "glucose_count":
+      return "The number or percent of readings in a time window that are above or below a level";
     default: {
       const unhandled: never = kind;
       return unhandled;

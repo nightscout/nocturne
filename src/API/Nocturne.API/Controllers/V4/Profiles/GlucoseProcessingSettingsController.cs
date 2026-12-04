@@ -1,9 +1,11 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Controllers.V4.Base;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Models.V4;
 using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Controllers.V4.Profiles;
@@ -30,6 +32,8 @@ public class GlucoseProcessingSettingsController(
     }
 
     [HttpPut("preference")]
+    [RequireScope(Scope.TenantSettings)]
+    [DenyDemoSubject]
     [RemoteCommand(Invalidates = [nameof(GetPreference)])]
     [ProducesResponseType(204)]
     public async Task<IActionResult> SetPreference([FromBody] SetGlucoseProcessingPreferenceRequest request)
@@ -38,7 +42,7 @@ public class GlucoseProcessingSettingsController(
         if (request.PreferredGlucoseProcessing is not null)
         {
             if (!Enum.TryParse<GlucoseProcessing>(request.PreferredGlucoseProcessing, ignoreCase: true, out var gp))
-                return BadRequest("Invalid glucose processing value. Must be 'Smoothed' or 'Unsmoothed'.");
+                return this.BadRequestProblem("Invalid glucose processing value. Must be 'Smoothed' or 'Unsmoothed'.");
             parsed = gp;
         }
 
@@ -57,6 +61,8 @@ public class GlucoseProcessingSettingsController(
     }
 
     [HttpPut("source-defaults")]
+    [RequireScope(Scope.TenantSettings)]
+    [DenyDemoSubject]
     [RemoteCommand(Invalidates = [nameof(GetSourceDefaults)])]
     [ProducesResponseType(204)]
     public async Task<IActionResult> SetSourceDefaults([FromBody] SetGlucoseProcessingSourceDefaultsRequest request)

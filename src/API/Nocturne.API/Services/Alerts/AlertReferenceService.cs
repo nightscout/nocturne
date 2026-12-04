@@ -9,8 +9,8 @@ namespace Nocturne.API.Services.Alerts;
 
 /// <summary>
 /// Cross-rule integrity checks for the <see cref="AlertConditionType.AlertState"/> reference
-/// graph: prevents deleting a rule that other rules cite, and prevents saving a rule whose
-/// reference chain cycles back to itself.
+/// graph and the <c>supersedes</c> relation: prevents deleting a rule that other rules cite, and
+/// prevents saving a rule whose references or relation cycle back to itself.
 /// </summary>
 /// <remarks>
 /// Disable-cascade (skipping evaluation of a rule whose chained parent is disabled) is
@@ -36,6 +36,14 @@ public interface IAlertReferenceService
     /// server-generated new id.
     /// </remarks>
     Task<bool> DetectCycleAsync(Guid? ruleId, IReadOnlyCollection<Guid> proposedReferences, CancellationToken ct);
+
+    /// <summary>
+    /// Why <paramref name="supersedes"/> cannot be the <c>supersedes</c> of rule
+    /// <paramref name="ruleId"/> (null on create), or null when it can: every id must be another of
+    /// the tenant's rules, and no rule it names may reach <paramref name="ruleId"/> through the
+    /// relation (docs/alerts/engine-semantics.md §6.5.6).
+    /// </summary>
+    Task<string?> CheckSupersedesAsync(Guid? ruleId, IReadOnlyCollection<Guid> supersedes, CancellationToken ct);
 }
 
 internal sealed class AlertReferenceService(
@@ -67,30 +75,25 @@ internal sealed class AlertReferenceService(
 
         var rules = await LoadTenantRulesAsync(ct);
         var byId = rules.ToDictionary(r => r.Id, r => r.References);
+        return RuleGraph.Reaches(proposedReferences, ruleId.Value, id => byId.GetValueOrDefault(id) ?? []);
+    }
 
-        // BFS through alert_state edges: queue every id reachable from the proposed tree.
-        // We mark visited at enqueue time so a node is queued at most once even when many
-        // peers reference the same id — keeps the loop linear in the rule graph size.
-        var visited = new HashSet<Guid>();
-        var queue = new Queue<Guid>();
-        foreach (var refId in proposedReferences)
-        {
-            if (visited.Add(refId)) queue.Enqueue(refId);
-        }
+    public async Task<string?> CheckSupersedesAsync(
+        Guid? ruleId, IReadOnlyCollection<Guid> supersedes, CancellationToken ct)
+    {
+        if (supersedes.Count == 0)
+            return null;
+        if (ruleId is { } self && supersedes.Contains(self))
+            return "A rule cannot supersede itself.";
 
-        while (queue.Count > 0)
-        {
-            var current = queue.Dequeue();
-            if (current == ruleId.Value) return true;
-            if (!byId.TryGetValue(current, out var nextReferences)) continue;
-
-            foreach (var nextRef in nextReferences)
-            {
-                if (visited.Add(nextRef)) queue.Enqueue(nextRef);
-            }
-        }
-
-        return false;
+        RequireTenant();
+        var rules = await alerts.GetRuleSnapshotsAsync(tenantAccessor.TenantId, ct);
+        var byId = rules.ToDictionary(r => r.Id, r => r.Supersedes);
+        if (supersedes.Where(id => !byId.ContainsKey(id)).ToList() is [var unknown, ..])
+            return $"Superseded rule {unknown} is not one of this tenant's rules.";
+        if (ruleId is { } id && RuleGraph.Reaches(supersedes, id, next => byId.GetValueOrDefault(next) ?? []))
+            return "The superseded rules supersede this rule, directly or through other rules.";
+        return null;
     }
 
     /// <summary>
@@ -100,15 +103,7 @@ internal sealed class AlertReferenceService(
     private async Task<IReadOnlyList<(Guid Id, IReadOnlyCollection<Guid> References)>> LoadTenantRulesAsync(
         CancellationToken ct)
     {
-        // Cycle detection and reference scanning are exclusively called from request-scoped
-        // controllers — tenant must be resolved. Failing loud here prevents a misconfigured
-        // DI seam from silently doing a cross-tenant scan.
-        if (!tenantAccessor.IsResolved)
-        {
-            throw new InvalidOperationException(
-                "AlertReferenceService requires a resolved tenant context.");
-        }
-
+        RequireTenant();
         var rows = await alerts.GetRuleSnapshotsAsync(tenantAccessor.TenantId, ct);
 
         var result = new List<(Guid, IReadOnlyCollection<Guid>)>(rows.Count);
@@ -127,5 +122,18 @@ internal sealed class AlertReferenceService(
             result.Add((r.Id, references));
         }
         return result;
+    }
+
+    /// <summary>
+    /// Every check here is called from a request-scoped controller, so a tenant that is not
+    /// resolved is a misconfigured seam, which must not scan across tenants.
+    /// </summary>
+    private void RequireTenant()
+    {
+        if (!tenantAccessor.IsResolved)
+        {
+            throw new InvalidOperationException(
+                "AlertReferenceService requires a resolved tenant context.");
+        }
     }
 }

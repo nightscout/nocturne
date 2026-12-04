@@ -1,8 +1,5 @@
 using System.Reflection;
 using System.Text.Json;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using Nocturne.API.Hubs;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
@@ -10,11 +7,11 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Audit;
-using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.Connectors;
+using Nocturne.Core.Models.Services;
 using Nocturne.API.Services.Realtime;
 
 namespace Nocturne.API.Services.Connectors;
@@ -36,6 +33,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
     private readonly IConfiguration _configuration;
     private readonly IHostEnvironment _environment;
     private readonly IEnumerable<IConnectorCacheInvalidator> _cacheInvalidators;
+    private readonly TimeProvider _time;
     private readonly ILogger<ConnectorConfigurationService> _logger;
     private static readonly JsonSerializerOptions _jsonOptions = new()
     {
@@ -52,6 +50,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
     /// <param name="configuration">The application configuration a connector's effective configuration is bound from.</param>
     /// <param name="environment">The host environment.</param>
     /// <param name="cacheInvalidators">Each is told the connector and tenant of a written configuration.</param>
+    /// <param name="time">The clock an adopted secret's credential is judged live against.</param>
     /// <param name="logger">Logs configuration and secret writes, refusals and unknown connectors.</param>
     public ConnectorConfigurationService(
         IConnectorConfigurationRepository configurations,
@@ -63,8 +62,10 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
         IConfiguration configuration,
         IHostEnvironment environment,
         IEnumerable<IConnectorCacheInvalidator> cacheInvalidators,
+        TimeProvider time,
         ILogger<ConnectorConfigurationService> logger)
     {
+        _time = time;
         _configurations = configurations ?? throw new ArgumentNullException(nameof(configurations));
         _subjects = subjects ?? throw new ArgumentNullException(nameof(subjects));
         _grants = grants ?? throw new ArgumentNullException(nameof(grants));
@@ -183,18 +184,56 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
     }
 
     /// <inheritdoc />
-    public async Task SaveSecretsAsync(
+    public async Task<IReadOnlyList<string>> GetGuardedRefusalsAsync(
+        string connectorName,
+        JsonDocument configuration,
+        CancellationToken ct = default)
+    {
+        if (await GuardStateAsync(connectorName, ct) is not var (baseline, stored, holdsStoredSecret))
+            return [DelegatedConfigurationGuard.WholeConfiguration];
+
+        return DelegatedConfigurationGuard.RefusedKeys(baseline, stored, configuration, holdsStoredSecret);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> GetGuardedKeysAsync(string connectorName, CancellationToken ct = default)
+    {
+        if (await GuardStateAsync(connectorName, ct) is not var (baseline, stored, holdsStoredSecret))
+            return [];
+
+        return DelegatedConfigurationGuard.LockedKeys(baseline, stored, holdsStoredSecret);
+    }
+
+    /// <summary>
+    /// What <see cref="DelegatedConfigurationGuard"/> judges a save against, or null for an unknown
+    /// connector. The documents are bound over the instance's own settings (<c>CONNECT_{NAME}_*</c>),
+    /// as every tenant's connector is, so a secret or a record sink the instance turns on counts.
+    /// </summary>
+    private async Task<(BaseConnectorConfiguration Baseline, JsonDocument? Stored, bool HoldsStoredSecret)?> GuardStateAsync(
+        string connectorName, CancellationToken ct)
+    {
+        var configType = ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName);
+        if (configType is null || InstanceBaseline(configType, connectorName) is not { } baseline)
+            return null;
+
+        var entity = await _configurations.FindAsync(connectorName, ct);
+        var stored = entity is null ? null : JsonDocument.Parse(entity.ConfigurationJson);
+        var holdsStoredSecret = entity is not null && !string.IsNullOrEmpty(entity.SecretsJson) && entity.SecretsJson != "{}";
+        return (baseline, stored, holdsStoredSecret);
+    }
+
+    /// <inheritdoc />
+    public async Task<ConnectorSecretsSaveResult> SaveSecretsAsync(
         string connectorName,
         Dictionary<string, string> secrets,
-        string? modifiedBy = null,
+        string? modifiedBy,
+        ConnectorSecretSaver? saver,
         CancellationToken ct = default)
     {
         var entity = await StoreSecretsAsync(connectorName, secrets, modifiedBy, ct);
         InvalidateCaches(entity);
 
-        // When saving Nightscout connector secrets that include an API secret,
-        // create a DirectGrant with the SHA-1 hash so existing uploaders keep working.
-        await TryCreateLegacyGrantAsync(connectorName, secrets, ct);
+        var result = await TryCreateLegacyGrantAsync(connectorName, secrets, saver, ct);
 
         // Broadcast secrets update (note: doesn't reveal actual secrets)
         await _broadcastService.BroadcastConfigChangeAsync(new ConfigurationChangeEvent
@@ -203,6 +242,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
             ChangeType = "secrets_updated",
             ModifiedBy = modifiedBy
         });
+        return result;
     }
 
     /// <inheritdoc />
@@ -224,8 +264,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
 
         if (!_encryptionService.IsConfigured)
         {
-            throw new InvalidOperationException(
-                "Secret encryption is not configured. Ensure api-secret is set in configuration.");
+            throw new SecretEncryptionNotConfiguredException();
         }
 
         var encryptedSecrets = _encryptionService.EncryptSecrets(secrets);
@@ -237,13 +276,17 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
         return entity;
     }
 
+    /// <summary>Whether saving secrets on <paramref name="connectorName"/> can adopt one as a working api-secret credential.</summary>
+    public static bool AdoptsSecret(string connectorName) =>
+        connectorName.Equals("nightscout", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// The Nightscout API secret a save would adopt as a working api-secret credential, or null
     /// when it adopts none. The key is the <c>ApiSecret</c> connector property in either casing.
     /// </summary>
     public static string? AdoptedSecret(string connectorName, IReadOnlyDictionary<string, string> secrets)
     {
-        if (!connectorName.Equals("nightscout", StringComparison.OrdinalIgnoreCase))
+        if (!AdoptsSecret(connectorName))
             return null;
 
         if (!secrets.TryGetValue("ApiSecret", out var apiSecret)
@@ -256,32 +299,42 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
     /// <summary>
     /// When a Nightscout connector's API secret is saved, creates a DirectGrant with the
     /// SHA-1 hash of the secret so that legacy uploaders authenticated via the old
-    /// <c>api-secret</c> header continue to work without reconfiguration.
+    /// <c>api-secret</c> header continue to work without reconfiguration. The grant is a device
+    /// credential of the saver's maker, and stops when their access ends. A secret a live
+    /// credential already holds is not adopted again: that credential governs, and the result says
+    /// when it stops. One that has stopped or been revoked no longer holds the secret. A saver who
+    /// may not adopt (<see cref="ConnectorSecretSaver.MayAdopt"/>) touches no credential at all.
     /// </summary>
-    private async Task TryCreateLegacyGrantAsync(
+    private async Task<ConnectorSecretsSaveResult> TryCreateLegacyGrantAsync(
         string connectorName,
         Dictionary<string, string> secrets,
+        ConnectorSecretSaver? saver,
         CancellationToken ct)
     {
         if (AdoptedSecret(connectorName, secrets) is not { } apiSecret)
-            return;
+            return new ConnectorSecretsSaveResult();
 
         // Adopting a credential is a person's decision, made by saving it from the connector page;
         // a job that writes the connector's secrets on its own does not hand out a working key.
-        if (_auditContext.SubjectId is null)
+        if (saver is null)
         {
             _logger.LogWarning("Not adopting the Nightscout API secret: no authenticated subject saved it");
-            return;
+            return new ConnectorSecretsSaveResult();
         }
+
+        if (!saver.MayAdopt)
+            return new ConnectorSecretsSaveResult { NotAdopted = true };
+
+        var maker = saver.Maker;
 
         // SHA-1 is required here: the Nightscout `api-secret` protocol hashes the secret
         // with SHA-1, so legacy clients (xDrip, etc.) send that hash and we must match it.
         var sha1Hash = HashUtils.Sha1Hex(apiSecret);
 
-        if (await _grants.HasUnrevokedLegacySecretAsync(sha1Hash, ct))
+        if (await _grants.FindLiveLegacySecretAsync(sha1Hash, _time.GetUtcNow().UtcDateTime, ct) is { } holder)
         {
-            _logger.LogDebug("Legacy grant for Nightscout API secret already exists, skipping creation");
-            return;
+            _logger.LogDebug("A live grant already holds the Nightscout API secret, skipping creation");
+            return new ConnectorSecretsSaveResult { SecretAlreadyInUse = true, SecretInUseStopsAt = holder.ExpiresAt };
         }
 
         // A site's secret, not the saver's: see ISubjectRepository.FindDeviceSubjectAsync.
@@ -290,10 +343,13 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
                 await _subjects.EnsureDeviceSubjectAsync(ct),
                 "Nightscout (migrated)",
                 [Scope.HealthReadWrite],
-                LegacySecretHash: sha1Hash),
+                LegacySecretHash: sha1Hash,
+                CreatedBySubjectId: maker.SubjectId,
+                ExpiresAt: maker.AccessEndsAt),
             ct);
 
         _logger.LogInformation("Created legacy DirectGrant {GrantId} for Nightscout migration", grantId);
+        return new ConnectorSecretsSaveResult();
     }
 
     /// <inheritdoc />
@@ -331,7 +387,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
         }
 
         // Find the configuration class type
-        var configType = FindConfigurationType(connectorName, _logger);
+        var configType = ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName);
         if (configType == null)
         {
             _logger.LogWarning("Could not find configuration type for connector {ConnectorName}", connectorName);
@@ -345,7 +401,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
     /// <inheritdoc />
     public Task<IReadOnlyDictionary<string, Type>?> GetBoundKeysAsync(string connectorName, CancellationToken ct = default)
     {
-        var configType = FindConfigurationType(connectorName, _logger);
+        var configType = ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName);
         return Task.FromResult<IReadOnlyDictionary<string, Type>?>(configType is null ? null : ConnectorConfigurationBinder.BoundKeyTypes(configType));
     }
 
@@ -446,52 +502,51 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
         string connectorName,
         CancellationToken ct = default)
     {
-        var configType = FindConfigurationType(connectorName, _logger);
+        var configType = ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName);
         if (configType == null)
         {
             _logger.LogWarning("Unknown connector {ConnectorName} for effective config", connectorName);
             return null;
         }
 
-        if (Activator.CreateInstance(configType) is not BaseConnectorConfiguration config)
+        if (InstanceBaseline(configType, connectorName) is not { } config)
         {
             _logger.LogWarning("Could not create configuration for connector {ConnectorName}", connectorName);
             return null;
         }
 
-        var registration = configType.GetCustomAttribute<ConnectorRegistrationAttribute>();
-        var bindingName = registration?.ConnectorName ?? connectorName;
-
-        _configuration.BindConnectorConfiguration(
-            config,
-            bindingName
-        );
-
         return GetEffectiveConfiguration(config);
     }
 
-    /// <summary>
-    /// Finds the configuration class Type for a given connector name.
-    /// </summary>
-    private static Type? FindConfigurationType(string connectorName, ILogger logger)
+    /// <inheritdoc />
+    public async Task<ConnectorHistoryReach?> GetHistoryReachAsync(string connectorName, CancellationToken ct = default)
     {
-        var assemblies = AppDomain.CurrentDomain.GetAssemblies()
-            .Where(a => a.FullName?.Contains("Nocturne.Connectors") == true)
-            .ToList();
+        var configType = ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName);
+        if (configType is null)
+            return null;
 
-        foreach (var assembly in assemblies)
-        {
-            foreach (var type in assembly.LoadableTypes(logger))
-            {
-                var attr = type.GetCustomAttribute<ConnectorRegistrationAttribute>();
-                if (attr != null && attr.ConnectorName.Equals(connectorName, StringComparison.OrdinalIgnoreCase))
-                {
-                    return type;
-                }
-            }
-        }
+        var entity = await _configurations.FindAsync(connectorName, ct);
+        if (entity is null || InstanceBaseline(configType, connectorName) is not { } config)
+            return null;
 
-        return null;
+        using var stored = JsonDocument.Parse(entity.ConfigurationJson);
+        ConnectorConfigurationBinder.ApplyJsonToConfig(stored, config);
+        return config.HistoryReach();
+    }
+
+    /// <summary>
+    /// A new <paramref name="configType"/> bound over the instance's own settings
+    /// (<c>CONNECT_{NAME}_*</c>), which every tenant's connector starts from; null when the type
+    /// cannot be created.
+    /// </summary>
+    private BaseConnectorConfiguration? InstanceBaseline(Type configType, string connectorName)
+    {
+        if (Activator.CreateInstance(configType) is not BaseConnectorConfiguration baseline)
+            return null;
+
+        var bindingName = configType.GetCustomAttribute<ConnectorRegistrationAttribute>()?.ConnectorName ?? connectorName;
+        _configuration.BindConnectorConfiguration(baseline, bindingName);
+        return baseline;
     }
 
     /// <summary>
@@ -504,15 +559,19 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
         var required = new List<string>();
         var secrets = new List<string>();
 
-        // Create an instance to get default values
+        // A type that cannot be instantiated still has a schema, without defaults.
         object? defaultInstance = null;
         try
         {
             defaultInstance = Activator.CreateInstance(configType);
         }
-        catch (Exception)
+        catch (TargetInvocationException)
         {
-            // Could not create default instance - continue without defaults
+            defaultInstance = null;
+        }
+        catch (MemberAccessException)
+        {
+            defaultInstance = null;
         }
 
         var allProps = configType.GetProperties(BindingFlags.Public | BindingFlags.Instance);
@@ -572,24 +631,16 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
 
             // Get default value from instance
             object? defaultValue = null;
-            if (defaultInstance != null)
-            {
-                try
-                {
-                    defaultValue = property.GetValue(defaultInstance);
-                }
-                catch (TargetInvocationException)
-                {
-                    continue;
-                }
-                catch (InvalidOperationException)
-                {
-                    continue;
-                }
-            }
+            if (defaultInstance != null && !TryGetValue(property, defaultInstance, out defaultValue))
+                continue;
 
             var propertySchema = GeneratePropertySchema(
                 property.PropertyType, connectorPropAttr, envPrefix, defaultValue);
+
+            if (DelegatedConfigurationGuard.ChoosesDestination(property))
+            {
+                propertySchema[ConnectorAddresses.SchemaMarker] = true;
+            }
 
             properties[propName] = propertySchema;
 
@@ -620,7 +671,27 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
         return JsonDocument.Parse(json);
     }
 
-    private static Dictionary<string, object?> GetEffectiveConfiguration(IConnectorConfiguration config)
+    /// <summary>Reads a property whose getter may throw; such a property has no value to show.</summary>
+    private static bool TryGetValue(PropertyInfo property, object instance, out object? value)
+    {
+        try
+        {
+            value = property.GetValue(instance);
+            return true;
+        }
+        catch (TargetInvocationException)
+        {
+            value = null;
+            return false;
+        }
+        catch (InvalidOperationException)
+        {
+            value = null;
+            return false;
+        }
+    }
+
+    internal static Dictionary<string, object?> GetEffectiveConfiguration(IConnectorConfiguration config)
     {
         var result = new Dictionary<string, object?>();
         var configType = config.GetType();
@@ -641,19 +712,16 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
                 && !supportedDataTypes.Contains(gatedDataType))
                 continue;
 
-            object? value = null;
-            try
-            {
-                value = property.GetValue(config);
-            }
-            catch
-            {
+            if (!TryGetValue(property, config, out var value))
                 continue;
-            }
 
             if (value != null && property.PropertyType.IsEnum)
             {
                 value = value.ToString();
+            }
+            else if (value is string address && DelegatedConfigurationGuard.ChoosesDestination(property))
+            {
+                value = ConnectorAddresses.ShownForm(address);
             }
 
             result[ToCamelCase(connectorPropAttr.GetKeyName())] = value;

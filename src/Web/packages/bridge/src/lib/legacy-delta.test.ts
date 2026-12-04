@@ -1,9 +1,31 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { deltaEntry, legacyFamilies, LegacyDeltaBuffer, LEGACY_DELTA_WINDOW_MS } from './legacy-delta.js';
+import { ddataDocuments, deltaEntry, legacyFamilies, LegacyDeltaBuffer, LEGACY_DELTA_WINDOW_MS } from './legacy-delta.js';
 
 describe('legacyFamilies', () => {
   it('names each v1 collection once for the v1 and V4 categories that feed it', () => {
     expect(legacyFamilies(['entries', 'glucose', 'care', 'heartrate'])).toEqual(['entries', 'treatments']);
+  });
+
+  it('names food for a credential that may read it', () => {
+    expect(legacyFamilies(['food', 'settings'])).toEqual(['food']);
+  });
+});
+
+describe('ddataDocuments', () => {
+  it('dates each document and orders them oldest first, dropping what is not a document', () => {
+    expect(ddataDocuments('devicestatus', [
+      { _id: 'b', created_at: '2026-11-14T00:05:00Z' },
+      null,
+      { _id: 'a', mills: Date.UTC(2026, 10, 14) },
+    ])).toEqual([
+      { _id: 'a', mills: Date.UTC(2026, 10, 14) },
+      { _id: 'b', created_at: '2026-11-14T00:05:00Z', mills: Date.UTC(2026, 10, 14, 0, 5) },
+    ]);
+  });
+
+  it('orders documents that arrive out of order', () => {
+    expect(ddataDocuments('devicestatus', [{ _id: 'b', mills: 2 }, { _id: 'c', mills: 3 }, { _id: 'a', mills: 1 }])
+      .map((doc) => doc._id)).toEqual(['a', 'b', 'c']);
   });
 });
 
@@ -28,6 +50,15 @@ describe('deltaEntry', () => {
       key: 'treatments',
       doc: { _id: 't1', action: 'remove', mills: 9 },
     });
+  });
+
+  it.each([
+    ['create', { colName: 'food', doc: { _id: 'f1', name: 'Toast' } }, { _id: 'f1', name: 'Toast' }],
+    ['update', { colName: 'food', doc: { _id: 'f1', name: 'Toast' } }, { _id: 'f1', name: 'Toast', action: 'update' }],
+    ['delete', { colName: 'food', identifier: 'f1', doc: { _id: 'f1' } }, { _id: 'f1', action: 'remove' }],
+    ['delete', { colName: 'food', identifier: 'f1' }, { _id: 'f1', action: 'remove' }],
+  ] as const)('puts a food %s in the food delta the way its client merges it', (eventType, event, doc) => {
+    expect(deltaEntry(eventType, { ...event })).toEqual({ family: 'food', key: 'food', doc });
   });
 
   it('names the collection alone for a deleted entry', () => {

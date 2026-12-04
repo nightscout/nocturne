@@ -10,7 +10,11 @@ import {
   getApiBaseUrl,
 } from "#lib/server/api-client-factory.js";
 import { getHashedInstanceKey } from "#lib/server/instance-key.js";
-import { AlertAcknowledgementOutcome, ChannelType } from "#lib/api/generated/nocturne-api-client.js";
+import {
+  AlertAcknowledgementOutcome,
+  ChannelType,
+  type DirectoryCandidate as ApiDirectoryCandidate,
+} from "@nocturne/api-client";
 import { errorStatus } from "#lib/forms/submit-error.js";
 
 const CHANNEL_TYPES: readonly ChannelType[] = Object.values(ChannelType);
@@ -44,6 +48,9 @@ function toOutcome(outcome: AlertAcknowledgementOutcome | undefined): Acknowledg
  * {@link buildScopedBotApiClient} (a specific tenant subdomain). The bot acts
  * as a trusted service, so it must use an explicit instance-key client — never
  * `locals.apiClient`, which carries only the end user's credentials.
+ *
+ * A client a handler may use after the response is built on the global `fetch`: a request's fetch
+ * is not for use then.
  */
 export function buildBotApiClient(api: ApiClient): BotApiClient {
   return {
@@ -67,7 +74,7 @@ export function buildBotApiClient(api: ApiClient): BotApiClient {
       acknowledgeAsLinkedMember: async (linkId, request, signal) => {
         const res = await api.chatIdentityDirectory.acknowledgeAsLinkedMember(
           linkId,
-          { ...request, excursionId: request.excursionId ?? undefined },
+          request,
           signal,
         );
         const outcome = toOutcome(res.outcome);
@@ -85,6 +92,7 @@ export function buildBotApiClient(api: ApiClient): BotApiClient {
         api.alerts.markFailed(deliveryId, request, signal),
       getPendingDeliveries: (channelType, signal) =>
         api.alerts.getPendingDeliveries(channelType?.flatMap(toChannelType), signal),
+      getDeliveryPayload: (deliveryId, signal) => api.alerts.getDeliveryPayload(deliveryId, signal),
     },
     system: {
       heartbeat: (request, signal) => api.system.heartbeat(request, signal),
@@ -203,15 +211,7 @@ export function buildScopedBotApiClient(
   return buildBotApiClient(scopedApiClient);
 }
 
-function mapCandidate(c: {
-  id?: string;
-  tenantId?: string;
-  tenantSlug?: string;
-  nocturneUserId?: string;
-  label?: string;
-  displayName?: string;
-  isDefault?: boolean;
-}): DirectoryCandidate {
+function mapCandidate(c: ApiDirectoryCandidate): DirectoryCandidate {
   return {
     id: c.id ?? "",
     tenantId: c.tenantId ?? "",

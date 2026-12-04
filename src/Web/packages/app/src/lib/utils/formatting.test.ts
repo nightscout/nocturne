@@ -37,7 +37,10 @@ const {
 	formatGlucoseDelta,
 	getUnitLabel,
 	formatGlucoseRange,
+	bgText,
 	formatLocale,
+	formatList,
+	listSeparators,
 	prefersHour12,
 	formatLongDate,
 	formatMediumDate,
@@ -99,7 +102,80 @@ function withRegion(tag: RegionFormat, run: () => void): void {
 	withRegionValue(tag, run);
 }
 
+describe("formatList", () => {
+	function withLanguage<T>(tag: string, run: () => T): T {
+		const previous = store.preferredLanguage.current;
+		store.preferredLanguage.current = tag;
+		try {
+			return run();
+		} finally {
+			store.preferredLanguage.current = previous;
+		}
+	}
+
+	it("joins with the interface language when a German regional format is set", () => {
+		withRegion("de-DE", () => {
+			expect(formatList(["a", "b", "c"])).toBe("a, b, and c");
+			expect(formatList(["a", "b"])).toBe("a and b");
+			expect(formatList(["a", "b", "c"], "disjunction")).toBe("a, b, or c");
+		});
+	});
+
+	it("joins with the interface language when it is German", () => {
+		withLanguage("de", () => {
+			expect(formatList(["a", "b", "c"])).toBe("a, b und c");
+			expect(formatList(["a", "b"], "disjunction")).toBe("a oder b");
+		});
+	});
+
+	it("returns one item as it is and no items as empty", () => {
+		expect(formatList(["a"])).toBe("a");
+		expect(formatList([])).toBe("");
+	});
+
+	it("gives the unit list its English commas", () => {
+		expect(formatList(["a", "b", "c"], "unit")).toBe("a, b, c");
+	});
+});
+
+describe("listSeparators", () => {
+	it("gives the text between each item and the next, as formatList writes it", () => {
+		expect(listSeparators(["a", "b", "c"], "unit")).toEqual([", ", ", "]);
+		expect(listSeparators(["a", "b", "c"], "conjunction")).toEqual([", ", ", and "]);
+	});
+
+	it("follows the interface language, one separator for each pair of items", () => {
+		const previous = store.preferredLanguage.current;
+		store.preferredLanguage.current = "de";
+		try {
+			expect(listSeparators(["a", "b", "c"], "conjunction")).toEqual([", ", " und "]);
+			expect(listSeparators(["a", "b"], "unit")).toHaveLength(1);
+		} finally {
+			store.preferredLanguage.current = previous;
+		}
+	});
+
+	it("gives none for fewer than two items", () => {
+		expect(listSeparators(["a"])).toEqual([]);
+		expect(listSeparators([])).toEqual([]);
+	});
+});
+
 describe("Glucose conversion", () => {
+	describe("bgText", () => {
+		it("keeps the one place of a mmol/L value that ends in zero", () => {
+			expect(bgText(54, "mmol")).toBe("3.0");
+			expect(bgText(70, "mmol")).toBe("3.9");
+			expect(bgText(180, "mmol")).toBe("10.0");
+			expect(bgText(250, "mmol")).toBe("13.9");
+		});
+
+		it("writes mg/dL as a whole number", () => {
+			expect(bgText(70, "mg/dl")).toBe("70");
+			expect(bgText(180.4, "mg/dl")).toBe("180");
+		});
+	});
+
 	describe("convertToDisplayUnits", () => {
 		it("returns rounded mg/dL for mg/dl units", () => {
 			expect(convertToDisplayUnits(120.7, "mg/dl")).toBe(121);

@@ -27,16 +27,17 @@ public sealed class StateSpanLegacyKeys(INocturneDbContextFactory contexts, IRea
 
         await using var db = await contexts.CreateAsync(ct);
         var ids = legacyIds.Distinct(StringComparer.Ordinal).ToList();
-        return (await Rows(db)
-                .Where(s => s.LegacyId != null && ids.Contains(s.LegacyId))
-                .WhereBlocksSpanRecreation()
-                .Select(s => s.LegacyId!)
-                .ToListAsync(ct))
-            .ToHashSet(StringComparer.Ordinal);
+        var held = await Rows(db)
+            .Where(s => s.LegacyId != null && ids.Contains(s.LegacyId))
+            .WhereBlocksSpanRecreation()
+            .Select(s => s.LegacyId!)
+            .ToListAsync(ct);
+        held.AddRange(await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, ids, ct));
+        return held.ToHashSet(StringComparer.Ordinal);
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetLegacyIdsWriteBackMaySendAsync" />
-    public async Task<IEnumerable<string>> GetLegacyIdsWriteBackMaySendAsync(
+    public async Task<IEnumerable<WriteBackSendable>> GetLegacyIdsWriteBackMaySendAsync(
         IReadOnlyCollection<string> legacyIds, string skippedSource, CancellationToken ct)
     {
         if (legacyIds.Count == 0)
@@ -49,7 +50,9 @@ public sealed class StateSpanLegacyKeys(INocturneDbContextFactory contexts, IRea
             .WhereBlocksSpanRecreation()
             .Select(s => new LegacyWireIdLookups.WriteBackCandidate(s.LegacyId!, s.Id, s.Source, s.DeletedAt, s.WrittenLive))
             .ToListAsync(ct);
-        return LegacyWireIdLookups.WriteBackMaySend(rows, skippedSource);
+        return LegacyWireIdLookups.WriteBackMaySend(rows, skippedSource)
+            .Select(r => new WriteBackSendable(r.LegacyId, r.Source, null, r.DeletedAt == null))
+            .ToList();
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.ResolveUuidLegacyIdsAsync" />

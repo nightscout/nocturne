@@ -68,14 +68,16 @@ internal static class ChartDataReadScopeGuard
         {
             data.IobSeries = [];
             data.CobSeries = [];
+            data.NoInsulinActionTime = false;
             data.BasalSeries = [];
             data.BolusMarkers = [];
             data.CarbMarkers = [];
             data.BasalInjectionMarkers = [];
             data.OverrideSpans = [];
+            data.TemporaryTargetSpans = [];
             data.TempBasalSpans = [];
             data.BasalDeliverySpans = [];
-            data.DefaultBasalRate = 0;
+            data.DefaultBasalRate = null;
             data.MaxBasalRate = 0;
             data.MinIob = 0;
             data.MaxIob = 0;
@@ -94,8 +96,12 @@ internal static class ChartDataReadScopeGuard
             || !AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead))
             data.LastPumpSyncMills = null;
 
+        // The target lines are the active profile's target, therapy data like the profile spans.
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TherapyRead))
+        {
             data.ProfileSpans = [];
+            data.Thresholds = data.Thresholds with { TargetLow = null, TargetHigh = null };
+        }
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.HeartRateRead))
             data.HeartRateSeries = [];
@@ -133,6 +139,7 @@ internal static class RetrospectiveReadScopeGuard
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead))
         {
+            data.NoInsulinActionTime = false;
             data.Iob = null;
             data.Cob = null;
             data.Basal = null;
@@ -164,11 +171,11 @@ internal static class RetrospectiveReadScopeGuard
 
             if (!treatments)
             {
-                point.Iob = 0;
-                point.BolusIob = 0;
-                point.BasalIob = 0;
-                point.Cob = 0;
-                point.BasalRate = 0;
+                point.Iob = null;
+                point.BolusIob = null;
+                point.BasalIob = null;
+                point.Cob = null;
+                point.BasalRate = null;
                 point.IsTemp = false;
             }
         }
@@ -265,6 +272,7 @@ internal static class WidgetSummaryReadScopeGuard
         {
             data.Iob = 0;
             data.IobKnown = false;
+            data.NoInsulinActionTime = false;
             data.Cob = 0;
             data.CobKnown = false;
             data.BasalInjection = null;
@@ -294,11 +302,15 @@ internal static class CurrentTherapyStateReadScopeGuard
         Scope.TherapyRead,
     ];
 
+    /// <summary>Whether the caller may read the pump: its mode, reservoir and battery.</summary>
+    public static bool ReadsPumpState(IReadOnlySet<string> grantedScopes) =>
+        AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead);
+
     public static CurrentTherapyStateResponse Redact(
         CurrentTherapyStateResponse data,
         IReadOnlySet<string> grantedScopes)
     {
-        if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead))
+        if (!ReadsPumpState(grantedScopes))
         {
             data.CurrentPumpMode = null;
             data.Reservoir = null;

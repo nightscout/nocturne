@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
@@ -5,6 +6,7 @@ using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Xt;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Glooko.Services;
 
@@ -18,7 +20,7 @@ namespace Nocturne.Connectors.Glooko.Services;
 public class GlookoCredentialVerifier(
     CredentialVerificationTokenProvider<GlookoAuthTokenProvider> tokenProvider,
     IConnectorRegistration<GlookoConnectorConfiguration> registration,
-    IConnectorConfigurationService configService,
+    [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService configService,
     IGlookoXtDataClient? xtDataClient = null,
     TimeProvider? timeProvider = null)
     : ConnectorCredentialVerifier<GlookoConnectorConfiguration>(registration, configService)
@@ -33,12 +35,7 @@ public class GlookoCredentialVerifier(
         if (config.IsXt)
             return await VerifyXtAsync(config, ct);
 
-        var authenticated = await tokenProvider.Provider.VerifyCredentialsAsync(config, ct);
-
-        return authenticated
-            ? ConnectorCredentialVerificationResult.Verified()
-            : ConnectorCredentialVerificationResult.Failed(
-                "Glooko did not accept the sign-in. Check the email, password, and server region.");
+        return await tokenProvider.Provider.VerifyCredentialsAsync(config, ct);
     }
 
     private async Task<ConnectorCredentialVerificationResult> VerifyXtAsync(GlookoConnectorConfiguration config, CancellationToken ct)
@@ -66,7 +63,7 @@ public class GlookoCredentialVerifier(
         {
             return ConnectorCredentialVerificationResult.Failed(ex.Message);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, ct))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             return ConnectorCredentialVerificationResult.Failed($"Glooko XT could not be reached: {ex.Message}");
         }

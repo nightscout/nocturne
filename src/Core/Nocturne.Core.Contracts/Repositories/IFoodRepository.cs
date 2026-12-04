@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
 
@@ -16,6 +17,12 @@ public interface IFoodRepository
 
     /// <returns>The food entry if found, null otherwise</returns>
     Task<Food?> GetFoodByIdAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The foods with these UUIDs, in one query, keyed by UUID (a migrated food's <see cref="Food.Id"/>
+    /// is its legacy id, not the UUID); an id no food has is left out.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, Food>> GetFoodsByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default);
 
     /// <param name="type">The food type to filter by</param>
     /// <returns>Collection of food entries of the specified type</returns>
@@ -59,9 +66,30 @@ public interface IFoodRepository
     /// Create multiple food entries
     /// </summary>
     /// <param name="foods">The food entries to create</param>
+    /// <param name="origin">Whether clients are told of the write: an import is not announced.</param>
     /// <returns>Collection of created food entries</returns>
     Task<IEnumerable<Food>> CreateFoodAsync(
         IEnumerable<Food> foods,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// The ids among <paramref name="ids"/> a stored food was written under, each with whether that food
+    /// is deleted.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, bool>> GetStoredIdsAsync(
+        IReadOnlyCollection<string> ids,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Stores <paramref name="foods"/> as rows already deleted, so only v3 history serves them, with
+    /// <c>isValid: false</c>. <see cref="CreateFoodAsync"/> of the same id restores the row.
+    /// </summary>
+    /// <returns>The foods as stored, in order.</returns>
+    Task<IReadOnlyList<Food>> StoreDeletedAsync(
+        IReadOnlyCollection<Food> foods,
         CancellationToken cancellationToken = default
     );
 
@@ -73,8 +101,12 @@ public interface IFoodRepository
         CancellationToken cancellationToken = default
     );
 
+    /// <param name="origin">Whether clients are told of the delete: an import is not announced.</param>
     /// <returns>True if deleted, false if not found</returns>
-    Task<bool> DeleteFoodAsync(string id, CancellationToken cancellationToken = default);
+    Task<bool> DeleteFoodAsync(string id, WriteOrigin origin, CancellationToken cancellationToken = default);
+
+    /// <summary>The deleted foods <paramref name="id"/> names, under any key a read by id resolves.</summary>
+    Task<IReadOnlyList<StoredTombstone>> GetFoodTombstonesAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Deletes the food entries a legacy <c>find</c> selects.
@@ -99,7 +131,7 @@ public interface IFoodRepository
     );
 
     /// <summary>
-    /// Foods whose name, category or subcategory contains <paramref name="text"/>, ordered by name.
+    /// Foods whose name, category or subcategory contains <paramref name="text"/>, ignoring case, ordered by name.
     /// This is the V4 free-text search, distinct from the legacy <c>find</c> syntax.
     /// </summary>
     /// <param name="text">The text to look for; null or empty matches every food.</param>

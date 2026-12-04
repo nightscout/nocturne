@@ -20,7 +20,7 @@ namespace Nocturne.Core.Clinical.Treatments;
 /// then the pump snapshot, then the calculation. Of each source only the newest snapshot in the
 /// window counts. The window reaches <see cref="RecencyThresholdMs"/> back from the instant, and
 /// past it only for a live reading, the newest instant, where a snapshot stamped up to
-/// <see cref="FutureSkewToleranceMs"/> later is the device's clock running ahead of the server's.
+/// <see cref="DeviceClockSkew.ToleranceMs"/> later is the device's clock running ahead of the server's.
 /// At an instant already past, a later snapshot is later data.
 /// </para>
 /// </remarks>
@@ -31,15 +31,9 @@ public static class DeviceReportedValues
     /// </summary>
     public const long RecencyThresholdMs = 30 * 60 * 1000;
 
-    /// <summary>
-    /// How far past a live instant a snapshot may be timestamped and still be accepted,
-    /// absorbing clock skew between the uploading device and the server.
-    /// </summary>
-    public const long FutureSkewToleranceMs = 5 * 60 * 1000;
-
     /// <summary>The snapshots that count at <paramref name="at"/>, inclusive at both ends.</summary>
     public static (long From, long To) Window(long at, bool live) =>
-        (at - RecencyThresholdMs, live ? at + FutureSkewToleranceMs : at);
+        (at - RecencyThresholdMs, live ? at + DeviceClockSkew.ToleranceMs : at);
 }
 
 /// <summary>Which device a reported value came from.</summary>

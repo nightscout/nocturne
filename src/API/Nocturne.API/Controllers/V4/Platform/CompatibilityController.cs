@@ -6,9 +6,9 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
-using Nocturne.API.Helpers;
 using Nocturne.API.Services.Compatibility;
 using Nocturne.Connectors.Nightscout.Configurations;
+using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Abstractions;
 
@@ -27,6 +27,8 @@ public class CompatibilityController : ControllerBase
 {
     private readonly IDiscrepancyPersistenceService _persistenceService;
     private readonly IDiscrepancyAnalysisRepository _repository;
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly IRequestPathRedactor _pathRedactor;
 
     private readonly CompatibilityProxyConfiguration _configuration;
     private readonly NightscoutConnectorConfiguration? _nightscoutConfig;
@@ -38,6 +40,8 @@ public class CompatibilityController : ControllerBase
     public CompatibilityController(
         IDiscrepancyPersistenceService persistenceService,
         IDiscrepancyAnalysisRepository repository,
+        IHttpClientFactory httpClientFactory,
+        IRequestPathRedactor pathRedactor,
         IOptions<CompatibilityProxyConfiguration> configuration,
         ILogger<CompatibilityController> logger,
         NightscoutConnectorConfiguration? nightscoutConfig = null
@@ -45,6 +49,8 @@ public class CompatibilityController : ControllerBase
     {
         _persistenceService = persistenceService;
         _repository = repository;
+        _httpClientFactory = httpClientFactory;
+        _pathRedactor = pathRedactor;
 
         _configuration = configuration.Value;
         _nightscoutConfig = nightscoutConfig;
@@ -62,7 +68,7 @@ public class CompatibilityController : ControllerBase
         return Ok(
             new ProxyConfigurationDto
             {
-                NightscoutUrl = _nightscoutConfig?.Url is { Length: > 0 } url ? NightscoutBaseUri.Display(url) : string.Empty,
+                NightscoutUrl = _nightscoutConfig?.Url is { Length: > 0 } url ? NightscoutAddress.Shown(url) : string.Empty,
                 Enabled = _configuration.Enabled,
                 EnableDetailedLogging = _configuration.EnableDetailedLogging,
             }
@@ -75,26 +81,19 @@ public class CompatibilityController : ControllerBase
     [HttpGet("metrics")]
     [RequireSuperuser]
     [ProducesResponseType(typeof(CompatibilityMetrics), StatusCodes.Status200OK)]
+    [ErrorEnvelope]
     public async Task<ActionResult<CompatibilityMetrics>> GetMetrics(
         [FromQuery] DateTimeOffset? fromDate = null,
         [FromQuery] DateTimeOffset? toDate = null,
         CancellationToken cancellationToken = default
     )
     {
-        try
-        {
-            var metrics = await _persistenceService.GetCompatibilityMetricsAsync(
-                fromDate,
-                toDate,
-                cancellationToken
-            );
-            return Ok(metrics);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error retrieving compatibility metrics");
-            return Problem(detail: "Failed to retrieve metrics", statusCode: 500, title: "Internal Server Error");
-        }
+        var metrics = await _persistenceService.GetCompatibilityMetricsAsync(
+            fromDate,
+            toDate,
+            cancellationToken
+        );
+        return Ok(metrics);
     }
 
     /// <summary>
@@ -103,26 +102,19 @@ public class CompatibilityController : ControllerBase
     [HttpGet("endpoints")]
     [RequireSuperuser]
     [ProducesResponseType(typeof(IEnumerable<EndpointMetrics>), StatusCodes.Status200OK)]
+    [ErrorEnvelope]
     public async Task<ActionResult<IEnumerable<EndpointMetrics>>> GetEndpointMetrics(
         [FromQuery] DateTimeOffset? fromDate = null,
         [FromQuery] DateTimeOffset? toDate = null,
         CancellationToken cancellationToken = default
     )
     {
-        try
-        {
-            var metrics = await _persistenceService.GetEndpointMetricsAsync(
-                fromDate,
-                toDate,
-                cancellationToken
-            );
-            return Ok(metrics);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error retrieving endpoint metrics");
-            return Problem(detail: "Failed to retrieve endpoint metrics", statusCode: 500, title: "Internal Server Error");
-        }
+        var metrics = await _persistenceService.GetEndpointMetricsAsync(
+            fromDate,
+            toDate,
+            cancellationToken
+        );
+        return Ok(metrics);
     }
 
     /// <summary>
@@ -131,6 +123,7 @@ public class CompatibilityController : ControllerBase
     [HttpGet("analyses")]
     [RequireSuperuser]
     [ProducesResponseType(typeof(AnalysesListResponse), StatusCodes.Status200OK)]
+    [ErrorEnvelope]
     public async Task<ActionResult<AnalysesListResponse>> GetAnalyses(
         [FromQuery] string? requestPath = null,
         [FromQuery] ResponseMatchType? overallMatch = null,
@@ -145,50 +138,42 @@ public class CompatibilityController : ControllerBase
         count = V4ReadLimits.ClampLimit(count);
         skip = V4ReadLimits.ClampOffset(skip);
 
-        try
-        {
-            var analyses = await _repository.GetAnalysesAsync(
-                requestPath,
-                overallMatch.HasValue ? (int)overallMatch.Value : null,
-                fromDate,
-                toDate,
-                count,
-                skip,
-                cancellationToken
-            );
+        var analyses = await _repository.GetAnalysesAsync(
+            requestPath,
+            overallMatch.HasValue ? (int)overallMatch.Value : null,
+            fromDate,
+            toDate,
+            count,
+            skip,
+            cancellationToken
+        );
 
-            var analysisItems = analyses
-                .Select(a => new AnalysisListItemDto
-                {
-                    Id = a.Id,
-                    TraceId = a.TraceId,
-                    AnalysisTimestamp = a.AnalysisTimestamp,
-                    RequestMethod = a.RequestMethod,
-                    RequestPath = a.RequestPath,
-                    OverallMatch = a.OverallMatch,
-                    StatusCodeMatch = a.StatusCodeMatch,
-                    BodyMatch = a.BodyMatch,
-                    NightscoutStatusCode = a.NightscoutStatusCode,
-                    NocturneStatusCode = a.NocturneStatusCode,
-                    NightscoutResponseTimeMs = a.NightscoutResponseTimeMs,
-                    NocturneResponseTimeMs = a.NocturneResponseTimeMs,
-                    TotalProcessingTimeMs = a.TotalProcessingTimeMs,
-                    Summary = a.Summary,
-                    CriticalDiscrepancyCount = a.CriticalDiscrepancyCount,
-                    MajorDiscrepancyCount = a.MajorDiscrepancyCount,
-                    MinorDiscrepancyCount = a.MinorDiscrepancyCount,
-                    NightscoutMissing = a.NightscoutMissing,
-                    NocturneMissing = a.NocturneMissing,
-                })
-                .ToList();
+        var analysisItems = analyses
+            .Select(a => new AnalysisListItemDto
+            {
+                Id = a.Id,
+                TraceId = a.TraceId,
+                AnalysisTimestamp = a.AnalysisTimestamp,
+                RequestMethod = a.RequestMethod,
+                RequestPath = a.RequestPath,
+                OverallMatch = a.OverallMatch,
+                StatusCodeMatch = a.StatusCodeMatch,
+                BodyMatch = a.BodyMatch,
+                NightscoutStatusCode = a.NightscoutStatusCode,
+                NocturneStatusCode = a.NocturneStatusCode,
+                NightscoutResponseTimeMs = a.NightscoutResponseTimeMs,
+                NocturneResponseTimeMs = a.NocturneResponseTimeMs,
+                TotalProcessingTimeMs = a.TotalProcessingTimeMs,
+                Summary = a.Summary,
+                CriticalDiscrepancyCount = a.CriticalDiscrepancyCount,
+                MajorDiscrepancyCount = a.MajorDiscrepancyCount,
+                MinorDiscrepancyCount = a.MinorDiscrepancyCount,
+                NightscoutMissing = a.NightscoutMissing,
+                NocturneMissing = a.NocturneMissing,
+            })
+            .ToList();
 
-            return Ok(new AnalysesListResponse { Analyses = analysisItems, Total = analysisItems.Count });
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error retrieving analyses");
-            return Problem(detail: "Failed to retrieve analyses", statusCode: 500, title: "Internal Server Error");
-        }
+        return Ok(new AnalysesListResponse { Analyses = analysisItems, Total = analysisItems.Count });
     }
 
     /// <summary>
@@ -198,66 +183,59 @@ public class CompatibilityController : ControllerBase
     [RequireSuperuser]
     [ProducesResponseType(typeof(AnalysisDetailDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ErrorEnvelope]
     public async Task<ActionResult<AnalysisDetailDto>> GetAnalysisDetail(
         Guid id,
         CancellationToken cancellationToken = default
     )
     {
-        try
+        var analysis = await _repository.GetAnalysisByIdAsync(id, cancellationToken);
+
+        if (analysis == null)
         {
-            var analysis = await _repository.GetAnalysisByIdAsync(id, cancellationToken);
-
-            if (analysis == null)
-            {
-                return Problem(detail: "Analysis not found", statusCode: 404, title: "Not Found");
-            }
-
-            var detail = new AnalysisDetailDto
-            {
-                Id = analysis.Id,
-                TraceId = analysis.TraceId,
-                AnalysisTimestamp = analysis.AnalysisTimestamp,
-                RequestMethod = analysis.RequestMethod,
-                RequestPath = analysis.RequestPath,
-                OverallMatch = analysis.OverallMatch,
-                StatusCodeMatch = analysis.StatusCodeMatch,
-                BodyMatch = analysis.BodyMatch,
-                NightscoutStatusCode = analysis.NightscoutStatusCode,
-                NocturneStatusCode = analysis.NocturneStatusCode,
-                NightscoutResponseTimeMs = analysis.NightscoutResponseTimeMs,
-                NocturneResponseTimeMs = analysis.NocturneResponseTimeMs,
-                TotalProcessingTimeMs = analysis.TotalProcessingTimeMs,
-                Summary = analysis.Summary,
-                SelectedResponseTarget = analysis.SelectedResponseTarget,
-                SelectionReason = analysis.SelectionReason,
-                CriticalDiscrepancyCount = analysis.CriticalDiscrepancyCount,
-                MajorDiscrepancyCount = analysis.MajorDiscrepancyCount,
-                MinorDiscrepancyCount = analysis.MinorDiscrepancyCount,
-                NightscoutMissing = analysis.NightscoutMissing,
-                NocturneMissing = analysis.NocturneMissing,
-                ErrorMessage = analysis.ErrorMessage,
-                Discrepancies = analysis
-                    .Discrepancies.Select(d => new DiscrepancyDetailDto
-                    {
-                        Id = d.Id,
-                        DiscrepancyType = d.DiscrepancyType,
-                        Severity = d.Severity,
-                        Field = d.Field,
-                        NightscoutValue = d.NightscoutValue,
-                        NocturneValue = d.NocturneValue,
-                        Description = d.Description,
-                        RecordedAt = d.RecordedAt,
-                    })
-                    .ToList(),
-            };
-
-            return Ok(detail);
+            return Problem(detail: "Analysis not found", statusCode: 404, title: "Not Found");
         }
-        catch (Exception ex)
+
+        var detail = new AnalysisDetailDto
         {
-            _logger.LogError(ex, "Error retrieving analysis detail for {Id}", id);
-            return Problem(detail: "Failed to retrieve analysis detail", statusCode: 500, title: "Internal Server Error");
-        }
+            Id = analysis.Id,
+            TraceId = analysis.TraceId,
+            AnalysisTimestamp = analysis.AnalysisTimestamp,
+            RequestMethod = analysis.RequestMethod,
+            RequestPath = analysis.RequestPath,
+            OverallMatch = analysis.OverallMatch,
+            StatusCodeMatch = analysis.StatusCodeMatch,
+            BodyMatch = analysis.BodyMatch,
+            NightscoutStatusCode = analysis.NightscoutStatusCode,
+            NocturneStatusCode = analysis.NocturneStatusCode,
+            NightscoutResponseTimeMs = analysis.NightscoutResponseTimeMs,
+            NocturneResponseTimeMs = analysis.NocturneResponseTimeMs,
+            TotalProcessingTimeMs = analysis.TotalProcessingTimeMs,
+            Summary = analysis.Summary,
+            SelectedResponseTarget = analysis.SelectedResponseTarget,
+            SelectionReason = analysis.SelectionReason,
+            CriticalDiscrepancyCount = analysis.CriticalDiscrepancyCount,
+            MajorDiscrepancyCount = analysis.MajorDiscrepancyCount,
+            MinorDiscrepancyCount = analysis.MinorDiscrepancyCount,
+            NightscoutMissing = analysis.NightscoutMissing,
+            NocturneMissing = analysis.NocturneMissing,
+            ErrorMessage = analysis.ErrorMessage,
+            Discrepancies = analysis
+                .Discrepancies.Select(d => new DiscrepancyDetailDto
+                {
+                    Id = d.Id,
+                    DiscrepancyType = d.DiscrepancyType,
+                    Severity = d.Severity,
+                    Field = d.Field,
+                    NightscoutValue = d.NightscoutValue,
+                    NocturneValue = d.NocturneValue,
+                    Description = d.Description,
+                    RecordedAt = d.RecordedAt,
+                })
+                .ToList(),
+        };
+
+        return Ok(detail);
     }
 
 
@@ -273,28 +251,34 @@ public class CompatibilityController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<ManualTestResult>> TestApiComparison(
         [FromBody] ManualTestRequest request,
+        [FromServices] CredentialPathRedactor credentialRoutes,
         CancellationToken cancellationToken = default
     )
     {
         if (string.IsNullOrWhiteSpace(request.NightscoutUrl))
         {
-            return Problem(detail: "NightscoutUrl is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("NightscoutUrl is required");
         }
 
         if (string.IsNullOrWhiteSpace(request.QueryPath))
         {
-            return Problem(detail: "QueryPath is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("QueryPath is required");
         }
 
-        if (!NightscoutBaseUri.TryFor(request.NightscoutUrl, out _))
+        if (!NightscoutAddress.TryResolve(request.NightscoutUrl, out var address))
         {
-            return Problem(detail: NightscoutBaseUri.InvalidUrlMessage, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(NightscoutAddress.InvalidUrlMessage);
         }
 
         var queryPath = request.QueryPath.StartsWith("/") ? request.QueryPath : "/" + request.QueryPath;
-        if (!NightscoutBaseUri.TryResolve(request.NightscoutUrl, queryPath, out var nightscoutUrl))
+        if (credentialRoutes.CarriesCredentialRoute(queryPath))
         {
-            return Problem(detail: NightscoutBaseUri.OutsideBaseMessage, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(CredentialPathRedactor.CredentialRouteMessage);
+        }
+
+        if (!address.TryFor(queryPath, out var nightscoutUrl))
+        {
+            return this.BadRequestProblem(NightscoutAddress.OutsideBaseMessage);
         }
 
         var result = new ManualTestResult
@@ -305,14 +289,17 @@ public class CompatibilityController : ControllerBase
         };
 
         using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        using var nightscoutClient = _httpClientFactory.CreateClient(
+            CompatibilityProxyServiceExtensions.ManualTestHttpClientName
+        );
 
         // Get Nocturne base URL from current request
         var nocturneBaseUrl = $"{Request.PublicScheme()}://{Request.Host}";
         var nocturneUrl = nocturneBaseUrl + queryPath;
 
         _logger.LogInformation(
-            "Manual compatibility test: Nightscout={NightscoutUrl}, Nocturne={NocturneUrl}",
-            nightscoutUrl,
+            "Manual compatibility test: Nightscout={NightscoutOrigin}, Nocturne={NocturneUrl}",
+            address.Origin,
             nocturneUrl
         );
 
@@ -324,6 +311,7 @@ public class CompatibilityController : ControllerBase
                 request.Method?.ToUpperInvariant() == "POST" ? HttpMethod.Post : HttpMethod.Get,
                 nightscoutUrl
             );
+            nsRequest.ShowRedacted(address, queryPath, _pathRedactor);
 
             if (!string.IsNullOrWhiteSpace(request.ApiSecret))
             {
@@ -339,7 +327,7 @@ public class CompatibilityController : ControllerBase
                 );
             }
 
-            var nsResponse = await httpClient.SendAsync(nsRequest, cancellationToken);
+            var nsResponse = await nightscoutClient.SendAsync(nsRequest, cancellationToken);
             nsStopwatch.Stop();
 
             result.NightscoutStatusCode = (int)nsResponse.StatusCode;
@@ -365,7 +353,7 @@ public class CompatibilityController : ControllerBase
             nsStopwatch.Stop();
             result.NightscoutResponseTimeMs = nsStopwatch.ElapsedMilliseconds;
             result.NightscoutError = $"Failed to connect: {ex.Message}";
-            _logger.LogWarning(ex, "Error fetching from Nightscout: {Url}", nightscoutUrl);
+            _logger.LogWarning(ex, "Error fetching from Nightscout {NightscoutOrigin}", address.Origin);
         }
 
         // Fetch from Nocturne

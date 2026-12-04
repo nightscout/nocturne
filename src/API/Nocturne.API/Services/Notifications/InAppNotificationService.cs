@@ -1,10 +1,7 @@
-using System.Text.Json;
 using Nocturne.Core.Contracts.Notifications;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.ClientDevices;
-using Nocturne.Infrastructure.Data.Abstractions;
-using Nocturne.Infrastructure.Data.Entities;
-using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.API.Services.Realtime;
 
 namespace Nocturne.API.Services.Notifications;
@@ -61,8 +58,8 @@ public class InAppNotificationService : IInAppNotificationService
         CancellationToken cancellationToken = default
     )
     {
-        var entities = await _repository.GetActiveAsync(userId, cancellationToken);
-        return entities.Select(InAppNotificationRepository.ToDto).ToList();
+        var notifications = await _repository.GetActiveAsync(userId, cancellationToken);
+        return [.. notifications.Select(n => n.ToDto())];
     }
 
     /// <inheritdoc />
@@ -84,7 +81,6 @@ public class InAppNotificationService : IInAppNotificationService
     {
         var template = _templateRegistry.GetTemplate(type);
 
-        // Merge: caller values override template defaults
         var resolvedCategory = category
             ?? template?.Category
             ?? throw new ArgumentException($"No category provided and no template registered for type '{type}'", nameof(type));
@@ -99,7 +95,7 @@ public class InAppNotificationService : IInAppNotificationService
             await SupersedeOldestOverCapAsync(userId, resolvedSource, cancellationToken);
         }
 
-        var entity = new InAppNotificationEntity
+        var notification = new InAppNotification
         {
             UserId = userId,
             Type = type,
@@ -110,13 +106,76 @@ public class InAppNotificationService : IInAppNotificationService
             Title = title,
             Subtitle = subtitle,
             SourceId = sourceId,
-            ActionsJson = InAppNotificationRepository.SerializeActions(resolvedActions),
-            ResolutionConditionsJson = InAppNotificationRepository.SerializeConditions(resolvedConditions),
-            MetadataJson = InAppNotificationRepository.SerializeMetadata(metadata)
+            Actions = resolvedActions ?? [],
+            ResolutionConditions = resolvedConditions,
+            Metadata = metadata
         };
 
-        var created = await _repository.CreateAsync(entity, cancellationToken);
-        var dto = InAppNotificationRepository.ToDto(created);
+        var created = await _repository.CreateAsync(notification, cancellationToken);
+        return await AnnounceAsync(userId, type, created);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> CreateNotificationUnlessActiveAsync(
+        string userId,
+        string type,
+        string title,
+        string sourceId,
+        NotificationCategory? category = null,
+        string? source = null,
+        string? subtitle = null,
+        Dictionary<string, object>? metadata = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (await _repository.FindBySourceAsync(userId, type, sourceId, cancellationToken) is not null)
+            return false;
+
+        var template = _templateRegistry.GetTemplate(type);
+        var resolvedCategory = category
+            ?? template?.Category
+            ?? throw new ArgumentException($"No category provided and no template registered for type '{type}'", nameof(type));
+        var resolvedSource = source ?? template?.Source;
+        if (resolvedSource != null)
+        {
+            await SupersedeOldestOverCapAsync(userId, resolvedSource, cancellationToken);
+        }
+
+        var created = await _repository.CreateUnlessActiveAsync(new InAppNotification
+        {
+            UserId = userId,
+            Type = type,
+            Category = resolvedCategory,
+            Urgency = template?.DefaultUrgency ?? NotificationUrgency.Info,
+            Icon = template?.Icon,
+            Source = resolvedSource,
+            Title = title,
+            Subtitle = subtitle,
+            SourceId = sourceId,
+            Actions = template?.DefaultActions ?? [],
+            ResolutionConditions = template?.DefaultResolutionConditions,
+            Metadata = metadata
+        }, cancellationToken);
+        if (created is null)
+            return false;
+
+        await AnnounceAsync(userId, type, created);
+        return true;
+    }
+
+    /// <inheritdoc />
+    public Task<bool> ReplaceMetadataBySourceAsync(
+        string userId,
+        string type,
+        string sourceId,
+        Dictionary<string, object> metadata,
+        CancellationToken cancellationToken = default
+    ) =>
+        _repository.ReplaceMetadataBySourceAsync(userId, type, sourceId, metadata, cancellationToken);
+
+    private async Task<InAppNotificationDto> AnnounceAsync(string userId, string type, InAppNotification created)
+    {
+        var dto = created.ToDto();
 
         _logger.LogInformation(
             "Created in-app notification {NotificationId} of type {Type} for user {UserId}",
@@ -125,33 +184,14 @@ public class InAppNotificationService : IInAppNotificationService
             userId
         );
 
-        // Broadcast the notification created event
-        try
-        {
-            await _broadcastService.BroadcastNotificationCreatedAsync(userId, dto);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "Failed to broadcast notification created event for {NotificationId}",
-                dto.Id
-            );
-        }
+        await _broadcastService.BroadcastNotificationCreatedAsync(userId, dto);
 
         // Mirror qualifying non-alert notifications to the user's registered devices. Alerts reach
         // devices via device_action channels, so alert.firing is excluded by Qualifies.
         if (DeviceNotificationMirror.Qualifies(dto))
         {
-            try
-            {
-                await _broadcastService.BroadcastDeviceNotificationAsync(
-                    new DeviceNotificationMirror { UserId = userId, Notification = dto });
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to mirror notification {NotificationId} to devices", dto.Id);
-            }
+            await _broadcastService.BroadcastDeviceNotificationAsync(
+                new DeviceNotificationMirror { UserId = userId, Notification = dto });
         }
 
         return dto;
@@ -227,20 +267,8 @@ public class InAppNotificationService : IInAppNotificationService
             reason
         );
 
-        // Broadcast the notification archived event
-        var dto = InAppNotificationRepository.ToDto(archived);
-        try
-        {
-            await _broadcastService.BroadcastNotificationArchivedAsync(archived.UserId, dto, reason);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "Failed to broadcast notification archived event for {NotificationId}",
-                notificationId
-            );
-        }
+        await _broadcastService.BroadcastNotificationArchivedAsync(
+            archived.UserId, archived.ToDto(), reason);
 
         return true;
     }
@@ -259,7 +287,6 @@ public class InAppNotificationService : IInAppNotificationService
             return false;
         }
 
-        // Already read — nothing to update or broadcast.
         if (notification.ReadAt != null)
         {
             return true;
@@ -271,7 +298,7 @@ public class InAppNotificationService : IInAppNotificationService
             return false;
         }
 
-        await BroadcastUpdatedSafeAsync(updated);
+        await BroadcastUpdatedAsync(updated);
         return true;
     }
 
@@ -283,9 +310,9 @@ public class InAppNotificationService : IInAppNotificationService
     {
         var updated = await _repository.MarkAllAsReadAsync(userId, cancellationToken);
 
-        foreach (var entity in updated)
+        foreach (var notification in updated)
         {
-            await BroadcastUpdatedSafeAsync(entity);
+            await BroadcastUpdatedAsync(notification);
         }
 
         _logger.LogInformation(
@@ -297,26 +324,8 @@ public class InAppNotificationService : IInAppNotificationService
         return updated.Count;
     }
 
-    /// <summary>
-    /// Broadcast a notification-updated event, logging and swallowing any failure so a
-    /// broadcast hiccup never fails the mark-read operation.
-    /// </summary>
-    private async Task BroadcastUpdatedSafeAsync(InAppNotificationEntity entity)
-    {
-        var dto = InAppNotificationRepository.ToDto(entity);
-        try
-        {
-            await _broadcastService.BroadcastNotificationUpdatedAsync(entity.UserId, dto);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "Failed to broadcast notification updated event for {NotificationId}",
-                entity.Id
-            );
-        }
-    }
+    private Task BroadcastUpdatedAsync(InAppNotification notification) =>
+        _broadcastService.BroadcastNotificationUpdatedAsync(notification.UserId, notification.ToDto());
 
     /// <inheritdoc />
     public async Task<string?> GetNotificationTypeAsync(
@@ -336,7 +345,7 @@ public class InAppNotificationService : IInAppNotificationService
     }
 
     /// <inheritdoc />
-    public async Task<bool> ExecuteActionAsync(
+    public async Task<NotificationActionResult> ExecuteActionAsync(
         Guid notificationId,
         string actionId,
         string userId,
@@ -351,7 +360,7 @@ public class InAppNotificationService : IInAppNotificationService
                 "Attempted to execute action on non-existent notification {NotificationId}",
                 notificationId
             );
-            return false;
+            return NotificationActionResult.NotHandled;
         }
 
         // Verify the notification belongs to the user
@@ -362,7 +371,7 @@ public class InAppNotificationService : IInAppNotificationService
                 userId,
                 notificationId
             );
-            return false;
+            return NotificationActionResult.NotHandled;
         }
 
         _logger.LogDebug(
@@ -371,60 +380,45 @@ public class InAppNotificationService : IInAppNotificationService
             notificationId
         );
 
-        // Handle built-in actions
-        switch (actionId.ToLowerInvariant())
+        var builtInArchive = actionId.ToLowerInvariant() switch
         {
-            case "dismiss":
-                return await ArchiveNotificationAsync(
-                    notificationId,
-                    NotificationArchiveReason.Dismissed,
-                    userId,
-                    cancellationToken
-                );
+            "dismiss" => NotificationArchiveReason.Dismissed,
+            "navigate" => NotificationArchiveReason.Completed,
+            _ => (NotificationArchiveReason?)null,
+        };
 
-            case "navigate":
-                return await ArchiveNotificationAsync(
-                    notificationId,
-                    NotificationArchiveReason.Completed,
-                    userId,
-                    cancellationToken
-                );
+        if (_actionHandlers.TryGetValue(notification.Type, out var handler))
+        {
+            var result = await handler.HandleAsync(
+                notificationId,
+                actionId,
+                userId,
+                notification.SourceId,
+                notification.Metadata,
+                cancellationToken
+            );
 
-            default:
-                // Dispatch to type-specific action handler if registered
-                if (_actionHandlers.TryGetValue(notification.Type, out var handler))
+            if (result.Handled || result.RefusedScope is not null || builtInArchive is null)
+            {
+                if (result.RefusedScope is null && result.Archive is { } reason)
                 {
-                    var metadata = DeserializeMetadata(notification.MetadataJson);
-                    var result = await handler.HandleAsync(
-                        notificationId,
-                        actionId,
-                        userId,
-                        notification.SourceId,
-                        metadata,
-                        cancellationToken
-                    );
-
-                    if (result.Archive is { } reason)
-                    {
-                        await ArchiveNotificationAsync(notificationId, reason, userId, cancellationToken);
-                    }
-
-                    return result.Handled;
+                    await ArchiveNotificationAsync(notificationId, reason, userId, cancellationToken);
                 }
 
-                // No handler registered — default to archiving as completed
-                _logger.LogInformation(
-                    "No action handler for type {Type}, archiving notification {NotificationId} as completed",
-                    notification.Type,
-                    notificationId
-                );
-                return await ArchiveNotificationAsync(
-                    notificationId,
-                    NotificationArchiveReason.Completed,
-                    userId,
-                    cancellationToken
-                );
+                return result;
+            }
+
+            _logger.LogInformation(
+                "Handler for type {Type} declined {ActionId}, archiving notification {NotificationId}",
+                notification.Type,
+                actionId,
+                notificationId
+            );
         }
+
+        var archiveReason = builtInArchive ?? NotificationArchiveReason.Completed;
+        var archived = await ArchiveNotificationAsync(notificationId, archiveReason, userId, cancellationToken);
+        return new NotificationActionResult(archived, archived ? archiveReason : null);
     }
 
     /// <inheritdoc />
@@ -455,25 +449,5 @@ public class InAppNotificationService : IInAppNotificationService
         }
 
         return await ArchiveNotificationAsync(notification.Id, reason, userId, cancellationToken);
-    }
-
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-    };
-
-    private static Dictionary<string, object>? DeserializeMetadata(string? json)
-    {
-        if (string.IsNullOrEmpty(json))
-            return null;
-
-        try
-        {
-            return JsonSerializer.Deserialize<Dictionary<string, object>>(json, JsonOptions);
-        }
-        catch
-        {
-            return null;
-        }
     }
 }

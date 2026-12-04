@@ -4,14 +4,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import type { SetupHubStatus } from "#lib/api/index.js";
 
-vi.mock("water-ui", async () => ({
+vi.mock("water-ui", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("water-ui")>()),
   Artwork: (await import("#lib/test-stubs/Artwork.test-stub.svelte")).default,
   DropSurface: (await import("#lib/test-stubs/DropSurface.test-stub.svelte")).default,
   DropGroup: (await import("#lib/test-stubs/Passthrough.test-stub.svelte")).default,
   ConfirmationBackground: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
   hostSurface: () => "light",
   watchSurface: () => () => {},
-  prefersReducedMotion: () => false,
+  getPresentation: () => "animated",
+  WARM_IDLE_TIMEOUT_MS: 0,
+  getEngineHost: () => ({ ready: true, booting: null }),
 }));
 
 const hub = $state({ status: undefined as unknown });
@@ -247,7 +250,7 @@ describe("SetupHub", () => {
 
       const card = page.getByTestId("hub-step-down");
       await expect.element(card.getByText("Can see and log treatments")).toBeVisible();
-      await expect.element(card.getByText("They can also log insulin and carbs, and change alerts.")).toBeVisible();
+      await expect.element(card.getByText("They can also log insulin and carbs, change alerts, and set up data sources.")).toBeVisible();
       await card.getByRole("button", { name: "Step down" }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: "Step down" }).click();
 

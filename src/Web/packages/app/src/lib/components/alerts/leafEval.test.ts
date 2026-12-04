@@ -3,7 +3,7 @@ import {
 	AlertConditionType,
 	type AlertRuleResponse,
 	type LeafTransitionLog as ApiLeafTransitionLog,
-} from "#lib/api/generated/nocturne-api-client.js";
+} from "@nocturne/api-client";
 import { assignLeafIds, LeafTransitionLog, composeRuleTruth } from "./leafEval";
 import { nodeFromApi, toAlertConditionType, type ConditionNode } from "./types";
 
@@ -425,7 +425,7 @@ describe("composeRuleTruth", () => {
 			conditionParams: {
 				operator: "and",
 				conditions: [
-					{ type: "threshold", threshold: { direction: "below", value: 70 } },
+					{ type: "threshold", threshold: { operator: "<", value: 70 } },
 					{ type: "trend", trend: { bucket: "falling" } },
 				],
 			},

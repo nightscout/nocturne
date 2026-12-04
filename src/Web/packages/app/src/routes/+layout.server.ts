@@ -66,6 +66,7 @@ export const load: LayoutServerLoad = async ({ locals, request, cookies, depends
     resolveTenantPresentation(locals),
     resolvePermissions(locals),
   ]);
+  locals.tenantPresentation = tenantPresentation;
   const sources = displayPreferenceSources(locals, cookies, tenantPresentation);
   const displayPreferences = displayPreferenceLayers(sources);
   const displayLanguage = resolveLanguage(
@@ -87,8 +88,11 @@ export const load: LayoutServerLoad = async ({ locals, request, cookies, depends
     effectivePermissions: permissions.scopes ?? [],
     limitTo24Hours: permissions.limitTo24Hours ?? false,
     refusedAsDemoSubject: permissions.refusedAsDemoSubject ?? false,
+    refusedStaffWritesAsDemoSubject: permissions.refusedStaffWritesAsDemoSubject ?? false,
+    demoPersona: permissions.demoPersona ?? null,
     isPlatformAdmin: locals.isPlatformAdmin,
     isPlatformAccessGrant: locals.isPlatformAccessGrant ?? false,
+    isHandedOffSession: locals.isHandedOffSession ?? false,
     tenantSlug,
     tenantless,
     baseDomain,
