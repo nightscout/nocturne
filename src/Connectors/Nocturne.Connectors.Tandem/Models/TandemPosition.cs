@@ -13,9 +13,9 @@ public sealed record TandemPosition(long SequenceGroup, uint SequenceNumber, Dat
     public static string StateKey(string deviceAssignmentId) => $"position:{deviceAssignmentId}";
 
     /// <summary>The position of the highest-sequenced event in <paramref name="events"/>, or <c>null</c> when there is none.</summary>
-    public static TandemPosition? Of(IEnumerable<TandemPumpEvent> events, TandemTimeResolver time) =>
+    public static TandemPosition? Of(IEnumerable<TandemPumpEvent> events, TandemPumpClock clock) =>
         events.MaxBy(e => (e.SequenceGroup, e.SeqNum)) is { } newest
-            ? new TandemPosition(newest.SequenceGroup, newest.SeqNum, time.ToUtc(newest.RawTimestampSeconds))
+            ? new TandemPosition(newest.SequenceGroup, newest.SeqNum, clock.ToUtc(newest))
             : null;
 
     public bool IsAfter(TandemPosition? other) =>

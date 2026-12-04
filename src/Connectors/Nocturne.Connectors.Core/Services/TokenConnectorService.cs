@@ -82,18 +82,29 @@ public abstract class TokenConnectorService<TConfig, TTokenProvider> : BaseConne
         if (!NeedsSignIn(request, config))
             return await SyncWithTokenAsync(request, config, new TokenSession(null, null), cancellationToken);
 
+        return await SignInAsync(config, cancellationToken) is { } session
+            ? await SyncWithTokenAsync(request, config, session, cancellationToken)
+            : AuthenticationFailedResult();
+    }
+
+    /// <summary>
+    ///     Signs in as a sync does, for work that reads the source outside one; <c>null</c> when the
+    ///     sign-in was refused.
+    /// </summary>
+    protected async Task<TokenSession?> SignInAsync(TConfig config, CancellationToken cancellationToken)
+    {
         await PrepareSignInAsync(config, cancellationToken);
 
         var token = await ValidTokenAsync(config, cancellationToken);
         if (token is null)
-            return AuthenticationFailedResult();
+            return null;
 
         var session = new TokenSession(token, () => SignInAgainAsync(config, cancellationToken));
         if (!await CompleteSignInAsync(config, session, cancellationToken))
-            return AuthenticationFailedResult();
+            return null;
 
         await SignedInAsync(config, cancellationToken);
-        return await SyncWithTokenAsync(request, config, session, cancellationToken);
+        return session;
     }
 
     /// <summary>
