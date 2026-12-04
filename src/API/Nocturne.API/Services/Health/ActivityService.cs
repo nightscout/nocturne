@@ -247,7 +247,7 @@ public class ActivityService : IActivityService
                 ? await _sleepService.GetSessionByIdAsync(sessionId, cancellationToken)
                 : null;
             var byRecord = await _sleepService.GetSessionBySourceRecordAsync(
-                ActivityStateSpanMapper.SleepSessionSource, id, cancellationToken);
+                ActivityRouting.SleepSessionSource, id, cancellationToken);
             foreach (var session in new[] { byKey, byRecord }.OfType<SleepSession>().DistinctBy(s => s.Id))
                 stored.Add((ActivityDestination.SleepSession, ActivityStateSpanMapper.SleepSessionToActivity(session)));
 

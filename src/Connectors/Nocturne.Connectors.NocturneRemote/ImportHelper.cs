@@ -1,10 +1,12 @@
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.NocturneRemote;
 
 /// <summary>
-///     Prepares V4 records for import: the source Id becomes the LegacyId and the Id is cleared, so
-///     the publish stamps a local one.
+///     Prepares remote records for import. A V4 record's source Id becomes its LegacyId and the Id is
+///     cleared, so the publish stamps a local one; a sleep session is keyed as the activity write keys
+///     it.
 /// </summary>
 /// <remarks>
 ///     Every other id a record carries names a row of the remote instance, which the local database
@@ -48,6 +50,20 @@ public static class ImportHelper
                     break;
             }
         }
+
+        return list;
+    }
+
+    /// <summary>
+    ///     Keys remote sleep sessions as the activity write keys the same sessions
+    ///     (<see cref="ActivityRouting.KeySleepSession"/>), so a session an earlier activity sync stored
+    ///     is replaced in place.
+    /// </summary>
+    public static List<SleepSession> PrepareSleepForImport(IEnumerable<SleepSession> sessions)
+    {
+        var list = sessions.ToList();
+        foreach (var session in list)
+            ActivityRouting.KeySleepSession(session, ActivityRouting.SleepActivityId(session));
 
         return list;
     }

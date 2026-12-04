@@ -1285,7 +1285,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             .Select(u => (From: DateTime.Parse(Query(u, "from")).ToUniversalTime(), To: DateTime.Parse(Query(u, "to")).ToUniversalTime()))
             .ToList();
         windows.Should().HaveCountGreaterThan(1);
-        windows.Should().OnlyContain(w => (w.To - w.From).TotalDays <= V4ApiLimits.MaxDateSpanDays);
+        windows.Should().OnlyContain(w => w.From < w.To && (w.To - w.From).TotalDays <= V4ApiLimits.MaxDateSpanDays);
         windows.Max(w => w.To).Should().Be(gapTo);
         windows.Min(w => w.From).Should().Be(gapFrom);
         windows.Zip(windows.Skip(1)).Should().OnlyContain(pair => pair.Second.To < pair.First.From,
@@ -1920,6 +1920,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             return Task.FromResult(
                 path == V1DeviceStatus || path == NocturneRemoteConstants.Foods
                     || path == NocturneRemoteConstants.ProfileActivations
+                    || path == NocturneRemoteConstants.HeartRate
                     ? Json("[]")
                     : GlucosePage(total: 0));
         }

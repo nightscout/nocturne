@@ -21,4 +21,6 @@ public static class NocturneRemoteConstants
     public const string UploaderSnapshots = "/api/v4/device-status/uploader";
     public const string Activity = "/api/v4/activity";
     public const string Foods = "/api/v4/foods";
+    public const string HeartRate = "/api/v4/HeartRate";
+    public const string SleepSessions = "/api/v4/sleep/sessions";
 }

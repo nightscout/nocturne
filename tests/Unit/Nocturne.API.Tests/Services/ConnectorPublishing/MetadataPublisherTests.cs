@@ -14,6 +14,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Profiles;
+using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Identity;
@@ -36,6 +37,8 @@ public class MetadataPublisherTests
     private readonly Mock<IStateSpanService> _mockStateSpanService;
     private readonly Mock<INoteRepository> _mockNoteRepository;
     private readonly Mock<ISystemEventRepository> _mockSystemEventRepository;
+    private readonly Mock<ISleepService> _mockSleepService;
+    private readonly PublishSkipTally _skips = new();
     private readonly Mock<ITenantOwnerResolver> _mockTenantOwnerResolver;
     private readonly SettableTenantAccessor _tenantAccessor;
 
@@ -51,6 +54,7 @@ public class MetadataPublisherTests
         _mockStateSpanService = new Mock<IStateSpanService>();
         _mockNoteRepository = new Mock<INoteRepository>();
         _mockSystemEventRepository = new Mock<ISystemEventRepository>();
+        _mockSleepService = new Mock<ISleepService>();
 
         _tenantAccessor = SettableTenantAccessor.Resolved(TenantId);
 
@@ -75,13 +79,14 @@ public class MetadataPublisherTests
             Mock.Of<IBodyWeightService>(),
             Mock.Of<IStepCountService>(),
             Mock.Of<IHeartRateService>(),
+            _mockSleepService.Object,
             _mockTenantOwnerResolver.Object,
             _tenantAccessor,
             new ActivityDedupRepository(contexts),
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
             Mock.Of<IAuditContext>(),
-            new PublishSkipTally(),
+            _skips,
             NullLogger<MetadataPublisher>.Instance
         );
     }
@@ -246,4 +251,72 @@ public class MetadataPublisherTests
         (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(defect);
     }
 
+    [Fact]
+    public async Task PublishSleepSessionsAsync_UpsertsEachSession_ThroughTheSleepService()
+    {
+        var sessions = new List<SleepSession>
+        {
+            new() { OriginalId = "a" },
+            new() { OriginalId = "b" },
+        };
+
+        var result = await CreatePublisher().PublishSleepSessionsAsync(sessions, "test-source");
+
+        result.Should().BeTrue();
+        _mockSleepService.Verify(s => s.UpsertSessionAsync(sessions[0], It.IsAny<CancellationToken>()), Times.Once);
+        _mockSleepService.Verify(s => s.UpsertSessionAsync(sessions[1], It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task PublishSleepSessionsAsync_WithNoSessions_WritesNothing()
+    {
+        var result = await CreatePublisher().PublishSleepSessionsAsync([], "test-source");
+
+        result.Should().BeTrue();
+        _mockSleepService.Verify(
+            s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task PublishSleepSessionsAsync_WhenTheUserDeletedASession_LeavesItOutAndWritesTheRest()
+    {
+        var deleted = new SleepSession { OriginalId = "deleted" };
+        var kept = new SleepSession { OriginalId = "kept" };
+        _mockSleepService
+            .Setup(s => s.UpsertSessionAsync(deleted, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new RecreationBlockedException("sleep session", "original id 'deleted'"));
+
+        var result = await CreatePublisher().PublishSleepSessionsAsync([deleted, kept], "test-source");
+
+        result.Should().BeTrue();
+        _mockSleepService.Verify(s => s.UpsertSessionAsync(kept, It.IsAny<CancellationToken>()), Times.Once);
+        _skips.SkippedDeleted.Should().Be(1);
+    }
+
+    [Theory]
+    [MemberData(nameof(StoreFailureTests.StoreFailures), MemberType = typeof(StoreFailureTests))]
+    public async Task PublishSleepSessionsAsync_ReturnsFalse_OnAStoreFailure(Exception failure)
+    {
+        _mockSleepService
+            .Setup(s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(failure);
+
+        var result = await CreatePublisher().PublishSleepSessionsAsync([new SleepSession()], "test-source");
+
+        result.Should().BeFalse();
+    }
+
+    [Theory]
+    [MemberData(nameof(StoreFailureTests.Defects), MemberType = typeof(StoreFailureTests))]
+    public async Task PublishSleepSessionsAsync_Propagates_ADefect(Exception defect)
+    {
+        _mockSleepService
+            .Setup(s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(defect);
+        var publisher = CreatePublisher();
+
+        var act = () => publisher.PublishSleepSessionsAsync([new SleepSession()], "test-source");
+
+        (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(defect);
+    }
 }
