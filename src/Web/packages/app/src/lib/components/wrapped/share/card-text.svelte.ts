@@ -437,8 +437,8 @@ export function summaryText(coda: WrappedCodaPayload, story: WrappedStory): Card
 }
 
 /** The image's file name. */
-export function cardFileName(year: number, kind: string): string {
-  return `nocturne-${year}-${kind}.png`;
+export function cardFileName(year: number, kind: string, size: string): string {
+  return `nocturne-${year}-${kind}-${size}.png`;
 }
 
 /** The words that name a card for the share sheet. */

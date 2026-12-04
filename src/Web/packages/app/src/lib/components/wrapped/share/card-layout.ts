@@ -1,5 +1,5 @@
-// A story-size share card (1080 x 1920) as positions and text lines, and the drawing of it on any
-// 2D context. Nothing here reads the DOM: the caller measures text and resolves the paints.
+// A share card as positions and text lines, at one of three sizes, and the drawing of it on any 2D
+// context. Nothing here reads the DOM: the caller measures text and resolves the paints.
 import { CHAPTERS } from "../engine/chapters.js";
 import type { ChapterId } from "../engine/chapter-ids.js";
 import type { Build, BuildContext, FieldDot } from "../engine/dot-field.svelte.js";
@@ -7,15 +7,35 @@ import type { Paint } from "../engine/paints.js";
 import { makeStars, mixRgb, type Rgb } from "../engine/field.js";
 import type { CardFigure, CardSummary, CardText } from "./card-text.svelte.js";
 
-export const CARD = {
-  w: 1080,
-  h: 1920,
-  pad: 96,
+/** A card's size and every measure that follows from its height. */
+export interface CardSize {
+  /** Names the size in the image's file name. */
+  id: "story" | "feed" | "preview";
+  w: number;
+  h: number;
+  pad: number;
   /** Where the card's content may start and must end, under the top line and over the mark. */
-  top: 230,
-  bottom: 1730,
-  gap: 56,
-} as const;
+  top: number;
+  bottom: number;
+  gap: number;
+  /** The baselines of the top line and of the wordmark. */
+  titleY: number;
+  markY: number;
+  /** The scale of the body's type and of the gaps inside its blocks. */
+  type: number;
+}
+
+/** 9:16, for a story on Instagram or TikTok. */
+export const STORY: CardSize = { id: "story", w: 1080, h: 1920, pad: 96, top: 230, bottom: 1730, gap: 56, titleY: 140, markY: 1838, type: 1 };
+/** 4:5, for a post in a feed, and the image a public link shows. */
+export const FEED: CardSize = { id: "feed", w: 1080, h: 1350, pad: 88, top: 196, bottom: 1176, gap: 44, titleY: 124, markY: 1286, type: 1 };
+/** About 1.91:1, the link preview other sites show. Its words and chart sit side by side. */
+export const PREVIEW: CardSize = { id: "preview", w: 1200, h: 630, pad: 56, top: 120, bottom: 560, gap: 32, titleY: 78, markY: 600, type: 0.6 };
+
+export const CARD_SIZES: readonly CardSize[] = [STORY, FEED, PREVIEW];
+
+/** The share of the preview's width its words take; the chart takes the rest. */
+const PREVIEW_WORDS = 0.52;
 
 /** The field's own seed (DotField), so a card's stars sit where the story's did. */
 const STAR_SEED = 2026;
@@ -69,8 +89,7 @@ export interface Rect {
 }
 
 export interface CardLayout {
-  width: number;
-  height: number;
+  size: CardSize;
   chapter: ChapterId;
   lines: CardLine[];
   /** The card's words in reading order, without its frame: the image's text alternative. */
@@ -90,6 +109,7 @@ export interface CardPlot {
 }
 
 export interface CardBase {
+  size: CardSize;
   /** The card's top line: "Your 2026". */
   title: string;
   chapter: ChapterId;
@@ -167,23 +187,43 @@ function paragraph(
   const scales = opts.scales.length ? opts.scales : [1];
   for (let k = 0; k < scales.length; k++) {
     const scale = scales[k]!;
-    const words = parts.flatMap(({ text, style }) => {
+    // A word that goes on from the one before it with no space, where the style changes inside a
+    // word (an accent mark and the full stop after it), may not start a line.
+    const words: { run: TextRun; glued: boolean }[] = [];
+    for (const { text, style } of parts) {
       const sized = { ...style, size: Math.round(style.size * scale) };
-      return (text.match(/\S+\s*|\s+/g) ?? []).map((w) => run(w, sized, measure));
-    });
+      (text.match(/\S+\s*|\s+/g) ?? []).forEach((w, i) => {
+        const prev = words[words.length - 1];
+        const glued = i === 0 && !!prev && !/\s$/.test(prev.run.text) && !/^\s/.test(w);
+        words.push({ run: run(w, sized, measure), glued });
+      });
+    }
     const lines: TextRun[][] = [[]];
     let width = 0;
     let widest = 0;
-    for (const word of words) {
-      const line = lines[lines.length - 1]!;
+    /** Where the words that may not be parted, the last one with those glued to it, start on the line. */
+    let wordStart = 0;
+    for (const { run: word, glued } of words) {
+      let line = lines[lines.length - 1]!;
+      const joined = glued && line.length > 0;
+      const before = joined ? line.slice(wordStart).reduce((sum, r) => sum + r.width, 0) : 0;
       const bare = measure(word.text.trimEnd(), fontOf(word));
-      widest = Math.max(widest, bare);
+      widest = Math.max(widest, before + bare);
       if (line.length > 0 && width + bare > maxWidth) {
-        lines.push([]);
-        width = 0;
-        if (/^\s+$/.test(word.text)) continue;
+        if (!joined) {
+          lines.push([]);
+          width = 0;
+          if (/^\s+$/.test(word.text)) continue;
+        } else if (wordStart > 0) {
+          const moved = line.splice(wordStart);
+          lines.push(moved);
+          width = before;
+        }
+        line = lines[lines.length - 1]!;
+        if (joined) wordStart = 0;
       }
-      lines[lines.length - 1]!.push(word);
+      if (!joined) wordStart = line.length;
+      line.push(word);
       width += word.width;
     }
     const fits = widest <= maxWidth;
@@ -255,23 +295,26 @@ const FIGURE_UNIT: RunStyle = { size: 56, weight: 600, family: "body", tone: "in
 const LABEL: RunStyle = { size: 42, weight: 500, family: "body", tone: "muted" };
 const OVER: RunStyle = { size: 52, weight: 220, family: "brand", tone: "muted" };
 
+/** `style` at a card's type scale. */
+const typed = (style: RunStyle, type: number): RunStyle => ({ ...style, size: Math.round(style.size * type) });
+
 const LEAD_SCALES = [1, 0.88, 0.76, 0.66];
 /** Smaller lead sizes, tried one by one when a card's words alone overrun it. */
 const LEAD_OVERRUN_SCALES = [0.6, 0.54, 0.48, 0.42];
 
-function leadBlock(text: CardText, width: number, measure: Measure, scales: readonly number[] = LEAD_SCALES): Block {
-  const parts = markParts(text.lead, text.marks).map((p) => ({ text: p.text, style: p.accent ? LEAD_MARK : LEAD }));
+function leadBlock(text: CardText, width: number, measure: Measure, type: number, scales: readonly number[]): Block {
+  const parts = markParts(text.lead, text.marks).map((p) => ({ text: p.text, style: typed(p.accent ? LEAD_MARK : LEAD, type) }));
   return paragraph(parts, width, measure, { lineHeight: 1.14, maxLines: 5, scales, align: "left" });
 }
 
 /** One figure: the line over it, the value with its unit beside it, and the line under it. */
-function figureColumn(figure: CardFigure, width: number, start: number, measure: Measure): Block {
+function figureColumn(figure: CardFigure, width: number, start: number, measure: Measure, type: number): Block {
   const over = figure.over
-    ? paragraph([{ text: figure.over, style: OVER }], width, measure, { lineHeight: 1.3, maxLines: 2, scales: [1], align: "left" })
+    ? paragraph([{ text: figure.over, style: typed(OVER, type) }], width, measure, { lineHeight: 1.3, maxLines: 2, scales: [1], align: "left" })
     : emptyBlock();
 
-  const unit = figure.unit ? run(` ${figure.unit}`, FIGURE_UNIT, measure) : null;
-  const value = fitted(figure.value, { ...FIGURE, size: start }, width - (unit?.width ?? 0), measure);
+  const unit = figure.unit ? run(` ${figure.unit}`, typed(FIGURE_UNIT, type), measure) : null;
+  const value = fitted(figure.value, typed({ ...FIGURE, size: start }, type), width - (unit?.width ?? 0), measure);
   const runs = unit ? [value, unit] : [value];
   const valueBlock: Block = {
     lines: [{ runs, x: 0, y: value.size * 0.8, width: runs.reduce((sum, r) => sum + r.width, 0) }],
@@ -279,19 +322,19 @@ function figureColumn(figure: CardFigure, width: number, start: number, measure:
   };
 
   const label = figure.label
-    ? paragraph([{ text: figure.label, style: LABEL }], width, measure, { lineHeight: 1.3, maxLines: 3, scales: [1, 0.85], align: "left" })
+    ? paragraph([{ text: figure.label, style: typed(LABEL, type) }], width, measure, { lineHeight: 1.3, maxLines: 3, scales: [1, 0.85], align: "left" })
     : emptyBlock();
-  return stack([over, valueBlock, label], 14);
+  return stack([over, valueBlock, label], 14 * type);
 }
 
 /** The figures side by side, at most two. */
-function figureBlock(figures: readonly CardFigure[], width: number, measure: Measure): Block {
+function figureBlock(figures: readonly CardFigure[], width: number, measure: Measure, type: number): Block {
   const shown = figures.slice(0, 2);
   if (shown.length === 0) return emptyBlock();
-  const gap = 48;
+  const gap = 48 * type;
   const colW = (width - gap * (shown.length - 1)) / shown.length;
   const start = shown.length > 1 ? 150 : FIGURE.size;
-  const columns = shown.map((f) => figureColumn(f, colW, start, measure));
+  const columns = shown.map((f) => figureColumn(f, colW, start, measure, type));
   return {
     lines: columns.flatMap((col, i) => offset(col, i * (colW + gap), 0)),
     height: Math.max(...columns.map((c) => c.height)),
@@ -299,15 +342,15 @@ function figureBlock(figures: readonly CardFigure[], width: number, measure: Mea
 }
 
 /** The top line (title, chapter hour) and the wordmark. */
-function frame(title: string, chapter: ChapterId, measure: Measure): CardLine[] {
+function frame(title: string, chapter: ChapterId, measure: Measure, size: CardSize): CardLine[] {
   const style: RunStyle = { size: 40, weight: 600, family: "body", tone: "muted" };
   const left = run(title, style, measure);
   const clock = run(CHAPTERS[chapter].clock, style, measure);
   const mark = run(WORDMARK, { size: 38, weight: 400, family: "brand", tone: "ink" }, measure);
   return [
-    { runs: [left], x: CARD.pad, y: 140, width: left.width },
-    { runs: [clock], x: CARD.w - CARD.pad - clock.width, y: 140, width: clock.width },
-    { runs: [mark], x: (CARD.w - mark.width) / 2 + 14, y: 1838, width: mark.width },
+    { runs: [left], x: size.pad, y: size.titleY, width: left.width },
+    { runs: [clock], x: size.w - size.pad - clock.width, y: size.titleY, width: clock.width },
+    { runs: [mark], x: (size.w - mark.width) / 2 + 14, y: size.markY, width: mark.width },
   ];
 }
 
@@ -336,9 +379,9 @@ function fitPlot(plot: CardPlot | null, room: { w: number; h: number }): { s: nu
  * and every dot it sends to the sky on its star, as the field draws it.
  */
 export function placeDots(input: CardBase, rect: Rect | null, scale: number): CardDot[] {
-  const { dots, chapter } = input;
+  const { dots, chapter, size } = input;
   const stars = makeStars(dots.length, STAR_SEED);
-  const starAt = (i: number) => ({ x: stars[i]!.u * CARD.w, y: stars[i]!.v * CARD.h });
+  const starAt = (i: number) => ({ x: stars[i]!.u * size.w, y: stars[i]!.v * size.h });
   let targets: ReturnType<Build> = [];
   if (input.plot && rect) {
     const ctx: BuildContext = {
@@ -361,82 +404,70 @@ export function placeDots(input: CardBase, rect: Rect | null, scale: number): Ca
     const dot: CardDot = t && rect
       ? { x: rect.x + t.x * scale, y: rect.y + t.y * scale, r: t.r * scale, c: t.c, a: t.a }
       : { ...starAt(i), r: stars[i]!.r * STAR_SIZE, c: "white", a: stars[i]!.a * starFade };
-    if (dot.a < 0.01 || dot.x < 0 || dot.x > CARD.w || dot.y < 0 || dot.y > CARD.h) return;
+    if (dot.a < 0.01 || dot.x < 0 || dot.x > size.w || dot.y < 0 || dot.y > size.h) return;
     out.push(dot);
   });
   return out;
 }
 
-/** A slide's card: its lead and key figure, its chart in the story's dots, the sky of its chapter. */
-export function layoutSlideCard(input: SlideCardInput): CardLayout {
-  const { text, measure } = input;
-  const inner = CARD.w - CARD.pad * 2;
-  const space = CARD.bottom - CARD.top;
-  const figures = figureBlock(text.figures, inner, measure);
-  const words = (scales: readonly number[]) => {
-    const lead = leadBlock(text, inner, measure, scales);
-    const above = text.figureFirst ? stack([figures, lead], 24) : lead;
+/** The card around its body: the top line, the wordmark, and the dots. */
+function framed(input: CardBase, body: CardLine[], rect: Rect | null, scale: number): CardLayout {
+  const chrome = frame(input.title, input.chapter, input.measure, input.size);
+  return {
+    size: input.size,
+    chapter: input.chapter,
+    lines: [...chrome, ...body],
+    text: `${input.title}. ${spoken(body)}`,
+    plot: rect,
+    dots: [...placeDots(input, rect, scale), wordmarkDot(chrome)],
+  };
+}
+
+/** A slide's words: the lead and the figures over the chart, and the figures under it. */
+interface SlideWords {
+  above: Block;
+  below: Block;
+  height: number;
+}
+
+/** A slide's words in `width`, the lead made smaller until they fit `space` if they alone overrun it. */
+function slideWords(text: CardText, width: number, space: number, measure: Measure, size: CardSize): SlideWords {
+  const figures = figureBlock(text.figures, width, measure, size.type);
+  const words = (scales: readonly number[]): SlideWords => {
+    const lead = leadBlock(text, width, measure, size.type, scales);
+    const above = text.figureFirst ? stack([figures, lead], 24 * size.type) : lead;
     const below = text.figureFirst ? emptyBlock() : figures;
-    const height = above.height + (below.height > 0 ? CARD.gap + below.height : 0);
+    const height = above.height + (below.height > 0 ? size.gap + below.height : 0);
     return { above, below, height };
   };
 
-  // The chart only takes the room the words leave, so only the words alone can overrun the card.
   let set = words(LEAD_SCALES);
   for (const scale of LEAD_OVERRUN_SCALES) {
     if (set.height <= space) break;
     set = words([scale]);
   }
-  const { above, below } = set;
-  const room = space - above.height - below.height - CARD.gap * 2;
-  const fit = fitPlot(input.plot, { w: inner, h: room });
-  const total = set.height + (fit ? CARD.gap + fit.h : 0);
-
-  let y = CARD.top + Math.max(0, (space - total) / 2);
-  const lines = offset(above, CARD.pad, y);
-  y += above.height;
-  let rect: Rect | null = null;
-  if (fit) {
-    y += CARD.gap;
-    rect = { x: CARD.pad + (inner - fit.w) / 2, y, w: fit.w, h: fit.h };
-    y += fit.h;
-  }
-  if (below.height > 0) lines.push(...offset(below, CARD.pad, y + CARD.gap));
-
-  const chrome = frame(input.title, input.chapter, measure);
-  return {
-    width: CARD.w,
-    height: CARD.h,
-    chapter: input.chapter,
-    lines: [...chrome, ...lines],
-    text: `${input.title}. ${spoken(lines)}`,
-    plot: rect,
-    dots: [...placeDots(input, rect, fit?.s ?? 1), wordmarkDot(chrome)],
-  };
+  return set;
 }
 
-/** The coda's card: the year ring, the archetype and the story's headline facts. */
-export function layoutSummaryCard(input: SummaryCardInput): CardLayout {
-  const { summary, measure } = input;
-  const inner = CARD.w - CARD.pad * 2;
-
+/** The coda's words: the archetype's name, and the headline facts as rows. */
+function summaryWords(summary: CardSummary, width: number, measure: Measure, size: CardSize): { name: Block; facts: Block } {
+  const type = size.type;
   const name = summary.archetype
     ? stack(
         [
-          paragraph([{ text: summary.you, style: OVER }], inner, measure, { lineHeight: 1.3, maxLines: 2, scales: [1], align: "center" }),
+          paragraph([{ text: summary.you, style: typed(OVER, type) }], width, measure, { lineHeight: 1.3, maxLines: 2, scales: [1], align: "center" }),
           (() => {
-            const value = fitted(summary.archetype, { size: 112, weight: 700, family: "body", tone: "accent" }, inner, measure);
-            return { lines: [{ runs: [value], x: (inner - value.width) / 2, y: value.size * 0.8, width: value.width }], height: value.size };
+            const value = fitted(summary.archetype, typed({ size: 112, weight: 700, family: "body", tone: "accent" }, type), width, measure);
+            return { lines: [{ runs: [value], x: (width - value.width) / 2, y: value.size * 0.8, width: value.width }], height: value.size };
           })(),
         ],
-        10,
+        10 * type,
       )
     : emptyBlock();
 
-  const rowGap = 30;
   const rows: Block[] = summary.facts.slice(0, 5).map((fact) => {
-    const value = fitted(fact.value, { size: 52, weight: 700, family: "body", tone: "ink" }, inner * 0.5, measure);
-    const label = paragraph([{ text: fact.label, style: { ...LABEL, size: 40 } }], inner - value.width - 40, measure, {
+    const value = fitted(fact.value, typed({ size: 52, weight: 700, family: "body", tone: "ink" }, type), width * 0.5, measure);
+    const label = paragraph([{ text: fact.label, style: typed({ ...LABEL, size: 40 }, type) }], width - value.width - 40 * type, measure, {
       lineHeight: 1.25,
       maxLines: 2,
       scales: [1, 0.85],
@@ -446,38 +477,90 @@ export function layoutSummaryCard(input: SummaryCardInput): CardLayout {
     return {
       lines: [
         ...offset(label, 0, (height - label.height) / 2),
-        { runs: [value], x: inner - value.width, y: (height - value.size) / 2 + value.size * 0.8, width: value.width },
+        { runs: [value], x: width - value.width, y: (height - value.size) / 2 + value.size * 0.8, width: value.width },
       ],
       height,
     };
   });
-  const facts = stack(rows, rowGap);
+  return { name, facts: stack(rows, 30 * type) };
+}
 
-  const space = CARD.bottom - CARD.top;
-  const room = space - name.height - facts.height - CARD.gap * 2;
-  const fit = fitPlot(input.plot, { w: inner * 0.8, h: room });
-  const total = (fit ? fit.h + CARD.gap : 0) + name.height + CARD.gap + facts.height;
+/** A slide's card: its lead and key figure, its chart in the story's dots, the sky of its chapter. */
+export function layoutSlideCard(input: SlideCardInput): CardLayout {
+  const { size } = input;
+  const inner = size.w - size.pad * 2;
+  const space = size.bottom - size.top;
+  // The chart only takes the room the words leave, so only the words alone can overrun the card.
+  const set = slideWords(input.text, inner, space, input.measure, size);
+  const { above, below } = set;
+  const room = space - above.height - below.height - size.gap * 2;
+  const fit = fitPlot(input.plot, { w: inner, h: room });
+  const total = set.height + (fit ? size.gap + fit.h : 0);
 
-  let y = CARD.top + Math.max(0, (space - total) / 2);
+  let y = size.top + Math.max(0, (space - total) / 2);
+  const lines = offset(above, size.pad, y);
+  y += above.height;
   let rect: Rect | null = null;
   if (fit) {
-    rect = { x: (CARD.w - fit.w) / 2, y, w: fit.w, h: fit.h };
-    y += fit.h + CARD.gap;
+    y += size.gap;
+    rect = { x: size.pad + (inner - fit.w) / 2, y, w: fit.w, h: fit.h };
+    y += fit.h;
   }
-  const lines = offset(name, CARD.pad, y);
-  y += name.height + CARD.gap;
-  lines.push(...offset(facts, CARD.pad, y));
+  if (below.height > 0) lines.push(...offset(below, size.pad, y + size.gap));
+  return framed(input, lines, rect, fit?.s ?? 1);
+}
 
-  const chrome = frame(input.title, input.chapter, measure);
-  return {
-    width: CARD.w,
-    height: CARD.h,
-    chapter: input.chapter,
-    lines: [...chrome, ...lines],
-    text: `${input.title}. ${spoken(lines)}`,
-    plot: rect,
-    dots: [...placeDots(input, rect, fit?.s ?? 1), wordmarkDot(chrome)],
-  };
+/** The coda's card: the year ring, the archetype and the story's headline facts. */
+export function layoutSummaryCard(input: SummaryCardInput): CardLayout {
+  const { size } = input;
+  const inner = size.w - size.pad * 2;
+  const { name, facts } = summaryWords(input.summary, inner, input.measure, size);
+
+  const space = size.bottom - size.top;
+  const room = space - name.height - facts.height - size.gap * 2;
+  const fit = fitPlot(input.plot, { w: inner * 0.8, h: room });
+  const total = (fit ? fit.h + size.gap : 0) + name.height + size.gap + facts.height;
+
+  let y = size.top + Math.max(0, (space - total) / 2);
+  let rect: Rect | null = null;
+  if (fit) {
+    rect = { x: (size.w - fit.w) / 2, y, w: fit.w, h: fit.h };
+    y += fit.h + size.gap;
+  }
+  const lines = offset(name, size.pad, y);
+  y += name.height + size.gap;
+  lines.push(...offset(facts, size.pad, y));
+  return framed(input, lines, rect, fit?.s ?? 1);
+}
+
+/**
+ * A wide card, as the link preview: the words of a slide's or the coda's card on the left and its
+ * chart on the right, each centred in the room between the top line and the mark. A card with no
+ * chart sets its words across the whole width.
+ */
+export function layoutPreviewCard(input: SlideCardInput | SummaryCardInput): CardLayout {
+  const { size, measure } = input;
+  const inner = size.w - size.pad * 2;
+  const space = size.bottom - size.top;
+  const wordsW = Math.round(inner * PREVIEW_WORDS);
+  const plotW = inner - wordsW - size.gap;
+  const fit = fitPlot(input.plot, { w: plotW, h: space });
+  const width = fit ? wordsW : inner;
+
+  let body: Block;
+  if ("summary" in input) {
+    const { name, facts } = summaryWords(input.summary, width, measure, size);
+    body = stack([name, facts], size.gap);
+  } else {
+    const { above, below } = slideWords(input.text, width, space, measure, size);
+    body = stack([above, below], size.gap);
+  }
+
+  const lines = offset(body, size.pad, size.top + Math.max(0, (space - body.height) / 2));
+  const rect: Rect | null = fit
+    ? { x: size.pad + wordsW + size.gap + (plotW - fit.w) / 2, y: size.top + (space - fit.h) / 2, w: fit.w, h: fit.h }
+    : null;
+  return framed(input, lines, rect, fit?.s ?? 1);
 }
 
 /** The calls a card makes on a 2D context. */
@@ -510,8 +593,8 @@ function toneColour(tone: Tone, paints: Record<Paint, Rgb>): string {
 
 /** The sky's gradient: top, then mid at this share of the height, then low at the bottom. */
 const SKY_MID = 0.58;
-/** The glow low on the horizon: an ellipse centred below the card's bottom edge. */
-const GLOW = { x: CARD.w * 0.64, y: CARD.h * 1.06, rx: CARD.w * 0.95, ry: CARD.h * 0.42, fade: 0.65 };
+/** The glow low on the horizon: an ellipse centred below the bottom edge of a card of `size`. */
+const glowOf = ({ w, h }: CardSize) => ({ x: w * 0.64, y: h * 1.06, rx: w * 0.95, ry: h * 0.42, fade: 0.65 });
 const glowAlpha = (light: number) => 0.45 + light * 0.55;
 /**
  * The night blue laid over the sky, deeper toward the bottom, so white type holds its contrast on
@@ -540,51 +623,53 @@ function scrimAlpha(t: number): number {
 }
 
 /** The colour {@link drawCard} paints the sky at one point of the card, as its contrast is checked. */
-export function skyColourAt(chapter: ChapterId, x: number, y: number): Rgb {
+export function skyColourAt(chapter: ChapterId, size: CardSize, x: number, y: number): Rgb {
   const sky = CHAPTERS[chapter].sky;
-  const t = Math.min(1, Math.max(0, y / CARD.h));
+  const t = Math.min(1, Math.max(0, y / size.h));
+  const halo = glowOf(size);
   let c = t <= SKY_MID
     ? mixRgb(hexRgb(sky.top), hexRgb(sky.mid), t / SKY_MID)
     : mixRgb(hexRgb(sky.mid), hexRgb(sky.low), (t - SKY_MID) / (1 - SKY_MID));
-  const d = Math.hypot(x - GLOW.x, (y - GLOW.y) * (GLOW.rx / GLOW.ry)) / GLOW.rx;
-  c = mixRgb(c, hexRgb(sky.glow), Math.max(0, 1 - d / GLOW.fade) * glowAlpha(sky.light));
+  const d = Math.hypot(x - halo.x, (y - halo.y) * (halo.rx / halo.ry)) / halo.rx;
+  c = mixRgb(c, hexRgb(sky.glow), Math.max(0, 1 - d / halo.fade) * glowAlpha(sky.light));
   return mixRgb(c, SCRIM, scrimAlpha(t) * scrimStrength(sky.light));
 }
 
 /** The chapter's sky: its gradient, the glow low on the horizon, and the scrim over both. */
-function drawSky(g: CardCanvas, chapter: ChapterId) {
+function drawSky(g: CardCanvas, chapter: ChapterId, size: CardSize) {
   const sky = CHAPTERS[chapter].sky;
-  const gradient = g.createLinearGradient(0, 0, 0, CARD.h);
+  const gradient = g.createLinearGradient(0, 0, 0, size.h);
   gradient.addColorStop(0, sky.top);
   gradient.addColorStop(SKY_MID, sky.mid);
   gradient.addColorStop(1, sky.low);
   g.fillStyle = gradient;
   g.globalAlpha = 1;
-  g.fillRect(0, 0, CARD.w, CARD.h);
+  g.fillRect(0, 0, size.w, size.h);
 
   g.save();
-  g.translate(GLOW.x, GLOW.y);
-  g.scale(1, GLOW.ry / GLOW.rx);
-  const glow = g.createRadialGradient(0, 0, 0, 0, 0, GLOW.rx);
+  const halo = glowOf(size);
+  g.translate(halo.x, halo.y);
+  g.scale(1, halo.ry / halo.rx);
+  const glow = g.createRadialGradient(0, 0, 0, 0, 0, halo.rx);
   glow.addColorStop(0, sky.glow);
-  glow.addColorStop(GLOW.fade, `${sky.glow}00`);
+  glow.addColorStop(halo.fade, `${sky.glow}00`);
   g.globalAlpha = glowAlpha(sky.light);
   g.fillStyle = glow;
-  g.fillRect(-GLOW.rx, -GLOW.rx, GLOW.rx * 2, GLOW.rx * 2);
+  g.fillRect(-halo.rx, -halo.rx, halo.rx * 2, halo.rx * 2);
   g.restore();
 
   const strength = scrimStrength(sky.light);
   if (strength <= 0) return;
-  const scrim = g.createLinearGradient(0, 0, 0, CARD.h);
+  const scrim = g.createLinearGradient(0, 0, 0, size.h);
   for (const [at, alpha] of SCRIM_STOPS) scrim.addColorStop(at, css(SCRIM, alpha * strength));
   g.globalAlpha = 1;
   g.fillStyle = scrim;
-  g.fillRect(0, 0, CARD.w, CARD.h);
+  g.fillRect(0, 0, size.w, size.h);
 }
 
 /** Draws a laid-out card. `paints` are the theme's colours, as the dot field resolves them. */
 export function drawCard(g: CardCanvas, layout: CardLayout, paints: Record<Paint, Rgb>) {
-  drawSky(g, layout.chapter);
+  drawSky(g, layout.chapter, layout.size);
 
   for (const dot of layout.dots) {
     g.globalAlpha = Math.min(1, dot.a);
