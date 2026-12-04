@@ -134,7 +134,7 @@ public class GoalsDatasetTests
     [InlineData("""{ "name": "goals", "goal": "0190a1b2-0000-7000-8000-000000000001" }""", "dataset.fact",
         "Send the fact of the goal with its id, or send the field to draw in 'y'.")]
     [InlineData("""{ "name": "goals", "fact": { "dataset": "glucose_series", "field": "glucose" } }""",
-        "dataset.fact.dataset", "'glucose_series' has no facts a goal can name. Send one of: glucose_statistics, aid_use, system_events, steps, sleep, meter_glucose, alert_instances, compression_lows, heart_rate.")]
+        "dataset.fact.dataset", "'glucose_series' has no facts a goal can name. Send one of: glucose_statistics, aid_use, system_events, steps, sleep, meter_glucose, alert_instances, compression_lows, heart_rate, meal_habits.")]
     [InlineData("""{ "name": "goals", "fact": { "dataset": "glucose_statistics", "field": "readings" } }""",
         "dataset.fact.field", "'readings' is not a fact of Glucose statistics that a goal can name.")]
     [InlineData("""{ "name": "goals", "fact": { "dataset": "glucose_statistics" } }""", "dataset.fact", "Send an object with this parameter's keys.")]

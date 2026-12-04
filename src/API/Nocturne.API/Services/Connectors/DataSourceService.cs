@@ -760,6 +760,19 @@ public class DataSourceService : IDataSourceService
     internal static bool IsAndroidAps(string? aidAlgorithm) =>
         aidAlgorithm == nameof(Core.Models.V4.AidAlgorithm.AndroidAps);
 
+    /// <summary>
+    /// What a stream of records sharing <paramref name="dataSource"/> and <paramref name="device"/> is, as the
+    /// connections list names it: AndroidAPS when <paramref name="androidApsDevices"/> holds the device
+    /// (<see cref="IsAndroidAps"/>).
+    /// </summary>
+    internal static DataSourceInfo DescribeStream(string? dataSource, string? device, IReadOnlySet<string> androidApsDevices)
+    {
+        var described = CreateDataSourceInfo(device ?? dataSource ?? string.Empty, dataSource, SourceHandle.Unknown);
+        if (device is not null && androidApsDevices.Contains(device))
+            DescribeAsAndroidAps(described);
+        return described;
+    }
+
     internal static void DescribeAsAndroidAps(DataSourceInfo info)
     {
         info.Name = "AndroidAPS";

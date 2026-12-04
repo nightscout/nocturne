@@ -1,5 +1,5 @@
 diff --git a/dist/components/Chart/Chart.base.svelte b/dist/components/Chart/Chart.base.svelte
-index fe751e4..0508d81 100644
+index 3caf2f5..49da1c9 100644
 --- a/dist/components/Chart/Chart.base.svelte
 +++ b/dist/components/Chart/Chart.base.svelte
 @@ -32,7 +32,7 @@
@@ -8,10 +8,10 @@ index fe751e4..0508d81 100644
    import { connectToChartGroup } from '../../states/group.svelte.js';
 -  import type { ChartPropsWithoutHTML } from './Chart.shared.svelte.js';
 +  import { chartRootAttributes, type ChartPropsWithoutHTML } from './Chart.shared.svelte.js';
+   import type { TransformConstraint } from '../../states/transform.svelte.js';
    import { isScaleBand } from '../../utils/scales.svelte.js';
    import { getObjectOrNull } from '../../utils/common.js';
-   import {
-@@ -74,6 +74,8 @@
+@@ -75,6 +75,8 @@
      ...restProps
    } = $derived(props);
  
@@ -20,7 +20,7 @@ index fe751e4..0508d81 100644
    // Pass the `$props()` proxy directly — `props.X` reads stay reactive and
    // don't pay the cost of an `{...props}` spread (recursive `ownKeys` across
    // nested rest/spread proxies). Brush selections are supplied as getters so
-@@ -560,7 +562,7 @@
+@@ -622,7 +624,7 @@
      bind:clientWidth={chartState._containerWidth}
      bind:clientHeight={chartState._containerHeight}
      class={['lc-root-container', className]}
@@ -30,10 +30,10 @@ index fe751e4..0508d81 100644
      {#if !needsMeasure || chartState.isMeasured}
        {#if transform && TransformContext}
 diff --git a/dist/components/Chart/Chart.shared.svelte.d.ts b/dist/components/Chart/Chart.shared.svelte.d.ts
-index d03d365..973cfc5 100644
+index 8461a3c..2192c08 100644
 --- a/dist/components/Chart/Chart.shared.svelte.d.ts
 +++ b/dist/components/Chart/Chart.shared.svelte.d.ts
-@@ -244,3 +244,5 @@ export type ChartPropsWithoutHTML<T, XScale extends AnyScale = AnyScale, YScale
+@@ -253,3 +253,5 @@ export type ChartPropsWithoutHTML<T, XScale extends AnyScale = AnyScale, YScale
      height?: number;
  } & ChartChildrenProps<T, XScale, YScale>;
  export type ChartProps<T, XScale extends AnyScale = AnyScale, YScale extends AnyScale = AnyScale> = ChartPropsWithoutHTML<T, XScale, YScale> & Without<HTMLAttributes<HTMLDivElement>, ChartPropsWithoutHTML<T, XScale, YScale>>;
@@ -167,7 +167,7 @@ index cb0ff5c..c6d3ad5 100644
 +    return attributes;
 +}
 diff --git a/dist/components/Circle/Circle.html.svelte b/dist/components/Circle/Circle.html.svelte
-index 7f1cb7e..30c48b1 100644
+index 9ba5168..8559b38 100644
 --- a/dist/components/Circle/Circle.html.svelte
 +++ b/dist/components/Circle/Circle.html.svelte
 @@ -14,7 +14,7 @@
@@ -180,7 +180,7 @@ index 7f1cb7e..30c48b1 100644
    /** For `viewport`, cancels the chart's `isometric` view about each circle's centre */
    const cancelView = $derived(c.viewportMatrix ? matrixToString(c.viewportMatrix) : '');
 diff --git a/dist/components/Circle/Circle.svg.svelte b/dist/components/Circle/Circle.svg.svelte
-index 4d140a6..90470c9 100644
+index 0438fb1..dd5fc61 100644
 --- a/dist/components/Circle/Circle.svg.svelte
 +++ b/dist/components/Circle/Circle.svg.svelte
 @@ -12,7 +12,7 @@
@@ -202,7 +202,7 @@ index 4d140a6..90470c9 100644
  </script>
  
 diff --git a/dist/components/Ellipse/Ellipse.html.svelte b/dist/components/Ellipse/Ellipse.html.svelte
-index 25b1f5d..d229bc6 100644
+index 6f7e3f0..bfc8c61 100644
 --- a/dist/components/Ellipse/Ellipse.html.svelte
 +++ b/dist/components/Ellipse/Ellipse.html.svelte
 @@ -7,15 +7,15 @@
@@ -226,7 +226,7 @@ index 25b1f5d..d229bc6 100644
  </script>
  
 diff --git a/dist/components/Ellipse/Ellipse.svg.svelte b/dist/components/Ellipse/Ellipse.svg.svelte
-index 77fa489..42a12cb 100644
+index 1722049..25f9bbf 100644
 --- a/dist/components/Ellipse/Ellipse.svg.svelte
 +++ b/dist/components/Ellipse/Ellipse.svg.svelte
 @@ -15,12 +15,14 @@
@@ -258,7 +258,7 @@ index 77fa489..42a12cb 100644
  </script>
  
 diff --git a/dist/components/Line/Line.svg.svelte b/dist/components/Line/Line.svg.svelte
-index 05b66de..d305cb6 100644
+index d428d5f..c269308 100644
 --- a/dist/components/Line/Line.svg.svelte
 +++ b/dist/components/Line/Line.svg.svelte
 @@ -23,6 +23,7 @@
@@ -287,7 +287,7 @@ index 05b66de..d305cb6 100644
  </script>
  
 diff --git a/dist/components/Polygon/Polygon.svg.svelte b/dist/components/Polygon/Polygon.svg.svelte
-index 85db469..65c1696 100644
+index fee5e8b..751b0c8 100644
 --- a/dist/components/Polygon/Polygon.svg.svelte
 +++ b/dist/components/Polygon/Polygon.svg.svelte
 @@ -11,8 +11,8 @@
@@ -311,7 +311,7 @@ index 85db469..65c1696 100644
  </script>
  
 diff --git a/dist/components/Rect/Rect.html.svelte b/dist/components/Rect/Rect.html.svelte
-index 234fa2b..92f5641 100644
+index 2435983..abcfd6f 100644
 --- a/dist/components/Rect/Rect.html.svelte
 +++ b/dist/components/Rect/Rect.html.svelte
 @@ -17,9 +17,37 @@
@@ -355,7 +355,7 @@ index 234fa2b..92f5641 100644
    });
  
 diff --git a/dist/components/Rect/Rect.svg.svelte b/dist/components/Rect/Rect.svg.svelte
-index 4d3de82..bff2f4a 100644
+index f37eeb7..4740de0 100644
 --- a/dist/components/Rect/Rect.svg.svelte
 +++ b/dist/components/Rect/Rect.svg.svelte
 @@ -19,6 +19,7 @@
