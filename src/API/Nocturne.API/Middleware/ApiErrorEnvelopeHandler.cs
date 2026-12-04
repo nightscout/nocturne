@@ -59,7 +59,7 @@ internal sealed class ApiErrorEnvelopeHandler : IExceptionHandler
             httpContext.Features.Get<IExceptionHandlerFeature>()?.Endpoint
             ?? httpContext.GetEndpoint();
 
-        if (endpoint?.Metadata.GetMetadata<ErrorEnvelopeAttribute>() is null)
+        if (endpoint?.Metadata.GetMetadata<ErrorEnvelopeAttribute>() is not { } envelope)
         {
             return false;
         }
@@ -86,7 +86,7 @@ internal sealed class ApiErrorEnvelopeHandler : IExceptionHandler
             _mvcOptions,
             status,
             refused is null ? Title : phrase,
-            refused is null ? Detail : phrase,
+            refused is null ? envelope.Message ?? Detail : phrase,
             type: "internal",
             error: httpContext.IsAuthenticated() ? exception.Message : Detail
         );

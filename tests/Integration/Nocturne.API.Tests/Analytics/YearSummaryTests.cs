@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Tests.Integration.Infrastructure;
@@ -66,12 +67,9 @@ public class YearSummaryTests(ApiIntegrationTestFixture fixture, ITestOutputHelp
         var standaloneCommands = commands.Count;
         standaloneCommands.Should().Be(source is null ? 15 : 14);
         commands.Reset();
+        ((MemoryCache)Fixture.Services.GetRequiredService<IMemoryCache>()).Clear();
         var combined = await service.GetYearSummaryAsync(2024, sources);
-        // The five common projections are shared. The schedule read may also hit its short-lived cache.
-        if (source is null)
-            commands.Count.Should().BeInRange(standaloneCommands - 6, standaloneCommands - 5);
-        else
-            commands.Count.Should().Be(standaloneCommands - 5);
+        commands.Count.Should().Be(standaloneCommands - 5);
         JsonSerializer.Serialize(combined.DailySummary).Should().Be(JsonSerializer.Serialize(daily));
         JsonSerializer.Serialize(combined.GriTimeline).Should().Be(JsonSerializer.Serialize(gri));
         if (clamped || categories == "")
@@ -97,7 +95,8 @@ public class YearSummaryTests(ApiIntegrationTestFixture fixture, ITestOutputHelp
     {
         private readonly Guid _tenantId;
         private readonly List<IDisposable> _subscriptions = [];
-        public int Count { get; private set; }
+        private int _count;
+        public int Count => Volatile.Read(ref _count);
 
         public MetricCommands(Guid tenantId)
         {
@@ -105,7 +104,7 @@ public class YearSummaryTests(ApiIntegrationTestFixture fixture, ITestOutputHelp
             _subscriptions.Add(DiagnosticListener.AllListeners.Subscribe(this));
         }
 
-        public void Reset() => Count = 0;
+        public void Reset() => Interlocked.Exchange(ref _count, 0);
         public void OnNext(DiagnosticListener listener)
         {
             if (listener.Name == "Microsoft.EntityFrameworkCore")
@@ -120,7 +119,7 @@ public class YearSummaryTests(ApiIntegrationTestFixture fixture, ITestOutputHelp
             var sql = data.Command.CommandText;
             if (sql.StartsWith("SELECT", StringComparison.Ordinal)
                 && new[] { ".mgdl", ".insulin", ".rate", ".carbs" }.Any(sql.Contains))
-                Count++;
+                Interlocked.Increment(ref _count);
         }
 
         public void OnCompleted() { }
