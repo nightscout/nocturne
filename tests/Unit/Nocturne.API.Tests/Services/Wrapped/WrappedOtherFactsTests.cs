@@ -205,7 +205,7 @@ public class WrappedOtherFactsTests
 
     private static TenantMemberRecord Member(
         string? name, string role = "caregiver", string? label = null, bool system = false, int joinedDay = 1) =>
-        new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), name, name?.ToLowerInvariant(), true, system, false, false, true,
+        new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), name, name?.ToLowerInvariant(), true, system, false, Nocturne.Core.Models.Authorization.SubjectKind.Local, null, false, true,
             [new TenantMemberRoleRecord(Guid.NewGuid(), role, role, [])], null, label, null, false, null, null, null,
             new DateTime(2026, 1, joinedDay, 0, 0, 0, DateTimeKind.Utc), []);
 
