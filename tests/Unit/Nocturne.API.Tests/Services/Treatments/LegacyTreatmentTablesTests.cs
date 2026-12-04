@@ -5,6 +5,7 @@ using Nocturne.API.Services.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Treatments;
@@ -48,6 +49,48 @@ public class LegacyTreatmentTablesTests
         };
 
         LegacyTreatmentTables.ProjectProfileActivation(activation).DataSource.Should().Be("nightscout-connector");
+    }
+
+    [Theory]
+    [InlineData("Cancelled", 0)]
+    [InlineData("cancelled", 0)]
+    [InlineData("CaNcElLeD", 0)]
+    [InlineData("Active", 30)]
+    [InlineData("active", 30)]
+    public void ATemporaryTargetIsServedWithNoDuration_WhenItsStateIsCancelledInAnyCase(string state, double minutes)
+    {
+        var start = new DateTime(2026, 3, 1, 8, 0, 0, DateTimeKind.Utc);
+        var table = LegacyTreatmentTables.StateSpanTables.Single(t => t.Category == StateSpanCategory.TemporaryTarget);
+
+        var treatment = table.Project(
+            new StateSpanEntity
+            {
+                Id = Guid.CreateVersion7(),
+                Category = nameof(StateSpanCategory.TemporaryTarget),
+                State = state,
+                StartTimestamp = start,
+                EndTimestamp = start.AddMinutes(30),
+                LegacyId = "6553c6b1a4d3c1c7e8f00001",
+                MetadataJson = """{"utcOffset":0,"targetTop":120,"targetBottom":100}""",
+            },
+            CarbFoodIndex.Empty);
+
+        treatment.Duration.Should().Be(minutes);
+    }
+
+    [Fact]
+    public void TheOpenSpansQueryReadsACancelledStateInAnyCaseInSql()
+    {
+        using var context = new NocturneDbContext(
+            new DbContextOptionsBuilder<NocturneDbContext>().UseNpgsql("Host=unused").Options)
+        {
+            TenantId = Guid.NewGuid(),
+        };
+
+        var sql = LegacyTreatmentTables.OpenStateSpansFromSource(context, "nightscout-connector").ToQueryString();
+
+        sql.Should().Contain("lower(").And.Contain("'cancelled'");
+        sql.Should().NotContain("'Cancelled'");
     }
 
     [Fact]

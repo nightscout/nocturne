@@ -21,6 +21,15 @@ public class SubjectForeignKeyCoverageTests
     {
         ["tenants.setup_owner_subject_id"] =
             "set to null by the delete: a subject it names is one the owner step made, and deleting it ends the record",
+        ["flag_rules.subject_id"] =
+            "a rule is made only from its owner's own sign-in, which no unclaimed subject has had, and its strict "
+            + "subject_pin hides every rule from the unpinned context the predicates run in, so a read there would always pass",
+        ["people_views.subject_id"] =
+            "a view is made only from its owner's own sign-in, which no unclaimed subject has had, and its strict "
+            + "subject_pin hides every view from the unpinned context the predicates run in, so a read there would always pass",
+        ["remote_accounts.subject_id"] =
+            "names only a remote account, which Unclaimed never finds (it reads accounts of this server only), so the "
+            + "predicates never delete a subject it names",
     };
 
     [Fact]
@@ -61,7 +70,7 @@ public class SubjectForeignKeyCoverageTests
         [
             "teams.created_by_subject_id", "team_members.subject_id", "team_invites.created_by_subject_id",
             "team_staff_invites.created_by_subject_id", "team_access_links.created_by_subject_id",
-            "team_tenant_access.approved_by_subject_id",
+            "team_tenant_access.approved_by_subject_id", "team_site_declines.subject_id",
         ];
         var keys = ForeignKeysToSubjects(db.Model).ToList();
 

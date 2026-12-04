@@ -28,7 +28,7 @@ public static class LiveSession
     {
         var subjects = new Mock<ISubjectRepository>();
         subjects.Setup(s => s.GetSignInStateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SubjectSignInState(IsActive: true, IsPlatformAdmin: false));
+            .ReturnsAsync(new SubjectSignInState(IsActive: true, IsPlatformAdmin: false, Nocturne.Core.Models.Authorization.SubjectKind.Local));
         return services.AddSingleton(subjects.Object);
     }
 

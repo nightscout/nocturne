@@ -38,6 +38,28 @@ public sealed class CustomReportsControllerConflictTests
         CustomReportProblemCodes.Changed.Should().Be("custom_report_changed");
     }
 
+    [Theory]
+    [InlineData(CustomReportWriteStatus.Invalid, StatusCodes.Status400BadRequest, "Bad Request")]
+    [InlineData(CustomReportWriteStatus.NameTaken, StatusCodes.Status409Conflict, "Conflict")]
+    public async Task A_refused_spec_or_name_is_a_validation_problem_with_its_status(CustomReportWriteStatus status, int code, string title)
+    {
+        _store.Setup(s => s.UpdateAsync(It.IsAny<Guid>(), "Renamed", null, null, It.IsAny<CustomReportEditor>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CustomReportWrite(status, null,
+                [new CustomReportSpecError("name", "Name taken."), new CustomReportSpecError("name", "Too long.")]));
+
+        var result = await Controller().UpdateCustomReport(
+            Guid.CreateVersion7(), new CustomReportUpdateRequest { Name = "Renamed" }, CancellationToken.None);
+
+        result.Result.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(code);
+        result.Result.ShouldWriteBody($$"""
+            {
+              "title": "{{title}}",
+              "status": {{code}},
+              "errors": { "name": ["Name taken.", "Too long."] }
+            }
+            """);
+    }
+
     [Fact]
     public async Task An_update_without_the_expected_value_passes_null_to_the_store()
     {

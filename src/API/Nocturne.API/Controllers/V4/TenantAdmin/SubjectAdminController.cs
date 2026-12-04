@@ -1,8 +1,9 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Authorization;
-using Nocturne.Core.Contracts.Auth;
+using Nocturne.API.Extensions;
 using Nocturne.Core.Models.Authorization;
+using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Controllers.V4.TenantAdmin;
 
@@ -32,16 +33,23 @@ public class SubjectAdminController : ControllerBase
     /// Revoking is refused while the subject is the last active platform admin.
     /// </summary>
     [HttpPut("{id:guid}/platform-admin")]
+    [RemoteCommand]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> SetPlatformAdmin(Guid id, [FromBody] SetPlatformAdminRequest request)
     {
+        var subject = await _subjects.GetAsync(id, HttpContext.RequestAborted);
+        if (subject is null || !AccountOfThisServer.Is(subject.Kind)) return NotFound();
+
         return await _subjects.UpdateAsync(id, new SubjectEdit(IsPlatformAdmin: request.IsPlatformAdmin), HttpContext.RequestAborted) switch
         {
             SubjectChange.NotFound => NotFound(),
-            SubjectChange.LastActivePlatformAdmin => Conflict(new
-            {
-                error = "last_platform_admin",
-                message = "Cannot demote the last active platform admin. Promote or activate another user first."
-            }),
+            SubjectChange.LastActivePlatformAdmin => this.ProblemWithCode(
+                "last_platform_admin",
+                "Cannot demote the last active platform admin. Promote or activate another user first.",
+                StatusCodes.Status409Conflict,
+                "Conflict"),
             _ => NoContent(),
         };
     }

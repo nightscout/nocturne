@@ -42,7 +42,7 @@ public class LoginCodeEntity : ITenantScoped, IEntityCreated
     /// </summary>
     [MaxLength(16)]
     [Column("purpose")]
-    public LoginCodePurpose Purpose { get; set; } = LoginCodePurpose.Login;
+    public required LoginCodePurpose Purpose { get; set; }
 
     /// <summary>
     /// The address an emailed code was sent to (<see cref="LoginCodePurpose.EmailRecovery"/>,

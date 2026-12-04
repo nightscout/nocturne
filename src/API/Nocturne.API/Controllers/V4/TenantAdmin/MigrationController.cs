@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Migration;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Contracts.Connectors;
@@ -58,6 +60,13 @@ public class MigrationController : ControllerBase
         [FromBody] TestMigrationConnectionRequest request,
         CancellationToken ct)
     {
+        if (request.Mode == MigrationMode.Api)
+        {
+            request = request with { NightscoutUrl = await NightscoutUrlAsync(request.NightscoutUrl) };
+            if (string.IsNullOrEmpty(request.NightscoutUrl))
+                return NightscoutUrlRequired();
+        }
+
         var result = await _migrationService.TestConnectionAsync(request, ct);
         return Ok(result);
     }
@@ -75,33 +84,34 @@ public class MigrationController : ControllerBase
         if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
 
-        // Validate request based on mode
         if (request.Mode == MigrationMode.Api)
         {
+            request = request with { NightscoutUrl = await NightscoutUrlAsync(request.NightscoutUrl) };
             if (string.IsNullOrEmpty(request.NightscoutUrl))
             {
-                return Problem(detail: "Nightscout URL is required for API mode", statusCode: 400, title: "Bad Request");
+                return NightscoutUrlRequired();
             }
             if (!NightscoutAddress.TryResolve(request.NightscoutUrl, out _))
             {
-                return Problem(detail: NightscoutAddress.InvalidUrlMessage, statusCode: 400, title: "Bad Request");
+                return this.BadRequestProblem(NightscoutAddress.InvalidUrlMessage);
             }
         }
         else
         {
             if (string.IsNullOrEmpty(request.MongoConnectionString))
             {
-                return Problem(detail: "MongoDB connection string is required for MongoDB mode", statusCode: 400, title: "Bad Request");
+                return this.BadRequestProblem("MongoDB connection string is required for MongoDB mode");
             }
             if (string.IsNullOrEmpty(request.MongoDatabaseName))
             {
-                return Problem(detail: "MongoDB database name is required for MongoDB mode", statusCode: 400, title: "Bad Request");
+                return this.BadRequestProblem("MongoDB database name is required for MongoDB mode");
             }
         }
 
         try
         {
-            var jobInfo = await _migrationService.StartMigrationAsync(request, _tenantAccessor.Context, ct);
+            var jobInfo = await _migrationService.StartMigrationAsync(
+                request, _tenantAccessor.Context, await HttpContext.CredentialMakerAsync(ct), ct);
             return AcceptedAtAction(nameof(GetStatus), new { jobId = jobInfo.Id }, jobInfo);
         }
         catch (MigrationAlreadyRunningException ex)
@@ -112,6 +122,18 @@ public class MigrationController : ControllerBase
                 title: "Conflict");
         }
     }
+
+    /// <summary>
+    /// The URL an API-mode request reads (<see cref="IMigrationJobService.ResolveNightscoutUrl"/>).
+    /// Only a blank one turns on the caller's standing, so the instance is counted only then.
+    /// </summary>
+    private async Task<string?> NightscoutUrlAsync(string? requested) =>
+        string.IsNullOrWhiteSpace(requested)
+            ? _migrationService.ResolveNightscoutUrl(requested, await InstanceStanding.HeldByAsync(HttpContext))
+            : requested;
+
+    private ObjectResult NightscoutUrlRequired() =>
+        this.BadRequestProblem("Nightscout URL is required for API mode");
 
     /// <summary>
     /// Start a migration using saved connector credentials (e.g., after Nightscout connector setup),
@@ -131,19 +153,19 @@ public class MigrationController : ControllerBase
         var source = await NightscoutConnectorSource.ReadAsync(_connectorConfigService, connectorName, ct);
         if (source is null)
         {
-            return Problem(detail: $"No saved configuration found for connector '{connectorName}'", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem($"No saved configuration found for connector '{connectorName}'");
         }
 
         var (url, apiSecret, _) = source;
 
         if (string.IsNullOrEmpty(url))
         {
-            return Problem(detail: "Nightscout URL not found in connector configuration", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Nightscout URL not found in connector configuration");
         }
 
         if (!NightscoutAddress.TryResolve(url, out _))
         {
-            return Problem(detail: NightscoutAddress.InvalidUrlMessage, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(NightscoutAddress.InvalidUrlMessage);
         }
 
         var request = new StartMigrationRequest
@@ -156,7 +178,8 @@ public class MigrationController : ControllerBase
 
         try
         {
-            var jobInfo = await _migrationService.StartMigrationAsync(request, _tenantAccessor.Context, ct);
+            var jobInfo = await _migrationService.StartMigrationAsync(
+                request, _tenantAccessor.Context, await HttpContext.CredentialMakerAsync(ct), ct);
             return AcceptedAtAction(nameof(GetStatus), new { jobId = jobInfo.Id }, jobInfo);
         }
         catch (MigrationAlreadyRunningException ex)
@@ -182,7 +205,7 @@ public class MigrationController : ControllerBase
         }
         catch (KeyNotFoundException)
         {
-            return NotFound($"Migration job {jobId} not found");
+            return Problem(detail: $"Migration job {jobId} not found", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
         }
     }
 
@@ -200,7 +223,7 @@ public class MigrationController : ControllerBase
         }
         catch (KeyNotFoundException)
         {
-            return NotFound($"Migration job {jobId} not found");
+            return Problem(detail: $"Migration job {jobId} not found", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
         }
     }
 
@@ -218,9 +241,9 @@ public class MigrationController : ControllerBase
     [HttpGet("pending-config")]
     [RemoteQuery]
     [ProducesResponseType(typeof(PendingMigrationConfig), StatusCodes.Status200OK)]
-    public ActionResult<PendingMigrationConfig> GetPendingConfig()
+    public async Task<ActionResult<PendingMigrationConfig>> GetPendingConfig()
     {
-        var config = _migrationService.GetPendingConfig();
+        var config = _migrationService.GetPendingConfig(await InstanceStanding.HeldByAsync(HttpContext));
         return Ok(config);
     }
 

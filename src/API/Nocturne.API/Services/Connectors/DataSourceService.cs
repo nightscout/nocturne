@@ -190,7 +190,7 @@ public class DataSourceService : IDataSourceService
                 result[key] = new TableStats(
                     existing.Count + add.Count,
                     existing.CountLast24H + add.CountLast24H,
-                    add.Latest > existing.Latest ? add.Latest : existing.Latest,
+                    TimeBounds.Later(add.Latest, existing.Latest),
                     add.Oldest.HasValue && (!existing.Oldest.HasValue || add.Oldest.Value < existing.Oldest.Value)
                         ? add.Oldest : existing.Oldest,
                     CombineHandles(existing.Handle, add.Handle));
@@ -418,7 +418,8 @@ public class DataSourceService : IDataSourceService
     }
 
     /// <inheritdoc />
-    public ConnectorCapabilities? GetConnectorCapabilities(string connectorId)
+    public async Task<ConnectorCapabilities?> GetConnectorCapabilitiesAsync(
+        string connectorId, bool readsConfiguration, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(connectorId))
         {
@@ -439,9 +440,10 @@ public class DataSourceService : IDataSourceService
                 .ToList()
                 ?? new List<string>(),
             SupportsHistoricalSync = registration.SupportsHistoricalSync,
-            MaxHistoricalDays = registration.MaxHistoricalDays > 0
-                ? registration.MaxHistoricalDays
-                : null,
+            HistoryReach = (readsConfiguration
+                    ? await _connectorConfiguration.GetHistoryReachAsync(connectorId, cancellationToken)
+                    : null)
+                ?? registration.HistoryReach,
             SupportsManualSync = registration.SupportsManualSync
         };
     }
@@ -498,6 +500,13 @@ public class DataSourceService : IDataSourceService
                 Category = UploaderCategory.AidSystem,
                 Icon = "iaps",
                 Url = "https://iaps.readthedocs.io",
+            },
+            new()
+            {
+                Id = "rockit",
+                Platform = UploaderPlatform.Mobile,
+                Category = UploaderCategory.AidSystem,
+                Icon = "device",
             },
             new()
             {
@@ -659,6 +668,14 @@ public class DataSourceService : IDataSourceService
             info.Category = "aid-system";
             info.Icon = "iaps";
             info.Description = "iAPS iOS AID System";
+        }
+        else if (lowerDevice.Contains("rockit"))
+        {
+            info.Name = "Rockit";
+            info.SourceType = "rockit";
+            info.Category = "aid-system";
+            info.Icon = "device";
+            info.Description = "Rockit AID System";
         }
         else if (lowerDevice.Contains("dexcom"))
         {
@@ -1190,9 +1207,10 @@ public class DataSourceService : IDataSourceService
         CancellationToken cancellationToken = default
     )
     {
-        var sgTimestamp = await _sensorGlucose.GetLatestTimestampAsync(dataSource, cancellationToken);
-        var mgTimestamp = await _meterGlucose.GetLatestTimestampAsync(dataSource, cancellationToken);
-        var calTimestamp = await _calibrations.GetLatestTimestampAsync(dataSource, cancellationToken);
+        var notAfter = DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime);
+        var sgTimestamp = await _sensorGlucose.GetLatestTimestampAsync(dataSource, notAfter, cancellationToken);
+        var mgTimestamp = await _meterGlucose.GetLatestTimestampAsync(dataSource, notAfter, cancellationToken);
+        var calTimestamp = await _calibrations.GetLatestTimestampAsync(dataSource, notAfter, cancellationToken);
 
         return new[] { sgTimestamp, mgTimestamp, calTimestamp }
             .Where(t => t.HasValue)

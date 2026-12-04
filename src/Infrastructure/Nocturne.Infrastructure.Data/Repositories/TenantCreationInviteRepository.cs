@@ -144,7 +144,11 @@ public class PlatformPolicyRepository(INocturneDbContextFactory contexts, TimePr
     /// switch to the value sent or to its own value, so the row lock orders two updates and neither
     /// writes back a switch it did not name.
     /// </remarks>
-    public virtual async Task<PlatformPolicy> UpdateAsync(PlatformPolicyUpdate update, CancellationToken ct)
+    public virtual async Task<PlatformPolicy> UpdateAsync(PlatformPolicyUpdate update, CancellationToken ct) =>
+        (await ChangeAsync(update, ct)).After;
+
+    /// <inheritdoc/>
+    public virtual async Task<PlatformPolicyChange> ChangeAsync(PlatformPolicyUpdate update, CancellationToken ct)
     {
         await using var db = await contexts.CreatePlatformAsync(ct);
         var now = time.GetUtcNow().UtcDateTime;
@@ -153,13 +157,17 @@ public class PlatformPolicyRepository(INocturneDbContextFactory contexts, TimePr
             await db.Database.ExecuteSqlAsync(
                 $"INSERT INTO platform_policy (id, allow_owner_slug_change, restrict_team_creation_to_admins) VALUES ({PlatformPolicyEntity.SingletonId}, false, false) ON CONFLICT (id) DO NOTHING",
                 token);
+            await db.Database.ExecuteSqlAsync(
+                $"SELECT 1 FROM platform_policy WHERE id = {PlatformPolicyEntity.SingletonId} FOR UPDATE", token);
+            var before = await ReadAsync(db, token);
             await db.PlatformPolicy
                 .Where(p => p.Id == PlatformPolicyEntity.SingletonId)
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(p => p.AllowOwnerSlugChange, p => update.AllowOwnerSlugChange ?? p.AllowOwnerSlugChange)
                     .SetProperty(p => p.RestrictTeamCreationToAdmins, p => update.RestrictTeamCreationToAdmins ?? p.RestrictTeamCreationToAdmins)
+                    .SetProperty(p => p.PeerPolicy, p => update.PeerPolicy ?? p.PeerPolicy)
                     .SetProperty(p => p.SysUpdatedAt, now), token);
-            return await ReadAsync(db, token);
+            return new PlatformPolicyChange(before, await ReadAsync(db, token));
         }, ct: ct);
     }
 
@@ -169,6 +177,6 @@ public class PlatformPolicyRepository(INocturneDbContextFactory contexts, TimePr
             .FirstOrDefaultAsync(p => p.Id == PlatformPolicyEntity.SingletonId, ct);
         return row is null
             ? new PlatformPolicy()
-            : new PlatformPolicy(row.AllowOwnerSlugChange, row.RestrictTeamCreationToAdmins);
+            : new PlatformPolicy(row.AllowOwnerSlugChange, row.RestrictTeamCreationToAdmins, row.PeerPolicy);
     }
 }

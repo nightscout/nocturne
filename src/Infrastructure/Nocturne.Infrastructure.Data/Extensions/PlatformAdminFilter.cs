@@ -5,8 +5,8 @@ using Nocturne.Infrastructure.Data.Entities;
 namespace Nocturne.Infrastructure.Data.Extensions;
 
 /// <summary>
-/// The one predicate for the subjects counted as the instance's platform admins: active, holding
-/// platform admin, and not a system subject.
+/// The one predicate for the subjects counted as the instance's platform admins: active accounts of
+/// this server that hold platform admin and are not system subjects.
 /// </summary>
 /// <remarks>
 /// A counted admin always satisfies <see cref="SubjectSignInState.IsActivePlatformAdmin"/>, which
@@ -17,9 +17,9 @@ public static class PlatformAdminFilter
 {
     internal const int LockClass = 0x504C_4144;
 
-    /// <summary>The active, non-system subjects that hold platform admin.</summary>
+    /// <summary>The active, non-system accounts of this server that hold platform admin.</summary>
     public static IQueryable<SubjectEntity> ActivePlatformAdmins(this IQueryable<SubjectEntity> subjects) =>
-        subjects.Where(s => s.IsPlatformAdmin && s.IsActive && !s.IsSystemSubject);
+        subjects.OfThisServer().Where(s => s.IsPlatformAdmin && s.IsActive && !s.IsSystemSubject);
 
     /// <summary>
     /// Takes the instance's platform-admin lock, then answers whether <paramref name="subjectId"/> is

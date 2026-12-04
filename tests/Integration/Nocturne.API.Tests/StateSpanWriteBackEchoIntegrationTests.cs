@@ -35,7 +35,7 @@ namespace Nocturne.API.Tests.Integration;
 /// under the key itself. Every pull runs over a treatment service that writes back to the same
 /// upstream, and must send it nothing.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class StateSpanWriteBackEchoIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
@@ -78,6 +78,7 @@ public class StateSpanWriteBackEchoIntegrationTests(ApiIntegrationTestFixture fi
             new HttpClient(upstream, disposeHandler: false),
             loader.Object,
             new NightscoutCircuitBreaker(),
+            scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
         var service = ActivatorUtilities.CreateInstance<TreatmentService>(scope.ServiceProvider, (IDataEventSink<Treatment>)sink);

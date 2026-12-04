@@ -8,10 +8,10 @@
       "name": "rule-1",
       "condition_type": "time_since_last_carb",
       "condition_params": {
+        "schema_version": 2,
         "operator": "<",
         "minutes": 60
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     }
   ],

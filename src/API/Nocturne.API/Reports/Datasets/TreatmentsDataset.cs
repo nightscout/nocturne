@@ -1,39 +1,87 @@
+using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using System.Globalization;
+using System.Runtime.Serialization;
 using System.Text;
+using System.Text.Json.Serialization;
+using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Contracts.Analytics;
-using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Reports.Datasets;
 
 /// <summary>
-/// The treatment records in the range, one row each, read from the repositories the Treatment Log
-/// reads (<c>TreatmentLogController</c>) and, for temp basals and overrides, the ones the dashboard
-/// chart draws them from. Every kind is a treatments.read category.
+/// A kind of treatment record the <c>treatments</c> dataset reads: the Treatment Log's kinds that are
+/// treatments (<see cref="Nocturne.Core.Models.TreatmentLogCategory"/>, without device events), the temp
+/// basals and overrides the dashboard chart draws, and BG checks, which are glucose and need glucose.read.
 /// </summary>
-internal sealed class TreatmentsDataset : IReportDataset
+[JsonConverter(typeof(JsonStringEnumConverter<ReportTreatmentType>))]
+internal enum ReportTreatmentType
+{
+    [EnumMember(Value = "bolus"), JsonStringEnumMemberName("bolus")]
+    Bolus,
+
+    [EnumMember(Value = "carbs"), JsonStringEnumMemberName("carbs")]
+    Carbs,
+
+    [EnumMember(Value = "temp_basal"), JsonStringEnumMemberName("temp_basal")]
+    TempBasal,
+
+    [EnumMember(Value = "note"), JsonStringEnumMemberName("note")]
+    Note,
+
+    [EnumMember(Value = "override"), JsonStringEnumMemberName("override")]
+    Override,
+
+    [EnumMember(Value = "basal_injection"), JsonStringEnumMemberName("basal_injection")]
+    BasalInjection,
+
+    [EnumMember(Value = "bg_check"), JsonStringEnumMemberName("bg_check")]
+    BgCheck,
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record TreatmentsParameters : ReportDatasetParameters
+{
+    public const string Name = "treatments";
+
+    [Description("The kinds to read: bolus, carbs, temp_basal, note, override, basal_injection, bg_check. Optional; default every kind.")]
+    public IReadOnlyList<ReportTreatmentType>? Types { get; init; }
+
+    [Description("Keep only carb entries of at least this many grams. Optional; the other kinds are not affected.")]
+    [Range(0, 1000)]
+    [DisplayName("Smallest carb entry (g)")]
+    public double? MinCarbs { get; init; }
+
+    [Description("Keep only boluses and long-acting injections of at least this many units. Optional; the other kinds are not affected.")]
+    [Range(0, 100)]
+    [DisplayName("Smallest insulin dose (U)")]
+    public double? MinInsulin { get; init; }
+}
+
+/// <summary>
+/// The treatment records in the range, one row each, read by the Treatment Log's read
+/// (<see cref="TreatmentRecordsReader"/>), which also reads the temp basals and overrides the dashboard chart draws.
+/// Every kind is a treatments.read category but BG checks, which need glucose.read.
+/// </summary>
+internal sealed class TreatmentsDataset : ReportDataset<TreatmentsParameters>
 {
     /// <summary>The most rows a panel carries; a range with more keeps its latest and says so.</summary>
     public const int Budget = 500;
 
-    /// <summary>The most records read per kind, as the Treatment Log reads.</summary>
-    internal const int RecordLimit = 10_000;
+    /// <summary>The most records read per kind: the Treatment Log's limit.</summary>
+    internal const int RecordLimit = TreatmentRecordsReader.RecordLimit;
 
     internal const int MaxDetailLength = 120;
 
-    public string Name => TreatmentsParameters.Name;
+    public override string Label => "Treatments";
 
-    public string Label => "Treatments";
+    public override string Description => "Boluses, carbs, temp basals, notes, overrides, long-acting injections and BG checks.";
 
-    public string Description => "Boluses, carbs, temp basals, notes, overrides, long-acting injections and BG checks.";
+    public override string RequiredScope => Scope.TreatmentsRead;
 
-    public Type ParametersType => typeof(TreatmentsParameters);
-
-    public string RequiredScope => Scope.TreatmentsRead;
-
-    public IReadOnlyList<ReportField> Fields { get; } =
+    public override IReadOnlyList<ReportField> Fields { get; } =
     [
         new("time", "Time", ReportFieldKind.Time, null, "When the record starts, Unix milliseconds."),
         new("type", "Type", ReportFieldKind.Category, null, "bolus, carbs, temp_basal, note, override, basal_injection or bg_check."),
@@ -53,26 +101,25 @@ internal sealed class TreatmentsDataset : IReportDataset
             "The bolus type, the temp basal's origin, the override's name, the insulin of an injection, or a note's text (cut to 120 characters)."),
     ];
 
-    public ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
+    public override ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
     {
         ReportMark.Markers => new ReportLayerBindings { X = "time", Y = ["insulin", "injectionUnits", "carbs", "bgCheck"] },
         ReportMark.Points or ReportMark.Bars => new ReportLayerBindings { X = "time", Y = ["insulin"] },
         _ => null,
     };
 
-    public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
 
-    public IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Markers, ReportMark.Points, ReportMark.Bars];
+    public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Markers, ReportMark.Points, ReportMark.Bars];
 
-    public TimeSpan DefaultRange => TimeSpan.FromHours(24);
+    public override TimeSpan DefaultRange => TimeSpan.FromHours(24);
 
-    public TimeSpan MaxRange => TimeSpan.FromDays(14);
+    public override TimeSpan MaxRange => TimeSpan.FromDays(14);
 
-    public int PointBudget => Budget;
+    public override int PointBudget => Budget;
 
-    public IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters)
+    public override IEnumerable<(string Field, string Message)> Validate(TreatmentsParameters p)
     {
-        var p = (TreatmentsParameters)parameters;
         if (p.Types is { Count: 0 })
             yield return ("types", "Pick at least one kind, or none for every kind.");
         if (p.MinCarbs is < 0 or > 1000)
@@ -111,26 +158,24 @@ internal sealed class TreatmentsDataset : IReportDataset
         return drawn.Count == 0 ? asked : asked.Where(drawn.Contains).ToHashSet();
     }
 
-    public string? ReadVariant(ReportReadShape shape)
+    public override string? ReadVariant(ReportReadShape shape)
     {
         var drawn = (shape.Fields ?? []).Where(KindsOfField.ContainsKey).Order(StringComparer.Ordinal).ToList();
         return drawn.Count == 0 && !shape.Whole ? null : $"{string.Join(',', drawn)}{(shape.Whole ? "|whole" : "")}";
     }
 
-    public async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(TreatmentsParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
-        var parameters = (TreatmentsParameters)request.Parameters;
         var kinds = request.Kind == ReportPanelKind.Chart ? KindsFor(Kinds(parameters), request.Fields) : Kinds(parameters);
-        var glucose = request.HasScope(Scope.GlucoseRead);
-        IReadOnlySet<ReportTreatmentType> read = glucose ? kinds : kinds.Where(k => k != ReportTreatmentType.BgCheck).ToHashSet();
-        var (records, limited) = await ReadAsync(request.Services, read, request.From.UtcDateTime, request.To.UtcDateTime, cancellationToken);
+        var (records, read, limited) = await ReadAsync(
+            request.Services, kinds, request.GrantedScopes, request.From.UtcDateTime, request.To.UtcDateTime, cancellationToken);
         var kept = Filter(records, parameters);
         var treatments = records.Count(r => r.Type != ReportTreatmentType.BgCheck);
         if (treatments > 0)
-            request.ReadLog.Record("treatments", treatments);
+            request.ReadLog.Record(ReportReadCategory.Treatments, treatments);
         if (records.Count > treatments)
-            request.ReadLog.Record("glucose", records.Count - treatments);
-        IReadOnlyList<ReportOmittedField> omitted = !glucose && kinds.Contains(ReportTreatmentType.BgCheck)
+            request.ReadLog.Record(ReportReadCategory.Glucose, records.Count - treatments);
+        IReadOnlyList<ReportOmittedField> omitted = kinds.Contains(ReportTreatmentType.BgCheck) && !read.Contains(ReportTreatmentType.BgCheck)
             ? [new ReportOmittedField("bgCheck", Scope.GlucoseRead)]
             : [];
 
@@ -169,39 +214,50 @@ internal sealed class TreatmentsDataset : IReportDataset
     internal static IReadOnlySet<ReportTreatmentType> Kinds(TreatmentsParameters parameters) =>
         (parameters.Types is { Count: > 0 } types ? types : Enum.GetValues<ReportTreatmentType>()).ToHashSet();
 
-    /// <summary>The records of <paramref name="kinds"/> from <paramref name="from"/> to <paramref name="to"/>, as rows before filtering.</summary>
-    /// <returns>The rows, and the kinds whose read stopped at <see cref="RecordLimit"/>, so their counts are of the latest records only.</returns>
-    internal static async Task<(List<Record> Rows, IReadOnlySet<ReportTreatmentType> Limited)> ReadAsync(
-        IServiceProvider services, IReadOnlySet<ReportTreatmentType> kinds, DateTime from, DateTime to, CancellationToken ct)
+    /// <summary>
+    /// The records of <paramref name="kinds"/> that <paramref name="granted"/> allows, from <paramref name="from"/> to
+    /// <paramref name="to"/>, as rows before filtering.
+    /// </summary>
+    /// <returns>
+    /// The rows; the kinds read; and the kinds whose read stopped at <see cref="RecordLimit"/>, so their counts are of
+    /// the latest records only.
+    /// </returns>
+    internal static async Task<(List<Record> Rows, IReadOnlySet<ReportTreatmentType> Read, IReadOnlySet<ReportTreatmentType> Limited)> ReadAsync(
+        IServiceProvider services, IReadOnlySet<ReportTreatmentType> kinds, IReadOnlySet<string> granted, DateTime from, DateTime to,
+        CancellationToken ct)
     {
-        var rows = new List<Record>();
-        if (kinds.Contains(ReportTreatmentType.Bolus))
-            rows.AddRange((await services.GetRequiredService<IBolusRepository>().GetAsync(from, to, null, null, RecordLimit, ct: ct))
-                .Select(b => new Record(b.Mills, ReportTreatmentType.Bolus, Insulin: b.Insulin, Automatic: b.Automatic, Detail: b.BolusType?.ToString())));
-        if (kinds.Contains(ReportTreatmentType.Carbs))
-            rows.AddRange((await services.GetRequiredService<ICarbIntakeRepository>().GetAsync(from, to, null, null, RecordLimit, ct: ct))
-                .Select(c => new Record(c.Mills, ReportTreatmentType.Carbs, Carbs: c.Carbs)));
-        if (kinds.Contains(ReportTreatmentType.TempBasal))
-            rows.AddRange((await services.GetRequiredService<ITempBasalRepository>().GetAsync(from, to, null, null, RecordLimit, ct: ct))
-                .Select(t => new Record(t.StartMills, ReportTreatmentType.TempBasal, Rate: t.Rate, DurationMinutes: Minutes(t.StartTimestamp, t.EndTimestamp),
-                    Detail: t.Origin.ToString())));
-        if (kinds.Contains(ReportTreatmentType.Note))
-            rows.AddRange((await services.GetRequiredService<INoteRepository>().GetAsync(from, to, null, null, RecordLimit, ct: ct))
-                .Select(n => new Record(n.Mills, ReportTreatmentType.Note, Detail: Cut(n.Text))));
-        if (kinds.Contains(ReportTreatmentType.Override))
-            rows.AddRange((await services.GetRequiredService<IStateSpanService>().GetStateSpansInCategoriesAsync(
-                    [StateSpanCategory.Override], null, from, to, null, null, RecordLimit, 0, true, ct))
-                .Select(s => new Record(s.StartMills, ReportTreatmentType.Override, DurationMinutes: Minutes(s.StartTimestamp, s.EndTimestamp),
-                    Detail: Cut(s.State))));
-        if (kinds.Contains(ReportTreatmentType.BasalInjection))
-            rows.AddRange((await services.GetRequiredService<IBasalInjectionRepository>().GetAsync(from, to, null, null, RecordLimit, 0, true, ct))
-                .Select(i => new Record(i.Mills, ReportTreatmentType.BasalInjection, Insulin: i.Units, Detail: Cut(i.InsulinContext?.InsulinName))));
-        if (kinds.Contains(ReportTreatmentType.BgCheck))
-            rows.AddRange((await services.GetRequiredService<IBGCheckRepository>().GetAsync(from, to, null, null, RecordLimit, 0, true, ct))
-                .Select(b => new Record(b.Mills, ReportTreatmentType.BgCheck, GlucoseMgdl: b.Mgdl, Detail: b.GlucoseType?.ToString())));
-        var limited = rows.GroupBy(r => r.Type).Where(g => g.Count() >= RecordLimit).Select(g => g.Key).ToHashSet();
-        return (rows, limited);
+        var records = await new TreatmentRecordsReader(services).ReadAsync(kinds.Select(KindOf), granted, from, to, ct);
+        List<Record> rows =
+        [
+            .. records.Boluses.Select(b => new Record(b.Mills, ReportTreatmentType.Bolus, Insulin: b.Insulin, Automatic: b.Automatic,
+                Detail: b.BolusType?.ToString())),
+            .. records.CarbIntakes.Select(c => new Record(c.Mills, ReportTreatmentType.Carbs, Carbs: c.Carbs)),
+            .. records.TempBasals.Select(t => new Record(t.StartMills, ReportTreatmentType.TempBasal, Rate: t.Rate,
+                DurationMinutes: Minutes(t.StartTimestamp, t.EndTimestamp), Detail: t.Origin.ToString())),
+            .. records.Notes.Select(n => new Record(n.Mills, ReportTreatmentType.Note, Detail: Cut(n.Text))),
+            .. records.Overrides.Select(s => new Record(s.StartMills, ReportTreatmentType.Override,
+                DurationMinutes: Minutes(s.StartTimestamp, s.EndTimestamp), Detail: Cut(s.State))),
+            .. records.BasalInjections.Select(i => new Record(i.Mills, ReportTreatmentType.BasalInjection, Insulin: i.Units,
+                Detail: Cut(i.InsulinContext?.InsulinName))),
+            .. records.BgChecks.Select(b => new Record(b.Mills, ReportTreatmentType.BgCheck, GlucoseMgdl: b.Mgdl, Detail: b.GlucoseType?.ToString())),
+        ];
+        return (rows,
+            kinds.Where(k => records.Read.Contains(KindOf(k))).ToHashSet(),
+            kinds.Where(k => records.Limited.Contains(KindOf(k))).ToHashSet());
     }
+
+    /// <summary>The reader's kind for a kind of row.</summary>
+    internal static TreatmentRecordKind KindOf(ReportTreatmentType type) => type switch
+    {
+        ReportTreatmentType.Bolus => TreatmentRecordKind.Bolus,
+        ReportTreatmentType.Carbs => TreatmentRecordKind.Carbs,
+        ReportTreatmentType.TempBasal => TreatmentRecordKind.TempBasal,
+        ReportTreatmentType.Note => TreatmentRecordKind.Note,
+        ReportTreatmentType.Override => TreatmentRecordKind.Override,
+        ReportTreatmentType.BasalInjection => TreatmentRecordKind.BasalInjection,
+        ReportTreatmentType.BgCheck => TreatmentRecordKind.BgCheck,
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
+    };
 
     /// <summary>The records the amount filters keep: each applies to its own kinds only.</summary>
     internal static List<Record> Filter(IEnumerable<Record> records, TreatmentsParameters parameters) =>

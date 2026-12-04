@@ -4,6 +4,7 @@
   page number in the `@page` footer, so a loose sheet can still be placed.
 -->
 <script lang="ts">
+  import { daysText } from "#lib/utils/count-phrases.svelte.js";
   import { onMount } from "svelte";
   import { getReportSubject } from "#lib/api/reports.remote.js";
   import { formatLocale, formatMediumDateRange, formatMediumDateTime } from "#lib/utils/formatting.js";
@@ -38,7 +39,7 @@
     if ("label" in period) return period.label;
     const days = dayCount(period.from, period.to);
     const range = formatMediumDateRange(startOfDay(period.from), endOfDay(period.to));
-    return days === 1 ? range : `${range} (${days} days)`;
+    return days === 1 ? range : `${range} (${daysText(days)})`;
   });
 
   let printedAt = $state(new Date());

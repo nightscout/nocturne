@@ -15,9 +15,11 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Health;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Repositories;
 
 namespace Nocturne.API.Services.Health.GoogleHealth;
 
@@ -311,7 +313,7 @@ public sealed class GoogleHealthService(
                 isHealthy: true,
                 ct: ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             logger.LogWarning(ex, "Google Health could not finish activating the stored grant of tenant {TenantId}", TenantId);
             await connectorConfigurations.UpdateHealthStateAsync(
@@ -334,8 +336,13 @@ public sealed class GoogleHealthService(
         {
             await sessions.ReleaseUnstoredAsync(CancellationToken.None);
         }
-        catch (Exception ex) when (StoreFailure.Is(ex) || ex is InvalidOperationException)
+        catch (Exception ex) when (StoreFailure.Is(ex) || ex is ConnectorStoreUnavailableException)
         {
+            logger.LogWarning(ex, "Google Health could not release the hold of tenant {TenantId} on an unstored grant", TenantId);
+        }
+        catch (GoogleHealthGrantHolderNotRecordedException ex)
+        {
+            // The unstored grant is revoked below whatever happens to the hold, and the sign-in keeps its own refusal.
             logger.LogWarning(ex, "Google Health could not release the hold of tenant {TenantId} on an unstored grant", TenantId);
         }
         account ??= await AccountOfUnstoredGrantAsync(token.AccessToken!);

@@ -60,7 +60,7 @@ public class UISettingsControllerSectionPatchTests
     }
 
     [Fact]
-    public async Task PatchFeatureSettings_WritesOnlyTheFeaturesRow()
+    public async Task PatchFeatureSettings_WritesOnlyTheFeaturesColumn()
     {
         var database = NewDatabase();
         var controller = NewController(database);
@@ -71,10 +71,10 @@ public class UISettingsControllerSectionPatchTests
         await controller.PatchFeatures("""{"display":{"focusHours":6}}""");
 
         var after = await Rows(database);
-        after.Keys.Except(before.Keys).Should().BeEquivalentTo(["ui:settings:features"]);
+        after.Keys.Except(before.Keys).Should().BeEquivalentTo([nameof(UISettingsEntity.Features)]);
         foreach (var (key, value) in before)
         {
-            after[key].Should().Be(value, $"{key} is not the features row");
+            after[key].Should().Be(value, $"{key} is not the features column");
         }
     }
 
@@ -175,14 +175,7 @@ public class UISettingsControllerSectionPatchTests
     public async Task AStoredRowThatDoesNotRead_LetsTheFaultEscapeForAnOrdinaryPatch(string stored)
     {
         var database = NewDatabase();
-        database.Settings.Add(
-            new SettingsEntity
-            {
-                Id = Guid.CreateVersion7(),
-                Key = "ui:settings:features",
-                Value = stored,
-                IsActive = true,
-            });
+        database.UISettings.Add(new UISettingsEntity { TenantId = database.TenantId, Features = stored });
         await database.SaveChangesAsync();
 
         var act = () => NewController(database).PatchFeatures("""{"trackerPills":{"enabled":false}}""");
@@ -192,6 +185,14 @@ public class UISettingsControllerSectionPatchTests
 
     private static int? StatusOf(IActionResult? result) => (result as ObjectResult)?.StatusCode;
 
-    private static async Task<Dictionary<string, string?>> Rows(NocturneDbContext db) =>
-        await db.Settings.AsNoTracking().ToDictionaryAsync(s => s.Key, s => s.Value);
+    /// <summary>The non-null JSON columns of the tenant's UI settings row, by property name.</summary>
+    private static async Task<Dictionary<string, string?>> Rows(NocturneDbContext db)
+    {
+        var row = await db.UISettings.AsNoTracking().SingleOrDefaultAsync();
+        return row == null
+            ? []
+            : typeof(UISettingsEntity).GetProperties()
+                .Where(p => p.PropertyType == typeof(string) && p.GetValue(row) != null)
+                .ToDictionary(p => p.Name, p => (string?)p.GetValue(row));
+    }
 }

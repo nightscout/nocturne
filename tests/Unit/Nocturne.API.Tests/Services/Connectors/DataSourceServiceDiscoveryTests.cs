@@ -215,6 +215,21 @@ public class DataSourceServiceDiscoveryTests : IDisposable
         info.Category.Should().Be("aid-system");
     }
 
+    [Theory]
+    [InlineData("rockit-phone")]
+    [InlineData("rockit-watch")]
+    public async Task Discovery_NamesARockitDeviceAsRockit(string device)
+    {
+        SeedSnapshot(DataSources.Rockit, device, DateTime.UtcNow, "Rockit");
+
+        var info = (await DiscoverAsync()).Should().ContainSingle(d => d.DeviceId == device).Subject;
+
+        info.Name.Should().Be("Rockit");
+        info.SourceType.Should().Be("rockit");
+        info.Category.Should().Be("aid-system");
+        info.Icon.Should().Be("device");
+    }
+
     [Fact]
     public async Task Discovery_NamesTheHandleTheEntryWasFoundUnder()
     {

@@ -97,6 +97,8 @@ public class SummaryParityTests : ParityTestBase
     public async Task GetSummary_WithTreatments_ReturnsSameShape()
     {
         await SeedEntrySequenceAsync(count: 10);
+        // A profile that sets the boluses' DIA, so both servers calculate the same insulin on board
+        await SeedProfileForTestAsync();
         var treatments = new[]
         {
             TestDataFactory.CreateTreatment(

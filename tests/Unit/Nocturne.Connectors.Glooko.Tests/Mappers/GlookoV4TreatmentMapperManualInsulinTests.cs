@@ -258,34 +258,50 @@ public class GlookoV4TreatmentMapperManualInsulinTests
 
     #endregion
 
-    #region ResolveInsulinContext — unknown insulin fallback
+    #region ResolveInsulinContext: an insulin Glooko does not name
 
-    [Fact]
-    public void MapV3ManualInsulin_UnknownInsulinName_FallsBackWithRawName()
+    [Theory]
+    [InlineData("Semglee", "Semglee")]
+    [InlineData("Insulin Glargine", "Insulin Glargine")]
+    [InlineData("Insulin Lispro", "Insulin Lispro")]
+    [InlineData("Humulin® N", "Humulin® N")]
+    [InlineData("Semglee®", "Semglee®")]
+    [InlineData("Custom", "Custom")]
+    [InlineData("Humalog Mix75/25", "Humalog Mix75/25")]
+    [InlineData("Humalog Mix 50/50", "Humalog Mix 50/50")]
+    [InlineData("Humalog®MIX75/25", "Humalog®MIX75/25")]
+    [InlineData("NovoLog Mix 70/30", "NovoLog Mix 70/30")]
+    [InlineData("Fiaspart", "Fiaspart")]
+    [InlineData("Lantusa", "Lantusa")]
+    public void MapV3ManualInsulin_AnInsulinNotInTheCatalog_KeepsItsNameWithNoCurve(string glookoName, string expectedName)
     {
-        var graphData = BuildGraphData(gkInsulinBasal: [
-            new GlookoV3InsulinDataPoint { X = 1714300000, Value = 10, Name = "SomeNewInsulin" }
-        ]);
+        var graphData = BuildGraphData(
+            gkInsulinBasal: [new GlookoV3InsulinDataPoint { X = 1714300000, Value = 10, Name = glookoName }],
+            gkInsulinBolus: [new GlookoV3InsulinDataPoint { X = 1714300000, Value = 3, Name = glookoName }]);
 
-        var (basalInjections, _) = _mapper.MapV3ManualInsulin(graphData);
+        var (basalInjections, boluses) = _mapper.MapV3ManualInsulin(graphData);
 
-        var context = basalInjections[0].InsulinContext!;
-        context.InsulinName.Should().Be("SomeNewInsulin");
-        context.PatientInsulinId.Should().Be(Guid.Empty);
-        // Should use long-acting defaults since primaryCategory is LongActing
-        context.Curve.Should().Be("bilinear");
+        foreach (var context in new[] { basalInjections[0].InsulinContext, boluses[0].InsulinContext })
+        {
+            context.Should().NotBeNull();
+            context!.InsulinName.Should().Be(expectedName);
+            context.Dia.Should().Be(0);
+            context.Peak.Should().Be(0);
+        }
+        boluses[0].InsulinType.Should().Be(glookoName);
     }
 
     [Fact]
-    public void MapV3ManualInsulin_NullInsulinName_FallsBackToUnknown()
+    public void MapV3ManualInsulin_NullInsulinName_HasNoInsulinContext()
     {
-        var graphData = BuildGraphData(gkInsulinBasal: [
-            new GlookoV3InsulinDataPoint { X = 1714300000, Value = 10, Name = null }
-        ]);
+        var graphData = BuildGraphData(
+            gkInsulinBasal: [new GlookoV3InsulinDataPoint { X = 1714300000, Value = 10, Name = null }],
+            gkInsulinBolus: [new GlookoV3InsulinDataPoint { X = 1714300000, Value = 3, Name = null }]);
 
-        var (basalInjections, _) = _mapper.MapV3ManualInsulin(graphData);
+        var (basalInjections, boluses) = _mapper.MapV3ManualInsulin(graphData);
 
-        basalInjections[0].InsulinContext!.InsulinName.Should().Be("Unknown");
+        basalInjections[0].InsulinContext.Should().BeNull();
+        boluses[0].InsulinContext.Should().BeNull();
     }
 
     #endregion
@@ -297,7 +313,19 @@ public class GlookoV4TreatmentMapperManualInsulinTests
     [InlineData("Levemir®", "Levemir (Insulin Detemir)", 18.0, 100)]
     [InlineData("Toujeo®", "Toujeo (Insulin Glargine)", 36.0, 300)]
     [InlineData("NovoRapid®", "NovoRapid (Insulin Aspart)", 4.0, 100)]
+    [InlineData("NovoRapid", "NovoRapid (Insulin Aspart)", 4.0, 100)]
+    [InlineData("Humalog", "Humalog (Insulin Lispro)", 4.0, 100)]
     [InlineData("Fiasp®", "Fiasp (Faster Aspart)", 3.5, 100)]
+    [InlineData("HumalogU200", "Humalog U200 (Insulin Lispro)", 4.0, 200)]
+    [InlineData("Humalog KwikPen", "Humalog (Insulin Lispro)", 4.0, 100)]
+    [InlineData("Tresiba U100", "Tresiba (Insulin Degludec)", 42.0, 100)]
+    [InlineData("Humulin R", "Humulin R (Regular)", 5.0, 100)]
+    [InlineData("Humulin R U-500", "Humulin R U500 (Regular)", 5.0, 500)]
+    [InlineData("Humalog U-200 KwikPen", "Humalog U200 (Insulin Lispro)", 4.0, 200)]
+    [InlineData("HUMALOGU200", "Humalog U200 (Insulin Lispro)", 4.0, 200)]
+    [InlineData("HumalogU10", "Humalog U10 (Insulin Lispro)", 4.0, 10)]
+    [InlineData("NovoRapidU40", "NovoRapid U40 (Insulin Aspart)", 4.0, 40)]
+    [InlineData("HumalogU200KwikPen", "Humalog U200 (Insulin Lispro)", 4.0, 200)]
     public void MapV3ManualInsulin_KnownInsulins_MatchCorrectly(
         string glookoName, string expectedCatalogName, double expectedDia, int expectedConcentration)
     {

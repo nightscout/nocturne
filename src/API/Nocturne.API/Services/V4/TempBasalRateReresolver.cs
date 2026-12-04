@@ -3,6 +3,7 @@ using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.V4;
@@ -190,13 +191,11 @@ internal sealed class TempBasalRateReresolver(
 
             current = current with
             {
-                To = current.To is null || window.To is null ? null : Max(current.To.Value, window.To.Value),
+                To = current.To is null || window.To is null ? null : TimeBounds.Later(current.To.Value, window.To.Value),
             };
         }
 
         if (current is not null)
             yield return current;
     }
-
-    private static DateTime Max(DateTime a, DateTime b) => a > b ? a : b;
 }

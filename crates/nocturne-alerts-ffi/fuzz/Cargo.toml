@@ -128,3 +128,17 @@ path = "fuzz_targets/ffi_tracker_close_elapsed_hysteresis.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "ffi_tracker_act"
+path = "fuzz_targets/ffi_tracker_act.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ffi_snooze_policy"
+path = "fuzz_targets/ffi_snooze_policy.rs"
+test = false
+doc = false
+bench = false

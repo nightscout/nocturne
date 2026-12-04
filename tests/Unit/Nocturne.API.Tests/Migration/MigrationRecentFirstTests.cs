@@ -18,6 +18,8 @@ public class MigrationRecentFirstTests
     private static readonly DateTimeOffset Start = new(2026, 3, 4, 5, 6, 7, TimeSpan.Zero);
     private static readonly DateTimeOffset Split = Start - MigrationJob.RecentSpan;
 
+    private const string RefusalMessage = "Nocturne did not send a request.";
+
     /// <summary>A Nightscout that honours the date filter on entries and treatments, and records what was asked.</summary>
     private sealed class DatedNightscout(
         IReadOnlyList<DateTimeOffset> entries,
@@ -30,6 +32,13 @@ public class MigrationRecentFirstTests
 
         /// <summary>The treatments request, counted from 1, at which the host stops answering; 0 for never.</summary>
         public int UnreachableFromTreatmentsRequest { get; init; }
+
+        /// <summary>
+        /// What the treatments request from <see cref="UnreachableFromTreatmentsRequest"/> on throws:
+        /// a transport failure when null, else a request Nocturne did not send, whose refusal is
+        /// final when true.
+        /// </summary>
+        public bool? RefusalIsFinal { get; init; }
 
         private int _treatmentRequests;
 
@@ -45,7 +54,9 @@ public class MigrationRecentFirstTests
                 && UnreachableFromTreatmentsRequest > 0
                 && ++_treatmentRequests >= UnreachableFromTreatmentsRequest)
             {
-                throw new HttpRequestException("connection refused");
+                throw RefusalIsFinal is { } isFinal
+                    ? new Nocturne.Infrastructure.Outbound.OutboundRefusedException(RefusalMessage, isFinal)
+                    : new HttpRequestException("connection refused");
             }
 
             return Task.FromResult(uri.AbsolutePath switch
@@ -222,6 +233,32 @@ public class MigrationRecentFirstTests
         status.CollectionProgress["devicestatus"].FailureReason.Should()
             .Be("The older history was not imported because the connection to Nightscout had already failed.");
         status.ErrorMessage.Should().NotContain("not attempted");
+    }
+
+    /// <summary>
+    /// A final refusal says Nocturne stopped the request. A name that did not resolve is refused
+    /// too, but may resolve later, so it reads as the connection failing.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "The older history was not imported because Nocturne had already stopped a request to Nightscout.")]
+    [InlineData(false, "The older history was not imported because the connection to Nightscout had already failed.")]
+    public async Task A_request_not_sent_in_the_older_history_names_what_each_collection_is_missing(
+        bool isFinal, string laterReason)
+    {
+        var handler = new DatedNightscout(
+            entries: [Start.AddDays(-1), Start.AddDays(-400)],
+            treatments: [Start.AddDays(-2), Start.AddDays(-300)])
+        {
+            UnreachableFromTreatmentsRequest = 2,
+            RefusalIsFinal = isFinal,
+        };
+
+        await using var provider = MigrationJobHarness.BuildProvider(handler);
+        var status = await RunAsync(provider, ["entries", "treatments", "devicestatus"]);
+
+        status.State.Should().Be(MigrationJobState.Completed);
+        status.CollectionProgress["treatments"].FailureReason.Should().Be(RefusalMessage);
+        status.CollectionProgress["devicestatus"].FailureReason.Should().Be(laterReason);
     }
 
     [Fact]

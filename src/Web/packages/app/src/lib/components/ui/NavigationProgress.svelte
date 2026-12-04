@@ -51,4 +51,13 @@
 		from { opacity: 1; }
 		to { opacity: 0; }
 	}
+	@media (prefers-reduced-motion: reduce) {
+		.navigating .bar {
+			width: 80%;
+			animation: none;
+		}
+		.completing .bar {
+			transition: none;
+		}
+	}
 </style>

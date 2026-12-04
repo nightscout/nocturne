@@ -8,11 +8,11 @@
       "name": "rule-1",
       "condition_type": "pump_state",
       "condition_params": {
+        "schema_version": 2,
         "mode": "Suspended",
         "is_active": true,
         "for_minutes": null
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -20,11 +20,11 @@
       "name": "rule-2",
       "condition_type": "pump_state",
       "condition_params": {
+        "schema_version": 2,
         "mode": "Automatic",
         "is_active": true,
         "for_minutes": null
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -32,11 +32,11 @@
       "name": "rule-3",
       "condition_type": "pump_state",
       "condition_params": {
+        "schema_version": 2,
         "mode": "Manual",
         "is_active": true,
         "for_minutes": null
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -44,11 +44,11 @@
       "name": "rule-4",
       "condition_type": "pump_state",
       "condition_params": {
+        "schema_version": 2,
         "mode": "Manual",
         "is_active": false,
         "for_minutes": null
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -56,11 +56,11 @@
       "name": "rule-5",
       "condition_type": "pump_state",
       "condition_params": {
+        "schema_version": 2,
         "mode": "Suspended",
         "is_active": false,
         "for_minutes": null
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     }
   ],

@@ -6,8 +6,9 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// <summary>
 /// Carries a tenant's connector-configuration change to that connector's poller, which makes the
 /// tenant's job ledger row due a minute after the write, so the change is read on that run rather
-/// than at the end of the tenant's interval or park. It is the cache-invalidation hook the configuration service already
-/// calls on every write, so the write paths need no second plumbing.
+/// than at the end of the tenant's interval or park, and a finished row (a tenant with no configuration
+/// stored before the write) is read at all. It is the cache-invalidation hook the configuration service
+/// already calls on every write, so the write paths need no second plumbing.
 /// </summary>
 public sealed class ConnectorPollerNudge : IConnectorCacheInvalidator
 {

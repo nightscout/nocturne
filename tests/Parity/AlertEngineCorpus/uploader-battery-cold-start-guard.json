@@ -8,10 +8,10 @@
       "name": "rule-1",
       "condition_type": "uploader_battery",
       "condition_params": {
-        "operator": "\u003E=",
+        "schema_version": 2,
+        "operator": ">=",
         "value": 0
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     }
   ],

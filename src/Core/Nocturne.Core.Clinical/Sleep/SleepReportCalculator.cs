@@ -485,16 +485,16 @@ public static class SleepReportCalculator
         {
             var minNightWeek = nightsByWeek.Keys.Min();
             var maxNightWeek = nightsByWeek.Keys.Max();
-            if (minNightWeek < firstWeek) firstWeek = minNightWeek;
-            if (maxNightWeek > lastWeek)  lastWeek  = maxNightWeek;
+            firstWeek = TimeBounds.Earlier(minNightWeek, firstWeek);
+            lastWeek = TimeBounds.Later(maxNightWeek, lastWeek);
         }
 
         var weeks = new List<SleepWeekSummary>();
         for (var weekStart = firstWeek; weekStart <= lastWeek; weekStart = weekStart.AddDays(7))
         {
             var weekEnd      = weekStart.AddDays(6);
-            var overlapStart = weekStart > rangeStart ? weekStart : rangeStart;
-            var overlapEnd   = weekEnd   < rangeEnd   ? weekEnd   : rangeEnd;
+            var overlapStart = TimeBounds.Later(weekStart, rangeStart);
+            var overlapEnd   = TimeBounds.Earlier(weekEnd, rangeEnd);
             var overlapDays  = overlapEnd >= overlapStart ? (int)(overlapEnd - overlapStart).TotalDays + 1 : 0;
             var weekNights   = nightsByWeek.TryGetValue(weekStart, out var list) ? list : [];
 

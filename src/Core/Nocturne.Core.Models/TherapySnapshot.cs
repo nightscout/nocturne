@@ -1,26 +1,25 @@
 using System.Text;
-using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models;
 
 /// <summary>
 /// Frozen, request-scoped snapshot of a tenant's therapy state for a single profile segment.
-/// Captures DIA, schedules, CCP adjustment, and timezone so per-tick chart-data
-/// computations can resolve sensitivity / carb ratio / basal rate via in-memory lookup
-/// instead of awaiting four nested async calls per evaluation.
+/// Captures DIA, the sensitivity and carb ratio schedules, CCP adjustment, and timezone so per-tick
+/// chart-data computations can resolve sensitivity and carb ratio via in-memory lookup instead of
+/// awaiting nested async calls per evaluation. The scheduled basal is not held here: every reader
+/// takes it from <c>IBasalSegmentService</c>.
 /// </summary>
 /// <remarks>
 /// <para>
-/// CCP scaling direction matches the per-resolver behavior:
-/// basal forward (<c>value × pct ÷ 100</c>),
-/// sensitivity / carb ratio inverse (<c>value × 100 ÷ pct</c>).
+/// CCP scales sensitivity and carb ratio inversely (<c>value × 100 ÷ pct</c>), as the per-instant
+/// resolvers do.
 /// </para>
 /// <para>
 /// Schedule entries are sorted once at construction so each lookup is a forward
 /// scan with no allocation. A null entry list means "no schedule loaded for this
-/// segment" and the caller-supplied default applies without CCP scaling, matching
-/// the early-return branches in the legacy resolvers.
+/// segment": sensitivity and carb ratio fall back to their defaults without CCP scaling,
+/// matching the early-return branches in the legacy resolvers.
 /// </para>
 /// <para>
 /// CCP is conveyed via primitives (<see cref="CcpPercentage"/> nullable, <see cref="CcpTimeshiftMs"/> long).
@@ -32,24 +31,19 @@ public sealed class TherapySnapshot
 {
     public const double DefaultSensitivity = 50.0;
     public const double DefaultCarbRatio = 30.0;
-    public const double DefaultBasalRate = 1.0;
-    public const double DefaultDia = 3.0;
-    public const int DefaultPeakMinutes = 75;
     public const double DefaultCarbsPerHour = 30.0;
 
     private readonly IReadOnlyList<TimedValue>? _sensitivityEntries;
     private readonly IReadOnlyList<TimedValue>? _carbRatioEntries;
-    private readonly IReadOnlyList<TimedValue>? _basalEntries;
 
     public TherapySnapshot(
-        double dia,
+        double? dia,
         double carbsPerHour,
         TimeZoneInfo? timezone,
         double? ccpPercentage,
         long ccpTimeshiftMs,
         IEnumerable<ScheduleEntry>? sensitivityEntries,
-        IEnumerable<ScheduleEntry>? carbRatioEntries,
-        IEnumerable<ScheduleEntry>? basalEntries
+        IEnumerable<ScheduleEntry>? carbRatioEntries
     )
     {
         Dia = dia;
@@ -59,7 +53,6 @@ public sealed class TherapySnapshot
         CcpTimeshiftMs = ccpTimeshiftMs;
         _sensitivityEntries = Sorted(sensitivityEntries);
         _carbRatioEntries = Sorted(carbRatioEntries);
-        _basalEntries = Sorted(basalEntries);
     }
 
     private readonly record struct TimedValue(int Seconds, double Value);
@@ -70,8 +63,8 @@ public sealed class TherapySnapshot
             .OrderBy(e => e.Seconds)
             .ToList();
 
-    /// <summary>Duration of Insulin Action (hours).</summary>
-    public double Dia { get; }
+    /// <summary>Duration of Insulin Action (hours); null when nothing sets one.</summary>
+    public double? Dia { get; }
 
     /// <summary>Carb absorption rate (g/hr). Profile-level constant; no schedule variation.</summary>
     public double CarbsPerHour { get; }
@@ -97,44 +90,19 @@ public sealed class TherapySnapshot
             ? DefaultCarbRatio
             : ApplyInverseCcp(LookupAt(_carbRatioEntries, ShiftedSecondsFromMidnight(timeMills)) ?? DefaultCarbRatio);
 
-    /// <summary>Returns the scheduled basal rate (U/hr) at the given time.</summary>
-    public double BasalRateAt(long timeMills) =>
-        _basalEntries is null
-            ? DefaultBasalRate
-            : ApplyForwardCcp(LookupAt(_basalEntries, ShiftedSecondsFromMidnight(timeMills)) ?? DefaultBasalRate);
-
-    /// <summary>
-    /// The scheduled basal rate over <c>[fromMills, toMills)</c> as segments, each holding the rate
-    /// <see cref="BasalRateAt"/> reads at every instant inside it.
-    /// </summary>
-    public IEnumerable<BasalSegment> BasalSegments(long fromMills, long toMills) =>
-        _basalEntries is null
-            ? [new BasalSegment(fromMills, toMills, DefaultBasalRate, DefaultBasalRate, "")]
-            : BasalCalculator.BuildSegments(
-                new BasalWindow(fromMills, toMills),
-                [new ScheduleAssignment(
-                    fromMills,
-                    toMills,
-                    "",
-                    [.. _basalEntries.Select(e => new ScheduleEntry { TimeAsSeconds = e.Seconds, Value = e.Value })],
-                    CcpPercentage is { } pct && pct > 0 ? pct : 100,
-                    CcpTimeshiftMs,
-                    Timezone?.Id)]);
-
     /// <summary>
     /// Appends everything a lookup on this snapshot reads to <paramref name="sb"/>, so two snapshots
     /// that append the same text answer every lookup alike.
     /// </summary>
     public void AppendFingerprint(StringBuilder sb)
     {
-        sb.Append(Dia).Append(':')
+        sb.Append(Dia?.ToString() ?? "~").Append(':')
             .Append(CarbsPerHour).Append(':')
             .Append(Timezone?.Id ?? "~").Append(':')
             .Append(CcpPercentage?.ToString() ?? "~").Append(':')
             .Append(CcpTimeshiftMs);
         AppendEntries(sb, 's', _sensitivityEntries);
         AppendEntries(sb, 'c', _carbRatioEntries);
-        AppendEntries(sb, 'b', _basalEntries);
     }
 
     private static void AppendEntries(StringBuilder sb, char schedule, IReadOnlyList<TimedValue>? entries)
@@ -162,9 +130,6 @@ public sealed class TherapySnapshot
 
     private double ApplyInverseCcp(double value) =>
         CcpPercentage is { } pct && pct > 0 ? value * 100.0 / pct : value;
-
-    private double ApplyForwardCcp(double value) =>
-        CcpPercentage is { } pct && pct > 0 ? value * pct / 100.0 : value;
 }
 
 /// <summary>
@@ -194,10 +159,6 @@ public sealed class TherapyTimeline
     }
 
     public IReadOnlyList<TherapySegment> Segments => _segments;
-
-    /// <summary>The scheduled basal rate over the whole timeline; see <see cref="TherapySnapshot.BasalSegments"/>.</summary>
-    public IEnumerable<BasalSegment> BasalSegments() =>
-        _segments.SelectMany(s => s.Snapshot.BasalSegments(s.StartMills, s.EndMills));
 
     /// <summary>
     /// Returns the snapshot active at <paramref name="timeMills"/>.

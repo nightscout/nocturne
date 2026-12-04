@@ -14,7 +14,7 @@ namespace Nocturne.API.Tests.Integration;
 /// The span read a treatment create keys served-shaped ids by, against PostgreSQL: it reads fifty ids
 /// per statement in each span table, however many ids the batch carries.
 /// </summary>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class StateSpanTreatmentIdReadsTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)

@@ -37,16 +37,11 @@ dotnet build
 # does when cargo is installed:
 cd crates && cargo build --release -p nocturne-alerts-ffi
 
-# Run unit tests (excludes integration/performance)
-dotnet test --filter "Category!=Integration&Category!=Performance"
+# Run tests: only the ones near your change, always through the gate (see Testing)
+scripts/test-gate.sh dotnet tests/Unit/Nocturne.API.Tests "FullyQualifiedName~EntryServiceTests"
+scripts/test-gate.sh web-changed
 
-# Run a single test class
-dotnet test --filter "FullyQualifiedName~EntryServiceTests"
-
-# Run integration tests (requires Docker; Testcontainers starts what each suite needs)
-dotnet test --filter "Category=Integration"
-
-# End-to-end suite: production images in docker compose, vitest API + Playwright web specs
+# End-to-end suite (CI only for agents): production images in docker compose, vitest API + Playwright web specs
 cd e2e && pnpm install && pnpm e2e     # build changed images, up, run all, down
 cd e2e && pnpm e2e:up                  # leave the stack up; prints URL, token, connection string
 cd e2e && pnpm e2e:upgrade             # latest release -> this checkout on one database
@@ -67,7 +62,7 @@ curl -X POST http://localhost:1610/api/v4/dev-only/admin/seed-tenant \
 
 # Seeded sample data stays live: in run mode the API continues each seed's simulation every
 # minute (readings, treatments, loop status, heart rate, steps, sleep, device changes). The seed
-# records its timeline in the tenant's settings (`sample-data:timeline`); a tenant seeded
+# records its timeline in the tenant's `sample_data_timelines` row; a tenant seeded
 # before that existed stays frozen until re-seeded. Turn it off to keep data as seeded:
 Dev__LiveSampleData=false aspire start
 
@@ -281,21 +276,36 @@ Know what it actually checks before trusting it:
   red. Widen the migration to the idiom, not the guard to the migration.
 - **Shapes it cannot see**, which review has to catch: `CREATE TABLE IF NOT
   EXISTS` naming a table that already exists, which spoofs the new-table
-  exemption; an unnamed `CREATE UNIQUE INDEX ON …`; a primary key added by raw SQL
-  `ADD CONSTRAINT … PRIMARY KEY`, since only the `AddPrimaryKey` builder call is
-  matched — the rule above is deliberately broader than the guard; and a cleanup
-  that cannot run, e.g. wrapped in `IF false`.
-- **Most of its detection paths redden nothing if they break.** Only the
+  exemption; an unnamed `CREATE UNIQUE INDEX ON …`; and a cleanup that cannot run,
+  e.g. wrapped in `IF false`.
+- **Two of its detection paths redden nothing if they break.** Only the
   `ConcurrentIndexBuilder.BuildUnique` path fires on a live migration the guard
   judges. The fluent `unique: true` `CreateIndex` fires only on a table created in
   the same migration (`AddJobLedger`), which is exempt, and raw-SQL `CREATE UNIQUE
-  INDEX`, `AddUniqueConstraint`/`AddPrimaryKey` and `ALTER TABLE … ADD CONSTRAINT …
-  UNIQUE` have no live example in an `Up` since the baseline. Breaking any of those
-  regexes leaves the suite green. Treat them as unexercised.
+  INDEX` has no live example in an `Up` since the baseline. Breaking either regex
+  leaves the suite green. Treat them as unexercised. The key-constraint shapes are
+  pinned by the self-tests of `ConcurrentIndexBuildGuardTests`, and the raw
+  `ADD CONSTRAINT … PRIMARY KEY USING INDEX` also by
+  `TheGuardSeesTheKeyConstraintsOfARealMigration`, which reads it off a real migration.
 - **A concurrent unique index goes through `ConcurrentIndexBuilder.BuildUnique`**
   (`ConcurrentIndexBuildGuardTests` forbids writing `CREATE UNIQUE INDEX CONCURRENTLY` in a
   migration). The guard reads its table off the `ON <table>` in the definition, and
   `TheGuardSeesAConcurrentUniqueBuild` keeps that pattern from silently stopping to match.
+- **An index on a table the migration did not create goes through `ConcurrentIndexBuilder.Build`**,
+  replacing the `CreateIndex` that `dotnet ef migrations add` generates, which blocks writes for the
+  whole build. `ConcurrentIndexBuildGuardTests` fails a plain `CreateIndex` or a named raw
+  `CREATE INDEX` on one; a migration that shipped before the guard is named in its allowlist. It
+  does not see an unnamed `CREATE INDEX ON …`, or SQL that `Up` takes from outside its own body.
+- **A unique or primary key constraint on a table the migration did not create goes through
+  `ConcurrentIndexBuilder.BuildUnique`, then `ADD CONSTRAINT … USING INDEX`.** The direct forms
+  (`AddUniqueConstraint`, `AddPrimaryKey`, raw `ADD CONSTRAINT … UNIQUE (…)` or `PRIMARY KEY (…)`)
+  build their own index under an `ACCESS EXCLUSIVE` lock that blocks reads too.
+  `ConcurrentIndexBuildGuardTests` fails them, with the created-table exemption and no allowlist,
+  since no migration since the baseline needs one. Both guards read the constraint shapes from
+  `MigrationSourceFiles.KeyConstraintsIn`, which also reads each clause of a multi-clause `ALTER TABLE`
+  and a column added with `UNIQUE` or `PRIMARY KEY`. It does not see an `ADD CONSTRAINT … EXCLUDE`,
+  which builds an index and has no `USING INDEX` form, a clause that follows a `;` inside its
+  statement, or a key after a comma inside a literal or a quoted name (`DEFAULT 'a,b' UNIQUE`). It reads a key word in a column default (`DEFAULT 'UNIQUE'`) as a key.
 
 An index whose table it cannot read off the call — an interpolated `{table}` hole,
 or a loop variable — is reported rather than skipped, so the multi-table loop the
@@ -536,10 +546,17 @@ Design notes:
 - **xUnit** + **FluentAssertions** + **Moq**
 - Tests mirror source structure: `tests/Unit/Nocturne.{Project}.Tests/`
 - `[Trait("Category", "Integration")]` for integration tests
-- Integration tests use `WebApplicationFactory` (see `ApiFactory`) and one shared Testcontainers
-  Postgres per test process (`tests/Shared/.../SharedPostgres.cs`, migrated once, cloned per fixture)
+- Integration tests use `WebApplicationFactory` (see `ApiFactory`) and `SharedPostgres`
+  (`tests/Shared/.../SharedPostgres.cs`, migrated once, cloned per fixture): one Testcontainers
+  Postgres per test process, or, with `NOCTURNE_TEST_PG` set, databases of the process's own on
+  that server
 - `e2e/` runs the production images in docker compose with vitest and Playwright specs; see
-  `tests/README.md`. No test starts Aspire.
+  `tests/README.md`. No test starts Aspire. It runs in CI only.
+
+### Running tests locally
+
+Run tests only through `scripts/test-gate.sh`, and only the tests near your change: see "Running
+tests locally" in `AGENTS.md`.
 
 ## Web Frontend
 

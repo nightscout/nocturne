@@ -129,6 +129,7 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
             }
         }
 
+        var blocked = await db.GetStoredSyncKeyBlocksAsync(entities, ct);
         var stored = new List<(TEntity Row, TEntity Sent)>(entities.Count);
         var unmatched = new List<TEntity>();
         foreach (var entity in entities)
@@ -143,6 +144,9 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
 
                 continue;
             }
+
+            if (entity.SyncKey() is { } heldKey && blocked.Contains(heldKey))
+                continue;
 
             unmatched.Add(entity);
         }
@@ -168,9 +172,14 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
             }
         }
 
+        var blockedIds = await db.HeldKeysAsync<TEntity>(
+            RecreationBlockKind.Id, unmatched.Where(e => !byId.ContainsKey(e.Id)).Select(e => e.Id.ToString()), ct);
         var toInsert = new List<TEntity>();
         foreach (var entity in unmatched)
         {
+            if (blockedIds.Contains(entity.Id.ToString()))
+                continue;
+
             if (!byId.TryGetValue(entity.Id, out var existing))
             {
                 toInsert.Add(entity);
@@ -186,12 +195,28 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
             stored.Add((existing, entity));
         }
 
-        if (toInsert.Count > 0)
-            await Set(db).AddRangeAsync(toInsert, ct);
-        if (hidden.Count == 0)
-            await db.SaveChangesAsync(ct);
+        if (toInsert.Count > 0 && ArrayInsertScope.IsOpen)
+        {
+            // One transaction, as the single save it replaces: the array insert sends a statement a chunk.
+            await db.ExecuteInTransactionAsync(
+                async token =>
+                {
+                    await db.InsertByArraysAsync(toInsert, token);
+                    await db.SaveChangesAsync(token);
+                    return toInsert;
+                },
+                (inserted, token) => db.AnyLandedAsync(inserted, token),
+                ct: ct);
+        }
         else
-            await db.WriteWithHistoryClampLiftedAsync(async token => await db.SaveChangesAsync(token), ct);
+        {
+            if (toInsert.Count > 0)
+                await Set(db).AddRangeAsync(toInsert, ct);
+            if (hidden.Count == 0)
+                await db.SaveChangesAsync(ct);
+            else
+                await db.WriteWithHistoryClampLiftedAsync(async token => await db.SaveChangesAsync(token), ct);
+        }
 
         return stored.Select(s => hidden.Contains(s.Row) ? AnswerHiddenRow(ToDomain(s.Row), ToDomain(s.Sent)) : ToDomain(s.Row)).ToList();
     }

@@ -1,84 +1,81 @@
-using FluentAssertions;
+using System.Reflection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Controllers.V4.TenantAdmin;
 using Nocturne.Core.Models.Authorization;
-using Nocturne.Infrastructure.Data.Repositories;
-using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
+using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Tests.Controllers.V4.TenantAdmin;
 
 [Trait("Category", "Unit")]
-public class SubjectAdminControllerTests : IDisposable
+public sealed class SubjectAdminControllerTests
 {
-    private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqliteWithTenant(Guid.CreateVersion7());
+    private readonly Mock<ISubjectRepository> _subjects = new();
 
-    public void Dispose() => _db.Dispose();
-
-    private SubjectRepository Subjects() =>
-        new(new TestNocturneDbContextFactory(_db.CreateContext()), AccountLinkRoutes.Off);
-
-    private SubjectAdminController Controller() =>
-        new(Subjects()) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
-
-    private async Task<Guid> AdminAsync(string name, bool active, bool system = false)
+    private SubjectAdminController Controller() => new(_subjects.Object)
     {
-        var id = await Subjects().CreateAsync(new NewSubject(name, IsActive: active, IsSystemSubject: system), CancellationToken.None);
-        await Subjects().GrantPlatformAdminAsync([id], CancellationToken.None);
+        ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+    };
+
+    private Guid Arrange(bool isPlatformAdmin, SubjectChange update, SubjectKind kind = SubjectKind.Local)
+    {
+        var id = Guid.CreateVersion7();
+        _subjects.Setup(s => s.GetAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(new SubjectRecord(
+            id, "admin", "admin", null, null, null, true, false, false, kind, isPlatformAdmin, "approved", null, null,
+            null, null, DateTime.UtcNow, DateTime.UtcNow, null, []));
+        _subjects.Setup(s => s.UpdateAsync(id, It.IsAny<SubjectEdit>(), It.IsAny<CancellationToken>())).ReturnsAsync(update);
         return id;
     }
 
     [Fact]
-    public async Task The_last_active_admin_cannot_be_demoted_while_another_admin_is_inactive()
+    public async Task Demoting_the_last_active_platform_admin_is_a_409_carrying_last_platform_admin()
     {
-        var last = await AdminAsync("Last", active: true);
-        await AdminAsync("Deactivated", active: false);
+        var id = Arrange(isPlatformAdmin: true, new SubjectChange.LastActivePlatformAdmin());
 
-        var result = await Controller().SetPlatformAdmin(last, new SetPlatformAdminRequest(false));
+        var result = await Controller().SetPlatformAdmin(id, new SetPlatformAdminRequest(false));
 
-        result.Should().BeOfType<ConflictObjectResult>();
-        (await Subjects().GetAsync(last, CancellationToken.None))!.IsPlatformAdmin.Should().BeTrue();
+        result.ShouldBeProblem(StatusCodes.Status409Conflict, "last_platform_admin");
     }
 
     [Fact]
-    public async Task An_inactive_admin_can_be_demoted_while_one_active_admin_remains()
+    public async Task Demoting_one_of_several_platform_admins_is_allowed()
     {
-        var active = await AdminAsync("Active", active: true);
-        var deactivated = await AdminAsync("Deactivated", active: false);
+        var id = Arrange(isPlatformAdmin: true, new SubjectChange.Changed());
 
-        var result = await Controller().SetPlatformAdmin(deactivated, new SetPlatformAdminRequest(false));
+        var result = await Controller().SetPlatformAdmin(id, new SetPlatformAdminRequest(false));
 
         result.Should().BeOfType<NoContentResult>();
-        (await Subjects().GetAsync(deactivated, CancellationToken.None))!.IsPlatformAdmin.Should().BeFalse();
-        (await Subjects().GetAsync(active, CancellationToken.None))!.IsPlatformAdmin.Should().BeTrue();
+        _subjects.Verify(s => s.UpdateAsync(id, It.Is<SubjectEdit>(e => e.IsPlatformAdmin == false), It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    [Fact]
-    public async Task An_active_admin_can_be_demoted_while_another_active_admin_remains()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_remote_account_is_not_found_and_its_flag_is_not_written(bool isPlatformAdmin)
     {
-        var first = await AdminAsync("First", active: true);
-        await AdminAsync("Second", active: true);
+        var id = Arrange(isPlatformAdmin: false, new SubjectChange.Changed(), SubjectKind.Remote);
 
-        var result = await Controller().SetPlatformAdmin(first, new SetPlatformAdminRequest(false));
+        var result = await Controller().SetPlatformAdmin(id, new SetPlatformAdminRequest(isPlatformAdmin));
 
-        result.Should().BeOfType<NoContentResult>();
-        (await Subjects().GetAsync(first, CancellationToken.None))!.IsPlatformAdmin.Should().BeFalse();
+        result.Should().BeOfType<NotFoundResult>();
+        _subjects.Verify(s => s.UpdateAsync(It.IsAny<Guid>(), It.IsAny<SubjectEdit>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    [Fact]
-    public async Task A_system_subject_can_be_demoted_while_one_person_admin_remains()
-    {
-        var person = await AdminAsync("Person", active: true);
-        var system = await AdminAsync("System", active: true, system: true);
+    private static MethodInfo SetPlatformAdminAction =>
+        typeof(SubjectAdminController).GetMethod(nameof(SubjectAdminController.SetPlatformAdmin))!;
 
-        (await Controller().SetPlatformAdmin(system, new SetPlatformAdminRequest(false))).Should().BeOfType<NoContentResult>();
-        (await Controller().SetPlatformAdmin(person, new SetPlatformAdminRequest(false))).Should().BeOfType<ConflictObjectResult>();
+    [Fact]
+    public void SetPlatformAdmin_is_a_remote_command()
+    {
+        SetPlatformAdminAction.GetCustomAttribute<RemoteCommandAttribute>().Should().NotBeNull();
     }
 
-    [Fact]
-    public async Task An_unknown_subject_is_not_found()
+    [Theory]
+    [InlineData(StatusCodes.Status404NotFound)]
+    [InlineData(StatusCodes.Status409Conflict)]
+    public void SetPlatformAdmin_declares_its_refusals_as_problem_details(int status)
     {
-        (await Controller().SetPlatformAdmin(Guid.CreateVersion7(), new SetPlatformAdminRequest(true))).Should().BeOfType<NotFoundResult>();
+        SetPlatformAdminAction.GetCustomAttributes<ProducesResponseTypeAttribute>()
+            .Should().Contain(a => a.StatusCode == status && a.Type == typeof(ProblemDetails));
     }
 }

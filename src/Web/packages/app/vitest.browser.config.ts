@@ -3,6 +3,14 @@ import { svelte, vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import { playwright } from "@vitest/browser-playwright";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vitest/config";
+import { exclude } from "./coverage-sources.js";
+
+// Vite retries a busy port but rethrows EACCES, which Windows answers for a port in a range it
+// excludes, so a local run can name a port it knows is free (scripts/test-gate.sh does).
+const browserApiPort = Number.parseInt(
+  process.env.VITEST_BROWSER_API_PORT ?? "",
+  10
+);
 
 export default defineConfig({
   plugins: [
@@ -27,7 +35,7 @@ export default defineConfig({
     setupFiles: ["vitest-browser-svelte", "./vitest.browser.setup.ts"],
     // Two pages finish as fast as the default one-per-core here; the Vite server is the bottleneck.
     maxWorkers: 2,
-    // Off unless asked for (`--coverage`); CI collects it for the PR coverage report. No `include`:
+    // Off unless asked for (`--coverage`); CI collects it on main for the coverage trend. No `include`:
     // only files the browser loaded are reported, since the unit suite's report already lists every
     // source file (untested ones at zero) and instrumenting the rest here doubles time and memory.
     coverage: {
@@ -36,7 +44,9 @@ export default defineConfig({
       allowExternal: true,
       reporter: ["text-summary", "json-summary", "cobertura"],
       reportsDirectory: "coverage/browser",
-      exclude: ["src/**/*.test.ts", "src/**/*.test.svelte", "src/**/test-stubs/**", "src/lib/api/generated/**", "src/**/*.generated.*", "**/node_modules/**", "**/.svelte-kit/**", "**/vendor/**"],
+      exclude: [...exclude, "**/node_modules/**", "**/.svelte-kit/**", "**/vendor/**"],
+      // A shard with a failing test still writes its report, so main's merged figure stays whole.
+      reportOnFailure: true,
     },
     browser: {
       enabled: true,
@@ -44,6 +54,9 @@ export default defineConfig({
       // Always headless: the default follows process.env.CI and opens a visible window locally.
       headless: true,
       instances: [{ browser: "chromium" }],
+      ...(Number.isInteger(browserApiPort)
+        ? { api: { port: browserApiPort } }
+        : {}),
     },
     alias: {
       // Before `$app/env`, which would otherwise match them as a prefix.

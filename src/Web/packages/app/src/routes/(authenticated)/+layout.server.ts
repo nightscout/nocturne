@@ -7,6 +7,7 @@ import { SHARE_UNAVAILABLE_PATH } from "#lib/share-host.js";
 import { toIsoString } from "#lib/utils/api-date.js";
 import { toTenantSwitcherTargets, type TenantSwitcherTarget } from "#lib/utils/tenant-host.js";
 import { autoLoginEndpoint, autoLoginRedirect } from "#lib/server/auto-login.js";
+import { signInAddress } from "#lib/navigation/sign-in-address.js";
 import { PILL_ROWS_COOKIE, parsePillRows } from "#lib/components/status-pills/pill-rows.js";
 import { SIDEBAR_COOKIE_NAME } from "#lib/components/ui/sidebar/constants.js";
 
@@ -155,11 +156,11 @@ export const load: LayoutServerLoad = async ({ locals, cookies, url, untrack, pa
   if (!locals.isAuthenticated || !locals.user) {
     if (!publicViewAllowed) {
       const returnUrl = pathname + search;
-      const endpoint = autoLoginEndpoint(status?.isDemo, locals.isShareHost);
+      const endpoint = autoLoginEndpoint(status, locals.isShareHost);
       throw redirect(
         303,
         (endpoint && autoLoginRedirect(endpoint, returnUrl, origin)) ??
-          `/auth/login?returnUrl=${encodeURIComponent(returnUrl)}`
+          signInAddress(returnUrl)
       );
     }
   }
@@ -181,6 +182,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies, url, untrack, pa
 
   const isDemo = status?.isDemo ?? false;
   const nextResetAt = toIsoString(status?.nextResetAt);
+  const nextVisitorResetAt = toIsoString(status?.nextVisitorResetAt);
 
   const showBackupSignInPrompt = !tenantless && !isDemo && (await backupSignInPrompt);
   const resolvedTenantTargets = await tenantTargets;
@@ -200,6 +202,8 @@ export const load: LayoutServerLoad = async ({ locals, cookies, url, untrack, pa
     tenantTargets: resolvedTenantTargets,
     isDemo,
     nextResetAt,
+    nextVisitorResetAt,
+    demoKind: status?.demoKind ?? null,
     onboardingComplete,
     pillRows: parsePillRows(cookies.get(PILL_ROWS_COOKIE)),
     // The sidebar records its own open state in this cookie; reading it back here is what makes a

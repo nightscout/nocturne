@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 // The page opens on the current month, so the data is dated in it.
@@ -8,6 +8,13 @@ const now = new Date();
 const year = now.getFullYear();
 const month = now.getMonth();
 const date = `${year}-${String(month + 1).padStart(2, "0")}-01`;
+
+const sensorChange = {
+  id: "sensor-change-1",
+  definitionId: "sensor-change",
+  definitionName: "Sensor change",
+  startedAt: new Date(year, month, 1, 12).toISOString(),
+};
 
 const punchCard = {
   months: [
@@ -36,7 +43,7 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
 
 vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
   getDefinitions: () => remoteQuery(() => []),
-  getActiveInstances: () => remoteQuery(() => []),
+  getActiveInstances: () => remoteQuery(() => [sensorChange]),
   getInstanceHistory: () => remoteQuery(() => []),
   completeInstance: remoteCommand(() => Promise.resolve()),
 }));
@@ -54,21 +61,95 @@ describe("calendar page", () => {
     await expect.element(page.getByText("80.0%")).toBeVisible();
   });
 
-  it.each([360, 412])("fits the seven days of a week in %ipx", async (width) => {
-    const original = [window.innerWidth, window.innerHeight] as const;
-    await page.viewport(width, 800);
-    try {
-      const { container } = render(CalendarPage, {});
+  it.each([360, 412])(
+    "fits the seven days of a week in %ipx",
+    async (width) => {
+      const original = [window.innerWidth, window.innerHeight] as const;
+      await page.viewport(width, 800);
+      try {
+        render(CalendarPage, {});
 
-      await expect.element(page.getByText("Avg TIR")).toBeVisible();
-      const firstWeek = container.querySelector(".grid-rows-6")?.firstElementChild;
-      const cells = [...(firstWeek?.children ?? [])];
-      expect(cells).toHaveLength(7);
-      const rightEdge = Math.max(...cells.map((cell) => cell.getBoundingClientRect().right));
-      expect(rightEdge).toBeLessThanOrEqual(width);
-      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
-    } finally {
-      await page.viewport(original[0], original[1]);
+        await expect.element(page.getByText("Avg TIR")).toBeVisible();
+        const week = page.getByTestId("calendar-week").first();
+        await expect.element(week).toBeVisible();
+        const cells = [...week.element().children];
+        expect(cells).toHaveLength(7);
+        const rightEdge = Math.max(
+          ...cells.map((cell) => cell.getBoundingClientRect().right)
+        );
+        expect(rightEdge).toBeLessThanOrEqual(width);
+        expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+      } finally {
+        await page.viewport(original[0], original[1]);
+      }
     }
-  });
+  );
+
+  describe.each(["tir", "profile"])(
+    "sticky header in the %s view",
+    (viewMode) => {
+      const original = [window.innerWidth, window.innerHeight] as const;
+
+      async function renderScrollable() {
+        localStorage.setItem("calendar-view-mode", viewMode);
+        await page.viewport(800, 300);
+        render(CalendarPage, {});
+        await expect.element(page.getByText("Avg TIR")).toBeVisible();
+        await expect
+          .element(page.getByRole("radio", { name: viewMode === "tir" ? "TIR" : "Profile" }))
+          .toHaveAttribute("aria-checked", "true");
+        const dayNumber = page
+          .getByText("1", { exact: true })
+          .first()
+          .element();
+        const trackerIcon = page.getByTitle("Sensor change").element();
+        const header = page
+          .getByRole("heading", { name: "Calendar" })
+          .element()
+          .closest(".sticky");
+        if (!header) throw new Error("the calendar header is not sticky");
+        return { dayNumber, trackerIcon, header };
+      }
+
+      function centre(element: Element) {
+        const rect = element.getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      }
+
+      function topmostAt(element: Element) {
+        const { x, y } = centre(element);
+        return document.elementFromPoint(x, y);
+      }
+
+      afterEach(async () => {
+        localStorage.removeItem("calendar-view-mode");
+        await page.viewport(original[0], original[1]);
+      });
+
+      it("draws the day number and tracker icon above their sparkline", async () => {
+        const { dayNumber, trackerIcon } = await renderScrollable();
+
+        expect(topmostAt(dayNumber)).toBe(dayNumber);
+        expect(trackerIcon.contains(topmostAt(trackerIcon))).toBe(true);
+      });
+
+      it("draws the header above the day number and tracker icon it scrolls over", async () => {
+        const { dayNumber, trackerIcon, header } = await renderScrollable();
+        const headerHeight = header.getBoundingClientRect().height;
+        expect(document.documentElement.scrollHeight).toBeGreaterThan(
+          window.innerHeight
+        );
+
+        window.scrollTo(
+          0,
+          window.scrollY + centre(dayNumber).y - headerHeight / 2
+        );
+
+        expect(centre(dayNumber).y).toBeLessThan(headerHeight);
+        expect(centre(trackerIcon).y).toBeLessThan(headerHeight);
+        expect(header.contains(topmostAt(dayNumber))).toBe(true);
+        expect(header.contains(topmostAt(trackerIcon))).toBe(true);
+      });
+    }
+  );
 });

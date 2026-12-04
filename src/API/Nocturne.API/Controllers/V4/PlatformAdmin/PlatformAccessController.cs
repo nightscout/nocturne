@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Multitenancy;
 using Nocturne.Core.Contracts.Auth;
@@ -67,7 +68,7 @@ public class PlatformAccessController(
     public async Task<IActionResult> Access([FromQuery] string? tenant, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(tenant))
-            return Problem(detail: "No tenant slug was given.", statusCode: StatusCodes.Status400BadRequest, title: "Bad Request");
+            return this.BadRequestProblem("No tenant slug was given.");
 
         var auth = HttpContext.GetAuthContext();
 

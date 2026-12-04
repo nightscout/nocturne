@@ -81,6 +81,20 @@ public static class KnownOAuthClients
         },
         new()
         {
+            // One id for both apps: the Android applicationId and the iOS bundle id's base (a
+            // build may add a suffix to the bundle id). No public homepage or logo yet.
+            SoftwareId = "app.rockit.aid",
+            DisplayName = "Rockit",
+            RedirectUris = ["app.rockit.aid://oauth/callback"],
+            TypicalScopes =
+            [
+                Scope.GlucoseReadWrite,
+                Scope.TreatmentsReadWrite,
+                Scope.DevicesReadWrite,
+            ],
+        },
+        new()
+        {
             // The classic self-hosted Nightscout server (cgm-remote-monitor) acting as a
             // read-only follower of a Nocturne tenant. "Nightscout" is the server, not a
             // distinct client app, so the id is rooted on the cgm-remote-monitor repo.

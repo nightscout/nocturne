@@ -2,7 +2,6 @@ using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Connectors.CareLink.Models;
 using Nocturne.Connectors.CareLink.Utilities;
 using Nocturne.Connectors.Core.Utilities;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using BolusType = Nocturne.Core.Models.V4.BolusType;
@@ -16,7 +15,7 @@ namespace Nocturne.Connectors.CareLink.Mappers;
 /// </summary>
 /// <remarks>
 /// Pure functions. The caller computes <c>pumpOffsetMs</c> once per sync via
-/// <see cref="CareLinkTimestampParser.CalculatePumpOffsetMs"/> and every marker timestamp is parsed
+/// <see cref="CareLinkPumpOffset.Resolve"/> and every marker timestamp is parsed
 /// against it, mirroring <see cref="CareLinkSensorGlucoseMapper"/>. Dedup keys are built from stable
 /// fields only (never the array <c>index</c>, which is position-dependent and reshuffles per sync).
 /// </remarks>
@@ -29,9 +28,15 @@ public static class CareLinkTreatmentMapper
     private const string AutoBasalMarker = "AUTO_BASAL_DELIVERY";
     private const string Autocorrection = "AUTOCORRECTION";
 
-    // Fallback span (minutes) for the most-recent auto-basal micro-dose, which has no following
-    // marker to bound its end. The pump delivers an auto-basal roughly every 5 minutes.
+    /// <summary>The SmartGuard cycle an auto-basal micro-dose is delivered over, in minutes.</summary>
     private const int DefaultAutoBasalIntervalMinutes = 5;
+
+    /// <summary>
+    /// The longest gap to the next auto-basal that still ends this one there: a SmartGuard cycle and
+    /// a minute of drift. A longer gap holds cycles with no auto-basal marker (manual mode, a suspend,
+    /// lost contact), so the delivery keeps its own cycle and no temp basal covers the gap.
+    /// </summary>
+    private const int MaxAutoBasalIntervalMinutes = DefaultAutoBasalIntervalMinutes + 1;
 
     public static List<Bolus> MapBoluses(CareLinkData data, double pumpOffsetMs)
     {
@@ -120,7 +125,7 @@ public static class CareLinkTreatmentMapper
         var deviceName = DeviceName(data);
 
         // Resolve each marker's timestamp up front and order chronologically so each micro-bolus
-        // can be bounded by the next one's start.
+        // can be bounded by the next one's start when that falls within its cycle.
         var basals = data.Markers
             .Where(m => IsType(m, AutoBasalMarker))
             .Select(m => (Marker: m, Timestamp: CareLinkTimestampParser.ParseSgTimestamp(m.DateTime, pumpOffsetMs)))
@@ -135,10 +140,10 @@ public static class CareLinkTreatmentMapper
             var (marker, timestamp) = basals[i];
             var start = timestamp!.Value;
             var next = i + 1 < basals.Count ? basals[i + 1].Timestamp!.Value : (DateTime?)null;
-
-            var intervalMinutes = next.HasValue
-                ? Math.Max((next.Value - start).TotalMinutes, 1)
-                : DefaultAutoBasalIntervalMinutes;
+            var end = next is { } following && (following - start).TotalMinutes <= MaxAutoBasalIntervalMinutes
+                ? following
+                : start.AddMinutes(DefaultAutoBasalIntervalMinutes);
+            var intervalMinutes = Math.Max((end - start).TotalMinutes, 1);
 
             // bolusAmount is the units delivered over the interval; express as an hourly rate.
             var rate = (marker.BolusAmount ?? 0) * 60.0 / intervalMinutes;
@@ -147,7 +152,7 @@ public static class CareLinkTreatmentMapper
             results.Add(new TempBasal
             {
                 StartTimestamp = start,
-                EndTimestamp = next ?? start.AddMinutes(DefaultAutoBasalIntervalMinutes),
+                EndTimestamp = end,
                 Device = deviceName,
                 Rate = rate,
                 Origin = TempBasalOrigin.Algorithm,

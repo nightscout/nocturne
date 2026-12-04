@@ -35,33 +35,23 @@ public class RecordDatasetPostgresTests(RecordDatasetPostgresTests.Database data
     private static readonly string[] Scopes =
         [Scope.GlucoseRead, Scope.AlertsRead, Scope.SleepRead, Scope.TherapyRead, Scope.HeartRateRead];
 
-    public sealed class Database : IAsyncLifetime
+    public sealed class Database() : MigratedDatabase("report_records")
     {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
         /// <summary>Two tenants seeded alike, so a read that crossed tenants would count each row twice.</summary>
         public Guid Tenant { get; private set; }
         public Guid Other { get; private set; }
         public DateTimeOffset Now { get; private set; }
 
-        public async Task InitializeAsync()
+        public override async Task InitializeAsync()
         {
-            var db = await SharedPostgres.CreateMigratedDatabaseAsync("report_records");
-            AppConnectionString = db.AppConnectionString;
-            MigratorConnectionString = db.MigratorConnectionString;
+            await base.InitializeAsync();
             Now = DateTimeOffset.UtcNow;
             Tenant = await SeedTenantAsync();
             Other = await SeedTenantAsync();
         }
 
-        public Task DisposeAsync() => Task.CompletedTask;
-
         public DbContextOptions<NocturneDbContext> Options =>
-            new DbContextOptionsBuilder<NocturneDbContext>()
-                .UseNpgsql(AppConnectionString)
-                .AddInterceptors(new TenantConnectionInterceptor())
-                .Options;
+            TestContexts.Options(AppConnectionString);
 
         private async Task<Guid> SeedTenantAsync()
         {
@@ -69,14 +59,7 @@ public class RecordDatasetPostgresTests(RecordDatasetPostgresTests.Database data
             await using (var conn = new NpgsqlConnection(MigratorConnectionString))
             {
                 await conn.OpenAsync();
-                await using var cmd = conn.CreateCommand();
-                cmd.CommandText = """
-                    INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                    VALUES (@id, @slug, 'report-records-test', true, now(), now())
-                    """;
-                cmd.Parameters.AddWithValue("id", tenant);
-                cmd.Parameters.AddWithValue("slug", $"report-records-{tenant:N}");
-                await cmd.ExecuteNonQueryAsync();
+                await conn.SeedTenantAsync(tenant, $"report-records-{tenant:N}", "report-records-test");
             }
 
             var now = Now.UtcDateTime;
@@ -249,8 +232,12 @@ public class RecordDatasetPostgresTests(RecordDatasetPostgresTests.Database data
     /// <summary>One read of <paramref name="dataset"/> over [<paramref name="from"/>, <paramref name="to"/>) for <paramref name="tenant"/>, as <paramref name="reader"/>.</summary>
     private async Task<ReportDatasetOutput> RunAsync(
         IReportDataset dataset, ReportDatasetParameters parameters, Guid tenant, ICategoryReadContext? reader, DateTimeOffset from, DateTimeOffset to,
-        TimeZoneInfo? zone = null, bool whole = false)
+        TimeZoneInfo? zone = null, bool whole = false, ReportPanelKind kind = ReportPanelKind.Chart, bool compressionLowDetection = true)
     {
+        var settings = new Moq.Mock<Nocturne.Core.Contracts.Profiles.IUISettingsService>();
+        var configuration = new Nocturne.Core.Models.Configuration.UISettingsConfiguration();
+        configuration.DataQuality.CompressionLowDetection.Enabled = compressionLowDetection;
+        settings.Setup(s => s.GetSettingsAsync(Moq.It.IsAny<CancellationToken>())).ReturnsAsync(configuration);
         var seed = new NocturneDbContext(database.Options) { TenantId = tenant }.ReadingFrom(reader: reader);
         var factory = seed.AsFactory();
         await using var services = new ServiceCollection().AddSingleton(factory)
@@ -258,11 +245,12 @@ public class RecordDatasetPostgresTests(RecordDatasetPostgresTests.Database data
             .AddSingleton<Nocturne.Core.Contracts.Alerts.IDndWindowRepository>(new DndWindowRepository(factory))
             .AddSingleton<Nocturne.Core.Contracts.Repositories.ISleepSessionRepository>(new SleepSessionRepository(factory))
             .AddSingleton<Nocturne.Core.Contracts.Repositories.ITrackerRepository>(new TrackerRepository(factory))
+            .AddSingleton(settings.Object)
             .AddSingleton<Nocturne.Core.Contracts.Repositories.IBodyWeightRepository>(
                 new Nocturne.Infrastructure.Data.Repositories.Health.BodyWeightRepository(factory, TimeProvider.System))
             .BuildServiceProvider();
         var output = await dataset.RunAsync(
-            new ReportDatasetRequest(parameters, ReportPanelKind.Chart, from, to, false, new HashSet<string>([.. Scopes, Scope.DevicesRead]),
+            new ReportDatasetRequest(parameters, kind, from, to, false, new HashSet<string>([.. Scopes, Scope.DevicesRead]),
                 services, new ReportReadLog(), HistoryClamped: reader?.IsHistoryClamped == true, Now: to, Zone: zone ?? TimeZoneInfo.Utc, Whole: whole),
             CancellationToken.None);
         await seed.DisposeAsync();
@@ -276,14 +264,7 @@ public class RecordDatasetPostgresTests(RecordDatasetPostgresTests.Database data
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
         {
             await conn.OpenAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                VALUES (@id, @slug, 'report-records-more', true, now(), now())
-                """;
-            cmd.Parameters.AddWithValue("id", tenant);
-            cmd.Parameters.AddWithValue("slug", $"report-records-{tenant:N}");
-            await cmd.ExecuteNonQueryAsync();
+            await conn.SeedTenantAsync(tenant, $"report-records-{tenant:N}", "report-records-more");
         }
         if (seed is not null)
         {
@@ -316,6 +297,45 @@ public class RecordDatasetPostgresTests(RecordDatasetPostgresTests.Database data
         output.Rows[0]["start"].Should().Be(Mills(start), "the read keeps the start of the range");
         output.Rows[^1]["start"].Should().Be(Mills(start.AddMinutes(1_999)));
         output.CutNote.Should().Be($"Only the first 2000 alarms are shown, to {ReportFacts.Instant(start.AddMinutes(1_999), new ReportClock(TimeZoneInfo.Utc))}.");
+    }
+
+    [Fact]
+    public async Task Nocturne_alerts_per_day_count_the_alerts_raised_in_the_range_without_notices_or_test_fires()
+    {
+        var (from, to) = (database.Now.AddMinutes(1).AddDays(-7), database.Now.AddMinutes(1));
+
+        var owner = await RunAsync(new AlertInstancesDataset(), new AlertInstancesParameters(), database.Tenant, null, from, to, kind: ReportPanelKind.StatTiles);
+        var share = await RunAsync(new AlertInstancesDataset(), new AlertInstancesParameters(), database.Tenant, Share(), from, to, kind: ReportPanelKind.StatTiles);
+
+        owner.Rows.Should().ContainSingle().Which["alertsPerDay"].Should().Be(0.4, "three alerts in seven days, not the other tenant's");
+        owner.Sentence.Should().Be("Nocturne alerts: 0.4 a day, 3 alerts in 7 days.");
+        share.Rows[0]["alertsPerDay"].Should().Be(0.4, "alerts are shared under alerts.read");
+    }
+
+    [Fact]
+    public async Task A_period_with_no_alert_raised_reads_none_a_day()
+    {
+        var empty = await TenantAsync();
+
+        var output = await RunAsync(new AlertInstancesDataset(), new AlertInstancesParameters(), empty, null,
+            database.Now.AddDays(-7), database.Now, kind: ReportPanelKind.StatTiles);
+
+        output.Rows[0]["alertsPerDay"].Should().Be(0.0);
+    }
+
+    [Fact]
+    public async Task Compression_lows_per_day_count_those_that_start_in_the_range_and_were_not_dismissed()
+    {
+        var (from, to) = (database.Now.AddMinutes(1).AddDays(-7), database.Now.AddMinutes(1));
+
+        var owner = await RunAsync(new CompressionLowsDataset(), new CompressionLowsParameters(), database.Tenant, null, from, to, kind: ReportPanelKind.StatTiles);
+        var off = await RunAsync(new CompressionLowsDataset(), new CompressionLowsParameters(), database.Tenant, null, from, to,
+            kind: ReportPanelKind.StatTiles, compressionLowDetection: false);
+
+        owner.Rows.Should().ContainSingle().Which["compressionLowsPerDay"].Should().Be(0.14, "one of the two, as the other was dismissed, in seven days");
+        owner.Sentence.Should().Be("Compression lows: 0.14 a day, 1 compression low in 7 days.");
+        off.Rows[0]["compressionLowsPerDay"].Should().BeNull("a night detection does not look at finds none");
+        off.Sentence.Should().Be("Compression lows per day are not shown: compression low detection is turned off.");
     }
 
     [Fact]
@@ -435,14 +455,7 @@ public class RecordDatasetPostgresTests(RecordDatasetPostgresTests.Database data
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
         {
             await conn.OpenAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                VALUES (@id, @slug, 'report-records-empty', true, now(), now())
-                """;
-            cmd.Parameters.AddWithValue("id", empty);
-            cmd.Parameters.AddWithValue("slug", $"report-records-{empty:N}");
-            await cmd.ExecuteNonQueryAsync();
+            await conn.SeedTenantAsync(empty, $"report-records-{empty:N}", "report-records-empty");
         }
 
         foreach (var name in Names)

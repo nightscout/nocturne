@@ -1,4 +1,5 @@
 using Nocturne.Core.Models;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Infrastructure;
 
@@ -15,14 +16,10 @@ public class TrackerRestoreGuardTests
     [Fact]
     public void OnlyTheMapperRestoresATrackerDefinition()
     {
-        var root = RepositoryRoot();
-        var separator = Path.DirectorySeparatorChar;
-
-        var callers = Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
-            .Where(path => !path.Contains($"{separator}obj{separator}") && !path.Contains($"{separator}bin{separator}"))
-            .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
-            .Where(path => path != Mapper && path != Declaration)
-            .Where(path => File.ReadAllText(Path.Combine(root, path)).Contains("TrackerDefinition.Restore(", StringComparison.Ordinal))
+        var callers = RepoSources.Src
+            .Where(file => file.Path != Mapper && file.Path != Declaration)
+            .Where(file => file.Text.Contains("TrackerDefinition.Restore(", StringComparison.Ordinal))
+            .Select(file => file.Path)
             .ToList();
 
         callers.Should().BeEmpty("a stored definition is restored unchecked, and only the mapper may do it");
@@ -31,21 +28,6 @@ public class TrackerRestoreGuardTests
     [Fact]
     public void TheMapperStillRestoresDefinitions()
     {
-        File.ReadAllText(Path.Combine(RepositoryRoot(), Mapper)).Should().Contain("TrackerDefinition.Restore(");
-    }
-
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-
-        while (directory is not null)
-        {
-            if (Directory.Exists(Path.Combine(directory.FullName, "tests", "Unit")))
-                return directory.FullName;
-
-            directory = directory.Parent;
-        }
-
-        throw new DirectoryNotFoundException($"No tests/Unit directory above {AppContext.BaseDirectory}.");
+        File.ReadAllText(Path.Combine(RepoTree.Root, Mapper)).Should().Contain("TrackerDefinition.Restore(");
     }
 }

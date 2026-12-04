@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "name": "refused-without-an-open-excursion",
+  "description": "with no state, and again once the excursion has closed, every action is refused and the tracker is left as it was",
+  "steps": [
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:00:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:00:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 30
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:00:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      }
+    },
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:01:00Z",
+      "condition_met": true
+    },
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:02:00Z",
+      "condition_met": false
+    },
+    {
+      "call": "tracker_close_elapsed_hysteresis",
+      "now": "2026-01-05T12:03:00Z"
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:04:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:04:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 30
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:04:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      }
+    }
+  ]
+}

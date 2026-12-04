@@ -118,10 +118,8 @@ internal static class LoopAnalysisDatasetRun
         return !response.NarrowerThanHistoryWindow || response.PrimaryRange is not { } range
             ? "This token reads only the last 24 hours, so the analysis covers that window and has no comparison."
             : "This token reads only the last 24 hours, so the analysis covers only the part of the range in that window, "
-                + $"{ReportFacts.Window(Utc(range.From), Utc(range.To), clock)}, and has no comparison.";
+                + $"{ReportFacts.Window(ReportTime.Utc(range.From), ReportTime.Utc(range.To), clock)}, and has no comparison.";
     }
-
-    private static DateTimeOffset Utc(DateTime at) => new(DateTime.SpecifyKind(at, DateTimeKind.Utc));
 
     /// <summary>The scope that withholds a series from a caller; the first one when several do.</summary>
     public static string ScopeOf(LoopAnalysisSeries series) => series switch

@@ -1,8 +1,6 @@
 using Microsoft.EntityFrameworkCore;
-using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Alerts;
-using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -10,37 +8,9 @@ using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Alerts;
 
-/// <summary>Who is recording that they saw an alarm. <see cref="Label"/> is kept as it was then.</summary>
-public sealed record AlertReceiptActor(AlertReceiptActorKind Kind, Guid Id, string? Label = null)
-{
-    /// <summary>
-    /// The actor a request records as, from its credential and never from its body: the public link,
-    /// a guest link's grant, or the member's own subject. Null when the caller is none of these.
-    /// </summary>
-    /// <remarks>
-    /// A guest session carries the data owner in <see cref="AuthContext.ActingAsSubjectId"/>, so a
-    /// guest is named by its grant, never by <see cref="AuthContext.EffectiveSubjectId"/>: that
-    /// would record the owner as having seen it.
-    /// </remarks>
-    public static AlertReceiptActor? Of(HttpContext context)
-    {
-        var auth = context.GetAuthContext();
-        if (context.IsShareAccess())
-            return auth?.SubjectId is { } publicSubject ? new(AlertReceiptActorKind.PublicLink, publicSubject) : null;
-
-        if (auth is not { IsAuthenticated: true })
-            return null;
-
-        if (auth.AuthType == AuthType.Guest)
-            return context.GetGrantId() is { } grant ? new(AlertReceiptActorKind.Guest, grant) : null;
-
-        return auth.SubjectId is { } subject ? new(AlertReceiptActorKind.Member, subject) : null;
-    }
-}
-
 /// <summary>A receipt as an alert read returns it.</summary>
 public sealed record AlertReceipt(
-    AlertReceiptActorKind ActorKind, Guid ActorId, string? ActorLabel, DateTime SeenAt);
+    AlertActorKind ActorKind, Guid ActorId, string? ActorLabel, DateTime SeenAt);
 
 /// <summary>
 /// Records that someone saw an alarm, and reads those records back. A receipt changes nothing about
@@ -53,8 +23,13 @@ public sealed class AlertReceiptService(
     /// Records that <paramref name="actor"/> saw the excursion. Recording it twice keeps the first.
     /// False when no open excursion has that id.
     /// </summary>
-    public async Task<bool> RecordAsync(Guid excursionId, AlertReceiptActor actor, CancellationToken ct)
+    /// <param name="excursionId">The excursion seen.</param>
+    /// <param name="actor">One of the actors <see cref="AlertRequestActor.Of"/> returns, or a clock face: one with an id.</param>
+    /// <param name="ct">The cancellation token.</param>
+    public async Task<bool> RecordAsync(Guid excursionId, AlertActor actor, CancellationToken ct)
     {
+        var actorId = actor.Id ?? throw new ArgumentException("A receipt names its actor by id.", nameof(actor));
+
         await using var db = await contexts.CreateAsync(ct);
 
         var excursion = await db.AlertExcursions
@@ -67,12 +42,12 @@ public sealed class AlertReceiptService(
             return false;
 
         var exists = await db.AlertExcursionReceipts.AnyAsync(r =>
-            r.AlertExcursionId == excursionId && r.ActorKind == actor.Kind && r.ActorId == actor.Id, ct);
+            r.AlertExcursionId == excursionId && r.ActorKind == actor.Kind && r.ActorId == actorId, ct);
         if (exists)
             return true;
 
-        var label = actor.Kind == AlertReceiptActorKind.Guest
-            ? (await grants.GetAsync(actor.Id, ct))?.Label
+        var label = actor.Kind == AlertActorKind.Guest
+            ? (await grants.GetAsync(actorId, ct))?.Label
             : actor.Label;
         var seenAt = timeProvider.GetUtcNow().UtcDateTime;
 
@@ -82,7 +57,7 @@ public sealed class AlertReceiptService(
             TenantId = excursion.TenantId,
             AlertExcursionId = excursionId,
             ActorKind = actor.Kind,
-            ActorId = actor.Id,
+            ActorId = actorId,
             ActorLabel = label,
             SeenAt = seenAt,
         });
@@ -105,7 +80,7 @@ public sealed class AlertReceiptService(
     /// <paramref name="onlyFor"/>, only that actor's.
     /// </summary>
     public static async Task<ILookup<Guid, AlertReceipt>> ReadAsync(
-        NocturneDbContext db, IReadOnlyCollection<Guid> excursionIds, AlertReceiptActor? onlyFor,
+        NocturneDbContext db, IReadOnlyCollection<Guid> excursionIds, AlertActor? onlyFor,
         CancellationToken ct)
     {
         var query = db.AlertExcursionReceipts.AsNoTracking()
@@ -115,7 +90,7 @@ public sealed class AlertReceiptService(
 
         var rows = await query.OrderBy(r => r.SeenAt).ToListAsync(ct);
 
-        var memberIds = rows.Where(r => r.ActorKind == AlertReceiptActorKind.Member)
+        var memberIds = rows.Where(r => r.ActorKind == AlertActorKind.Member)
             .Select(r => r.ActorId).Distinct().ToList();
         var names = memberIds.Count == 0
             ? new Dictionary<Guid, string>()
@@ -128,7 +103,7 @@ public sealed class AlertReceiptService(
             r => new AlertReceipt(
                 r.ActorKind,
                 r.ActorId,
-                r.ActorKind == AlertReceiptActorKind.Member ? names.GetValueOrDefault(r.ActorId) : r.ActorLabel,
+                r.ActorKind == AlertActorKind.Member ? names.GetValueOrDefault(r.ActorId) : r.ActorLabel,
                 r.SeenAt));
     }
 }

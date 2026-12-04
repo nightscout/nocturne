@@ -107,8 +107,8 @@ public sealed class EventSeries
             var ms = Math.Min(end, ticks[i].Mills + interval) - Math.Max(start, ticks[i].Mills);
             if (ms <= 0)
                 continue;
-            iob += ticks[i].Iob * ms;
-            cob += ticks[i].Cob * ms;
+            iob += ticks[i].Iob!.Value * ms;
+            cob += ticks[i].Cob!.Value * ms;
             covered += ms;
         }
         return covered > 0 && covered >= SlotSummary.MinimumSlotCoverage * (end - start)

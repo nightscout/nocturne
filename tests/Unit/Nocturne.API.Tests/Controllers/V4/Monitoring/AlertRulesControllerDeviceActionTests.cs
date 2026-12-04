@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -16,7 +17,6 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Monitoring;
@@ -44,15 +44,15 @@ public class AlertRulesControllerDeviceActionTests
             new TenantMembershipRepository(factory, AccountLinkRoutes.Off),
             new SubjectRepository(factory, AccountLinkRoutes.Off),
             new AlertRepository(factory),
-            new AlertRuleRepository(factory),
-            MockTenantAccessor.Create(Tenant).Object,
+            new AlertRuleRepository(factory, TimeProvider.System),
+            SettableTenantAccessor.Resolved(Tenant),
             Mock.Of<IAlertReferenceService>(),
             Mock.Of<IAlertDeliveryService>(),
             Mock.Of<IRuleScopeClassifier>(),
             new NoConditionIssues(),
             Mock.Of<ISecretEncryptionService>(),
             Rearms.Unannounced(),
-            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>()),
+            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
     }
 
@@ -76,7 +76,7 @@ public class AlertRulesControllerDeviceActionTests
 
         var result = await controller.CreateRule(request, CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Fact]
@@ -100,10 +100,8 @@ public class AlertRulesControllerDeviceActionTests
 
         var result = await controller.CreateRule(request, CancellationToken.None);
 
-        var bad = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject;
-        // The body must carry a `message` key (the generated web client's error extractor)
-        // naming the offending capability.
-        JsonSerializer.Serialize(bad.Value).Should().Contain("\"message\"").And.Contain("laser");
+        var bad = result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        bad.Detail.Should().Contain("laser");
     }
 
     [Fact]
@@ -131,13 +129,12 @@ public class AlertRulesControllerDeviceActionTests
 
         var result = await controller.CreateRule(request, CancellationToken.None);
 
-        var bad = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject;
-        JsonSerializer.Serialize(bad.Value).Should().Contain("\"message\"")
-            .And.Contain(DeviceCapabilities.Torch);
+        var bad = result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        bad.Detail.Should().Contain(DeviceCapabilities.Torch);
     }
 
     [Fact]
-    public async Task CreateRule_invalid_kind_rejection_uses_message_body()
+    public async Task CreateRule_invalid_kind_rejection_names_the_kind()
     {
         var controller = CreateController();
         var request = new CreateAlertRuleRequest
@@ -156,8 +153,8 @@ public class AlertRulesControllerDeviceActionTests
 
         var result = await controller.CreateRule(request, CancellationToken.None);
 
-        var bad = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject;
-        JsonSerializer.Serialize(bad.Value).Should().Contain("\"message\"");
+        var bad = result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        bad.Detail.Should().Contain("smartfridge");
     }
 
     [Fact]

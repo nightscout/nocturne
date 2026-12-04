@@ -37,10 +37,11 @@ public class NocturneRemoteBackgroundSyncAuthTests
         {
             var path = request.RequestUri?.AbsolutePath ?? "";
 
-            // v1 DeviceStatus, v4 Foods and profile activations return a flat JSON array; everything else is paginated
+            // v1 DeviceStatus, v4 Foods, profile activations and heart rate return a flat JSON array; everything else is paginated
             var isArrayEndpoint = path.StartsWith("/api/v1/", StringComparison.OrdinalIgnoreCase)
                 || path.Equals("/api/v4/foods", StringComparison.OrdinalIgnoreCase)
-                || path.Equals("/api/v4/profile/activations", StringComparison.OrdinalIgnoreCase);
+                || path.Equals("/api/v4/profile/activations", StringComparison.OrdinalIgnoreCase)
+                || path.Equals("/api/v4/HeartRate", StringComparison.OrdinalIgnoreCase);
 
             var json = isArrayEndpoint
                 ? "[]"

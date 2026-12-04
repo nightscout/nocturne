@@ -17,6 +17,7 @@
   import TrackAxis from "./TrackAxis.svelte";
   import TrackLabel from "./TrackLabel.svelte";
   import { markerKey } from "../keys.js";
+  import { spansInDomain } from "../view/visible-spans.js";
 
   interface Props {
     onPointClick?: (time: Date) => void;
@@ -47,7 +48,8 @@
 
   const basalData = $derived(ctx.view.basalData);
   const scheduledBasalData = $derived(ctx.view.scheduledBasalData);
-  const tempBasalSpans = $derived(ctx.view.displayTempBasalSpans);
+  const xDomain = $derived(chartCtx.xScale.domain());
+  const tempBasalSpans = $derived(spansInDomain(ctx.view.displayTempBasalSpans, xDomain));
   const staleBasalData = $derived(ctx.view.staleBasalData);
   const maxBasalRate = $derived(ctx.view.maxBasalRate);
   const basalLayout = $derived(ctx.layout.basal);
@@ -129,7 +131,7 @@
   }
 </script>
 
-{#if basalLayout}
+{#if basalLayout && maxBasalRate !== undefined}
   {@const basalScale = basalLayout.scale}
   {@const basalZero = basalLayout.zero}
   {@const basalAxisScale = basalLayout.axisScale}
@@ -215,12 +217,13 @@
   {/if}
 
   <!-- Scheduled basal rate line -->
-  {#if scheduledBasalData.length > 0}
+  {#if ctx.view.hasScheduledBasal}
     <ChartClipPath>
       <Spline
         data={scheduledBasalData}
         x={(d) => new Date(d.timestamp ?? 0)}
         y={(d) => basalScale(d.rate ?? 0)}
+        defined={(d) => d.rate != null}
         curve={curveStepAfter}
         class={SCHEDULED_LINE[variant]}
         stroke-dasharray={dashOf("insulin-scheduled-basal")}

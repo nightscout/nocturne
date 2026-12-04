@@ -1,6 +1,5 @@
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Infrastructure.Data.Repositories.Health;
-using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.Caching;
 using Nocturne.Connectors.Core.Models;
@@ -20,7 +19,6 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Legacy;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
@@ -32,6 +30,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
 
@@ -51,15 +50,7 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
     /// One migrated database for the class. Every test publishes the same client ids under its own
     /// tenant (<c>NocturneDbContext.ScopeKeyToTenant</c>).
     /// </summary>
-    public sealed class Databases : IAsyncLifetime
-    {
-        public TestDatabase Database { get; private set; } = null!;
-
-        public async Task InitializeAsync() =>
-            Database = await SharedPostgres.CreateMigratedDatabaseAsync("activity_watermark");
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Databases() : MigratedDatabase("activity_watermark");
 
     private const string SourceA = "nightscout-connector";
     private const string SourceB = "glooko-connector";
@@ -75,29 +66,14 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
 
     public async Task InitializeAsync()
     {
-        var database = databases.Database;
         var tenant = Guid.NewGuid();
-        await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
+        await using (var conn = new NpgsqlConnection(databases.MigratorConnectionString))
         {
             await conn.OpenAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                VALUES (@id, @slug, 'activity-watermark-test', true, now(), now())
-                """;
-            cmd.Parameters.Add(new NpgsqlParameter("@id", tenant));
-            cmd.Parameters.Add(new NpgsqlParameter("@slug", $"watermark-{tenant:N}"));
-            await cmd.ExecuteNonQueryAsync();
+            await conn.SeedTenantAsync(tenant, $"watermark-{tenant:N}", "activity-watermark-test");
         }
 
-        _context = new NocturneDbContext(
-            new DbContextOptionsBuilder<NocturneDbContext>()
-                .UseNpgsql(database.AppConnectionString)
-                .AddInterceptors(new TenantConnectionInterceptor())
-                .Options)
-        {
-            TenantId = tenant,
-        };
+        _context = TestContexts.Context(databases.AppConnectionString, tenant);
 
         var processing = new Mock<IDocumentProcessingService>();
         processing
@@ -149,8 +125,9 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
             Mock.Of<IBodyWeightService>(),
             Mock.Of<IStepCountService>(),
             Mock.Of<IHeartRateService>(),
+            Mock.Of<ISleepService>(),
             Mock.Of<ITenantOwnerResolver>(),
-            Mock.Of<ITenantAccessor>(),
+            new SettableTenantAccessor(),
             new ActivityDedupRepository(_context.AsFactory()),
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
@@ -191,8 +168,8 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
 
         // A tenant-global latest hands SourceA LateJune, so it concludes it is caught up and skips
         // everything in between.
-        (await _publisher.GetLatestActivityTimestampAsync(SourceA)).Should().Be(EarlyJune);
-        (await _publisher.GetLatestActivityTimestampAsync(SourceB)).Should().Be(LateJune);
+        (await _publisher.GetLatestActivityTimestampAsync(SourceA, DateTime.MaxValue)).Should().Be(EarlyJune);
+        (await _publisher.GetLatestActivityTimestampAsync(SourceB, DateTime.MaxValue)).Should().Be(LateJune);
     }
 
     [Fact]
@@ -201,8 +178,8 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
         await _publisher.PublishActivityAsync([HeartRate(EarlyJune)], SourceA, WriteOrigin.Live);
         await _publisher.PublishActivityAsync([HeartRate(LateJune)], SourceB, WriteOrigin.Live);
 
-        (await _publisher.GetLatestActivityTimestampAsync(SourceA)).Should().Be(EarlyJune);
-        (await _publisher.GetLatestActivityTimestampAsync(SourceB)).Should().Be(LateJune);
+        (await _publisher.GetLatestActivityTimestampAsync(SourceA, DateTime.MaxValue)).Should().Be(EarlyJune);
+        (await _publisher.GetLatestActivityTimestampAsync(SourceB, DateTime.MaxValue)).Should().Be(LateJune);
     }
 
     [Fact]
@@ -211,8 +188,8 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
         await _publisher.PublishActivityAsync([Steps(EarlyJune)], SourceA, WriteOrigin.Live);
         await _publisher.PublishActivityAsync([Steps(LateJune)], SourceB, WriteOrigin.Live);
 
-        (await _publisher.GetLatestActivityTimestampAsync(SourceA)).Should().Be(EarlyJune);
-        (await _publisher.GetLatestActivityTimestampAsync(SourceB)).Should().Be(LateJune);
+        (await _publisher.GetLatestActivityTimestampAsync(SourceA, DateTime.MaxValue)).Should().Be(EarlyJune);
+        (await _publisher.GetLatestActivityTimestampAsync(SourceB, DateTime.MaxValue)).Should().Be(LateJune);
     }
 
     [Fact]
@@ -222,7 +199,7 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
             [Exercise(EarlyJune), HeartRate(MidJune), Steps(EarlyJune)], SourceA, WriteOrigin.Live);
         await _publisher.PublishActivityAsync([Steps(LateJune)], SourceB, WriteOrigin.Live);
 
-        (await _publisher.GetLatestActivityTimestampAsync(SourceA)).Should().Be(MidJune);
+        (await _publisher.GetLatestActivityTimestampAsync(SourceA, DateTime.MaxValue)).Should().Be(MidJune);
     }
 
     [Fact]
@@ -233,7 +210,7 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
 
         // Null is the "no prior data" signal the connector turns into an initial backfill; a
         // borrowed timestamp from SourceA would silently strand SourceB's history.
-        (await _publisher.GetLatestActivityTimestampAsync(SourceB)).Should().BeNull();
+        (await _publisher.GetLatestActivityTimestampAsync(SourceB, DateTime.MaxValue)).Should().BeNull();
     }
 
     [Fact]
@@ -339,8 +316,8 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
         await _publisher.PublishStateSpansAsync([PumpMode(EarlyJune, "pump-early")], SourceA, WriteOrigin.Live);
         await _publisher.PublishActivityAsync([Exercise(LateJune)], SourceA, WriteOrigin.Live);
 
-        (await _publisher.GetLatestStateSpanTimestampAsync(SourceA)).Should().Be(EarlyJune);
-        (await _stateSpanService.GetLatestNonActivityTimestampAsync(SourceA)).Should().Be(EarlyJune);
+        (await _publisher.GetLatestStateSpanTimestampAsync(SourceA, DateTime.MaxValue)).Should().Be(EarlyJune);
+        (await _stateSpanService.GetLatestNonActivityTimestampAsync(SourceA, DateTime.MaxValue)).Should().Be(EarlyJune);
     }
 
     [Fact]
@@ -350,8 +327,8 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
             [PumpMode(EarlyJune, "a-early"), PumpMode(MidJune, "a-mid")], SourceA, WriteOrigin.Live);
         await _publisher.PublishStateSpansAsync([PumpMode(LateJune, "b-late")], SourceB, WriteOrigin.Live);
 
-        (await _publisher.GetLatestStateSpanTimestampAsync(SourceA)).Should().Be(MidJune);
-        (await _publisher.GetLatestStateSpanTimestampAsync(SourceB)).Should().Be(LateJune);
+        (await _publisher.GetLatestStateSpanTimestampAsync(SourceA, DateTime.MaxValue)).Should().Be(MidJune);
+        (await _publisher.GetLatestStateSpanTimestampAsync(SourceB, DateTime.MaxValue)).Should().Be(LateJune);
     }
 
     [Fact]
@@ -360,8 +337,8 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
         await _publisher.PublishActivityAsync([Exercise(LateJune)], SourceA, WriteOrigin.Live);
         await _publisher.PublishStateSpansAsync([PumpMode(LateJune, "b-late")], SourceB, WriteOrigin.Live);
 
-        (await _publisher.GetLatestStateSpanTimestampAsync(SourceA)).Should().BeNull();
-        (await _publisher.GetLatestStateSpanTimestampAsync(SourceMirror)).Should().BeNull();
+        (await _publisher.GetLatestStateSpanTimestampAsync(SourceA, DateTime.MaxValue)).Should().BeNull();
+        (await _publisher.GetLatestStateSpanTimestampAsync(SourceMirror, DateTime.MaxValue)).Should().BeNull();
     }
 
     [Fact]
@@ -382,7 +359,7 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
         };
         await _publisher.PublishStateSpansAsync([mirrored], SourceMirror, WriteOrigin.Live);
 
-        (await _publisher.GetLatestActivityTimestampAsync(SourceA)).Should().Be(EarlyJune);
-        (await _publisher.GetLatestActivityTimestampAsync(SourceMirror)).Should().Be(LateJune);
+        (await _publisher.GetLatestActivityTimestampAsync(SourceA, DateTime.MaxValue)).Should().Be(EarlyJune);
+        (await _publisher.GetLatestActivityTimestampAsync(SourceMirror, DateTime.MaxValue)).Should().Be(LateJune);
     }
 }

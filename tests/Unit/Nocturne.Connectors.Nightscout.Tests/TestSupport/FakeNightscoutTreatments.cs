@@ -80,6 +80,9 @@ internal sealed class FakeNightscoutTreatments(string version) : HttpMessageHand
     /// <summary>Finds whose unescaped query this matches answer 502, as a proxy in front of a failing source.</summary>
     public Func<string, bool>? FailsWithBadGateway { get; set; }
 
+    /// <summary>Finds whose unescaped query this matches never answer, as a request that ran out of time.</summary>
+    public Func<string, bool>? TimesOut { get; set; }
+
     /// <summary>The method of every write the upstream was sent, in order.</summary>
     public List<HttpMethod> Writes { get; } = [];
 
@@ -94,6 +97,8 @@ internal sealed class FakeNightscoutTreatments(string version) : HttpMessageHand
             var query = Uri.UnescapeDataString(request.RequestUri!.Query.TrimStart('?'));
             if (IdReadAnswer is { } answer && NamesAnId(query))
                 return Json(answer, new JsonObject());
+            if (TimesOut?.Invoke(query) == true)
+                throw new TaskCanceledException("The request timed out.");
             if (FailsWithBadGateway?.Invoke(query) == true)
                 return Json(HttpStatusCode.BadGateway, new JsonObject());
             if (FindsNothing?.Invoke(query) == true)
@@ -106,6 +111,17 @@ internal sealed class FakeNightscoutTreatments(string version) : HttpMessageHand
         }
 
         Writes.Add(request.Method);
+
+        if (request.Method == HttpMethod.Delete)
+        {
+            // DELETE /treatments/:id casts the id to an ObjectId, which a string _id never equals.
+            var last = request.RequestUri!.AbsolutePath.Split('/')[^1];
+            var removed = last == "treatments"
+                ? Find(request.RequestUri!) ?? []
+                : [.. Documents.Where(d => d.IsObjectId && d.Id == last).Select(d => d.Document)];
+            Documents.RemoveAll(d => removed.Contains(d.Document));
+            return Json(HttpStatusCode.OK, new JsonObject { ["n"] = removed.Count });
+        }
 
         var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!;
         var docs = body is JsonArray array ? array.Select(d => d!.AsObject()).ToList() : [body.AsObject()];

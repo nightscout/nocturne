@@ -33,9 +33,9 @@ public class SensorGlucoseStreamPredecessorPlanTests(RlsCompletenessFixture fx)
         await SeedLinksAsync(tenant);
 
         await using var conn = await fx.OpenAppConnectionAsync();
-        await PlanTestSupport.SetTenantAsync(conn, tenant);
+        await conn.PinTenantAsync(tenant);
 
-        var capture = new PlanTestSupport.LastReaderCapture();
+        var capture = new QueryPlans.LastReaderCapture();
         await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
             .UseNpgsql(conn)
             .AddInterceptors(capture)
@@ -53,7 +53,46 @@ public class SensorGlucoseStreamPredecessorPlanTests(RlsCompletenessFixture fx)
         };
         (await repository.GetStreamPredecessorAsync(reading, at.AddMinutes(-15))).Should().NotBeNull();
 
-        var plan = await PlanTestSupport.ExplainAsync(conn, capture.Command!);
+        var plan = await QueryPlans.ExplainAsync(conn, capture.Command!);
+        plan.Descendants("Node Type").Should().NotContain("Seq Scan", plan.ToString());
+        plan.Descendants("Index Name").Should().Contain("ix_sensor_glucose_tenant_timestamp", plan.ToString());
+    }
+
+    /// <summary>
+    /// The recent readings a windowed alert condition reads range the same index over the 180 minutes
+    /// before the newest reading.
+    /// </summary>
+    [Fact]
+    public async Task The_recent_readings_read_ranges_the_tenant_timestamp_index()
+    {
+        for (var i = 0; i < OtherTenants; i++)
+            await SeedReadingsAsync(Guid.NewGuid());
+        var tenant = Guid.NewGuid();
+        await SeedReadingsAsync(tenant);
+        await SeedLinksAsync(tenant);
+
+        await using var conn = await fx.OpenAppConnectionAsync();
+        await conn.PinTenantAsync(tenant);
+
+        var capture = new QueryPlans.LastReaderCapture();
+        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
+            .UseNpgsql(conn)
+            .AddInterceptors(capture)
+            .Options) { TenantId = tenant };
+
+        var repository = new SensorGlucoseRepository(
+            new TestNocturneDbContextFactory(ctx),
+            new Mock<IDuplicateLinker>().Object,
+            new Mock<IAuditContext>().Object,
+            NullLogger<SensorGlucoseRepository>.Instance);
+        var at = DateTime.UtcNow.AddHours(-4);
+        var newest = new SensorGlucose
+        {
+            Id = Guid.NewGuid(), Timestamp = at, Mgdl = 100, DataSource = "xdrip", Device = "g7",
+        };
+        (await repository.GetStreamSeriesAsync(newest, at.AddMinutes(-180))).Should().NotBeEmpty();
+
+        var plan = await QueryPlans.ExplainAsync(conn, capture.Command!);
         plan.Descendants("Node Type").Should().NotContain("Seq Scan", plan.ToString());
         plan.Descendants("Index Name").Should().Contain("ix_sensor_glucose_tenant_timestamp", plan.ToString());
     }
@@ -69,7 +108,7 @@ public class SensorGlucoseStreamPredecessorPlanTests(RlsCompletenessFixture fx)
     private async Task SeedLinksAsync(Guid tenant)
     {
         await using var conn = await fx.OpenMigratorConnectionAsync();
-        await PlanTestSupport.SetTenantAsync(conn, tenant);
+        await conn.PinTenantAsync(tenant);
         await using (var cmd = conn.CreateCommand())
         {
             cmd.CommandText = """

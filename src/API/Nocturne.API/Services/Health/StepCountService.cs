@@ -37,8 +37,9 @@ public class StepCountService(
 
     public Task<DateTime?> GetLatestTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default
-    ) => repository.GetLatestTimestampAsync(source, cancellationToken);
+    ) => repository.GetLatestTimestampAsync(source, notAfter, cancellationToken);
 
     public Task<StepCount?> GetStepCountByIdAsync(
         string id,

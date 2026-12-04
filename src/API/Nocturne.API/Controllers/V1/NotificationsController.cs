@@ -85,6 +85,7 @@ public class NotificationsController : ControllerBase
             level,
             string.IsNullOrEmpty(group) ? "default" : group,
             ParseSilenceTime(time),
+            actingFor: null,
             cancellationToken
         );
 

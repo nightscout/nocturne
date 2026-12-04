@@ -4,6 +4,7 @@ using Nocturne.API.Services.Entries;
 using Nocturne.API.Services.Platform;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Xunit;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Entries;
 
@@ -22,7 +23,7 @@ public class EntryReadServiceCountTests
             _sgRepo.Object,
             _mgRepo.Object,
             _calRepo.Object,
-            _demoMode.Object,
+            new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()),
             Mock.Of<ILogger<EntryReadService>>());
     }
 

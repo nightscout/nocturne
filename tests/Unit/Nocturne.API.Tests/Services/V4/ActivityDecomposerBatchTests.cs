@@ -240,7 +240,7 @@ public class ActivityDecomposerBatchTests : IDisposable
         _sleepServiceMock.Verify(
             x => x.UpsertSessionAsync(
                 It.Is<SleepSession>(s => s.OriginalId == "sl1" && s.Type == expected
-                    && s.Source == ActivityStateSpanMapper.SleepSessionSource),
+                    && s.Source == ActivityRouting.SleepSessionSource),
                 It.IsAny<CancellationToken>()),
             Times.Once);
         _stateSpanRepoMock.Verify(

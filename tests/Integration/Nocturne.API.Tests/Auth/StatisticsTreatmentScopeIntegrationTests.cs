@@ -18,7 +18,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// Category row level security applies only to shares, so for a member token nothing below the
 /// controller hides the treatments: the response must be narrowed by the caller's scopes.
 /// </summary>
-[Collection(ApiIntegrationShards.One)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class StatisticsTreatmentScopeIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
@@ -157,8 +157,7 @@ public class StatisticsTreatmentScopeIntegrationTests(ApiIntegrationTestFixture 
 
     private async Task<HttpClient> CreateTokenClientAsync(params string[] scopes)
     {
-        await using var conn = new NpgsqlConnection(await GetPostgresConnectionStringAsync());
-        await conn.OpenAsync();
+        await using var conn = await OpenPostgresAsync();
         var tenantId = await AuthTestHelpers.GetTenantIdAsync(conn);
         var (subjectId, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, tenantId, "Statistics scope member");
         var accessToken = await AuthTestHelpers.IssueSessionTokenAsync(Fixture, subjectId);

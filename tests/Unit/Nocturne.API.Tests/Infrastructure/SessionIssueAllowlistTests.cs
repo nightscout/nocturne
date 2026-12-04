@@ -65,9 +65,10 @@ public partial class SessionIssueAllowlistTests
     /// handoff redeems for a session, so its mint is the handoff's proof.
     /// </summary>
     /// <remarks>
-    /// The purpose is the enum's zero value and the entity's default, so a code minted with
-    /// <c>default</c>, an unset purpose or a purpose passed through from elsewhere is not seen; the
-    /// one row writer, <c>LoginCodeService</c>, is pinned by <see cref="CredentialWriterGuardTests"/>.
+    /// The purpose is the enum's zero value, so a code minted with <c>default</c> or a purpose passed
+    /// through from elsewhere is not seen; the entity requires a purpose, so one built without naming it
+    /// does not compile. The one row writer, <c>LoginCodeService</c>, is pinned by
+    /// <see cref="CredentialWriterGuardTests"/>.
     /// </remarks>
     private static readonly AllowlistFence LoginCodes = new(
         "a Login code is redeemed at the handoff for a session; only a platform admin mints one",
@@ -84,8 +85,6 @@ public partial class SessionIssueAllowlistTests
                 "reads the purpose: a Login code redeems only while its subject is active",
             [Repositories + "SubjectRepository.cs: SubjectRepository.SetupOwnerRefusedCodePurposes"] =
                 "reads the purpose: a subject holding a live Login code is not adopted as the setup owner",
-            ["src/Infrastructure/Nocturne.Infrastructure.Data/Entities/LoginCodeEntity.cs: LoginCodeEntity.Purpose"] =
-                "the property's default; the one row writer, LoginCodeService.MintAsync, sets the purpose it is given",
         },
         source => SourceMentions.Reading(source, nameof(LoginCodePurpose), nameof(LoginCodePurpose.Login)));
 

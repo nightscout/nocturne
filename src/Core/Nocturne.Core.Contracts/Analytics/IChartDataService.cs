@@ -44,6 +44,16 @@ public interface IChartDataService
     );
 
     /// <summary>
+    /// <see cref="GetBasalSeriesAsync"/> with the upper limit of the axis it is drawn on, the one
+    /// <see cref="DashboardChartData.MaxBasalRate"/> holds.
+    /// </summary>
+    Task<BasalSeriesResponse> GetBasalSeriesWithAxisAsync(
+        long startTime,
+        long endTime,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Build the basal delivery spans overlapping a time range, as the dashboard chart draws them,
     /// without running the full IOB/COB compute pipeline.
     /// </summary>

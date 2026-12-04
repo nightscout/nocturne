@@ -2,19 +2,20 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Tests.Infrastructure;
-using Nocturne.Core.Clinical.Treatments;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Configuration;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Tests.Services.Profiles.Resolvers;
+using Nocturne.Alerts.Corpus;
+using Nocturne.API.Services.Alerts.Engines;
+using Nocturne.API.Tests.Services.Alerts.Engines;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -22,10 +23,9 @@ using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.API.Services.V4;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
-using Xunit;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Services.Alerts;
 
@@ -41,6 +41,7 @@ public class SensorContextEnricherTests
     private readonly Mock<IPumpSnapshotRepository> _pumpSnapshotRepository = new();
     private readonly Mock<IApsSnapshotRepository> _apsSnapshotRepository = new();
     private readonly Mock<ITempBasalRepository> _tempBasalRepository = new();
+    private readonly Mock<IStateSpanRepository> _stateSpans = MockStateSpans.Empty();
     private readonly Mock<IUploaderSnapshotRepository> _uploaderSnapshotRepository = new();
     private readonly Mock<IStateSpanService> _stateSpanService = new();
     private readonly Mock<IAlertRepository> _alertRepository = new();
@@ -55,6 +56,7 @@ public class SensorContextEnricherTests
     private readonly Mock<IPredictionService> _predictionService = new();
     private readonly Mock<IReservoirEstimationService> _reservoirEstimator = new();
     private readonly Mock<ISensorStateReportRepository> _sensorStates = new();
+    private readonly Mock<ICanonicalGlucoseService> _canonicalGlucose = new();
     private readonly FakeTimeProvider _timeProvider = new(new DateTimeOffset(2026, 3, 22, 12, 0, 0, TimeSpan.Zero));
     private readonly Guid _tenantId = Guid.NewGuid();
 
@@ -65,93 +67,67 @@ public class SensorContextEnricherTests
         _dndWindows
             .Setup(r => r.GetUnexpiredSnapshotsAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Array.Empty<DndWindowSnapshot>());
-        ReportsAre();
     }
 
     private static readonly ReadingSource CareLink = new("carelink-connector", "CareLink MiniMed 780G");
 
-    /// <summary>Stores <paramref name="reports"/>, read as the repository reads them.</summary>
-    private void ReportsAre(params SensorStateReport[] reports) =>
+    /// <summary>
+    /// Makes <paramref name="newest"/> the report the repository reads as the newest of
+    /// <paramref name="source"/>'s, whatever bounds it is asked for: which report that is, and when it
+    /// arrived, is the repository's (DeviceStatusBatchReadsTests).
+    /// </summary>
+    private void NewestIs(ReadingSource source, ArrivedSensorStateReport newest) =>
         _sensorStates
-            .Setup(r => r.GetReportedAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string device, string dataSource, DateTime since, DateTime asOf, DateTime latest, CancellationToken _) =>
-                reports.Where(r => r.Device == device && r.DataSource == dataSource
-                                   && r.Timestamp >= since && r.Timestamp <= latest && r.CreatedAt >= since && r.CreatedAt <= asOf)
-                    .ToList());
+            .Setup(r => r.GetNewestAsync(
+                source.Device!, source.DataSource!, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(newest);
 
     /// <summary>
-    /// The report a status of <paramref name="source"/> dated and stored <paramref name="minutesAgo"/> before
-    /// now wrote: <paramref name="state"/> is what the status's value maps to.
+    /// The newest report, arrived <paramref name="minutesAgo"/> before now: <paramref name="state"/> is
+    /// what its status's value maps to, null for one outside the allowlist.
     /// </summary>
-    private SensorStateReport Report(double minutesAgo, SensorState state, ReadingSource? source = null, double? storedMinutesAgo = null)
-    {
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        source ??= CareLink;
-        return new SensorStateReport
-        {
-            Timestamp = now.AddMinutes(-minutesAgo),
-            CreatedAt = now.AddMinutes(-(storedMinutesAgo ?? minutesAgo)),
-            State = state,
-            Device = source.Device,
-            DataSource = source.DataSource,
-        };
-    }
+    private ArrivedSensorStateReport Newest(double minutesAgo, SensorState? state) =>
+        new(new SensorStateReport { State = state }, _timeProvider.GetUtcNow().UtcDateTime.AddMinutes(-minutesAgo));
 
     private SensorContext ReadingOf(ReadingSource? source) => BaseContext() with { LatestSource = source };
 
     private static AlertRuleSnapshot LowRule() =>
-        MakeRule(AlertConditionType.Threshold, """{"direction":"below","value":70}""");
+        MakeRule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""");
 
     [Fact]
     public async Task A_glucose_rule_reads_the_state_its_readings_source_reports_until_it_lapses()
     {
-        ReportsAre(
-            Report(9, SensorState.Ok),
-            Report(4, SensorState.WarmingUp));
+        NewestIs(CareLink, Newest(4, SensorState.WarmingUp));
 
         var enriched = await BuildEnricher().EnrichAsync(ReadingOf(CareLink), [LowRule()], CancellationToken.None);
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        enriched.SensorState.Should().Be(new SensorStateSnapshot(SensorState.WarmingUp, Since: null, now.AddMinutes(7)));
-    }
-
-    [Fact]
-    public async Task A_status_of_another_source_says_nothing_of_the_reading()
-    {
-        var dexcom = new ReadingSource("dexcom-connector", "Dexcom G7");
-        ReportsAre(Report(1, SensorState.Error));
-
-        var enriched = await BuildEnricher().EnrichAsync(ReadingOf(dexcom), [LowRule()], CancellationToken.None);
-
-        enriched.SensorState.Should().BeNull("a Guardian error must not hold a low on Dexcom readings");
+        enriched.SensorState.Should().Be(new SensorStateSnapshot(SensorState.WarmingUp, Since: null, now.AddMinutes(7)),
+            "it arrived 4 minutes ago, so it counts for 7 more");
     }
 
     [Theory]
     [InlineData(null, "CareLink MiniMed 780G")]
     [InlineData("carelink-connector", null)]
     [InlineData("carelink-connector", "")]
-    public async Task A_reading_or_status_that_lacks_its_source_matches_nothing(string? dataSource, string? device)
+    public async Task A_reading_that_lacks_its_source_reads_no_report(string? dataSource, string? device)
     {
-        ReportsAre(Report(1, SensorState.Error, new ReadingSource(dataSource, device)));
-
-        var asStored = await BuildEnricher().EnrichAsync(ReadingOf(CareLink), [LowRule()], CancellationToken.None);
-        ReportsAre(Report(1, SensorState.Error));
-        var asRead = await BuildEnricher().EnrichAsync(
+        var enriched = await BuildEnricher().EnrichAsync(
             ReadingOf(new ReadingSource(dataSource, device)), [LowRule()], CancellationToken.None);
 
-        asStored.SensorState.Should().BeNull();
-        asRead.SensorState.Should().BeNull();
+        enriched.SensorState.Should().BeNull();
+        _sensorStates.Verify(
+            r => r.GetNewestAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [Fact]
     public async Task A_newest_reading_that_alternates_between_sources_reads_only_its_own_sources_state()
     {
         var dexcom = new ReadingSource("dexcom-connector", "Dexcom G7");
-        ReportsAre(
-            Report(2, SensorState.Error),
-            Report(1, SensorState.Ok, dexcom));
+        NewestIs(CareLink, Newest(2, SensorState.Error));
+        NewestIs(dexcom, Newest(1, SensorState.Ok));
         var enricher = BuildEnricher();
 
         var careLink = await enricher.EnrichAsync(ReadingOf(CareLink), [LowRule()], CancellationToken.None);
@@ -164,76 +140,47 @@ public class SensorContextEnricherTests
     }
 
     [Fact]
-    public async Task A_status_stored_longer_ago_than_the_bound_states_nothing()
-    {
-        ReportsAre(Report(11.5, SensorState.WarmingUp));
-
-        var enriched = await BuildEnricher().EnrichAsync(ReadingOf(CareLink), [LowRule()], CancellationToken.None);
-
-        enriched.SensorState.Should().BeNull("a state that is not current must not silence a low alarm");
-    }
-
-    [Fact]
-    public async Task A_status_dated_ahead_lasts_from_its_arrival_and_does_not_outrank_a_newer_one()
-    {
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        ReportsAre(
-            Report(-4, SensorState.Error, storedMinutesAgo: 6),
-            Report(1, SensorState.Ok));
-
-        var enriched = await BuildEnricher().EnrichAsync(ReadingOf(CareLink), [LowRule()], CancellationToken.None);
-
-        enriched.SensorState.Should().Be(new SensorStateSnapshot(SensorState.Ok, null, now.AddMinutes(10)));
-    }
-
-    [Fact]
-    public async Task A_status_dated_ahead_counts_for_the_bound_from_its_arrival()
-    {
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        ReportsAre(Report(-4, SensorState.Error, storedMinutesAgo: 6));
-
-        var enriched = await BuildEnricher().EnrichAsync(ReadingOf(CareLink), [LowRule()], CancellationToken.None);
-
-        enriched.SensorState.Should().Be(new SensorStateSnapshot(SensorState.Error, null, now.AddMinutes(5)),
-            "it arrived 6 minutes ago, so it counts for 5 more, not until 11 minutes after its time ahead");
-    }
-
-    [Fact]
-    public async Task A_backfilled_old_status_never_counts()
-    {
-        ReportsAre(Report(60, SensorState.Error, storedMinutesAgo: 0));
-
-        var enriched = await BuildEnricher().EnrichAsync(ReadingOf(CareLink), [LowRule()], CancellationToken.None);
-
-        enriched.SensorState.Should().BeNull();
-    }
-
-    [Fact]
     public async Task A_rule_with_no_glucose_leaf_reads_no_status()
     {
-        var rule = MakeRule(AlertConditionType.SignalLoss, """{"timeout_minutes":15}""");
+        var rule = MakeRule(AlertConditionType.SignalLoss, """{"schema_version":2,"timeout_minutes":15}""");
 
         await BuildEnricher().EnrichAsync(ReadingOf(CareLink), [rule], CancellationToken.None);
 
         _sensorStates.Verify(
-            r => r.GetReportedAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
-                It.IsAny<CancellationToken>()),
+            r => r.GetNewestAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
     [Fact]
-    public async Task The_read_asks_for_the_reports_of_the_readings_device_and_source_within_the_bound()
+    public async Task The_read_asks_for_the_reports_of_the_readings_device_and_source_that_arrived_within_the_age_limit()
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
 
         await BuildEnricher().EnrichAsync(ReadingOf(CareLink), [LowRule()], CancellationToken.None);
 
         _sensorStates.Verify(
-            r => r.GetReportedAsync(
-                "CareLink MiniMed 780G", "carelink-connector", now - SensorStateReports.MaxAge, now, AlertReadings.Bound(now),
-                It.IsAny<CancellationToken>()),
+            r => r.GetNewestAsync(
+                "CareLink MiniMed 780G", "carelink-connector", now - SensorStateReports.MaxAge, now, It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [NativeFact]
+    public async Task A_newest_report_with_no_state_leaves_the_state_absent()
+    {
+        NewestIs(CareLink, Newest(1, state: null));
+        var low = LowRule();
+        var error = MakeRule(AlertConditionType.SensorState, """{"schema_version":2,"states":["error"]}""");
+        var reading = ReadingOf(CareLink) with { LatestValue = 55m };
+
+        var enriched = await BuildEnricher().EnrichAsync(reading, [low, error], CancellationToken.None);
+        var lowRead = await EvaluatedAsync(low, enriched);
+        var errorRead = await EvaluatedAsync(error, enriched);
+
+        enriched.SensorState.Should().BeNull("an older report does not speak for the sensor after the newest");
+        lowRead.ConditionUnknown.Should().BeFalse("no state holds the low");
+        lowRead.ConditionMet.Should().BeTrue();
+        errorRead.ConditionUnknown.Should().BeTrue("the sensor's state is not known");
     }
 
     [Fact]
@@ -245,24 +192,22 @@ public class SensorContextEnricherTests
     }
 
     [Theory]
-    [InlineData(0, SensorState.WarmingUp)]
-    [InlineData(6, SensorState.WarmingUp)]
-    [InlineData(8, null)]
-    public async Task Replay_reads_the_state_live_reads_at_the_same_instant(double minutesLater, SensorState? expected)
+    [InlineData(0)]
+    [InlineData(6)]
+    public async Task Replay_reads_the_state_live_reads_at_the_same_instant(double minutesLater)
     {
-        var dexcom = new ReadingSource("dexcom-connector", "Dexcom G7");
-        ReportsAre(
-            Report(9, SensorState.Ok),
-            Report(4, SensorState.WarmingUp),
-            Report(2, SensorState.Error, dexcom));
+        NewestIs(CareLink, Newest(4, SensorState.WarmingUp));
         var at = _timeProvider.GetUtcNow().UtcDateTime.AddMinutes(minutesLater);
 
         var replay = await BuildEnricher().EnrichAsOfAsync(ReadingOf(CareLink), [LowRule()], at, CancellationToken.None);
         _timeProvider.Advance(TimeSpan.FromMinutes(minutesLater));
         var live = await BuildEnricher().EnrichAsync(ReadingOf(CareLink), [LowRule()], CancellationToken.None);
 
-        (replay.SensorState?.State).Should().Be(expected);
-        replay.SensorState.Should().Be(live.SensorState);
+        replay.SensorState.Should().NotBeNull().And.Be(live.SensorState);
+        _sensorStates.Verify(
+            r => r.GetNewestAsync(
+                CareLink.Device!, CareLink.DataSource!, at - SensorStateReports.MaxAge, at, It.IsAny<CancellationToken>()),
+            Times.Exactly(2));
     }
 
     [Theory]
@@ -270,8 +215,8 @@ public class SensorContextEnricherTests
     [InlineData(SensorState.Ok, SensorState.NoValue)]
     public async Task A_state_that_is_not_ok_says_why_a_reading_has_no_value_and_ok_does_not(SensorState reported, SensorState expected)
     {
-        ReportsAre(Report(1, reported));
-        var rule = MakeRule(AlertConditionType.SensorState, """{"states":["error"]}""");
+        NewestIs(CareLink, Newest(1, reported));
+        var rule = MakeRule(AlertConditionType.SensorState, """{"schema_version":2,"states":["error"]}""");
         var noValue = ReadingOf(CareLink) with
         {
             LatestValue = null,
@@ -283,17 +228,46 @@ public class SensorContextEnricherTests
         enriched.SensorState!.State.Should().Be(expected);
     }
 
+    [NativeFact]
+    public async Task A_reported_state_that_lapses_over_a_reading_with_no_value_reads_no_value_from_its_original_start()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        NewestIs(CareLink, Newest(4, SensorState.Error));
+        var noValue = ReadingOf(CareLink) with
+        {
+            LatestValue = null,
+            TrendRate = null,
+            SensorState = new SensorStateSnapshot(SensorState.NoValue, now.AddMinutes(-10)),
+        };
+        var noValueFor15 = MakeRule(AlertConditionType.SensorState, """{"schema_version":2,"states":["no_value"],"for_minutes":15}""");
+        var error = MakeRule(AlertConditionType.SensorState, """{"schema_version":2,"states":["error"]}""");
+        var enriched = await BuildEnricher().EnrichAsync(noValue, [noValueFor15, error], CancellationToken.None);
+
+        enriched.SensorState.Should().Be(new SensorStateSnapshot(
+            SensorState.Error, Since: null, now.AddMinutes(7), OnceLapsed: new LapsedSensorState(SensorState.NoValue, now.AddMinutes(-10))));
+        var whileReported = await EvaluatedAsync(error, enriched);
+        _timeProvider.Advance(TimeSpan.FromMinutes(8));
+        var noValueRead = await EvaluatedAsync(noValueFor15, enriched);
+        var errorRead = await EvaluatedAsync(error, enriched);
+
+        whileReported.ConditionMet.Should().BeTrue("the report counts for 7 more minutes");
+        noValueRead.ConditionUnknown.Should().BeFalse("the lapsed report falls back to the reading's no_value");
+        noValueRead.ConditionMet.Should().BeTrue("no_value began 10 minutes before the report was read, so it has lasted 18");
+        errorRead.ConditionUnknown.Should().BeFalse();
+        errorRead.ConditionMet.Should().BeFalse("the lapsed error is no longer the sensor's state");
+    }
+
     [Fact]
     public async Task BgAndTrend_only_rule_triggers_no_external_fetches()
     {
         var enricher = BuildEnricher();
-        var rule = MakeRule(AlertConditionType.Threshold, """{"direction":"above","value":180}""");
+        var rule = MakeRule(AlertConditionType.Threshold, """{"schema_version":2,"operator":">","value":180}""");
 
         await enricher.EnrichAsync(BaseContext(trendRate: 1.5m), new[] { rule }, CancellationToken.None);
 
         _treatmentService.Verify(s => s.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never);
-        _iobCalculator.Verify(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
-        _cobCalculator.Verify(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+        _iobCalculator.Verify(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+        _cobCalculator.Verify(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
         _predictionService.Verify(s => s.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
         _pumpSnapshotRepository.Verify(s => s.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
         _deviceEventRepository.Verify(s => s.GetLatestByEventTypeAsync(It.IsAny<DeviceEventType>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -302,18 +276,44 @@ public class SensorContextEnricherTests
     }
 
     [Fact]
+    public async Task AnUnknownIobAndCob_AreUnknownFacts()
+    {
+        var enricher = BuildEnricher();
+        _iobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IobResult());
+        _cobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((CobResult?)null);
+        var rule = MakeRule(AlertConditionType.Composite, """
+        {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            { "type": "iob", "iob": { "operator": ">", "value": 1 } },
+            { "type": "cob", "cob": { "operator": ">", "value": 10 } }
+          ]
+        }
+        """);
+
+        var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
+
+        enriched.IobUnits.Should().BeNull();
+        enriched.CobGrams.Should().BeNull();
+    }
+
+    [Fact]
     public async Task IobAndCob_share_one_treatment_fetch()
     {
         var enricher = BuildEnricher();
         _treatmentService.Setup(s => s.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Array.Empty<Treatment>());
-        _iobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+        _iobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new IobResult { Iob = 1.5 });
-        _cobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+        _cobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CobResult { Cob = 24.0 });
 
         var json = """
         {
+          "schema_version": 2,
           "operator": "and",
           "conditions": [
             { "type": "iob", "iob": { "operator": ">", "value": 1 } },
@@ -330,9 +330,9 @@ public class SensorContextEnricherTests
         // V4-native enricher pulls Bolus/CarbIntake/TempBasal from their V4 repos directly
         // — the legacy treatment-range fetch is no longer in this path.
         _iobCalculator.Verify(s => s.CalculateTotalAsync(
-            It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
         _cobCalculator.Verify(s => s.CalculateTotalAsync(
-            It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -341,14 +341,15 @@ public class SensorContextEnricherTests
         var cache = TestTenantCache.Create(partition: "full");
         cache.SetLocal("iobcob:current", new IobCobReading(
             new IobResult { Iob = 9.0 }, new CobResult { Cob = 90 },
-            new IobCobInputs([], [], [])), TimeSpan.FromMinutes(1));
+            new IobCobInputs([], [], [], PumpSuspensions.None)), TimeSpan.FromMinutes(1));
         var enricher = BuildEnricher(iobCobCache: cache);
-        _iobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+        _iobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new IobResult { Iob = 1.5 });
-        _cobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+        _cobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CobResult { Cob = 24.0 });
         var rule = MakeRule(AlertConditionType.Composite, """
         {
+          "schema_version": 2,
           "operator": "and",
           "conditions": [
             { "type": "iob", "iob": { "operator": ">", "value": 1 } },
@@ -364,15 +365,40 @@ public class SensorContextEnricherTests
     }
 
     [Fact]
+    public async Task Iob_IsCalculatedOverThePumpSuspensionsTheSpanStoreHolds()
+    {
+        var now = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        var suspendedFrom = now - 30 * 60 * 1000L;
+        MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(suspendedFrom, null));
+        PumpSuspensions? calculatedOver = null;
+        _iobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Callback<List<Bolus>, List<TempBasal>?, PumpSuspensions, long, long?, bool, CancellationToken>(
+                (_, _, suspensions, _, _, _, _) => calculatedOver = suspensions)
+            .ReturnsAsync(new IobResult { Iob = 0 });
+        var rule = MakeRule(AlertConditionType.Composite, """
+        {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [ { "type": "iob", "iob": { "operator": ">", "value": 1 } } ]
+        }
+        """);
+
+        await BuildEnricher().EnrichAsync(BaseContext(), [rule], CancellationToken.None);
+
+        calculatedOver!.Until(now).Select(s => (s.StartMills, s.EndMills)).Should().Equal((suspendedFrom, (long?)now));
+    }
+
+    [Fact]
     public async Task ACobFailure_LeavesIobEvaluated()
     {
         var enricher = BuildEnricher();
-        _iobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+        _iobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new IobResult { Iob = 1.5 });
-        _cobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+        _cobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("cob"));
         var rule = MakeRule(AlertConditionType.Composite, """
         {
+          "schema_version": 2,
           "operator": "and",
           "conditions": [
             { "type": "iob", "iob": { "operator": ">", "value": 1 } },
@@ -391,10 +417,11 @@ public class SensorContextEnricherTests
     public async Task ReplayWithOnlyIobRules_DoesNotCalculateCob()
     {
         var enricher = BuildEnricher();
-        _iobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+        _iobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new IobResult { Iob = 0.5 });
         var rule = MakeRule(AlertConditionType.Composite, """
         {
+          "schema_version": 2,
           "operator": "and",
           "conditions": [ { "type": "iob", "iob": { "operator": ">", "value": 1 } } ]
         }
@@ -405,6 +432,7 @@ public class SensorContextEnricherTests
 
         _cobCalculator.Verify(s => s.CalculateTotalAsync(
             It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(),
+            It.IsAny<PumpSuspensions>(),
             It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -425,19 +453,22 @@ public class SensorContextEnricherTests
         long? capturedCobTime = null;
         _iobCalculator.Setup(s => s.CalculateTotalAsync(
                 It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(),
+                It.IsAny<PumpSuspensions>(),
                 It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .Callback<List<Bolus>, List<TempBasal>?, long, long?, bool, CancellationToken>(
-                (_, _, time, _, _, _) => capturedIobTime = time)
+            .Callback<List<Bolus>, List<TempBasal>?, PumpSuspensions, long, long?, bool, CancellationToken>(
+                (_, _, _, time, _, _, _) => capturedIobTime = time)
             .ReturnsAsync(new IobResult { Iob = 0 });
         _cobCalculator.Setup(s => s.CalculateTotalAsync(
                 It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(),
+                It.IsAny<PumpSuspensions>(),
                 It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .Callback<List<CarbIntake>, List<Bolus>?, List<TempBasal>?, long, bool, CancellationToken>(
-                (_, _, _, time, _, _) => capturedCobTime = time)
+            .Callback<List<CarbIntake>, List<Bolus>?, List<TempBasal>?, PumpSuspensions, long, bool, CancellationToken>(
+                (_, _, _, _, time, _, _) => capturedCobTime = time)
             .ReturnsAsync(new CobResult { Cob = 0 });
 
         var json = """
         {
+          "schema_version": 2,
           "operator": "and",
           "conditions": [
             { "type": "iob", "iob": { "operator": "<=", "value": 1 } },
@@ -463,7 +494,7 @@ public class SensorContextEnricherTests
             Times.Once);
         _bolusRepository.VerifyNoOtherCalls();
         _iobCalculator.Verify(s => s.CalculateTotalAsync(
-            It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), expectedMills, It.IsAny<long?>(), false,
+            It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), expectedMills, It.IsAny<long?>(), false,
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -471,7 +502,7 @@ public class SensorContextEnricherTests
     public async Task Predictions_returns_empty_when_service_unregistered()
     {
         var enricher = BuildEnricher(includePredictionService: false);
-        var rule = MakeRule(AlertConditionType.Predicted, """{"operator":"<","value":70,"within_minutes":30}""");
+        var rule = MakeRule(AlertConditionType.Predicted, """{"schema_version":2,"operator":"<","value":70,"within_minutes":30}""");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -484,7 +515,7 @@ public class SensorContextEnricherTests
         var enricher = BuildEnricher();
         _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("no readings available"));
-        var rule = MakeRule(AlertConditionType.Predicted, """{"operator":"<","value":70,"within_minutes":30}""");
+        var rule = MakeRule(AlertConditionType.Predicted, """{"schema_version":2,"operator":"<","value":70,"within_minutes":30}""");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -501,7 +532,7 @@ public class SensorContextEnricherTests
                 IntervalMinutes = 5,
                 Predictions = new PredictionCurves { Default = new List<double> { 110, 120, 130 } }
             });
-        var rule = MakeRule(AlertConditionType.Predicted, """{"operator":"<","value":70,"within_minutes":30}""");
+        var rule = MakeRule(AlertConditionType.Predicted, """{"schema_version":2,"operator":"<","value":70,"within_minutes":30}""");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -529,7 +560,7 @@ public class SensorContextEnricherTests
                 IntervalMinutes = 5,
                 Predictions = new PredictionCurves { Default = new List<double> { 100 } },
             });
-        var rule = MakeRule(AlertConditionType.Predicted, """{"operator":"<","value":70,"within_minutes":30}""");
+        var rule = MakeRule(AlertConditionType.Predicted, """{"schema_version":2,"operator":"<","value":70,"within_minutes":30}""");
         var tick = new DateTime(2026, 3, 22, 10, 0, 0, DateTimeKind.Utc);
 
         var enriched = await enricher.EnrichAsOfAsync(
@@ -546,7 +577,7 @@ public class SensorContextEnricherTests
         var enricher = BuildEnricher();
         _reservoirEstimator.Setup(e => e.GetEstimateAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ReservoirEstimate(42.5m, IsLowerBound: false, IsEstimated: true));
-        var rule = MakeRule(AlertConditionType.Reservoir, """{"operator":"<","value":50}""");
+        var rule = MakeRule(AlertConditionType.Reservoir, """{"schema_version":2,"operator":"<","value":50}""");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -560,7 +591,7 @@ public class SensorContextEnricherTests
         var enricher = BuildEnricher();
         _reservoirEstimator.Setup(e => e.GetEstimateAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ReservoirEstimate(50m, IsLowerBound: true, IsEstimated: false));
-        var rule = MakeRule(AlertConditionType.Reservoir, """{"operator":"<","value":50}""");
+        var rule = MakeRule(AlertConditionType.Reservoir, """{"schema_version":2,"operator":"<","value":50}""");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -574,7 +605,7 @@ public class SensorContextEnricherTests
         var enricher = BuildEnricher();
         _reservoirEstimator.Setup(e => e.GetEstimateAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync((ReservoirEstimate?)null);
-        var rule = MakeRule(AlertConditionType.Reservoir, """{"operator":"<","value":50}""");
+        var rule = MakeRule(AlertConditionType.Reservoir, """{"schema_version":2,"operator":"<","value":50}""");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -591,7 +622,7 @@ public class SensorContextEnricherTests
                 It.Is<IReadOnlyCollection<DeviceEventType>>(t => t.Contains(DeviceEventType.SiteChange)),
                 It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DeviceEvent { Timestamp = siteChangeAt, EventType = DeviceEventType.SiteChange });
-        var rule = MakeRule(AlertConditionType.SiteAge, """{"operator":">","value":72}""");
+        var rule = MakeRule(AlertConditionType.SiteAge, """{"schema_version":2,"operator":">","minutes":4320}""");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -609,7 +640,7 @@ public class SensorContextEnricherTests
                 It.IsAny<IReadOnlyCollection<DeviceEventType>>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .Callback((IReadOnlyCollection<DeviceEventType> types, DateTime? _, CancellationToken _) => asked = types)
             .ReturnsAsync((DeviceEvent?)null);
-        var rule = MakeRule(AlertConditionType.SiteAge, """{"operator":">","value":72}""");
+        var rule = MakeRule(AlertConditionType.SiteAge, """{"schema_version":2,"operator":">","minutes":4320}""");
 
         await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -625,7 +656,7 @@ public class SensorContextEnricherTests
         _alertRepository.Setup(r => r.GetActiveAlertSnapshotsAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(dict);
 
-        var json = $$"""{"alert_id":"{{Guid.NewGuid()}}","state":"firing"}""";
+        var json = $$"""{"schema_version":2,"alert_id":"{{Guid.NewGuid()}}","state":"firing"}""";
         var rule = MakeRule(AlertConditionType.AlertState, json);
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
@@ -643,7 +674,7 @@ public class SensorContextEnricherTests
         var lastCycle = _timeProvider.GetUtcNow().UtcDateTime.AddMinutes(-7);
         _apsSnapshotRepository.Setup(r => r.GetLatestTimestampAsOfAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(lastCycle);
-        var rule = MakeRule(AlertConditionType.LoopStale, """{"operator":">","minutes":15}""");
+        var rule = MakeRule(AlertConditionType.LoopStale, """{"schema_version":2,"operator":">","minutes":15}""");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -656,43 +687,14 @@ public class SensorContextEnricherTests
     }
 
     [Fact]
-    public async Task LoopEnactionStale_only_rule_populates_HasEverApsCycled_when_snapshot_exists()
-    {
-        // Regression: LoopEnactionStaleEvaluator's cold-start guard reads HasEverApsCycled
-        // (there is no separate HasEverApsEnacted flag). RuleDataNeeds must therefore
-        // co-fetch LastApsCycle for LoopEnactionStale rules, otherwise a tenant whose
-        // only enabled looping rule is LoopEnactionStale would never fire on a healthy loop.
-        var enricher = BuildEnricher();
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        _apsSnapshotRepository.Setup(r => r.GetLatestTimestampAsOfAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(now.AddMinutes(-3));
-        _apsSnapshotRepository.Setup(r => r.GetLatestEnactedTimestampAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(now.AddMinutes(-3));
-        var rule = MakeRule(AlertConditionType.LoopEnactionStale, """{"operator":">","minutes":15}""");
-
-        var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
-
-        enriched.HasEverApsCycled.Should().BeTrue("the enricher must populate the cold-start guard for LoopEnactionStale's evaluator");
-        enriched.LastApsEnactedAt.Should().NotBeNull();
-    }
-
-    [Fact]
     public async Task PumpStatus_need_fetches_pump_snapshot_and_state_span()
     {
         var enricher = BuildEnricher();
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         _pumpSnapshotRepository.Setup(r => r.GetLatestAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PumpSnapshot { Timestamp = now.AddMinutes(-2), BatteryPercent = 65 });
-        _stateSpanService.Setup(s => s.GetActiveAtAsync(
-                StateSpanCategory.PumpMode, PumpModeState.Suspended.ToString(),
-                It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new StateSpan
-            {
-                Category = StateSpanCategory.PumpMode,
-                State = PumpModeState.Suspended.ToString(),
-                StartTimestamp = now.AddMinutes(-3),
-            });
-        var rule = MakeRule(AlertConditionType.PumpSuspended, """{"is_active":true}""");
+        SpansStored(PumpSpan(PumpModeState.Suspended.ToString(), now.AddMinutes(-3)));
+        var rule = MakeRule(AlertConditionType.PumpSuspended, """{"schema_version":2,"is_active":true}""");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -701,9 +703,25 @@ public class SensorContextEnricherTests
         enriched.ActivePumpSuspension.Should().NotBeNull();
         enriched.ActivePumpSuspension!.StartedAt.Should().Be(now.AddMinutes(-3));
         // Bidirectional contract: a fresh snapshot MUST drive a state-span lookup.
-        _stateSpanService.Verify(s => s.GetActiveAtAsync(
-            StateSpanCategory.PumpMode, It.IsAny<string>(),
-            It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        PumpModeReads(Times.Once());
+    }
+
+    /// <summary>
+    /// The reads of a live pass: the spans open at <paramref name="at"/>, apart from them the open ones starting
+    /// after it within the tolerance, and the newest one not ended before it alone. A replay pass makes only the first.
+    /// </summary>
+    private void PumpModeReads(Times times, DateTime? at = null, bool replay = false)
+    {
+        var now = at ?? _timeProvider.GetUtcNow().UtcDateTime;
+        _stateSpanService.Verify(s => s.GetStateSpansAsync(
+            StateSpanCategory.PumpMode, null, now, now, null, null, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+            It.IsAny<CancellationToken>()), times);
+        _stateSpanService.Verify(s => s.GetStateSpansAsync(
+            StateSpanCategory.PumpMode, null, now, AlertReadings.Bound(now), null, true, It.IsAny<int>(), It.IsAny<int>(),
+            It.IsAny<bool>(), It.IsAny<CancellationToken>()), replay ? Times.Never() : times);
+        _stateSpanService.Verify(s => s.GetStateSpansAsync(
+            StateSpanCategory.PumpMode, null, now, null, null, null, 1, It.IsAny<int>(),
+            It.IsAny<bool>(), It.IsAny<CancellationToken>()), replay ? Times.Never() : times);
     }
 
     private static StateSpan PumpSpan(string state, DateTime start) => new()
@@ -713,16 +731,52 @@ public class SensorContextEnricherTests
         StartTimestamp = start,
     };
 
-    private void ActivePumpSpansInCategory(params StateSpan[] spans) =>
+    /// <summary>
+    /// Stores <paramref name="spans"/>, read as the repository reads them: a range read keeps a span that
+    /// ends at or after <c>from</c> and starts at or before <c>to</c>, and an at-read one that contains the instant.
+    /// The suspensions are read from the same spans as the repository reads them.
+    /// </summary>
+    private void SpansStored(params StateSpan[] spans)
+    {
+        PumpDeliveryStores.HoldPumpModeLikeTheRepository(_stateSpans, spans);
         _stateSpanService.Setup(s => s.GetStateSpansAsync(
-                StateSpanCategory.PumpMode, It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                It.IsAny<StateSpanCategory?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
                 It.IsAny<string?>(), It.IsAny<bool?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(spans);
+            .ReturnsAsync((StateSpanCategory? category, string? state, DateTime? from, DateTime? to, string? _, bool? active,
+                    int count, int _, bool descending, CancellationToken _) =>
+                (descending
+                    ? spans.OrderByDescending(s => s.StartTimestamp)
+                    : spans.OrderBy(s => s.StartTimestamp))
+                .Where(s => (category is null || s.Category == category)
+                            && (state is null || s.State == state)
+                            && (active is null || active == (s.EndTimestamp is null))
+                            && (from is null || s.EndTimestamp is null || s.EndTimestamp >= from)
+                            && (to is null || s.StartTimestamp <= to))
+                .Take(count)
+                .ToList());
+        _stateSpanService.Setup(s => s.GetAllCopiesAsync(
+                It.IsAny<StateSpanCategory>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((StateSpanCategory category, DateTime from, DateTime? to, CancellationToken _) =>
+                (IReadOnlyList<StateSpan>)spans
+                    .Where(s => s.Category == category
+                                && (s.EndTimestamp is null || s.EndTimestamp >= from)
+                                && (to is null || s.StartTimestamp <= to))
+                    .OrderBy(s => s.StartTimestamp)
+                    .ToList());
+        _stateSpanService.Setup(s => s.GetActiveAtAsync(
+                It.IsAny<StateSpanCategory>(), It.IsAny<string?>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((StateSpanCategory category, string? state, DateTime at, CancellationToken _) =>
+                spans.Where(s => s.Category == category
+                                 && (state is null || s.State == state)
+                                 && s.StartTimestamp <= at
+                                 && (s.EndTimestamp is null || s.EndTimestamp > at))
+                    .MaxBy(s => s.StartTimestamp));
+    }
 
     private async Task<IReadOnlyList<PumpModeSnapshot>> PumpModesFor(string ruleMode)
     {
-        var rule = MakeRule(AlertConditionType.PumpState, $$"""{"mode":"{{ruleMode}}","is_active":false}""");
+        var rule = MakeRule(AlertConditionType.PumpState, $$"""{"schema_version":2,"mode":"{{ruleMode}}","is_active":false}""");
         var enriched = await BuildEnricher().EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
         return enriched.ActivePumpModes;
     }
@@ -734,7 +788,7 @@ public class SensorContextEnricherTests
     public async Task Every_active_pump_mode_is_sent_whichever_mode_the_rule_names(string ruleMode)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        ActivePumpSpansInCategory(PumpSpan("Suspended", now.AddMinutes(-5)), PumpSpan("Automatic", now.AddMinutes(-60)));
+        SpansStored(PumpSpan("Suspended", now.AddMinutes(-5)), PumpSpan("Automatic", now.AddMinutes(-60)));
 
         var modes = await PumpModesFor(ruleMode);
 
@@ -750,7 +804,7 @@ public class SensorContextEnricherTests
     public async Task An_unrecognised_state_is_sent_as_written_beside_the_known_modes()
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        ActivePumpSpansInCategory(
+        SpansStored(
             PumpSpan("Suspended", now.AddMinutes(-1)),
             PumpSpan("Turbo", now.AddMinutes(-3)),
             PumpSpan("Zed", now.AddMinutes(-3)));
@@ -763,22 +817,53 @@ public class SensorContextEnricherTests
             new PumpModeSnapshot("Suspended", now.AddMinutes(-1)));
     }
 
+    [Theory]
+    [InlineData("suspended")]
+    [InlineData("SUSPENDED")]
+    public async Task A_suspension_stored_in_another_case_is_sent_as_Suspended(string state)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        SpansStored(PumpSpan(state, now.AddMinutes(-5)), PumpSpan("automatic", now.AddMinutes(-60)));
+
+        var modes = await PumpModesFor("Suspended");
+
+        modes.Should().Equal(
+            new PumpModeSnapshot("Automatic", now.AddMinutes(-60)),
+            new PumpModeSnapshot("Suspended", now.AddMinutes(-5)));
+    }
+
+    [Theory]
+    [InlineData("suspended")]
+    [InlineData("SuSpEnDeD")]
+    public async Task A_suspension_stored_in_another_case_is_the_open_suspension(string state)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        _pumpSnapshotRepository.Setup(r => r.GetLatestAsync(null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PumpSnapshot { Timestamp = now.AddMinutes(-2) });
+        SpansStored(PumpSpan(state, now.AddMinutes(-3)));
+        var rule = MakeRule(AlertConditionType.PumpSuspended, SuspendedRule);
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
+
+        enriched.ActivePumpSuspension!.StartedAt.Should().Be(now.AddMinutes(-3));
+    }
+
     [Fact]
     public async Task Two_spans_of_one_mode_are_both_sent()
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        ActivePumpSpansInCategory(PumpSpan("Manual", now.AddMinutes(-20)), PumpSpan("Manual", now.AddMinutes(-2)));
+        SpansStored(PumpSpan("Manual", now.AddMinutes(-20)), PumpSpan("Manual", now.AddMinutes(-2)));
 
         (await PumpModesFor("Manual")).Should().HaveCount(2);
     }
 
     [Fact]
-    public async Task A_span_that_has_ended_or_not_started_is_not_active()
+    public async Task A_span_that_has_ended_or_has_no_state_is_not_open()
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var ended = PumpSpan("Manual", now.AddMinutes(-20));
         ended.EndTimestamp = now.AddMinutes(-1);
-        ActivePumpSpansInCategory(ended, PumpSpan("Suspended", now.AddMinutes(1)), PumpSpan("", now.AddMinutes(-3)));
+        SpansStored(ended, PumpSpan("", now.AddMinutes(-3)));
 
         (await PumpModesFor("Manual")).Should().BeEmpty();
     }
@@ -786,7 +871,7 @@ public class SensorContextEnricherTests
     [Fact]
     public async Task A_rule_with_no_pump_state_leaf_loads_no_pump_modes()
     {
-        var rule = MakeRule(AlertConditionType.Iob, """{"operator":">","value":2}""");
+        var rule = MakeRule(AlertConditionType.Iob, """{"schema_version":2,"operator":">","value":2}""");
 
         var enriched = await BuildEnricher().EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -797,6 +882,788 @@ public class SensorContextEnricherTests
             It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    private const string SuspendedRule = """{"schema_version":2,"is_active":true}""";
+    private const string SuspendedModeRule = """{"schema_version":2,"mode":"Suspended","is_active":true}""";
+    private const string ManualModeRule = """{"schema_version":2,"mode":"Manual","is_active":true}""";
+    private const string SuspendedFiveMinutesRule = """{"schema_version":2,"is_active":true,"for_minutes":5}""";
+    private const string SuspendedModeFiveMinutesRule = """{"schema_version":2,"mode":"Suspended","is_active":true,"for_minutes":5}""";
+
+    private void PumpIsFresh() =>
+        _pumpSnapshotRepository.Setup(r => r.GetLatestAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? asOf, CancellationToken _) => new PumpSnapshot
+            {
+                Timestamp = (asOf ?? _timeProvider.GetUtcNow().UtcDateTime).AddMinutes(-1),
+                BatteryPercent = 60,
+            });
+
+    private RustBackedAlertEngine EngineAtNow(params AlertRuleSnapshot[] rules)
+    {
+        var time = new ManualTimeProvider();
+        time.SetUtcNow(_timeProvider.GetUtcNow().UtcDateTime);
+        var stored = rules.Select(r => new AlertRule
+        {
+            Id = r.Id,
+            Name = r.Name,
+            ConditionType = r.ConditionType,
+            ConditionParams = r.ConditionParams,
+            OnUnknown = AlertRuleOnUnknown.Hold,
+        });
+        return EngineTestHarness.BuildRustEngine(time, new InMemoryTrackerRepository(stored));
+    }
+
+    private async Task<AlertEngineEvaluation> EvaluatedAsync(AlertRuleSnapshot rule, SensorContext context) =>
+        await EngineAtNow(rule).EvaluateRuleAsync(rule, context, new AlertEngineOptions(), CancellationToken.None);
+
+    private async Task<AlertEngineEvaluation> EvaluatedWithSpansAsync(
+        AlertConditionType type, string conditionParams, params StateSpan[] spans)
+    {
+        PumpIsFresh();
+        SpansStored(spans);
+        var rule = MakeRule(type, conditionParams);
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [rule], CancellationToken.None);
+        return await EvaluatedAsync(rule, enriched);
+    }
+
+    private static StateSpan Closed(StateSpan span, DateTime end)
+    {
+        span.EndTimestamp = end;
+        return span;
+    }
+
+    [NativeTheory]
+    [InlineData(AlertConditionType.PumpSuspended, SuspendedRule)]
+    [InlineData(AlertConditionType.PumpState, SuspendedModeRule)]
+    public async Task An_open_suspension_a_fast_clock_dates_within_the_tolerance_fires(
+        AlertConditionType type, string conditionParams)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        var evaluation = await EvaluatedWithSpansAsync(type, conditionParams, PumpSpan("Suspended", now.AddMinutes(2)));
+
+        evaluation.ConditionMet.Should().BeTrue();
+        evaluation.ConditionUnknown.Should().BeFalse();
+        evaluation.ClockAnomalies.Should().BeEmpty();
+    }
+
+    [NativeTheory]
+    [InlineData(AlertConditionType.PumpSuspended, SuspendedRule)]
+    [InlineData(AlertConditionType.PumpSuspended, SuspendedFiveMinutesRule)]
+    [InlineData(AlertConditionType.PumpState, SuspendedModeRule)]
+    [InlineData(AlertConditionType.PumpState, SuspendedModeFiveMinutesRule)]
+    public async Task A_suspension_dated_beyond_the_tolerance_is_not_sent_and_judges_nothing(
+        AlertConditionType type, string conditionParams)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        var evaluation = await EvaluatedWithSpansAsync(type, conditionParams, PumpSpan("Suspended", now.AddMinutes(20)));
+
+        evaluation.ConditionMet.Should().BeFalse();
+        evaluation.ConditionUnknown.Should().BeFalse();
+        evaluation.ClockAnomalies.Should().BeEmpty();
+    }
+
+    [NativeFact]
+    public async Task A_suspension_open_a_year_ahead_does_not_make_a_pump_that_is_not_suspended_read_suspended()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        var evaluation = await EvaluatedWithSpansAsync(
+            AlertConditionType.PumpSuspended, SuspendedRule, PumpSpan("Suspended", now.AddDays(365)));
+
+        evaluation.ConditionMet.Should().BeFalse();
+    }
+
+    [NativeFact]
+    public async Task An_automatic_mode_open_a_year_ahead_does_not_hide_the_manual_mode_the_pump_is_in()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        var evaluation = await EvaluatedWithSpansAsync(
+            AlertConditionType.PumpState, """{"schema_version":2,"mode":"Automatic","is_active":false}""",
+            PumpSpan("Manual", now.AddMinutes(-60)), PumpSpan("Automatic", now.AddDays(365)));
+
+        evaluation.ConditionMet.Should().BeTrue("the pump is not in Automatic now");
+    }
+
+    [NativeTheory]
+    [InlineData(2)]
+    [InlineData(200 * 24 * 60)]
+    public async Task A_suspension_that_ended_ahead_of_the_clock_is_not_sent(int minutesAhead)
+    {
+        var start = _timeProvider.GetUtcNow().UtcDateTime.AddMinutes(minutesAhead);
+
+        var evaluation = await EvaluatedWithSpansAsync(
+            AlertConditionType.PumpSuspended, SuspendedRule, Closed(PumpSpan("Suspended", start), start.AddMinutes(30)));
+
+        evaluation.ConditionMet.Should().BeFalse();
+    }
+
+    [NativeFact]
+    public async Task A_suspension_that_runs_on_into_a_re_suspend_dated_ahead_is_one_suspension_to_both_leaves()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var spans = new[]
+        {
+            Closed(PumpSpan("Suspended", now.AddMinutes(-30)), now.AddMinutes(3)),
+            PumpSpan("Suspended", now.AddMinutes(3)),
+        };
+
+        var mode = await EvaluatedWithSpansAsync(
+            AlertConditionType.PumpState, """{"schema_version":2,"mode":"Suspended","is_active":true,"for_minutes":15}""", spans);
+        var suspended = await EvaluatedWithSpansAsync(
+            AlertConditionType.PumpSuspended, """{"schema_version":2,"is_active":true,"for_minutes":15}""", spans);
+
+        mode.ConditionMet.Should().BeTrue();
+        suspended.ConditionMet.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task The_spans_open_now_and_the_ones_dated_ahead_are_read_apart_so_ahead_rows_cannot_crowd_the_cap()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansStored(PumpSpan("Suspended", now.AddMinutes(-10)));
+
+        await BuildEnricher().EnrichAsync(
+            BaseContext(), [MakeRule(AlertConditionType.PumpSuspended, SuspendedRule)], CancellationToken.None);
+
+        PumpModeReads(Times.Once());
+    }
+
+    [NativeFact]
+    public async Task A_span_of_another_category_dated_ahead_is_not_sent_and_raises_no_clock_anomaly()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        StateSpan Planned(StateSpanCategory category) => new()
+        {
+            Category = category,
+            State = "Planned",
+            StartTimestamp = now.AddMinutes(20),
+        };
+        SpansStored(Planned(StateSpanCategory.Override), Planned(StateSpanCategory.TemporaryTarget), Planned(StateSpanCategory.Exercise));
+        var rules = new[]
+        {
+            MakeRule(AlertConditionType.OverrideActive, SuspendedRule),
+            MakeRule(AlertConditionType.StateSpanActive, """{"schema_version":2,"category":"TemporaryTarget","state":"Planned","is_active":true}"""),
+            MakeRule(AlertConditionType.StateSpanActive, """{"schema_version":2,"category":"Exercise","is_active":true}"""),
+        };
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), rules, CancellationToken.None);
+
+        enriched.ActiveOverride.Should().BeNull();
+        enriched.ActiveStateSpans.Should().BeEmpty();
+        foreach (var rule in rules)
+        {
+            var evaluation = await EvaluatedAsync(rule, enriched);
+            evaluation.ConditionUnknown.Should().BeFalse();
+            evaluation.ClockAnomalies.Should().BeEmpty();
+        }
+        PumpModeReads(Times.Never());
+    }
+
+    private static StateSpan OverrideSpan(DateTime start, string? collection) => new()
+    {
+        Category = StateSpanCategory.Override,
+        State = nameof(OverrideState.Custom),
+        StartTimestamp = start,
+        Metadata = collection is null
+            ? null
+            : new Dictionary<string, object> { [StateSpanMetadataExtensions.CollectionKey] = collection },
+    };
+
+    private async Task<(SensorContext Context, AlertEngineEvaluation Evaluation)> OverrideRuleOverAsync(
+        params StateSpan[] spans)
+    {
+        SpansStored(spans);
+        var rule = MakeRule(AlertConditionType.OverrideActive, SuspendedRule);
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [rule], CancellationToken.None);
+        return (enriched, await EvaluatedAsync(rule, enriched));
+    }
+
+    [NativeFact]
+    public async Task An_override_a_device_status_dated_two_minutes_ahead_reaches_an_override_active_rule()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        var (context, evaluation) = await OverrideRuleOverAsync(
+            OverrideSpan(now.AddMinutes(2), StateSpanMetadataExtensions.DeviceStatusCollection));
+
+        context.ActiveOverride!.StartedAt.Should().Be(now.AddMinutes(2));
+        evaluation.ConditionMet.Should().BeTrue();
+        evaluation.ClockAnomalies.Should().BeEmpty();
+    }
+
+    [NativeFact]
+    public async Task A_device_status_override_with_a_duration_dated_two_minutes_ahead_reaches_an_override_active_rule()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var span = OverrideSpan(now.AddMinutes(2), StateSpanMetadataExtensions.DeviceStatusCollection);
+        span.EndTimestamp = now.AddMinutes(62);
+
+        var (context, evaluation) = await OverrideRuleOverAsync(span);
+
+        context.ActiveOverride!.StartedAt.Should().Be(now.AddMinutes(2));
+        evaluation.ConditionMet.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_device_status_override_that_ends_before_it_starts_is_not_sent()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var span = OverrideSpan(now.AddMinutes(2), StateSpanMetadataExtensions.DeviceStatusCollection);
+        span.EndTimestamp = now.AddMinutes(1);
+
+        var (context, _) = await OverrideRuleOverAsync(span);
+
+        context.ActiveOverride.Should().BeNull();
+    }
+
+    [NativeTheory]
+    [InlineData(null)]
+    [InlineData(StateSpanMetadataExtensions.TreatmentsCollection)]
+    public async Task An_override_planned_two_minutes_ahead_is_held_back_whatever_wrote_it_but_a_device_status(
+        string? collection)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        var (context, evaluation) = await OverrideRuleOverAsync(OverrideSpan(now.AddMinutes(2), collection));
+
+        context.ActiveOverride.Should().BeNull();
+        evaluation.ConditionMet.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_device_status_override_dated_beyond_the_tolerance_is_not_sent()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        var (context, _) = await OverrideRuleOverAsync(
+            OverrideSpan(now.AddMinutes(20), StateSpanMetadataExtensions.DeviceStatusCollection));
+
+        context.ActiveOverride.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_device_status_override_dated_beyond_the_tolerance_is_reported_at_its_start()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        var (context, _) = await OverrideRuleOverAsync(
+            OverrideSpan(now.AddMinutes(20), StateSpanMetadataExtensions.DeviceStatusCollection));
+
+        context.OverridesRead.Should().Be(new SpansRead(now, now.AddMinutes(20)));
+    }
+
+    [Fact]
+    public async Task A_finished_device_status_override_dated_beyond_the_tolerance_is_reported_at_its_start()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var span = OverrideSpan(now.AddMinutes(20), StateSpanMetadataExtensions.DeviceStatusCollection);
+        span.EndTimestamp = now.AddMinutes(80);
+
+        var (context, _) = await OverrideRuleOverAsync(span);
+
+        context.ActiveOverride.Should().BeNull();
+        context.OverridesRead.Should().Be(new SpansRead(now, now.AddMinutes(20)));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(StateSpanMetadataExtensions.TreatmentsCollection)]
+    public async Task An_override_planned_beyond_the_tolerance_is_not_reported_as_a_device_clock(string? collection)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        var (context, _) = await OverrideRuleOverAsync(OverrideSpan(now.AddMinutes(20), collection));
+
+        context.OverridesRead.Should().Be(new SpansRead(now, null));
+    }
+
+    [Fact]
+    public async Task A_device_status_override_ahead_is_reported_while_another_override_is_in_force()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        var (context, _) = await OverrideRuleOverAsync(
+            OverrideSpan(now.AddMinutes(-30), null),
+            OverrideSpan(now.AddMinutes(20), StateSpanMetadataExtensions.DeviceStatusCollection));
+
+        context.ActiveOverride!.StartedAt.Should().Be(now.AddMinutes(-30));
+        context.OverridesRead.Should().Be(new SpansRead(now, now.AddMinutes(20)));
+    }
+
+    [Fact]
+    public async Task A_pass_that_needs_no_override_reads_no_override_and_reports_none()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        SpansStored(OverrideSpan(now.AddMinutes(20), StateSpanMetadataExtensions.DeviceStatusCollection));
+
+        var enriched = await BuildEnricher().EnrichAsync(
+            BaseContext(), [MakeRule(AlertConditionType.PumpState, SuspendedModeRule)], CancellationToken.None);
+
+        enriched.OverridesRead.Should().BeNull();
+        _stateSpanService.Verify(s => s.GetAllCopiesAsync(
+            StateSpanCategory.Override, It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never());
+    }
+
+    [Fact]
+    public async Task A_replay_tick_reads_no_override_copies_and_reports_none()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        SpansStored(OverrideSpan(now.AddMinutes(20), StateSpanMetadataExtensions.DeviceStatusCollection));
+        var rule = MakeRule(AlertConditionType.OverrideActive, SuspendedRule);
+
+        var enriched = await BuildEnricher().EnrichAsOfAsync(BaseContext(), [rule], now, CancellationToken.None);
+
+        enriched.OverridesRead.Should().BeNull();
+        _stateSpanService.Verify(s => s.GetAllCopiesAsync(
+            StateSpanCategory.Override, It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never());
+    }
+
+    [NativeFact]
+    public async Task A_device_status_override_whose_copy_deduplication_hid_behind_a_treatment_one_is_still_sent()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var treatment = OverrideSpan(now.AddMinutes(2), StateSpanMetadataExtensions.TreatmentsCollection);
+        var deviceStatus = OverrideSpan(now.AddMinutes(2).AddSeconds(5), StateSpanMetadataExtensions.DeviceStatusCollection);
+        SpansStored(treatment);
+        _stateSpanService.Setup(s => s.GetAllCopiesAsync(
+                StateSpanCategory.Override, It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([treatment, deviceStatus]);
+        var rule = MakeRule(AlertConditionType.OverrideActive, SuspendedRule);
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [rule], CancellationToken.None);
+
+        enriched.ActiveOverride!.StartedAt.Should().Be(deviceStatus.StartTimestamp);
+        (await EvaluatedAsync(rule, enriched)).ConditionMet.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_treatment_override_whose_device_status_copy_does_not_exist_stays_a_plan_among_every_copy()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        var (context, _) = await OverrideRuleOverAsync(
+            OverrideSpan(now.AddMinutes(2), StateSpanMetadataExtensions.TreatmentsCollection));
+
+        context.ActiveOverride.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Spans_beyond_the_bound_never_push_the_one_within_it_out_of_the_page_that_is_sent()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        var crowd = Enumerable.Range(0, 105).Select(i => PumpSpan("Suspended", now.AddMinutes(10 + i)));
+        SpansStored([.. crowd, PumpSpan("Manual", now.AddMinutes(2))]);
+
+        var enriched = await BuildEnricher().EnrichAsync(
+            BaseContext(), [MakeRule(AlertConditionType.PumpState, SuspendedModeRule)], CancellationToken.None);
+
+        enriched.ActivePumpModes.Should().Equal(new PumpModeSnapshot("Manual", now.AddMinutes(2)));
+        enriched.PumpModesRead.Should().Be(new SpansRead(now, now.AddMinutes(114)));
+    }
+
+    [Fact]
+    public async Task A_device_status_override_ahead_does_not_replace_an_override_in_force()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        var (context, _) = await OverrideRuleOverAsync(
+            OverrideSpan(now.AddMinutes(-30), null),
+            OverrideSpan(now.AddMinutes(2), StateSpanMetadataExtensions.DeviceStatusCollection));
+
+        context.ActiveOverride!.StartedAt.Should().Be(now.AddMinutes(-30));
+    }
+
+    [Fact]
+    public async Task The_soonest_device_status_override_ahead_is_sent()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        var (context, _) = await OverrideRuleOverAsync(
+            OverrideSpan(now.AddMinutes(4), StateSpanMetadataExtensions.DeviceStatusCollection),
+            OverrideSpan(now.AddMinutes(1), null),
+            OverrideSpan(now.AddMinutes(3), StateSpanMetadataExtensions.DeviceStatusCollection));
+
+        context.ActiveOverride!.StartedAt.Should().Be(now.AddMinutes(3));
+    }
+
+    [Fact]
+    public async Task A_replay_tick_does_not_see_a_device_status_override_dated_ahead_of_it()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        SpansStored(OverrideSpan(now.AddMinutes(2), StateSpanMetadataExtensions.DeviceStatusCollection));
+        var rule = MakeRule(AlertConditionType.OverrideActive, SuspendedRule);
+
+        var enriched = await BuildEnricher().EnrichAsOfAsync(BaseContext(), [rule], now, CancellationToken.None);
+
+        enriched.ActiveOverride.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_pass_that_reads_pump_modes_reports_the_newest_open_start_even_when_it_sends_none_of_it()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        SpansStored(PumpSpan("Automatic", now.AddMinutes(-60)), PumpSpan("Suspended", now.AddMinutes(20)));
+
+        var enriched = await BuildEnricher().EnrichAsync(
+            BaseContext(), [MakeRule(AlertConditionType.PumpState, SuspendedModeRule)], CancellationToken.None);
+
+        enriched.PumpModesRead.Should().Be(new SpansRead(now, now.AddMinutes(20)));
+        enriched.ActivePumpModes.Should().Equal(new PumpModeSnapshot("Automatic", now.AddMinutes(-60)));
+    }
+
+    [Fact]
+    public async Task A_closed_pump_mode_span_starting_beyond_the_tolerance_is_reported_and_not_sent()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var finished = PumpSpan("Suspended", now.AddMinutes(20));
+        finished.EndTimestamp = now.AddMinutes(50);
+        SpansStored(PumpSpan("Automatic", now.AddMinutes(-60)), finished);
+
+        var enriched = await BuildEnricher().EnrichAsync(
+            BaseContext(), [MakeRule(AlertConditionType.PumpState, SuspendedModeRule)], CancellationToken.None);
+
+        enriched.PumpModesRead.Should().Be(new SpansRead(now, now.AddMinutes(20)));
+        enriched.ActivePumpModes.Should().Equal(new PumpModeSnapshot("Automatic", now.AddMinutes(-60)));
+    }
+
+    [Fact]
+    public async Task A_closed_pump_mode_span_starting_within_the_tolerance_is_reported_at_its_start_and_not_sent()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var finished = PumpSpan("Suspended", now.AddMinutes(3));
+        finished.EndTimestamp = now.AddMinutes(30);
+        SpansStored(finished);
+
+        var enriched = await BuildEnricher().EnrichAsync(
+            BaseContext(), [MakeRule(AlertConditionType.PumpState, SuspendedModeRule)], CancellationToken.None);
+
+        enriched.PumpModesRead.Should().Be(new SpansRead(now, now.AddMinutes(3)));
+        enriched.ActivePumpModes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_pass_that_reads_pump_modes_and_finds_none_open_says_so()
+    {
+        SpansStored();
+
+        var enriched = await BuildEnricher().EnrichAsync(
+            BaseContext(), [MakeRule(AlertConditionType.PumpState, SuspendedModeRule)], CancellationToken.None);
+
+        enriched.PumpModesRead.Should().Be(new SpansRead(_timeProvider.GetUtcNow().UtcDateTime, null));
+    }
+
+    [Fact]
+    public async Task A_pass_that_needs_no_pump_mode_reads_none_and_reports_none()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        SpansStored(PumpSpan("Suspended", now.AddMinutes(20)));
+
+        var enriched = await BuildEnricher().EnrichAsync(
+            BaseContext(), [MakeRule(AlertConditionType.OverrideActive, SuspendedRule)], CancellationToken.None);
+
+        enriched.PumpModesRead.Should().BeNull();
+        PumpModeReads(Times.Never());
+    }
+
+    [Fact]
+    public async Task A_replay_tick_reports_no_pump_mode_read()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        SpansStored(PumpSpan("Suspended", now.AddMinutes(20)));
+
+        var enriched = await BuildEnricher().EnrichAsOfAsync(
+            BaseContext(), [MakeRule(AlertConditionType.PumpState, SuspendedModeRule)], now, CancellationToken.None);
+
+        enriched.PumpModesRead.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_replay_tick_before_a_pump_span_starts_does_not_see_it()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansStored(PumpSpan("Suspended", now.AddMinutes(2)));
+        var rules = new[]
+        {
+            MakeRule(AlertConditionType.PumpSuspended, SuspendedRule),
+            MakeRule(AlertConditionType.PumpState, SuspendedModeRule),
+        };
+
+        var before = await BuildEnricher().EnrichAsOfAsync(BaseContext(), rules, now, CancellationToken.None);
+        var after = await BuildEnricher().EnrichAsOfAsync(BaseContext(), rules, now.AddMinutes(3), CancellationToken.None);
+
+        before.ActivePumpSuspension.Should().BeNull();
+        before.ActivePumpModes.Should().BeEmpty();
+        after.ActivePumpSuspension.Should().NotBeNull();
+        after.ActivePumpModes.Should().ContainSingle();
+        PumpModeReads(Times.Once(), at: now, replay: true);
+        PumpModeReads(Times.Once(), at: now.AddMinutes(3), replay: true);
+    }
+
+    [Fact]
+    public async Task One_read_of_the_pump_modes_serves_every_fact_that_needs_them()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansStored(PumpSpan("Suspended", now.AddMinutes(2)));
+
+        await BuildEnricher().EnrichAsync(
+            BaseContext(),
+            [
+                MakeRule(AlertConditionType.PumpSuspended, SuspendedRule),
+                MakeRule(AlertConditionType.PumpState, SuspendedModeRule),
+            ],
+            CancellationToken.None);
+
+        PumpModeReads(Times.Once());
+    }
+
+    [Fact]
+    public async Task A_mode_open_now_is_listed_without_the_span_of_its_own_dated_ahead()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansStored(PumpSpan("Suspended", now.AddMinutes(2)), PumpSpan("Suspended", now.AddMinutes(-10)));
+        var rules = new[]
+        {
+            MakeRule(AlertConditionType.PumpSuspended, SuspendedRule),
+            MakeRule(AlertConditionType.PumpState, SuspendedModeRule),
+        };
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), rules, CancellationToken.None);
+
+        enriched.ActivePumpSuspension!.StartedAt.Should().Be(now.AddMinutes(-10));
+        enriched.ActivePumpModes.Select(m => m.StartedAt).Should().Equal(now.AddMinutes(-10));
+    }
+
+    [Fact]
+    public async Task A_mode_not_open_now_is_listed_by_its_soonest_span_dated_within_the_tolerance()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansStored(
+            PumpSpan("Automatic", now.AddMinutes(-60)),
+            PumpSpan("Suspended", now.AddMinutes(4)),
+            PumpSpan("Suspended", now.AddMinutes(2)));
+
+        var enriched = await BuildEnricher().EnrichAsync(
+            BaseContext(), [MakeRule(AlertConditionType.PumpState, SuspendedModeRule)], CancellationToken.None);
+
+        enriched.ActivePumpModes.Should().Equal(
+            new PumpModeSnapshot("Automatic", now.AddMinutes(-60)),
+            new PumpModeSnapshot("Suspended", now.AddMinutes(2)));
+    }
+
+    [Fact]
+    public async Task A_mode_open_now_is_listed_without_its_span_dated_ahead_whatever_the_case_of_either()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansStored(PumpSpan("Manual", now.AddMinutes(2)), PumpSpan("manual", now.AddMinutes(-10)));
+
+        var enriched = await BuildEnricher().EnrichAsync(
+            BaseContext(), [MakeRule(AlertConditionType.PumpState, ManualModeRule)], CancellationToken.None);
+
+        enriched.ActivePumpModes.Should().Equal(new PumpModeSnapshot("Manual", now.AddMinutes(-10)));
+    }
+
+    [Fact]
+    public async Task A_mode_not_open_now_is_listed_once_by_its_soonest_span_ahead_whatever_the_case_of_each()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansStored(PumpSpan("MANUAL", now.AddMinutes(4)), PumpSpan("manual", now.AddMinutes(2)));
+
+        var enriched = await BuildEnricher().EnrichAsync(
+            BaseContext(), [MakeRule(AlertConditionType.PumpState, ManualModeRule)], CancellationToken.None);
+
+        enriched.ActivePumpModes.Should().Equal(new PumpModeSnapshot("Manual", now.AddMinutes(2)));
+    }
+
+    private static readonly AlertRuleSnapshot[] PumpSuspensionRules =
+    [
+        MakeRule(AlertConditionType.PumpSuspended, SuspendedRule),
+        MakeRule(AlertConditionType.PumpState, SuspendedModeRule),
+    ];
+
+    private static TempBasal Delivery(DateTime at, double rate = 0.8, TempBasalOrigin origin = TempBasalOrigin.Algorithm) =>
+        new() { StartTimestamp = at, Rate = rate, Origin = origin };
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_suspension_the_pumps_next_delivery_ended_is_neither_a_suspension_nor_a_mode(bool byTempBasal)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansStored(PumpSpan("Automatic", now.AddMinutes(-90)), PumpSpan("Suspended", now.AddMinutes(-30)));
+        if (byTempBasal)
+            PumpDeliveryStores.HoldTempBasals(_tempBasalRepository, Delivery(now.AddMinutes(-10)));
+        else
+            PumpDeliveryStores.HoldBoluses(_bolusRepository, new Bolus { Timestamp = now.AddMinutes(-10), Insulin = 1 });
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), PumpSuspensionRules, CancellationToken.None);
+
+        enriched.ActivePumpSuspension.Should().BeNull();
+        enriched.ActivePumpModes.Should().Equal(new PumpModeSnapshot("Automatic", now.AddMinutes(-90)));
+    }
+
+    [Fact]
+    public async Task A_suspension_ended_by_a_delivery_at_the_instant_read_is_not_a_suspension()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansStored(PumpSpan("Automatic", now.AddMinutes(-90)), PumpSpan("Suspended", now.AddMinutes(-30)));
+        PumpDeliveryStores.HoldTempBasals(_tempBasalRepository, Delivery(now));
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), PumpSuspensionRules, CancellationToken.None);
+
+        enriched.ActivePumpSuspension.Should().BeNull();
+        enriched.ActivePumpModes.Should().Equal(new PumpModeSnapshot("Automatic", now.AddMinutes(-90)));
+    }
+
+    [Fact]
+    public async Task A_suspension_no_delivery_has_followed_stays_one()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansStored(PumpSpan("Automatic", now.AddMinutes(-90)), PumpSpan("Suspended", now.AddMinutes(-30)));
+        PumpDeliveryStores.HoldTempBasals(
+            _tempBasalRepository,
+            Delivery(now.AddMinutes(-40)),
+            Delivery(now.AddMinutes(-20), rate: 0),
+            Delivery(now.AddMinutes(-10), origin: TempBasalOrigin.Suspended));
+        PumpDeliveryStores.HoldBoluses(_bolusRepository, new Bolus { Timestamp = now.AddMinutes(-40), Insulin = 1 });
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), PumpSuspensionRules, CancellationToken.None);
+
+        enriched.ActivePumpSuspension!.StartedAt.Should().Be(now.AddMinutes(-30));
+        enriched.ActivePumpModes.Select(m => m.Mode).Should().Equal("Automatic", "Suspended");
+    }
+
+    [Theory]
+    [InlineData(25, false)]
+    [InlineData(23, true)]
+    public async Task A_suspension_with_no_delivery_ends_at_the_cap_of_a_day(int hoursAgo, bool stillSuspended)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansStored(PumpSpan("Automatic", now.AddDays(-3)), PumpSpan("Suspended", now.AddHours(-hoursAgo)));
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), PumpSuspensionRules, CancellationToken.None);
+
+        (enriched.ActivePumpSuspension is not null).Should().Be(stillSuspended);
+        enriched.ActivePumpModes.Select(m => m.Mode).Contains("Suspended").Should().Be(stillSuspended);
+        enriched.ActivePumpModes.Select(m => m.Mode).Should().Contain("Automatic");
+    }
+
+    [Fact]
+    public async Task An_old_open_suspension_behind_a_newer_closed_one_is_not_a_suspension_or_a_mode()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        var closed = PumpSpan("Suspended", now.AddHours(-26));
+        closed.EndTimestamp = now.AddHours(-25);
+        SpansStored(PumpSpan("Automatic", now.AddDays(-3)), PumpSpan("Suspended", now.AddHours(-30)), closed);
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), PumpSuspensionRules, CancellationToken.None);
+
+        enriched.ActivePumpSuspension.Should().BeNull();
+        enriched.ActivePumpModes.Should().Equal(new PumpModeSnapshot("Automatic", now.AddDays(-3)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_newest_open_suspension_behind_that_one_is_judged_by_the_rule(bool delivered)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        var closed = PumpSpan("Suspended", now.AddHours(-26));
+        closed.EndTimestamp = now.AddHours(-25);
+        SpansStored(
+            PumpSpan("Automatic", now.AddDays(-3)),
+            PumpSpan("Suspended", now.AddHours(-30)),
+            closed,
+            PumpSpan("Suspended", now.AddHours(-3)));
+        if (delivered)
+            PumpDeliveryStores.HoldTempBasals(_tempBasalRepository, Delivery(now.AddMinutes(-10)));
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), PumpSuspensionRules, CancellationToken.None);
+
+        if (delivered)
+        {
+            enriched.ActivePumpSuspension.Should().BeNull();
+            enriched.ActivePumpModes.Should().Equal(new PumpModeSnapshot("Automatic", now.AddDays(-3)));
+        }
+        else
+        {
+            enriched.ActivePumpSuspension!.StartedAt.Should().Be(now.AddHours(-3));
+            enriched.ActivePumpModes.Should().Equal(
+                new PumpModeSnapshot("Automatic", now.AddDays(-3)),
+                new PumpModeSnapshot("Suspended", now.AddHours(-3)));
+        }
+    }
+
+    [Fact]
+    public async Task A_replay_tick_reads_a_delivery_only_once_it_has_come()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansStored(PumpSpan("Suspended", now.AddMinutes(-30)));
+        PumpDeliveryStores.HoldTempBasals(_tempBasalRepository, Delivery(now.AddMinutes(5)));
+
+        var before = await BuildEnricher().EnrichAsOfAsync(BaseContext(), PumpSuspensionRules, now, CancellationToken.None);
+        var after = await BuildEnricher().EnrichAsOfAsync(BaseContext(), PumpSuspensionRules, now.AddMinutes(6), CancellationToken.None);
+
+        before.ActivePumpSuspension.Should().NotBeNull();
+        before.ActivePumpModes.Should().ContainSingle();
+        after.ActivePumpSuspension.Should().BeNull();
+        after.ActivePumpModes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_suspension_ended_by_a_delivery_leaves_the_suspension_dated_ahead_to_be_sent()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansStored(PumpSpan("Suspended", now.AddMinutes(-30)), PumpSpan("Suspended", now.AddMinutes(2)));
+        PumpDeliveryStores.HoldTempBasals(_tempBasalRepository, Delivery(now.AddMinutes(-10)));
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), PumpSuspensionRules, CancellationToken.None);
+
+        enriched.ActivePumpModes.Should().Equal(new PumpModeSnapshot("Suspended", now.AddMinutes(2)));
+    }
+
+    [Fact]
+    public async Task A_pump_mode_span_that_ends_at_the_instant_read_is_not_open()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var ended = PumpSpan("Manual", now.AddMinutes(-20));
+        ended.EndTimestamp = now;
+        SpansStored(ended);
+
+        (await PumpModesFor("Manual")).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Suspensions_are_read_only_when_a_pump_mode_span_is_an_open_suspension()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansStored(PumpSpan("Automatic", now.AddMinutes(-90)));
+
+        await BuildEnricher().EnrichAsync(BaseContext(), PumpSuspensionRules, CancellationToken.None);
+
+        _stateSpans.Verify(
+            s => s.GetByCategories(
+                It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
     [Fact]
     public async Task Stale_pump_snapshot_nulls_active_suspension_projection()
     {
@@ -805,25 +1672,15 @@ public class SensorContextEnricherTests
         // 11 minutes is past the configured PumpFreshnessThreshold (default 10 minutes).
         _pumpSnapshotRepository.Setup(r => r.GetLatestAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PumpSnapshot { Timestamp = now.AddMinutes(-11), BatteryPercent = 50 });
-        _stateSpanService.Setup(s => s.GetActiveAtAsync(
-                StateSpanCategory.PumpMode, PumpModeState.Suspended.ToString(),
-                It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new StateSpan
-            {
-                Category = StateSpanCategory.PumpMode,
-                State = PumpModeState.Suspended.ToString(),
-                StartTimestamp = now.AddMinutes(-30),
-            });
-        var rule = MakeRule(AlertConditionType.PumpSuspended, """{"is_active":true}""");
+        SpansStored(PumpSpan(PumpModeState.Suspended.ToString(), now.AddMinutes(-30)));
+        var rule = MakeRule(AlertConditionType.PumpSuspended, """{"schema_version":2,"is_active":true}""");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
         enriched.HasEverPumpSnapshot.Should().BeTrue();
         enriched.ActivePumpSuspension.Should().BeNull();
         // State span should not even be queried when the pump snapshot is stale.
-        _stateSpanService.Verify(s => s.GetActiveAtAsync(
-            StateSpanCategory.PumpMode, It.IsAny<string>(),
-            It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+        PumpModeReads(Times.Never());
     }
 
     [Theory]
@@ -847,7 +1704,7 @@ public class SensorContextEnricherTests
                 activation, "Night", ProfileScheduleSource.ProfileStore, null, null));
         var stateJson = state is null ? "" : $",\"state\":\"{state}\"";
         var rule = MakeRule(AlertConditionType.StateSpanActive,
-            $"{{\"category\":\"Profile\"{stateJson},\"is_active\":true}}");
+            $"{{\"schema_version\":2,\"category\":\"Profile\"{stateJson},\"is_active\":true}}");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -868,7 +1725,7 @@ public class SensorContextEnricherTests
                 new ProfileActivation { Id = Guid.NewGuid(), StartTimestamp = now.AddMinutes(-40), BaseProfileName = "Night" },
                 "Night", ProfileScheduleSource.ProfileStore, null, null));
         var rule = MakeRule(AlertConditionType.StateSpanActive,
-            """{"category":"Profile","state":"Exercise","is_active":true}""");
+            """{"schema_version":2,"category":"Profile","state":"Exercise","is_active":true}""");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -876,32 +1733,21 @@ public class SensorContextEnricherTests
     }
 
     [Fact]
-    public async Task OverrideActive_need_projects_metadata_correctly()
+    public async Task OverrideActive_need_projects_the_start_of_the_override_in_force()
     {
         var enricher = BuildEnricher();
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        _stateSpanService.Setup(s => s.GetActiveAtAsync(
-                StateSpanCategory.Override, null, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new StateSpan
-            {
-                Category = StateSpanCategory.Override,
-                StartTimestamp = now.AddMinutes(-15),
-                EndTimestamp = now.AddMinutes(45),
-                Metadata = new Dictionary<string, object>
-                {
-                    ["insulinNeedsScaleFactor"] = 1.5,
-                    ["reasonDisplay"] = "Eating Soon",
-                },
-            });
-        var rule = MakeRule(AlertConditionType.OverrideActive, """{"is_active":true}""");
+        SpansStored(new StateSpan
+        {
+            Category = StateSpanCategory.Override,
+            StartTimestamp = now.AddMinutes(-15),
+            EndTimestamp = now.AddMinutes(45),
+        });
+        var rule = MakeRule(AlertConditionType.OverrideActive, """{"schema_version":2,"is_active":true}""");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
-        enriched.ActiveOverride.Should().NotBeNull();
-        enriched.ActiveOverride!.Multiplier.Should().Be(1.5m);
-        enriched.ActiveOverride.Name.Should().Be("Eating Soon");
-        enriched.ActiveOverride.StartedAt.Should().Be(now.AddMinutes(-15));
-        enriched.ActiveOverride.EndsAt.Should().Be(now.AddMinutes(45));
+        enriched.ActiveOverride.Should().Be(new OverrideSnapshot(now.AddMinutes(-15)));
     }
 
     [Fact]
@@ -918,7 +1764,7 @@ public class SensorContextEnricherTests
                 ScheduledRate = 0.8,
             });
         var rule = MakeRule(AlertConditionType.TempBasal,
-            """{"metric":"rate","operator":">","value":1.0}""");
+            """{"schema_version":2,"metric":"rate","operator":">","value":1.0}""");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -935,7 +1781,7 @@ public class SensorContextEnricherTests
         var enricher1 = BuildEnricher();
         _apsSnapshotRepository.Setup(r => r.GetLatestSensitivityRatioAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(0.85m);
-        var rule = MakeRule(AlertConditionType.SensitivityRatio, """{"operator":"<","value":0.9}""");
+        var rule = MakeRule(AlertConditionType.SensitivityRatio, """{"schema_version":2,"operator":"<","value":0.9}""");
 
         var enriched1 = await enricher1.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -948,7 +1794,7 @@ public class SensorContextEnricherTests
             .ReturnsAsync((decimal?)null);
         var deps2 = new SensorContextEnricherDependencies(
             new IobCobReader(_iobCalculator.Object, _cobCalculator.Object, _bolusRepository.Object,
-                _tempBasalRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITherapyTimelineResolver>(), Mock.Of<IStateSpanRepository>(), Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
+                _tempBasalRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITherapyTimelineResolver>(), MockBasalSegments.None().Object, MockStateSpans.Empty().Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
                 TestTenantCache.Create(partition: null),
                 NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object, _cobCalculator.Object, _treatmentService.Object,
@@ -963,6 +1809,8 @@ public class SensorContextEnricherTests
             _trackerRepository.Object,
             _reservoirEstimator.Object,
             _sensorStates.Object,
+            _canonicalGlucose.Object,
+            Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(),
             Options.Create(new AlertEvaluationOptions()));
         var enricher2 = new SensorContextEnricher(
             deps2,
@@ -982,6 +1830,7 @@ public class SensorContextEnricherTests
         // All repositories return null/empty by default — Moq returns default(T) without setup.
         var json = """
         {
+          "schema_version": 2,
           "operator": "and",
           "conditions": [
             { "type": "loop_stale", "loop_stale": { "operator": ">", "minutes": 15 } },
@@ -1005,7 +1854,7 @@ public class SensorContextEnricherTests
     public async Task Lazy_no_fetches_when_no_rule_needs_loop_data()
     {
         var enricher = BuildEnricher();
-        var rule = MakeRule(AlertConditionType.Threshold, """{"direction":"above","value":180}""");
+        var rule = MakeRule(AlertConditionType.Threshold, """{"schema_version":2,"operator":">","value":180}""");
 
         await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -1018,6 +1867,7 @@ public class SensorContextEnricherTests
         _stateSpanService.Verify(s => s.GetActiveAtAsync(
             It.IsAny<StateSpanCategory>(), It.IsAny<string?>(),
             It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+        PumpModeReads(Times.Never());
     }
 
     [Fact]
@@ -1029,16 +1879,8 @@ public class SensorContextEnricherTests
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         _pumpSnapshotRepository.Setup(r => r.GetLatestAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PumpSnapshot { Timestamp = now.AddMinutes(-11), BatteryPercent = 50 });
-        _stateSpanService.Setup(s => s.GetActiveAtAsync(
-                StateSpanCategory.PumpMode, PumpModeState.Suspended.ToString(),
-                It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new StateSpan
-            {
-                Category = StateSpanCategory.PumpMode,
-                State = PumpModeState.Suspended.ToString(),
-                StartTimestamp = now.AddMinutes(-15),
-            });
-        var rule = MakeRule(AlertConditionType.PumpSuspended, """{"is_active":true}""");
+        SpansStored(PumpSpan(PumpModeState.Suspended.ToString(), now.AddMinutes(-15)));
+        var rule = MakeRule(AlertConditionType.PumpSuspended, """{"schema_version":2,"is_active":true}""");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -1065,7 +1907,7 @@ public class SensorContextEnricherTests
                 },
             });
         var rule = MakeRule(AlertConditionType.TransmitterBattery,
-            """{"metric":"voltage_a","operator":"<","value":290}""");
+            """{"schema_version":2,"metric":"voltage_a","operator":"<","value":290}""");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -1089,7 +1931,7 @@ public class SensorContextEnricherTests
                 ScheduledRate = null,
             });
         var rule = MakeRule(AlertConditionType.TempBasal,
-            """{"metric":"rate","operator":">","value":0.5}""");
+            """{"schema_version":2,"metric":"rate","operator":">","value":0.5}""");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -1126,7 +1968,7 @@ public class SensorContextEnricherTests
                 ],
             });
 
-        var rule = MakeRule(AlertConditionType.GlucoseBucket, """{"buckets":["low"]}""");
+        var rule = MakeRule(AlertConditionType.GlucoseBucket, """{"schema_version":2,"buckets":["low"]}""");
         var baseContext = BaseContext() with { LatestValue = 75m };
 
         var enriched = await enricher.EnrichAsOfAsync(baseContext, new[] { rule }, tickUtc, CancellationToken.None);
@@ -1155,7 +1997,7 @@ public class SensorContextEnricherTests
                 ],
             });
 
-        var rule = MakeRule(AlertConditionType.GlucoseBucket, """{"buckets":["low"]}""");
+        var rule = MakeRule(AlertConditionType.GlucoseBucket, """{"schema_version":2,"buckets":["low"]}""");
         var baseContext = BaseContext() with { LatestValue = 75m };
 
         var enriched = await enricher.EnrichAsOfAsync(baseContext, new[] { rule }, tickUtc, CancellationToken.None);
@@ -1188,8 +2030,8 @@ public class SensorContextEnricherTests
     {
         var enricher = BuildEnricher();
         ScheduleWithMorningTarget();
-        var bucket = MakeRule(AlertConditionType.GlucoseBucket, """{"buckets":["low"]}""");
-        var belowTarget = MakeRule(AlertConditionType.Threshold, """{"direction":"below","value_from":{"fact":"target_low"}}""");
+        var bucket = MakeRule(AlertConditionType.GlucoseBucket, """{"schema_version":2,"buckets":["low"]}""");
+        var belowTarget = MakeRule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value_from":{"fact":"target_low"}}""");
 
         var enriched = await enricher.EnrichAsOfAsync(
             BaseContext() with { LatestValue = 75m }, new[] { bucket, belowTarget },
@@ -1208,7 +2050,7 @@ public class SensorContextEnricherTests
     {
         var enricher = BuildEnricher();
         ScheduleWithMorningTarget();
-        var belowTarget = MakeRule(AlertConditionType.Threshold, """{"direction":"below","value_from":{"fact":"target_low"}}""");
+        var belowTarget = MakeRule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value_from":{"fact":"target_low"}}""");
 
         var before = await enricher.EnrichAsOfAsync(
             BaseContext(), new[] { belowTarget }, new DateTime(2026, 3, 22, 5, 59, 0, DateTimeKind.Utc), CancellationToken.None);
@@ -1229,8 +2071,8 @@ public class SensorContextEnricherTests
         var enricher = BuildEnricher();
         _activeProfileResolver.Setup(s => s.GetActiveProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync("Default");
-        var bucket = MakeRule(AlertConditionType.GlucoseBucket, """{"buckets":["low"]}""");
-        var belowTarget = MakeRule(AlertConditionType.Threshold, """{"direction":"below","value_from":{"fact":"target_low"}}""");
+        var bucket = MakeRule(AlertConditionType.GlucoseBucket, """{"schema_version":2,"buckets":["low"]}""");
+        var belowTarget = MakeRule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value_from":{"fact":"target_low"}}""");
 
         var enriched = await enricher.EnrichAsync(
             BaseContext() with { LatestValue = 65m }, new[] { bucket, belowTarget }, CancellationToken.None);
@@ -1245,7 +2087,7 @@ public class SensorContextEnricherTests
     {
         var enricher = BuildEnricher();
         ScheduleWithMorningTarget();
-        var literal = MakeRule(AlertConditionType.Threshold, """{"direction":"below","value":70}""");
+        var literal = MakeRule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""");
 
         var enriched = await enricher.EnrichAsync(
             BaseContext() with { LatestValue = 65m }, new[] { literal }, CancellationToken.None);
@@ -1269,7 +2111,7 @@ public class SensorContextEnricherTests
             });
 
         var enricher = BuildEnricher();
-        var rule = MakeRule(AlertConditionType.Threshold, """{"direction":"below","value":70}""");
+        var rule = MakeRule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -1291,7 +2133,7 @@ public class SensorContextEnricherTests
             });
 
         var enricher = BuildEnricher();
-        var rule = MakeRule(AlertConditionType.Threshold, """{"direction":"below","value":70}""");
+        var rule = MakeRule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -1314,7 +2156,7 @@ public class SensorContextEnricherTests
                 DndScheduleEnd: new TimeOnly(23, 0)));
 
         var enricher = BuildEnricher();
-        var rule = MakeRule(AlertConditionType.Threshold, """{"direction":"below","value":70}""");
+        var rule = MakeRule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -1344,7 +2186,7 @@ public class SensorContextEnricherTests
             });
 
         var enricher = BuildEnricher();
-        var rule = MakeRule(AlertConditionType.Threshold, """{"direction":"below","value":70}""");
+        var rule = MakeRule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
@@ -1355,7 +2197,7 @@ public class SensorContextEnricherTests
     }
 
     private static readonly AlertRuleSnapshot ForecastRule =
-        MakeRule(AlertConditionType.Predicted, """{"operator":"<","value":70,"within_minutes":30,"min_of":["iob","cob"]}""");
+        MakeRule(AlertConditionType.Predicted, """{"schema_version":2,"operator":"<","value":70,"within_minutes":30,"min_of":["iob","cob"]}""");
 
     private static IReadOnlyList<(int Offset, decimal Mgdl)> Points(IEnumerable<PredictedGlucosePoint> points) =>
         points.Select(p => (p.OffsetMinutes, p.Mgdl)).ToList();
@@ -1584,7 +2426,7 @@ public class SensorContextEnricherTests
     }
 
     private static readonly AlertRuleSnapshot CarbsRule =
-        MakeRule(AlertConditionType.CarbsRequired, """{"operator":">","value":10}""");
+        MakeRule(AlertConditionType.CarbsRequired, """{"schema_version":2,"operator":">","value":10}""");
 
     private void NewestSnapshotIs(ApsSnapshot? snapshot) =>
         _apsSnapshotRepository
@@ -1710,6 +2552,159 @@ public class SensorContextEnricherTests
             It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    private static readonly AlertRuleSnapshot FallRule =
+        MakeRule(AlertConditionType.GlucoseChange, """{"schema_version":2,"operator":"<=","value":-30,"window_minutes":15}""");
+
+    private DateTime Now => _timeProvider.GetUtcNow().UtcDateTime;
+
+    private static SensorGlucose Glucose(DateTime at, double mgdl, ReadingSource source) => new()
+    {
+        Id = Guid.NewGuid(),
+        Timestamp = at,
+        Mgdl = mgdl,
+        DataSource = source.DataSource,
+        Device = source.Device,
+        PatientDeviceId = source.PatientDeviceId,
+    };
+
+    private static readonly Guid NewestId = Guid.NewGuid();
+
+    /// <summary>The readings the stream's series read returns, whatever it is asked for.</summary>
+    private void StreamSeriesHolds(params SensorGlucose[] readings) =>
+        _canonicalGlucose
+            .Setup(c => c.GetStreamSeriesAsync(It.IsAny<SensorGlucose>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(readings.OrderBy(r => r.Timestamp).Select(r => (r, (Guid?)null)).ToList());
+
+    private Task<SensorContext> EnrichSeries(ReadingSource source) =>
+        BuildEnricher().EnrichAsync(ReadingOf(source with { ReadingId = NewestId }), [FallRule], CancellationToken.None);
+
+    private void VerifyNoSeriesRead() =>
+        _canonicalGlucose.Verify(
+            c => c.GetStreamSeriesAsync(It.IsAny<SensorGlucose>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+
+    /// <summary>
+    /// The series is the newest reading's stream and uploader: another uploader of the same device,
+    /// another device of the same uploader and a reading with no value are left out, and the newest
+    /// reading itself is in it (docs/alerts/engine-semantics.md §4, recent readings).
+    /// </summary>
+    [Fact]
+    public async Task The_series_holds_the_valued_readings_of_the_newest_readings_stream_and_uploader()
+    {
+        var xdrip = CareLink with { DataSource = "xdrip" };
+        var otherPump = CareLink with { Device = "CareLink MiniMed 770G" };
+        StreamSeriesHolds(
+            Glucose(Now, 110, CareLink),
+            Glucose(Now.AddMinutes(-3), 112, xdrip),
+            Glucose(Now.AddMinutes(-4), 114, otherPump),
+            Glucose(Now.AddMinutes(-5), 120, CareLink),
+            Glucose(Now.AddMinutes(-10), 0, CareLink),
+            Glucose(Now.AddMinutes(-15), 140, CareLink));
+
+        var enriched = await EnrichSeries(CareLink);
+
+        enriched.GlucoseSeries.Should().Equal(
+            new GlucoseSeriesPoint(Now.AddMinutes(-15), 140m),
+            new GlucoseSeriesPoint(Now.AddMinutes(-5), 120m),
+            new GlucoseSeriesPoint(Now, 110m));
+    }
+
+    /// <summary>A registered device is its own stream, whatever device name its readings carry.</summary>
+    [Fact]
+    public async Task A_registered_devices_series_is_its_own_readings_from_its_uploader()
+    {
+        var device = Guid.NewGuid();
+        var registered = CareLink with { PatientDeviceId = device };
+        StreamSeriesHolds(
+            Glucose(Now, 110, registered),
+            Glucose(Now.AddMinutes(-5), 120, registered with { Device = "renamed" }),
+            Glucose(Now.AddMinutes(-6), 121, registered with { DataSource = "xdrip" }),
+            Glucose(Now.AddMinutes(-7), 122, CareLink),
+            Glucose(Now.AddMinutes(-8), 123, CareLink with { PatientDeviceId = Guid.NewGuid() }));
+
+        var enriched = await EnrichSeries(registered);
+
+        enriched.GlucoseSeries.Should().Equal(
+            new GlucoseSeriesPoint(Now.AddMinutes(-5), 120m),
+            new GlucoseSeriesPoint(Now, 110m));
+    }
+
+    /// <summary>
+    /// The stream's read is asked for the newest reading, whose own duplicate copies it leaves out,
+    /// over the 180 minutes before it, the longest window. A reading dated outside that range is not
+    /// in the series.
+    /// </summary>
+    [Fact]
+    public async Task The_series_runs_from_180_minutes_before_the_newest_reading_to_it()
+    {
+        var newestAt = Now.AddMinutes(-2);
+        StreamSeriesHolds(
+            Glucose(Now.AddMinutes(10), 90, CareLink),
+            Glucose(newestAt, 110, CareLink),
+            Glucose(newestAt.AddMinutes(-180), 150, CareLink),
+            Glucose(newestAt.AddMinutes(-180).AddTicks(-1), 151, CareLink));
+
+        var enriched = await BuildEnricher().EnrichAsync(
+            ReadingOf(CareLink with { ReadingId = NewestId }) with { LatestTimestamp = newestAt },
+            [FallRule], CancellationToken.None);
+
+        enriched.GlucoseSeries.Should().Equal(
+            new GlucoseSeriesPoint(newestAt.AddMinutes(-180), 150m),
+            new GlucoseSeriesPoint(newestAt, 110m));
+        _canonicalGlucose.Verify(
+            c => c.GetStreamSeriesAsync(
+                It.Is<SensorGlucose>(r => r.Id == NewestId && r.Timestamp == newestAt
+                    && r.DataSource == CareLink.DataSource && r.Device == CareLink.Device && r.PatientDeviceId == null),
+                newestAt.AddMinutes(-180), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    /// <summary>
+    /// Replay selects each tick's series from the readings it walks, by the same rule, so the
+    /// enricher reads none as of a tick and keeps the one the tick carries: no reading stored after
+    /// the tick reaches it.
+    /// </summary>
+    [Fact]
+    public async Task A_replay_tick_keeps_its_own_series_and_reads_none()
+    {
+        var tick = Now.AddHours(-3);
+        IReadOnlyList<GlucoseSeriesPoint> walked = [new(tick.AddMinutes(-5), 130m), new(tick, 120m)];
+
+        var enriched = await BuildEnricher().EnrichAsOfAsync(
+            ReadingOf(CareLink with { ReadingId = NewestId }) with { LatestTimestamp = tick, GlucoseSeries = walked },
+            [FallRule], tick, CancellationToken.None);
+
+        enriched.GlucoseSeries.Should().Equal(walked);
+        VerifyNoSeriesRead();
+    }
+
+    [Fact]
+    public async Task A_rule_that_reads_no_series_does_not_fetch_one()
+    {
+        var enriched = await BuildEnricher().EnrichAsync(
+            ReadingOf(CareLink with { ReadingId = NewestId }), [LowRule()], CancellationToken.None);
+
+        enriched.GlucoseSeries.Should().BeEmpty();
+        VerifyNoSeriesRead();
+    }
+
+    /// <summary>
+    /// A context that does not name its newest reading has no stream to read, nor a duplicate group
+    /// to leave out.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_context_that_does_not_name_its_newest_reading_reads_no_series(bool withSource)
+    {
+        var context = withSource ? ReadingOf(CareLink) : BaseContext();
+
+        var enriched = await BuildEnricher().EnrichAsync(context, [FallRule], CancellationToken.None);
+
+        enriched.GlucoseSeries.Should().BeEmpty();
+        VerifyNoSeriesRead();
+    }
+
     private static string TryResolve(string ianaId, string windowsId)
     {
         try { TimeZoneInfo.FindSystemTimeZoneById(ianaId); return ianaId; }
@@ -1732,7 +2727,7 @@ public class SensorContextEnricherTests
         var deps = new SensorContextEnricherDependencies(
             new IobCobReader(_iobCalculator.Object, _cobCalculator.Object, _bolusRepository.Object,
                 _tempBasalRepository.Object, _carbIntakeRepository.Object,
-                Mock.Of<ITherapyTimelineResolver>(), Mock.Of<IStateSpanRepository>(), Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
+                Mock.Of<ITherapyTimelineResolver>(), MockBasalSegments.None().Object, _stateSpans.Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
                 iobCobCache ?? TestTenantCache.Create(partition: null), NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object,
             _cobCalculator.Object,
@@ -1754,6 +2749,9 @@ public class SensorContextEnricherTests
             _trackerRepository.Object,
             _reservoirEstimator.Object,
             _sensorStates.Object,
+            _canonicalGlucose.Object,
+            Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(
+                _tempBasalRepository.Object, boluses: _bolusRepository.Object, stateSpans: _stateSpans.Object),
             Options.Create(options ?? new AlertEvaluationOptions()));
 
         return new SensorContextEnricher(

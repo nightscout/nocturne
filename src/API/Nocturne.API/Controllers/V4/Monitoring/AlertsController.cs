@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -15,6 +16,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Mappers;
 
 namespace Nocturne.API.Controllers.V4.Monitoring;
 
@@ -126,8 +128,8 @@ public class AlertsController : ControllerBase
             Id = e.Id,
             AlertRuleId = e.AlertRuleId,
             RuleName = e.AlertRule?.Name ?? string.Empty,
-            ConditionType = e.AlertRule?.ConditionType ?? AlertConditionType.Threshold,
-            Severity = e.AlertRule?.Severity ?? AlertRuleSeverity.Warning,
+            ConditionType = AlertRuleMapper.Readable(e.AlertRule?.ConditionType ?? AlertConditionType.Threshold),
+            Severity = AlertRuleMapper.Readable(e.AlertRule?.Severity ?? AlertRuleSeverity.Warning),
             StartedAt = e.StartedAt,
             AcknowledgedAt = e.AcknowledgedAt,
             AcknowledgedBy = namesAcknowledger ? e.AcknowledgedBy : null,
@@ -138,6 +140,7 @@ public class AlertsController : ControllerBase
                 .Where(i => i.ResolvedAt == null)
                 .Select(i => AlertSnooze.ActiveUntil(i.SnoozedUntil, now))
                 .Max(),
+            SilencedAt = e.SilencedAt,
             ActiveInstances = e.Instances
                 .Where(i => i.ResolvedAt == null)
                 .Select(i => new ActiveInstanceResponse
@@ -223,8 +226,9 @@ public class AlertsController : ControllerBase
             .ToListAsync(ct);
 
         var namesAcknowledger = NamesMembers();
-        var receipts = await AlertReceiptService.ReadAsync(
-            db, items.Select(e => e.Id).ToList(), ReceiptsVisibleOnlyFor(), ct);
+        var excursionIds = items.Select(e => e.Id).ToList();
+        var receipts = await AlertReceiptService.ReadAsync(db, excursionIds, onlyFor: null, ct);
+        var timelines = await AlertTimeline.ReadAsync(db, excursionIds, receipts, ct);
         var result = new AlertHistoryResponse
         {
             Page = page,
@@ -236,8 +240,8 @@ public class AlertsController : ControllerBase
                 Id = e.Id,
                 AlertRuleId = e.AlertRuleId,
                 RuleName = e.RuleName,
-                ConditionType = e.ConditionType,
-                Severity = e.Severity,
+                ConditionType = AlertRuleMapper.Readable(e.ConditionType),
+                Severity = AlertRuleMapper.Readable(e.Severity),
                 StartedAt = e.StartedAt,
                 EndedAt = e.EndedAt,
                 AcknowledgedAt = e.AcknowledgedAt,
@@ -245,6 +249,7 @@ public class AlertsController : ControllerBase
                 IsTest = e.IsTest,
                 ResolutionReason = e.ResolutionReason,
                 Receipts = AlertReceiptResponse.From(receipts[e.Id]),
+                Timeline = AlertTimelineEntryResponse.From(timelines[e.Id]),
             }).ToList(),
         };
 
@@ -261,10 +266,10 @@ public class AlertsController : ControllerBase
     /// The actor whose receipts alone the caller may see: a share or guest link sees its own and no
     /// one else's, a member sees all of them (null).
     /// </summary>
-    private AlertReceiptActor? ReceiptsVisibleOnlyFor() =>
+    private AlertActor? ReceiptsVisibleOnlyFor() =>
         NamesMembers()
             ? null
-            : AlertReceiptActor.Of(HttpContext) ?? new AlertReceiptActor(AlertReceiptActorKind.PublicLink, Guid.Empty);
+            : AlertRequestActor.Of(HttpContext) ?? new AlertActor(AlertActorKind.PublicLink, Guid.Empty);
 
     /// <summary>
     /// Record that the caller saw an alarm that is firing. It changes nothing about the alert: it
@@ -277,7 +282,7 @@ public class AlertsController : ControllerBase
     /// The one write a public share link may make. <see cref="RequireScopeAttribute"/> admits an
     /// unauthenticated caller to a read requirement, and the share principal holds
     /// <see cref="Scope.AlertsRead"/> only when its owner shared alerts. Who recorded it comes from
-    /// the credential (<see cref="AlertReceiptActor.Of"/>), never from the request.
+    /// the credential (<see cref="AlertRequestActor.Of"/>), never from the request.
     /// </remarks>
     [HttpPost("excursions/{excursionId:guid}/seen")]
     [RequireScope(Scope.AlertsRead)]
@@ -289,7 +294,7 @@ public class AlertsController : ControllerBase
     public async Task<ActionResult> MarkSeen(
         Guid excursionId, [FromServices] AlertReceiptService receipts, CancellationToken ct)
     {
-        if (AlertReceiptActor.Of(HttpContext) is not { } actor)
+        if (AlertRequestActor.Of(HttpContext) is not { } actor)
             return Forbid();
 
         return await receipts.RecordAsync(excursionId, actor, ct) ? NoContent() : NotFound();
@@ -323,7 +328,7 @@ public class AlertsController : ControllerBase
             ct);
 
         // As for one excursion: acknowledging every alarm is also seeing each of them.
-        if (AlertReceiptActor.Of(HttpContext) is { Kind: AlertReceiptActorKind.Member } member)
+        if (AlertRequestActor.Of(HttpContext) is { Kind: AlertActorKind.Member } member)
         {
             foreach (var excursionId in open)
                 await receipts.RecordAsync(excursionId, member, ct);
@@ -381,7 +386,7 @@ public class AlertsController : ControllerBase
             ct);
 
         // Acknowledging is also seeing it, so the receipts list everyone who did either.
-        if (AlertReceiptActor.Of(HttpContext) is { Kind: AlertReceiptActorKind.Member } member)
+        if (AlertRequestActor.Of(HttpContext) is { Kind: AlertActorKind.Member } member)
             await receipts.RecordAsync(excursionId, member, ct);
 
         return Ok(new AcknowledgeExcursionResponse { Outcome = outcome });
@@ -392,7 +397,7 @@ public class AlertsController : ControllerBase
     /// <see cref="SnoozeRequest.Minutes"/> from now. The alert stays active and unacknowledged,
     /// and re-notifies when the snooze lapses if it is still firing. Snoozing again replaces the
     /// window. Returns 409 when the instance is already resolved or has used the rule's
-    /// <c>snooze.maxCount</c> (<see cref="Nocturne.API.Services.Alerts.SmartSnoozeConfig"/>), a count
+    /// <c>snooze.maxCount</c> (docs/alerts/engine-semantics.md §6.5), a count
     /// shared with the sweep's smart-snooze extensions. Also accepts <c>alerts.acknowledge</c>, which
     /// a Nightscout token holding <c>notifications:*:ack</c> carries.
     /// </summary>
@@ -445,7 +450,10 @@ public class AlertsController : ControllerBase
     public async Task<ActionResult> MarkFailed(
         Guid deliveryId, [FromBody] MarkFailedRequest request, CancellationToken ct)
     {
-        await _deliveryService.MarkFailedAsync(deliveryId, request.Error, ct);
+        if (request.PlatformMessageId is { Length: > 0 } messageId)
+            await _deliveryService.MarkSentMessageFailedAsync(deliveryId, messageId, request.Error, ct);
+        else
+            await _deliveryService.MarkFailedAsync(deliveryId, request.Error, ct);
         return NoContent();
     }
 
@@ -486,6 +494,29 @@ public class AlertsController : ControllerBase
 
         return Ok(deliveries);
     }
+
+    /// <summary>
+    /// The payload a delivery was dispatched with, for a delivery adapter that sends the alert again
+    /// in another form after the platform refused the first, such as a WhatsApp template outside the
+    /// customer service window. The adapter keeps only the delivery's id, so the payload, which holds
+    /// health data, is read here rather than kept in the adapter's own state.
+    /// </summary>
+    [HttpGet("deliveries/{id:guid}/payload")]
+    [Authorize]
+    [RequireScope(Scope.AlertsReadWrite)]
+    [ProducesResponseType(typeof(Nocturne.Core.Models.AlertPayload), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<Nocturne.Core.Models.AlertPayload>> GetDeliveryPayload(Guid id, CancellationToken ct)
+    {
+        await using var db = await _contextFactory.CreateAsync(ct);
+        var json = await db.AlertDeliveries
+            .AsNoTracking()
+            .Where(d => d.Id == id)
+            .Select(d => d.Payload)
+            .FirstOrDefaultAsync(ct);
+        var payload = json is null ? null : JsonSerializer.Deserialize<Nocturne.Core.Models.AlertPayload>(json);
+        return payload is null ? NotFound() : Ok(payload);
+    }
 }
 
 #region DTOs
@@ -521,6 +552,12 @@ public class ActiveExcursionResponse
     /// </summary>
     public DateTime? SnoozedUntil { get; set; }
 
+    /// <summary>
+    /// Since when nothing is sent for it while a rule that supersedes its rule is open, or null when
+    /// it is not silent (docs/alerts/engine-semantics.md §6.5.6).
+    /// </summary>
+    public DateTime? SilencedAt { get; set; }
+
     public List<ActiveInstanceResponse> ActiveInstances { get; set; } = [];
 
     /// <summary>
@@ -533,7 +570,7 @@ public class ActiveExcursionResponse
 /// <summary>One viewer's record that they saw an alarm.</summary>
 public class AlertReceiptResponse
 {
-    public AlertReceiptActorKind ActorKind { get; set; }
+    public AlertActorKind ActorKind { get; set; }
 
     /// <summary>
     /// The member's name, the guest link's label or the clock face's name; null for the public link.
@@ -607,6 +644,42 @@ public class HistoryExcursionResponse
 
     /// <inheritdoc cref="ActiveExcursionResponse.Receipts"/>
     public List<AlertReceiptResponse> Receipts { get; set; } = [];
+
+    /// <summary>
+    /// What was done to it and who did it (snoozed, acknowledged, muted, seen), oldest first: every
+    /// actor's entries for a caller with an account, only its own for a share or guest link.
+    /// </summary>
+    public List<AlertTimelineEntryResponse> Timeline { get; set; } = [];
+}
+
+/// <summary>One entry of an alarm's timeline.</summary>
+public class AlertTimelineEntryResponse
+{
+    public AlertTimelineEntryKind Kind { get; set; }
+
+    public DateTime At { get; set; }
+
+    public AlertActorKind ActorKind { get; set; }
+
+    /// <summary>
+    /// The member's name, the guest link's or app's label, the clock face's name or the credential's
+    /// fingerprint; null for the public link, a Nightscout client, the system, and a credential with
+    /// no fingerprint.
+    /// </summary>
+    public string? ActorName { get; set; }
+
+    /// <inheritdoc cref="AlertTimelineEntry.SnoozedUntil"/>
+    public DateTime? SnoozedUntil { get; set; }
+
+    internal static List<AlertTimelineEntryResponse> From(IEnumerable<AlertTimelineEntry> entries) =>
+        entries.Select(e => new AlertTimelineEntryResponse
+        {
+            Kind = e.Kind,
+            At = e.At,
+            ActorKind = e.ActorKind,
+            ActorName = e.ActorName,
+            SnoozedUntil = e.SnoozedUntil,
+        }).ToList();
 }
 
 public class AcknowledgeRequest
@@ -637,6 +710,12 @@ public class MarkDeliveredRequest
 public class MarkFailedRequest
 {
     public string Error { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The message the platform failed after accepting it; see
+    /// <see cref="IAlertDeliveryService.MarkSentMessageFailedAsync"/>.
+    /// </summary>
+    public string? PlatformMessageId { get; set; }
 }
 
 public class PendingDeliveryResponse

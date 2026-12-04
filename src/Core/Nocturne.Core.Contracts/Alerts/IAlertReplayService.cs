@@ -65,8 +65,9 @@ public interface IAlertReplayService
 /// <summary>A time a rule would have fired.</summary>
 /// <param name="At">The instant, UTC.</param>
 /// <param name="Kind">
-/// <see cref="AlertReplayEventKind.Fired"/>, or <see cref="AlertReplayEventKind.SuppressedByDnd"/>
-/// when Do Not Disturb would have kept it silent.
+/// <see cref="AlertReplayEventKind.Fired"/>, <see cref="AlertReplayEventKind.SuppressedByDnd"/>
+/// when Do Not Disturb would have kept it silent, or <see cref="AlertReplayEventKind.Superseded"/>
+/// when a rule that supersedes it would have.
 /// </param>
 public record AlertFiring(DateTime At, AlertReplayEventKind Kind);
 
@@ -154,8 +155,9 @@ public record ReplayRuleOverride(
 /// Discriminator for the per-rule timeline events surfaced by replay. Defaults to
 /// <see cref="Fired"/> so existing callers reading this enum from a value-less event keep
 /// their semantics. <see cref="AutoResolved"/> mirrors the live engine's
-/// <c>resolution_reason="auto_resolve"</c> path; <see cref="SuppressedByDnd"/> mirrors the
-/// "instance created, dispatch skipped" outcome from <c>HandleExcursionOpened</c>.
+/// <c>resolution_reason="auto_resolve"</c> path; <see cref="SuppressedByDnd"/> and
+/// <see cref="Superseded"/> mirror the "instance created, dispatch skipped" outcome of an opening
+/// under Do Not Disturb, or while a rule that supersedes it is open (docs/alerts/engine-semantics.md §6.5.6).
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<AlertReplayEventKind>))]
 public enum AlertReplayEventKind
@@ -168,13 +170,16 @@ public enum AlertReplayEventKind
 
     [EnumMember(Value = "suppressed_by_dnd"), JsonStringEnumMemberName("suppressed_by_dnd")]
     SuppressedByDnd = 2,
+
+    [EnumMember(Value = "superseded"), JsonStringEnumMemberName("superseded")]
+    Superseded = 3,
 }
 
 /// <summary>
 /// A single point on a rule's replay timeline. <see cref="Kind"/> distinguishes an excursion
 /// opening, an auto-resolve close, and an opening that the live engine would have suppressed
-/// under DND. One excursion produces one <see cref="Kind.Fired"/> (or
-/// <see cref="Kind.SuppressedByDnd"/>) when it opens, however often its condition goes false
+/// under DND or while a rule that supersedes it is open. One excursion produces one
+/// <see cref="Kind.Fired"/> (or <see cref="Kind.SuppressedByDnd"/>, or <see cref="Kind.Superseded"/>) when it opens, however often its condition goes false
 /// and true again inside its hysteresis window; a new excursion after it closes, or after an
 /// auto-resolve, produces a second.
 /// </summary>

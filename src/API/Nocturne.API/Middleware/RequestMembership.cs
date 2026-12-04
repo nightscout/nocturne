@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Middleware;
 
@@ -30,6 +31,12 @@ internal sealed record RequestMembership(Guid SubjectId, Guid TenantId, Membersh
     /// </summary>
     internal bool SubjectIsInactive { get; init; }
 
+    /// <summary>
+    /// The kind of account the subject is, when <see cref="ReadAsync"/> read its row; null when no row
+    /// was read, or there is none.
+    /// </summary>
+    internal SubjectKind? SubjectKind { get; init; }
+
     /// <summary>Hands the membership to the rest of the request's pipeline.</summary>
     internal void StoreOn(HttpContext context) => context.Items[ItemsKey] = this;
 
@@ -53,6 +60,7 @@ internal sealed record RequestMembership(Guid SubjectId, Guid TenantId, Membersh
             new RequestMembership(subjectId, tenantId, MembershipFacts.From(read?.Membership))
             {
                 SubjectIsInactive = read is { IsActive: false },
+                SubjectKind = read?.Kind,
             },
             read?.IsPlatformAdmin ?? false);
     }

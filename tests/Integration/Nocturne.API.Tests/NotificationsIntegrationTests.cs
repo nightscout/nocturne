@@ -20,7 +20,7 @@ namespace Nocturne.API.Tests.Integration;
 /// Integration tests for the unified in-app notification system
 /// Tests the complete request/response cycle for notification CRUD operations
 /// </summary>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class NotificationsIntegrationTests : ApiIntegrationTestBase
 {

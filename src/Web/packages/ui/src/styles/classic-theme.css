@@ -4,6 +4,7 @@
 
 /* Light mode - Classic Nightscout was always dark, so light mode is a subdued adaptation */
 :root.classic-theme {
+  --radius: 0.25rem;
   /* shadcn/ui Base Colors - Clinical, subdued light mode */
   --background: oklch(0.96 0.003 250);
   --foreground: oklch(0.15 0.01 250);

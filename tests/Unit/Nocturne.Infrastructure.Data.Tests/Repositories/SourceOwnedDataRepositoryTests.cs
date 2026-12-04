@@ -37,7 +37,7 @@ public class SourceOwnedDataRepositoryTests : IDisposable
 
     public SourceOwnedDataRepositoryTests()
     {
-        _db = TestDbContextFactory.CreateSqliteWithTenant(_tenant, SqliteNpgsqlJson.Translate);
+        _db = TestDbContextFactory.CreateSqliteWithTenant(_tenant);
         _changes
             .Setup(r => r.PublishAsync(It.IsAny<RecordsChanged>(), It.IsAny<CancellationToken>()))
             .Callback((RecordsChanged batch, CancellationToken _) =>
@@ -242,6 +242,40 @@ public class SourceOwnedDataRepositoryTests : IDisposable
         rows.Single(r => r.LegacyId == "mine").ByUser.Should().BeFalse();
         rows.Single(r => r.LegacyId == "theirs").ByUser.Should().BeTrue();
         (await db.MutationAuditLog.CountAsync(a => a.Action == "allow_reimport")).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task TheReleaseClearsTheSourcesBlocksOfErasedRows()
+    {
+        await using (var seed = Context())
+        {
+            var boluses = seed.Model.FindEntityType(typeof(BolusEntity))!.GetTableName()!;
+            seed.RecreationBlocks.AddRange(
+                new RecreationBlockEntity
+                {
+                    TenantId = _tenant,
+                    RecordTable = boluses,
+                    KeyKind = RecreationBlockKind.LegacyId,
+                    Key = "mine",
+                    DataSource = Source,
+                    DeletedAt = Now,
+                },
+                new RecreationBlockEntity
+                {
+                    TenantId = _tenant,
+                    RecordTable = boluses,
+                    KeyKind = RecreationBlockKind.LegacyId,
+                    Key = "theirs",
+                    DataSource = Other,
+                    DeletedAt = Now,
+                });
+            await seed.SaveChangesAsync();
+        }
+
+        await Repository().AllowReimportAsync(RecordSelector.ForSource(Source), CancellationToken.None);
+
+        await using var db = Context();
+        (await db.RecreationBlocks.Select(b => b.Key).ToListAsync()).Should().Equal("theirs");
     }
 
     [Fact]

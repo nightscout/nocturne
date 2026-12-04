@@ -34,9 +34,26 @@ public static class PurgeExtensions
     /// <param name="predicate">Row filter, or <c>null</c> for the tenant's whole table.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The number of rows deleted, links not counted.</returns>
-    public static async Task<int> PurgeAsync<TEntity>(
+    public static Task<int> PurgeAsync<TEntity>(
         this DbSet<TEntity> rows,
         Expression<Func<TEntity, bool>>? predicate = null,
+        CancellationToken ct = default)
+        where TEntity : class, ITenantScoped =>
+        rows.PurgeAsync(predicate, StateSpanSupersessionExtensions.ReleaseCause.Purged, ct);
+
+    /// <inheritdoc cref="PurgeAsync{TEntity}(DbSet{TEntity}, Expression{Func{TEntity, bool}}?, CancellationToken)"/>
+    /// <param name="rows">The set to purge from.</param>
+    /// <param name="predicate">Row filter, or <c>null</c> for the tenant's whole table.</param>
+    /// <param name="release">
+    /// <see cref="StateSpanSupersessionExtensions.ReleaseCause.Purged"/>, or
+    /// <see cref="StateSpanSupersessionExtensions.ReleaseCause.Replaced"/> when the source is written again
+    /// straight after.
+    /// </param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static async Task<int> PurgeAsync<TEntity>(
+        this DbSet<TEntity> rows,
+        Expression<Func<TEntity, bool>>? predicate,
+        StateSpanSupersessionExtensions.ReleaseCause release,
         CancellationToken ct = default)
         where TEntity : class, ITenantScoped
     {
@@ -49,7 +66,7 @@ public static class PurgeExtensions
         return await context.ExecuteInTransactionAsync(async token =>
         {
             var ids = await selected.Select(e => EF.Property<Guid>(e, "Id")).ToListAsync(token);
-            await context.ReopenSupersededAsync(ids, purged: true, token);
+            await context.ReopenSupersededAsync(ids, release, token);
             return await DeleteAsync(token);
         }, ct: ct);
 

@@ -130,9 +130,11 @@ public class DevAdminController : ControllerBase
                 .Where(r => r.TenantId == tenant.Id)
                 .ToListAsync(ct);
 
+            // A remote account is left out: the snapshot carries no home server, so an import would
+            // bring it back as an account of this server.
             var members = await db.TenantMembers
                 .AsNoTracking()
-                .Where(m => m.TenantId == tenant.Id)
+                .Where(m => m.TenantId == tenant.Id && AccountOfThisServer.Is(m.Subject!.Kind))
                 .ToListAsync(ct);
 
             var memberIds = members.Select(m => m.Id).ToList();
@@ -488,7 +490,7 @@ public class DevAdminController : ControllerBase
                 // Insert members with their roles
                 foreach (var m in ts.Members)
                 {
-                    DevSnapshotMemberships.Restore(
+                    await DevSnapshotMemberships.RestoreAsync(
                         db,
                         new()
                         {
@@ -503,7 +505,8 @@ public class DevAdminController : ControllerBase
                         new MembershipGrant(
                             ts.MemberRoles.Where(mr => mr.TenantMemberId == m.Id).Select(mr => mr.TenantRoleId).ToList(),
                             m.DirectPermissions, m.LimitTo24Hours, AccessEndsAt: null),
-                        m.CreatedFromInviteId);
+                        m.CreatedFromInviteId,
+                        token);
                 }
 
                 // Insert OAuth clients
@@ -914,7 +917,7 @@ public class DevAdminController : ControllerBase
 
             foreach (var m in snapshot.Members)
             {
-                DevSnapshotMemberships.Restore(
+                await DevSnapshotMemberships.RestoreAsync(
                     db,
                     new()
                     {
@@ -925,7 +928,8 @@ public class DevAdminController : ControllerBase
                     new MembershipGrant(
                         snapshot.MemberRoles.Where(mr => mr.TenantMemberId == m.Id).Select(mr => roleIds[mr.TenantRoleId]).ToList(),
                         m.DirectPermissions, m.LimitTo24Hours, AccessEndsAt: null),
-                    m.CreatedFromInviteId is { } inviteId && survivingInviteIds.Contains(inviteId) ? inviteId : null);
+                    m.CreatedFromInviteId is { } inviteId && survivingInviteIds.Contains(inviteId) ? inviteId : null,
+                    token);
             }
 
             foreach (var c in snapshot.OAuthClients)

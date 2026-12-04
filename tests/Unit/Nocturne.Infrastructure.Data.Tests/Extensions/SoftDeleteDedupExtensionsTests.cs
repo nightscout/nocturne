@@ -40,6 +40,63 @@ public class SoftDeleteDedupExtensionsTests : IDisposable
         return entity;
     }
 
+    private string TableOf<TEntity>() => _ctx.Model.FindEntityType(typeof(TEntity))!.GetTableName()!;
+
+    private void SeedBlock(string table, string kind, string key)
+    {
+        _ctx.RecreationBlocks.Add(new RecreationBlockEntity
+        {
+            TenantId = TenantA,
+            RecordTable = table,
+            KeyKind = kind,
+            Key = key,
+            DeletedAt = DateTime.UtcNow,
+        });
+        _ctx.SaveChanges();
+    }
+
+    [Fact]
+    public async Task StoredBlock_BlocksAsAUserDeleteDoes()
+    {
+        SeedBlock(TableOf<TempBasalEntity>(), RecreationBlockKind.LegacyId, "erased-1");
+
+        var blocked = await _ctx.GetBlockingLegacyIdsAsync<TempBasalEntity>(new HashSet<string> { "erased-1", "other" });
+
+        blocked.Held.Should().Equal("erased-1");
+        blocked.DeletedByUser.Should().Equal("erased-1");
+    }
+
+    [Fact]
+    public async Task StoredBlock_OfAnotherTableOrKind_DoesNotBlock()
+    {
+        SeedBlock(TableOf<BolusEntity>(), RecreationBlockKind.LegacyId, "erased-1");
+        SeedBlock(TableOf<TempBasalEntity>(), RecreationBlockKind.OriginalId, "erased-1");
+
+        var blocked = await _ctx.GetBlockingLegacyIdsAsync<TempBasalEntity>(new HashSet<string> { "erased-1" });
+
+        blocked.Held.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task StoredBlock_OnACorrelation_Blocks()
+    {
+        var correlation = Guid.CreateVersion7();
+        SeedBlock(TableOf<TempBasalEntity>(), RecreationBlockKind.CorrelationId, correlation.ToString());
+
+        var blocked = await _ctx.GetBlockingCorrelationIdsAsync<TempBasalEntity>(new HashSet<Guid> { correlation });
+
+        blocked.DeletedByUser.Should().Equal(correlation);
+    }
+
+    [Theory]
+    [InlineData("loop", "abc", "loop|abc")]
+    [InlineData(null, "abc", null)]
+    [InlineData("", "abc", null)]
+    [InlineData("loop", null, null)]
+    [InlineData("loop", "", null)]
+    public void SyncKey_JoinsBothHalvesOrIsNone(string? dataSource, string? syncIdentifier, string? key) =>
+        SoftDeleteDedupExtensions.SyncKey(dataSource, syncIdentifier).Should().Be(key);
+
     [Fact]
     public async Task ActiveRow_AlwaysBlocks()
     {

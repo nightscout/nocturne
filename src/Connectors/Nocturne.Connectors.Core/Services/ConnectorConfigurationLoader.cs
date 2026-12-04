@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -8,7 +9,7 @@ namespace Nocturne.Connectors.Core.Services;
 
 public class ConnectorConfigurationLoader<TConfig>(
     IConnectorRegistration<TConfig> registration,
-    IConnectorConfigurationService configService,
+    [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService configService,
     ILogger<ConnectorConfigurationLoader<TConfig>> logger,
     TimeProvider timeProvider)
     : IConnectorConfigurationLoader<TConfig>

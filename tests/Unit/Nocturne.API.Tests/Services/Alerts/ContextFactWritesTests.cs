@@ -27,7 +27,7 @@ public class ContextFactWritesTests
             .Select(type => (Type: type, Params: "{}"))
             .Concat(Enum.GetValues<AlertLimitFact>().Select(fact => (
                 Type: AlertConditionType.Predicted,
-                Params: $$$"""{"operator":"<","within_minutes":30,"value_from":{"fact":"{{{JsonSerializer.Serialize(fact).Trim('"')}}}"}}""")))
+                Params: $$$"""{"schema_version":2,"operator":"<","within_minutes":30,"value_from":{"fact":"{{{JsonSerializer.Serialize(fact).Trim('"')}}}"}}""")))
             .SelectMany(probe => RuleTrees.Reads(new AlertRuleSnapshot(
                 Guid.NewGuid(), Guid.NewGuid(), "probe", probe.Type, probe.Params, AlertRuleSeverity.Info, "{}", 0,
                 AutoResolveEnabled: false, AutoResolveParams: null)))
@@ -68,11 +68,17 @@ public class ContextFactWritesTests
     }
 
     [Fact]
-    public void TheSweepMayWaitOnlyForGlucoseApsUploaderTransmitterTheSensorStateTheDeterminationAndDeviceAges() =>
+    public void TheSweepMayWaitOnlyForGlucoseApsUploaderTransmitterTheSensorStateTheDeterminationDeviceAgesAndTheSeries() =>
         ContextFactWrites.Facts.Keys.Where(ContextFactWrites.SweepMayWaitFor)
             .Should().BeEquivalentTo(
                 [ContextFactWrites.Glucose, ContextFactWrites.Aps, ContextFactWrites.Uploader, ContextFactWrites.Transmitter,
-                 ContextFactWrites.SensorState, ContextFactWrites.ApsDetermination, ContextFactWrites.DeviceAges]);
+                 ContextFactWrites.SensorState, ContextFactWrites.ApsDetermination, ContextFactWrites.DeviceAges,
+                 ContextFactWrites.GlucoseSeries]);
+
+    [Fact]
+    public void OnlyAReadingWriteMovesTheSeries() =>
+        ContextFactWrites.MovedBy.Where(kv => kv.Value.Contains(ContextFactWrites.GlucoseSeries)).Select(kv => kv.Key)
+            .Should().BeEquivalentTo([typeof(SensorGlucose)]);
 
     [Fact]
     public void OnlyAnApsSnapshotWriteMovesTheDetermination() =>
@@ -144,7 +150,8 @@ public class ContextFactWritesTests
         ]);
 
         ContextFactWrites.MovedIn(batch).Facts.Should().BeEquivalentTo(
-            [ContextFactWrites.Glucose, ContextFactWrites.SensorState, ContextFactWrites.Insulin, ContextFactWrites.Pump, ContextFactWrites.Predictions]);
+            [ContextFactWrites.Glucose, ContextFactWrites.SensorState, ContextFactWrites.GlucoseSeries,
+             ContextFactWrites.Insulin, ContextFactWrites.Pump, ContextFactWrites.Predictions]);
     }
 
     [Fact]
