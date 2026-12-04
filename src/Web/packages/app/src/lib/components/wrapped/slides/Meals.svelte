@@ -46,7 +46,7 @@
         </div>
       {/each}
     </div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="2000ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="2000ms">
       That is {numberText(steady.percent ?? 0, 1)}% of the meals with enough readings. Here are {curves.length} of them. For three hours after each
       one, glucose stayed between {glucoseText(view.range.low, view.unit)} and {glucoseText(view.range.high, view.unit)}
       {view.unitLabel}.
@@ -58,17 +58,17 @@
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">You gave a pre-bolus for <em>{numberText(pre.count ?? 0)} meals</em>.</p>
     <div class="plot bolus" use:plot={{ slide: entry, build: bolusTiming(pre.leadMinutes ?? []) }}>
-      <div class="zero wrapped-rise left-(--left)" style:--d="1400ms" style:--left="100%"><span class="text-wrapped-caption font-medium text-(--story-ink)/64">Meal</span></div>
+      <div class="zero wrapped-rise left-(--left)" style:--d="1400ms" style:--left="100%"><span data-card-labels class="text-wrapped-caption font-medium text-(--story-ink)/64">Meal</span></div>
       <div class="typical wrapped-rise left-(--left)" style:--d="1700ms" style:--left="{bolusLeadX(typical) * 100}%">
         <span>{minutesText(typical)}</span>
       </div>
-      <div class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1400ms">
+      <div data-card-labels class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1400ms">
         {#each [60, 45, 30, 15] as m (m)}
           <span class="left-(--left)" style:--left="{bolusLeadX(m) * 100}%">{minutesText(m, m === BOLUS.max)}</span>
         {/each}
       </div>
     </div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1900ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1900ms">
       Each dot is one meal, placed by the minutes before it that the insulin went in. Typically {numberText(typical)} minutes
       before you ate. That is {numberText(pre.percent ?? 0, 1)}% of the meals you gave insulin for.
     </p>
@@ -80,13 +80,13 @@
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">You went for a walk after <em>{numberText(walks.count ?? 0)} meals</em>.</p>
     <div class="plot walks" use:plot={{ slide: entry, build: walkCurves(withWalk, without) }}>
-      <div class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1400ms"><span>Meal</span><span>1 h</span><span>2 h</span><span>3 h</span></div>
+      <div data-card-labels class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1400ms"><span>Meal</span><span>1 h</span><span>2 h</span><span>3 h</span></div>
     </div>
     <div class="legend text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
       <span><i class="key walked"></i>After a walk</span>
       <span><i class="key"></i>With no walk</span>
     </div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1900ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1900ms">
       After a walk, the rise after your meal was {glucoseText(walks.smallerRiseMgdl ?? 0, view.unit)} {view.unitLabel} smaller.
     </p>
   </SlideBody>

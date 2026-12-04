@@ -17,10 +17,11 @@
   import ClipboardCopy from "@lucide/svelte/icons/clipboard-copy";
   import Copy from "@lucide/svelte/icons/copy";
   import Download from "@lucide/svelte/icons/download";
+  import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import Link from "@lucide/svelte/icons/link";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import Share2 from "@lucide/svelte/icons/share-2";
-  import { onDestroy } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import { toast } from "svelte-sonner";
   import { page } from "$app/state";
   import { getLinks, getSnapshot } from "#lib/api/generated/wrappedLinks.generated.remote.js";
@@ -30,6 +31,7 @@
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
+  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
@@ -73,12 +75,16 @@
   let trigger = $state<HTMLElement | null>(null);
   /** `share` is the image and link actions, `consent` the step before a link is made. */
   let step = $state<"share" | "consent" | "making">("share");
-  let made = $state<WrappedLinkDto | null>(null);
+  /** While a link is made: its images being drawn, then sent. */
+  let making = $state<"drawing" | "sending">("drawing");
+  /** The links this view made, which the list may not hold yet. */
+  let made = $state<WrappedLinkDto[]>([]);
   let linkError = $state<string | null>(null);
   let askingMastodon = $state(false);
   let mastodonInput = $state("");
   let mastodonError = $state<string | null>(null);
   let mastodon = $state<string | null>(null);
+  let mastodonField = $state<HTMLInputElement | null>(null);
 
   let content = $state<HTMLElement | null>(null);
   let linkHeading = $state<HTMLElement | null>(null);
@@ -124,7 +130,8 @@
   const listed = $derived(linksQuery?.current !== undefined || !!linksQuery?.error);
   /** The problem code a create would get for who the caller is, before any upload. */
   const refusal = $derived(linksQuery?.current?.createRefusal ?? null);
-  const link = $derived(made ?? liveLinkFor(linksQuery?.current?.links, target));
+  /** The story's top bar keeps one view as its slides change, so a link it made is found by what it links. */
+  const link = $derived(liveLinkFor(made, target) ?? liveLinkFor(linksQuery?.current?.links, target));
   const offerYear = $derived(canMakeLink && (handedOff || (listed && (!refusal || !!link?.url))));
   /** What the link would publish, asked once the view could offer to make it. */
   const snapshotQuery = $derived(
@@ -142,10 +149,12 @@
   /** What the view's one status line says: the link's progress, else the image's. */
   const status = $derived(
     step === "making"
-      ? "Making the link"
+      ? making === "drawing"
+        ? "Making the link: drawing its images"
+        : "Making the link: sending its images"
       : step === "consent"
         ? ""
-        : made
+        : liveLinkFor(made, target)
           ? "The link is ready"
           : shown
             ? "The image is ready"
@@ -315,11 +324,13 @@
   async function makeLink() {
     if (!uploadForm || !cardInput || !previewInput) return;
     step = "making";
+    making = "drawing";
     linkError = null;
     try {
       const [card, preview] = await Promise.all([publishedAt(FEED), publishedAt(PREVIEW)]);
       putFile(cardInput, card.file);
       putFile(previewInput, preview.file);
+      making = "sending";
       uploadForm.requestSubmit();
     } catch (err) {
       if (isShareCancel(err)) return;
@@ -342,7 +353,27 @@
     askingMastodon = false;
     mastodonError = null;
     const intent = mastodonIntent(host, url, words);
-    if (intent) window.open(intent.href, "_blank", "noopener,noreferrer");
+    if (intent) post(intent.href);
+  }
+
+  function post(href: string) {
+    window.open(href, "_blank", "noopener,noreferrer");
+  }
+
+  /** Set by the menu choice that opens the server's field, which then takes the focus from the menu. */
+  let focusMastodon = false;
+
+  function askForServer() {
+    mastodonInput = mastodon ?? "";
+    askingMastodon = true;
+    focusMastodon = true;
+  }
+
+  function afterMenu(event: Event) {
+    if (!focusMastodon) return;
+    focusMastodon = false;
+    event.preventDefault();
+    void tick().then(() => mastodonField?.focus());
   }
 
   /**
@@ -352,6 +383,9 @@
    */
   function holdKeys(event: KeyboardEvent) {
     if (!open) return;
+    // The More menu opens outside the view and handles its own keys (Escape closes only the menu);
+    // it holds the rest back at its root, as the view does.
+    if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
     if (event.key === KEY_CLOSE) {
       event.preventDefault();
       event.stopPropagation();
@@ -370,7 +404,8 @@
 
 {#if variant === "year"}
   {#if hasCard && offerYear}
-    <Button size="touch" variant="outline" bind:ref={trigger} onclick={start}>
+    <!-- Opaque, so its words hold their contrast on the light end of the sunrise behind it. -->
+    <Button size="touch" variant="secondary" bind:ref={trigger} onclick={start}>
       <Link size={18} aria-hidden="true" />
       Share your whole year
     </Button>
@@ -389,7 +424,7 @@
 <Dialog.Root {open} onOpenChange={setOpen}>
   <Dialog.Content
     bind:ref={content}
-    class="max-h-dvh overflow-y-auto sm:max-w-md"
+    class="max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-md"
     portalProps={{ to: theme }}
     onkeydown={holdInside}
   >
@@ -420,7 +455,7 @@
 
       <div
         class={[
-          "mx-auto grid h-[min(50dvh,24rem)] place-items-center overflow-hidden rounded-md bg-muted",
+          "mx-auto grid h-[min(50dvh,24rem)] max-w-full place-items-center overflow-hidden rounded-md bg-muted",
           format === "story" ? "aspect-[9/16]" : "aspect-[4/5]",
         ]}
       >
@@ -477,36 +512,39 @@
                   Share link
                 </Button>
               {/if}
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger>
+                  {#snippet child({ props })}
+                    <Button {...props} size="sm" variant="outline">
+                      <Ellipsis aria-hidden="true" />
+                      More
+                    </Button>
+                  {/snippet}
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Content portalProps={{ to: theme }} align="end" onCloseAutoFocus={afterMenu} onkeydown={holdInside}>
+                  <DropdownMenu.Group>
+                    <DropdownMenu.GroupHeading>Post the link on</DropdownMenu.GroupHeading>
+                    {#each intents as intent (intent.platform)}
+                      <DropdownMenu.Item onSelect={() => post(intent.href)}>{intent.name}</DropdownMenu.Item>
+                    {/each}
+                    <DropdownMenu.Item onSelect={() => (mastodonLink ? post(mastodonLink.href) : askForServer())}>
+                      Mastodon
+                    </DropdownMenu.Item>
+                  </DropdownMenu.Group>
+                  {#if mastodon}
+                    <DropdownMenu.Separator />
+                    <DropdownMenu.Item onSelect={askForServer}>Change Mastodon server</DropdownMenu.Item>
+                  {/if}
+                </DropdownMenu.Content>
+              </DropdownMenu.Root>
             </div>
-            <ul class="flex flex-wrap gap-2" aria-label="Post the link on">
-              {#each intents as intent (intent.platform)}
-                <li>
-                  <Button size="sm" variant="outline" href={intent.href} target="_blank" rel="noopener noreferrer">
-                    {intent.name}
-                  </Button>
-                </li>
-              {/each}
-              <li>
-                {#if mastodonLink}
-                  <Button size="sm" variant="outline" href={mastodonLink.href} target="_blank" rel="noopener noreferrer">
-                    Mastodon
-                  </Button>
-                {:else}
-                  <Button size="sm" variant="outline" onclick={() => (askingMastodon = true)}>Mastodon</Button>
-                {/if}
-              </li>
-            </ul>
-            {#if mastodon && !askingMastodon}
-              <Button size="xs" variant="ghost-muted" onclick={() => ((mastodonInput = mastodon ?? ""), (askingMastodon = true))}>
-                Change Mastodon server
-              </Button>
-            {/if}
             {#if askingMastodon}
               <form class="flex flex-wrap items-end gap-2" onsubmit={askMastodon}>
                 <div class="min-w-0 flex-1 space-y-1">
                   <Label for="{uid}-mastodon">Your Mastodon server</Label>
                   <Input
                     id="{uid}-mastodon"
+                    bind:ref={mastodonField}
                     bind:value={mastodonInput}
                     placeholder="mastodon.social"
                     autocomplete="off"
@@ -528,11 +566,17 @@
           {:else if refusal}
             <p class="text-sm text-muted-foreground">{refusalText(refusal)}</p>
           {:else if !listed}
-            <LoaderCircle class="size-5 animate-spin text-muted-foreground" aria-label="Loading your links" />
+            <p class="flex items-center gap-2 text-sm text-muted-foreground">
+              <LoaderCircle class="size-4 animate-spin" aria-hidden="true" />
+              Loading your links
+            </p>
           {:else if snapshotFailed}
             <p class="text-sm text-destructive" role="alert">Could not get what the link shows. Try again later.</p>
           {:else if !snapshot}
-            <LoaderCircle class="size-5 animate-spin text-muted-foreground" aria-label="Loading what the link shows" />
+            <p class="flex items-center gap-2 text-sm text-muted-foreground">
+              <LoaderCircle class="size-4 animate-spin" aria-hidden="true" />
+              Loading what the link shows
+            </p>
           {:else if publishRefusal}
             <p class="text-sm text-muted-foreground">{refusalText(publishRefusal)}</p>
           {:else}
@@ -572,6 +616,12 @@
           <p>The link stops working on {endDay}.</p>
         {/if}
       </div>
+      {#if step === "making"}
+        <p class="flex items-center gap-2 text-sm font-medium" aria-hidden="true">
+          <LoaderCircle class="size-4 animate-spin" />
+          {status}
+        </p>
+      {/if}
       {#if linkError}
         <p class="text-sm text-destructive" role="alert">{linkError}</p>
       {/if}
@@ -596,7 +646,7 @@
         try {
           await submit();
           const result = linkForm.result;
-          if (result) made = result;
+          if (result) made = [result, ...made];
           step = "share";
         } catch (err) {
           confirmIdentity.askAfterRefusal(err);

@@ -51,7 +51,7 @@
         {/if}
       </div>
     </div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
       The date goes around the ring. Higher glucose is further out. The two dashed rings are
       {glucoseText(view.range.low, view.unit)} and {glucoseText(view.range.high, view.unit)} {view.unitLabel}.
     </p>
@@ -65,7 +65,7 @@
       <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">You changed <em>{plural(kit.sensors ?? 0, ["# sensor", "# sensors"])}</em>.</p>
     {/if}
     <div class="plot discs" use:plot={{ slide: entry, build: sensors(kit.sensors ?? 0) }}></div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1600ms">Each circle is one sensor. Your readings fill them in the order of the year.</p>
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1600ms">Each circle is one sensor. Your readings fill them in the order of the year.</p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Decisions && slide.decisions}
   {@const doses = slide.decisions.doses ?? 0}
@@ -87,7 +87,7 @@
         <span class="col-label">meals you counted</span>
       </div>
     </div>
-    <p class="text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1800ms">{per === 1 ? "Each dot is one." : `Each dot is ${numberText(per)}.`}</p>
+    <p data-card-note class="text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1800ms">{per === 1 ? "Each dot is one." : `Each dot is ${numberText(per)}.`}</p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Loop && slide.loop}
   {@const changes = slide.loop.changes ?? 0}
@@ -97,7 +97,7 @@
     <span class="text-wrapped-fig font-bold tabular-nums wrapped-rise" use:countUp={{ to: changes, ms: 2200, delay: 200 }}>{numberText(changes)}</span>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise loop-lead" style:--d="300ms">changes your loop made, so you did not have to.</p>
     <div class="plot loop" use:plot={{ slide: entry, build: waffles([{ n: Math.ceil(changes / per), c: "basal" }], 30) }}></div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
       {per === 1 ? "Each dot is one change to your insulin." : `Each dot is ${numberText(per)} changes to your insulin.`}
       {#if unannounced > 0}
         Your loop also took care of <strong>{numberText(unannounced)} rises</strong> with no carbs entered.
@@ -109,7 +109,7 @@
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">You and your loop <em>shared the work</em>.</p>
     <div class="plot shared" use:plot={{ slide: entry, build: sharedWork(work.hourlyLoopShare ?? []) }}>
-      <div class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
+      <div data-card-labels class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
         {#each [0, 6, 12, 18, 24] as hour (hour)}<span>{hourText(hour, view.hour12)}</span>{/each}
       </div>
     </div>
@@ -117,7 +117,7 @@
       <span><i class="key loop-key"></i>Your loop</span>
       <span><i class="key you-key"></i>You</span>
     </div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
       At night, your loop gave <strong>{numberText(work.nightLoopPercent ?? 0)}%</strong> of the insulin. In the day, you gave
       <strong>{numberText(work.dayYouPercent ?? 0)}%</strong>. Each column is one hour of the day, split by who gave the insulin.
     </p>

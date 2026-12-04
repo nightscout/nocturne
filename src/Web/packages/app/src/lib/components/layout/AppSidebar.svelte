@@ -21,6 +21,9 @@
   import { whileShown } from "#lib/coach-marks/attach.js";
   import { coachFor } from "#lib/coach-marks/copy.svelte.js";
   import { buildAppNavigation, type NavItem, type NavLink } from "#lib/navigation/app-navigation.svelte.js";
+  import { Badge } from "#lib/components/ui/badge/index.js";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import { openWrapped } from "#lib/components/wrapped/entry/availability.svelte.js";
   import {
     goToTenant,
     type TenantSwitcherTarget,
@@ -117,6 +120,10 @@
     return viewed ? formatTenantLabel(viewed) : currentSlug;
   });
 
+  const wrapped = openWrapped(
+    () => !!user && !isGuestSession && !tenantless && satisfiesScope(page.data.effectivePermissions ?? [], "reports.read"),
+  );
+
   const navigation: NavItem[] = $derived(
     buildAppNavigation({
       user,
@@ -126,6 +133,7 @@
       grantedScopes: page.data.effectivePermissions ?? [],
       tenantCount: tenantTargets.length,
       tenantless,
+      wrappedAvailable: wrapped.year !== null,
     }),
   );
 
@@ -338,6 +346,9 @@
                       <span class="group-data-[collapsible=icon]:hidden">
                         {item.title}
                       </span>
+                      {#if item.badge === "new"}
+                        <Badge size="sm" class="ml-auto group-data-[collapsible=icon]:hidden">New</Badge>
+                      {/if}
                     </a>
                   {/snippet}
                 </Sidebar.MenuButton>

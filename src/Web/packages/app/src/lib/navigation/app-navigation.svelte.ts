@@ -32,6 +32,7 @@ import Syringe from "@lucide/svelte/icons/syringe";
 import Wrench from "@lucide/svelte/icons/wrench";
 import Users from "@lucide/svelte/icons/users";
 import Target from "@lucide/svelte/icons/target";
+import Sparkles from "@lucide/svelte/icons/sparkles";
 import PlayCircle from "@lucide/svelte/icons/circle-play";
 import HistoryIcon from "@lucide/svelte/icons/history";
 import { satisfiesScope } from "#lib/authorization/scopes.js";
@@ -48,6 +49,7 @@ export type NavItemId =
   | "calendar"
   | "time-spans"
   | "reports"
+  | "wrapped"
   | "goals"
   | "clock"
   | "people"
@@ -92,6 +94,8 @@ export interface NavItem {
   children?: NavLink[];
   /** Read scope a member or share must hold to see this entry. A guest link session keeps its `GUEST_NAV` entries regardless. */
   scope?: string;
+  /** A chip beside the title: `new` for a page that has just become available. */
+  badge?: "new";
 }
 
 /** The viewer the navigation is built for. */
@@ -114,6 +118,8 @@ export interface NavViewer {
   tenantCount: number;
   /** Whether this host serves the cross-tenant dashboard rather than one tenant. */
   tenantless: boolean;
+  /** Whether the viewer's year in review is open now. Absent reads as it is not. */
+  wrappedAvailable?: boolean;
 }
 
 /** Entries a guest link session keeps. */
@@ -205,6 +211,18 @@ export function buildAppNavigation(viewer: NavViewer): NavItem[] {
         }),
       ],
     },
+    ...(viewer.wrappedAvailable
+      ? [
+          {
+            id: "wrapped",
+            title: "Wrapped",
+            href: "/wrapped",
+            icon: Sparkles,
+            scope: "reports.read",
+            badge: "new",
+          } satisfies NavItem,
+        ]
+      : []),
     {
       id: "goals",
       title: "Goals",

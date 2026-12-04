@@ -42,10 +42,13 @@
 </CodaLayout>
 
 <style>
+  /* The ring gives up its height before the facts under it are cut off; its dots fit the box it keeps. */
   .card-ring {
     position: relative;
     width: 76%;
     aspect-ratio: 1;
+    flex: 0 1 auto;
+    min-height: 0;
     margin: 6px auto 0;
   }
   .card-name {

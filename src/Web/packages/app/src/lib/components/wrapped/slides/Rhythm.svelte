@@ -88,7 +88,7 @@
         {/each}
       </svg>
     </div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
       A sample of readings from across your year, by time of day. In this hour you were in range {numberText(slide.goldenHour.tirPercent ?? 0)}%
       of the time, more than in any other waking hour.
     </p>
@@ -99,13 +99,13 @@
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise"><em>{weekdayText(weekday)}</em> is your day.</p>
     <div class="plot swarm" use:plot={{ slide: entry, build: weekdaySwarm(view.days, weekday) }}>
       {#each [50, 75, 100] as p (p)}
-        <div class="grid text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise top-(--top)" style:--d="1500ms" style:--top="{(1 - level(p, SWARM.lo, SWARM.hi)) * 100}%"><span>{p}%</span></div>
+        <div data-card-labels class="grid text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise top-(--top)" style:--d="1500ms" style:--top="{(1 - level(p, SWARM.lo, SWARM.hi)) * 100}%"><span>{p}%</span></div>
       {/each}
-      <div class="letters text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
-        {#each [1, 2, 3, 4, 5, 6, 7] as d (d)}<span class:best={d === weekday}>{weekdayText(d, "short")}</span>{/each}
+      <div data-card-labels class="letters text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
+        {#each [1, 2, 3, 4, 5, 6, 7] as d (d)}<span class:best={d === weekday} data-card-labels={d === weekday ? "accent" : undefined}>{weekdayText(d, "short")}</span>{/each}
       </div>
     </div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
       Each dot is one day, placed by its time in range. On this day of the week you were in range
       {numberText(slide.weekday.tirPercent ?? 0)}% of the time, more than on any other.
     </p>
@@ -121,11 +121,11 @@
         style:--top="{(1 - level(view.range.high, TYPICAL.lo, TYPICAL.hi)) * 100}%"
         style:--bottom="{level(view.range.low, TYPICAL.lo, TYPICAL.hi) * 100}%"
       ></div>
-      <div class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
+      <div data-card-labels class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
         {#each [0, 6, 12, 18, 24] as hour (hour)}<span>{hourText(hour, view.hour12)}</span>{/each}
       </div>
     </div>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
+    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
       The faint dots are a sample of readings from across your year, by time of day. The bright line is that one day. If your year were
       one day, it would look like this.
     </p>
@@ -145,7 +145,7 @@
           style:--left="{chart.shade.from * 100}%"
           style:--width="{(chart.shade.to - chart.shade.from) * 100}%"
         >
-          <span class="text-wrapped-caption font-medium text-(--story-ink)/64">{chart.shade.label}</span>
+          <span data-card-labels class="text-wrapped-caption font-medium text-(--story-ink)/64">{chart.shade.label}</span>
         </div>
       {/if}
       <div
@@ -155,7 +155,7 @@
         style:--bottom="{level(view.range.low, DAY_SCATTER.lo, DAY_SCATTER.hi) * 100}%"
       ></div>
       {#if !chart.byDate}
-        <div class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
+        <div data-card-labels class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
           {#each [0, 6, 12, 18, 24] as hour (hour)}<span>{hourText(hour, view.hour12)}</span>{/each}
         </div>
       {/if}
@@ -173,8 +173,9 @@
     position: relative;
     width: 100%;
   }
+  /* Narrower than the slide, so the hour labels outside the ring stay on a phone's screen. */
   .clock {
-    width: min(100%, 320px);
+    width: min(84%, 320px);
     aspect-ratio: 1;
     margin: 24px auto 16px;
   }

@@ -1,11 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   WrappedArchetype,
-  WrappedGrowthFigure,
-  WrappedLandmark,
-  WrappedRoute,
   WrappedSlideKind,
-  WrappedTraitId,
   WrappedUnit,
   type WrappedCrewPayload,
   type WrappedSlide,
@@ -36,6 +32,7 @@ import {
   type SlideCardInput,
   type SummaryCardInput,
 } from "./card-layout.js";
+import { PAYLOADS } from "../slides/slide-payloads.fixtures.js";
 import { cardText, summaryText, yourYear } from "./card-text.svelte.js";
 
 // Numbers are formatted in the viewer's locale; the expectations here are written in en-US.
@@ -62,73 +59,6 @@ const dots: FieldDot[] = Array.from({ length: 1200 }, (_, i) => ({
   minute: (i % 4) * 360 + 90,
   mgdl: 60 + ((i * 37) % 200),
 }));
-
-const trace = Array.from({ length: 288 }, (_, k) => 100 + Math.sin(k / 20) * 40);
-const night = trace.slice(0, 108);
-
-/** One payload per kind, with values a test can look for. */
-const PAYLOADS: Partial<Record<WrappedSlideKind, Omit<WrappedSlide, "kind" | "chapter" | "seconds">>> = {
-  [K.Cover]: { cover: { chapters: [] } },
-  [K.Readings]: { readings: { count: 98_765 } },
-  [K.Kit]: { kit: { sensors: 36, sites: 120 } },
-  [K.Decisions]: { decisions: { doses: 1_234, meals: 987 } },
-  [K.Loop]: { loop: { changes: 54_321, unannounced: 41 } },
-  [K.SharedWork]: {
-    sharedWork: { nightLoopPercent: 71, dayYouPercent: 64, hourlyLoopShare: Array.from({ length: 24 }, (_, h) => 30 + h) },
-  },
-  [K.BestDay]: {
-    bestDay: { date: "2026-03-14", tirPercent: 100, trace, low: { mgdl: 77, minute: 300 }, high: { mgdl: 171, minute: 800 } },
-  },
-  [K.LongestRun]: { longestRun: { hours: 52, start: "2026-05-01T08:00:00", end: "2026-05-03T12:00:00", trace, runFrom: 10, runTo: 200 } },
-  [K.FullDays]: { fullDays: { count: 8 } },
-  [K.BestMonth]: { bestMonth: { month: 9, tirPercent: 82, monthTir: Array.from({ length: 12 }, () => 70) } },
-  [K.GoldenHour]: { goldenHour: { hour: 7, tirPercent: 87 } },
-  [K.Weekday]: { weekday: { weekday: 6, tirPercent: 83 } },
-  [K.TypicalDay]: { typicalDay: { date: "2026-06-02", trace } },
-  [K.Archetype]: {
-    archetype: {
-      archetype: WrappedArchetype.WeekendRider,
-      traits: [
-        { id: WrappedTraitId.WeekendTir, value: 79 },
-        { id: WrappedTraitId.Cv, value: 31 },
-      ],
-    },
-  },
-  [K.SteadyMeals]: { steadyMeals: { count: 212, percent: 44.4, curves: [] } },
-  [K.PreBolus]: { preBolus: { count: 160, typicalMinutes: 14, percent: 61.2, leadMinutes: [10, 15, 20] } },
-  [K.Walks]: { walks: { count: 48, smallerRiseMgdl: 36, percent: 22.5, withWalk: night.slice(0, 37), without: night.slice(0, 37) } },
-  [K.Favourite]: { favourite: { value: 5.8, times: 2_345 } },
-  [K.NeverSeen]: { neverSeen: { value: 9.7, seen: 61, of: 62 } },
-  [K.RepeatedDigits]: { repeatedDigits: { values: [5.5, 6.6, 7.7], labels: [5.5, 6.6, 7.7], counts: [40, 50, 60], times: 150 } },
-  [K.DateMatch]: { dateMatch: { count: 6, days: [10, 40], example: { day: 40, value: 10.2 } } },
-  [K.ClockMatch]: { clockMatch: { count: 12, matches: [], example: { minute: 750, value: 12.3 } } },
-  [K.NoonMidnight]: { noonMidnight: { count: 9, pairs: [], matchedDays: [3, 4] } },
-  [K.FiveInARow]: { fiveInARow: { count: 14, runs: [], example: { day: 3, minute: 600, value: 6.2 } } },
-  [K.Milestone]: { milestone: { nth: 100_000, at: "2026-08-19T14:35:00", mgdl: 99 } },
-  [K.FlattestHour]: { flattestHour: { date: "2026-04-04", startMinute: 180, movedMgdl: 4, trace } },
-  [K.CarbNumber]: { carbNumber: { grams: 45, times: 88, amounts: [45, 30, 60] } },
-  [K.SignatureBolus]: { signatureBolus: { units: 2.5, times: 70, sizes: [2.5, 3, 1] } },
-  [K.Teacup]: { teacup: { units: 14_000, millilitres: 140 } },
-  [K.Tower]: { tower: { readings: 98_765, metres: 98.8, landmark: WrappedLandmark.StatueOfLiberty, landmarkMetres: 93 } },
-  [K.Steps]: { steps: { total: 3_200_000, km: 2_300, route: WrappedRoute.ParisToRome, routeKm: 1_420, daily: [] } },
-  [K.TimeZones]: { timeZones: { count: 3, home: "Europe/London", zones: [], trips: [] } },
-  [K.Heartbeats]: { heartbeats: { total: 37_000_000, perReading: 370 } },
-  [K.Compression]: { compression: { count: 23 } },
-  [K.BestNight]: { bestNight: { date: "2026-02-10", trace: night, tirPercent: 100 } },
-  [K.SleptSteady]: { sleptSteady: { hour: 3, asleepFromMinute: 1380, asleepToMinute: 420 } },
-  [K.BusyNight]: { busyNight: { date: "2026-07-07", trace: night, changes: [{ minute: 30, up: true }], wakeMgdl: 110 } },
-  [K.Growth]: { growth: { figure: WrappedGrowthFigure.TimeInRange, from: 58, to: 70 } },
-  [K.ComingBack]: { comingBack: { lows: 120, medianMinutes: 18, recoveries: [12, 18, 30] } },
-  [K.Crew]: {
-    crew: {
-      people: [{ name: "Alex Moreno" }, { name: "Sam Okafor" }, { name: "Priya Shah" }],
-      total: 3,
-      alerts: 40,
-      hero: { name: "Sam Okafor", times: 30, medianSeconds: 45 },
-    },
-  },
-  [K.Lineup]: { lineup: { devices: [{ name: "Dexcom G7" }], since: "2024-02-04" } },
-};
 
 const slideOf = (kind: WrappedSlideKind): WrappedSlide => ({ kind, seconds: 7, ...PAYLOADS[kind] }) as WrappedSlide;
 
@@ -212,6 +142,16 @@ function expectEveryWord(layout: CardLayout, text: NonNullable<ReturnType<typeof
 }
 
 const SLIDE_KINDS = Object.values(WrappedSlideKind).filter((kind) => kind !== K.Coda);
+/** The best night's axis and note, as the slide sets them on a phone. */
+const NIGHT_LABELS: NonNullable<CardPlot["labels"]> = [
+  { text: "22:00", x: 0, y: 232, size: 12, weight: 500, tone: "muted" },
+  { text: "02:00", x: 136, y: 232, size: 12, weight: 500, tone: "muted" },
+  { text: "07:00", x: 310, y: 232, size: 12, weight: 500, tone: "muted" },
+];
+const NIGHT_NOTE = "From 22:00 to 07:00, glucose was in range 100% of the time.";
+const LONG_NOTE =
+  "Each column is one hour of the day, with a sample of the readings from that hour. The calmest is 03:00 to 04:00, while you were asleep, and it runs on as a translation might.";
+
 const BOXES: CardPlot["box"][] = [
   { w: 342, h: 260 },
   { w: 342, h: 620 },
@@ -240,6 +180,9 @@ describe("slide cards", () => {
           const bare = slideCard({ ...base, size, text: text!, plot: null });
           expectInsideCard(bare, size);
           expectEveryWord(bare, text!);
+          const noted = slideCard({ ...base, size, text: text!, note: LONG_NOTE, plot: { build: spread, box: BOXES[0]!, labels: NIGHT_LABELS } });
+          expectInsideCard(noted, size);
+          expectEveryWord(noted, text!);
         });
       }
     });
@@ -312,6 +255,39 @@ describe("slide cards", () => {
   it("shrinks a word wider than the card until it fits", () => {
     const text = { lead: `Supercalifragilistic${"x".repeat(60)} is one word.`, marks: [], figures: [], figureFirst: false };
     expectInsideCard(layoutSlideCard({ ...base, text, plot: null }));
+  });
+
+  it.each([STORY, FEED].map((size) => [`${size.w} x ${size.h}`, size] as const))(
+    "sets the slide's note under its chart and its axis labels with the chart at %s",
+    (_, size) => {
+      const text = cardText(slideOf(K.BestNight), story)!;
+      const box = { w: 342, h: 200 };
+      const layout = layoutSlideCard({ ...base, size, chapter: "Nights", text, note: NIGHT_NOTE, plot: { build: spread, box, labels: NIGHT_LABELS } });
+      expectInsideCard(layout, size);
+      const plot = layout.plot!;
+      const scale = plot.w / box.w;
+
+      const note = layout.lines.filter((l) => l.runs.some((r) => NIGHT_NOTE.includes(r.text.trim()) && r.text.trim().length > 4));
+      expect(note.length).toBeGreaterThan(0);
+      for (const line of note) expect(line.y).toBeGreaterThan(plot.y + plot.h);
+      // The labels are the chart's, so the image's text alternative reads the note and not them.
+      expect(layout.text).toBe(`Your 2026. ${text.lead} ${NIGHT_NOTE}`);
+
+      for (const label of NIGHT_LABELS) {
+        const line = layout.lines.find((l) => l.runs[0]?.text === label.text)!;
+        expect(line, label.text).toBeDefined();
+        expect(line.y).toBeCloseTo(plot.y + label.y * scale);
+        expect(line.runs[0]!.size).toBe(Math.round(label.size * scale));
+      }
+    },
+  );
+
+  it("leaves a chart's labels off where they would be too small to read", () => {
+    const text = cardText(slideOf(K.BestNight), story)!;
+    const tiny = NIGHT_LABELS.map((l, i) => ({ ...l, text: `tick ${i}`, size: 4 }));
+    const layout = layoutSlideCard({ ...base, text, plot: { build: spread, box: { w: 342, h: 200 }, labels: tiny } });
+    expect(layout.plot).not.toBeNull();
+    expect(words(layout)).not.toContain("tick");
   });
 
   it("gives the image's words in reading order, without the frame", () => {
@@ -547,7 +523,14 @@ describe("contrast on every chapter's sky", () => {
 
   it.each(cases)("keeps every run on %s legible at %s, the wordmark too", (chapter, _, size) => {
     const layouts = kinds.map((kind) =>
-      slideCard({ ...base, size, chapter, text: cardText(slideOf(kind), story)!, plot: { build: spread, box: BOXES[0]! } }),
+      slideCard({
+        ...base,
+        size,
+        chapter,
+        text: cardText(slideOf(kind), story)!,
+        note: NIGHT_NOTE,
+        plot: { build: spread, box: BOXES[0]!, labels: NIGHT_LABELS },
+      }),
     );
     layouts.push(
       summaryCard({

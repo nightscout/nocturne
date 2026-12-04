@@ -57,7 +57,8 @@ const entryOf = (slide: Partial<WrappedSlide>): SlideEntry<WrappedSlide> => ({
 });
 
 /** An element with the on-screen size a slide's chart box has. */
-const box = (width: number, height: number) => ({ getBoundingClientRect: () => ({ width, height }) }) as unknown as HTMLElement;
+const box = (width: number, height: number) =>
+  ({ getBoundingClientRect: () => ({ width, height }), closest: () => null }) as unknown as HTMLElement;
 
 const lone: Build = ({ dots: all }) => all.map((_, i) => ({ x: i % 10, y: Math.floor(i / 10), r: 2, c: "range", a: 1 }));
 

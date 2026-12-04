@@ -23,6 +23,7 @@
   import { chapterTitle } from "./chapter-titles.svelte.js";
   import type { FieldDot, Registry } from "./dot-field.svelte.js";
   import { advance, frameSeconds } from "./frame-clock.js";
+  import { slideSection } from "./slide-sections.js";
   import { KEY_BACK, KEY_CLOSE, KEY_NEXT, KEY_PAUSE } from "./keys.js";
   import { progressGroups, storyEntries, type SlideEntry, type StoryEntry, type StorySlide } from "./story.js";
 
@@ -257,6 +258,8 @@
         {#key entry}
           <section
             class="slide"
+            data-story-slide
+            {@attach slideSection(entry)}
             aria-label={label(entry)}
             tabindex="-1"
             {@attach takeFocus}
@@ -285,6 +288,8 @@
     overscroll-behavior: none;
     font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
+    /* A word longer than a phone's width, as some translations have, breaks rather than runs off. */
+    overflow-wrap: break-word;
   }
   .frame {
     position: relative;

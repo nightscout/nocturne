@@ -4,24 +4,14 @@
 -->
 <script lang="ts">
   import { page } from "$app/state";
-  import { getAvailability } from "#lib/api/generated/wrappeds.generated.remote.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
-  import { whenIdle } from "#lib/utils/when-idle.js";
+  import { openWrapped } from "./availability.svelte.js";
   import WrappedEntryPrompt from "./WrappedEntryPrompt.svelte";
 
   const allowed = satisfiesScope(page.data.effectivePermissions ?? [], "reports.read");
-
-  let idle = $state(false);
-  $effect(() => {
-    if (!allowed) return;
-    return whenIdle(() => (idle = true));
-  });
-
-  const availabilityQuery = $derived(idle ? getAvailability() : null);
-  const availability = $derived(availabilityQuery?.current);
-  const year = $derived(availability?.available && availability.year ? availability.year : null);
+  const wrapped = openWrapped(() => allowed);
 </script>
 
-{#if year}
-  <WrappedEntryPrompt {year} final={availability?.final ?? false} />
+{#if wrapped.year}
+  <WrappedEntryPrompt year={wrapped.year} final={wrapped.final} />
 {/if}

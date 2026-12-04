@@ -460,7 +460,7 @@ describe("ShareDialog: the public link", () => {
     await makeLink().click();
     await confirm().click();
     await expect.element(title).toHaveFocus();
-    await expect.element(dialog().getByText("Making the link")).toBeInTheDocument();
+    await expect.element(page.getByRole("status")).toHaveTextContent("Making the link: sending its images");
 
     making.settle(linkOf());
     await expect.element(dialog().getByRole("heading", { name: "Public link" })).toHaveFocus();
@@ -485,30 +485,151 @@ describe("ShareDialog: the public link", () => {
       .toHaveAttribute("src", `${URL_OF_LINK}/preview.png`);
   });
 
-  it("offers the link to copy and to post, every value encoded", async () => {
+  it("offers the link to copy, and puts the places to post it behind one More menu, every value encoded", async () => {
     const write = vi.fn().mockResolvedValue(undefined);
     const undo = stubNavigator({ clipboard: { writeText: write, write } });
+    const opened = vi.spyOn(window, "open").mockReturnValue(null);
     try {
       drawn.links = [linkOf()];
       render(ShareDialog, { entry: kit, story });
       await trigger().click();
 
-      const x = dialog().getByRole("link", { name: "X", exact: true });
-      await expect.element(x).toHaveAttribute("target", "_blank");
-      await expect.element(x).toHaveAttribute("rel", "noopener noreferrer");
-      const href = x.element().getAttribute("href")!;
-      expect(new URL(href).searchParams.get("url")).toBe(URL_OF_LINK);
-      expect(new URL(href).searchParams.get("text")).toBe("My 2026 in review");
-      for (const name of ["Bluesky", "Threads", "Facebook", "Reddit", "WhatsApp", "Telegram", "LinkedIn"]) {
-        await expect.element(dialog().getByRole("link", { name, exact: true })).toBeVisible();
-      }
-
       await dialog().getByRole("button", { name: "Copy link" }).click();
       expect(write).toHaveBeenCalledWith(URL_OF_LINK);
+      await expect.element(dialog().getByRole("link", { name: "X", exact: true })).not.toBeInTheDocument();
+
+      await dialog().getByRole("button", { name: "More" }).click();
+      const menu = page.getByRole("menu");
+      for (const name of ["X", "Bluesky", "Threads", "Facebook", "Reddit", "WhatsApp", "Telegram", "LinkedIn", "Mastodon"]) {
+        await expect.element(menu.getByRole("menuitem", { name, exact: true })).toBeVisible();
+      }
+      await menu.getByRole("menuitem", { name: "X", exact: true }).click();
+
+      expect(opened).toHaveBeenCalledTimes(1);
+      const [href, name, features] = opened.mock.calls[0]!;
+      expect(new URL(String(href)).searchParams.get("url")).toBe(URL_OF_LINK);
+      expect(new URL(String(href)).searchParams.get("text")).toBe("My 2026 in review");
+      expect([name, features]).toEqual(["_blank", "noopener,noreferrer"]);
+      await expect.element(menu).not.toBeInTheDocument();
       expect(drawn.create).not.toHaveBeenCalled();
     } finally {
       undo();
     }
+  });
+
+  it("leaves the More menu its keys and keeps the story's from the story: Escape closes only the menu, and Space chooses", async () => {
+    const opened = vi.spyOn(window, "open").mockReturnValue(null);
+    drawn.links = [linkOf()];
+    render(ShareDialog, { entry: kit, story });
+    await trigger().click();
+    const more = dialog().getByRole("button", { name: "More" });
+
+    await more.click();
+    await expect.element(page.getByRole("menu")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+    await expect.element(dialog()).toBeVisible();
+
+    await more.click();
+    storyKeys = [];
+    for (const key of ["{ArrowRight}", "{ArrowLeft}", "{PageDown}", "{PageUp}"]) await userEvent.keyboard(key);
+    expect(storyKeys).toEqual([]);
+    await expect.element(page.getByRole("menu")).toBeVisible();
+    (page.getByRole("menuitem", { name: "Bluesky" }).element() as HTMLElement).focus();
+    await userEvent.keyboard(" ");
+    expect(opened).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("bsky.app"), "_blank", "noopener,noreferrer");
+    await expect.element(dialog()).toBeVisible();
+  });
+
+  it("gives the focus to the Mastodon field only when the menu choice opened it", async () => {
+    vi.spyOn(window, "open").mockReturnValue(null);
+    drawn.links = [linkOf()];
+    render(ShareDialog, { entry: kit, story });
+    await trigger().click();
+    const more = dialog().getByRole("button", { name: "More" });
+    await more.click();
+    await page.getByRole("menuitem", { name: "Mastodon", exact: true }).click();
+    const server = dialog().getByLabelText("Your Mastodon server");
+    await expect.element(server).toHaveFocus();
+
+    await more.click();
+    await page.getByRole("menuitem", { name: "X", exact: true }).click();
+
+    await expect.element(more).toHaveFocus();
+  });
+
+  it("fits a phone's width with the link and its actions shown", async () => {
+    await page.viewport(390, 844);
+    const undo = stubNavigator({ share: vi.fn(), canShare: () => true });
+    try {
+      drawn.links = [linkOf({ url: `${URL_OF_LINK}${"X".repeat(80)}` })];
+      render(ShareDialog, { entry: kit, story });
+      await trigger().click();
+      await expect.element(dialog().getByRole("button", { name: "Share link" })).toBeVisible();
+
+      const box = dialog().element() as HTMLElement;
+      expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
+      expect(box.getBoundingClientRect().right).toBeLessThanOrEqual(390);
+      for (const action of ["Copy link", "Share link", "More"]) {
+        expect(dialog().getByRole("button", { name: action }).element().getBoundingClientRect().right).toBeLessThanOrEqual(390);
+      }
+    } finally {
+      undo();
+      await page.viewport(414, 896);
+    }
+  });
+
+  it("shows the link it made when the view opens again, and makes no second one", async () => {
+    const view = render(ShareDialog, { entry: kit, story });
+    await trigger().click();
+    await makeLink().click();
+    await confirm().click();
+    await expect.element(dialog().getByText(URL_OF_LINK)).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(dialog()).not.toBeInTheDocument();
+
+    await trigger().click();
+
+    await expect.element(dialog().getByText(URL_OF_LINK)).toBeVisible();
+    await expect.element(dialog().getByText("The link stops working on February 1, 2027.")).toBeVisible();
+    await expect.element(dialog().getByRole("button", { name: "Copy link" })).toBeVisible();
+    await expect.element(makeLink()).not.toBeInTheDocument();
+    expect(drawn.create).toHaveBeenCalledTimes(1);
+
+    // The story's top bar keeps one view as its slides change: another slide has no link of its own.
+    await userEvent.keyboard("{Escape}");
+    await view.rerender({ entry: coda });
+    await trigger().click();
+    await expect.element(makeLink()).toBeVisible();
+    await expect.element(dialog().getByText(URL_OF_LINK)).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await view.rerender({ entry: kit });
+    await trigger().click();
+    await expect.element(dialog().getByText(URL_OF_LINK)).toBeVisible();
+    expect(drawn.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("says each stage while the link is made: its images drawn, then sent", async () => {
+    const feed = pending<ReturnType<typeof card>>();
+    const sending = pending<WrappedLinkDto>();
+    drawn.render.mockImplementation(async (_e: unknown, _s: unknown, _h: unknown, size: CardSize) =>
+      size.id === "feed" ? feed.promise : card(size),
+    );
+    drawn.create.mockReturnValue(sending.promise);
+    render(ShareDialog, { entry: kit, story });
+    await trigger().click();
+    await makeLink().click();
+
+    await confirm().click();
+    await expect.element(page.getByRole("status")).toHaveTextContent("Making the link: drawing its images");
+    await expect.element(dialog().getByText("Making the link: drawing its images", { exact: true }).first()).toBeVisible();
+    await expect.element(confirm()).toBeDisabled();
+
+    feed.settle(card({ id: "feed" } as CardSize));
+    await expect.element(dialog().getByText("Making the link: sending its images", { exact: true }).first()).toBeVisible();
+
+    sending.settle(linkOf());
+    await expect.element(page.getByRole("status")).toHaveTextContent("The link is ready");
   });
 
   it("reuses the link that still works and makes no new one", async () => {
@@ -695,8 +816,10 @@ describe("ShareDialog: the public link", () => {
     const view = render(ShareDialog, { entry: kit, story });
     await trigger().click();
 
-    await dialog().getByRole("button", { name: "Mastodon" }).click();
+    await dialog().getByRole("button", { name: "More" }).click();
+    await page.getByRole("menuitem", { name: "Mastodon", exact: true }).click();
     const server = dialog().getByLabelText("Your Mastodon server");
+    await expect.element(server).toHaveFocus();
     await server.fill("https://evil.example/share?x=");
     await dialog().getByRole("button", { name: "Post on Mastodon" }).click();
     await expect.element(dialog().getByText("Enter only the name of the server, for example mastodon.social.")).toBeVisible();
@@ -713,6 +836,13 @@ describe("ShareDialog: the public link", () => {
     view.unmount();
     render(ShareDialog, { entry: kit, story });
     await trigger().click();
-    await expect.element(dialog().getByRole("link", { name: "Mastodon" })).toHaveAttribute("href", expect.stringMatching(/^https:\/\/mastodon\.social\/share\?/));
+    await dialog().getByRole("button", { name: "More" }).click();
+    await page.getByRole("menuitem", { name: "Mastodon", exact: true }).click();
+    expect(opened).toHaveBeenCalledTimes(2);
+    expect(String(opened.mock.calls[1]![0])).toMatch(/^https:\/\/mastodon\.social\/share\?/);
+
+    await dialog().getByRole("button", { name: "More" }).click();
+    await page.getByRole("menuitem", { name: "Change Mastodon server" }).click();
+    await expect.element(dialog().getByLabelText("Your Mastodon server")).toHaveValue("mastodon.social");
   });
 });
