@@ -77,13 +77,15 @@ public static partial class InsulinCatalog
     /// case. Only an id or an alias names a formulation: the other words of a name do not, as
     /// "Insulin" is in every generic name and "Humulin" is both Humulin R and Humulin N. Ids are tried
     /// before aliases, the longest id first, so "HumalogU200" is Humalog U200 and not Humalog. A premix
-    /// ("Humalog Mix75/25") holds its rapid-acting brand's name but not its curve, so a name holding
-    /// "mix" matches nothing, as does <see cref="CustomId"/>.
+    /// ("Humalog Mix75/25", "Novolog 70/30") holds its rapid-acting brand's name but not its curve, so
+    /// a name holding "mix" or a ratio of two numbers matches nothing, as does <see cref="CustomId"/>.
     /// </summary>
     /// <returns>The formulation, or <c>null</c> when the catalogue holds none for the name.</returns>
     public static InsulinFormulation? MatchName(string? name)
     {
-        if (string.IsNullOrWhiteSpace(name) || name.Contains("mix", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(name)
+            || name.Contains("mix", StringComparison.OrdinalIgnoreCase)
+            || PremixRatio().IsMatch(name))
             return null;
 
         var words = WordsOf(name);
@@ -113,6 +115,12 @@ public static partial class InsulinCatalog
     /// </summary>
     [GeneratedRegex(@"[^\p{L}\p{N}]+|(?<=\p{L})(?=U\d{2,3}(?!\d))|(?<=U\d{2,3})(?=\p{L})")]
     private static partial Regex InsulinNameWordBreak();
+
+    /// <summary>
+    /// A premix ratio written "70/30" or "75/25".
+    /// </summary>
+    [GeneratedRegex(@"\d+\s*/\s*\d+")]
+    private static partial Regex PremixRatio();
 
     /// <summary>
     /// The hyphen of a concentration written "U-500", which the ids hold as one word.

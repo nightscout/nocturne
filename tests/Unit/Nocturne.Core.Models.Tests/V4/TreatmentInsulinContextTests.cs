@@ -30,6 +30,25 @@ public class TreatmentInsulinContextTests
         });
     }
 
+    [Theory]
+    [InlineData("NovoRapid (Insulin Aspart)", 4.0, 75, "rapid-acting", true)]
+    [InlineData("NovoLog®", 4.0, 75, "rapid-acting", true)]
+    [InlineData("Fiasp (Faster Aspart)", 3.5, 55, "ultra-rapid", true)]
+    [InlineData("NovoRapid (Insulin Aspart)", 0.0, 0, "rapid-acting", true)]
+    [InlineData("Mystery insulin", 0.0, 0, "rapid-acting", true)]
+    [InlineData("NovoRapid (Insulin Aspart)", 4.5, 75, "rapid-acting", false)]
+    [InlineData("NovoRapid (Insulin Aspart)", 4.0, 80, "rapid-acting", false)]
+    [InlineData("NovoRapid (Insulin Aspart)", 4.0, 75, "ultra-rapid", false)]
+    [InlineData("Mystery insulin", 4.0, 75, "rapid-acting", false)]
+    [InlineData("Fiasp (Faster Aspart)", 4.0, 75, "rapid-acting", false)]
+    public void HoldsNoCurveOfItsOwn_IsTrueForAnActionTimeNotSetOrTheCatalogueDefaultOfItsFormulation(
+        string name, double dia, int peak, string curve, bool expected)
+    {
+        var context = new TreatmentInsulinContext { InsulinName = name, Dia = dia, Peak = peak, Curve = curve };
+
+        context.HoldsNoCurveOfItsOwn().Should().Be(expected);
+    }
+
     [Fact]
     public void From_KeepsAnActionTimeThatIsNotSet()
     {

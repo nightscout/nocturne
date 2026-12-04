@@ -15,7 +15,8 @@ namespace Nocturne.Connectors.NocturneRemote;
 ///     ingest. A bolus loses its link to the calculation and the APS snapshot behind it: both arrive
 ///     under new local ids. Its insulin context keeps the name, DIA, peak and curve it was given, and
 ///     an empty patient insulin id, which the publisher resolves to the local patient insulin of that
-///     name, or creates one.
+///     name or formulation, or creates one. A context whose curve is its formulation's catalogue
+///     default takes the curve of that insulin when it holds one the person set.
 ///     <para>
 ///     <see cref="IV4Record.CorrelationId"/> is kept. It names no row: the records split from one
 ///     treatment share it, and each arrives with the same value.

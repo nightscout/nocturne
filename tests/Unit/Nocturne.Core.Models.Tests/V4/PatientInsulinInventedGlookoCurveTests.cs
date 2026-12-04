@@ -33,6 +33,19 @@ public class PatientInsulinInventedGlookoCurveTests
         Insulin(dia, peak, curve, concentration, formulationId).HoldsAnInventedGlookoCurve().Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(4.5, 80, "rapid-acting", null, true)]
+    [InlineData(4.0, 75, "rapid-acting", "novorapid", true)]
+    [InlineData(0.0, 0, "rapid-acting", null, false)]
+    [InlineData(0.0, 0, "rapid-acting", "novorapid", false)]
+    [InlineData(4.0, 75, "rapid-acting", null, false)]
+    [InlineData(24.0, 480, "bilinear", null, false)]
+    public void AnInsulinHoldsACurveThePersonSetOnlyWithAnActionTimeThatWasNotInvented(
+        double dia, int peak, string curve, string? formulationId, bool expected)
+    {
+        Insulin(dia, peak, curve, 100, formulationId).HoldsACurveThePersonSet().Should().Be(expected);
+    }
+
     private static PatientInsulin Insulin(
         double dia, int peak, string curve, int concentration = 100, string? formulationId = null) =>
         new() { Dia = dia, Peak = peak, Curve = curve, Concentration = concentration, FormulationId = formulationId };
