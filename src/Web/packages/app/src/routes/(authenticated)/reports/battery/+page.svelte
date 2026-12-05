@@ -125,7 +125,7 @@
       {formatNumericDate(reportsParams.startDate)} – {formatNumericDate(reportsParams.endDate)}
     </span>
     <span class="text-muted-foreground/50">•</span>
-    <span>{readings.length} readings</span>
+    <span>{plural(readings.length, ["# reading", "# readings"])}</span>
   </div>
 
   {#if statistics.length === 0}

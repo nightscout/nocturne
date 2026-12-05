@@ -65,10 +65,7 @@
       }
 
       toast.success(
-        plural(result.totalDeleted ?? 0, [
-          `Deleted # record from ${name}`,
-          `Deleted # records from ${name}`,
-        ])
+        `Deleted ${plural(result.totalDeleted ?? 0, ["# record", "# records"])} from ${name}`
       );
       open = false;
       await onDeleted?.();

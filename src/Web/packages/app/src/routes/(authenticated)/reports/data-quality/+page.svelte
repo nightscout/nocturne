@@ -108,7 +108,7 @@
 							<div
 								class="mt-1 text-sm text-muted-foreground tabular-nums"
 							>
-								{acceptedCount} events{#if pendingCount > 0}
+								{plural(acceptedCount, ["# event", "# events"])}{#if pendingCount > 0}
 									· {pendingCount} pending
 								{/if}
 							</div>
@@ -156,7 +156,7 @@
 
 								<div
 									class="mt-1 text-sm text-muted-foreground tabular-nums"
-								>{rejectedCount} records</div>
+								>{plural(rejectedCount, ["# record", "# records"])}</div>
 							</div>
 
 							<ChevronRight

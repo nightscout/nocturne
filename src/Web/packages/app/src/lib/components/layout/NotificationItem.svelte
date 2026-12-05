@@ -161,10 +161,12 @@
       </div>
     {:else if staffWaiting && staffTeam && staffCount > 0}
       <p class="text-xs mt-0.5 opacity-75">
+        Team {staffTeam}:
         {plural(staffCount, [
-          `# staff member of the team ${staffTeam} is waiting for your approval. They cannot see this site's data until an owner approves them.`,
-          `# staff members of the team ${staffTeam} are waiting for your approval. They cannot see this site's data until an owner approves them.`,
+          "# staff member is waiting for your approval.",
+          "# staff members are waiting for your approval.",
         ])}
+        They cannot see this site's data until an owner approves them.
       </p>
     {:else if staffJoined && staffTeam}
       <p class="text-xs mt-0.5 opacity-75">

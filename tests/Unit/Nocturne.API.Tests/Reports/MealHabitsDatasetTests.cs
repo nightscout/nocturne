@@ -49,7 +49,9 @@ public class MealHabitsDatasetTests
                 .ReturnsAsync([.. Enumerable.Range(1, 10).Select(k => new StepCount { Timestamp = Noon(k).AddMinutes(20).UtcDateTime, Metric = k <= 6 ? 1500 : 200 })]);
         }
 
-        public async Task<(ReportDatasetOutput Output, ReportReadLog Log)> RunAsync(params string[] scopes)
+        public async Task<(ReportDatasetOutput Output, ReportReadLog Log)> RunAsync(params string[] scopes) => await RunAsync(false, scopes);
+
+        public async Task<(ReportDatasetOutput Output, ReportReadLog Log)> RunAsync(bool useMmol, string[] scopes)
         {
             var time = new FixedTime(Now);
             var statistics = new StatisticsService(time);
@@ -60,7 +62,7 @@ public class MealHabitsDatasetTests
                     MockStateSpans.Empty().Object, MockBasalSegments.None().Object, statistics, time))
                 .BuildServiceProvider();
             var log = new ReportReadLog();
-            var request = new ReportDatasetRequest(new MealHabitsParameters(), ReportPanelKind.StatTiles, Now.AddDays(-14), Now, false,
+            var request = new ReportDatasetRequest(new MealHabitsParameters(), ReportPanelKind.StatTiles, Now.AddDays(-14), Now, useMmol,
                 scopes.ToHashSet(), services, log, Zone: TimeZoneInfo.Utc);
             return (await new MealHabitsDataset().RunAsync(request, CancellationToken.None), log);
         }
@@ -83,6 +85,18 @@ public class MealHabitsDatasetTests
             ("Steady meals", "83.3"), ("Pre-bolused meals", "80"), ("Meals with a walk after", "60"));
         output.Summary.Should().Contain("Pre-bolused meals: 80% of the meals with a bolus, typically 15 minutes before.");
         log.Datasets.Should().BeEquivalentTo(["glucose", "treatments", "step_counts"]);
+    }
+
+    [Fact]
+    public async Task The_steady_range_in_the_summary_is_written_in_the_tenants_unit()
+    {
+        var scopes = new[] { Scope.TreatmentsRead, Scope.GlucoseRead, Scope.StepCountRead };
+
+        var (mgdl, _) = await new Year().RunAsync(false, scopes);
+        var (mmol, _) = await new Year().RunAsync(true, scopes);
+
+        mgdl.Summary.Should().Contain("stayed from 70 to 180 mg/dL for 3 hours.");
+        mmol.Summary.Should().Contain("stayed from 3.9 to 10.0 mmol/L for 3 hours.");
     }
 
     [Fact]

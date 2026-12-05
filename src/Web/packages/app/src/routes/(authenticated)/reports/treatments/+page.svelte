@@ -201,10 +201,10 @@
   }
 
   const deletedText = (count: number) =>
-    plural(count, ["Deleted # entry", "Deleted # entries"]);
+    plural(count, ["Deleted # entry.", "Deleted # entries."]);
 
   const failedText = (count: number) =>
-    plural(count, ["# entry was not deleted", "# entries were not deleted"]);
+    plural(count, ["# entry was not deleted.", "# entries were not deleted."]);
 
   function confirmDelete(row: EntryRecord) {
     rowToDelete = row;
@@ -580,17 +580,17 @@
   >
     <Card.Root class="w-full max-w-lg">
       <Card.Header>
-          <Card.Title>
-            {plural(rowsToDelete.length, [
-              "Delete # record",
-              "Delete # records",
-            ])}
-          </Card.Title>
-          <Card.Description>
-            {plural(rowsToDelete.length, [
-              "Are you sure you want to delete # selected record? This action cannot be undone.",
-              "Are you sure you want to delete # selected records? This action cannot be undone.",
-            ])}
+        <Card.Title>
+          {plural(rowsToDelete.length, [
+            "Delete # record",
+            "Delete # records",
+          ])}
+        </Card.Title>
+        <Card.Description>
+          {plural(rowsToDelete.length, [
+            "Are you sure you want to delete # selected record? This action cannot be undone.",
+            "Are you sure you want to delete # selected records? This action cannot be undone.",
+          ])}
         </Card.Description>
       </Card.Header>
 
@@ -650,14 +650,21 @@
               const items = rowsToDelete
                 .map((r) => ({ id: r.data.id!, kind: r.kind }));
               const result = await bulkDeleteEntries(items);
-                if (result.success) {
-                  toast.success(deletedText(result.deletedEntryIds.length));
-                  showBulkDeleteConfirm = false;
-                  rowsToDelete = [];
-                  refreshData();
-                } else {
-                  toast.error(failedText(result.failedEntryIds?.length ?? 0));
-                }
+              if (result.success) {
+                toast.success(deletedText(result.deletedEntryIds.length));
+                showBulkDeleteConfirm = false;
+                rowsToDelete = [];
+                refreshData();
+              } else {
+                const deletedIds = new Set(result.deletedEntryIds);
+                toast.error(
+                  `${deletedText(deletedIds.size)} ${failedText(result.failedEntryIds?.length ?? 0)}`
+                );
+                rowsToDelete = rowsToDelete.filter(
+                  (r) => !deletedIds.has(r.data.id!)
+                );
+                refreshData();
+              }
             } catch (error) {
               console.error("Bulk delete error:", error);
               toast.error("Failed to delete records");
@@ -668,10 +675,10 @@
         >
           {isLoading
             ? "Deleting..."
-              : plural(rowsToDelete.length, [
-                  "Delete # Record",
-                  "Delete # Records",
-                ])}
+            : plural(rowsToDelete.length, [
+                "Delete # Record",
+                "Delete # Records",
+              ])}
         </Button>
       </Card.Footer>
     </Card.Root>

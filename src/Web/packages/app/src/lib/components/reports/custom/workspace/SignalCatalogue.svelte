@@ -367,10 +367,8 @@
         data-testid="range-need"
       >
         <span>
-              {plural(need.signals.length, [
-                `# signal needs ${wholeDaysText(need.hours)} or less.`,
-                `# signals need ${wholeDaysText(need.hours)} or less.`,
-              ])}
+          {plural(need.signals.length, ["# signal needs", "# signals need"])}
+          {wholeDaysText(need.hours)} or less.
         </span>
         {#if need.preset}
           <Button variant="outline" size="touch-sm" onclick={() => useRange(need.preset?.hours ?? 0)} data-testid="use-range">

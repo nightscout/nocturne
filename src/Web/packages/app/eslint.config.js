@@ -1,52 +1,11 @@
 import { svelteConfig, RAW_COLOR_ALLOW } from "@nocturne/eslint-config";
+import { countPlural } from "./tools/count-plural-rule.js";
 
 
 // Width stays layout the caller owns; height comes only from a control's size.
 const HEIGHT_CLASSES = ["h-*", "size-*", "min-h-*", "max-h-*"];
 const CONTROL_HEIGHT_HINT =
   "\"{{className}}\" is not allowed on <{{component}}>: its height comes from size. Use size=\"xs\" (h-7), \"sm\" (h-8) or the default (h-9); each matches the same size on Button, Input, SelectTrigger and Toggle.";
-
-const isOne = (node) => node.type === "Literal" && node.value === 1;
-const isText = (node) =>
-  node.type === "TemplateLiteral" ||
-  (node.type === "Literal" && typeof node.value === "string");
-
-// A count word picks its form per locale, which a hand-rolled English guard cannot.
-const countPlural = {
-  rules: {
-    "no-count-guard": {
-      meta: {
-        type: "problem",
-        schema: [],
-        messages: {
-          guard:
-            'A count word is chosen by plural(n, ["# meal", "# meals"]) with the forms written inline, so each locale picks its own form. A comparison with 1 that picks wording, not a count word, takes an eslint-disable with the reason.',
-        },
-      },
-      create: (context) => ({
-        ConditionalExpression(node) {
-          const { test } = node;
-          if (
-            test.type !== "BinaryExpression" ||
-            !["===", "!==", "==", "!="].includes(test.operator)
-          )
-            return;
-          if (!isOne(test.left) && !isOne(test.right)) return;
-          // A parity test (i % 2 === 1) is not a count.
-          if (
-            [test.left, test.right].some(
-              (side) =>
-                side.type === "BinaryExpression" && side.operator === "%"
-            )
-          )
-            return;
-          if (isText(node.consequent) || isText(node.alternate))
-            context.report({ node, messageId: "guard" });
-        },
-      }),
-    },
-  },
-};
 
 export default [
   ...svelteConfig({
@@ -209,7 +168,7 @@ export default [
     }
   },
   {
-    // The Wrapped slides are another change's; its "Each dot is one" wording compares with 1 too.
+    // The Wrapped slides compare with 1 to choose wording ("Each dot is one") and carry no disable comment yet.
     files: ["src/**/*.{ts,svelte}"],
     ignores: ["src/**/*.test.ts", "src/lib/components/wrapped/**"],
     plugins: { count: countPlural },
