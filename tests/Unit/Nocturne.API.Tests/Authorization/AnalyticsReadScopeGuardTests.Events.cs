@@ -65,7 +65,9 @@ public partial class AnalyticsReadScopeGuardTests
             (slot.NetLoopCorrection is null).Should().Be(Withheld(LoopAnalysisSeries.EventNetInsulin));
             (slot.NetInsulinSinceAnchor is null).Should().Be(Withheld(LoopAnalysisSeries.EventNetInsulin));
             (cohort.Metrics.NetInsulin is null).Should().Be(Withheld(LoopAnalysisSeries.EventNetInsulin));
-            (cohort.GramsPerUnitNotIsolated == 0).Should().Be(Withheld(LoopAnalysisSeries.EventNetInsulin));
+            (cohort.GramsPerUnitNotIsolated is null).Should().Be(Withheld(LoopAnalysisSeries.EventNetInsulin));
+            (cohort.GramsPerUnitNoNetInsulin is null).Should().Be(Withheld(LoopAnalysisSeries.EventNetInsulin));
+            (cohort.GramsPerUnitUncovered is null).Should().Be(Withheld(LoopAnalysisSeries.EventNetInsulin));
             (slot.Iob is null).Should().Be(Withheld(LoopAnalysisSeries.EventIob));
             (cohort.Metrics.IobAtAnchor is null).Should().Be(Withheld(LoopAnalysisSeries.EventIob));
             (slot.Cob is null).Should().Be(Withheld(LoopAnalysisSeries.EventCob));

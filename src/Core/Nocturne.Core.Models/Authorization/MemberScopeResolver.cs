@@ -126,7 +126,7 @@ public static class MemberScopeResolver
     /// The membership's effective permissions: role permissions unioned with direct permissions.
     /// These come from the tenant RBAC vocabulary, so they are normalized through
     /// <see cref="Scope.NormalizeMemberPermissions"/> rather than
-    /// <see cref="Scope.Normalize"/>.
+    /// <see cref="Scope.Normalize(IEnumerable{string})"/>.
     /// </param>
     /// <param name="authType">The credential type, matched against <see cref="UnscopedCredentialTypes"/>.</param>
     /// <param name="credentialScopes">

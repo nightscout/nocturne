@@ -1871,10 +1871,20 @@ public class StatisticsServiceTests
     }
 
     [Fact]
-    public void AnalyzeGlucoseData_WithoutDeviceEvents_CountsNoSensorWarmups()
+    public void AnalyzeGlucoseData_WithoutDeviceEvents_LeavesSensorWarmupsUncounted()
     {
         var result = _statisticsService.AnalyzeGlucoseData(
             AtCadence(DateTime.UtcNow.AddDays(-1), 5, 288), Array.Empty<Bolus>(), Array.Empty<CarbIntake>(), windowDays: 14);
+
+        result.DataQuality.SensorWarmups.Should().BeNull();
+    }
+
+    [Fact]
+    public void AnalyzeGlucoseData_WithEmptyDeviceEvents_CountsARealZero()
+    {
+        var result = _statisticsService.AnalyzeGlucoseData(
+            AtCadence(DateTime.UtcNow.AddDays(-1), 5, 288), Array.Empty<Bolus>(), Array.Empty<CarbIntake>(), windowDays: 14,
+            deviceEvents: []);
 
         result.DataQuality.SensorWarmups.Should().Be(0);
     }

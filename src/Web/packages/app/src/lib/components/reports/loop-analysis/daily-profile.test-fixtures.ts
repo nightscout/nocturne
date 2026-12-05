@@ -204,7 +204,7 @@ function narrow(range: DailyProfileRange, withheld: Set<LoopAnalysisSeries>): Da
   if (hide(S.NetLoopCorrectionSummary)) {
     summary.netLoopCorrectionPerDay = undefined;
     summary.netLoopCorrectionTddPercent = undefined;
-    summary.netLoopCorrectionDays = 0;
+    summary.netLoopCorrectionDays = undefined;
   }
   if (hide(S.InsulinSummary)) summary.insulin = undefined;
   if (hide(S.DeliveredToScheduledRatio)) summary.deliveredToScheduledRatio = undefined;

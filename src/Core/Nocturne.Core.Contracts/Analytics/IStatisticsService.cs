@@ -340,7 +340,7 @@ public interface IStatisticsService
     /// <param name="timeZone">Zone in which readings are counted into days of data. Without it, UTC.</param>
     /// <param name="deviceEvents">The period's device events, from which
     /// <see cref="DataQuality.SensorWarmups"/> counts the sensor sessions begun, recorded or inferred,
-    /// one per change however many sources logged it. Without them it is 0.</param>
+    /// one per change however many sources logged it. Without them it is null: not counted.</param>
     /// <param name="entries">Glucose readings.</param>
     /// <param name="boluses">Manual boluses.</param>
     /// <param name="carbIntakes">Carb intakes.</param>
