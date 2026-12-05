@@ -56662,7 +56662,7 @@ msgstr "La glucemia estaba fuera del intervalo {0} al inicio"
 
 #: src/routes/(authenticated)/wrapped/+page.svelte
 msgid "Your year in review - Nocturne"
-msgstr ""
+msgstr "Tu resumen del año - Nocturne"
 
 #: src/routes/(authenticated)/wrapped/+page.svelte
 msgid "Your year in review is not open"
@@ -56675,12 +56675,12 @@ msgstr ""
 
 #: src/routes/(authenticated)/wrapped/+page.svelte
 msgid "Not enough data for a year in review"
-msgstr ""
+msgstr "No hay datos suficientes para el resumen del año"
 
 #. 0: status.year
 #: src/routes/(authenticated)/wrapped/+page.svelte
 msgid "A year in review needs at least seven days of glucose readings from {0}."
-msgstr ""
+msgstr "El resumen del año necesita al menos siete días de lecturas de glucemia de {0}."
 
 #: src/routes/(authenticated)/wrapped/+page.svelte
 msgid "A year in review needs at least seven days of glucose readings from the year it covers."
@@ -56712,7 +56712,7 @@ msgstr ""
 
 #: src/routes/(authenticated)/wrapped/+page.svelte
 msgid "No time zone is set"
-msgstr ""
+msgstr "No se ha configurado la zona horaria"
 
 #: src/routes/(authenticated)/wrapped/+page.svelte
 msgid "A year in review needs a time zone to find the start and end of each day. Set a time zone in the settings."
@@ -56732,11 +56732,11 @@ msgstr ""
 
 #: src/routes/(authenticated)/wrapped/+page.svelte
 msgid "Could not load your year in review"
-msgstr ""
+msgstr "No se ha podido cargar tu resumen del año"
 
 #: src/routes/(authenticated)/wrapped/+page.svelte
 msgid "The server did not send your year in review. Try again."
-msgstr ""
+msgstr "El servidor no ha enviado tu resumen del año. Vuelve a intentarlo."
 
 #. 0: year
 #: src/lib/components/wrapped/engine/CodaLayout.svelte
@@ -56783,11 +56783,11 @@ msgstr ""
 
 #: src/lib/components/wrapped/engine/StoryPlayer.svelte
 msgid "Previous slide"
-msgstr ""
+msgstr "Diapositiva anterior"
 
 #: src/lib/components/wrapped/engine/StoryPlayer.svelte
 msgid "Next slide"
-msgstr ""
+msgstr "Diapositiva siguiente"
 
 #: src/lib/components/wrapped/engine/chapter-titles.svelte.ts
 #: src/lib/components/wrapped/slides/names.svelte.ts
@@ -58408,7 +58408,7 @@ msgstr ""
 
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "High and very high"
-msgstr ""
+msgstr "Alta y muy alta"
 
 #. 0: targets.targetTIR
 #: src/routes/(authenticated)/reports/agp/+page.svelte
@@ -58431,7 +58431,7 @@ msgstr ""
 
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Low and very low"
-msgstr ""
+msgstr "Baja y muy baja"
 
 #. 0: bg(targets.targetMeanGlucose); 1: bgLabel()
 #: src/routes/(authenticated)/reports/agp/+page.svelte
@@ -58440,7 +58440,7 @@ msgstr ""
 
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Glucose management indicator (GMI)"
-msgstr ""
+msgstr "Indicador de gestión de la glucemia (GMI)"
 
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Glucose variability (%CV)"
@@ -58453,11 +58453,11 @@ msgstr ""
 
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Time CGM active"
-msgstr ""
+msgstr "Tiempo con el sensor activo"
 
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Report details"
-msgstr ""
+msgstr "Detalles del informe"
 
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Each 1% of time in range is about 15 minutes in a day."
@@ -58465,7 +58465,7 @@ msgstr ""
 
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Glucose metrics"
-msgstr ""
+msgstr "Métricas de glucemia"
 
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Ambulatory glucose profile (AGP)"
@@ -58477,7 +58477,7 @@ msgstr ""
 
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Daily glucose profiles"
-msgstr ""
+msgstr "Perfiles diarios de glucemia"
 
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Each day from midnight to midnight."
@@ -58485,7 +58485,7 @@ msgstr ""
 
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Could not get the days. Try again."
-msgstr ""
+msgstr "No se han podido cargar los perfiles diarios. Vuelve a intentarlo."
 
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "The days cannot be shown."
