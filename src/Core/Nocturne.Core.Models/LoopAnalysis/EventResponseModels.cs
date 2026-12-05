@@ -338,16 +338,16 @@ public class EventCohortResult
     /// Meals given no grams per unit because another meal, correction or rise fell inside the
     /// window, so its insulin is not the meal's alone.
     /// </summary>
-    public int GramsPerUnitNotIsolated { get; set; }
+    public int? GramsPerUnitNotIsolated { get; set; } = 0;
 
     /// <summary>Isolated meals given no grams per unit because no insulin above schedule was delivered in the window.</summary>
-    public int GramsPerUnitNoNetInsulin { get; set; }
+    public int? GramsPerUnitNoNetInsulin { get; set; } = 0;
 
     /// <summary>
     /// Isolated meals given no grams per unit because the pump's records cover too little of the
     /// window's basal to total its insulin.
     /// </summary>
-    public int GramsPerUnitUncovered { get; set; }
+    public int? GramsPerUnitUncovered { get; set; } = 0;
 
     /// <summary>
     /// Events whose window held a reading below range (<see cref="EventMetrics.WentBelowRange"/>);

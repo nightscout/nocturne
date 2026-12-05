@@ -1006,7 +1006,7 @@ public partial class AnalyticsReadScopeGuardTests
 
         var periods = new[] { redacted.LastDay, redacted.Last3Days, redacted.LastWeek, redacted.LastMonth, redacted.Last90Days };
         periods.Should().OnlyContain(p =>
-            p.TreatmentSummary == null && p.InsulinDelivery == null && p.TreatmentCount == 0
+            p.TreatmentSummary == null && p.InsulinDelivery == null && p.TreatmentCount == null
             && p.Analytics != null && p.EntryCount == 12 && p.HasSufficientData);
         cached.LastDay.TreatmentSummary.Should().NotBeNull("the cached instance is shared by every reader");
         cached.Last90Days.InsulinDelivery.Should().NotBeNull();
@@ -1084,7 +1084,7 @@ public partial class AnalyticsReadScopeGuardTests
 
         Periods(redacted).Should().OnlyContain(p =>
             p.Analytics!.DataQuality.SensorWarmups == null
-            && p.TreatmentSummary == null && p.InsulinDelivery == null && p.TreatmentCount == 0);
+            && p.TreatmentSummary == null && p.InsulinDelivery == null && p.TreatmentCount == null);
         foreach (var (narrowed, original) in Periods(redacted).Zip(Periods(cached)))
         {
             narrowed.Analytics.Should().BeEquivalentTo(
@@ -1156,7 +1156,7 @@ public partial class AnalyticsReadScopeGuardTests
 
         Periods(result).Should().OnlyContain(p =>
             p.Analytics!.DataQuality.SensorWarmups == 3
-            && p.TreatmentSummary == null && p.InsulinDelivery == null && p.TreatmentCount == 0);
+            && p.TreatmentSummary == null && p.InsulinDelivery == null && p.TreatmentCount == null);
     }
 
     [Fact]

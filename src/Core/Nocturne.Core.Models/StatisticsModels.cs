@@ -862,7 +862,7 @@ public class PeriodStatistics
 
     public int EntryCount { get; set; }
 
-    public int TreatmentCount { get; set; }
+    public int? TreatmentCount { get; set; }
 }
 
 /// <summary>

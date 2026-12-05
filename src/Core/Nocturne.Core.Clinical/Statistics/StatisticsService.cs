@@ -3463,7 +3463,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             },
             NoiseLevel = 0,
             CalibrationEvents = 0,
-            SensorWarmups = deviceEvents is null ? 0 : SensorSessionInference.DistinctSessions(deviceEvents).Count,
+            SensorWarmups = deviceEvents is null ? null : SensorSessionInference.DistinctSessions(deviceEvents).Count,
         };
     }
 

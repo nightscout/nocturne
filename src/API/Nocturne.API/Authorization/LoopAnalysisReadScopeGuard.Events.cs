@@ -187,9 +187,9 @@ internal static partial class LoopAnalysisReadScopeGuard
             }
             if (Hidden(LoopAnalysisSeries.EventNetInsulin))
             {
-                cohort.GramsPerUnitNotIsolated = 0;
-                cohort.GramsPerUnitNoNetInsulin = 0;
-                cohort.GramsPerUnitUncovered = 0;
+                cohort.GramsPerUnitNotIsolated = null;
+                cohort.GramsPerUnitNoNetInsulin = null;
+                cohort.GramsPerUnitUncovered = null;
             }
             ClearMetrics(cohort.Metrics, Hidden);
         }

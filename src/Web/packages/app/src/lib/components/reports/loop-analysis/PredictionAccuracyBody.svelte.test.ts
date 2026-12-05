@@ -145,6 +145,7 @@ describe("PredictionAccuracyBody", () => {
     response.comparison!.predictions = undefined;
     render(PredictionAccuracyBody, { props: { response } });
 
+    await expect.element(page.getByText("From", { exact: true })).toBeVisible();
     expect(page.getByText("Predictions analyzed").elements()).toHaveLength(0);
     expect(page.getByText(/in the compared range/).elements()).toHaveLength(0);
   });

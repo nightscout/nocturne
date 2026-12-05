@@ -392,7 +392,7 @@ internal static class StatisticsReadScopeGuard
         Gmi = period.Gmi,
         Reliability = period.Reliability,
         EntryCount = period.EntryCount,
-        TreatmentCount = treatments ? period.TreatmentCount : 0,
+        TreatmentCount = treatments ? period.TreatmentCount : null,
     };
 
     private static GlucoseAnalytics? WithoutSensorWarmups(GlucoseAnalytics? analytics) =>

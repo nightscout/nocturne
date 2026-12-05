@@ -10,19 +10,19 @@ public class GlucosePredictionResponse
     /// <summary>Timestamp when predictions were calculated</summary>
     public DateTimeOffset Timestamp { get; set; }
 
-    /// <summary>Current blood glucose (mg/dL); null when the caller cannot read glucose</summary>
+    /// <summary>Current blood glucose (mg/dL); null when the caller cannot read glucose or the loop did not report it</summary>
     public double? CurrentBg { get; set; }
 
-    /// <summary>Rate of glucose change (mg/dL per 5 min); null when the caller cannot read glucose</summary>
+    /// <summary>Rate of glucose change (mg/dL per 5 min); null when the caller cannot read glucose or the loop did not report it</summary>
     public double? Delta { get; set; }
 
-    /// <summary>Eventual blood glucose if trend continues (mg/dL); null when the caller cannot read glucose</summary>
+    /// <summary>Eventual blood glucose if trend continues (mg/dL); null when the caller cannot read glucose or the loop did not report it</summary>
     public double? EventualBg { get; set; }
 
-    /// <summary>Current insulin on board (U); null when the caller cannot read treatments</summary>
+    /// <summary>Current insulin on board (U); null when the caller cannot read treatments or the loop did not report it</summary>
     public double? Iob { get; set; }
 
-    /// <summary>Current carbs on board (g); null when the caller cannot read treatments</summary>
+    /// <summary>Current carbs on board (g); null when the caller cannot read treatments or the loop did not report it</summary>
     public double? Cob { get; set; }
 
     /// <summary>Sensitivity ratio used (1.0 = normal)</summary>
