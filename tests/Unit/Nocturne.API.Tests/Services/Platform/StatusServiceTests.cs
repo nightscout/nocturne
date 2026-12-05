@@ -511,6 +511,18 @@ public class StatusServiceTests : IDisposable
     #region GetV3SystemStatusAsync Tests
 
     [Fact]
+    public async Task GetV3SystemStatusAsync_ReportsTheNightscoutReleaseTheV3VersionRouteReads()
+    {
+        _mockCacheService
+            .Setup(x => x.GetAsync<StatusResponse>("status:system:00000000-0000-0000-0000-000000000001", default))
+            .ReturnsAsync((StatusResponse?)null);
+
+        var result = await _statusService.GetV3SystemStatusAsync();
+
+        result.Version.Should().Be("15.0.9");
+    }
+
+    [Fact]
     public async Task GetV3SystemStatusAsync_ShouldIncludeExtendedInformation()
     {
         // Arrange
@@ -609,7 +621,7 @@ public class StatusServiceTests : IDisposable
 
         var result = await _statusService.GetSystemStatusAsync();
 
-        result.Version.Should().Be("15.0.3");
+        result.Version.Should().Be("15.0.9");
         result.NocturneVersion.Should().Be(AppVersion.Current);
     }
 
@@ -621,7 +633,7 @@ public class StatusServiceTests : IDisposable
         var result = await service.GetSystemStatusAsync();
 
         result.Status.Should().Be("setup_required");
-        result.Version.Should().Be("15.0.3");
+        result.Version.Should().Be("15.0.9");
         result.NocturneVersion.Should().Be(AppVersion.Current);
     }
 
@@ -634,7 +646,7 @@ public class StatusServiceTests : IDisposable
 
         var result = await _statusService.GetV3SystemStatusAsync();
 
-        result.Version.Should().Be("15.0.3");
+        result.Version.Should().Be("15.0.9");
         result.NocturneVersion.Should().Be(AppVersion.Current);
     }
 
@@ -1355,6 +1367,37 @@ public class StatusServiceTests : IDisposable
 
     private sealed class TestDbException : System.Data.Common.DbException;
 
+    private static PublicAccessCacheService PublicAccessFailingWith(Exception failure)
+    {
+        var members = new Mock<ITenantMembershipRepository>();
+        members
+            .Setup(m => m.FindPublicMemberAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(failure);
+        return new PublicAccessCacheService(
+            new MemoryCache(new MemoryCacheOptions()), members.Object, NullLogger<PublicAccessCacheService>.Instance);
+    }
+
+    [Fact]
+    public async Task GetSystemStatusAsync_WhenThePublicAccessReadFailsInTheStore_ReportsNoAnonymousAccess()
+    {
+        var service = CreateStatusService(_configuration, publicAccess: PublicAccessFailingWith(new TestDbException()));
+
+        var status = await service.GetSystemStatusAsync();
+
+        status.Status.Should().Be("ok");
+        status.AnonymousReadAccess.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetSystemStatusAsync_WhenThePublicAccessReadHitsABug_DoesNotHideIt()
+    {
+        var service = CreateStatusService(_configuration, publicAccess: PublicAccessFailingWith(new InvalidOperationException("bug")));
+
+        var act = () => service.GetSystemStatusAsync();
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+    }
+
     private static void AddThresholdRule(
         NocturneDbContext ctx, string @operator, int value, AlertRuleSeverity severity) =>
         ctx.AlertRules.Add(new AlertRuleEntity
@@ -1710,7 +1753,8 @@ public class StatusServiceTests : IDisposable
         CacheFlights? flights = null,
         ITenantAppearanceReader? appearanceReader = null,
         TimeProvider? time = null,
-        Exception? platformFailure = null
+        Exception? platformFailure = null,
+        PublicAccessCacheService? publicAccess = null
     )
     {
         var dbName = databaseName ?? $"nocturne_status_tests_{Guid.NewGuid()}";
@@ -1749,7 +1793,7 @@ public class StatusServiceTests : IDisposable
             new TenantRepository(mockTenantDbContextFactory.Object), new SubjectRepository(mockTenantDbContextFactory.Object, AccountLinkRoutes.Off), new RoleRepository(mockTenantDbContextFactory.Object), new OidcProviderRepository(mockTenantDbContextFactory.Object),
             httpContextAccessor ?? _httpContextAccessor,
             tenantAccessor,
-            TestPublicAccessCache.Create(),
+            publicAccess ?? TestPublicAccessCache.Create(),
             new TenantGlucoseUnits(tenantAccessor, appearanceReader, _tenants.Object),
             new GlucoseStatusClassifier(configuration, NullLogger<GlucoseStatusClassifier>.Instance),
             alertRepository,

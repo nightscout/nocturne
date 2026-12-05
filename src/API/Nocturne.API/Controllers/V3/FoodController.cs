@@ -418,11 +418,8 @@ public class FoodController : BaseV3Controller<Food>
         if (createdRecords.Invalidated is [var invalidated])
             return V3Deduplicated(invalidated.Id, srvModified: null);
 
-        var created = createdRecords.FirstOrDefault();
-        if (created == null)
-        {
-            return CreateV3ErrorResponse(500, "Failed to create food");
-        }
+        var created = createdRecords.FirstOrDefault()
+            ?? throw new InvalidOperationException("The food create stored no document.");
 
         return V3Created(nameof(GetFoodById), created.Id);
     }

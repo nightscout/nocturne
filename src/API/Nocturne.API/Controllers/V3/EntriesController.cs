@@ -213,12 +213,8 @@ public class EntriesController : BaseV3Controller<Entry>
             new[] { processedEntry },
             cancellationToken: cancellationToken
         );
-        var createdEntry = createdEntries.FirstOrDefault();
-
-        if (createdEntry == null)
-        {
-            return CreateV3ErrorResponse(500, "Failed to create entry");
-        }
+        var createdEntry = createdEntries.FirstOrDefault()
+            ?? throw new InvalidOperationException("The entry create stored no document.");
 
         if (existingEntry != null && createdEntries.Invalidated.Count > 0)
             return V3Deduplicated(existingEntry.Id, srvModified: null);

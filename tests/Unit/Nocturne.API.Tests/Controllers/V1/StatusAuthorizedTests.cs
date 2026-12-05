@@ -2,7 +2,6 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V1;
 using Nocturne.Core.Contracts.Identity;
@@ -95,6 +94,23 @@ public class StatusAuthorizedTests
         _exchange.Verify(e => e.GenerateJwtFromAccessTokenAsync(It.IsAny<string>()), Times.Never);
     }
 
+    [Fact]
+    public async Task AStatusBuildThatFails_IsNotAnsweredAsAnOkProbe()
+    {
+        var statusService = new Mock<IStatusService>();
+        statusService.Setup(s => s.GetSystemStatusAsync()).ThrowsAsync(new InvalidOperationException("build failed"));
+        var http = new DefaultHttpContext();
+        http.Request.Headers.Accept = "application/json";
+        var controller = new StatusController(statusService.Object, _exchange.Object)
+        {
+            ControllerContext = new ControllerContext { HttpContext = http },
+        };
+
+        var act = () => controller.GetStatus();
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+    }
+
     private async Task<(StatusResponse Status, StatusController Controller)> GetJsonAsync(string query)
     {
         var controller = Controller(query, "application/json");
@@ -112,7 +128,7 @@ public class StatusAuthorizedTests
         http.Request.QueryString = new QueryString(query);
         http.Request.Headers.Accept = accept;
 
-        return new StatusController(statusService.Object, _exchange.Object, NullLogger<StatusController>.Instance)
+        return new StatusController(statusService.Object, _exchange.Object)
         {
             ControllerContext = new ControllerContext { HttpContext = http },
         };

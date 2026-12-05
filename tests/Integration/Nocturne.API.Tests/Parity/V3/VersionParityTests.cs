@@ -17,7 +17,8 @@ public class VersionParityTests : ParityTestBase
     protected override ComparisonOptions GetComparisonOptions()
     {
         // Version endpoint has fields that will differ between implementations
-        return ComparisonOptions.Default.WithIgnoredFields(
+        // Nocturne reports the parity pin (CompatibleVersion) while the container runs NightscoutContainer.PinnedImage.
+        return ComparisonOptions.Default.WithPresenceOnlyFields("version").WithIgnoredFields(
             "apiVersion",     // May differ
             "srvDate",        // Current server timestamp
             "storage",        // Storage backend differs (PostgreSQL vs MongoDB)

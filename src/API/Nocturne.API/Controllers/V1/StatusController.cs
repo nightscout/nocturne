@@ -42,7 +42,6 @@ public class StatusController : ControllerBase
 
     private readonly IStatusService _statusService;
     private readonly IAuthorizationService _authorizationService;
-    private readonly ILogger<StatusController> _logger;
 
     /// <summary>
     /// JSON serializer options configured for Nightscout-compatible camelCase responses
@@ -60,15 +59,12 @@ public class StatusController : ControllerBase
     /// </summary>
     /// <param name="statusService">Service providing system status information.</param>
     /// <param name="authorizationService">The access-token exchange that fills <see cref="StatusResponse.Authorized"/>.</param>
-    /// <param name="logger">Logger instance.</param>
     public StatusController(
         IStatusService statusService,
-        IAuthorizationService authorizationService,
-        ILogger<StatusController> logger)
+        IAuthorizationService authorizationService)
     {
         _statusService = statusService;
         _authorizationService = authorizationService;
-        _logger = logger;
     }
 
     /// <summary>
@@ -81,6 +77,7 @@ public class StatusController : ControllerBase
     /// <returns>The status as HTML, plain text, JavaScript or JSON, or a redirect to a badge.</returns>
     [HttpGet]
     [NightscoutEndpoint("/api/v1/status")]
+    [ErrorEnvelope]
     public async Task<IActionResult> GetStatus()
     {
         Response.Headers.Append(HeaderNames.Vary, "Accept");
@@ -98,31 +95,8 @@ public class StatusController : ControllerBase
                 return Content("<h1>STATUS OK</h1>", "text/html");
         }
 
-        try
-        {
-            var status = await _statusService.GetSystemStatusAsync();
-            return RenderStatus(format, await AuthorizeAsync(status));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error generating status response");
-
-            if (format == StatusFormat.Html)
-            {
-                return Content("<h1>STATUS ERROR</h1>", "text/html");
-            }
-
-            return RenderStatus(
-                format,
-                new StatusResponse
-                {
-                    Status = "error",
-                    Name = "Nocturne",
-                    Version = "unknown",
-                    ServerTime = DateTime.UtcNow,
-                }
-            );
-        }
+        var status = await _statusService.GetSystemStatusAsync();
+        return RenderStatus(format, await AuthorizeAsync(status));
     }
 
     /// <remarks>
