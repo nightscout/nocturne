@@ -120,6 +120,68 @@ describe("GlucoseChartCard inspection dialogs", () => {
   });
 });
 
+describe("GlucoseChartCard tooltip BG check row", () => {
+  // Within the proximity of either reading, so the hovered one does not matter.
+  const NEAR_MINUTES_AGO = 8;
+
+  function renderWithCheck(
+    units: "mg/dl" | "mmol",
+    minutesAgo: number,
+    glucose: number
+  ) {
+    render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        glucoseUnits: units,
+        bgCheckMarkers: [
+          { time: Date.now() - minutesAgo * 60 * 1000, glucose },
+        ],
+        onready: () => {},
+      },
+    });
+  }
+
+  async function hoverLatestTooltip() {
+    const plot = page.getByTestId("glucose-plot");
+    await vi.waitFor(() =>
+      expect(plot.element().querySelector("svg")).not.toBeNull()
+    );
+    const box = plot.element().getBoundingClientRect();
+    await userEvent.hover(plot, {
+      position: { x: box.width - 60, y: box.height / 2 },
+    });
+    return vi.waitFor(() => {
+      const tooltip = document.querySelector<HTMLElement>(".lc-tooltip-root");
+      expect(tooltip).not.toBeNull();
+      return tooltip!;
+    });
+  }
+
+  it("shows a nearby BG check in mg/dL", async () => {
+    renderWithCheck("mg/dl", NEAR_MINUTES_AGO, 126);
+    const tooltip = await hoverLatestTooltip();
+
+    expect(tooltip.textContent).toContain("Fingerstick BG");
+    expect(tooltip.textContent).toContain("126 mg/dL");
+  });
+
+  it("shows a nearby BG check in mmol/L", async () => {
+    renderWithCheck("mmol", NEAR_MINUTES_AGO, 140);
+    const tooltip = await hoverLatestTooltip();
+
+    expect(tooltip.textContent).toContain("Fingerstick BG");
+    expect(tooltip.textContent).toContain("7.8 mmol/L");
+  });
+
+  it("shows no row for a BG check far from the reading", async () => {
+    renderWithCheck("mg/dl", 40, 126);
+    const tooltip = await hoverLatestTooltip();
+
+    expect(tooltip.textContent).toContain("Glucose");
+    expect(tooltip.textContent).not.toContain("Fingerstick BG");
+  });
+});
+
 describe("GlucoseChartCard in the Nightscout theme", () => {
   afterEach(() => {
     colorTheme.current = "nocturne";

@@ -188,6 +188,7 @@ export interface SeriesFinders {
   ) => T | undefined;
   findNearbyBolus: (time: Date) => BolusMarkerData | undefined;
   findNearbyCarbs: (time: Date) => CarbMarkerData | undefined;
+  findNearbyBgCheck: (time: Date) => BgCheckMarkerData | undefined;
   findNearbyDeviceEvent: (time: Date) => DeviceEventMarkerData | undefined;
   findActivePumpMode: (time: Date) => DisplaySpan | undefined;
   findActiveOverride: (time: Date) => DisplaySpan | undefined;
@@ -574,26 +575,30 @@ export function createChartDataView(
     return series[i - 1];
   }
 
-  function findNearbyBolus(time: Date) {
-    return bolusMarkers.find(
-      (b) =>
-        Math.abs(b.time.getTime() - time.getTime()) < TREATMENT_PROXIMITY_MS
-    );
+  /** The marker closest to `time` within the proximity window; the earlier one on a tie, whatever the array order. */
+  function nearestTo<T extends { time: Date }>(markers: T[], time: Date) {
+    let nearest: T | undefined;
+    let nearestGap = TREATMENT_PROXIMITY_MS;
+    for (const marker of markers) {
+      const gap = Math.abs(marker.time.getTime() - time.getTime());
+      if (
+        gap < nearestGap ||
+        (gap === nearestGap &&
+          nearest &&
+          marker.time.getTime() < nearest.time.getTime())
+      ) {
+        nearest = marker;
+        nearestGap = gap;
+      }
+    }
+    return nearest;
   }
 
-  function findNearbyCarbs(time: Date) {
-    return carbMarkers.find(
-      (c) =>
-        Math.abs(c.time.getTime() - time.getTime()) < TREATMENT_PROXIMITY_MS
-    );
-  }
-
-  function findNearbyDeviceEvent(time: Date) {
-    return deviceEventMarkers.find(
-      (d) =>
-        Math.abs(d.time.getTime() - time.getTime()) < TREATMENT_PROXIMITY_MS
-    );
-  }
+  const findNearbyBolus = (time: Date) => nearestTo(bolusMarkers, time);
+  const findNearbyCarbs = (time: Date) => nearestTo(carbMarkers, time);
+  const findNearbyBgCheck = (time: Date) => nearestTo(bgCheckMarkers, time);
+  const findNearbyDeviceEvent = (time: Date) =>
+    nearestTo(deviceEventMarkers, time);
 
   function findActiveSpan<T extends { startTime: Date; endTime?: Date | null }>(
     spans: T[],
@@ -634,12 +639,8 @@ export function createChartDataView(
   const findActiveBasalDelivery = (time: Date) =>
     findActiveSpan(displayBasalDeliverySpans, time, false);
 
-  function findNearbySystemEvent(time: Date) {
-    return displaySystemEvents.find(
-      (event) =>
-        Math.abs(event.time.getTime() - time.getTime()) < TREATMENT_PROXIMITY_MS
-    );
-  }
+  const findNearbySystemEvent = (time: Date) =>
+    nearestTo(displaySystemEvents, time);
 
   function isStaleBasalTime(time: Date): boolean {
     if (!staleBasalData) return false;
@@ -660,6 +661,7 @@ export function createChartDataView(
     findBasalValue,
     findNearbyBolus,
     findNearbyCarbs,
+    findNearbyBgCheck,
     findNearbyDeviceEvent,
     findActivePumpMode,
     findActiveOverride,
