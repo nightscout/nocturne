@@ -3,6 +3,7 @@ using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Connectors.Tandem;
 using Nocturne.API.Services.Jobs;
+using Nocturne.API.Tests.Services.Jobs;
 using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.EventParser;
 using Nocturne.Core.Contracts.Jobs;
@@ -280,6 +281,48 @@ public class TandemRedateCommandTests
             renewal => renewal.ThrowsAsync(new InvalidOperationException("The pool is exhausted.")), JobRowHold.Renewal);
 
         lines.Should().Contain("The Tandem sync lease could not be renewed: The pool is exhausted.");
+    }
+
+    [Fact]
+    public async Task A_held_sync_lease_the_database_cannot_release_says_it_frees_itself_and_does_not_throw()
+    {
+        var tenant = Guid.CreateVersion7();
+        var lease = new JobLease(Guid.CreateVersion7(), Job, null, null, 0, DateTimeOffset.UnixEpoch, "me:1");
+        var ledger = new Mock<IJobLedger>();
+        ledger.Setup(l => l.TryHoldAsync("me", Job, tenant, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(lease);
+        ledger.Setup(l => l.ReleaseAsync(lease, It.IsAny<CancellationToken>())).ThrowsAsync(new LedgerDown());
+        var output = new StringWriter();
+
+        var (hold, _) = await TandemRedateCommand.HoldSyncAsync(ledger.Object, tenant, "me", new FakeTimeProvider(), output, CancellationToken.None);
+        await hold!.Invoking(h => h.DisposeAsync().AsTask()).Should().NotThrowAsync();
+
+        output.ToString().Should().Contain(
+            "The Tandem sync lease could not be released (The database refused.). It frees itself when the lease ends.");
+    }
+
+    [Fact]
+    public async Task A_held_sync_lease_whose_loss_stops_a_step_that_throws_says_so()
+    {
+        var tenant = Guid.CreateVersion7();
+        var lease = new JobLease(Guid.CreateVersion7(), Job, null, null, 0, DateTimeOffset.UnixEpoch, "me:1");
+        var ledger = new Mock<IJobLedger>();
+        ledger.Setup(l => l.TryHoldAsync("me", Job, tenant, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(lease);
+        ledger.Setup(l => l.ExtendLeaseAsync(lease, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        var time = new FakeTimeProvider();
+        var output = new StringWriter();
+
+        var (hold, _) = await TandemRedateCommand.HoldSyncAsync(ledger.Object, tenant, "me", time, output, CancellationToken.None);
+        await using (hold)
+        {
+            var stopped = new TaskCompletionSource();
+            hold!.Lost.Register(() => throw new InvalidOperationException("The step could not stop."));
+            hold.Lost.Register(stopped.SetResult);
+            time.Advance(JobRowHold.Renewal);
+            await stopped.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+
+        output.ToString().Should().Contain("A step of the Tandem sync stopped by the lost lease failed: ")
+            .And.Contain("The step could not stop.").And.NotContain("One or more errors occurred");
     }
 
     /// <summary>Holds the sync lease, moves the clock by each of <paramref name="steps"/>, and waits for the hold to be lost.</summary>

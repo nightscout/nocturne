@@ -125,7 +125,9 @@ internal static class TandemRedateCommand
                 {
                     HoldTrouble.Retrying => $"The Tandem sync lease could not be renewed ({error!.Message}). Trying again in a minute.",
                     HoldTrouble.Refused => "The Tandem sync lease was lost.",
-                    HoldTrouble.RanOut => "The Tandem sync lease ran out before it could be renewed.",
+                    HoldTrouble.RanOut => $"The Tandem sync lease ran out before it could be renewed{(error is null ? "" : $" ({error.Message})")}.",
+                    HoldTrouble.CancellationFailed => $"A step of the Tandem sync stopped by the lost lease failed: {string.Join("; ", ((AggregateException)error!).InnerExceptions.Select(e => e.Message))}",
+                    HoldTrouble.ReleaseFailed => $"The Tandem sync lease could not be released ({error!.Message}). It frees itself when the lease ends.",
                     _ => $"The Tandem sync lease could not be renewed: {error!.Message}",
                 }), ct);
             if (!busy)

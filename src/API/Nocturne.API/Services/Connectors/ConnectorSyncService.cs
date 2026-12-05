@@ -192,6 +192,13 @@ public class ConnectorSyncService : IConnectorSyncService
             _logger.LogWarning(
                 error, "Manual sync for connector {ConnectorId} could not renew its ledger lease; retrying at the next beat",
                 loggedConnectorId);
+        else if (trouble == HoldTrouble.CancellationFailed)
+            _logger.LogWarning(
+                error, "A callback stopping the manual sync for connector {ConnectorId} threw", loggedConnectorId);
+        else if (trouble == HoldTrouble.ReleaseFailed)
+            _logger.LogWarning(
+                error, "Manual sync for connector {ConnectorId} could not release its ledger row; it frees itself when the lease ends",
+                loggedConnectorId);
         else
             _logger.LogWarning(
                 error, "Manual sync for connector {ConnectorId} lost its ledger lease ({Trouble}); stopping it",
