@@ -150,10 +150,22 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     public Task<bool> PublishTempBasalsAsync(
         IEnumerable<TempBasal> records,
         string source,
-        WriteOrigin origin, CancellationToken cancellationToken = default)
+        WriteOrigin origin, CancellationToken cancellationToken = default,
+        IReadOnlySet<string>? kept = null)
         => PublishAsync(
             records, _tempBasalRepository, source, origin, cancellationToken,
-            beforeWrite: recordList => ReconcileTempBasalWindowAsync(recordList, source, cancellationToken));
+            beforeWrite: recordList => ReconcileTempBasalWindowAsync(recordList, source, kept, cancellationToken));
+
+    public Task<bool> RedateTempBasalsAsync(
+        IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default)
+        => RedateAsync(
+            records, _tempBasalRepository, source, (stored, span) => StoredRedate.Span(stored, span, keepEnd: false),
+            cancellationToken,
+            beforeWrite: (rows, token) => ReportedTempBasals.SettleAsync(_basalRateResolver, rows, token));
+
+    public Task<bool> RedateBolusCalculationsAsync(
+        IEnumerable<BolusCalculation> records, string source, CancellationToken cancellationToken = default)
+        => RedateAsync(records, _bolusCalculationRepository, source, StoredRedate.Record, cancellationToken);
 
     /// <summary>
     /// Attributes the incoming temp basals and reconciles the source's window against them:
@@ -162,7 +174,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// no-op rather than a delete-the-window-then-reinsert sweep.
     /// </summary>
     private async Task ReconcileTempBasalWindowAsync(
-        List<TempBasal> recordList, string source, CancellationToken cancellationToken)
+        List<TempBasal> recordList, string source, IReadOnlySet<string>? kept, CancellationToken cancellationToken)
     {
         await _patientDeviceStamper.StampAsync(
             recordList, DeviceAttributionCategories.TempBasal, source, cancellationToken);
@@ -172,6 +184,8 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             .Where(id => !string.IsNullOrEmpty(id))
             .Select(id => id!)
             .ToHashSet();
+        if (kept is not null)
+            incomingLegacyIds.UnionWith(kept);
 
         await _tempBasalRepository.SoftDeleteAbsentBySourceAndDateRangeAsync(
             source,

@@ -12,6 +12,7 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Timezones;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.Tandem.Services;
 
@@ -284,8 +285,13 @@ public class TandemConnectorService
         // What the payload is complete through: the ceiling only when the fetch reached it.
         var fetchedThrough = fetchTo < ceiling ? null : (DateTime?)ceiling;
 
+        var stretches = allEvents
+            .Where(e => TandemEventClasses.ForEvent(e) == TandemEventClass.Basal)
+            .ToDictionary(TandemBasalMapper.LegacyIdOf, clock.StretchOf);
         var unclosed = await PublishEventsAsync(
             MapEvents(device, allEvents, clock, fetchedThrough, config),
+            MapEvents(device, allEvents, TandemPumpClock.Of(time, [], []), fetchedThrough, config),
+            span => stretches.GetValueOrDefault(span.LegacyId!, -1),
             activeTypes, window, result, config, cancellationToken);
 
         if (result.Success && TandemPosition.Of(allEvents, clock) is { } reached && reached.IsAfter(position))
@@ -471,10 +477,33 @@ public class TandemConnectorService
     private static DateTime? FirstEvent(TandemBffPump device, TandemTimeResolver time) =>
         ParseWallClockUtc(device.AvailableDataRange?.Start, time);
 
+    /// <param name="records">The records the events map to.</param>
+    /// <param name="zone">The records the same events map to in the zone alone (<see cref="TandemClockReads"/>).</param>
+    /// <param name="stretchOf">The clock stretch (<see cref="TandemPumpClock.StretchOf(TandemPumpEvent)"/>) of the event a basal span starts at.</param>
+    /// <param name="activeTypes">The record types the run publishes.</param>
+    /// <param name="window">The span of a bounded run's own window, or <c>null</c> for an open-ended run.</param>
+    /// <param name="result">The run's result.</param>
+    /// <param name="config">The connector's configuration.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>What the run has to say about a span it could not close, or <c>null</c>.</returns>
+    /// <remarks>
+    /// <para>
+    /// A publish never overwrites a temp basal or a bolus calculation already stored, so those the pump's
+    /// clock changes move are moved first by their stored rows (<see cref="ITreatmentPublisher.RedateTempBasalsAsync"/>).
+    /// The other records upsert on their ids and take their new times as they are written.
+    /// </para>
+    /// <para>
+    /// The basal spans are published one batch per clock stretch, because the store reconciles a batch
+    /// over the times it spans, soft-deleting the source's spans there that the batch does not carry.
+    /// Across a clock change the pump dates fetched do not cover one run of real time: a stretch the pump
+    /// logged with its date set wrong lies under other pump dates, so its spans can sit, stored at their
+    /// real times, between two stretches the fetch read without them. Each batch's reconcile keeps every
+    /// span of the run, so a stretch the clock resolved into another's times deletes none of its spans.
+    /// </para>
+    /// </remarks>
     private async Task<string?> PublishEventsAsync(
-        TandemRecords records, HashSet<SyncDataType> activeTypes, PublishWindow? window,
-        SyncResult result, TandemConnectorConfiguration config, CancellationToken cancellationToken)
+        TandemRecords records, TandemRecords zone, Func<TempBasal, int> stretchOf, HashSet<SyncDataType> activeTypes,
+        PublishWindow? window, SyncResult result, TandemConnectorConfiguration config, CancellationToken cancellationToken)
     {
         // The records a padded day can only complete, rather than carry whole: a bolus reassembled
         // from messages either side of the edge, a span closed by an event beyond it. The padded
@@ -493,9 +522,12 @@ public class TandemConnectorService
             await PublishRecordTypeAsync(result, activeTypes,
                 Inside(decomposed.CarbIntakes, record => record.Timestamp),
                 config, cancellationToken);
-            await PublishRecordTypeAsync(result, activeTypes,
-                Inside(decomposed.BolusCalculations, record => record.Timestamp),
-                config, cancellationToken);
+            var calculations = Inside(decomposed.BolusCalculations, record => record.Timestamp);
+            await RedateAsync(result, activeTypes, SyncDataType.BolusCalculations,
+                calculations.Where(TandemClockReads.Of(
+                    zone.Boluses?.BolusCalculations, record => record.LegacyId, record => (record.Timestamp, null))),
+                (treatments, moved) => treatments.RedateBolusCalculationsAsync(moved, ConnectorSource, cancellationToken));
+            await PublishRecordTypeAsync(result, activeTypes, calculations, config, cancellationToken);
         }
 
         string? unclosed = null;
@@ -508,8 +540,20 @@ public class TandemConnectorService
                     $"The basal span starting {unclosedFrom.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} "
                     + "UTC is not published: the delivery event that ends it is more than a day above the window.";
 
-            await PublishRecordTypeAsync(result, activeTypes,
-                Inside(spans.Spans, record => record.StartTimestamp), config, cancellationToken);
+            var published = Inside(spans.Spans, record => record.StartTimestamp);
+            await RedateAsync(result, activeTypes, SyncDataType.TempBasals,
+                published.Where(TandemClockReads.Of(
+                    zone.Basals?.Spans, span => span.LegacyId, span => (span.StartTimestamp, span.EndTimestamp))),
+                (treatments, moved) => treatments.RedateTempBasalsAsync(moved, ConnectorSource, cancellationToken));
+
+            List<List<TempBasal>> batches = published.Count == 0
+                ? [published]
+                : [.. published.GroupBy(stretchOf).Select(batch => batch.ToList())];
+            var kept = published.Select(span => span.LegacyId).OfType<string>().ToHashSet();
+            foreach (var batch in batches)
+                await PublishRecordTypeAsync(result, activeTypes, batch, config, cancellationToken,
+                    publish: (publisher, spans, source, origin, token) =>
+                        publisher.Treatments.PublishTempBasalsAsync(spans, source, origin, token, kept));
         }
 
         await PublishRecordTypeAsync(result, activeTypes, records.DeviceEvents, config, cancellationToken);
@@ -525,6 +569,21 @@ public class TandemConnectorService
             await PublishRecordTypeAsync(result, activeTypes, deviceStatuses, config, cancellationToken);
 
         return unclosed;
+    }
+
+    /// <summary>
+    /// Moves the stored rows of <paramref name="moved"/> through <paramref name="redate"/> when their type
+    /// is published. A failure fails the run as a failed publish of the type does.
+    /// </summary>
+    private async Task RedateAsync<T>(
+        SyncResult result, HashSet<SyncDataType> activeTypes, SyncDataType type, IEnumerable<T> moved,
+        Func<ITreatmentPublisher, List<T>, Task<bool>> redate)
+    {
+        var records = moved.ToList();
+        if (records.Count == 0 || !activeTypes.Contains(type) || Publisher is not { IsAvailable: true } publisher)
+            return;
+        if (!await redate(publisher.Treatments, records))
+            RecordPublishOutcome(result, type, 0, success: false);
     }
 
     private async Task<TandemPumpLogsResponse?> FetchWindowAsync(

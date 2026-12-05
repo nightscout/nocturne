@@ -1326,6 +1326,99 @@ public class TandemE2eSyncTests
     private static string Basal(int seq, string wall) =>
         PumpEvent(279, seq, wall, """{"commandedRateSource": 3, "commandedRate": 800, "profileBasalRate": 800, "algorithmRate": 800, "tempRate": 65535}""");
 
+    private static readonly string[] BolusBeforeASetBack =
+    [
+        PumpEvent(64, 441301, "2026-05-14T01:20:00", """{"bolusId": 50, "bolusType": 3, "correctionBolusIncluded": 0, "carbAmount": 20, "bg": 120, "iob": 0, "carbRatio": 0}"""),
+        PumpEvent(20, 441302, "2026-05-14T01:20:30", """{"completionStatus": 3, "bolusId": 50, "iob": 2, "insulinDelivered": 2, "insulinRequested": 2}"""),
+    ];
+
+    private static readonly string SetBackAtTwo =
+        PumpEvent(13, 441313, "2026-05-14T02:00:00", """{"timePrior": 7200000, "timeAfter": 3600000}""");
+
+    /// <summary>The pump ran an hour ahead until it was set back at 02:00 on its clock, with a bolus and basal spans on either side.</summary>
+    private static Fixture SetBackWithABolus() => new(pumpLogsJson: $$"""
+        {"events": [{{string.Join(",",
+            Basal(441300, "2026-05-14T01:00:00"), BolusBeforeASetBack[0], BolusBeforeASetBack[1],
+            Basal(441303, "2026-05-14T01:30:00"), Basal(441314, "2026-05-14T01:10:00"))}}],
+         "clockChanges": [{{SetBackAtTwo}}]}
+        """);
+
+    [Fact]
+    public async Task A_sync_moves_the_stored_records_the_set_moves_and_publishes_the_spans_one_batch_per_clock_stretch()
+    {
+        var fixture = SetBackWithABolus();
+
+        var result = await fixture.RunAsync();
+
+        result.Success.Should().BeTrue();
+        fixture.Publisher.RedatedTempBasals.Select(b => (b.StartTimestamp, b.UtcOffset)).Should().Equal(
+            (Utc(2026, 5, 14, 4, 0, 0), -180), (Utc(2026, 5, 14, 4, 30, 0), -180));
+        fixture.Publisher.RedatedBolusCalculations.Should().ContainSingle()
+            .Which.Should().Match<BolusCalculation>(c => c.Timestamp == Utc(2026, 5, 14, 4, 20, 30) && c.UtcOffset == -180);
+        fixture.Publisher.TempBasalBatches.Select(batch => batch.Select(b => b.StartTimestamp)).Should().SatisfyRespectively(
+            first => first.Should().Equal(Utc(2026, 5, 14, 4, 0, 0), Utc(2026, 5, 14, 4, 30, 0)),
+            second => second.Should().Equal(Utc(2026, 5, 14, 5, 10, 0)));
+        fixture.Publisher.TempBasalsKept.Should().HaveCount(2).And.AllSatisfy(kept =>
+            kept.Should().BeEquivalentTo(fixture.Publisher.TempBasals.Select(b => b.LegacyId)));
+    }
+
+    [Fact]
+    public async Task A_sync_whose_move_of_stored_records_fails_fails_the_run()
+    {
+        var fixture = SetBackWithABolus();
+        fixture.Publisher.FailRedates = true;
+
+        var result = await fixture.RunAsync();
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().Contain(e => e.Contains("TempBasals publish failed")).And
+            .Contain(e => e.Contains("BolusCalculations publish failed"));
+    }
+
+    [Fact]
+    public async Task A_sync_moves_no_stored_record_of_a_type_it_does_not_publish()
+    {
+        var fixture = SetBackWithABolus();
+
+        var result = await fixture.RunAsync(new SyncRequest { DataTypes = [SyncDataType.Boluses] });
+
+        result.Success.Should().BeTrue();
+        fixture.Publisher.Boluses.Should().ContainSingle();
+        fixture.Publisher.RedatedBolusCalculations.Should().BeEmpty();
+        fixture.Publisher.RedatedTempBasals.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_window_whose_basal_spans_all_lie_in_the_padded_days_counts_the_temp_basals_it_checked_as_none()
+    {
+        var fixture = new Fixture();
+
+        var result = await fixture.RunAsync(new SyncRequest
+        {
+            From = Utc(2026, 5, 15, 0, 0, 0),
+            To = Utc(2026, 5, 16, 0, 0, 0),
+            DataTypes = [SyncDataType.TempBasals],
+        });
+
+        result.Success.Should().BeTrue();
+        fixture.Publisher.TempBasals.Should().BeEmpty();
+        result.ItemsSynced[SyncDataType.TempBasals].Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_sync_with_no_clock_change_publishes_the_spans_in_one_batch_and_moves_nothing_stored()
+    {
+        var fixture = new Fixture();
+
+        var result = await fixture.RunAsync();
+
+        result.Success.Should().BeTrue();
+        fixture.Publisher.TempBasals.Should().HaveCountGreaterThan(1);
+        fixture.Publisher.TempBasalBatches.Should().ContainSingle().Which.Should().Equal(fixture.Publisher.TempBasals);
+        fixture.Publisher.RedatedTempBasals.Should().BeEmpty();
+        fixture.Publisher.RedatedBolusCalculations.Should().BeEmpty();
+    }
+
     /// <summary>A pump in New York whose range runs from <paramref name="first"/> to <paramref name="newest"/>, read at <paramref name="now"/>.</summary>
     private static Fixture InNewYork(string first, string newest, DateTimeOffset now, IEnumerable<string> events, string set) =>
         new(
@@ -1590,12 +1683,19 @@ public class TandemE2eSyncTests
         public List<CarbIntake> CarbIntakes { get; } = [];
         public List<BolusCalculation> BolusCalculations { get; } = [];
         public List<TempBasal> TempBasals { get; } = [];
+        public List<List<TempBasal>> TempBasalBatches { get; } = [];
+
+        /// <summary>The ids each batch of <see cref="TempBasalBatches"/> was told to keep besides its own.</summary>
+        public List<IReadOnlySet<string>?> TempBasalsKept { get; } = [];
+        public List<TempBasal> RedatedTempBasals { get; } = [];
+        public List<BolusCalculation> RedatedBolusCalculations { get; } = [];
         public List<DeviceEvent> DeviceEvents { get; } = [];
         public List<DeviceStatus> DeviceStatuses { get; } = [];
         public List<StateSpan> StateSpans { get; } = [];
         public List<SystemEvent> SystemEvents { get; } = [];
         public List<Profile> Profiles { get; } = [];
         public bool FailProfiles { get; set; }
+        public bool FailRedates { get; set; }
 
         /// <summary>Whether the stored watermarks move to the newest record published, as the store's do.</summary>
         public bool FollowsPublishes { get; init; }
@@ -1663,8 +1763,17 @@ public class TandemE2eSyncTests
             Task.FromResult(true);
         public Task<bool> PublishBolusCalculationsAsync(IEnumerable<BolusCalculation> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Record(BolusCalculations, records);
-        public Task<bool> PublishTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
-            Record(TempBasals, records);
+        public Task<bool> PublishTempBasalsAsync(
+            IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken ct = default, IReadOnlySet<string>? kept = null)
+        {
+            TempBasalsKept.Add(kept);
+            TempBasalBatches.Add([.. records]);
+            return Record(TempBasals, TempBasalBatches[^1]);
+        }
+        public Task<bool> RedateTempBasalsAsync(IEnumerable<TempBasal> records, string source, CancellationToken ct = default) =>
+            FailRedates ? Task.FromResult(false) : Record(RedatedTempBasals, records);
+        public Task<bool> RedateBolusCalculationsAsync(IEnumerable<BolusCalculation> records, string source, CancellationToken ct = default) =>
+            FailRedates ? Task.FromResult(false) : Record(RedatedBolusCalculations, records);
         public Task<bool> PublishBasalInjectionsAsync(IEnumerable<BasalInjection> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
         public Task<DateTime?> GetLatestTreatmentTimestampAsync(string source, DateTime notAfter, CancellationToken ct = default) =>

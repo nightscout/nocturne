@@ -11,6 +11,13 @@ public class SyncResult
     /// that was attempted and failed.
     /// </summary>
     public bool AlreadyRunning { get; set; }
+
+    /// <summary>
+    /// Set with <see cref="AlreadyRunning"/> when the connector's ledger row refused the run: a scheduled
+    /// run, an operator job or another instance holds it, possibly for minutes, and nothing in this process
+    /// tells when it is let go. Unset when a run in this process refused it.
+    /// </summary>
+    public bool LedgerHeld { get; set; }
     public Dictionary<SyncDataType, int> ItemsSynced { get; init; } = new();
 
     /// <summary>

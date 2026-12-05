@@ -178,6 +178,67 @@ public class GoogleHealthWorkerTests
         }
     }
 
+    /// <summary>
+    /// The connector's ledger row may be held by a run on another instance, which no gate here reflects,
+    /// so a refusal by it waits out <see cref="GoogleHealthWorker.LedgerRetry"/> on the worker's clock and
+    /// asks again, whoever holds the coordinator gate.
+    /// </summary>
+    [Fact]
+    public async Task A_refusal_by_the_ledger_row_waits_on_the_clock_and_not_on_the_coordinator_gate()
+    {
+        var tenant = Guid.NewGuid();
+        var coordinator = InMemoryGoogleHealthCoordinator.Create();
+        var clock = new TimerClock();
+        var refused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retried = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tenants = new Mock<ITenantService>();
+        tenants.Setup(service => service.GetByIdAsync(tenant, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TenantDetailDto(tenant, "tenant", "Tenant", true, DateTime.UtcNow, []));
+        var calls = 0;
+        var sync = new Mock<IConnectorSyncService>();
+        sync.Setup(service => service.TriggerSyncAsync("googlehealth", It.IsAny<SyncRequest>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                if (Interlocked.Increment(ref calls) == 1)
+                {
+                    refused.TrySetResult();
+                    return Task.FromResult(new SyncResult { AlreadyRunning = true, LedgerHeld = true });
+                }
+                retried.TrySetResult();
+                return Task.FromResult(new SyncResult { Success = true });
+            });
+        var services = new ServiceCollection();
+        services.AddSingleton(ConfiguredPlatform);
+        services.AddSingleton(tenants.Object);
+        services.AddSingleton(Mock.Of<IConnectorConfigurationService>());
+        services.AddSingleton(sync.Object);
+        services.AddScoped<ITenantAccessor, SettableTenantAccessor>();
+        using var provider = services.BuildServiceProvider();
+        using var worker = new GoogleHealthWorker(provider.GetRequiredService<IServiceScopeFactory>(),
+            coordinator, clock, NullLogger<GoogleHealthWorker>.Instance);
+        Assert.True(await coordinator.QueueAsync(tenant, 1, default));
+        var gate = await coordinator.AcquireAsync(tenant, default);
+        using var timeout = new CancellationTokenSource(Eventually.DefaultPatience);
+        await worker.StartAsync(default);
+        try
+        {
+            await refused.Task.WaitAsync(timeout.Token);
+            Assert.Equal(GoogleHealthWorker.LedgerRetry, await clock.Armed.ReadAsync(timeout.Token));
+            clock.Advance(GoogleHealthWorker.LedgerRetry - TimeSpan.FromTicks(1));
+            Assert.False(retried.Task.IsCompleted);
+            Assert.Equal(1, Volatile.Read(ref calls));
+
+            clock.Advance(TimeSpan.FromTicks(1));
+            await retried.Task.WaitAsync(timeout.Token);
+            Assert.Equal(2, Volatile.Read(ref calls));
+        }
+        finally
+        {
+            await gate!.DisposeAsync();
+            await worker.StopAsync(default);
+        }
+    }
+
     [Theory]
     [InlineData("tenant")]
     [InlineData("sync")]
@@ -365,6 +426,21 @@ public class GoogleHealthWorkerTests
             ClientSecret = "synthetic-secret",
             RedirectUri = "https://example.test" + GoogleHealthPlatformOptions.CallbackPath
         });
+
+    /// <summary>A fake clock that reports the due time of each timer made on it.</summary>
+    private sealed class TimerClock : FakeTimeProvider
+    {
+        private readonly Channel<TimeSpan> armed = Channel.CreateUnbounded<TimeSpan>();
+
+        public ChannelReader<TimeSpan> Armed => armed.Reader;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            armed.Writer.TryWrite(dueTime);
+            return timer;
+        }
+    }
 
     private sealed class RescanClock : FakeTimeProvider
     {

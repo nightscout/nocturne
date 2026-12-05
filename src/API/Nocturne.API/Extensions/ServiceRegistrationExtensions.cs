@@ -1388,6 +1388,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IConnectorCursorResetService, ConnectorCursorResetService>();
         services.AddScoped<MutationAuditHorizon>();
         services.AddScoped<TandemRedate>();
+        services.AddScoped<TandemSnapshotDedupe>();
         // One process-wide gate shared by every connector caller, so a manual sync and the
         // scheduled poller agree on which (tenant, connector) keys are in flight.
         services.TryAddSingleton<TenantRunGuard>();
