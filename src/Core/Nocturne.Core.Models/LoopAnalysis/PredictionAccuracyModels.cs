@@ -79,7 +79,7 @@ public class PredictionAccuracyRange
 
     /// <summary>
     /// Snapshots whose predictions were analysed, after thinning and the filter's masks; null when
-    /// the caller cannot read devices.
+    /// the caller cannot read devices, or when the range was not analysed.
     /// </summary>
     public int? Predictions { get; set; }
 

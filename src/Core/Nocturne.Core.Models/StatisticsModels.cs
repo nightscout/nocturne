@@ -703,7 +703,7 @@ public class DataQuality
 
     public int CalibrationEvents { get; set; }
 
-    /// <summary>Sensor sessions begun; null when the caller cannot read devices.</summary>
+    /// <summary>Sensor sessions begun; null when the caller cannot read devices, or when no device events were counted.</summary>
     public int? SensorWarmups { get; set; }
 }
 

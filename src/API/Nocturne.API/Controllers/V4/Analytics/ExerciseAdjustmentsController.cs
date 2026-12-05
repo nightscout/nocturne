@@ -48,7 +48,7 @@ public class ExerciseAdjustmentsController(IExerciseAdjustmentService service) :
     /// </summary>
     /// <remarks>
     /// A credential limited to 24 hours is clamped whatever its scopes
-    /// (<see cref="MemberScopeResolver.IsHistoryClamped"/>), so tenant.settings alone does not keep a
+    /// (<see cref="MemberScopeResolver.IsHistoryClamped(bool, bool, IEnumerable{string})"/>), so tenant.settings alone does not keep a
     /// clamped caller out.
     /// </remarks>
     [HttpPut]
