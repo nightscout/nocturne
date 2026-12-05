@@ -488,6 +488,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ICobCalculator, CobCalculator>();
         services.AddScoped<IAr2Service, Ar2Service>();
         services.AddScoped<IBolusWizardService, BolusWizardService>();
+        services.AddScoped<IBolusWizardPreviewReader, BolusWizardPreviewReader>();
 
         services.AddScoped<IAuthorizationService, AuthorizationService>();
         services.AddScoped<IHubTokenAuthorizer, HubTokenAuthorizer>();

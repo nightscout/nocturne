@@ -35,9 +35,7 @@ public class PropertiesService : IPropertiesService
     private readonly IAr2Service _ar2Service;
     private readonly IDeviceAgeService _deviceAgeService;
     private readonly ITherapySettingsResolver _therapySettings;
-    private readonly ISensitivityResolver _sensitivity;
-    private readonly ITargetRangeResolver _targetRange;
-    private readonly IBolusWizardService _bolusWizard;
+    private readonly IBolusWizardPreviewReader _bolusWizardPreview;
     private readonly IOpenApsService _openAps;
     private readonly TimeProvider _time;
     private readonly DbSizeOptions _dbSize;
@@ -65,9 +63,7 @@ public class PropertiesService : IPropertiesService
         IAr2Service ar2Service,
         IDeviceAgeService deviceAgeService,
         ITherapySettingsResolver therapySettings,
-        ISensitivityResolver sensitivity,
-        ITargetRangeResolver targetRange,
-        IBolusWizardService bolusWizard,
+        IBolusWizardPreviewReader bolusWizardPreview,
         IOpenApsService openAps,
         TimeProvider time,
         IOptions<DbSizeOptions> dbSize
@@ -79,9 +75,7 @@ public class PropertiesService : IPropertiesService
         _ar2Service = ar2Service;
         _deviceAgeService = deviceAgeService;
         _therapySettings = therapySettings;
-        _sensitivity = sensitivity;
-        _targetRange = targetRange;
-        _bolusWizard = bolusWizard;
+        _bolusWizardPreview = bolusWizardPreview;
         _openAps = openAps;
         _time = time;
         _dbSize = dbSize.Value;
@@ -963,9 +957,7 @@ public class PropertiesService : IPropertiesService
     /// <remarks>
     /// NIGHTSCOUT-COMPAT: the glucose fields (<c>scaledSGV</c>, <c>effect</c>, <c>outcome</c>, their
     /// displays and <c>aimTarget</c>) are always mg/dl, where Nightscout gives them in the display
-    /// units. The insulin fields do not depend on units. A sensitivity or target the profile does
-    /// not give is sent as 0, Nightscout's falsy value, so the wizard reports the missing fields
-    /// rather than estimate a bolus from the resolvers' defaults.
+    /// units. The insulin fields do not depend on units.
     /// </remarks>
     private async Task SetBwpPropertiesAsync(
         Dictionary<string, object> properties,
@@ -977,24 +969,12 @@ public class PropertiesService : IPropertiesService
     {
         try
         {
-            BwpProfile? profile = null;
-            if (await _therapySettings.HasDataAsync(cancellationToken))
-            {
-                var targets = await _targetRange.FindBGTargetRangeAsync(now, ct: cancellationToken);
-                profile = new BwpProfile(
-                    await _sensitivity.FindSensitivityAsync(now, ct: cancellationToken) ?? 0,
-                    targets?.Low ?? 0,
-                    targets?.High ?? 0,
-                    tempBasal?.TotalBasal ?? 0);
-            }
-            var sandbox = new BwpSandbox(
-                now,
+            var result = await _bolusWizardPreview.ReadAsync(
                 ddata.Sgvs?.MaxBy(s => s.Mills),
-                iobCob?.Iob is { Iob: not null } iob ? iob : null,
-                iobCob?.Inputs.CarbIntakes ?? [],
-                profile);
-
-            var result = _bolusWizard.Calculate(sandbox);
+                iobCob,
+                tempBasal?.Basal ?? 0,
+                now,
+                cancellationToken);
             var bwp = new Dictionary<string, object>
             {
                 ["effect"] = result.Effect,
@@ -1031,7 +1011,7 @@ public class PropertiesService : IPropertiesService
                 bwp["tempBasalAdjustment"] = new Dictionary<string, object>
                 {
                     ["thirtymin"] = adjustment.ThirtyMin,
-                    ["1hour"] = adjustment.OneHour,
+                    ["onehour"] = adjustment.OneHour,
                 };
             }
 

@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.BolusWizard;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Constants;
@@ -14,6 +15,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.Entries;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Controllers.V1;
 
@@ -40,14 +42,19 @@ public class PebbleController : ControllerBase
     private readonly IIobCobReader _iobCobReader;
     private readonly IUploaderSnapshotRepository _uploaderSnapshots;
     private readonly ITenantGlucoseUnits _glucoseUnits;
+    private readonly IBolusWizardPreviewReader _bolusWizardPreview;
+    private readonly TimeProvider _time;
     private readonly ILogger<PebbleController> _logger;
+
+    /// <summary>
+    /// How far back the battery is read: the day of device statuses Nightscout loads.
+    /// </summary>
+    private static readonly TimeSpan UploaderWindow = TimeSpan.FromDays(1);
 
     /// <summary>
     /// Largest <c>count</c> honoured: 24 hours of readings at 5 minute intervals.
     /// </summary>
     public const int MaxCount = 288;
-
-    private const int UploaderLookback = 20;
 
     /// <summary>
     /// Initializes a new instance of <see cref="PebbleController"/>.
@@ -56,12 +63,16 @@ public class PebbleController : ControllerBase
     /// <param name="iobCobReader">Reader of the IOB and COB now.</param>
     /// <param name="uploaderSnapshots">Repository of uploader snapshots, for the battery.</param>
     /// <param name="glucoseUnits">Resolver of the tenant's glucose units, for the default units.</param>
+    /// <param name="bolusWizardPreview">Reader of the bolus wizard preview, for <c>bwp</c> and <c>bwpo</c>.</param>
+    /// <param name="time">Clock the response and the bolus wizard preview are read at.</param>
     /// <param name="logger">Logger instance.</param>
     public PebbleController(
         IEntryService entryService,
         IIobCobReader iobCobReader,
         IUploaderSnapshotRepository uploaderSnapshots,
         ITenantGlucoseUnits glucoseUnits,
+        IBolusWizardPreviewReader bolusWizardPreview,
+        TimeProvider time,
         ILogger<PebbleController> logger
     )
     {
@@ -69,6 +80,8 @@ public class PebbleController : ControllerBase
         _iobCobReader = iobCobReader;
         _uploaderSnapshots = uploaderSnapshots;
         _glucoseUnits = glucoseUnits;
+        _bolusWizardPreview = bolusWizardPreview;
+        _time = time;
         _logger = logger;
     }
 
@@ -115,6 +128,9 @@ public class PebbleController : ControllerBase
             var iobCob = await iobCobTask;
             var battery = await batteryTask;
             var cals = (await calsTask).ToArray();
+            var bwp = entries.Length > 0 && iobCob?.Iob.Iob is not null
+                ? await ReadBolusWizardPreviewAsync(entries[0], iobCob, cancellationToken)
+                : null;
 
             // Build bgs array
             var bgs = new List<PebbleBg>();
@@ -142,6 +158,20 @@ public class PebbleController : ControllerBase
                     // NIGHTSCOUT-COMPAT: an unknown IOB is left out; see <see cref="IobResult.Iob"/>.
                     bg.Iob = iobCob?.Iob.Display;
                     bg.Cob = iobCob?.Cob?.Display;
+
+                    // NIGHTSCOUT-COMPAT: with no preview to give (no profile, no current reading or no
+                    // IOB) bwp and bwpo are left out, where v15.0.9 writes "0" for both from the
+                    // errored preview; no therapy value is invented. The estimate is computed in mg/dL,
+                    // where v15.0.9 computes it in the site's units, so on an mmol site it can differ in
+                    // the last digit. bwpo in mmol uses the core conversion factor, as sgv and bgdelta do, where
+                    // v15.0.9's units.mgdlToMMOL uses 18.01559 and rounds half up.
+                    if (bwp is { Errors: null or { Count: 0 } })
+                    {
+                        bg.Bwp = bwp.BolusEstimateDisplay;
+                        bg.Bwpo = useMmol
+                            ? ScaledRounding.Round(bwp.Outcome / GlucoseConstants.MgdlPerMmol, 1, MidpointRounding.AwayFromZero)
+                            : bwp.OutcomeDisplay;
+                    }
                 }
 
                 bgs.Add(bg);
@@ -159,7 +189,7 @@ public class PebbleController : ControllerBase
             {
                 Status = new List<PebbleStatus>
                 {
-                    new() { Now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }
+                    new() { Now = _time.GetUtcNow().ToUnixTimeMilliseconds() }
                 },
                 Bgs = bgs,
                 Cals = calibrations
@@ -174,7 +204,7 @@ public class PebbleController : ControllerBase
             {
                 Status = new List<PebbleStatus>
                 {
-                    new() { Now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }
+                    new() { Now = _time.GetUtcNow().ToUnixTimeMilliseconds() }
                 },
                 Bgs = new List<PebbleBg>(),
                 Cals = new List<PebbleCal>()
@@ -187,11 +217,26 @@ public class PebbleController : ControllerBase
         try
         {
             return await _iobCobReader.ReadTotalAsync(
-                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), live: true, cancellationToken);
+                _time.GetUtcNow().ToUnixTimeMilliseconds(), live: true, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Pebble IOB and COB unavailable");
+            return null;
+        }
+    }
+
+    private async Task<BolusWizardResult?> ReadBolusWizardPreviewAsync(
+        Entry newest, IobCobReading iobCob, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _bolusWizardPreview.ReadAsync(
+                newest, iobCob, scheduledBasal: 0, _time.GetUtcNow().ToUnixTimeMilliseconds(), cancellationToken);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            _logger.LogWarning(ex, "Pebble bolus wizard preview unavailable");
             return null;
         }
     }
@@ -201,10 +246,12 @@ public class PebbleController : ControllerBase
         try
         {
             var newest = await _uploaderSnapshots.GetAsync(
-                from: null, to: null, device: null, source: null,
-                limit: UploaderLookback, offset: 0, descending: true, ct: cancellationToken
+                from: _time.GetUtcNow().UtcDateTime - UploaderWindow, to: null, device: null, source: null,
+                limit: 1, offset: 0, descending: true, ct: cancellationToken
             );
-            return newest.FirstOrDefault(u => u.Battery >= 0)?.Battery?.ToString(CultureInfo.InvariantCulture);
+            return newest.FirstOrDefault()?.Battery is > 0 and var battery
+                ? battery.ToString(CultureInfo.InvariantCulture)
+                : null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -225,9 +272,9 @@ public class PebbleController : ControllerBase
     {
         if (useMmol)
         {
-            return (mgdl / GlucoseConstants.MgdlPerMmol).ToString("F1");
+            return (mgdl / GlucoseConstants.MgdlPerMmol).ToString("F1", CultureInfo.InvariantCulture);
         }
-        return mgdl.ToString("F0");
+        return mgdl.ToString("F0", CultureInfo.InvariantCulture);
     }
 }
 
@@ -295,8 +342,9 @@ public class PebbleBg
     public PebbleBgdelta? Bgdelta { get; set; }
 
     /// <summary>
-    /// Battery percentage (formatted string)
+    /// Battery percentage (formatted string); left out while no uploader reports one
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Battery { get; set; }
 
     /// <summary>
@@ -306,13 +354,15 @@ public class PebbleBg
     public string? Iob { get; set; }
 
     /// <summary>
-    /// Bolus wizard preview (formatted string)
+    /// Bolus wizard preview (formatted string); left out while there is no preview
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Bwp { get; set; }
 
     /// <summary>
-    /// Bolus wizard preview outcome
+    /// Bolus wizard preview outcome, in the requested units; left out while there is no preview
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? Bwpo { get; set; }
 
     /// <summary>

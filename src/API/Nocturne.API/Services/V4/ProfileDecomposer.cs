@@ -463,6 +463,8 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             DelayLow = profileData.DelayLow,
             LoopSettings = profile.LoopSettings,
             IsAPNSProduction = profile.IsAPNSProduction,
+            App = profile.App,
+            UtcOffset = profile.UtcOffset,
             AdditionalProperties = ProfileUploaderFields.Keep(null, profile),
             IsDefault = isDefault,
             DocumentDefaultProfile = profile.DefaultProfile,

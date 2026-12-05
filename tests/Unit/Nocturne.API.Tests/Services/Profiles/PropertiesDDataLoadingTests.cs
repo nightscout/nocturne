@@ -219,9 +219,7 @@ public class PropertiesDDataLoadingTests
             new Ar2Service(NullLogger<Ar2Service>.Instance),
             _deviceAge.Object,
             _therapySettings.Object,
-            _sensitivity.Object,
-            _targetRange.Object,
-            new BolusWizardService(),
+            new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             _time,
             Options.Create(new DbSizeOptions()));

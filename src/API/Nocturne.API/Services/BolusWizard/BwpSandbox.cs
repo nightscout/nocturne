@@ -7,14 +7,14 @@ namespace Nocturne.API.Services.BolusWizard;
 /// Profile values already resolved at the sandbox's time, so <see cref="BwpSandbox"/> can answer
 /// the synchronous <see cref="IBwpProfile"/> calls.
 /// </summary>
-public sealed record BwpProfile(double Sensitivity, double LowTarget, double HighTarget, double TotalBasal)
+public sealed record BwpProfile(double Sensitivity, double LowTarget, double HighTarget, double ScheduledBasal)
     : IBwpProfile
 {
     public bool HasData() => true;
     public double GetSensitivity(long time, string? specProfile = null) => Sensitivity;
     public double GetHighBGTarget(long time, string? specProfile = null) => HighTarget;
     public double GetLowBGTarget(long time, string? specProfile = null) => LowTarget;
-    public double GetTotalBasal(long time, string? specProfile = null) => TotalBasal;
+    public double GetScheduledBasal(long time, string? specProfile = null) => ScheduledBasal;
 }
 
 /// <summary>
