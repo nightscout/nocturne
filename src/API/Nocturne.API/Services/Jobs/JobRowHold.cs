@@ -9,9 +9,9 @@ namespace Nocturne.API.Services.Jobs;
 /// <see cref="Renewal"/> until disposed, which releases it with its due time and history as they were.
 /// </summary>
 /// <remarks>
-/// <see cref="Lost"/> is cancelled by <see cref="JobLeaseRenewal"/> once the lease is lost; the holder must then
-/// write nothing more. A release the database cannot answer is reported as <see cref="HoldTrouble.ReleaseFailed"/>
-/// and does not replace the holder's result.
+/// <see cref="Lost"/> is cancelled by <see cref="JobLeaseRenewal"/> once the lease is lost. A release the
+/// database cannot answer is reported as <see cref="HoldTrouble.ReleaseFailed"/> and does not replace the
+/// holder's result.
 /// </remarks>
 internal sealed class JobRowHold : IAsyncDisposable
 {
@@ -39,7 +39,7 @@ internal sealed class JobRowHold : IAsyncDisposable
 
     /// <summary>
     /// Holds the tenant's row of <paramref name="job"/>. <paramref name="told"/> hears of every renewal that
-    /// did not extend the lease, with the error when there was one.
+    /// did not extend the lease, and of a release that failed, with the error when there was one.
     /// </summary>
     /// <returns>
     /// The hold; or none, busy when another holder has the row, and not busy when the tenant has no row

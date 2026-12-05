@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -9,6 +10,7 @@ using Nocturne.API.Services;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Jobs;
+using Nocturne.API.Tests.Services.Jobs;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
@@ -31,10 +33,11 @@ public class ConnectorSyncServiceTests
         ITenantAccessor? tenantAccessor = null,
         TimeProvider? timeProvider = null,
         IJobLedger? ledger = null,
-        TenantRunGuard? runGuard = null)
+        TenantRunGuard? runGuard = null,
+        ILogger<ConnectorSyncService>? logger = null)
     {
         var ta = tenantAccessor ?? CreateTenantAccessor();
-        var logger = NullLogger<ConnectorSyncService>.Instance;
+        logger ??= NullLogger<ConnectorSyncService>.Instance;
         var progressReporter = Mock.Of<ISyncProgressReporter>();
         return new ConnectorSyncService(
             serviceProvider, ta, logger, progressReporter, runGuard ?? new TenantRunGuard(), ledger ?? Mock.Of<IJobLedger>(),
@@ -569,5 +572,37 @@ public class ConnectorSyncServiceTests
 
         result.Success.Should().BeFalse();
         ledger.Verify(l => l.ReleaseAsync(lease, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_manual_sync_that_finished_keeps_its_result_when_the_ledger_row_cannot_be_released()
+    {
+        var tenant = new TenantContext(Guid.NewGuid(), "test-tenant", "Test", true, false);
+        var lease = new JobLease(Guid.CreateVersion7(), "connector:test", null, null, 0, DateTimeOffset.UnixEpoch, "connector:test:1");
+        var ledger = new Mock<IJobLedger>();
+        ledger.Setup(l => l.TryHoldAsync(It.IsAny<string>(), "connector:test", tenant.TenantId, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(lease);
+        ledger.Setup(l => l.ReleaseAsync(lease, It.IsAny<CancellationToken>())).ThrowsAsync(new LedgerDown());
+        var logger = new CapturingLogger();
+
+        var result = await CreateService(
+                BuildProvider(CreateMockExecutor("test")), CreateTenantAccessor(tenant), ledger: ledger.Object, logger: logger)
+            .TriggerSyncAsync("test", new SyncRequest(), CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Warning && e.Error is LedgerDown)
+            .Which.Message.Should().Contain("could not release its ledger row; it frees itself when the lease ends");
+    }
+
+    private sealed class CapturingLogger : ILogger<ConnectorSyncService>
+    {
+        public List<(LogLevel Level, string Message, Exception? Error)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entries.Add((logLevel, formatter(state, exception), exception));
     }
 }

@@ -1,4 +1,3 @@
-using System.Data.Common;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Jobs;
 using Nocturne.Core.Contracts.Jobs;
@@ -97,6 +96,28 @@ public class JobRowHoldTests
         ledger.Verify(l => l.ReleaseAsync(lease, It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Fact]
+    public async Task A_hold_extends_its_lease_to_the_hold_lease_length_past_each_beat()
+    {
+        var time = new FakeTimeProvider();
+        var lease = Lease(time);
+        var start = time.GetUtcNow();
+        var extended = new TaskCompletionSource<DateTimeOffset>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ledger = new Mock<IJobLedger>();
+        ledger.Setup(l => l.TryHoldAsync("me", Job, It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(lease);
+        ledger.Setup(l => l.ExtendLeaseAsync(lease, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .Callback<JobLease, DateTimeOffset, CancellationToken>((_, until, _) => extended.TrySetResult(until))
+            .ReturnsAsync(true);
+
+        var (hold, _) = await JobRowHold.TryAsync(ledger.Object, "me", Job, Guid.CreateVersion7(), time, (_, _) => { }, CancellationToken.None);
+        time.Advance(JobRowHold.Renewal);
+        var until = await extended.Task.WaitAsync(Patience);
+        await hold!.DisposeAsync();
+
+        until.Should().Be(start + TimeSpan.FromMinutes(1) + TimeSpan.FromMinutes(5));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -134,7 +155,37 @@ public class JobRowHoldTests
         await hold!.Invoking(h => h.DisposeAsync().AsTask()).Should().ThrowAsync<InvalidOperationException>();
     }
 
-    private static JobLease Lease(TimeProvider time) => new(Guid.CreateVersion7(), Job, null, null, 0, time.GetUtcNow(), "me:1");
+    [Fact]
+    public async Task A_release_waits_for_the_renewal_in_flight_to_end()
+    {
+        var time = new FakeTimeProvider();
+        var lease = Lease(time);
+        var extending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var order = new List<string>();
+        var ledger = new Mock<IJobLedger>();
+        ledger.Setup(l => l.TryHoldAsync("me", Job, It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(lease);
+        ledger.Setup(l => l.ExtendLeaseAsync(lease, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .Returns<JobLease, DateTimeOffset, CancellationToken>(async (_, _, ct) =>
+            {
+                extending.TrySetResult();
+                await Task.Delay(Timeout.Infinite, ct).ContinueWith(_ => { }, TaskScheduler.Default);
+                await Task.Delay(100);
+                order.Add("renewal ended");
+                return true;
+            });
+        ledger.Setup(l => l.ReleaseAsync(lease, It.IsAny<CancellationToken>()))
+            .Callback(() => order.Add("released"))
+            .Returns(Task.CompletedTask);
 
-    private sealed class LedgerDown() : DbException("The database refused.");
+        var (hold, _) = await JobRowHold.TryAsync(
+            ledger.Object, "me", Job, Guid.CreateVersion7(), time, (_, _) => { }, CancellationToken.None);
+        time.Advance(JobRowHold.Renewal);
+        await extending.Task.WaitAsync(Patience);
+        await hold!.DisposeAsync();
+
+        order.Should().Equal("renewal ended", "released");
+    }
+
+    private static JobLease Lease(TimeProvider time) => new(Guid.CreateVersion7(), Job, null, null, 0, time.GetUtcNow(), "me:1");
 }

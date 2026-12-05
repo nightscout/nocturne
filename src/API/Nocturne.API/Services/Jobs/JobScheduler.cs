@@ -19,8 +19,8 @@ namespace Nocturne.API.Services.Jobs;
 /// The claim leases a row for <see cref="LeaseLength"/>, renewed every <see cref="HeartbeatInterval"/> while
 /// the run lasts (<see cref="JobLeaseRenewal"/>), so replicas sharing the ledger never run one row at once,
 /// and a row whose holder died is claimable when its lease runs out. A run whose lease is lost is cancelled
-/// and records nothing. Only rows of jobs this
-/// process has are claimed, so during a rolling deploy each version runs only the jobs it knows.
+/// and records nothing. Only rows of jobs this process has are claimed, so during a rolling deploy each
+/// version runs only the jobs it knows.
 /// </para>
 /// <para>
 /// A run that throws keeps its cursor and is due again after <see cref="Backoff"/>, or, once it has failed
@@ -325,6 +325,9 @@ public sealed class JobScheduler : BackgroundService
         {
             case HoldTrouble.Retrying:
                 _logger.LogWarning(error, "Could not renew the lease of scheduled job {Job}; retrying at the next beat", lease.Job);
+                break;
+            case HoldTrouble.CancellationFailed:
+                _logger.LogWarning(error, "A cancellation callback of scheduled job {Job} threw", lease.Job);
                 break;
             case HoldTrouble.Broken:
                 _logger.LogError(

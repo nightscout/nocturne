@@ -10,9 +10,10 @@ namespace Nocturne.API.Services.Jobs;
 /// </summary>
 /// <remarks>
 /// A renewal the database cannot answer (<see cref="DbException"/>, <see cref="TimeoutException"/>) is tried
-/// again at the next beat. The lost source is cancelled when the ledger answers that the lease is no longer
-/// held, when the lease's end passes with no renewal, or when a renewal fails any other way; the holder must
-/// then write nothing more, since another run may hold the row by then.
+/// again at the next beat, unless that beat would fall after the lease's end: then the lease is lost at once,
+/// since the row is claimable by another run from its end. The lost source is cancelled when the ledger
+/// answers that the lease is no longer held, when the lease's end passes with no renewal, or when a renewal
+/// fails any other way; the holder must then write nothing more, since another run may hold the row by then.
 /// </remarks>
 internal static class JobLeaseRenewal
 {
@@ -50,11 +51,13 @@ internal static class JobLeaseRenewal
                 }
                 catch (DbException ex) when (!ct.IsCancellationRequested)
                 {
-                    told(HoldTrouble.Retrying, ex);
+                    if (await RetryAsync(ex))
+                        return;
                 }
                 catch (TimeoutException ex) when (!ct.IsCancellationRequested)
                 {
-                    told(HoldTrouble.Retrying, ex);
+                    if (await RetryAsync(ex))
+                        return;
                 }
             }
         }
@@ -67,10 +70,27 @@ internal static class JobLeaseRenewal
                 await LoseAsync(HoldTrouble.Broken, ex);
         }
 
+        async Task<bool> RetryAsync(Exception error)
+        {
+            told(HoldTrouble.Retrying, error);
+            if (time.GetUtcNow() + beat <= heldUntil)
+                return false;
+
+            await LoseAsync(HoldTrouble.RanOut, null);
+            return true;
+        }
+
         async Task LoseAsync(HoldTrouble trouble, Exception? error)
         {
             told(trouble, error);
-            await lostSource.CancelAsync();
+            try
+            {
+                await lostSource.CancelAsync();
+            }
+            catch (AggregateException ex)
+            {
+                told(HoldTrouble.CancellationFailed, ex);
+            }
         }
     }
 }
@@ -92,4 +112,7 @@ internal enum HoldTrouble
 
     /// <summary>The database could not release the row. The row frees itself when the lease ends.</summary>
     ReleaseFailed,
+
+    /// <summary>A callback on the lost token threw. The lease is lost all the same.</summary>
+    CancellationFailed,
 }
