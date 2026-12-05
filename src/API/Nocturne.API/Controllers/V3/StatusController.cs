@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Models;
 
@@ -35,7 +34,7 @@ public class StatusController : ControllerBase
     /// <response code="500">The status could not be read.</response>
     [HttpGet]
     [NightscoutEndpoint("/api/v3/status")]
-    [ErrorEnvelope(Message = ApplicationConstants.NightscoutApi.StorageError)]
+    [ErrorEnvelope]
     [ProducesResponseType(typeof(V3Envelope<V3StatusResponse>), 200)]
     [ProducesResponseType(500)]
     public async Task<ActionResult<V3Envelope<V3StatusResponse>>> GetStatus()

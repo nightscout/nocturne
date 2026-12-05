@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Models;
 using System.Linq;
@@ -43,7 +42,7 @@ public class LastModifiedController : ControllerBase
     /// <response code="500">The timestamps could not be read.</response>
     [HttpGet]
     [NightscoutEndpoint("/api/v3/lastModified")]
-    [ErrorEnvelope(Message = ApplicationConstants.NightscoutApi.StorageError)]
+    [ErrorEnvelope]
     [ProducesResponseType(typeof(V3Envelope<V3LastModifiedResult>), 200)]
     [ProducesResponseType(500)]
     public async Task<ActionResult<V3Envelope<V3LastModifiedResult>>> GetLastModified()

@@ -101,14 +101,19 @@ public class YearSummaryTests(ApiIntegrationTestFixture fixture, ITestOutputHelp
         public MetricCommands(Guid tenantId)
         {
             _tenantId = tenantId;
-            _subscriptions.Add(DiagnosticListener.AllListeners.Subscribe(this));
+            var all = DiagnosticListener.AllListeners.Subscribe(this);
+            lock (_subscriptions)
+                _subscriptions.Add(all);
         }
 
         public void Reset() => Interlocked.Exchange(ref _count, 0);
         public void OnNext(DiagnosticListener listener)
         {
-            if (listener.Name == "Microsoft.EntityFrameworkCore")
-                _subscriptions.Add(listener.Subscribe(this));
+            if (listener.Name != "Microsoft.EntityFrameworkCore")
+                return;
+            var subscription = listener.Subscribe(this);
+            lock (_subscriptions)
+                _subscriptions.Add(subscription);
         }
 
         public void OnNext(KeyValuePair<string, object?> value)
@@ -126,8 +131,11 @@ public class YearSummaryTests(ApiIntegrationTestFixture fixture, ITestOutputHelp
         public void OnError(Exception error) { }
         public void Dispose()
         {
-            foreach (var subscription in _subscriptions)
-                subscription.Dispose();
+            lock (_subscriptions)
+            {
+                foreach (var subscription in _subscriptions)
+                    subscription.Dispose();
+            }
         }
     }
 }

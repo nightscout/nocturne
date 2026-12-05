@@ -338,8 +338,8 @@ public static class ApplicationConstants
         public const string CompatibleVersion = "15.0.3";
 
         /// <summary>
-        /// The <c>message</c> a v3 status, version or lastModified read answers a storage failure with, matching
-        /// upstream Nightscout's <c>STORAGE_ERROR</c>.
+        /// The <c>message</c> a v3 operation answers a server failure with, matching upstream Nightscout's
+        /// <c>STORAGE_ERROR</c>.
         /// </summary>
         public const string StorageError = "Database error";
     }

@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Models;
 using OpenApi.Remote.Attributes;
@@ -40,7 +39,7 @@ public class VersionController : ControllerBase
     [HttpGet]
     [RemoteQuery]
     [NightscoutEndpoint("/api/v3/version")]
-    [ErrorEnvelope(Message = ApplicationConstants.NightscoutApi.StorageError)]
+    [ErrorEnvelope]
     [ProducesResponseType(typeof(V3Envelope<V3VersionResult>), 200)]
     [ProducesResponseType(500)]
     public async Task<ActionResult<V3Envelope<V3VersionResult>>> GetVersion()

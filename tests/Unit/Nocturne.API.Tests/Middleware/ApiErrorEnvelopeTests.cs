@@ -165,15 +165,12 @@ public class ApiErrorEnvelopeTests : IClassFixture<ApiErrorEnvelopeTests.Throwin
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
         Assert.Equal(
-            """{"status":500,"message":"Internal server error"}""",
+            """{"status":500,"message":"Database error"}""",
             await response.Content.ReadAsStringAsync()
         );
     }
 
-    /// <summary>
-    /// Nightscout v15.0.9 answers a storage error on these three with 500 and <c>STORAGE_ERROR</c>, so a sync
-    /// client reports and retries instead of reading an empty 200 as "nothing changed".
-    /// </summary>
+    /// <summary>Nightscout v15.0.9 answers a storage error on these three with 500 and <c>STORAGE_ERROR</c>.</summary>
     [Theory]
     [InlineData("/api/v3/lastModified")]
     [InlineData("/api/v3/status")]

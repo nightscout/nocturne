@@ -21,15 +21,19 @@ namespace Nocturne.API.Tests.Controllers.V3;
 /// <c>{status, message}</c> body. AAPS calls <c>/api/v3/status</c> first to check its credential, so a
 /// 200 there makes a revoked token look connected.
 /// </summary>
+[Collection(ProcessEnvironmentCollection.Name)]
 [Trait("Category", "Unit")]
-public class V3CredentialTests : IClassFixture<AuthenticationTestFactory>
+public class V3CredentialTests : IClassFixture<AuthenticationTestFactory>, IDisposable
 {
     private readonly AuthenticationTestFactory _factory;
+    private readonly string? _previousPostgresVersion = PostgresVersionCache.Swap("16.4");
 
     public V3CredentialTests(AuthenticationTestFactory factory)
     {
         _factory = factory;
     }
+
+    public void Dispose() => PostgresVersionCache.Swap(_previousPostgresVersion);
 
     [Theory]
     [InlineData("/api/v3/status")]
