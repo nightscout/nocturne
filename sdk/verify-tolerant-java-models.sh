@@ -51,7 +51,7 @@ fi
 # The stock write adapter removes the additionalProperties key, which deletes the real property of
 # that name from every request body of the models that have one.
 if grep -rlF 'obj.remove("additionalProperties")' "$models"; then
-  echo "Files above drop a real additionalProperties property when writing. Check the write adapter in sdk/java/templates/libraries/okhttp-gson/pojo.mustache." >&2
+  echo "Files above drop a real additionalProperties property when writing. Check the write adapter in sdk/java/templates/libraries/okhttp-gson/JSON.mustache." >&2
   failed=1
 fi
 
