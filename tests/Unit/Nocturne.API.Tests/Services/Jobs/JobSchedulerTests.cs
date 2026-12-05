@@ -390,8 +390,8 @@ public class JobSchedulerTests
 
     [Theory]
     [InlineData(typeof(TimeoutException))]
-    [InlineData(typeof(TaskCanceledException))]
-    public async Task A_lease_extension_that_throws_is_retried_at_the_next_beat(Type thrown)
+    [InlineData(typeof(LedgerDown))]
+    public async Task A_lease_extension_the_database_cannot_answer_is_retried_at_the_next_beat(Type thrown)
     {
         var job = new ProbeJob("probe") { Gate = new TaskCompletionSource() };
         var scheduler = Scheduler(job);
@@ -405,22 +405,41 @@ public class JobSchedulerTests
 
         await scheduler.PollAsync(default);
         await job.Started.Task.WaitAsync(Eventually.DefaultPatience);
-        await Eventually.UntilAsync(
-            "three lease extensions",
-            () => Volatile.Read(ref extensions) >= 3,
-            step: TimeSpan.FromMilliseconds(20),
-            eachStep: () => _clock.Advance(JobScheduler.HeartbeatInterval));
+        for (var beat = 1; beat <= 3; beat++)
+            await BeatAsync(() => Volatile.Read(ref extensions));
 
         job.Gate.SetResult();
         await scheduler.DrainAsync();
 
-        extensions.Should().BeGreaterThanOrEqualTo(3, "the beats after a failed extension still extend the lease");
+        extensions.Should().Be(3, "the beats after a failed extension still extend the lease");
         _ledger.Verify(l => l.CompleteAsync(lease, It.IsAny<DateTimeOffset>(), null, null, It.IsAny<CancellationToken>()));
         _ledger.Invocations.Clear();
         await scheduler.PollAsync(default);
         _ledger.Verify(l => l.ClaimDueAsync(
             It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<IReadOnlySet<string>>(), JobSchedulerOptions.DefaultParallelism,
             It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), "the run gave its slot back");
+    }
+
+    [Fact]
+    public async Task A_run_extends_its_lease_to_the_scheduler_lease_length_past_each_beat()
+    {
+        var job = new ProbeJob("probe") { Gate = new TaskCompletionSource() };
+        var scheduler = Scheduler(job);
+        var lease = Lease("probe");
+        Claims(lease);
+        var until = new TaskCompletionSource<DateTimeOffset>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ledger.Setup(l => l.ExtendLeaseAsync(lease, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .Callback<JobLease, DateTimeOffset, CancellationToken>((_, to, _) => until.TrySetResult(to))
+            .ReturnsAsync(true);
+
+        await scheduler.PollAsync(default);
+        await job.Started.Task.WaitAsync(Eventually.DefaultPatience);
+        _clock.Advance(JobScheduler.HeartbeatInterval);
+        var extendedTo = await until.Task.WaitAsync(Eventually.DefaultPatience);
+        job.Gate.SetResult();
+        await scheduler.DrainAsync();
+
+        extendedTo.Should().Be(Now + TimeSpan.FromSeconds(40) + TimeSpan.FromMinutes(2));
     }
 
     [Fact]
@@ -439,9 +458,58 @@ public class JobSchedulerTests
         await scheduler.DrainAsync().WaitAsync(Eventually.DefaultPatience);
 
         job.Gate.Task.IsCompleted.Should().BeFalse("the run ended because its lease was lost, not because it finished");
-        _ledger.Verify(l => l.CompleteAsync(It.IsAny<JobLease>(), It.IsAny<DateTimeOffset>(), It.IsAny<JobCursor?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
-        _ledger.Verify(l => l.FailAsync(It.IsAny<JobLease>(), It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
-        _ledger.Verify(l => l.ReleaseAsync(It.IsAny<JobLease>(), It.IsAny<CancellationToken>()), Times.Never);
+        VerifyNothingRecorded();
+    }
+
+    [Fact]
+    public async Task A_lease_that_runs_out_with_every_renewal_failing_cancels_the_run_and_records_nothing()
+    {
+        var job = new ProbeJob("probe") { Gate = new TaskCompletionSource() };
+        var scheduler = Scheduler(job);
+        var lease = Lease("probe");
+        Claims(lease);
+        var extensions = 0;
+        _ledger.Setup(l => l.ExtendLeaseAsync(lease, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                Interlocked.Increment(ref extensions);
+                return Task.FromException<bool>(new LedgerDown());
+            });
+
+        await scheduler.PollAsync(default);
+        await job.Started.Task.WaitAsync(Eventually.DefaultPatience);
+        var beatsInLease = (int)(JobScheduler.LeaseLength / JobScheduler.HeartbeatInterval);
+        for (var beat = 1; beat < beatsInLease; beat++)
+        {
+            await BeatAsync(() => Volatile.Read(ref extensions));
+            scheduler.DrainAsync().IsCompleted.Should().BeFalse("the lease has not ended yet");
+        }
+
+        _clock.Advance(JobScheduler.HeartbeatInterval);
+        await scheduler.DrainAsync().WaitAsync(Eventually.DefaultPatience);
+
+        extensions.Should().Be(beatsInLease - 1, "the beat at the lease's end does not ask the ledger again");
+        job.Gate.Task.IsCompleted.Should().BeFalse("the run ended because its lease ran out, not because it finished");
+        VerifyNothingRecorded();
+    }
+
+    [Fact]
+    public async Task A_lease_extension_that_fails_for_another_reason_cancels_the_run_and_records_nothing()
+    {
+        var job = new ProbeJob("probe") { Gate = new TaskCompletionSource() };
+        var scheduler = Scheduler(job);
+        var lease = Lease("probe");
+        Claims(lease);
+        _ledger.Setup(l => l.ExtendLeaseAsync(lease, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("The pool is exhausted."));
+
+        await scheduler.PollAsync(default);
+        await job.Started.Task.WaitAsync(Eventually.DefaultPatience);
+        _clock.Advance(JobScheduler.HeartbeatInterval);
+        await scheduler.DrainAsync().WaitAsync(Eventually.DefaultPatience);
+
+        job.Gate.Task.IsCompleted.Should().BeFalse("the run ended because its renewal broke, not because it finished");
+        VerifyNothingRecorded();
     }
 
     [Fact]
@@ -495,6 +563,20 @@ public class JobSchedulerTests
     [InlineData(9, 600, 60)]
     public void Backoff_doubles_from_a_minute_up_to_the_lower_cap(int attempts, int capMinutes, int expectedMinutes) =>
         JobScheduler.Backoff(attempts, TimeSpan.FromMinutes(capMinutes)).Should().Be(TimeSpan.FromMinutes(expectedMinutes));
+
+    private async Task BeatAsync(Func<int> extensions)
+    {
+        var seen = extensions();
+        _clock.Advance(JobScheduler.HeartbeatInterval);
+        await Eventually.UntilAsync("the beat to ask the ledger", () => extensions() > seen, step: TimeSpan.FromMilliseconds(5));
+    }
+
+    private void VerifyNothingRecorded()
+    {
+        _ledger.Verify(l => l.CompleteAsync(It.IsAny<JobLease>(), It.IsAny<DateTimeOffset>(), It.IsAny<JobCursor?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ledger.Verify(l => l.FailAsync(It.IsAny<JobLease>(), It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ledger.Verify(l => l.ReleaseAsync(It.IsAny<JobLease>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
 
     private void Claims(JobLease lease)
     {
