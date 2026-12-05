@@ -17,6 +17,7 @@
   import FoodEntryDetails from "#lib/components/treatments/FoodEntryDetails.svelte";
   import { getMealNameForTime } from "#lib/constants/meal-times.js";
   import { formatList, time } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import { PaintedMoment } from "#lib/forms/index.js";
 
   interface MealsByDay {
@@ -176,7 +177,7 @@
                   <Calendar class="h-4 w-4 text-muted-foreground" />
                   {day.displayDate}
                   <Badge variant="outline" class="ml-2">
-                    {day.meals.length} meal{day.meals.length !== 1 ? "s" : ""}
+                    {plural(day.meals.length, ["# meal", "# meals"])}
                   </Badge>
                 </div>
               </Table.Cell>

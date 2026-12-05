@@ -5,6 +5,7 @@
   import Columns3 from "@lucide/svelte/icons/columns-3";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import type { Table } from "@tanstack/table-core";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     globalFilter: string;
@@ -71,7 +72,7 @@
       class="flex items-center justify-between rounded-md border bg-muted/50 px-4 py-2"
     >
       <span class="text-sm font-medium">
-        {selectedCount} record{selectedCount !== 1 ? "s" : ""} selected
+        {plural(selectedCount, ["# record selected", "# records selected"])}
       </span>
       <div class="flex items-center gap-2">
         <Button variant="outline" size="sm" onclick={onClearSelection}>

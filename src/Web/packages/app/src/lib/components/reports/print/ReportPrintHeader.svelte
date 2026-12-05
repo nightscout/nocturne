@@ -36,7 +36,11 @@
     if (!period) return null;
     if ("label" in period) return period.label;
     const days = dayCount(period.from, period.to);
-    const range = formatMediumDateRange(startOfDay(period.from), endOfDay(period.to));
+    const range = formatMediumDateRange(
+      startOfDay(period.from),
+      endOfDay(period.to)
+    );
+    // eslint-disable-next-line count/no-count-guard -- a one-day range names no length
     return days === 1 ? range : `${range} (${daysText(days)})`;
   });
 

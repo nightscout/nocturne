@@ -118,9 +118,10 @@ export function exerciseSessionsText(event: RecurringEventResult | null | undefi
   const notChecked = event?.exerciseSessionsNotChecked ?? 0;
   if (notChecked === 0) return null;
   const sessions = notChecked + (event?.exerciseSessionsChecked ?? 0);
-  return notChecked === 1
-    ? `1 of ${sessions} exercise sessions is not checked because the filters remove part of its time.`
-    : `${notChecked} of ${sessions} exercise sessions are not checked because the filters remove part of their time.`;
+  return plural(notChecked, [
+    `# of ${sessions} exercise sessions is not checked because the filters remove part of its time.`,
+    `# of ${sessions} exercise sessions are not checked because the filters remove part of their time.`,
+  ]);
 }
 
 export function causeLabel(cause: LowAfterDoseCause | undefined): string {

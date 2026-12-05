@@ -38,6 +38,7 @@
   import ProfileSwitchDialog from "#lib/components/profile/ProfileSwitchDialog.svelte";
   import ActiveProfileActivation from "#lib/components/profile/ActiveProfileActivation.svelte";
   import RawMmolSchedulesAlert from "#lib/components/profile/RawMmolSchedulesAlert.svelte";
+  import { plural } from "#lib/utils/plural.js";
 
   type Summary = Awaited<ReturnType<typeof getProfileSummary>>;
 
@@ -209,7 +210,7 @@
       </div>
       <Badge variant="secondary">
         <Clock class="h-3 w-3" />
-        {profileNames.length} profile{profileNames.length !== 1 ? "s" : ""}
+        {plural(profileNames.length, ["# profile", "# profiles"])}
       </Badge>
     </div>
 

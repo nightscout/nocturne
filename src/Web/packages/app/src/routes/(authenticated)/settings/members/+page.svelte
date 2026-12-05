@@ -53,6 +53,7 @@
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { MemberReasonKind } from "@nocturne/api-client";
+  import { plural } from "#lib/utils/plural.js";
 
   const granted = $derived(page.data.effectivePermissions ?? []);
   const canInvite = $derived(satisfiesScope(granted, "members.invite"));
@@ -284,7 +285,7 @@
       {#if canListMembers}
         <span class="inline-flex h-8 items-center gap-2 rounded-full bg-secondary px-3 text-xs font-medium">
           <Users class="h-3.5 w-3.5 text-muted-foreground" />
-          {memberCount} member{memberCount !== 1 ? "s" : ""}
+          {plural(memberCount, ["# member", "# members"])}
         </span>
       {/if}
     </div>
