@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models.Connectors;
@@ -53,7 +54,7 @@ public class WriterBucketsTests(RlsCompletenessFixture fx)
         }
 
         var buckets = await new SourceOwnedDataRepository(contexts, SystemAuditContext.ForService("test"))
-            .WriterBucketsAsync(now.AddDays(-30), now.AddHours(-24), CancellationToken.None);
+            .WriterBucketsAsync(now.AddDays(-30), now.AddHours(-24), excludeDuplicates: false, CancellationToken.None);
 
         buckets.Should().HaveCount(5);
         var tokenGlucose = buckets.Single(b => b.DataType == SourceDataTypes.Glucose && b.WriterGrantId == token);
@@ -65,6 +66,39 @@ public class WriterBucketsTests(RlsCompletenessFixture fx)
             new { WriterGrantId = (Guid?)token, DataSource = (string?)null, Device = (string?)null, Count = 1L });
         buckets.Single(b => b.DataType == SourceDataTypes.StateSpans).Should().BeEquivalentTo(
             new { WriterGrantId = (Guid?)token, DataSource = (string?)null, Device = "AAPS" });
+    }
+
+    [Fact]
+    public async Task Copies_deduplication_marked_are_counted_only_when_asked_for()
+    {
+        var tenant = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+        await using (var conn = await fx.OpenMigratorConnectionAsync())
+            await conn.SeedTenantAsync(tenant, $"writer-dup-{tenant:N}", "writer-buckets-duplicates-test");
+
+        await using var provider = TenantReaderData.BuildProvider(fx.AppConnectionString);
+        await using var scope = provider.CreateAsyncScope();
+        TenantReaderData.Resolve(scope.ServiceProvider, tenant);
+        var contexts = scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>();
+
+        var copy = Glucose(null, "xdrip", "xDrip-DexcomG7", now.AddHours(-2));
+        var bolusCopy = new BolusEntity { Id = Guid.CreateVersion7(), Timestamp = now.AddHours(-3), Insulin = 1, DataSource = "xdrip" };
+        await using (var db = await contexts.CreateAsync())
+        {
+            db.SensorGlucose.AddRange(copy, Glucose(null, "xdrip", "xDrip-DexcomG7", now.AddHours(-3)));
+            db.Boluses.Add(bolusCopy);
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlAsync($"UPDATE sensor_glucose SET is_duplicate = true WHERE id = {copy.Id}");
+            await db.Database.ExecuteSqlAsync($"UPDATE boluses SET is_duplicate = true WHERE id = {bolusCopy.Id}");
+        }
+
+        var repository = new SourceOwnedDataRepository(contexts, SystemAuditContext.ForService("test"));
+        var all = await repository.WriterBucketsAsync(now.AddDays(-30), now.AddHours(-24), excludeDuplicates: false, CancellationToken.None);
+        var shown = await repository.WriterBucketsAsync(now.AddDays(-30), now.AddHours(-24), excludeDuplicates: true, CancellationToken.None);
+
+        all.Select(b => (b.DataType, b.Count)).Should().BeEquivalentTo(
+            [(SourceDataTypes.Glucose, 2L), (SourceDataTypes.Boluses, 1L)]);
+        shown.Select(b => (b.DataType, b.Count)).Should().BeEquivalentTo([(SourceDataTypes.Glucose, 1L)]);
     }
 
     private static SensorGlucoseEntity Glucose(Guid? writer, string? dataSource, string? device, DateTime at) =>
