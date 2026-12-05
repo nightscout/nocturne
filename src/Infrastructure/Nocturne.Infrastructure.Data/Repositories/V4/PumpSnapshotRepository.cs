@@ -64,6 +64,7 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
         var snapshots = ctx.PumpSnapshots.AsNoTracking();
         var entities = await snapshots.Where(e => e.Timestamp < from).OrderByDescending(e => e.Timestamp).Take(1)
             .Concat(snapshots.Where(e => e.Timestamp >= from && e.Timestamp <= through))
+            .Concat(snapshots.Where(e => e.Timestamp > through).OrderBy(e => e.Timestamp).Take(1))
             .ToListAsync(ct);
         return [.. entities.Select(PumpSnapshotMapper.ToDomainModel)];
     }

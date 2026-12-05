@@ -68,6 +68,18 @@ public class PumpSnapshotRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task GetTimelineAsync_reads_the_window_with_the_newest_before_it_and_the_first_after_it()
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        await SeedAsync(TenantA,
+            (t.AddHours(-3), null), (t.AddHours(-2), null), (t, null), (t.AddHours(1), null), (t.AddHours(2), null), (t.AddHours(3), null));
+
+        var timeline = await _repository.GetTimelineAsync(t, t.AddHours(1));
+
+        timeline.Select(p => p.Timestamp).Should().BeEquivalentTo([t.AddHours(-2), t, t.AddHours(1), t.AddHours(2)]);
+    }
+
+    [Fact]
     public async Task GetAsync_FiltersBySource()
     {
         // The list read advertises a source filter on GET /api/v4/device-status/pump; dropping the
