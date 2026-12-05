@@ -657,8 +657,9 @@
                 refreshData();
               } else {
                 const deletedIds = new Set(result.deletedEntryIds);
+                const failed = failedText(result.failedEntryIds?.length ?? 0);
                 toast.error(
-                  `${deletedText(deletedIds.size)} ${failedText(result.failedEntryIds?.length ?? 0)}`
+                  deletedIds.size > 0 ? `${deletedText(deletedIds.size)} ${failed}` : failed
                 );
                 rowsToDelete = rowsToDelete.filter(
                   (r) => !deletedIds.has(r.data.id!)

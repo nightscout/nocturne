@@ -161,7 +161,7 @@ internal sealed class MealHabitsDataset : ReportDataset<MealHabitsParameters>
             ? $"{ReportFacts.Plural((int)meals, "meal")}, on {ReportFacts.Number(days)}% of the days."
             : $"{ReportFacts.Plural((int)meals, "meal")}.");
         if (row[SteadyField] is double steady)
-            lines.Add($"Steady meals: {ReportFacts.Number(steady)}% stayed from {GlucoseSummary.Format(70, useMmol)} to {GlucoseSummary.Format(180, useMmol)} {ReportFacts.GlucoseUnit(useMmol)} for 3 hours.");
+            lines.Add($"Steady meals: {ReportFacts.Number(steady)}% stayed from {GlucoseSummary.Format(WrappedMeals.SteadyLowMgdl, useMmol)} to {GlucoseSummary.Format(WrappedMeals.SteadyHighMgdl, useMmol)} {ReportFacts.GlucoseUnit(useMmol)} for 3 hours.");
         if (row[PreBolusField] is double preBolus)
             lines.Add(row[LeadField] is double lead
                 ? $"Pre-bolused meals: {ReportFacts.Number(preBolus)}% of the meals with a bolus, typically {ReportFacts.Number(lead)} minutes before."

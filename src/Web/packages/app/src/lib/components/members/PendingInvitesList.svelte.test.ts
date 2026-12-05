@@ -55,7 +55,7 @@ describe("PendingInvitesList", () => {
       });
 
       await expect
-        .element(page.getByText(text, { exact: false }))
+        .element(page.getByText(new RegExp(`\\b${text}\\b`)))
         .toBeVisible();
     }
   );
