@@ -1358,6 +1358,8 @@ public class TandemE2eSyncTests
         fixture.Publisher.TempBasalBatches.Select(batch => batch.Select(b => b.StartTimestamp)).Should().SatisfyRespectively(
             first => first.Should().Equal(Utc(2026, 5, 14, 4, 0, 0), Utc(2026, 5, 14, 4, 30, 0)),
             second => second.Should().Equal(Utc(2026, 5, 14, 5, 10, 0)));
+        fixture.Publisher.TempBasalsKept.Should().HaveCount(2).And.AllSatisfy(kept =>
+            kept.Should().BeEquivalentTo(fixture.Publisher.TempBasals.Select(b => b.LegacyId)));
     }
 
     [Fact]
@@ -1682,6 +1684,9 @@ public class TandemE2eSyncTests
         public List<BolusCalculation> BolusCalculations { get; } = [];
         public List<TempBasal> TempBasals { get; } = [];
         public List<List<TempBasal>> TempBasalBatches { get; } = [];
+
+        /// <summary>The ids each batch of <see cref="TempBasalBatches"/> was told to keep besides its own.</summary>
+        public List<IReadOnlySet<string>?> TempBasalsKept { get; } = [];
         public List<TempBasal> RedatedTempBasals { get; } = [];
         public List<BolusCalculation> RedatedBolusCalculations { get; } = [];
         public List<DeviceEvent> DeviceEvents { get; } = [];
@@ -1758,8 +1763,10 @@ public class TandemE2eSyncTests
             Task.FromResult(true);
         public Task<bool> PublishBolusCalculationsAsync(IEnumerable<BolusCalculation> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Record(BolusCalculations, records);
-        public Task<bool> PublishTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken ct = default)
+        public Task<bool> PublishTempBasalsAsync(
+            IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken ct = default, IReadOnlySet<string>? kept = null)
         {
+            TempBasalsKept.Add(kept);
             TempBasalBatches.Add([.. records]);
             return Record(TempBasals, TempBasalBatches[^1]);
         }

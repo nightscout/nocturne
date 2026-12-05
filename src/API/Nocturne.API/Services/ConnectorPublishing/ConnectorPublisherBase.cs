@@ -102,9 +102,9 @@ internal abstract class ConnectorPublisherBase
     /// <summary>
     /// Moves each live row of <paramref name="source"/> that a record of <paramref name="records"/> names
     /// by legacy id by <paramref name="redate"/> (<see cref="StoredRedate"/>), under the same system
-    /// attribution as <see cref="PublishAsync"/>. It only updates: a record with no live row of the source
-    /// writes nothing, and a row deleted before its update stays deleted. <paramref name="beforeWrite"/>
-    /// runs on the moved rows before any is written.
+    /// attribution as <see cref="PublishAsync"/>, and writes it with <see cref="StoredRedate.WriteAsync"/>.
+    /// It never inserts or restores a row. <paramref name="beforeWrite"/> runs on the moved rows before any
+    /// is written.
     /// </summary>
     protected async Task<bool> RedateAsync<TRecord>(
         IEnumerable<TRecord> records,
@@ -112,38 +112,22 @@ internal abstract class ConnectorPublisherBase
         string source,
         Func<TRecord, TRecord, bool> redate,
         CancellationToken ct,
-        Func<List<TRecord>, Task>? beforeWrite = null)
+        Func<List<TRecord>, CancellationToken, Task>? beforeWrite = null)
         where TRecord : class, IV4Record
     {
-        var wanted = records
-            .Where(record => record.LegacyId is not null)
-            .GroupBy(record => record.LegacyId!)
-            .ToDictionary(group => group.Key, group => group.Last());
+        var wanted = StoredRedate.ByLegacyId(records);
         var moved = new List<TRecord>();
         try
         {
             using (SystemAuditScope.Push(_auditContext))
             {
-                foreach (var ids in wanted.Keys.Chunk(RedateChunk))
-                    foreach (var row in await repository.GetByLegacyIdsAsync(ids, ct))
-                        if (row.DataSource == source && row.LegacyId is { } id && redate(row, wanted[id]))
-                            moved.Add(row);
-
+                moved.AddRange((await StoredRedate.ReadAsync(repository, wanted.Keys, source, ct))
+                    .Where(pair => redate(pair.Value, wanted[pair.Key]))
+                    .Select(pair => pair.Value));
                 if (moved.Count == 0)
                     return true;
-                if (beforeWrite is not null)
-                    await beforeWrite(moved);
 
-                foreach (var row in moved)
-                {
-                    try
-                    {
-                        await repository.UpdateAsync(row.Id, row, WriteOrigin.Backfill, ct);
-                    }
-                    catch (KeyNotFoundException)
-                    {
-                    }
-                }
+                await StoredRedate.WriteAsync(repository, moved, beforeWrite, CancellationToken.None, ct);
             }
 
             Logger.LogInformation(
@@ -157,8 +141,6 @@ internal abstract class ConnectorPublisherBase
             return false;
         }
     }
-
-    private const int RedateChunk = 1000;
 
     /// <summary>
     /// Publishes the records of <paramref name="records"/> that none of <paramref name="heldBy"/>

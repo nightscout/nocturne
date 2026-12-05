@@ -120,8 +120,14 @@ internal static class TandemRedateCommand
         var giveUpAt = time.GetUtcNow() + LeaseWait;
         while (true)
         {
-            var (hold, busy) = await JobRowHold.TryAsync(ledger, holder, job, tenantId, time, reason => output.WriteLine(
-                reason is null ? "The Tandem sync lease was lost." : $"The Tandem sync lease could not be renewed: {reason}"), ct);
+            var (hold, busy) = await JobRowHold.TryAsync(ledger, holder, job, tenantId, time, (trouble, error) => output.WriteLine(
+                trouble switch
+                {
+                    HoldTrouble.Retrying => $"The Tandem sync lease could not be renewed ({error!.Message}). Trying again in a minute.",
+                    HoldTrouble.Refused => "The Tandem sync lease was lost.",
+                    HoldTrouble.RanOut => "The Tandem sync lease ran out before it could be renewed.",
+                    _ => $"The Tandem sync lease could not be renewed: {error!.Message}",
+                }), ct);
             if (!busy)
                 return (hold, false);
             if (time.GetUtcNow() >= giveUpAt)

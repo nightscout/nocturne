@@ -43,7 +43,8 @@ public interface IConnectorSyncService
 /// A run holds the connector's ledger row for the tenant (<see cref="JobRowHold"/>), the row its
 /// scheduled sync and an operator job such as <c>tandem-redate</c> hold, so it is refused while either
 /// runs on any instance and keeps both off while it runs. A tenant with no row yet has nothing there to
-/// hold; <see cref="TenantRunGuard"/> keeps two runs of one process apart then.
+/// hold; <see cref="TenantRunGuard"/> keeps two runs of one process apart then. The row is taken before
+/// the guard, the order the scheduled sync takes them in, so the two never each hold one and both refuse.
 /// </para>
 /// </remarks>
 /// <seealso cref="IConnectorSyncService"/>
@@ -103,10 +104,6 @@ public class ConnectorSyncService : IConnectorSyncService
         }
 
         var tenantId = _tenantAccessor.Context?.TenantId ?? Guid.Empty;
-        using var lease = _runGuard.TryAcquire(tenantId, connectorId);
-        if (lease is null)
-            return AlreadyRunning(connectorId, loggedConnectorId);
-
         var started = _timeProvider.GetTimestamp();
         var actor = $"connector:{ConnectorNames.Canonical(connectorId)}";
 
@@ -134,15 +131,17 @@ public class ConnectorSyncService : IConnectorSyncService
                 ? ((JobRowHold?)null, false)
                 : await JobRowHold.TryAsync(
                     _ledger, actor, $"connector:{executor.ConnectorId}", tenantId, _timeProvider,
-                    reason => _logger.LogWarning(
-                        "Manual sync for connector {ConnectorId} lost its ledger lease ({Reason}); stopping it",
-                        loggedConnectorId, reason ?? "another holder took the row"),
+                    (trouble, error) => LogHoldTrouble(loggedConnectorId, trouble, error),
                     ct);
             if (busy)
-                return AlreadyRunning(connectorId, loggedConnectorId);
+                return AlreadyRunning(connectorId, loggedConnectorId, ledgerHeld: true);
 
             await using (hold)
             {
+                using var lease = _runGuard.TryAcquire(tenantId, connectorId);
+                if (lease is null)
+                    return AlreadyRunning(connectorId, loggedConnectorId, ledgerHeld: false);
+
                 using var run = hold is null ? null : CancellationTokenSource.CreateLinkedTokenSource(ct, hold.Lost);
                 _logger.LogInformation("Manual sync triggered for connector {ConnectorId}", loggedConnectorId);
 
@@ -187,7 +186,19 @@ public class ConnectorSyncService : IConnectorSyncService
         }
     }
 
-    private SyncResult AlreadyRunning(string connectorId, string loggedConnectorId)
+    private void LogHoldTrouble(string loggedConnectorId, HoldTrouble trouble, Exception? error)
+    {
+        if (trouble == HoldTrouble.Retrying)
+            _logger.LogWarning(
+                error, "Manual sync for connector {ConnectorId} could not renew its ledger lease; retrying at the next beat",
+                loggedConnectorId);
+        else
+            _logger.LogWarning(
+                error, "Manual sync for connector {ConnectorId} lost its ledger lease ({Trouble}); stopping it",
+                loggedConnectorId, trouble);
+    }
+
+    private SyncResult AlreadyRunning(string connectorId, string loggedConnectorId, bool ledgerHeld)
     {
         _logger.LogInformation(
             "Refused manual sync for connector {ConnectorId}: a sync for this connector is already running",
@@ -196,6 +207,7 @@ public class ConnectorSyncService : IConnectorSyncService
         {
             Success = false,
             AlreadyRunning = true,
+            LedgerHeld = ledgerHeld,
             Message = $"A sync for connector '{connectorId}' is already running",
         };
     }

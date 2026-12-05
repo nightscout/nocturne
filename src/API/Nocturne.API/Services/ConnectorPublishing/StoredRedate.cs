@@ -1,3 +1,5 @@
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.ConnectorPublishing;
@@ -5,10 +7,13 @@ namespace Nocturne.API.Services.ConnectorPublishing;
 /// <summary>
 /// How a stored row takes the time its source now reads for its record: the times and the offset move to
 /// the record's, and nothing else the row holds changes. <see cref="Connectors.Tandem.TandemRedate"/> and a
-/// sync's re-date (<see cref="ConnectorPublisherBase"/>) both move rows by it.
+/// sync's re-date (<see cref="ConnectorPublisherBase"/>) both read, move and write rows by it.
 /// </summary>
 internal static class StoredRedate
 {
+    /// <summary>How many legacy ids one lookup names.</summary>
+    internal const int LookupChunk = 1000;
+
     /// <returns>Whether <paramref name="stored"/> moved.</returns>
     public static bool Record<T>(T stored, T mapped) where T : IV4Record
     {
@@ -38,4 +43,63 @@ internal static class StoredRedate
         stored.Origin = span.Origin;
         return true;
     }
+
+    /// <summary>The last of <paramref name="records"/> for each legacy id. A record without one is left out.</summary>
+    public static Dictionary<string, T> ByLegacyId<T>(IEnumerable<T> records) where T : IV4Record =>
+        records
+            .Where(record => record.LegacyId is not null)
+            .GroupBy(record => record.LegacyId!)
+            .ToDictionary(group => group.Key, group => group.Last());
+
+    /// <summary>The live rows of <paramref name="source"/> holding one of <paramref name="legacyIds"/>, by legacy id.</summary>
+    public static async Task<Dictionary<string, T>> ReadAsync<T>(
+        ILegacyKeyedRepository<T> repository, IEnumerable<string> legacyIds, string source, CancellationToken ct)
+        where T : class, IV4Record
+    {
+        var stored = new Dictionary<string, T>();
+        foreach (var ids in legacyIds.Chunk(LookupChunk))
+            foreach (var row in await repository.GetByLegacyIdsAsync(ids, ct))
+                if (row.DataSource == source && row.LegacyId is { } id)
+                    stored[id] = row;
+        return stored;
+    }
+
+    /// <summary>
+    /// Writes <paramref name="rows"/>, moved in place, by id: <paramref name="beforeWrite"/> runs on them
+    /// first. It only updates, so a row deleted since it was read stays deleted and is counted skipped. Once
+    /// <paramref name="stop"/> is cancelled, no further row is written.
+    /// </summary>
+    public static async Task<StoredWrite> WriteAsync<T>(
+        ILegacyKeyedRepository<T> repository, List<T> rows, Func<List<T>, CancellationToken, Task>? beforeWrite,
+        CancellationToken stop, CancellationToken ct)
+        where T : class, IV4Record
+    {
+        if (beforeWrite is not null && rows.Count > 0)
+            await beforeWrite(rows, ct);
+
+        var written = 0;
+        var skipped = 0;
+        foreach (var row in rows)
+        {
+            if (stop.IsCancellationRequested)
+                return new StoredWrite(written, skipped, Stopped: true);
+            try
+            {
+                await repository.UpdateAsync(row.Id, row, WriteOrigin.Backfill, ct);
+                written++;
+            }
+            catch (KeyNotFoundException)
+            {
+                skipped++;
+            }
+        }
+
+        return new StoredWrite(written, skipped, Stopped: false);
+    }
 }
+
+/// <summary>What a write of moved rows did.</summary>
+/// <param name="Written">Rows updated.</param>
+/// <param name="Skipped">Rows deleted since they were read, left deleted.</param>
+/// <param name="Stopped">Whether the write stopped before its last row.</param>
+internal sealed record StoredWrite(int Written, int Skipped, bool Stopped);

@@ -30,12 +30,15 @@ public class ConnectorSyncServiceTests
         IServiceProvider serviceProvider,
         ITenantAccessor? tenantAccessor = null,
         TimeProvider? timeProvider = null,
-        IJobLedger? ledger = null)
+        IJobLedger? ledger = null,
+        TenantRunGuard? runGuard = null)
     {
         var ta = tenantAccessor ?? CreateTenantAccessor();
         var logger = NullLogger<ConnectorSyncService>.Instance;
         var progressReporter = Mock.Of<ISyncProgressReporter>();
-        return new ConnectorSyncService(serviceProvider, ta, logger, progressReporter, new TenantRunGuard(), ledger ?? Mock.Of<IJobLedger>(), timeProvider ?? TimeProvider.System);
+        return new ConnectorSyncService(
+            serviceProvider, ta, logger, progressReporter, runGuard ?? new TenantRunGuard(), ledger ?? Mock.Of<IJobLedger>(),
+            timeProvider ?? TimeProvider.System);
     }
 
     private static ITenantAccessor CreateTenantAccessor(TenantContext? context = null) =>
@@ -341,6 +344,7 @@ public class ConnectorSyncServiceTests
 
         second.Success.Should().BeFalse("the run was refused, not attempted");
         second.AlreadyRunning.Should().BeTrue();
+        second.LedgerHeld.Should().BeFalse("a run in this process refused it");
         second.Message.Should().Contain("already running");
 
         release.SetResult();
@@ -442,8 +446,62 @@ public class ConnectorSyncServiceTests
 
         result.Success.Should().BeFalse();
         result.AlreadyRunning.Should().BeTrue();
+        result.LedgerHeld.Should().BeTrue();
         ledger.Verify(l => l.TryHoldAsync(
             "connector:test", "connector:test", tenant.TenantId, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Once);
+        Mock.Get(executor).Verify(x => x.ExecuteSyncAsync(
+            It.IsAny<IServiceProvider>(), It.IsAny<SyncRequest>(), It.IsAny<CancellationToken>(), It.IsAny<ISyncProgressReporter?>()), Times.Never);
+    }
+
+    /// <summary>
+    /// A scheduled run takes the ledger row and then the guard. A manual sync takes them in that order too,
+    /// so one refused by the row has not taken the guard the scheduled run is about to take.
+    /// </summary>
+    [Fact]
+    public async Task A_manual_sync_refused_by_the_ledger_row_never_took_the_guard()
+    {
+        var tenant = new TenantContext(Guid.NewGuid(), "test-tenant", "Test", true, false);
+        var guard = new TenantRunGuard();
+        var guardFreeAtTheRow = false;
+        var ledger = new Mock<IJobLedger>();
+        ledger.Setup(l => l.TryHoldAsync(It.IsAny<string>(), "connector:test", tenant.TenantId, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .Callback(() =>
+            {
+                using var probe = guard.TryAcquire(tenant.TenantId, "test");
+                guardFreeAtTheRow = probe is not null;
+            })
+            .ReturnsAsync((JobLease?)null);
+        ledger.Setup(l => l.FindAsync("connector:test", tenant.TenantId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JobLedgerEntry(Guid.CreateVersion7(), "connector:test", tenant.TenantId,
+                null, null, null, "scheduler:1", DateTimeOffset.UtcNow.AddMinutes(2), 0, null));
+
+        var result = await CreateService(BuildProvider(CreateMockExecutor("test")), CreateTenantAccessor(tenant), ledger: ledger.Object, runGuard: guard)
+            .TriggerSyncAsync("test", new SyncRequest(), CancellationToken.None);
+
+        result.LedgerHeld.Should().BeTrue();
+        guardFreeAtTheRow.Should().BeTrue();
+        using var after = guard.TryAcquire(tenant.TenantId, "test");
+        after.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_manual_sync_refused_by_the_guard_after_taking_the_ledger_row_lets_the_row_go()
+    {
+        var tenant = new TenantContext(Guid.NewGuid(), "test-tenant", "Test", true, false);
+        var guard = new TenantRunGuard();
+        using var running = guard.TryAcquire(tenant.TenantId, "test");
+        var lease = new JobLease(Guid.CreateVersion7(), "connector:test", null, null, 0, DateTimeOffset.UtcNow, "connector:test:1");
+        var ledger = new Mock<IJobLedger>();
+        ledger.Setup(l => l.TryHoldAsync(It.IsAny<string>(), "connector:test", tenant.TenantId, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(lease);
+        var executor = CreateMockExecutor("test");
+
+        var result = await CreateService(BuildProvider(executor), CreateTenantAccessor(tenant), ledger: ledger.Object, runGuard: guard)
+            .TriggerSyncAsync("test", new SyncRequest(), CancellationToken.None);
+
+        result.AlreadyRunning.Should().BeTrue();
+        result.LedgerHeld.Should().BeFalse();
+        ledger.Verify(l => l.ReleaseAsync(lease, It.IsAny<CancellationToken>()), Times.Once);
         Mock.Get(executor).Verify(x => x.ExecuteSyncAsync(
             It.IsAny<IServiceProvider>(), It.IsAny<SyncRequest>(), It.IsAny<CancellationToken>(), It.IsAny<ISyncProgressReporter?>()), Times.Never);
     }

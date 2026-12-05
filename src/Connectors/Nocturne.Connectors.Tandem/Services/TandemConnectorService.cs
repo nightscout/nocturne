@@ -497,7 +497,8 @@ public class TandemConnectorService
     /// over the times it spans, soft-deleting the source's spans there that the batch does not carry.
     /// Across a clock change the pump dates fetched do not cover one run of real time: a stretch the pump
     /// logged with its date set wrong lies under other pump dates, so its spans can sit, stored at their
-    /// real times, between two stretches the fetch read without them.
+    /// real times, between two stretches the fetch read without them. Each batch's reconcile keeps every
+    /// span of the run, so a stretch the clock resolved into another's times deletes none of its spans.
     /// </para>
     /// </remarks>
     private async Task<string?> PublishEventsAsync(
@@ -548,8 +549,11 @@ public class TandemConnectorService
             List<List<TempBasal>> batches = published.Count == 0
                 ? [published]
                 : [.. published.GroupBy(stretchOf).Select(batch => batch.ToList())];
+            var kept = published.Select(span => span.LegacyId).OfType<string>().ToHashSet();
             foreach (var batch in batches)
-                await PublishRecordTypeAsync(result, activeTypes, batch, config, cancellationToken);
+                await PublishRecordTypeAsync(result, activeTypes, batch, config, cancellationToken,
+                    publish: (publisher, spans, source, origin, token) =>
+                        publisher.Treatments.PublishTempBasalsAsync(spans, source, origin, token, kept));
         }
 
         await PublishRecordTypeAsync(result, activeTypes, records.DeviceEvents, config, cancellationToken);
