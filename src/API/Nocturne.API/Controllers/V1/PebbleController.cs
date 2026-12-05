@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.BolusWizard;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Constants;
@@ -40,6 +41,8 @@ public class PebbleController : ControllerBase
     private readonly IIobCobReader _iobCobReader;
     private readonly IUploaderSnapshotRepository _uploaderSnapshots;
     private readonly ITenantGlucoseUnits _glucoseUnits;
+    private readonly IBolusWizardPreviewReader _bolusWizardPreview;
+    private readonly TimeProvider _time;
     private readonly ILogger<PebbleController> _logger;
 
     /// <summary>
@@ -56,12 +59,16 @@ public class PebbleController : ControllerBase
     /// <param name="iobCobReader">Reader of the IOB and COB now.</param>
     /// <param name="uploaderSnapshots">Repository of uploader snapshots, for the battery.</param>
     /// <param name="glucoseUnits">Resolver of the tenant's glucose units, for the default units.</param>
+    /// <param name="bolusWizardPreview">Reader of the bolus wizard preview, for <c>bwp</c> and <c>bwpo</c>.</param>
+    /// <param name="time">Clock the response and the bolus wizard preview are read at.</param>
     /// <param name="logger">Logger instance.</param>
     public PebbleController(
         IEntryService entryService,
         IIobCobReader iobCobReader,
         IUploaderSnapshotRepository uploaderSnapshots,
         ITenantGlucoseUnits glucoseUnits,
+        IBolusWizardPreviewReader bolusWizardPreview,
+        TimeProvider time,
         ILogger<PebbleController> logger
     )
     {
@@ -69,6 +76,8 @@ public class PebbleController : ControllerBase
         _iobCobReader = iobCobReader;
         _uploaderSnapshots = uploaderSnapshots;
         _glucoseUnits = glucoseUnits;
+        _bolusWizardPreview = bolusWizardPreview;
+        _time = time;
         _logger = logger;
     }
 
@@ -115,6 +124,7 @@ public class PebbleController : ControllerBase
             var iobCob = await iobCobTask;
             var battery = await batteryTask;
             var cals = (await calsTask).ToArray();
+            var bwp = await ReadBolusWizardPreviewAsync(entries.FirstOrDefault(), iobCob, cancellationToken);
 
             // Build bgs array
             var bgs = new List<PebbleBg>();
@@ -142,6 +152,17 @@ public class PebbleController : ControllerBase
                     // NIGHTSCOUT-COMPAT: an unknown IOB is left out; see <see cref="IobResult.Iob"/>.
                     bg.Iob = iobCob?.Iob.Display;
                     bg.Cob = iobCob?.Cob?.Display;
+
+                    // NIGHTSCOUT-COMPAT: with no preview to give (no profile, no current reading or no
+                    // IOB) bwp and bwpo are left out, where v15.0.9 writes "0" for both from the
+                    // errored preview; no therapy value is invented.
+                    if (bwp is { Errors: null or { Count: 0 } })
+                    {
+                        bg.Bwp = bwp.BolusEstimateDisplay;
+                        bg.Bwpo = useMmol
+                            ? ScaledRounding.Round(bwp.Outcome / GlucoseConstants.MgdlPerMmol, 1, MidpointRounding.AwayFromZero)
+                            : bwp.OutcomeDisplay;
+                    }
                 }
 
                 bgs.Add(bg);
@@ -159,7 +180,7 @@ public class PebbleController : ControllerBase
             {
                 Status = new List<PebbleStatus>
                 {
-                    new() { Now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }
+                    new() { Now = _time.GetUtcNow().ToUnixTimeMilliseconds() }
                 },
                 Bgs = bgs,
                 Cals = calibrations
@@ -174,7 +195,7 @@ public class PebbleController : ControllerBase
             {
                 Status = new List<PebbleStatus>
                 {
-                    new() { Now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }
+                    new() { Now = _time.GetUtcNow().ToUnixTimeMilliseconds() }
                 },
                 Bgs = new List<PebbleBg>(),
                 Cals = new List<PebbleCal>()
@@ -187,11 +208,26 @@ public class PebbleController : ControllerBase
         try
         {
             return await _iobCobReader.ReadTotalAsync(
-                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), live: true, cancellationToken);
+                _time.GetUtcNow().ToUnixTimeMilliseconds(), live: true, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Pebble IOB and COB unavailable");
+            return null;
+        }
+    }
+
+    private async Task<BolusWizardResult?> ReadBolusWizardPreviewAsync(
+        Entry? newest, IobCobReading? iobCob, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _bolusWizardPreview.ReadAsync(
+                newest, iobCob, totalBasal: 0, _time.GetUtcNow().ToUnixTimeMilliseconds(), cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Pebble bolus wizard preview unavailable");
             return null;
         }
     }
@@ -295,8 +331,9 @@ public class PebbleBg
     public PebbleBgdelta? Bgdelta { get; set; }
 
     /// <summary>
-    /// Battery percentage (formatted string)
+    /// Battery percentage (formatted string); left out while no uploader reports one
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Battery { get; set; }
 
     /// <summary>
@@ -306,13 +343,15 @@ public class PebbleBg
     public string? Iob { get; set; }
 
     /// <summary>
-    /// Bolus wizard preview (formatted string)
+    /// Bolus wizard preview (formatted string); left out while there is no preview
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Bwp { get; set; }
 
     /// <summary>
-    /// Bolus wizard preview outcome
+    /// Bolus wizard preview outcome, in the requested units; left out while there is no preview
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? Bwpo { get; set; }
 
     /// <summary>

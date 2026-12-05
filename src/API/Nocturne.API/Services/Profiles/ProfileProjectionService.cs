@@ -300,6 +300,8 @@ public class ProfileProjectionService : IProfileProjectionService
             EnteredBy = head.EnteredBy,
             LoopSettings = head.LoopSettings,
             IsAPNSProduction = head.IsAPNSProduction,
+            App = head.App,
+            UtcOffset = head.UtcOffset,
             IsExternallyManaged = head.IsExternallyManaged,
             Store = store,
         };

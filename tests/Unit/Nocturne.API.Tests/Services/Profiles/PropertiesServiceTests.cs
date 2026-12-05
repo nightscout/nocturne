@@ -58,9 +58,7 @@ public class PropertiesServiceTests
             mockAr2Service.Object,
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
-            _sensitivity.Object,
-            _targetRange.Object,
-            new BolusWizardService(),
+            new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             TimeProvider.System,
             Options.Create(new DbSizeOptions())
@@ -205,9 +203,7 @@ public class PropertiesServiceTests
             Mock.Of<IAr2Service>(),
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
-            _sensitivity.Object,
-            _targetRange.Object,
-            new BolusWizardService(),
+            new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             TimeProvider.System,
             Options.Create(budget)
@@ -462,9 +458,7 @@ public class PropertiesServiceTests
             new Ar2Service(NullLogger<Ar2Service>.Instance),
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
-            _sensitivity.Object,
-            _targetRange.Object,
-            new BolusWizardService(),
+            new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             TimeProvider.System,
             Options.Create(new DbSizeOptions())
@@ -644,9 +638,7 @@ public class PropertiesServiceTests
             Mock.Of<IAr2Service>(),
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
-            _sensitivity.Object,
-            _targetRange.Object,
-            new BolusWizardService(),
+            new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             TimeProvider.System,
             Options.Create(new DbSizeOptions())
@@ -903,7 +895,7 @@ public class PropertiesServiceTests
         bwp.GetProperty("outcomeDisplay").GetDouble().Should().Be(-270);
         var adjustment = bwp.GetProperty("tempBasalAdjustment");
         adjustment.GetProperty("thirtymin").GetInt32().Should().Be(-640, "the profile's total basal is 1 U/h");
-        adjustment.GetProperty("1hour").GetInt32().Should().Be(-270);
+        adjustment.GetProperty("onehour").GetInt32().Should().Be(-270);
     }
 
     [Fact]
@@ -953,9 +945,7 @@ public class PropertiesServiceTests
             Mock.Of<IAr2Service>(),
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
-            _sensitivity.Object,
-            _targetRange.Object,
-            new BolusWizardService(),
+            new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             openAps.Object,
             TimeProvider.System,
             Options.Create(new DbSizeOptions())
@@ -1040,9 +1030,7 @@ public class PropertiesServiceTests
             Mock.Of<IAr2Service>(),
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
-            _sensitivity.Object,
-            _targetRange.Object,
-            new BolusWizardService(),
+            new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             new FakeTimeProvider(now),
             Options.Create(new DbSizeOptions())
@@ -1610,9 +1598,7 @@ public class PropertiesServiceTests
             Mock.Of<IAr2Service>(),
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
-            _sensitivity.Object,
-            _targetRange.Object,
-            new BolusWizardService(),
+            new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             new FakeTimeProvider(now),
             Options.Create(new DbSizeOptions())

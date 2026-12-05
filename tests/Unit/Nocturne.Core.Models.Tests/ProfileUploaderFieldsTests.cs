@@ -23,6 +23,19 @@ public class ProfileUploaderFieldsTests
     }
 
     [Fact]
+    public void A_date_is_served_as_it_was_sent_after_the_record_is_read_back()
+    {
+        var profile = JsonSerializer.Deserialize<Profile>("""{"defaultProfile":"Default","date":1764759600123}""")!;
+        var kept = ProfileUploaderFields.Keep(null, profile);
+        var readBack = JsonSerializer.Deserialize<Dictionary<string, object?>>(JsonSerializer.Serialize(kept));
+
+        var served = new Profile();
+        ProfileUploaderFields.Restore(served, readBack);
+
+        JsonSerializer.SerializeToElement(served).GetProperty("date").GetRawText().Should().Be("1764759600123");
+    }
+
+    [Fact]
     public void A_profile_sent_without_an_NSCLIENT_ID_serves_none()
     {
         var served = new Profile();

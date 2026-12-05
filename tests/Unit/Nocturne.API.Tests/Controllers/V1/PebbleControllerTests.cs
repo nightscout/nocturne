@@ -2,9 +2,12 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Controllers.V1;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.BolusWizard;
 using Nocturne.API.Services.Identity;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -25,6 +28,9 @@ public class PebbleControllerTests
     private readonly Mock<ITenantService> _tenants = new();
     private readonly Mock<IIobCobReader> _iobCob = new();
     private readonly Mock<IUploaderSnapshotRepository> _uploaders = new();
+    private readonly Mock<ITherapySettingsResolver> _therapySettings = new();
+    private readonly Mock<ISensitivityResolver> _sensitivity = new();
+    private readonly Mock<ITargetRangeResolver> _targetRange = new();
     private List<UploaderSnapshot> _uploaderSnapshotsNewestFirst = [];
     private int _requestedSgvCount;
     private int _requestedCalCount;
@@ -54,6 +60,9 @@ public class PebbleControllerTests
             _iobCob.Object,
             _uploaders.Object,
             new TenantGlucoseUnits(tenantAccessor, _appearance.Object, _tenants.Object),
+            new BolusWizardPreviewReader(
+                _therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
+            new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(Now)),
             Mock.Of<ILogger<PebbleController>>()
         )
         {
@@ -168,7 +177,113 @@ public class PebbleControllerTests
 
         var bg = FirstBg(await Get(controller));
 
-        bg.GetProperty("battery").ValueKind.Should().Be(JsonValueKind.Null);
+        bg.TryGetProperty("battery", out _).Should().BeFalse();
+    }
+
+    private void GivenATherapyProfile(double sensitivity, double low, double high)
+    {
+        _therapySettings.Setup(t => t.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _sensitivity
+            .Setup(r => r.FindSensitivityAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(sensitivity);
+        _targetRange
+            .Setup(r => r.FindBGTargetRangeAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((low, high));
+    }
+
+    private void GivenIob(double iob) =>
+        _iobCob
+            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IobCobReading(
+                new IobResult { Iob = iob }, null, new IobCobInputs([], [], [], PumpSuspensions.None)));
+
+    [Fact]
+    public async Task WhenTheTherapyProfileCannotBeRead_TheGlucoseStillReturnsWithoutBwp()
+    {
+        GivenIob(1.0);
+        _therapySettings
+            .Setup(t => t.HasDataAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException());
+        var controller = NewController("mg/dl", Sgv(200, 0));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.GetProperty("sgv").GetString().Should().Be("200");
+        bg.TryGetProperty("bwp", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task WithNoReadings_TheResponseHasNoBgs()
+    {
+        var controller = NewController("mg/dl");
+
+        var response = await Get(controller);
+
+        response.Bgs.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task WithNoTherapyProfile_BwpAndBwpoAreLeftOffNotNull()
+    {
+        GivenIob(1.0);
+        var controller = NewController("mg/dl", Sgv(200, 0));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.TryGetProperty("bwp", out _).Should().BeFalse();
+        bg.TryGetProperty("bwpo", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task WithAnUnknownIob_BwpAndBwpoAreLeftOff()
+    {
+        GivenATherapyProfile(50, 100, 120);
+        var controller = NewController("mg/dl", Sgv(200, 0));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.TryGetProperty("bwp", out _).Should().BeFalse();
+        bg.TryGetProperty("bwpo", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task WithAStaleReading_BwpAndBwpoAreLeftOff()
+    {
+        GivenATherapyProfile(50, 100, 120);
+        GivenIob(1.0);
+        var controller = NewController("mg/dl", Sgv(200, 16));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.TryGetProperty("bwp", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AboveTarget_BwpIsTheBolusToReachTheHighTarget_AndBwpoTheOutcomeInMgdl()
+    {
+        // 200 - 1.0 * 50 = 150, 30 above the high target of 120: 30 / 50 = 0.6 U.
+        GivenATherapyProfile(50, 100, 120);
+        GivenIob(1.0);
+        var controller = NewController("mg/dl", Sgv(200, 0));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.GetProperty("bwp").GetString().Should().Be("0.60");
+        bg.GetProperty("bwpo").GetDouble().Should().Be(150);
+    }
+
+    [Fact]
+    public async Task BelowTarget_BwpIsNegative_AndBwpoFollowsTheRequestedMmolUnits()
+    {
+        // 120 - 2.0 * 50 = 20, 80 below the low target of 100: -80 / 50 = -1.6 U; 20 mg/dL is 1.1 mmol/L.
+        GivenATherapyProfile(50, 100, 120);
+        GivenIob(2.0);
+        var controller = NewController("mg/dl", Sgv(120, 0));
+
+        var bg = FirstBg(await Get(controller, units: "mmol"));
+
+        bg.GetProperty("bwp").GetString().Should().Be("-1.60");
+        bg.GetProperty("bwpo").GetDouble().Should().Be(1.1);
     }
 
     [Fact]
