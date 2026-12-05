@@ -1243,11 +1243,9 @@ msgstr "No hay ninguna condición configurada"
 msgid "{0} minutes"
 msgstr "{0} minutos"
 
-#. 0: source.readingCount; 1: source.readingCount === 1 ? "" \\: "s"
-#: src/lib/components/patient/PatientDeviceManager.svelte
 #, python-brace-format
-msgid "{0} reading{1}"
-msgstr "{0} lectura{1}"
+#~ msgid "{0} reading{1}"
+#~ msgstr "{0} lectura{1}"
 
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
@@ -4642,13 +4640,9 @@ msgstr "Ninguna comida coincide con los filtros actuales."
 msgid "Insulin"
 msgstr "Insulina"
 
-#. 0: recentMeals.length; 1: recentMeals.length !== 1 ? "s" \\: ""
-#. 0: day.meals.length; 1: day.meals.length !== 1 ? "s" \\: ""
-#: src/lib/components/dashboard/widgets/MealsWidget.svelte
-#: src/lib/components/meals/MealsTable.svelte
 #, python-brace-format
-msgid "{0} meal{1}"
-msgstr "{0} comida{1}"
+#~ msgid "{0} meal{1}"
+#~ msgstr "{0} comida{1}"
 
 #: src/lib/components/meals/MealsTable.svelte
 msgid "Attributed"
@@ -5188,11 +5182,9 @@ msgstr "Creando..."
 #~ msgid "Create Profile"
 #~ msgstr "Crear perfil"
 
-#. 0: member.directPermissions.length; 1: member .directPermissions.length !== 1 ? "s" \\: ""
-#: src/lib/components/members/MemberCard.svelte
 #, python-brace-format
-msgid "{0} direct permission{1}"
-msgstr "{0} permiso{1} de acceso directo"
+#~ msgid "{0} direct permission{1}"
+#~ msgstr "{0} permiso{1} de acceso directo"
 
 #: src/lib/components/members/MemberCard.svelte
 #: src/lib/components/members/MemberCard.svelte
@@ -6142,11 +6134,9 @@ msgstr "Ir al final"
 msgid "No scheduled basal rate data"
 msgstr "No hay datos de tasa basal programada"
 
-#. 0: info.lastChangedAt ? formatNumericDate(new Date(info.lastChangedAt)) \\: 'during period'; 1: info.changeCount; 2: info.changeCount === 1 ? '' \\: 's'
-#: src/lib/components/reports/ScheduleFooter.svelte
 #, python-brace-format
-msgid "Changed {0} ({1} change{2} during this period)"
-msgstr "Cambió {0} ({1} cambio{2} durante este periodo)"
+#~ msgid "Changed {0} ({1} change{2} during this period)"
+#~ msgstr "Cambió {0} ({1} cambio{2} durante este periodo)"
 
 #~ msgid "Correction Range"
 #~ msgstr "Intervalo de corrección"
@@ -6558,11 +6548,9 @@ msgstr "Mínimo: {0}"
 msgid "Maximum: {0}"
 msgstr "Máximo: {0}"
 
-#. 0: advancedGroup.properties.length
-#: src/lib/components/settings/ConnectorConfigForm.svelte
 #, python-brace-format
-msgid "{0} settings"
-msgstr "Ajustes de {0}"
+#~ msgid "{0} settings"
+#~ msgstr "Ajustes de {0}"
 
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 msgid "<0/> Credentials"
@@ -6661,10 +6649,8 @@ msgstr "Todavía no se han subido sonidos personalizados"
 #~ msgstr "<0/> Inactivo"
 
 #. 0: formatNumber(lane.migrated)
-#. 0: rejectedCount
 #. 0: formatNumber(allRows.length)
 #: src/lib/components/migration/CollectionLanes.svelte
-#: src/routes/(authenticated)/reports/data-quality/+page.svelte
 #: src/routes/(authenticated)/reports/treatments/+page.svelte
 #, python-brace-format
 msgid "{0} records"
@@ -7474,11 +7460,9 @@ msgstr "★ Favorito"
 msgid "· {0}h lifespan"
 msgstr "· {0} h de duración"
 
-#. 0: def.notificationThresholds.length; 1: def .notificationThresholds.length > 1 ? "s" \\: ""
-#: src/lib/components/trackers/TrackerDefinitionsTab.svelte
 #, python-brace-format
-msgid "· {0} threshold{1}"
-msgstr "· {0} umbral{1}"
+#~ msgid "· {0} threshold{1}"
+#~ msgstr "· {0} umbral{1}"
 
 #: src/lib/components/trackers/TrackerDefinitionsTab.svelte
 msgid "<0/> Start"
@@ -7661,11 +7645,9 @@ msgstr "Limpiar"
 msgid "<0/> Columns"
 msgstr "<0/> Columnas"
 
-#. 0: selectedCount; 1: selectedCount !== 1 ? "s" \\: ""
-#: src/lib/components/treatments/DataTableToolbar.svelte
 #, python-brace-format
-msgid "{0} record{1} selected"
-msgstr "{0} registro{1} seleccionado"
+#~ msgid "{0} record{1} selected"
+#~ msgstr "{0} registro{1} seleccionado"
 
 #~ msgid "<0/> Delete Selected"
 #~ msgstr "<0/> Eliminar seleccionados"
@@ -8226,13 +8208,9 @@ msgstr "Intentar de nuevo"
 #~ msgid "No foods yet — add one to get started"
 #~ msgstr "Todavía no hay alimentos — añade uno para empezar"
 
-#. 0: picked.length
-#. 0: state.foods.length
-#: src/lib/components/reports/loop-analysis/EventCohortBuilder.svelte
-#: src/routes/(authenticated)/food/+page.svelte
 #, python-brace-format
-msgid "{0} foods"
-msgstr "{0} alimentos"
+#~ msgid "{0} foods"
+#~ msgstr "{0} alimentos"
 
 #: src/routes/(authenticated)/food/+page.svelte
 msgid "<0/> Export"
@@ -8249,11 +8227,9 @@ msgstr "<0/> Importar CSV"
 msgid "<0/> Add food"
 msgstr "<0/> Añadir alimento"
 
-#. 0: state.foods.length
-#: src/routes/(authenticated)/food/+page.svelte
 #, python-brace-format
-msgid "Search {0} foods..."
-msgstr "Buscar en {0} alimentos..."
+#~ msgid "Search {0} foods..."
+#~ msgstr "Buscar en {0} alimentos..."
 
 #: src/lib/components/meals/MealsFilterBar.svelte
 #: src/routes/(authenticated)/food/+page.svelte
@@ -8453,11 +8429,9 @@ msgstr "por {0} {1}"
 #~ msgid "{0} kcal"
 #~ msgstr "{0} kcal"
 
-#. 0: attributionCount; 1: 'treatment' + (attributionCount === 1 ? '' \\: 's')
-#: src/routes/(authenticated)/food/InlineEditor.svelte
 #, python-brace-format
-msgid "Used in {0} {1}."
-msgstr "Usado en {0} {1}."
+#~ msgid "Used in {0} {1}."
+#~ msgstr "Usado en {0} {1}."
 
 #: src/routes/(authenticated)/food/InlineEditor.svelte
 msgid "Delete <0/>? <1/>"
@@ -9662,17 +9636,13 @@ msgstr "Variabilidad:"
 msgid "<0/> {0} ({1}% CV)"
 msgstr "<0/> {0} ({1}% CV)"
 
-#. 0: basic.count
 #. 0: formatNumber(totalReadings)
 #. 0: side.window.readings
 #. 0: formatNumber(readingCount)
-#. 0: readings.length
 #. 0: formatNumber(readingCount)
-#: src/lib/components/dashboard/widgets/DailySummaryWidget.svelte
 #: src/lib/components/dashboard/widgets/TirChartWidget.svelte
 #: src/lib/components/therapy-timeline/ChangeDetail.svelte
 #: src/routes/(authenticated)/reports/+page.svelte
-#: src/routes/(authenticated)/reports/battery/+page.svelte
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 #, python-brace-format
 msgid "{0} readings"
@@ -10092,11 +10062,9 @@ msgstr "No en este dispositivo"
 msgid "Blocked on this device"
 msgstr "Bloqueado en este dispositivo"
 
-#. 0: categoryTotal
-#: src/lib/components/tools/packing/supply-category.svelte
 #, python-brace-format
-msgid "{0} items"
-msgstr "{0} elementos"
+#~ msgid "{0} items"
+#~ msgstr "{0} elementos"
 
 #~ msgid "<0/> Snooze Settings"
 #~ msgstr "<0/> Ajustes de posposición"
@@ -11034,11 +11002,9 @@ msgstr "Descartado"
 #~ msgid "{0} events"
 #~ msgstr ""
 
-#. 0: pendingCount; 1: pendingCount !== 1 ? 's' \\: ''
-#: src/routes/(authenticated)/reports/data-quality/+page.svelte
 #, python-brace-format
-msgid "You have {0} item{1} waiting for review"
-msgstr "Tienes {0} elemento{1} pendiente de revisión"
+#~ msgid "You have {0} item{1} waiting for review"
+#~ msgstr "Tienes {0} elemento{1} pendiente de revisión"
 
 #~ msgid "Review detected compression lows to improve your statistics accuracy"
 #~ msgstr ""
@@ -11287,11 +11253,9 @@ msgstr "Informe generado: {0}"
 #~ msgid "Tight Range"
 #~ msgstr "Rango estrecho"
 
-#. 0: dateRangeDisplay; 1: overallStats.totalReadings
-#: src/routes/(authenticated)/reports/glucose-distribution/+page.svelte
 #, python-brace-format
-msgid "{0} • {1} readings"
-msgstr "{0} • {1} lecturas"
+#~ msgid "{0} • {1} readings"
+#~ msgstr "{0} • {1} lecturas"
 
 #~ msgid "Distribution Chart"
 #~ msgstr "Gráfico de distribución"
@@ -11880,11 +11844,9 @@ msgstr "No se pudo eliminar"
 #~ msgid "Delete {0} Records"
 #~ msgstr "Eliminar {0} registros"
 
-#. 0: rowsToDelete.length; 1: rowsToDelete.length !== 1 ? "s" \\: ""
-#: src/routes/(authenticated)/reports/treatments/+page.svelte
 #, python-brace-format
-msgid "Are you sure you want to delete {0} selected record{1}? This action cannot be undone."
-msgstr "¿Seguro que quieres eliminar {0} registro{1}? Esta acción no se puede deshacer."
+#~ msgid "Are you sure you want to delete {0} selected record{1}? This action cannot be undone."
+#~ msgstr "¿Seguro que quieres eliminar {0} registro{1}? Esta acción no se puede deshacer."
 
 #~ msgid "Selected Records"
 #~ msgstr "Registros seleccionados"
@@ -11899,11 +11861,9 @@ msgstr "... y {0} registros más"
 msgid "Failed to delete records"
 msgstr "No se pudieron eliminar los registros"
 
-#. 0: rowsToDelete.length; 1: rowsToDelete.length !== 1 ? "s" \\: ""
-#: src/routes/(authenticated)/reports/treatments/+page.svelte
 #, python-brace-format
-msgid "Delete {0} Record{1}"
-msgstr "Eliminar {0} registro{1}"
+#~ msgid "Delete {0} Record{1}"
+#~ msgstr "Eliminar {0} registro{1}"
 
 #: src/routes/(authenticated)/settings/access-requests/+page.svelte
 msgid "Access request approved."
@@ -12330,11 +12290,9 @@ msgstr "Valores predeterminados según la fuente de subida del cliente"
 msgid "No source rules configured. All uploads use the default processing."
 msgstr "No hay reglas de fuente configuradas. Todas las subidas utilizan el procesamiento predeterminado."
 
-#. 0: sourceDefaults.length; 1: sourceDefaults.length === 1 ? '' \\: 's'
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
 #, python-brace-format
-msgid "{0} rule{1} configured"
-msgstr "{0} regla{1} configurada"
+#~ msgid "{0} rule{1} configured"
+#~ msgstr "{0} regla{1} configurada"
 
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Configure"
@@ -12698,11 +12656,9 @@ msgstr "Comparaciones"
 #~ msgid "Recommendation on whether it is safe to stop using your Nightscout instance"
 #~ msgstr "Recomendación sobre si es seguro dejar de utilizar tu instancia de Nightscout"
 
-#. 0: status.recommendation.stabilityDaysRemaining; 1: status.recommendation.stabilityDaysRemaining === 1 ? "day" \\: "days"
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 #, python-brace-format
-msgid "{0} stability {1} remaining"
-msgstr "Quedan {0} de estabilidad {1}"
+#~ msgid "{0} stability {1} remaining"
+#~ msgstr "Quedan {0} de estabilidad {1}"
 
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Blockers"
@@ -12895,19 +12851,13 @@ msgstr "Rol eliminado correctamente."
 msgid "<0/> Edit"
 msgstr "<0/> Editar"
 
-#. 0: role.permissions?.length ?? 0; 1: (role.permissions?.length ?? 0) !== 1 ? "s" \\: ""
-#: src/lib/components/members/RolesSection.svelte
 #, python-brace-format
-msgid "{0} permission{1}"
-msgstr "{0} permiso{1}"
+#~ msgid "{0} permission{1}"
+#~ msgstr "{0} permiso{1}"
 
-#. 0: role.memberCount ?? 0; 1: (role.memberCount ?? 0) !== 1 ? "s" \\: ""
-#. 0: memberCount; 1: memberCount !== 1 ? "s" \\: ""
-#: src/lib/components/members/RolesSection.svelte
-#: src/routes/(authenticated)/settings/members/+page.svelte
 #, python-brace-format
-msgid "<0/> {0} member{1}"
-msgstr "<0/> {0} miembro{1}"
+#~ msgid "<0/> {0} member{1}"
+#~ msgstr "<0/> {0} miembro{1}"
 
 #~ msgid "No roles configured. Create a role to get started."
 #~ msgstr "No hay roles configurados. Crea un rol para empezar."
@@ -13163,11 +13113,9 @@ msgstr "Gestiona los ajustes de tu perfil de terapia de diabetes"
 msgid "Your therapy settings and insulin parameters"
 msgstr "Tus ajustes de terapia y parámetros de insulina"
 
-#. 0: profileNames.length; 1: profileNames.length !== 1 ? "s" \\: ""
-#: src/routes/(authenticated)/settings/profile/+page.svelte
 #, python-brace-format
-msgid "<0/> {0} profile{1}"
-msgstr "<0/> {0} perfil{1}"
+#~ msgid "<0/> {0} profile{1}"
+#~ msgstr "<0/> {0} perfil{1}"
 
 #~ msgid "No Profile Found"
 #~ msgstr "No se encontró ningún perfil"
@@ -13284,11 +13232,9 @@ msgstr "Viaje"
 msgid "Your 14-day average insulin use is <0>~{0}u/day</0>."
 msgstr "Tu uso medio de insulina de los últimos 14 días es de <0>~{0} U/día</0>."
 
-#. 0: totalItems
-#: src/routes/(authenticated)/tools/packing/+page.svelte
 #, python-brace-format
-msgid "{0} items across your selected supplies"
-msgstr "{0} elementos entre los suministros seleccionados"
+#~ msgid "{0} items across your selected supplies"
+#~ msgstr "{0} elementos entre los suministros seleccionados"
 
 #: src/routes/(authenticated)/tools/packing/+page.svelte
 msgid "Enable some supplies above to generate your list"
@@ -16599,11 +16545,9 @@ msgstr "<0/> Ver"
 #~ msgid "System roles are managed by Nocturne and can't be changed."
 #~ msgstr "Los roles del sistema los gestiona Nocturne y no se pueden modificar."
 
-#. 0: deleteMemberCount; 1: deleteMemberCount !== 1 ? "s" \\: ""
-#: src/lib/components/members/RolesSection.svelte
 #, python-brace-format
-msgid "This role is currently assigned to {0} member{1}. They will lose any permissions granted by this role."
-msgstr "Este rol está asignado actualmente a {0} miembro{1}. Perderán los permisos concedidos por este rol."
+#~ msgid "This role is currently assigned to {0} member{1}. They will lose any permissions granted by this role."
+#~ msgstr "Este rol está asignado actualmente a {0} miembro{1}. Perderán los permisos concedidos por este rol."
 
 #~ msgid "Introduce yourself to the site owner so they know who you are."
 #~ msgstr "Preséntate al propietario del sitio para que sepa quién eres."
@@ -17008,11 +16952,9 @@ msgstr "{0} min"
 msgid "Browser, screen size, route, and locale are always included. Toggle additional info below:"
 msgstr "El navegador, el tamaño de pantalla, la ruta y la configuración regional siempre se incluyen. Activa información adicional abajo:"
 
-#. 0: food.portions; 1: food.portions !== 1 ? "s" \\: ""
-#: src/lib/components/treatments/FoodEntryDetails.svelte
 #, python-brace-format
-msgid "{0} portion{1}"
-msgstr "{0} porción{1}"
+#~ msgid "{0} portion{1}"
+#~ msgstr "{0} porción{1}"
 
 #~ msgid "Add Record"
 #~ msgstr "Añadir registro"
@@ -18003,13 +17945,9 @@ msgstr "Tiempo hasta el valor mínimo"
 msgid "Insulin in window"
 msgstr "Insulina en la ventana"
 
-#. 0: selectedDataSources.length
-#. 0: otherSources.length
-#: src/lib/components/reports/year-overview/YearOverviewFilters.svelte
-#: src/routes/(authenticated)/settings/connectors/+page.svelte
 #, python-brace-format
-msgid "{0} sources"
-msgstr "{0} fuentes"
+#~ msgid "{0} sources"
+#~ msgstr "{0} fuentes"
 
 #~ msgid "<0/> Basal Insulin"
 #~ msgstr "<0/> Insulina basal"
@@ -18771,11 +18709,9 @@ msgstr "Buscar conectores"
 msgid "{0} coming soon"
 msgstr "{0} próximamente"
 
-#. 0: activeMatches; 1: activeMatches === 1 ? "" \\: "es"
-#: ../portal/src/lib/components/features/ConnectorsDemo.svelte
 #, python-brace-format
-msgid "{0} match{1}"
-msgstr "{0} coincidencia{1}"
+#~ msgid "{0} match{1}"
+#~ msgstr "{0} coincidencia{1}"
 
 #. 0: activeMatches
 #: ../portal/src/lib/components/features/ConnectorsDemo.svelte
@@ -21037,11 +20973,9 @@ msgstr "Samsung"
 msgid "{0} · includes estimated"
 msgstr "{0} · incluye estimados"
 
-#. 0: tirNightsCount; 1: tirNightsCount === 1 ? "" \\: "s"
-#: src/routes/(authenticated)/reports/sleep/+page.svelte
 #, python-brace-format
-msgid "{0} night{1} with CGM"
-msgstr "{0} noche{1} con CGM"
+#~ msgid "{0} night{1} with CGM"
+#~ msgstr "{0} noche{1} con CGM"
 
 #. 0: Math.round(sleepSummary?.coveragePct ?? 0)
 #. 0: Math.round(sleepSummary?.nightsWithHypoPct ?? 0)
@@ -21128,13 +21062,9 @@ msgstr "Elimina las lecturas y tratamientos de ejemplo generados para enseñarte
 msgid "Platform default"
 msgstr "Predeterminado de la plataforma"
 
-#. 0: mutations.length; 1: mutationsTotal
-#. 0: reads.length; 1: readsTotal
-#: src/routes/(authenticated)/settings/audit/+page.svelte
-#: src/routes/(authenticated)/settings/audit/+page.svelte
 #, python-brace-format
-msgid "Showing the {0} most recent of {1} entries in this range. Narrow the dates to see the rest."
-msgstr "Se muestran las {0} entradas más recientes de {1} en este intervalo. Reduce las fechas para ver el resto."
+#~ msgid "Showing the {0} most recent of {1} entries in this range. Narrow the dates to see the rest."
+#~ msgstr "Se muestran las {0} entradas más recientes de {1} en este intervalo. Reduce las fechas para ver el resto."
 
 #: src/routes/(authenticated)/settings/admin/+page.svelte
 msgid "Failed to delete provider."
@@ -21587,11 +21517,9 @@ msgstr "Dentro de {0} {1} o 15%"
 msgid "No paired readings in this range at this tolerance."
 msgstr "No hay lecturas emparejadas en este intervalo con esta tolerancia."
 
-#. 0: comparison.deviceAName; 1: comparison.readingCountA; 2: comparison.unpairedCountA; 3: comparison.deviceBName; 4: comparison.readingCountB; 5: comparison.unpairedCountB
-#: src/routes/(authenticated)/reports/data-quality/cgm-comparison/+page.svelte
 #, python-brace-format
-msgid "{0}: {1} readings, {2} unpaired. {3}: {4} readings, {5} unpaired."
-msgstr "{0}: {1} lecturas, {2} sin emparejar. {3}: {4} lecturas, {5} sin emparejar."
+#~ msgid "{0}: {1} readings, {2} unpaired. {3}: {4} readings, {5} unpaired."
+#~ msgstr "{0}: {1} lecturas, {2} sin emparejar. {3}: {4} lecturas, {5} sin emparejar."
 
 #~ msgid "Each point is one matched pair; the dashed line is where the two read the same value."
 #~ msgstr "Cada punto es un par emparejado; la línea discontinua es donde ambos leen el mismo valor."
@@ -22429,31 +22357,25 @@ msgstr "Guardando…"
 #~ msgid "<0/> Clear drafts"
 #~ msgstr "<0/> Borrar borradores"
 
-#. 0: drafts.size || ""; 1: drafts.size === 1 ? "" \\: "s"
-#: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
 #, python-brace-format
-msgid "<0/> Submit {0} draft{1}"
-msgstr "<0/> Enviar {0} borrador{1}"
+#~ msgid "<0/> Submit {0} draft{1}"
+#~ msgstr "<0/> Enviar {0} borrador{1}"
 
 #: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
 msgid "<0/> Loading catalogs…"
 msgstr "<0/> Cargando catálogos…"
 
-#. 0: submitResult.remaining; 1: submitResult.remaining === 1 ? "" \\: "s"
-#: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
 #, python-brace-format
-msgid "· {0} draft{1} kept"
-msgstr "· {0} borrador{1} conservado"
+#~ msgid "· {0} draft{1} kept"
+#~ msgstr "· {0} borrador{1} conservado"
 
 #: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
 msgid "Contribution submitted"
 msgstr "Contribución enviada"
 
-#. 0: submitResult.applied; 1: submitResult.applied === 1 ? "" \\: "s"
-#: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
 #, python-brace-format
-msgid "{0} translation{1} proposed <0/>"
-msgstr "{0} traducción{1} propuesta <0/>"
+#~ msgid "{0} translation{1} proposed <0/>"
+#~ msgstr "{0} traducción{1} propuesta <0/>"
 
 #: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
 msgid "View the pull request"
@@ -22493,11 +22415,9 @@ msgstr "<0/> Enviar"
 msgid "Clear all drafts?"
 msgstr "¿Borrar todos los borradores?"
 
-#. 0: drafts.size; 1: drafts.size === 1 ? "" \\: "s"; 2: languageLabel
-#: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
 #, python-brace-format
-msgid "All {0} draft{1} for {2} will be deleted. This cannot be undone."
-msgstr "Se eliminarán los {0} borrador{1} de {2}. Esta acción no se puede deshacer."
+#~ msgid "All {0} draft{1} for {2} will be deleted. This cannot be undone."
+#~ msgstr "Se eliminarán los {0} borrador{1} de {2}. Esta acción no se puede deshacer."
 
 #: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
 msgid "Clear drafts"
@@ -23249,11 +23169,9 @@ msgstr "Por encima del rango"
 msgid "· {0} pending"
 msgstr "· {0} pendientes"
 
-#. 0: acceptedCount
-#: src/routes/(authenticated)/reports/data-quality/+page.svelte
 #, python-brace-format
-msgid "{0} events<0/>"
-msgstr "{0} eventos<0/>"
+#~ msgid "{0} events<0/>"
+#~ msgstr "{0} eventos<0/>"
 
 #. 0: committed.b.label
 #: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
@@ -23641,25 +23559,19 @@ msgstr "¿Está funcionando tu tratamiento?"
 #~ msgid "Pump battery trends and longevity"
 #~ msgstr "Tendencias y duración de la batería de la bomba"
 
-#: src/lib/components/shared/SkippedRecordsNote.svelte
-msgid "1 record was not added again because you had deleted it."
-msgstr "1 registro no se volvió a añadir porque lo habías eliminado."
+#~ msgid "1 record was not added again because you had deleted it."
+#~ msgstr "1 registro no se volvió a añadir porque lo habías eliminado."
 
-#. 0: formatNumber(deleted)
-#: src/lib/components/shared/SkippedRecordsNote.svelte
 #, python-brace-format
-msgid "{0} records were not added again because you had deleted them."
-msgstr "{0} registros no se volvieron a añadir porque los habías eliminado."
+#~ msgid "{0} records were not added again because you had deleted them."
+#~ msgstr "{0} registros no se volvieron a añadir porque los habías eliminado."
 
-#: src/lib/components/shared/SkippedRecordsNote.svelte
-msgid "1 record was not added because Nocturne does not store that kind of record."
-msgstr "1 registro no se añadió porque Nocturne no almacena ese tipo de registro."
+#~ msgid "1 record was not added because Nocturne does not store that kind of record."
+#~ msgstr "1 registro no se añadió porque Nocturne no almacena ese tipo de registro."
 
-#. 0: formatNumber(unsupported)
-#: src/lib/components/shared/SkippedRecordsNote.svelte
 #, python-brace-format
-msgid "{0} records were not added because Nocturne does not store that kind of record."
-msgstr "{0} registros no se añadieron porque Nocturne no almacena ese tipo de registro."
+#~ msgid "{0} records were not added because Nocturne does not store that kind of record."
+#~ msgstr "{0} registros no se añadieron porque Nocturne no almacena ese tipo de registro."
 
 #: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
 msgid "Profile time zone"
@@ -25792,11 +25704,9 @@ msgstr "Registros en los últimos {0} días"
 #~ msgid "{0} records in total"
 #~ msgstr "{0} registros en total"
 
-#. 0: formatNumber(stream.totalRecords); 1: windowDays
-#: src/routes/(authenticated)/settings/connectors/+page.svelte
 #, python-brace-format
-msgid "{0} records in the last {1} days"
-msgstr "{0} registros en los últimos {1} días"
+#~ msgid "{0} records in the last {1} days"
+#~ msgstr "{0} registros en los últimos {1} días"
 
 #~ msgid "Unable to load the content"
 #~ msgstr ""
@@ -25813,11 +25723,9 @@ msgstr "{0} registros en los últimos {1} días"
 #~ msgid "There is one way into this account. Add a second passkey, link a sign-in method, or save recovery codes, which are one-time codes you can type in if you lose your device."
 #~ msgstr ""
 
-#. 0: successfulConnectors; 1: totalConnectors
-#: src/lib/components/connectors/ManualSyncDialog.svelte
 #, python-brace-format
-msgid "{0} of {1} connectors synced"
-msgstr "{0} de {1} conectores sincronizados"
+#~ msgid "{0} of {1} connectors synced"
+#~ msgstr "{0} de {1} conectores sincronizados"
 
 #. 0: result.durationMs
 #. 0: ms
@@ -25866,15 +25774,12 @@ msgstr "No está habilitado en este servidor de Nocturne"
 msgid "Not connected"
 msgstr "Sin conectar"
 
-#: src/routes/(authenticated)/settings/connectors/google-health/GoogleHealthSyncProgress.svelte
-msgid "1 Google page read for this data type"
-msgstr "1 página de Google consultada para este tipo de datos"
+#~ msgid "1 Google page read for this data type"
+#~ msgstr "1 página de Google consultada para este tipo de datos"
 
-#. 0: status.syncPagesRead
-#: src/routes/(authenticated)/settings/connectors/google-health/GoogleHealthSyncProgress.svelte
 #, python-brace-format
-msgid "{0} Google pages read for this data type"
-msgstr "{0} páginas de Google consultadas para este tipo de datos"
+#~ msgid "{0} Google pages read for this data type"
+#~ msgstr "{0} páginas de Google consultadas para este tipo de datos"
 
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
 msgid "Connect Google Health first."
@@ -26081,24 +25986,19 @@ msgstr "Necesita revisión"
 #~ msgid "Part of this rule's conditions is malformed, so the rule may not alert as set. Edit its conditions and save it."
 #~ msgstr ""
 
-#. 0: needsReview
-#: src/routes/(authenticated)/alerts/+page.svelte
 #, python-brace-format
-msgid "{0} alert rules need review."
-msgstr "Hay {0} reglas de alerta que necesitan revisión."
+#~ msgid "{0} alert rules need review."
+#~ msgstr "Hay {0} reglas de alerta que necesitan revisión."
 
 #~ msgid "{0} An update changed or turned off rules set up in an older format, or their conditions may not alert as set. They are marked below."
 #~ msgstr ""
 
-#: src/lib/components/shared/SkippedRecordsNote.svelte
-msgid "1 record could not be stored. It is listed under"
-msgstr "No se ha podido guardar 1 registro. Aparece en"
+#~ msgid "1 record could not be stored. It is listed under"
+#~ msgstr "No se ha podido guardar 1 registro. Aparece en"
 
-#. 0: formatNumber(refused)
-#: src/lib/components/shared/SkippedRecordsNote.svelte
 #, python-brace-format
-msgid "{0} records could not be stored. They are listed under"
-msgstr "No se han podido guardar {0} registros. Aparecen en"
+#~ msgid "{0} records could not be stored. They are listed under"
+#~ msgstr "No se han podido guardar {0} registros. Aparecen en"
 
 #~ msgid "Rejected Uploads"
 #~ msgstr ""
@@ -27234,6 +27134,7 @@ msgstr[1] "# días"
 #: src/lib/components/reports/loop-analysis/EventResponseBody.svelte
 #: src/lib/components/reports/loop-analysis/EventResponseBody.svelte
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
+#: src/routes/(authenticated)/reports/data-quality/+page.svelte
 msgid "# event"
 msgid_plural "# events"
 msgstr[0] "# evento"
@@ -27246,8 +27147,14 @@ msgid_plural "# loop cycles"
 msgstr[0] "# ciclo de Loop"
 msgstr[1] "# ciclos de Loop"
 
+#: src/lib/components/dashboard/widgets/DailySummaryWidget.svelte
+#: src/lib/components/patient/PatientDeviceManager.svelte
 #: src/lib/components/reports/loop-analysis/AggregateReadout.svelte
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
+#: src/routes/(authenticated)/reports/battery/+page.svelte
+#: src/routes/(authenticated)/reports/data-quality/cgm-comparison/+page.svelte
+#: src/routes/(authenticated)/reports/data-quality/cgm-comparison/+page.svelte
+#: src/routes/(authenticated)/reports/glucose-distribution/+page.svelte
 msgid "# reading"
 msgid_plural "# readings"
 msgstr[0] "# lectura"
@@ -30376,11 +30283,9 @@ msgstr "Como alternativa, se ha abierto una pestaña nueva con un formulario de 
 msgid "What you expected to happen..."
 msgstr "Qué esperabas que ocurriera..."
 
-#. 0: recentFailureCount; 1: recentFailureCount === 1 ? "request" \\: "requests"
-#: src/lib/components/support/IssueCreatorDialog.svelte
 #, python-brace-format
-msgid "{0} failed {1}: time, status, page and message"
-msgstr "{0} falló {1}: hora, estado, página y mensaje"
+#~ msgid "{0} failed {1}: time, status, page and message"
+#~ msgstr "{0} falló {1}: hora, estado, página y mensaje"
 
 #~ msgid "Your report is filed as a public issue on GitHub. Anything you turn on here is published with it, and anyone can read it. Check the preview before you send."
 #~ msgstr ""
@@ -33492,7 +33397,7 @@ msgstr "Guía de instalación"
 msgid "Configuration guide"
 msgstr "Guía de configuración"
 
-#. 0: needsReview === 1 ? "1 alert rule needs review." \\: `${needsReview} alert rules need review.`
+#. 0: plural(needsReview, [ "# alert rule needs review.", "# alert rules need review.", ])
 #: src/routes/(authenticated)/alerts/+page.svelte
 #, python-brace-format
 msgid "{0} Some rules were created in an older format. An update changed or turned off some of them. For others, the conditions possibly do not alert as set. Each one is marked below."
@@ -36059,11 +35964,9 @@ msgstr "Error al cargar los tratamientos"
 msgid "<0/> Add treatment"
 msgstr "<0/> Añadir tratamiento"
 
-#. 0: rowsToDelete.length
-#: src/routes/(authenticated)/reports/treatments/+page.svelte
 #, python-brace-format
-msgid "Delete {0} records"
-msgstr "Eliminar {0} registros"
+#~ msgid "Delete {0} records"
+#~ msgstr "Eliminar {0} registros"
 
 #: src/routes/(authenticated)/reports/treatments/+page.svelte
 msgid "Selected records"
@@ -38802,29 +38705,23 @@ msgstr "<0/> Abrir en GitHub"
 msgid "Watchtower installs it automatically at about {0}."
 msgstr "Watchtower la instalará automáticamente alrededor de las {0}."
 
-#: src/lib/components/notifications/InstallTiming.svelte
-msgid "Watchtower installs it automatically in the next hour."
-msgstr "Watchtower la instalará automáticamente durante la próxima hora."
+#~ msgid "Watchtower installs it automatically in the next hour."
+#~ msgstr "Watchtower la instalará automáticamente durante la próxima hora."
 
-#. 0: hours
-#: src/lib/components/notifications/InstallTiming.svelte
 #, python-brace-format
-msgid "Watchtower installs it automatically in the next {0} hours."
-msgstr "Watchtower la instalará automáticamente en las próximas {0} horas."
+#~ msgid "Watchtower installs it automatically in the next {0} hours."
+#~ msgstr "Watchtower la instalará automáticamente en las próximas {0} horas."
 
 #: src/lib/components/notifications/InstallTiming.svelte
 msgid "Watchtower installs it automatically."
 msgstr "Watchtower la instalará automáticamente."
 
-#: src/lib/components/notifications/InstallTiming.svelte
-msgid "Watchtower is running. If it installs updates, it installs this one in the next hour."
-msgstr "Watchtower está en ejecución. Si instala actualizaciones, instalará esta durante la próxima hora."
+#~ msgid "Watchtower is running. If it installs updates, it installs this one in the next hour."
+#~ msgstr "Watchtower está en ejecución. Si instala actualizaciones, instalará esta durante la próxima hora."
 
-#. 0: hours
-#: src/lib/components/notifications/InstallTiming.svelte
 #, python-brace-format
-msgid "Watchtower is running. If it installs updates, it installs this one in the next {0} hours."
-msgstr "Watchtower está en ejecución. Si instala actualizaciones, instalará esta en las próximas {0} horas."
+#~ msgid "Watchtower is running. If it installs updates, it installs this one in the next {0} hours."
+#~ msgstr "Watchtower está en ejecución. Si instala actualizaciones, instalará esta en las próximas {0} horas."
 
 #: src/lib/components/notifications/InstallTiming.svelte
 msgid "Watchtower is running. If it installs updates, it installs this one automatically."
@@ -39563,17 +39460,13 @@ msgstr "Cada tarea y cada inquilino tienen una fila. Las filas cuya última ejec
 msgid "No jobs are scheduled."
 msgstr "No hay tareas programadas."
 
-#. 0: jobs.length
-#: src/lib/components/admin/JobsTabContent.svelte
 #, python-brace-format
-msgid "This list shows the first {0} rows only."
-msgstr "Esta lista muestra solo las primeras {0} filas."
+#~ msgid "This list shows the first {0} rows only."
+#~ msgstr "Esta lista muestra solo las primeras {0} filas."
 
-#. 0: jobs.length
-#: src/lib/components/admin/JobsTabContent.svelte
 #, python-brace-format
-msgid "This list shows all {0} rows."
-msgstr "Esta lista muestra las {0} filas."
+#~ msgid "This list shows all {0} rows."
+#~ msgstr "Esta lista muestra las {0} filas."
 
 #: src/lib/components/admin/JobsTabContent.svelte
 msgid "Job"
@@ -40592,15 +40485,12 @@ msgstr "omitido"
 msgid "Complete"
 msgstr "Completado"
 
-#: src/lib/components/migration/CollectionLanes.svelte
-msgid "1 record could not be imported."
-msgstr "No se ha podido importar 1 registro."
+#~ msgid "1 record could not be imported."
+#~ msgstr "No se ha podido importar 1 registro."
 
-#. 0: formatNumber(lane.failed)
-#: src/lib/components/migration/CollectionLanes.svelte
 #, python-brace-format
-msgid "{0} records could not be imported."
-msgstr "No se han podido importar {0} registros."
+#~ msgid "{0} records could not be imported."
+#~ msgstr "No se han podido importar {0} registros."
 
 #: src/lib/components/migration/TimeRemaining.svelte
 msgid "Less than 1 minute remaining"
@@ -41520,15 +41410,12 @@ msgstr "Acceso revocado."
 msgid "<0/> Full access"
 msgstr "<0/> Acceso completo"
 
-#: src/lib/components/connectors/ConnectionDetailDialog.svelte
-msgid "1 permission"
-msgstr "1 permiso"
+#~ msgid "1 permission"
+#~ msgstr "1 permiso"
 
-#. 0: scopes.length
-#: src/lib/components/connectors/ConnectionDetailDialog.svelte
 #, python-brace-format
-msgid "{0} permissions"
-msgstr "{0} permisos"
+#~ msgid "{0} permissions"
+#~ msgstr "{0} permisos"
 
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
 msgid "No permissions"
@@ -41582,15 +41469,12 @@ msgstr "<0/> Revocado"
 msgid "Belongs to another member"
 msgstr "Pertenece a otro miembro"
 
-#: src/lib/components/connectors/ConnectionDetailDialog.svelte
-msgid "Nocturne also removes its 1 paired device, and the device stops receiving alerts."
-msgstr "Nocturne también elimina su dispositivo vinculado y este deja de recibir alertas."
+#~ msgid "Nocturne also removes its 1 paired device, and the device stops receiving alerts."
+#~ msgstr "Nocturne también elimina su dispositivo vinculado y este deja de recibir alertas."
 
-#. 0: credential.deviceCount
-#: src/lib/components/connectors/ConnectionDetailDialog.svelte
 #, python-brace-format
-msgid "Nocturne also removes its {0} paired devices, and they stop receiving alerts."
-msgstr "Nocturne también elimina sus {0} dispositivos vinculados y estos dejan de recibir alertas."
+#~ msgid "Nocturne also removes its {0} paired devices, and they stop receiving alerts."
+#~ msgstr "Nocturne también elimina sus {0} dispositivos vinculados y estos dejan de recibir alertas."
 
 #. 0: name
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
@@ -41655,17 +41539,13 @@ msgstr "Sincronizar datos recientes"
 msgid "Sync a date range"
 msgstr "Sincronizar un intervalo de fechas"
 
-#. 0: name
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 #, python-brace-format
-msgid "Deleted 1 record from {0}"
-msgstr "Se ha eliminado 1 registro de {0}"
+#~ msgid "Deleted 1 record from {0}"
+#~ msgstr "Se ha eliminado 1 registro de {0}"
 
-#. 0: formatNumber(result.totalDeleted); 1: name
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 #, python-brace-format
-msgid "Deleted {0} records from {1}"
-msgstr "Se han eliminado {0} registros de {1}"
+#~ msgid "Deleted {0} records from {1}"
+#~ msgstr "Se han eliminado {0} registros de {1}"
 
 #: src/lib/components/connectors/DataSourceManageDialog.svelte
 msgid "Records in the last 24 hours"
@@ -41787,9 +41667,8 @@ msgstr "Otras fuentes"
 msgid "Records in the last {0} days that no connection wrote."
 msgstr "Registros de los últimos {0} días que no ha enviado ninguna conexión."
 
-#: src/routes/(authenticated)/settings/connectors/+page.svelte
-msgid "1 source"
-msgstr "1 fuente"
+#~ msgid "1 source"
+#~ msgstr "1 fuente"
 
 #: src/routes/(authenticated)/settings/connectors/+page.svelte
 msgid "A connection also sends records under this name."
@@ -43821,23 +43700,17 @@ msgstr "{0}: se muestra todo el intervalo. Estas variables no permiten excluir f
 #~ msgid "{0} of {1} days."
 #~ msgstr "{0} de {1} días."
 
-#: src/lib/components/reports/custom/workspace/DayGroups.svelte
-msgid "One day is only partly in the range and is in neither group."
-msgstr "Un día solo está parcialmente dentro del intervalo y no se incluye en ningún grupo."
+#~ msgid "One day is only partly in the range and is in neither group."
+#~ msgstr "Un día solo está parcialmente dentro del intervalo y no se incluye en ningún grupo."
 
-#. 0: days.partial
-#: src/lib/components/reports/custom/workspace/DayGroups.svelte
-msgid "{0} days are only partly in the range and are in neither group."
-msgstr "Hay {0} días que solo están parcialmente dentro del intervalo y no se incluyen en ningún grupo."
+#~ msgid "{0} days are only partly in the range and are in neither group."
+#~ msgstr "Hay {0} días que solo están parcialmente dentro del intervalo y no se incluyen en ningún grupo."
 
-#: src/lib/components/reports/custom/workspace/DayGroups.svelte
-msgid "One day is before the history your access reads."
-msgstr "Hay un día anterior al historial al que tienes acceso."
+#~ msgid "One day is before the history your access reads."
+#~ msgstr "Hay un día anterior al historial al que tienes acceso."
 
-#. 0: days.undecided
-#: src/lib/components/reports/custom/workspace/DayGroups.svelte
-msgid "{0} days are before the history your access reads."
-msgstr "Hay {0} días anteriores al historial al que tienes acceso."
+#~ msgid "{0} days are before the history your access reads."
+#~ msgstr "Hay {0} días anteriores al historial al que tienes acceso."
 
 #: src/lib/components/reports/custom/workspace/DayGroups.svelte
 msgid "Weekday"
@@ -44456,22 +44329,18 @@ msgstr "Nombre, abreviatura o tipo de datos"
 msgid "Search signals"
 msgstr "Buscar variables"
 
-#. 0: found.length
-#: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
-msgid "{0} signals found."
-msgstr "Variables encontradas: {0}."
+#~ msgid "{0} signals found."
+#~ msgstr "Variables encontradas: {0}."
 
-#. 0: need.signals.length
-#: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
-msgid "{0} signals need"
-msgstr "Requisitos de {0} variables"
+#~ msgid "{0} signals need"
+#~ msgstr "Requisitos de {0} variables"
 
 #. 0: rangeLabel(need.preset.id)
 #: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
 msgid "Use {0}"
 msgstr "Usar {0}"
 
-#. 0: need.signals.length === 1 ? "1 signal needs" \\: `${need.signals.length} signals need`; 1: wholeDaysText(need.hours)
+#. 0: plural(need.signals.length, ["# signal needs", "# signals need"]); 1: wholeDaysText(need.hours)
 #: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
 msgid "{0} {1} or less."
 msgstr "Como máximo {0} {1}."
@@ -46138,10 +46007,8 @@ msgstr "Nocturne descarta los cambios sin guardar, incluidos los de este navegad
 msgid "You will not need a code on this device during that time. Select this only on a device that only you use."
 msgstr "Durante ese tiempo no necesitarás ningún código en este dispositivo. Selecciona esta opción solo si eres la única persona que usa el dispositivo."
 
-#. 0: otherSessionCount; 1: otherSessionCount === 1 ? "other session" \\: "other sessions"
-#: src/lib/components/settings/ActiveSessions.svelte
-msgid "Sign out {0} {1}? This device stays signed in. The other devices will need to sign in again, and Nocturne stops trusting them."
-msgstr "¿Cerrar la sesión en los demás dispositivos ({0} {1})? La sesión de este dispositivo seguirá abierta. Tendrás que volver a iniciar sesión en los demás y Nocturne dejará de confiar en ellos."
+#~ msgid "Sign out {0} {1}? This device stays signed in. The other devices will need to sign in again, and Nocturne stops trusting them."
+#~ msgstr "¿Cerrar la sesión en los demás dispositivos ({0} {1})? La sesión de este dispositivo seguirá abierta. Tendrás que volver a iniciar sesión en los demás y Nocturne dejará de confiar en ellos."
 
 #: src/lib/components/settings/TrustedDevices.svelte
 msgid "Device removed."
@@ -48194,15 +48061,11 @@ msgstr "Este canal dejará de enviar alertas el {0}."
 msgid "This channel does not send."
 msgstr "Este canal no envía alertas."
 
-#. 0: count
-#: src/lib/components/alerts/channelState.svelte.ts
-msgid "{0} channel is not sending."
-msgstr "{0} canal no está enviando alertas."
+#~ msgid "{0} channel is not sending."
+#~ msgstr "{0} canal no está enviando alertas."
 
-#. 0: count
-#: src/lib/components/alerts/channelState.svelte.ts
-msgid "{0} channels are not sending."
-msgstr "{0} canales no están enviando alertas."
+#~ msgid "{0} channels are not sending."
+#~ msgstr "{0} canales no están enviando alertas."
 
 #~ msgid "A channel would not send."
 #~ msgstr ""
@@ -49056,90 +48919,58 @@ msgstr "{0} retiró el acceso a un equipo que se ha eliminado."
 msgid "{0} gave the team {1} access. The detail is no longer stored."
 msgstr "{0} concedió acceso al equipo {1}. Ya no se conserva el detalle."
 
-#. 0: actor; 1: entry.team.name; 2: teamRoles; 3: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave the team {1} access with the role {2} to the last 24 hours only, until {3}."
-msgstr "{0} concedió al equipo {1} el rol {2}, con acceso solo a las últimas 24 horas hasta el {3}."
+#~ msgid "{0} gave the team {1} access with the role {2} to the last 24 hours only, until {3}."
+#~ msgstr "{0} concedió al equipo {1} el rol {2}, con acceso solo a las últimas 24 horas hasta el {3}."
 
-#. 0: actor; 1: entry.team.name; 2: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave the team {1} access with the role {2} to the last 24 hours only."
-msgstr "{0} concedió al equipo {1} el rol {2}, con acceso solo a las últimas 24 horas."
+#~ msgid "{0} gave the team {1} access with the role {2} to the last 24 hours only."
+#~ msgstr "{0} concedió al equipo {1} el rol {2}, con acceso solo a las últimas 24 horas."
 
-#. 0: actor; 1: entry.team.name; 2: teamRoles; 3: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave the team {1} access with the role {2} until {3}."
-msgstr "{0} concedió al equipo {1} acceso con el rol {2} hasta el {3}."
+#~ msgid "{0} gave the team {1} access with the role {2} until {3}."
+#~ msgstr "{0} concedió al equipo {1} acceso con el rol {2} hasta el {3}."
 
-#. 0: actor; 1: entry.team.name; 2: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave the team {1} access with the role {2}."
-msgstr "{0} concedió al equipo {1} acceso con el rol {2}."
+#~ msgid "{0} gave the team {1} access with the role {2}."
+#~ msgstr "{0} concedió al equipo {1} acceso con el rol {2}."
 
-#. 0: actor; 1: entry.team.name; 2: teamRoles; 3: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave the team {1} access with the roles {2} to the last 24 hours only, until {3}."
-msgstr "{0} concedió al equipo {1} los roles {2}, con acceso solo a las últimas 24 horas hasta el {3}."
+#~ msgid "{0} gave the team {1} access with the roles {2} to the last 24 hours only, until {3}."
+#~ msgstr "{0} concedió al equipo {1} los roles {2}, con acceso solo a las últimas 24 horas hasta el {3}."
 
-#. 0: actor; 1: entry.team.name; 2: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave the team {1} access with the roles {2} to the last 24 hours only."
-msgstr "{0} concedió al equipo {1} los roles {2}, con acceso solo a las últimas 24 horas."
+#~ msgid "{0} gave the team {1} access with the roles {2} to the last 24 hours only."
+#~ msgstr "{0} concedió al equipo {1} los roles {2}, con acceso solo a las últimas 24 horas."
 
-#. 0: actor; 1: entry.team.name; 2: teamRoles; 3: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave the team {1} access with the roles {2} until {3}."
-msgstr "{0} concedió al equipo {1} acceso con los roles {2} hasta el {3}."
+#~ msgid "{0} gave the team {1} access with the roles {2} until {3}."
+#~ msgstr "{0} concedió al equipo {1} acceso con los roles {2} hasta el {3}."
 
-#. 0: actor; 1: entry.team.name; 2: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave the team {1} access with the roles {2}."
-msgstr "{0} concedió al equipo {1} acceso con los roles {2}."
+#~ msgid "{0} gave the team {1} access with the roles {2}."
+#~ msgstr "{0} concedió al equipo {1} acceso con los roles {2}."
 
 #. 0: actor
 #: src/lib/components/members/MemberHistoryEntryRow.svelte
 msgid "{0} gave a team that was deleted access. The detail is no longer stored."
 msgstr "{0} concedió acceso a un equipo que se ha eliminado. Ya no se conserva el detalle."
 
-#. 0: actor; 1: teamRoles; 2: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave a team that was deleted access with the role {1} to the last 24 hours only, until {2}."
-msgstr "{0} concedió a un equipo que se ha eliminado el rol {1}, con acceso solo a las últimas 24 horas hasta el {2}."
+#~ msgid "{0} gave a team that was deleted access with the role {1} to the last 24 hours only, until {2}."
+#~ msgstr "{0} concedió a un equipo que se ha eliminado el rol {1}, con acceso solo a las últimas 24 horas hasta el {2}."
 
-#. 0: actor; 1: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave a team that was deleted access with the role {1} to the last 24 hours only."
-msgstr "{0} concedió a un equipo que se ha eliminado el rol {1}, con acceso solo a las últimas 24 horas."
+#~ msgid "{0} gave a team that was deleted access with the role {1} to the last 24 hours only."
+#~ msgstr "{0} concedió a un equipo que se ha eliminado el rol {1}, con acceso solo a las últimas 24 horas."
 
-#. 0: actor; 1: teamRoles; 2: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave a team that was deleted access with the role {1} until {2}."
-msgstr "{0} concedió a un equipo que se ha eliminado acceso con el rol {1} hasta el {2}."
+#~ msgid "{0} gave a team that was deleted access with the role {1} until {2}."
+#~ msgstr "{0} concedió a un equipo que se ha eliminado acceso con el rol {1} hasta el {2}."
 
-#. 0: actor; 1: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave a team that was deleted access with the role {1}."
-msgstr "{0} concedió a un equipo que se ha eliminado acceso con el rol {1}."
+#~ msgid "{0} gave a team that was deleted access with the role {1}."
+#~ msgstr "{0} concedió a un equipo que se ha eliminado acceso con el rol {1}."
 
-#. 0: actor; 1: teamRoles; 2: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave a team that was deleted access with the roles {1} to the last 24 hours only, until {2}."
-msgstr "{0} concedió a un equipo que se ha eliminado los roles {1}, con acceso solo a las últimas 24 horas hasta el {2}."
+#~ msgid "{0} gave a team that was deleted access with the roles {1} to the last 24 hours only, until {2}."
+#~ msgstr "{0} concedió a un equipo que se ha eliminado los roles {1}, con acceso solo a las últimas 24 horas hasta el {2}."
 
-#. 0: actor; 1: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave a team that was deleted access with the roles {1} to the last 24 hours only."
-msgstr "{0} concedió a un equipo que se ha eliminado los roles {1}, con acceso solo a las últimas 24 horas."
+#~ msgid "{0} gave a team that was deleted access with the roles {1} to the last 24 hours only."
+#~ msgstr "{0} concedió a un equipo que se ha eliminado los roles {1}, con acceso solo a las últimas 24 horas."
 
-#. 0: actor; 1: teamRoles; 2: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave a team that was deleted access with the roles {1} until {2}."
-msgstr "{0} concedió a un equipo que se ha eliminado acceso con los roles {1} hasta el {2}."
+#~ msgid "{0} gave a team that was deleted access with the roles {1} until {2}."
+#~ msgstr "{0} concedió a un equipo que se ha eliminado acceso con los roles {1} hasta el {2}."
 
-#. 0: actor; 1: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave a team that was deleted access with the roles {1}."
-msgstr "{0} concedió a un equipo que se ha eliminado acceso con los roles {1}."
+#~ msgid "{0} gave a team that was deleted access with the roles {1}."
+#~ msgstr "{0} concedió a un equipo que se ha eliminado acceso con los roles {1}."
 
 #: src/lib/components/members/TeamAccessCard.svelte
 #: src/lib/components/members/TeamAccessTermsFields.svelte
@@ -50681,15 +50512,11 @@ msgstr "{0} cambió quién autoriza al personal del equipo {1}. Ya no se conserv
 msgid "{0} changed who approves the staff of a team that was deleted. The detail is no longer stored."
 msgstr "{0} cambió quién autoriza al personal de un equipo que se ha eliminado. Ya no se conserva el detalle."
 
-#. 0: staffTeam
-#: src/lib/components/layout/NotificationItem.svelte
-msgid "1 staff member of the team {0} is waiting for your approval. They cannot see this site's data until an owner approves them."
-msgstr "Un miembro del personal del equipo {0} espera tu autorización. Solo podrá ver los datos de este sitio cuando un propietario lo autorice."
+#~ msgid "1 staff member of the team {0} is waiting for your approval. They cannot see this site's data until an owner approves them."
+#~ msgstr "Un miembro del personal del equipo {0} espera tu autorización. Solo podrá ver los datos de este sitio cuando un propietario lo autorice."
 
-#. 0: staffCount; 1: staffTeam
-#: src/lib/components/layout/NotificationItem.svelte
-msgid "{0} staff members of the team {1} are waiting for your approval. They cannot see this site's data until an owner approves them."
-msgstr "Hay {0} miembros del personal del equipo {1} a la espera de tu autorización. Solo podrán ver los datos de este sitio cuando un propietario los autorice."
+#~ msgid "{0} staff members of the team {1} are waiting for your approval. They cannot see this site's data until an owner approves them."
+#~ msgstr "Hay {0} miembros del personal del equipo {1} a la espera de tu autorización. Solo podrán ver los datos de este sitio cuando un propietario los autorice."
 
 #. 0: staffTeam
 #: src/lib/components/layout/NotificationItem.svelte
@@ -50723,45 +50550,29 @@ msgstr "{0} cambió los permisos de un equipo que se ha eliminado en este sitio.
 msgid "The detail is no longer stored."
 msgstr "Ya no se conserva el detalle."
 
-#. 0: teamRoles; 1: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "After this change, the team had access with the role {0} to the last 24 hours only, until {1}."
-msgstr "Tras este cambio, el equipo tuvo acceso solo a las últimas 24 horas con el rol {0}, hasta el {1}."
+#~ msgid "After this change, the team had access with the role {0} to the last 24 hours only, until {1}."
+#~ msgstr "Tras este cambio, el equipo tuvo acceso solo a las últimas 24 horas con el rol {0}, hasta el {1}."
 
-#. 0: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "After this change, the team had access with the role {0} to the last 24 hours only."
-msgstr "Tras este cambio, el equipo tuvo acceso solo a las últimas 24 horas con el rol {0}."
+#~ msgid "After this change, the team had access with the role {0} to the last 24 hours only."
+#~ msgstr "Tras este cambio, el equipo tuvo acceso solo a las últimas 24 horas con el rol {0}."
 
-#. 0: teamRoles; 1: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "After this change, the team had access with the role {0} until {1}."
-msgstr "Tras este cambio, el equipo tuvo acceso con el rol {0} hasta el {1}."
+#~ msgid "After this change, the team had access with the role {0} until {1}."
+#~ msgstr "Tras este cambio, el equipo tuvo acceso con el rol {0} hasta el {1}."
 
-#. 0: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "After this change, the team had access with the role {0}."
-msgstr "Tras este cambio, el equipo tuvo acceso con el rol {0}."
+#~ msgid "After this change, the team had access with the role {0}."
+#~ msgstr "Tras este cambio, el equipo tuvo acceso con el rol {0}."
 
-#. 0: teamRoles; 1: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "After this change, the team had access with the roles {0} to the last 24 hours only, until {1}."
-msgstr "Tras este cambio, el equipo tuvo acceso solo a las últimas 24 horas con los roles {0}, hasta el {1}."
+#~ msgid "After this change, the team had access with the roles {0} to the last 24 hours only, until {1}."
+#~ msgstr "Tras este cambio, el equipo tuvo acceso solo a las últimas 24 horas con los roles {0}, hasta el {1}."
 
-#. 0: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "After this change, the team had access with the roles {0} to the last 24 hours only."
-msgstr "Tras este cambio, el equipo tuvo acceso solo a las últimas 24 horas con los roles {0}."
+#~ msgid "After this change, the team had access with the roles {0} to the last 24 hours only."
+#~ msgstr "Tras este cambio, el equipo tuvo acceso solo a las últimas 24 horas con los roles {0}."
 
-#. 0: teamRoles; 1: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "After this change, the team had access with the roles {0} until {1}."
-msgstr "Tras este cambio, el equipo tuvo acceso con los roles {0} hasta el {1}."
+#~ msgid "After this change, the team had access with the roles {0} until {1}."
+#~ msgstr "Tras este cambio, el equipo tuvo acceso con los roles {0} hasta el {1}."
 
-#. 0: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "After this change, the team had access with the roles {0}."
-msgstr "Tras este cambio, el equipo tuvo acceso con los roles {0}."
+#~ msgid "After this change, the team had access with the roles {0}."
+#~ msgstr "Tras este cambio, el equipo tuvo acceso con los roles {0}."
 
 #: src/lib/teams/problem-messages.svelte.ts
 msgid "Staff cannot be limited to this role. Choose another role."
@@ -53004,11 +52815,9 @@ msgstr "Si el intervalo no tiene fecha de inicio, se incluye todo el historial."
 
 #. 0: rule.team.name
 #. 0: rule.team.name
-#. 0: names[0]
 #. 0: rule.team.name
 #: src/lib/components/people/AttentionReasons.svelte
 #: src/lib/components/people/AttentionReasons.svelte
-#: src/lib/components/people/PeopleRuleStrip.svelte
 #: src/lib/components/people/flag-rule-text.svelte.ts
 msgid "Team: {0}"
 msgstr "Equipo: {0}"
@@ -53038,10 +52847,8 @@ msgstr "Este equipo tiene {0} reglas, el máximo permitido. Elimina una para añ
 msgid "Flagged by Nocturne's fixed rules and {0}'s rules."
 msgstr "Marcado por las reglas fijas de Nocturne y las reglas de {0}."
 
-#. 0: ruleTeams.length; 1: formatList( ruleTeams.map((team) => team.name ?? "") )
-#: src/lib/components/people/PeopleWall.svelte
-msgid "Flagged by Nocturne's fixed rules and the rules of {0} teams: {1}."
-msgstr "Marcado por las reglas fijas de Nocturne y las reglas de {0} equipos: {1}."
+#~ msgid "Flagged by Nocturne's fixed rules and the rules of {0} teams: {1}."
+#~ msgstr "Marcado por las reglas fijas de Nocturne y las reglas de {0} equipos: {1}."
 
 #~ msgid "{0}: {1} (team rule: below {2})"
 #~ msgstr ""
@@ -53255,7 +53062,10 @@ msgctxt "cohort-anchor-and-times"
 msgid "{0} {1}"
 msgstr "{0} {1}"
 
+#: src/lib/components/reports/loop-analysis/EventCohortBuilder.svelte
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
+#: src/routes/(authenticated)/food/+page.svelte
+#: src/routes/(authenticated)/food/FoodList.svelte
 msgid "# food"
 msgid_plural "# foods"
 msgstr[0] "# alimento"
@@ -53987,9 +53797,8 @@ msgstr "después de que empiece"
 msgid "overnight average"
 msgstr "media nocturna"
 
-#: src/lib/components/reports/loop-analysis/EventCohortBuilder.svelte
-msgid "1 food"
-msgstr "1 alimento"
+#~ msgid "1 food"
+#~ msgstr "1 alimento"
 
 #: src/lib/components/reports/sensor-integrity/DataQualityHeadline.svelte
 msgid "physiologically implausible patterns"
@@ -54159,10 +53968,8 @@ msgstr "No puedes cambiar las reglas de marcado en la demo."
 msgid "You cannot leave a team in the demo."
 msgstr "No puedes salir de un equipo en la demo."
 
-#. 0: shown; 1: foodState.filteredFoods.length
-#: src/routes/(authenticated)/food/FoodList.svelte
-msgid "Showing {0} of {1} foods."
-msgstr "Se muestran {0} de {1} alimentos."
+#~ msgid "Showing {0} of {1} foods."
+#~ msgstr "Se muestran {0} de {1} alimentos."
 
 #. 0: Math.min(PAGE_SIZE, remaining)
 #: src/routes/(authenticated)/food/FoodList.svelte
@@ -54219,15 +54026,11 @@ msgstr "<0/> Pantalla en reposo"
 msgid "<0/> Not opened yet"
 msgstr "<0/> Aún sin abrir"
 
-#. 0: names[0]
-#: src/lib/components/people/attention-phrases.svelte.ts
-msgid "Alert: {0}"
-msgstr "Alerta: {0}"
+#~ msgid "Alert: {0}"
+#~ msgstr "Alerta: {0}"
 
-#. 0: names.join(", ")
-#: src/lib/components/people/attention-phrases.svelte.ts
-msgid "Alerts: {0}"
-msgstr "Alertas: {0}"
+#~ msgid "Alerts: {0}"
+#~ msgstr "Alertas: {0}"
 
 #: src/routes/(authenticated)/compatibility/+page.svelte
 msgid "<0/> Show compatible requests (perfect & minor differences)"
@@ -54862,10 +54665,8 @@ msgstr "<0/> Nueva vista"
 msgid "The view goes away from the Filter menu. The people in it and their data do not change."
 msgstr "La vista desaparecerá del menú de filtros. Las personas que incluye y sus datos seguirán igual."
 
-#. 0: formatList(names)
-#: src/lib/components/people/PeopleRuleStrip.svelte
-msgid "Teams: {0}"
-msgstr "Equipos: {0}"
+#~ msgid "Teams: {0}"
+#~ msgstr "Equipos: {0}"
 
 #: src/lib/components/people/PeopleRuleStrip.svelte
 msgid "Shows all the people in this list that match this condition."
@@ -56498,10 +56299,8 @@ msgid_plural "Your average change interval is # days"
 msgstr[0] "Tu intervalo medio entre cambios es de # día"
 msgstr[1] "Tu intervalo medio entre cambios es de # días"
 
-#. 0: allDevices.length; 1: allDevices.length !== 1 ? "s" \\: ""; 2: plural(reportsParams.dayCount, ["# day", "# days"])
-#: src/routes/(authenticated)/reports/battery/+page.svelte
-msgid "Data collected from {0} device{1} over {2}"
-msgstr "Datos recogidos de {0} dispositivo{1} durante {2}"
+#~ msgid "Data collected from {0} device{1} over {2}"
+#~ msgstr "Datos recogidos de {0} dispositivo{1} durante {2}"
 
 #. 0: offer.deviceName; 1: daysText(days)
 #: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
@@ -58898,10 +58697,8 @@ msgstr "Esta regla parte de una comida registrada. El periodo analizado es demas
 msgid "The filters remove part of the time of each exercise session, so the report did not check this rule."
 msgstr "Los filtros excluyen parte de todas las sesiones de ejercicio, por lo que el informe no ha comprobado esta regla."
 
-#. 0: notChecked; 1: sessions
-#: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
-msgid "{0} of {1} exercise sessions are not checked because the filters remove part of their time."
-msgstr "Se omiten {0} de {1} sesiones de ejercicio porque los filtros excluyen parte de su duración."
+#~ msgid "{0} of {1} exercise sessions are not checked because the filters remove part of their time."
+#~ msgstr "Se omiten {0} de {1} sesiones de ejercicio porque los filtros excluyen parte de su duración."
 
 #. 0: part(b); 1: causeLabel(b.cause)
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
@@ -58918,15 +58715,11 @@ msgstr "{0} empezó entre {1} y {2}."
 msgid "The median start time is {0}."
 msgstr "La mediana de la hora de inicio es {0}."
 
-#. 0: b.count ?? 0
-#: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
-msgid "It occurred on {0} of # night checked."
-msgstr "Ocurrió en {0} de # noche analizada."
+#~ msgid "It occurred on {0} of # night checked."
+#~ msgstr "Ocurrió en {0} de # noche analizada."
 
-#. 0: b.count ?? 0
-#: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
-msgid "It occurred on {0} of # nights checked."
-msgstr "Ocurrió en {0} de # noches analizadas."
+#~ msgid "It occurred on {0} of # nights checked."
+#~ msgstr "Ocurrió en {0} de # noches analizadas."
 
 #. 0: part(b); 1: b.siteDay ?? 0
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
@@ -59441,3 +59234,546 @@ msgstr "<0/> Cargando tus enlaces"
 #: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "<0/> Loading what the link shows"
 msgstr "<0/> Cargando la vista previa del enlace"
+
+#: src/lib/components/admin/JobsTabContent.svelte
+#: src/lib/components/admin/JobsTabContent.svelte
+msgid "# row"
+msgid_plural "# rows"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: plural(jobs.length, ["# row", "# rows"])
+#: src/lib/components/admin/JobsTabContent.svelte
+msgid "This list shows the first {0} only."
+msgstr ""
+
+#. 0: plural(jobs.length, ["# row", "# rows"])
+#: src/lib/components/admin/JobsTabContent.svelte
+msgid "This list shows all {0}."
+msgstr ""
+
+#: src/lib/components/alerts/channelState.svelte.ts
+msgid "# channel is not sending."
+msgid_plural "# channels are not sending."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+#: src/lib/components/members/RolesSection.svelte
+msgid "# permission"
+msgid_plural "# permissions"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+msgid "Nocturne also removes its # paired device, and the device stops receiving alerts."
+msgid_plural "Nocturne also removes its # paired devices, and they stop receiving alerts."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
+#: src/routes/(authenticated)/reports/data-quality/+page.svelte
+#: src/routes/(authenticated)/settings/connectors/+page.svelte
+msgid "# record"
+msgid_plural "# records"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: plural(result.totalDeleted ?? 0, ["# record", "# records"]); 1: name
+#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
+msgid "Deleted {0} from {1}"
+msgstr ""
+
+#: src/lib/components/connectors/ManualSyncDialog.svelte
+msgid "# connector"
+msgid_plural "# connectors"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: successfulConnectors; 1: plural(totalConnectors, ["# connector", "# connectors"])
+#: src/lib/components/connectors/ManualSyncDialog.svelte
+msgid "{0} of {1} synced"
+msgstr ""
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "# staff member is waiting for your approval."
+msgid_plural "# staff members are waiting for your approval."
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: staffTeam; 1: plural(staffCount, [ "# staff member is waiting for your approval.", "# staff members are waiting for your approval.", ])
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "Team {0}: {1} They cannot see this site's data until an owner approves them."
+msgstr ""
+
+#: src/lib/components/migration/CollectionLanes.svelte
+msgid "# record could not be imported."
+msgid_plural "# records could not be imported."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/dashboard/widgets/MealsWidget.svelte
+#: src/lib/components/meals/MealsTable.svelte
+msgid "# meal"
+msgid_plural "# meals"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/notifications/InstallTiming.svelte
+msgid "Watchtower installs it automatically in the next hour."
+msgid_plural "Watchtower installs it automatically in the next # hours."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/notifications/InstallTiming.svelte
+msgid "Watchtower is running. If it installs updates, it installs this one in the next hour."
+msgid_plural "Watchtower is running. If it installs updates, it installs this one in the next # hours."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/members/MemberCard.svelte
+msgid "# direct permission"
+msgid_plural "# direct permissions"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "the role"
+msgid_plural "the roles"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: actor; 1: entry.team.name; 2: teamRoleNoun; 3: teamRoles; 4: accessEnd
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "{0} gave the team {1} access with {2} {3} to the last 24 hours only, until {4}."
+msgstr ""
+
+#. 0: actor; 1: entry.team.name; 2: teamRoleNoun; 3: teamRoles
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "{0} gave the team {1} access with {2} {3} to the last 24 hours only."
+msgstr ""
+
+#. 0: actor; 1: entry.team.name; 2: teamRoleNoun; 3: teamRoles; 4: accessEnd
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "{0} gave the team {1} access with {2} {3} until {4}."
+msgstr ""
+
+#. 0: actor; 1: entry.team.name; 2: teamRoleNoun; 3: teamRoles
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "{0} gave the team {1} access with {2} {3}."
+msgstr ""
+
+#. 0: actor; 1: teamRoleNoun; 2: teamRoles; 3: accessEnd
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "{0} gave a team that was deleted access with {1} {2} to the last 24 hours only, until {3}."
+msgstr ""
+
+#. 0: actor; 1: teamRoleNoun; 2: teamRoles
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "{0} gave a team that was deleted access with {1} {2} to the last 24 hours only."
+msgstr ""
+
+#. 0: actor; 1: teamRoleNoun; 2: teamRoles; 3: accessEnd
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "{0} gave a team that was deleted access with {1} {2} until {3}."
+msgstr ""
+
+#. 0: actor; 1: teamRoleNoun; 2: teamRoles
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "{0} gave a team that was deleted access with {1} {2}."
+msgstr ""
+
+#. 0: teamRoleNoun; 1: teamRoles; 2: accessEnd
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "After this change, the team had access with {0} {1} to the last 24 hours only, until {2}."
+msgstr ""
+
+#. 0: teamRoleNoun; 1: teamRoles
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "After this change, the team had access with {0} {1} to the last 24 hours only."
+msgstr ""
+
+#. 0: teamRoleNoun; 1: teamRoles; 2: accessEnd
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "After this change, the team had access with {0} {1} until {2}."
+msgstr ""
+
+#. 0: teamRoleNoun; 1: teamRoles
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "After this change, the team had access with {0} {1}."
+msgstr ""
+
+#: src/lib/components/members/PendingInvitesList.svelte
+msgid "# use"
+msgid_plural "# uses"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/members/RolesSection.svelte
+#: src/routes/(authenticated)/settings/members/+page.svelte
+msgid "# member"
+msgid_plural "# members"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/members/RolesSection.svelte
+msgid "This role is currently assigned to # member."
+msgid_plural "This role is currently assigned to # members."
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: plural(deleteMemberCount, [ "This role is currently assigned to # member.", "This role is currently assigned to # members.", ])
+#: src/lib/components/members/RolesSection.svelte
+msgid "{0} They will lose any permissions granted by this role."
+msgstr ""
+
+#: src/lib/components/people/PeopleRuleStrip.svelte
+msgid "Team"
+msgid_plural "Teams"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/people/PeopleWall.svelte
+msgid "# team"
+msgid_plural "# teams"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: plural( ruleTeams.length, ["# team", "# teams"] ); 1: formatList(ruleTeams.map((team) => team.name ?? ""))
+#: src/lib/components/people/PeopleWall.svelte
+msgid "Flagged by Nocturne's fixed rules and the rules of {0}: {1}."
+msgstr ""
+
+#: src/lib/components/people/attention-phrases.svelte.ts
+msgid "Alert"
+msgid_plural "Alerts"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/ScheduleFooter.svelte
+msgid "# change during this period"
+msgid_plural "# changes during this period"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: info.lastChangedAt ? formatNumericDate(new Date(info.lastChangedAt)) \\: 'during period'; 1: plural(info.changeCount ?? 0, [ '# change during this period', '# changes during this period', ])
+#: src/lib/components/reports/ScheduleFooter.svelte
+msgid "Changed {0} ({1})"
+msgstr ""
+
+#: src/lib/components/settings/ActiveSessions.svelte
+msgid "Sign out # other session?"
+msgid_plural "Sign out # other sessions?"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: plural(otherSessionCount, [ "Sign out # other session?", "Sign out # other sessions?", ])
+#: src/lib/components/settings/ActiveSessions.svelte
+msgid "{0} This device stays signed in. The other devices will need to sign in again, and Nocturne stops trusting them."
+msgstr ""
+
+#: src/lib/components/shared/SkippedRecordsNote.svelte
+msgid "# record was not added again because you had deleted it."
+msgid_plural "# records were not added again because you had deleted them."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/shared/SkippedRecordsNote.svelte
+msgid "# record was not added because Nocturne does not store that kind of record."
+msgid_plural "# records were not added because Nocturne does not store that kind of record."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/shared/SkippedRecordsNote.svelte
+msgid "# record could not be stored. It is listed under"
+msgid_plural "# records could not be stored. They are listed under"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "# failed request: time, status, page and message"
+msgid_plural "# failed requests: time, status, page and message"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/treatments/DataTableToolbar.svelte
+msgid "# record selected"
+msgid_plural "# records selected"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/treatments/FoodEntryDetails.svelte
+msgid "# portion"
+msgid_plural "# portions"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/trackers/TrackerDefinitionsTab.svelte
+msgid "# threshold"
+msgid_plural "# thresholds"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/alerts/+page.svelte
+msgid "# alert rule needs review."
+msgid_plural "# alert rules need review."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/food/+page.svelte
+msgid "Search # food..."
+msgid_plural "Search # foods..."
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: shown; 1: plural(foodState.filteredFoods.length, [ "# food", "# foods", ])
+#: src/routes/(authenticated)/food/FoodList.svelte
+msgid "Showing {0} of {1}."
+msgstr ""
+
+#: src/routes/(authenticated)/food/InlineEditor.svelte
+msgid "Used in # treatment."
+msgid_plural "Used in # treatments."
+msgstr[0] ""
+msgstr[1] ""
+
+#: ../portal/src/lib/components/features/ConnectorsDemo.svelte
+msgid "# match"
+msgid_plural "# matches"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
+msgid "# exercise session"
+msgid_plural "# exercise sessions"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
+msgid "# is not checked because the filters remove part of its time."
+msgid_plural "# are not checked because the filters remove part of their time."
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: plural(sessions, ["# exercise session", "# exercise sessions"]); 1: plural(notChecked, ["# is not checked because the filters remove part of its time.", "# are not checked because the filters remove part of their time."])
+#: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
+msgid "Of {0}, {1}"
+msgstr ""
+
+#: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
+msgid "# night checked."
+msgid_plural "# nights checked."
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: b.count ?? 0; 1: plural(of, ["# night checked.", "# nights checked."])
+#: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
+msgid "It occurred on {0} of {1}"
+msgstr ""
+
+#: src/lib/components/reports/sensor-integrity/NoiseClusterStrips.svelte
+msgid "# window"
+msgid_plural "# windows"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/year-overview/YearOverviewFilters.svelte
+#: src/routes/(authenticated)/settings/connectors/+page.svelte
+msgid "# source"
+msgid_plural "# sources"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/tools/packing/supply-category.svelte
+msgid "# item"
+msgid_plural "# items"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/settings/ConnectorConfigForm.svelte
+msgid "# setting"
+msgid_plural "# settings"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/reports/battery/+page.svelte
+msgid "# warning"
+msgid_plural "# warnings"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/reports/battery/+page.svelte
+msgid "# device"
+msgid_plural "# devices"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: plural(allDevices.length, [ "# device", "# devices", ]); 1: plural(reportsParams.dayCount, ["# day", "# days"])
+#: src/routes/(authenticated)/reports/battery/+page.svelte
+msgid "Data collected from {0} over {1}"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/data-quality/+page.svelte
+msgid "You have # item waiting for review"
+msgid_plural "You have # items waiting for review"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/reports/sleep/+page.svelte
+msgid "avg of # scored night"
+msgid_plural "avg of # scored nights"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/reports/sleep/+page.svelte
+msgid "# night with CGM"
+msgid_plural "# nights with CGM"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/reports/treatments/+page.svelte
+msgid "Deleted # entry."
+msgid_plural "Deleted # entries."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/reports/treatments/+page.svelte
+msgid "# entry was not deleted."
+msgid_plural "# entries were not deleted."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/reports/treatments/+page.svelte
+msgid "Delete # record"
+msgid_plural "Delete # records"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/reports/treatments/+page.svelte
+msgid "Are you sure you want to delete # selected record? This action cannot be undone."
+msgid_plural "Are you sure you want to delete # selected records? This action cannot be undone."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/reports/treatments/+page.svelte
+msgid "Delete # Record"
+msgid_plural "Delete # Records"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/settings/audit/+page.svelte
+#: src/routes/(authenticated)/settings/audit/+page.svelte
+msgid "# entry"
+msgid_plural "# entries"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: mutations.length; 1: plural(mutationsTotal, [ "# entry", "# entries", ])
+#. 0: reads.length; 1: plural(readsTotal, [ "# entry", "# entries", ])
+#: src/routes/(authenticated)/settings/audit/+page.svelte
+#: src/routes/(authenticated)/settings/audit/+page.svelte
+msgid "Showing the {0} most recent of {1} in this range. Narrow the dates to see the rest."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/appearance/+page.svelte
+msgid "# rule configured"
+msgid_plural "# rules configured"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: plural(stream.totalRecords ?? 0, [ "# record", "# records", ]); 1: windowDays
+#: src/routes/(authenticated)/settings/connectors/+page.svelte
+msgid "{0} in the last {1} days"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "# stability day remaining"
+msgid_plural "# stability days remaining"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "# profile"
+msgid_plural "# profiles"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/tools/packing/+page.svelte
+msgid "# item across your selected supplies"
+msgid_plural "# items across your selected supplies"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/custom/workspace/DayGroups.svelte
+msgid "One day is only partly in the range and is in neither group."
+msgid_plural "# days are only partly in the range and are in neither group."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/custom/workspace/DayGroups.svelte
+msgid "One day is before the history your access reads."
+msgid_plural "# days are before the history your access reads."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
+msgid "# signal found."
+msgid_plural "# signals found."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
+msgid "# signal needs"
+msgid_plural "# signals need"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "Meal habits"
+msgstr ""
+
+#. 0: comparison.deviceAName; 1: plural(comparison.readingCountA ?? 0, ["# reading", "# readings"]); 2: comparison.unpairedCountA; 3: comparison.deviceBName; 4: plural(comparison.readingCountB ?? 0, ["# reading", "# readings"]); 5: comparison.unpairedCountB
+#: src/routes/(authenticated)/reports/data-quality/cgm-comparison/+page.svelte
+msgid "{0}: {1}, {2} unpaired. {3}: {4}, {5} unpaired."
+msgstr ""
+
+#: src/routes/(authenticated)/reports/data-quality/sensor-integrity/+page.svelte
+msgid "# flagged window"
+msgid_plural "# flagged windows"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
+msgid "Submit # draft"
+msgid_plural "Submit # drafts"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
+msgid "# translation proposed"
+msgid_plural "# translations proposed"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
+msgid "# draft kept"
+msgid_plural "# drafts kept"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
+msgid "All # draft for"
+msgid_plural "All # drafts for"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: plural(drafts.size, ["All # draft for", "All # drafts for"]); 1: languageLabel
+#: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
+msgid "{0} {1} will be deleted. This cannot be undone."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/google-health/GoogleHealthSyncProgress.svelte
+msgid "# Google page read for this data type"
+msgid_plural "# Google pages read for this data type"
+msgstr[0] ""
+msgstr[1] ""
