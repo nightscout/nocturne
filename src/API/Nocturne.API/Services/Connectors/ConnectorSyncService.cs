@@ -1,8 +1,10 @@
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.API.Helpers;
 using Nocturne.API.Multitenancy;
+using Nocturne.API.Services.Jobs;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
@@ -37,6 +39,12 @@ public interface IConnectorSyncService
 /// <remarks>
 /// A child scope is created per sync operation so that scoped services (e.g., DbContext,
 /// tenant-aware repositories) are properly isolated and disposed after the sync completes.
+/// <para>
+/// A run holds the connector's ledger row for the tenant (<see cref="JobRowHold"/>), the row its
+/// scheduled sync and an operator job such as <c>tandem-redate</c> hold, so it is refused while either
+/// runs on any instance and keeps both off while it runs. A tenant with no row yet has nothing there to
+/// hold; <see cref="TenantRunGuard"/> keeps two runs of one process apart then.
+/// </para>
 /// </remarks>
 /// <seealso cref="IConnectorSyncService"/>
 /// <seealso cref="ISyncProgressReporter"/>
@@ -47,6 +55,7 @@ public class ConnectorSyncService : IConnectorSyncService
     private readonly ILogger<ConnectorSyncService> _logger;
     private readonly ISyncProgressReporter _progressReporter;
     private readonly TenantRunGuard _runGuard;
+    private readonly IJobLedger _ledger;
     private readonly TimeProvider _timeProvider;
 
     /// <summary>
@@ -57,6 +66,7 @@ public class ConnectorSyncService : IConnectorSyncService
     /// <param name="logger">The logger instance.</param>
     /// <param name="progressReporter">Reporter for streaming sync progress events to clients via SignalR.</param>
     /// <param name="runGuard">Refuses a sync for a connector and tenant that is already running.</param>
+    /// <param name="ledger">The job ledger whose connector row a run holds.</param>
     /// <param name="timeProvider">Clock the run's <see cref="SyncResult.DurationMs"/> is measured on.</param>
     public ConnectorSyncService(
         IServiceProvider serviceProvider,
@@ -64,6 +74,7 @@ public class ConnectorSyncService : IConnectorSyncService
         ILogger<ConnectorSyncService> logger,
         ISyncProgressReporter progressReporter,
         TenantRunGuard runGuard,
+        IJobLedger ledger,
         TimeProvider timeProvider
     )
     {
@@ -72,6 +83,7 @@ public class ConnectorSyncService : IConnectorSyncService
         _logger = logger;
         _progressReporter = progressReporter;
         _runGuard = runGuard;
+        _ledger = ledger;
         _timeProvider = timeProvider;
     }
 
@@ -93,27 +105,15 @@ public class ConnectorSyncService : IConnectorSyncService
         var tenantId = _tenantAccessor.Context?.TenantId ?? Guid.Empty;
         using var lease = _runGuard.TryAcquire(tenantId, connectorId);
         if (lease is null)
-        {
-            _logger.LogInformation(
-                "Refused manual sync for connector {ConnectorId}: a sync for this connector is already running",
-                loggedConnectorId);
-            return new SyncResult
-            {
-                Success = false,
-                AlreadyRunning = true,
-                Message = $"A sync for connector '{connectorId}' is already running",
-            };
-        }
-
-        _logger.LogInformation("Manual sync triggered for connector {ConnectorId}", loggedConnectorId);
+            return AlreadyRunning(connectorId, loggedConnectorId);
 
         var started = _timeProvider.GetTimestamp();
+        var actor = $"connector:{ConnectorNames.Canonical(connectorId)}";
 
         try
         {
             // A manual sync is attributed as connector:<id>; a scheduled one runs as job:connector:<id>.
-            await using var scope = TenantJobScope.Open(
-                _serviceProvider, _tenantAccessor.Context, $"connector:{ConnectorNames.Canonical(connectorId)}");
+            await using var scope = TenantJobScope.Open(_serviceProvider, _tenantAccessor.Context, actor);
 
             var executors = scope.ServiceProvider.GetServices<IConnectorSyncExecutor>();
             var executor = executors.FirstOrDefault(e =>
@@ -130,17 +130,34 @@ public class ConnectorSyncService : IConnectorSyncService
                 };
             }
 
-            var result = await executor.ExecuteSyncAsync(scope.ServiceProvider, request, ct, _progressReporter);
-            result.DurationMs = ElapsedMs(started);
+            var (hold, busy) = tenantId == Guid.Empty
+                ? ((JobRowHold?)null, false)
+                : await JobRowHold.TryAsync(
+                    _ledger, actor, $"connector:{executor.ConnectorId}", tenantId, _timeProvider,
+                    reason => _logger.LogWarning(
+                        "Manual sync for connector {ConnectorId} lost its ledger lease ({Reason}); stopping it",
+                        loggedConnectorId, reason ?? "another holder took the row"),
+                    ct);
+            if (busy)
+                return AlreadyRunning(connectorId, loggedConnectorId);
 
-            _logger.LogInformation(
-                "Manual sync for {ConnectorId} completed: Success={Success}, Message={Message}",
-                loggedConnectorId,
-                result.Success,
-                result.Message
-            );
+            await using (hold)
+            {
+                using var run = hold is null ? null : CancellationTokenSource.CreateLinkedTokenSource(ct, hold.Lost);
+                _logger.LogInformation("Manual sync triggered for connector {ConnectorId}", loggedConnectorId);
 
-            return result;
+                var result = await executor.ExecuteSyncAsync(scope.ServiceProvider, request, run?.Token ?? ct, _progressReporter);
+                result.DurationMs = ElapsedMs(started);
+
+                _logger.LogInformation(
+                    "Manual sync for {ConnectorId} completed: Success={Success}, Message={Message}",
+                    loggedConnectorId,
+                    result.Success,
+                    result.Message
+                );
+
+                return result;
+            }
         }
         catch (InvalidOperationException ex) when (ex.Message.Contains("No service for type"))
         {
@@ -168,6 +185,19 @@ public class ConnectorSyncService : IConnectorSyncService
                 DurationMs = ElapsedMs(started),
             };
         }
+    }
+
+    private SyncResult AlreadyRunning(string connectorId, string loggedConnectorId)
+    {
+        _logger.LogInformation(
+            "Refused manual sync for connector {ConnectorId}: a sync for this connector is already running",
+            loggedConnectorId);
+        return new SyncResult
+        {
+            Success = false,
+            AlreadyRunning = true,
+            Message = $"A sync for connector '{connectorId}' is already running",
+        };
     }
 
     private long ElapsedMs(long started) =>

@@ -184,7 +184,10 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             clock);
 
     /// <summary>Stores <paramref name="pumpLogs"/> as a sync that read no clock change did: every time in the zone.</summary>
-    private async Task SyncAsync(string pumpLogs, string pumper, DateOnly from, DateOnly to, TimeProvider? clock = null)
+    private Task SyncAsync(string pumpLogs, string pumper, DateOnly from, DateOnly to, TimeProvider? clock = null) =>
+        SyncAsync(new TandemSource(pumper, pumpLogs), from, to, clock);
+
+    private async Task SyncAsync(HttpMessageHandler source, DateOnly from, DateOnly to, TimeProvider? clock = null)
     {
         await using var scope = OpenScope();
         var store = scope.ServiceProvider.GetRequiredService<IConnectorPublisher>();
@@ -196,7 +199,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         publisher.Setup(p => p.Metadata).Returns(store.Metadata);
         publisher.Setup(p => p.State).Returns(new InMemoryConnectorStateStore());
 
-        var result = await Connector(new TandemSource(pumper, pumpLogs), clock, publisher.Object).SyncDataAsync(
+        var result = await Connector(source, clock, publisher.Object).SyncDataAsync(
             new SyncRequest { From = from.ToDateTime(TimeOnly.MinValue), To = to.ToDateTime(TimeOnly.MinValue) },
             _config, CancellationToken.None);
         result.Success.Should().BeTrue();
@@ -392,6 +395,71 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             ("102", Utc(13, 30), null),
             ("107", Utc(14, 0), Utc(15, 0)),
             ("108", Utc(15, 0), Utc(15, 30)));
+    }
+
+    private static readonly string[] BolusBeforeTheSet =
+    [
+        Basal(100, "2026-11-03T07:00:00"),
+        Event(64, 101, "2026-11-03T08:00:00",
+            """{"bolusId": 50, "bolusType": 3, "correctionBolusIncluded": 0, "carbAmount": 20, "bg": 120, "iob": 0, "carbRatio": 0}"""),
+        Event(20, 102, "2026-11-03T08:00:30",
+            """{"completionStatus": 3, "bolusId": 50, "iob": 2, "insulinDelivered": 2, "insulinRequested": 2}"""),
+        Basal(105, "2026-11-03T08:10:00"),
+        Basal(107, "2026-11-03T09:00:00"),
+        Basal(108, "2026-11-03T10:00:00"),
+    ];
+
+    [Fact]
+    public async Task A_sync_that_reads_the_set_moves_the_temp_basal_and_bolus_calculation_stored_before_it_and_leaves_a_zone_only_difference()
+    {
+        await SyncAsync(PumpLogs(BolusBeforeTheSet, []), PumperJson, From, To);
+        (await RowsAsync("bolus_calculations")).Should().ContainSingle().Which.At.Should().Be(Utc(13, 0, 30));
+        var offTheZone = (await RowsAsync("temp_basals")).Single(b => b.PumpRecordId == "108");
+        await ExecuteAsync("UPDATE temp_basals SET start_timestamp = @at WHERE id = @id", ("at", Utc(15, 5)), ("id", offTheZone.Id));
+        var before = await AllRowsAsync();
+
+        await SyncAsync(PumpLogs(BolusBeforeTheSet, [ClockChange]), PumperJson, From, To);
+
+        var basals = await RowsAsync("temp_basals");
+        basals.Select(b => b.Id).Should().BeEquivalentTo(before["temp_basals"].Select(b => b.Id));
+        basals.Should().AllSatisfy(b => b.DeletedAt.Should().BeNull());
+        basals.Select(b => (b.PumpRecordId, b.At, b.End)).Should().Equal(
+            ("100", Utc(11, 0), Utc(13, 10)),
+            ("105", Utc(13, 10), Utc(14, 0)),
+            ("107", Utc(14, 0), Utc(15, 0)),
+            ("108", Utc(15, 5), Utc(15, 30)));
+        (await RowsAsync("bolus_calculations")).Should().ContainSingle()
+            .Which.Should().Match<StoredRow>(c => c.DeletedAt == null && c.At == Utc(12, 0, 30));
+    }
+
+    [Fact]
+    public async Task A_bounded_resync_over_a_redated_block_soft_deletes_no_span_it_did_not_fetch()
+    {
+        await SyncTheBlockAheadAsync();
+        await RedateTheBlockAsync(apply: true);
+        var redated = await RowsAsync("temp_basals");
+        redated.Select(b => b.PumpRecordId).Should().Equal("301", "303", "307", "308");
+
+        await SyncAsync(
+            new ByPumpDate(AheadPumperJson, [.. AheadEvents, .. DateSets], DateSets),
+            new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 4), AfterTheBlock);
+
+        (await RowsAsync("temp_basals")).Should().BeEquivalentTo(redated, options => options.Excluding(b => b.UpdatedAt));
+    }
+
+    [Fact]
+    public async Task A_dry_run_does_not_count_the_span_the_sync_stored_running_as_a_move()
+    {
+        await SyncAsync(SetBackLog(withClockChange: true), PumperJson, From, To);
+        (await RowsAsync("temp_basals")).Single(b => b.PumpRecordId == "108").End.Should().Be(Utc(15, 30));
+
+        var outcome = await RunRedateAsync(
+            new TandemRedateOptions(null, From, To, Apply: false),
+            PumpLogs([.. Events, Basal(109, "2026-11-03T11:00:00")], [ClockChange]));
+
+        outcome.Problem.Should().BeNull();
+        Table(outcome.Report!, "temp_basals").Should().Match<TandemRedateTable>(t =>
+            t.Changed == 0 && t.Clock.Count == 0 && t.Zone.Count == 0);
     }
 
     [Fact]
@@ -687,6 +755,54 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
 
         again.Tables.Should().AllSatisfy(t => t.Should().Match<TandemRedateTable>(x => x.Changed == 0 && x.Written == 0));
         (await AllRowsAsync()).Should().BeEquivalentTo(after);
+    }
+
+    private async Task<TandemSnapshotDedupeReport> DedupeSnapshotsAsync(bool apply)
+    {
+        await using var scope = OpenScope();
+        return await scope.ServiceProvider.GetRequiredService<TandemSnapshotDedupe>()
+            .RunAsync(null, null, apply, CancellationToken.None, CancellationToken.None);
+    }
+
+    private async Task<Guid> FirstStoredSnapshotWithoutAnIdAsync()
+    {
+        await using var connection = await OpenPostgresAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            "SELECT id FROM pump_snapshots WHERE tenant_id = @tenant AND data_source = @source AND legacy_id IS NULL " +
+            "ORDER BY sys_created_at, id LIMIT 1";
+        command.Parameters.AddWithValue("tenant", Fixture.TenantId);
+        command.Parameters.AddWithValue("source", Source);
+        return (Guid)(await command.ExecuteScalarAsync())!;
+    }
+
+    [Fact]
+    public async Task The_snapshot_dedupe_counts_the_copies_its_apply_keeps_one_row_per_status_and_a_second_apply_deletes_nothing()
+    {
+        await SyncTheBlockAheadAsync();
+        var stored = await RowsAsync("pump_snapshots");
+        var keyed = stored.Single(s => s.LegacyId is not null);
+        var earliest = await FirstStoredSnapshotWithoutAnIdAsync();
+
+        var dryRun = await DedupeSnapshotsAsync(apply: false);
+
+        dryRun.Should().Match<TandemSnapshotDedupeReport>(r =>
+            !r.Applied && r.Read == 4 && r.Keyed == 1 && r.Statuses == 2 && r.KeptKeyed == 1 && r.KeptEarliest == 1
+            && r.CopiesOfKeyed == 0 && r.CopiesOfEarliest == 2 && r.Deleted == 0);
+        dryRun.Differing.Should().Equal(new TandemSnapshotTime(keyed.At, Rows: 4, Values: 2));
+        (await RowsAsync("pump_snapshots")).Should().BeEquivalentTo(stored);
+
+        var applied = await DedupeSnapshotsAsync(apply: true);
+
+        applied.Should().Match<TandemSnapshotDedupeReport>(r => r.Applied && !r.Stopped && r.Deleted == 2);
+        var after = await RowsAsync("pump_snapshots");
+        after.Where(s => s.DeletedAt is null).Select(s => s.Id).Should().BeEquivalentTo([keyed.Id, earliest]);
+        after.Where(s => s.DeletedAt is not null).Should().HaveCount(2).And.AllSatisfy(s => s.DeletedByUser.Should().BeFalse());
+
+        var again = await DedupeSnapshotsAsync(apply: true);
+
+        again.Should().Match<TandemSnapshotDedupeReport>(r => r.Read == 2 && r.Copies == 0 && r.Deleted == 0);
+        (await RowsAsync("pump_snapshots")).Should().BeEquivalentTo(after);
     }
 
     /// <summary>Stores the month-ahead log with the stray reading moved off the zone's 15:00:28, to 10:00:28 unless <paramref name="at"/> is given.</summary>

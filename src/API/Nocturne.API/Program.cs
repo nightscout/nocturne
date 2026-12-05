@@ -48,10 +48,10 @@ using FluentValidation;
 using FluentValidation.AspNetCore;
 using JwtOptions = Nocturne.Core.Models.Configuration.JwtOptions;
 
-var builder = WebApplication.CreateBuilder(
-    TandemRedateCommand.IsInvoked(args) ? [] : args);
-if (TandemRedateCommand.IsInvoked(args))
-    TandemRedateCommand.QuietLogging(builder.Services);
+var operatorCommand = TandemCommands.IsInvoked(args);
+var builder = WebApplication.CreateBuilder(operatorCommand ? [] : args);
+if (operatorCommand)
+    TandemCommands.QuietLogging(builder.Services);
 
 // Try to find appsettings.json in solution root first, fallback to current directory
 var configPath = Directory.GetCurrentDirectory();
@@ -341,9 +341,9 @@ builder.Services.AddOptions<CorsOptions>().Configure<IConfiguration>((options, c
 
 var app = builder.Build();
 
-if (TandemRedateCommand.IsInvoked(args))
+if (operatorCommand)
 {
-    Environment.ExitCode = await TandemRedateCommand.RunAsync(
+    Environment.ExitCode = await TandemCommands.RunAsync(
         app.Services, args, Console.Out, CancellationToken.None);
     return;
 }

@@ -155,6 +155,17 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             records, _tempBasalRepository, source, origin, cancellationToken,
             beforeWrite: recordList => ReconcileTempBasalWindowAsync(recordList, source, cancellationToken));
 
+    public Task<bool> RedateTempBasalsAsync(
+        IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default)
+        => RedateAsync(
+            records, _tempBasalRepository, source, (stored, span) => StoredRedate.Span(stored, span, keepEnd: false),
+            cancellationToken,
+            beforeWrite: rows => ReportedTempBasals.SettleAsync(_basalRateResolver, rows, cancellationToken));
+
+    public Task<bool> RedateBolusCalculationsAsync(
+        IEnumerable<BolusCalculation> records, string source, CancellationToken cancellationToken = default)
+        => RedateAsync(records, _bolusCalculationRepository, source, StoredRedate.Record, cancellationToken);
+
     /// <summary>
     /// Attributes the incoming temp basals and reconciles the source's window against them:
     /// soft-delete only the rows this source no longer reports, leaving still-reported rows active

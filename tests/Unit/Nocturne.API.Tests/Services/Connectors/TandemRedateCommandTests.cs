@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Connectors.Tandem;
+using Nocturne.API.Services.Jobs;
 using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.EventParser;
 using Nocturne.Core.Contracts.Jobs;
@@ -17,9 +18,9 @@ public class TandemRedateCommandTests
     [Fact]
     public void Only_the_verb_as_the_first_argument_invokes_the_command()
     {
-        TandemRedateCommand.IsInvoked(["tandem-redate", "--tenant", "a"]).Should().BeTrue();
-        TandemRedateCommand.IsInvoked([]).Should().BeFalse();
-        TandemRedateCommand.IsInvoked(["--urls", "tandem-redate"]).Should().BeFalse();
+        TandemCommands.IsInvoked(["tandem-redate", "--tenant", "a"]).Should().BeTrue();
+        TandemCommands.IsInvoked([]).Should().BeFalse();
+        TandemCommands.IsInvoked(["--urls", "tandem-redate"]).Should().BeFalse();
     }
 
     [Fact]
@@ -252,65 +253,34 @@ public class TandemRedateCommandTests
         ledger.Verify(l => l.ReleaseAsync(It.IsAny<JobLease>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    [Fact]
-    public async Task A_renewal_the_ledger_refuses_stops_the_apply_and_renews_no_more()
+    [Theory]
+    [InlineData(false, "The Tandem sync lease was lost.")]
+    [InlineData(true, "The Tandem sync lease could not be renewed: The ledger did not answer.")]
+    public async Task A_held_sync_lease_that_is_not_renewed_says_why(bool timesOut, string expected)
     {
-        var (lost, output, extensions) = await RenewTwiceAsync(ledger => ledger.ReturnsAsync(false));
-
-        lost.Should().BeTrue();
-        extensions.Should().Be(1);
-        output.Should().Contain("The Tandem sync lease was lost.");
-    }
-
-    [Fact]
-    public async Task A_renewal_that_times_out_stops_the_apply_and_renews_no_more()
-    {
-        var (lost, output, extensions) = await RenewTwiceAsync(
-            ledger => ledger.ThrowsAsync(new TimeoutException("The ledger did not answer.")));
-
-        lost.Should().BeTrue();
-        extensions.Should().Be(1);
-        output.Should().Contain("could not be renewed: The ledger did not answer.");
-    }
-
-    [Fact]
-    public async Task A_renewal_the_ledger_grants_keeps_the_apply_going()
-    {
-        var (lost, output, extensions) = await RenewTwiceAsync(ledger => ledger.ReturnsAsync(true));
-
-        lost.Should().BeFalse();
-        extensions.Should().Be(2);
-        output.Should().BeEmpty();
-    }
-
-    private static async Task<(bool Lost, string Output, int Extensions)> RenewTwiceAsync(
-        Action<Moq.Language.Flow.ISetup<IJobLedger, Task<bool>>> answer)
-    {
+        var tenant = Guid.CreateVersion7();
+        var lease = new JobLease(Guid.CreateVersion7(), Job, null, null, 0, DateTimeOffset.UnixEpoch, "me:1");
+        var ledger = new Mock<IJobLedger>();
+        ledger.Setup(l => l.TryHoldAsync("me", Job, tenant, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(lease);
+        var renewal = ledger.Setup(l => l.ExtendLeaseAsync(lease, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()));
+        if (timesOut)
+            renewal.ThrowsAsync(new TimeoutException("The ledger did not answer."));
+        else
+            renewal.ReturnsAsync(false);
         var time = new FakeTimeProvider();
         var output = new StringWriter();
-        using var lost = new CancellationTokenSource();
-        using var stop = new CancellationTokenSource();
-        using var extended = new SemaphoreSlim(0);
-        var lease = new JobLease(Guid.CreateVersion7(), Job, null, null, 0, time.GetUtcNow(), "redate");
-        var ledger = new Mock<IJobLedger>();
-        var setup = ledger.Setup(l => l.ExtendLeaseAsync(lease, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()));
-        setup.Callback(() => extended.Release());
-        answer(setup);
 
-        var renewing = TandemRedateCommand.RenewAsync(ledger.Object, lease, time, output, lost, stop.Token);
-        var extensions = 0;
-        foreach (var wait in new[] { TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(1) })
+        var (hold, busy) = await TandemRedateCommand.HoldSyncAsync(ledger.Object, tenant, "me", time, output, CancellationToken.None);
+        var lost = new TaskCompletionSource();
+        await using (hold)
         {
-            time.Advance(TimeSpan.FromMinutes(1));
-            if (await extended.WaitAsync(wait))
-                extensions++;
+            hold!.Lost.Register(lost.SetResult);
+            time.Advance(JobRowHold.Renewal);
+            await lost.Task.WaitAsync(TimeSpan.FromSeconds(30));
         }
 
-        await stop.CancelAsync();
-        await renewing.WaitAsync(TimeSpan.FromSeconds(30));
-
-        ledger.Verify(l => l.ExtendLeaseAsync(lease, time.Start.AddMinutes(6), It.IsAny<CancellationToken>()), Times.Once);
-        return (lost.IsCancellationRequested, output.ToString(), extensions);
+        busy.Should().BeFalse();
+        output.ToString().Split(Environment.NewLine).Should().Contain(expected);
     }
 
     private static ServiceProvider Services(ITenantRepository tenants, IJobLedger ledger, TimeProvider time) =>

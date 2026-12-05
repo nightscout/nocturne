@@ -122,6 +122,20 @@ public class TandemPumpClockTests
     }
 
     [Fact]
+    public void Each_event_read_is_in_the_stretch_that_holds_its_sequence_number_and_any_other_is_in_none()
+    {
+        var events = SetBackTheEveningBeforeDaylightSavingEnds();
+        var at = events.ToDictionary(e => e.SeqNum);
+
+        var clock = ClockOf(events);
+
+        new uint[] { 100, 101, 103, 104, 105, 107 }.Select(seq => clock.StretchOf(at[seq])).Should().Equal(0, 0, 1, 1, 2, 2);
+        clock.StretchOf(at[102]).Should().Be(-1, "the set lies between two stretches");
+        clock.StretchOf(Basal(108, "2026-11-02T13:00:00")).Should().Be(-1);
+        clock.StretchOf(Basal(104, "2026-11-01T00:59:00", group: 2)).Should().Be(-1);
+    }
+
+    [Fact]
     public void A_set_back_in_two_halves_the_evening_before_daylight_saving_ends_is_taken_for_the_zones_change()
     {
         List<TandemPumpEvent> events =

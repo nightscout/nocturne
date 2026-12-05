@@ -68,7 +68,7 @@ public sealed class TandemBasalMapper(ILogger logger, TandemPumpClock clock)
                 EndTimestamp = end > start ? end : null,
                 UtcOffset = utcOffset,
                 Device = TandemMapHelpers.Source,
-                LegacyId = LegacyIds.Of("basal", TandemMapHelpers.EventKey(ev)),
+                LegacyId = LegacyIdOf(ev),
                 PumpRecordId = ev.SeqNum.ToString(),
                 Rate = rate,
                 Origin = MapOrigin(ev.EnumName("Commanded Rate Source")),
@@ -78,6 +78,9 @@ public sealed class TandemBasalMapper(ILogger logger, TandemPumpClock clock)
         _logger.LogDebug("Mapped {Count} Tandem temp basals", records.Count);
         return new TandemBasalSpans(records, unclosedFrom);
     }
+
+    /// <summary>The legacy id of the span <paramref name="ev"/> starts.</summary>
+    public static string LegacyIdOf(TandemPumpEvent ev) => LegacyIds.Of("basal", TandemMapHelpers.EventKey(ev));
 
     private static TempBasalOrigin MapOrigin(string? source) => source switch
     {

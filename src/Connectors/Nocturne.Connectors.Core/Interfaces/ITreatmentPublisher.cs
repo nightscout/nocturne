@@ -42,6 +42,24 @@ public interface ITreatmentPublisher
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Moves each live temp basal of <paramref name="source"/> that a record names by legacy id to the
+    /// record's start, end and offset, where they differ. It only updates rows: for a source whose stored
+    /// times it now reads otherwise, which a publish never overwrites.
+    /// </summary>
+    /// <returns>Whether the store took the moves.</returns>
+    Task<bool> RedateTempBasalsAsync(
+        IEnumerable<TempBasal> records,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>As <see cref="RedateTempBasalsAsync"/>, for bolus calculations and their time.</summary>
+    /// <returns>Whether the store took the moves.</returns>
+    Task<bool> RedateBolusCalculationsAsync(
+        IEnumerable<BolusCalculation> records,
+        string source,
+        CancellationToken cancellationToken = default);
+
     Task<bool> PublishBasalInjectionsAsync(
         IEnumerable<BasalInjection> records,
         string source,
