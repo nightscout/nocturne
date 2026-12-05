@@ -89,9 +89,6 @@
     return last ? [...points, { ...last, hour: 24 }] : [];
   });
   const hasPersonal = $derived(personalData.length > 0);
-  const personalByHour = $derived(
-    new Map(personalData.map((point) => [point.hour, point]))
-  );
 
   const personalAt = (hour: number) =>
     personalData.findLast((point) => point.hour <= hour);
@@ -124,8 +121,9 @@
     label: string
   ) => {
     const value = (d: AgpDataPoint) => {
-      const point = personalByHour.get(d.hour ?? 0);
-      return key === "personalLow" ? point?.low : point?.high;
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- see data below: the row is one of the series' own steps
+      const point = d as unknown as PersonalPoint;
+      return key === "personalLow" ? point.low : point.high;
     };
     return {
       key,

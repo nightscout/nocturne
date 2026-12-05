@@ -46,14 +46,15 @@ public sealed class RangeAnalyticsReader(
         DiabetesPopulation population,
         Guid? patientDeviceId,
         CancellationToken ct) =>
-        ReadCoreAsync(startDate, endDate, population, patientDeviceId, treatments: null, ct);
+        ReadCoreAsync(startDate, endDate, population, patientDeviceId, treatments: null, scheduleAt: endDate.AsUtc(), ct);
 
     /// <summary>
     /// The window's analytics and insulin delivery, which both need its manual boluses and carbs:
-    /// those are read once and shared.
+    /// those are read once and shared. <paramref name="scheduleAt"/> is the instant the target range
+    /// schedule is read at (now when null), so two windows compared read the same one.
     /// </summary>
     public async Task<RangeReads> ReadWithInsulinDeliveryAsync(
-        DateTime startDate, DateTime endDate, DiabetesPopulation population, CancellationToken ct)
+        DateTime startDate, DateTime endDate, DiabetesPopulation population, DateTimeOffset? scheduleAt, CancellationToken ct)
     {
         var treatments = TreatmentRangeReads.Start(
             bolusRepository,
@@ -62,7 +63,7 @@ public sealed class RangeAnalyticsReader(
             endDate.AsUtc(),
             ct);
 
-        var analytics = ReadCoreAsync(startDate, endDate, population, patientDeviceId: null, treatments, ct);
+        var analytics = ReadCoreAsync(startDate, endDate, population, patientDeviceId: null, treatments, scheduleAt, ct);
         var delivery = insulinDelivery.ReadAsync(startDate, endDate, ct, treatments);
 
         await Task.WhenAll(analytics, delivery);
@@ -76,6 +77,7 @@ public sealed class RangeAnalyticsReader(
         DiabetesPopulation population,
         Guid? patientDeviceId,
         TreatmentRangeReads? treatments,
+        DateTimeOffset? scheduleAt,
         CancellationToken ct)
     {
         var startDt = startDate.AsUtc();
@@ -97,7 +99,7 @@ public sealed class RangeAnalyticsReader(
 
         var clock = await tenantClock.ResolveAsync(ct);
         var analysis = Analyse(entries, startDt, endDt, population, clock, boluses, carbs);
-        var personalRange = await ReadPersonalRangeAsync(entries, clock.Zone, endDt, ct);
+        var personalRange = await ReadPersonalRangeAsync(entries, clock.Zone, scheduleAt, ct);
 
         return new ReportAnalysisResult
         {

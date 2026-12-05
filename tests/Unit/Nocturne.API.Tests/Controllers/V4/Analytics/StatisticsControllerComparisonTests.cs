@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Core.Clinical.Statistics;
@@ -64,6 +65,28 @@ public partial class StatisticsControllerTests
         mean.ValueB.Should().Be(154);
         mean.Delta.Should().Be(54);
         mean.PercentChange.Should().BeApproximately(54, 1e-9);
+    }
+
+    [Fact]
+    public async Task GetPeriodComparison_ReadsTheTargetScheduleAtOneInstantForBothPeriods()
+    {
+        SetupGlucoseByPeriod(100, 154);
+        var instants = new List<DateTime>();
+        _targetRangeScheduleRepoMock
+            .Setup(r => r.GetActiveAtAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, DateTime at, CancellationToken _) => instants.Add(at))
+            .ReturnsAsync(new TargetRangeSchedule { Entries = [new TargetRangeEntry { Time = "00:00", Low = 80, High = 160 }] });
+        var advancing = new FakeTimeProvider(DefaultNow) { AutoAdvanceAmount = TimeSpan.FromMinutes(1) };
+
+        await CreateController(statisticsService: new StatisticsService(TimeProvider.System), timeProvider: advancing)
+            .GetPeriodComparison(
+                PeriodAStart, PeriodAStart.AddDays(7),
+                PeriodBStart, PeriodBStart.AddDays(7),
+                GlucoseUnit.MgDl);
+
+        instants.Should().HaveCount(2);
+        instants.Distinct().Should().ContainSingle("both periods are scored against one schedule");
+        instants[0].Should().NotBe(PeriodAStart.AddDays(7)).And.NotBe(PeriodBStart.AddDays(7));
     }
 
     [Fact]

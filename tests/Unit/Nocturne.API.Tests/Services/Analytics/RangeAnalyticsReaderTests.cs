@@ -73,7 +73,7 @@ public class RangeAnalyticsReaderTests
     [Fact]
     public async Task ReadWithInsulinDeliveryAsync_ReadsTheWindowsCarbsAndManualBolusesOnce()
     {
-        await _reader.ReadWithInsulinDeliveryAsync(Start, End, DiabetesPopulation.Type1Adult, CancellationToken.None);
+        await _reader.ReadWithInsulinDeliveryAsync(Start, End, DiabetesPopulation.Type1Adult, null, CancellationToken.None);
 
         VerifyCarbReads(Times.Once());
         VerifyBolusReads(BolusKind.Manual, Times.Once());
@@ -211,6 +211,17 @@ public class RangeAnalyticsReaderTests
             (0, 100d, 140d), (6 * 3600 + 1800, 80d, 160d), (22 * 3600, 100d, 140d));
         _targetRanges.Verify(
             r => r.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once());
+    }
+
+    [Fact]
+    public async Task ReadWithInsulinDeliveryAsync_ReadsTheScheduleAtTheInstantItIsGiven()
+    {
+        var at = new DateTimeOffset(2026, 7, 4, 3, 0, 0, TimeSpan.Zero);
+
+        await _reader.ReadWithInsulinDeliveryAsync(Start, End, DiabetesPopulation.Type1Adult, at, CancellationToken.None);
+
+        _targetRanges.Verify(
+            r => r.GetActiveAtAsync("Default", at.UtcDateTime, It.IsAny<CancellationToken>()), Times.Once());
     }
 
     [Fact]
