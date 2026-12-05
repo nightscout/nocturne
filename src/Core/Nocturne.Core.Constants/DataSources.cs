@@ -159,6 +159,11 @@ public static class DataSources
     public const string MongoDbImport = "mongodb-import";
 
     /// <summary>
+    /// Data imported from a live Nightscout site over its API during migration.
+    /// </summary>
+    public const string NightscoutApiImport = "nightscout-api-import";
+
+    /// <summary>
     /// Data imported from a CSV file.
     /// </summary>
     public const string CsvImport = "csv-import";

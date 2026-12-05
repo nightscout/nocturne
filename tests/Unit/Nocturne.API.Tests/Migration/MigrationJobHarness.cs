@@ -106,6 +106,7 @@ internal static class MigrationJobHarness
     /// <param name="deviceStatusOutcome">What the device status import reports for each page; empty when omitted.</param>
     /// <param name="interceptor">Attached to every <see cref="NocturneDbContext"/> the provider creates.</param>
     /// <param name="database">Configures the store every context opens; a fresh in-memory one when omitted.</param>
+    /// <param name="deviceStatusSources">Receives the data source each device status import page was given.</param>
     public static ServiceProvider BuildProvider(
         HttpMessageHandler handler,
         Func<IReadOnlyList<Entry>, DecompositionResult>? entryOutcome = null,
@@ -113,7 +114,8 @@ internal static class MigrationJobHarness
         Func<Profile, InvalidatingDecomposition<Profile>>? profileOutcome = null,
         IInterceptor? interceptor = null,
         Func<IReadOnlyList<DeviceStatus>, DecompositionResult>? deviceStatusOutcome = null,
-        Action<DbContextOptionsBuilder>? database = null)
+        Action<DbContextOptionsBuilder>? database = null,
+        List<string?>? deviceStatusSources = null)
     {
         var inMemory = $"migration-{Guid.NewGuid():N}";
         database ??= o => o.UseInMemoryDatabase(inMemory);
@@ -133,8 +135,11 @@ internal static class MigrationJobHarness
         var deviceStatuses = new Mock<IDeviceStatusService>();
         deviceStatuses
             .Setup(s => s.ImportDeviceStatusesAsync(It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyList<DeviceStatus> page, string? _, CancellationToken _) =>
-                deviceStatusOutcome?.Invoke(page) ?? new DecompositionResult());
+            .ReturnsAsync((IReadOnlyList<DeviceStatus> page, string? source, CancellationToken _) =>
+            {
+                deviceStatusSources?.Add(source);
+                return deviceStatusOutcome?.Invoke(page) ?? new DecompositionResult();
+            });
 
         var profiles = new Mock<IProfileDecomposer>();
         profiles

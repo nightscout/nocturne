@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.Core.Constants;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Models;
@@ -784,6 +785,55 @@ public class DeduplicationTests : IDisposable
 
         var links = await context.LinkedRecords.AsNoTracking().ToListAsync();
         links.Select(lr => lr.CanonicalId).Distinct().Should().HaveCount(expectedGroups);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeduplicateBatchAsync_ImportedDoseAndTheSameDoseUploadedDirectly_ShareOneGroup(bool importedFirst)
+    {
+        await using var context = NewContext();
+        var service = CreateService(context);
+
+        var imported = CreateBolus(WideBase, 2.0, DataSources.NightscoutApiImport);
+        var direct = CreateBolus(WideBase + 5_000, 2.0, DeduplicationInput.UnknownDataSource);
+        context.Boluses.AddRange(imported, direct);
+        await context.SaveChangesAsync();
+
+        var (first, second) = importedFirst ? (imported, direct) : (direct, imported);
+        await service.DeduplicateBatchAsync(RecordType.Bolus, [ToInput(first)]);
+        await service.DeduplicateBatchAsync(RecordType.Bolus, [ToInput(second)]);
+
+        var links = await context.LinkedRecords.AsNoTracking().ToListAsync();
+        links.Should().HaveCount(2);
+        links.Select(lr => lr.CanonicalId).Distinct().Should().HaveCount(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeduplicateBatchAsync_TwoImportedDosesTwentySecondsApart_StayTwoGroups(bool oneBatch)
+    {
+        await using var context = NewContext();
+        var service = CreateService(context);
+
+        var first = CreateBolus(WideBase, 2.0, DataSources.NightscoutApiImport);
+        var second = CreateBolus(WideBase + 20_000, 2.0, DataSources.NightscoutApiImport);
+        context.Boluses.AddRange(first, second);
+        await context.SaveChangesAsync();
+
+        if (oneBatch)
+        {
+            await service.DeduplicateBatchAsync(RecordType.Bolus, [ToInput(first), ToInput(second)]);
+        }
+        else
+        {
+            await service.DeduplicateBatchAsync(RecordType.Bolus, [ToInput(first)]);
+            await service.DeduplicateBatchAsync(RecordType.Bolus, [ToInput(second)]);
+        }
+
+        var links = await context.LinkedRecords.AsNoTracking().ToListAsync();
+        links.Select(lr => lr.CanonicalId).Distinct().Should().HaveCount(2);
     }
 
     [Theory]
