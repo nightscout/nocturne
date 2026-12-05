@@ -30,8 +30,17 @@ describe("client init", () => {
 });
 
 describe("client error reports", () => {
-  const report = () =>
-    handleError({ kind: "unexpected", error: new Error("boom"), status: 500, message: "Internal Error", event: {} } as never);
+  const report = (routeId: string | null = "/(authenticated)/dashboard") =>
+    handleError({
+      kind: "unexpected",
+      error: new Error("boom"),
+      status: 500,
+      message: "Internal Error",
+      event: { route: { id: routeId } },
+    } as never);
+
+  const bodyOf = (sent: ReturnType<typeof vi.fn>) =>
+    String((sent.mock.calls[0] as unknown as [string, RequestInit])[1].body);
 
   function at(wrappedHost: boolean) {
     const sent = vi.fn(async () => new Response(null, { status: 204 }));
@@ -46,6 +55,34 @@ describe("client error reports", () => {
     const sent = at(false);
     await report();
     expect(sent).toHaveBeenCalledWith("/api/otel/errors", expect.objectContaining({ method: "POST" }));
+  });
+
+  it("name the page by its route id and carry no URL, so a clock face id never leaves the browser", async () => {
+    const sent = at(false);
+    vi.stubGlobal("window", {
+      location: {
+        href: "https://rhys.nocturne.run/clock/face-secret-1?token=abc",
+      },
+    });
+
+    await report("/(unauthenticated)/clock/[id]");
+
+    const body = bodyOf(sent);
+    expect(JSON.parse(body)).toMatchObject({
+      route: "/(unauthenticated)/clock/[id]",
+    });
+    expect(JSON.parse(body)).not.toHaveProperty("url");
+    expect(body).not.toContain("face-secret-1");
+    expect(body).not.toContain("token=abc");
+  });
+
+  it("send no route when the error came before routing", async () => {
+    const sent = at(false);
+
+    await report(null);
+
+    expect(JSON.parse(bodyOf(sent))).not.toHaveProperty("route");
+    expect(JSON.parse(bodyOf(sent))).not.toHaveProperty("url");
   });
 
   it("are never sent from the wrapped host, whose URL is the link's token", async () => {

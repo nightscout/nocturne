@@ -30,7 +30,7 @@ export const init: ClientInit = () => {
   });
 };
 
-export const handleError: HandleClientError = ({ kind, error }) => {
+export const handleError: HandleClientError = ({ kind, error, event }) => {
   // An `error(...)` throw keeps its own status and message, and is not reported.
   if (kind === "app") return;
 
@@ -52,6 +52,9 @@ export const handleError: HandleClientError = ({ kind, error }) => {
   // The wrapped host sends the app no report: its URL is the link's token.
   if (isWrappedHostDocument()) return { message, errorId };
 
+  // The route id names the page without the credential a clock face, guest or token URL holds.
+  const route = event.route.id ?? undefined;
+
   // Fire-and-forget — do not await, do not retry
   fetch("/api/otel/errors", {
     method: "POST",
@@ -59,7 +62,7 @@ export const handleError: HandleClientError = ({ kind, error }) => {
     body: JSON.stringify({
       message,
       stack,
-      url: window.location.href,
+      route,
       errorId,
     }),
   }).catch(() => {
