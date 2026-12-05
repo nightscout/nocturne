@@ -1,5 +1,6 @@
 // A slide marks the box its chart fills with `use:plot` and names the formation the story's dots
 // take there; the dot field flies every dot to its new place.
+import { untrack } from "svelte";
 import { latestFor } from "./field.js";
 import type { Paint } from "./paints.js";
 
@@ -76,9 +77,13 @@ export function plot(el: HTMLElement, args: PlotArgs, target: Registry = registr
   let reg: Registration = { el, ...args };
   target.add(reg);
   return {
+    /**
+     * Svelte calls this inside the effect that reads the action's argument, so the registry is
+     * read and written untracked: tracked, the write would run that effect again, without end.
+     */
     update(next: PlotArgs) {
       const updated = { el, ...next };
-      target.replace(reg, updated);
+      untrack(() => target.replace(reg, updated));
       reg = updated;
     },
     destroy() {
