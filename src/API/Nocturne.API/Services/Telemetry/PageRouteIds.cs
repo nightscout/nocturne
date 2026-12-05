@@ -86,6 +86,7 @@ public static class PageRouteIds
         "/(authenticated)/settings/admin/connector-cursors",
         "/(authenticated)/settings/admin/invites",
         "/(authenticated)/settings/admin/tenants",
+        "/(authenticated)/settings/app-builds",
         "/(authenticated)/settings/appearance",
         "/(authenticated)/settings/audit",
         "/(authenticated)/settings/connectors",
