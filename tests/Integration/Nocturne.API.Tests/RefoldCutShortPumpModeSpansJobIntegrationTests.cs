@@ -512,6 +512,48 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
         (await AllSpansAsync(tenant)).Should().Equal(before);
     }
 
+    /// <summary>
+    /// Statuses stored one at a time, some dated before statuses stored earlier. The rebuild folds each upload
+    /// again as it arrived, with the stored status after a late one folded against it, so it rebuilds the
+    /// spans the live folds stored.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_rebuild_of_statuses_stored_out_of_order_rebuilds_the_spans_their_folds_stored(bool resumeInside)
+    {
+        var tenant = await NewTenantAsync();
+        var t = _now.AddHours(-2);
+        (string Id, int Minutes, bool Suspended)[] arrivals = resumeInside
+            ? [("before", -60, false), ("suspend", 0, true), ("still", 15, true), ("resume", 30, false),
+                ("resume-late", 18, false), ("suspend-late", 20, true)]
+            : [("before", -60, false), ("suspend", 0, true), ("suspend-again", 45, true), ("resume-late", 30, false),
+                ("still", 60, true), ("resume", 90, false)];
+        foreach (var (id, minutes, suspended) in arrivals)
+            await StoreStatusesAsync(tenant, Status(id, t.AddMinutes(minutes), suspended));
+
+        var folded = await SuspensionsAsync(tenant);
+        folded.Values.Select(s => (s.Start, s.End)).Should().Equal(resumeInside
+            ? [(t, (DateTime?)t.AddMinutes(18)), (t.AddMinutes(20), (DateTime?)t.AddMinutes(30))]
+            : [(t, (DateTime?)t.AddMinutes(30)), (t.AddMinutes(45), (DateTime?)t.AddMinutes(90))]);
+
+        var startMinute = PumpModeSpanRefold.WholeMinutes(t.AddMinutes(-90));
+        DateTimeOffset? at = null;
+        while (true)
+        {
+            await using var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}");
+            var outcome = await PumpModeSpanRefold.RunAsync(
+                new JobRun(tenant, null, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), startMinute, at,
+                PumpFoldSpans.Suspensions, moveEndsWithStarts: false, RefoldCutShortPumpModeSpansJob.InputsPerRun,
+                NullLogger.Instance, default);
+            if (outcome is not JobOutcome.Resumed resumed)
+                break;
+            at = resumed.Cursor!.At;
+        }
+
+        (await SuspensionsAsync(tenant)).Values.Select(Content).Should().Equal(folded.Values.Select(Content));
+    }
+
     private sealed record SpanRow(
         Guid Id, string Category, string State, DateTime Start, DateTime? End, Guid? SupersededBy, DateTime UpdatedAt,
         string? Key, DateTime CreatedAt);

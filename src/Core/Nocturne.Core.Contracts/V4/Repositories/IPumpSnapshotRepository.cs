@@ -41,8 +41,8 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
 
     /// <summary>
     /// The snapshots from <paramref name="from"/> through <paramref name="through"/>, with the newest
-    /// before <paramref name="from"/>, in one query: the newest snapshot strictly before any instant
-    /// in the window is among them.
+    /// before <paramref name="from"/> and the first after <paramref name="through"/>, in one query: the
+    /// newest snapshot strictly before any instant in the window, and the first after any, is among them.
     /// </summary>
     Task<IReadOnlyList<PumpSnapshot>> GetTimelineAsync(DateTime from, DateTime through, CancellationToken ct = default);
 
