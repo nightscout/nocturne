@@ -268,7 +268,11 @@
             </CardHeader>
             <CardContent>
               <div class="h-64">
-                <AmbulatoryGlucoseProfile {averagedStats} thresholds={analysis?.timeInRange?.thresholds} />
+                <AmbulatoryGlucoseProfile
+                  {averagedStats}
+                  thresholds={analysis?.timeInRange?.thresholds}
+                  personalTarget={analysisData?.personalTargetByHour}
+                />
               </div>
             </CardContent>
           </Card>

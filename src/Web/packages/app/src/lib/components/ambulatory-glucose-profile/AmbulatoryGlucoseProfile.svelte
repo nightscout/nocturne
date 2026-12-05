@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
   import { AreaChart, Tooltip } from "layerchart";
+  import { curveStepAfter } from "d3-shape";
   import { EmptyState } from "#lib/components/shared/index.js";
   import {
     glucoseUnits,
@@ -8,14 +9,19 @@
   } from "#lib/stores/appearance-store.svelte.js";
   import {
     convertToDisplayUnits,
-    bg,
+    bgText,
     bgLabel,
     bgRange,
+    formatLocale,
   } from "#lib/utils/formatting.js";
   import { CHART_TEXTURES, patternClass } from "@nocturne/charts/core";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import { GLUCOSE_BANDS } from "@nocturne/charts/core";
-  import type { AveragedStats, GlycemicThresholds } from "#lib/api/index.js";
+  import type {
+    AveragedStats,
+    GlycemicThresholds,
+    PersonalTargetHour,
+  } from "#lib/api/index.js";
   import {
     formatHour as _formatHour,
     transformStats,
@@ -25,9 +31,11 @@
   let {
     averagedStats,
     thresholds,
+    personalTarget,
   }: {
     averagedStats?: AveragedStats[];
     thresholds?: GlycemicThresholds;
+    personalTarget?: PersonalTargetHour[];
   } = $props();
 
   // Use props directly - parent should provide pre-fetched stats
@@ -61,14 +69,33 @@
       : null
   );
 
-  const ownRange = $derived(
-    tenantThresholds.current.targetLow != null &&
-      tenantThresholds.current.targetHigh != null
-      ? {
-          low: tenantThresholds.current.targetLow,
-          high: tenantThresholds.current.targetHigh,
-        }
-      : null
+  const personalByHour = $derived(
+    new Map((personalTarget ?? []).map((h) => [h.hour, h]))
+  );
+  const hasPersonal = $derived(personalByHour.size > 0);
+
+  type ChartPoint = AgpDataPoint & {
+    hour: number;
+    personalLow?: number;
+    personalHigh?: number;
+  };
+
+  // The last step runs to the day's end, so hour 24 holds hour 23's target.
+  const chartData = $derived(
+    dayData.map((d) => {
+      const target = personalByHour.get(d.hour === 24 ? 23 : d.hour);
+      return {
+        ...d,
+        personalLow:
+          target?.low == null
+            ? undefined
+            : convertToDisplayUnits(target.low, units),
+        personalHigh:
+          target?.high == null
+            ? undefined
+            : convertToDisplayUnits(target.high, units),
+      };
+    })
   );
 
   // Time format for X-axis labels
@@ -77,7 +104,12 @@
 
   // Format an already-unit-converted glucose value for the tooltip
   const formatValue = $derived((v?: number | null) =>
-    v == null ? "–" : isMMOL ? v.toFixed(1) : Math.round(v).toString()
+    v == null
+      ? "–"
+      : v.toLocaleString(formatLocale(), {
+          minimumFractionDigits: isMMOL ? 1 : 0,
+          maximumFractionDigits: isMMOL ? 1 : 0,
+        })
   );
 
   const {
@@ -86,8 +118,29 @@
     median: MEDIAN_COLOR,
   } = GLUCOSE_BANDS;
 
-  const { color: OWN_TARGET_COLOR, dash: OWN_TARGET_DASH } =
+  const { color: PERSONAL_COLOR, dash: PERSONAL_DASH } =
     CHART_TEXTURES["glucose-target"];
+
+  const personalSeries = (
+    key: "personalLow" | "personalHigh",
+    label: string
+  ) => {
+    const value = (d: { personalLow?: number; personalHigh?: number }) =>
+      d[key];
+    return {
+      key,
+      value: [value, value],
+      color: PERSONAL_COLOR,
+      label,
+      props: {
+        curve: curveStepAfter,
+        line: {
+          strokeWidth: 1.5,
+          "stroke-dasharray": PERSONAL_DASH,
+        },
+      },
+    };
+  };
 
   // Drawn over the bands, so each label wears a paper-coloured halo to stay legible where a band crosses it.
   const RULE_LABEL_CLASS =
@@ -98,7 +151,7 @@
   <div class="flex h-full w-full flex-col">
     <div class="min-h-0 flex-1">
       <AreaChart
-        data={dayData}
+        data={chartData}
         x={(d) => d.hour}
         y={(d) => d.median}
         series={[
@@ -154,6 +207,12 @@
             label: "P90",
             props: { class: patternClass("percentile-outer") },
           },
+          ...(hasPersonal
+            ? [
+                personalSeries("personalLow", "Personal low"),
+                personalSeries("personalHigh", "Personal high"),
+              ]
+            : []),
         ]}
         xDomain={[0, 24]}
         {yDomain}
@@ -175,7 +234,7 @@
                   type: "line" as const,
                   layer: "above" as const,
                   y: convertToDisplayUnits(targetRange.low, units),
-                  label: `Low ${bg(targetRange.low)}`,
+                  label: `Low ${bgText(targetRange.low)}`,
                   labelPlacement: "bottom-left" as const,
                   labelXOffset: 4,
                   labelYOffset: 4,
@@ -192,7 +251,7 @@
                   type: "line" as const,
                   layer: "above" as const,
                   y: convertToDisplayUnits(targetRange.high, units),
-                  label: `High ${bg(targetRange.high)}`,
+                  label: `High ${bgText(targetRange.high)}`,
                   labelPlacement: "top-left" as const,
                   labelXOffset: 4,
                   labelYOffset: 4,
@@ -202,44 +261,6 @@
                       class: "stroke-foreground",
                       strokeWidth: 1,
                       "stroke-dasharray": "5 3",
-                    },
-                  },
-                },
-              ]
-            : []),
-          ...(ownRange
-            ? [
-                {
-                  type: "line" as const,
-                  layer: "above" as const,
-                  y: convertToDisplayUnits(ownRange.low, units),
-                  label: `Your low ${bg(ownRange.low)}`,
-                  labelPlacement: "bottom-right" as const,
-                  labelXOffset: -4,
-                  labelYOffset: 4,
-                  props: {
-                    label: { class: RULE_LABEL_CLASS },
-                    line: {
-                      stroke: OWN_TARGET_COLOR,
-                      strokeWidth: 1.5,
-                      "stroke-dasharray": OWN_TARGET_DASH,
-                    },
-                  },
-                },
-                {
-                  type: "line" as const,
-                  layer: "above" as const,
-                  y: convertToDisplayUnits(ownRange.high, units),
-                  label: `Your high ${bg(ownRange.high)}`,
-                  labelPlacement: "top-right" as const,
-                  labelXOffset: -4,
-                  labelYOffset: 4,
-                  props: {
-                    label: { class: RULE_LABEL_CLASS },
-                    line: {
-                      stroke: OWN_TARGET_COLOR,
-                      strokeWidth: 1.5,
-                      "stroke-dasharray": OWN_TARGET_DASH,
                     },
                   },
                 },
@@ -261,7 +282,7 @@
         {#snippet tooltip({ context })}
           <Tooltip.Root {context}>
             {#snippet children({ data })}
-              {@const d: AgpDataPoint & { hour: number } = data}
+              {@const d: ChartPoint = data}
               <Tooltip.Header value={`${formatHour(d.hour)} · ${bgLabel()}`} />
               <Tooltip.List>
                 <Tooltip.Item
@@ -294,6 +315,20 @@
                   color={BAND_OUTER}
                   valueAlign="right"
                 />
+                {#if hasPersonal}
+                  <Tooltip.Item
+                    label="Personal high"
+                    value={formatValue(d.personalHigh)}
+                    color={PERSONAL_COLOR}
+                    valueAlign="right"
+                  />
+                  <Tooltip.Item
+                    label="Personal low"
+                    value={formatValue(d.personalLow)}
+                    color={PERSONAL_COLOR}
+                    valueAlign="right"
+                  />
+                {/if}
               </Tooltip.List>
             {/snippet}
           </Tooltip.Root>
@@ -319,11 +354,11 @@
               },
             ]
           : []),
-        ...(ownRange
+        ...(hasPersonal
           ? [
               {
                 texture: "glucose-target" as const,
-                label: `Your target range ${bgRange(ownRange.low, ownRange.high)}`,
+                label: "Personal target range",
                 shape: "line" as const,
               },
             ]

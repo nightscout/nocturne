@@ -191,6 +191,41 @@ public class RangeAnalyticsReaderTests
     }
 
     [Fact]
+    public async Task ReadAsync_ServesTheTargetScheduleInForceAtTheWindowsEndForEachHour()
+    {
+        _targetRanges
+            .Setup(r => r.GetActiveAtAsync("Default", End, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Schedule(("00:00", 100, 140), ("06:00", 80, 160), ("22:00", 100, 140)));
+
+        var read = await _reader.ReadAsync(Start, End, DiabetesPopulation.Type1Adult, null, CancellationToken.None);
+
+        read.PersonalTargetByHour.Should().HaveCount(24);
+        read.PersonalTargetByHour.Where(h => h.Hour is < 6 or >= 22)
+            .Should().OnlyContain(h => h.Low == 100 && h.High == 140);
+        read.PersonalTargetByHour.Where(h => h.Hour is >= 6 and < 22)
+            .Should().OnlyContain(h => h.Low == 80 && h.High == 160);
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithNoTargetSchedule_ServesNoPersonalTarget()
+    {
+        var read = await _reader.ReadAsync(Start, End, DiabetesPopulation.Type1Adult, null, CancellationToken.None);
+
+        read.PersonalTargetByHour.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void PersonalTargetByHour_WhenTheScheduleIsTheConsensusRangeAtEveryHour_ServesNothing()
+    {
+        var consensus = new GlycemicThresholds { TargetBottom = 70, TargetTop = 180 };
+
+        RangeAnalyticsReader.PersonalTargetByHour(Schedule(("00:00", 70, 180)), consensus).Should().BeEmpty();
+        RangeAnalyticsReader.PersonalTargetByHour(Schedule(), consensus).Should().BeEmpty();
+        RangeAnalyticsReader.PersonalTargetByHour(Schedule(("00:00", 70, 180), ("22:00", 70, 170)), consensus)
+            .Should().HaveCount(24);
+    }
+
+    [Fact]
     public async Task ReadDeliveryRecordsAsync_CountsEveryRecordItRead()
     {
         _boluses

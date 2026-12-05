@@ -122,7 +122,54 @@ describe("AmbulatoryGlucoseProfile", () => {
         .toHaveAttribute("data-y-max", "300");
     });
 
-    it("overlays the person's own targets beside the consensus range, keyed in the legend", async () => {
+    it("steps the person's own target with the hour it changes, in a dashed line distinct from the consensus rules", async () => {
+      const personalTarget = Array.from({ length: 24 }, (_, hour) =>
+        hour < 6 || hour >= 22
+          ? { hour, low: 100, high: 140 }
+          : { hour, low: 80, high: 160 }
+      );
+
+      render(AmbulatoryGlucoseProfile, {
+        averagedStats: makeStats(Array.from({ length: 24 }, (_, h) => h)),
+        thresholds: { targetBottom: 70, targetTop: 180 },
+        personalTarget,
+      });
+
+      const low = (hour: number) =>
+        page.getByTestId(`personalLow-${hour}`).element().textContent;
+      const high = (hour: number) =>
+        page.getByTestId(`personalHigh-${hour}`).element().textContent;
+      await expect
+        .element(page.getByTestId("series-personalLow"))
+        .toBeVisible();
+      expect([low(5), low(6), low(21), low(22), low(24)]).toEqual([
+        "100",
+        "80",
+        "80",
+        "100",
+        "100",
+      ]);
+      expect([high(5), high(6), high(21), high(22), high(24)]).toEqual([
+        "140",
+        "160",
+        "160",
+        "140",
+        "140",
+      ]);
+      await expect
+        .element(page.getByTestId("series-personalLow"))
+        .toHaveAttribute("data-step", "true");
+      await expect
+        .element(page.getByTestId("series-personalLow"))
+        .toHaveAttribute("data-dash", "2 4");
+      await expect.element(page.getByText("Low 70")).toBeVisible();
+      await expect.element(page.getByText("High 180")).toBeVisible();
+      await expect
+        .element(page.getByText("Personal target range"))
+        .toBeVisible();
+    });
+
+    it("draws no personal target when the API serves none, and does not make one from the alarm thresholds", async () => {
       realtime.chartThresholds = {
         veryLow: 54,
         low: 80,
@@ -136,38 +183,14 @@ describe("AmbulatoryGlucoseProfile", () => {
       render(AmbulatoryGlucoseProfile, {
         averagedStats: makeStats([0, 6, 12, 18]),
         thresholds: { targetBottom: 70, targetTop: 180 },
-      });
-
-      await expect.element(page.getByText("Low 70")).toBeVisible();
-      await expect.element(page.getByText("High 180")).toBeVisible();
-      await expect.element(page.getByText("Your low 90")).toBeVisible();
-      await expect.element(page.getByText("Your high 150")).toBeVisible();
-      await expect
-        .element(page.getByText(/Consensus target range 70\D+180/))
-        .toBeVisible();
-      await expect
-        .element(page.getByText(/Your target range 90\D+150/))
-        .toBeVisible();
-    });
-
-    it("draws no overlay when the person has no targets, and does not invent one from the alarm thresholds", async () => {
-      realtime.chartThresholds = {
-        veryLow: 54,
-        low: 80,
-        high: 160,
-        veryHigh: 250,
-        glucoseYMax: 300,
-      };
-
-      render(AmbulatoryGlucoseProfile, {
-        averagedStats: makeStats([0, 6, 12, 18]),
-        thresholds: { targetBottom: 70, targetTop: 180 },
+        personalTarget: [],
       });
 
       await expect.element(page.getByText("Low 70")).toBeVisible();
       await expect
-        .element(page.getByText(/Your (low|high|target)/))
+        .element(page.getByTestId("series-personalLow"))
         .not.toBeInTheDocument();
+      await expect.element(page.getByText(/Personal/)).not.toBeInTheDocument();
     });
   });
 });

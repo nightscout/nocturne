@@ -1,5 +1,6 @@
-using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -95,14 +96,17 @@ public sealed class RangeAnalyticsReader(
         var devices = await devicesTask;
 
         var clock = await tenantClock.ResolveAsync(ct);
+        var analysis = Analyse(entries, startDt, endDt, population, clock, boluses, carbs);
 
         return new ReportAnalysisResult
         {
-            Analysis = Analyse(entries, startDt, endDt, population, clock, boluses, carbs),
+            Analysis = analysis,
             AveragedStats = statisticsService.CalculateAveragedStats(entries, clock.Zone).ToList(),
             HourlyBandThresholds = statisticsService.HourlyBandThresholds,
             ContributingDevices = statisticsService.CalculateContributingDevices(readingCounts, devices).ToList(),
             PersonalRange = (await ReadPersonalRangeAsync(entries, clock.Zone, ct))?.Time,
+            PersonalTargetByHour = PersonalTargetByHour(
+                await ReadScheduleAsync(ct, at: endDt), analysis.TimeInRange.Thresholds),
             TimeZoneUnavailableReason = clock.Reason,
         };
     }
@@ -159,17 +163,37 @@ public sealed class RangeAnalyticsReader(
     /// The target range schedule in force, or null when none is set or the store could not be read: the
     /// personal range is an extra of the report, so a failed read leaves it out rather than failing the analysis.
     /// </summary>
-    public async Task<TargetRangeSchedule?> ReadScheduleAsync(CancellationToken ct)
+    public async Task<TargetRangeSchedule?> ReadScheduleAsync(CancellationToken ct, DateTimeOffset? at = null)
     {
         try
         {
-            return await ActiveTargetRange.ScheduleAsync(activeProfileResolver, targetRangeScheduleRepository, timeProvider, ct);
+            return await ActiveTargetRange.ScheduleAsync(activeProfileResolver, targetRangeScheduleRepository, timeProvider, ct, at);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
             logger.LogWarning(ex, "Could not read the target range schedule; the personal range is left out");
             return null;
         }
+    }
+
+    /// <summary>
+    /// The range <paramref name="schedule"/> gives at each hour of the day, or none where it has no
+    /// entries or gives <paramref name="consensus"/> at every hour.
+    /// </summary>
+    public static List<PersonalTargetHour> PersonalTargetByHour(TargetRangeSchedule? schedule, GlycemicThresholds? consensus)
+    {
+        if (schedule is null)
+            return [];
+
+        var hours = new List<PersonalTargetHour>(24);
+        for (var hour = 0; hour < 24; hour++)
+        {
+            if (ScheduleResolution.FindRangeAtTime(schedule.Entries, hour * 3600) is not var (low, high))
+                return [];
+            hours.Add(new PersonalTargetHour { Hour = hour, Low = low, High = high });
+        }
+
+        return consensus is not null && hours.All(h => h.Low == consensus.TargetBottom && h.High == consensus.TargetTop) ? [] : hours;
     }
 
     /// <summary>The time <paramref name="entries"/> spent against <paramref name="schedule"/>, or null when it has no entries.</summary>

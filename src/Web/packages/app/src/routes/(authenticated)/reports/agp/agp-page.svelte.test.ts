@@ -504,6 +504,25 @@ describe("the AGP page's glucose metrics", () => {
     expect(metrics.element().textContent).not.toContain("Goal: less than 8.5");
   });
 
+  it("writes the goal figures in the viewer's regional number format", async () => {
+    applyPreferences({ glucoseUnits: "mmol", regionFormat: "de-DE" });
+    analysis.targets = {
+      ...TARGETS,
+      targetMeanGlucose: 154,
+      targetMeanGlucoseMmol: 8.6,
+    };
+    try {
+      render(Agp);
+
+      const metrics = page.getByTestId("agp-section").nth(2);
+      await expect
+        .element(metrics)
+        .toHaveTextContent("Goal: less than 8,6 mmol/L");
+    } finally {
+      applyPreferences({ regionFormat: "" });
+    }
+  });
+
   it("shows no goal for average glucose or GMI where the API sets none", async () => {
     analysis.targets = {
       ...TARGETS,

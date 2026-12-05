@@ -1143,7 +1143,7 @@ public class ClinicalTargets
     /// <summary>Mean glucose (mg/dL) below which the goal is met; null where the consensus sets no goal for the population</summary>
     public double? TargetMeanGlucose { get; set; }
 
-    /// <summary><see cref="TargetMeanGlucose"/> in mmol/L as the AGP standard prints it, not a conversion of the mg/dL figure; null when <see cref="TargetMeanGlucose"/> is</summary>
+    /// <summary><see cref="TargetMeanGlucose"/> in mmol/L (<see cref="GlucoseConstants.MeanGlucoseTargetMmol"/>); null when <see cref="TargetMeanGlucose"/> is</summary>
     public double? TargetMeanGlucoseMmol { get; set; }
 
     /// <summary>GMI (percent) below which the goal is met; null where the consensus sets no goal for the population</summary>
@@ -1507,6 +1507,15 @@ public class ReportAnalysisResult
     public PersonalRangeTimeInRange? PersonalRange { get; set; }
 
     /// <summary>
+    /// The tenant's target range schedule as it stands at the end of the requested window, one
+    /// point per hour of the tenant's day, for a chart to draw over <see cref="AveragedStats"/>.
+    /// Empty when no target range schedule is set, and when it equals the consensus target range
+    /// of the analysis's <see cref="TimeInRangeMetrics"/> at every hour, so a chart draws no
+    /// second copy of the band.
+    /// </summary>
+    public List<PersonalTargetHour> PersonalTargetByHour { get; set; } = [];
+
+    /// <summary>
     /// Why the tenant's timezone was unavailable. Without a zone, <see cref="AveragedStats"/> groups
     /// readings by their own UTC offset, <see cref="Analysis"/> has no average daily risk range and
     /// counts days of data on UTC days, and <see cref="PersonalRange"/> is null unless the target
@@ -1537,6 +1546,19 @@ public class PersonalRangeTimeInRange
     /// result (e.g. "Your range: 80-160") without a second call.
     /// </summary>
     public List<TargetRangeEntry> Entries { get; set; } = [];
+}
+
+/// <summary>The tenant's own target range (mg/dL) in force from the start of an hour of its day.</summary>
+public class PersonalTargetHour
+{
+    /// <summary>Hour of the tenant's day, 0 to 23.</summary>
+    public int Hour { get; set; }
+
+    /// <summary>Low bound in mg/dL.</summary>
+    public double Low { get; set; }
+
+    /// <summary>High bound in mg/dL.</summary>
+    public double High { get; set; }
 }
 
 /// <summary>
