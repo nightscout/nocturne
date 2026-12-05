@@ -19951,11 +19951,9 @@ msgstr "Los datos de seguimiento no están disponibles, por lo que no se muestra
 #~ msgid "Toggle {0}"
 #~ msgstr "Activar/desactivar {0}"
 
-#. 0: rangeLabel; 1: Math.round(personalRange.inRangePercent ?? 0)
-#: src/routes/(authenticated)/reports/+page.svelte
 #, python-brace-format, python-format
-msgid "Your range: {0} · {1}% of time"
-msgstr "Tu rango: {0} · {1}% del tiempo"
+#~ msgid "Your range: {0} · {1}% of time"
+#~ msgstr "Tu rango: {0} · {1}% del tiempo"
 
 #~ msgid "Consensus target: at least 70%"
 #~ msgstr ""
@@ -22593,13 +22591,13 @@ msgstr "Imprimir"
 msgid "Glucose target range {0}"
 msgstr "Rango objetivo de glucemia {0}"
 
-#. 0: bg(targetRange.low)
+#. 0: bgText(targetRange.low)
 #: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
 #, python-brace-format
 msgid "Low {0}"
 msgstr "Bajo {0}"
 
-#. 0: bg(targetRange.high)
+#. 0: bgText(targetRange.high)
 #: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
 #, python-brace-format
 msgid "High {0}"
@@ -58190,7 +58188,7 @@ msgstr "En <0>{0} días</0>, la lectura de mediodía coincidió con la de median
 msgid "Each dot is one day, placed by its readings at midnight and at noon. On the bright ones, the two were the same."
 msgstr "Cada punto representa un día y se sitúa según sus lecturas de medianoche y mediodía. Los puntos resaltados indican los días en que ambas coincidieron."
 
-#. 0: goal
+#. 0: formatNumber(goal)
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Goal: less than {0}%"
 msgstr "Objetivo: menos del {0}%"
@@ -58209,7 +58207,7 @@ msgstr "Por encima de {0} y hasta {1} {2}"
 msgid "High and very high"
 msgstr "Alta y muy alta"
 
-#. 0: targets.targetTIR
+#. 0: formatNumber(targets.targetTIR)
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Goal: {0}% or more"
 msgstr "Objetivo: {0}% o más"
@@ -58232,7 +58230,7 @@ msgstr "Por debajo de {0} {1}"
 msgid "Low and very low"
 msgstr "Baja y muy baja"
 
-#. 0: bg(targets.targetMeanGlucose); 1: bgLabel()
+#. 0: formatNumber(meanGoal); 1: bgLabel()
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Goal: less than {0} {1}"
 msgstr "Objetivo: menos de {0} {1}"
@@ -58245,7 +58243,7 @@ msgstr "Indicador de gestión de la glucemia (GMI)"
 msgid "Glucose variability (%CV)"
 msgstr "Variabilidad de la glucemia (%CV)"
 
-#. 0: targets.targetCV
+#. 0: formatNumber(targets.targetCV)
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Goal: {0}% or less"
 msgstr "Objetivo: {0}% o menos"
@@ -59777,3 +59775,22 @@ msgid "# Google page read for this data type"
 msgid_plural "# Google pages read for this data type"
 msgstr[0] ""
 msgstr[1] ""
+
+#. 0: rangeLabel; 1: Math.round(personalRange.inRangePercent ?? 0)
+#: src/routes/(authenticated)/reports/+page.svelte
+msgid "Personal range: {0} · {1}% of time"
+msgstr ""
+
+#: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
+#: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
+msgid "Personal low"
+msgstr ""
+
+#: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
+#: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
+msgid "Personal high"
+msgstr ""
+
+#: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
+msgid "Personal target range"
+msgstr ""

@@ -19598,10 +19598,8 @@ msgstr "Tracker-Daten sind nicht verfügbar, daher werden Katheter- und Sensorwe
 #~ msgid "Toggle {0}"
 #~ msgstr ""
 
-#. 0: rangeLabel; 1: Math.round(personalRange.inRangePercent ?? 0)
-#: src/routes/(authenticated)/reports/+page.svelte
-msgid "Your range: {0} · {1}% of time"
-msgstr "Dein persönlicher Zielbereich: {0} · {1}% der Zeit"
+#~ msgid "Your range: {0} · {1}% of time"
+#~ msgstr "Dein persönlicher Zielbereich: {0} · {1}% der Zeit"
 
 #~ msgid "Consensus target: at least 70%"
 #~ msgstr ""
@@ -22175,12 +22173,12 @@ msgstr "Drucken"
 msgid "Glucose target range {0}"
 msgstr "Glukose-Zielbereich {0}"
 
-#. 0: bg(targetRange.low)
+#. 0: bgText(targetRange.low)
 #: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
 msgid "Low {0}"
 msgstr "Niedrig {0}"
 
-#. 0: bg(targetRange.high)
+#. 0: bgText(targetRange.high)
 #: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
 msgid "High {0}"
 msgstr "Hoch {0}"
@@ -57251,7 +57249,7 @@ msgstr ""
 msgid "Each dot is one day, placed by its readings at midnight and at noon. On the bright ones, the two were the same."
 msgstr ""
 
-#. 0: goal
+#. 0: formatNumber(goal)
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Goal: less than {0}%"
 msgstr ""
@@ -57270,7 +57268,7 @@ msgstr ""
 msgid "High and very high"
 msgstr ""
 
-#. 0: targets.targetTIR
+#. 0: formatNumber(targets.targetTIR)
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Goal: {0}% or more"
 msgstr ""
@@ -57293,7 +57291,7 @@ msgstr ""
 msgid "Low and very low"
 msgstr ""
 
-#. 0: bg(targets.targetMeanGlucose); 1: bgLabel()
+#. 0: formatNumber(meanGoal); 1: bgLabel()
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Goal: less than {0} {1}"
 msgstr ""
@@ -57306,7 +57304,7 @@ msgstr ""
 msgid "Glucose variability (%CV)"
 msgstr ""
 
-#. 0: targets.targetCV
+#. 0: formatNumber(targets.targetCV)
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Goal: {0}% or less"
 msgstr ""
@@ -58838,3 +58836,22 @@ msgid "# Google page read for this data type"
 msgid_plural "# Google pages read for this data type"
 msgstr[0] ""
 msgstr[1] ""
+
+#. 0: rangeLabel; 1: Math.round(personalRange.inRangePercent ?? 0)
+#: src/routes/(authenticated)/reports/+page.svelte
+msgid "Personal range: {0} · {1}% of time"
+msgstr ""
+
+#: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
+#: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
+msgid "Personal low"
+msgstr ""
+
+#: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
+#: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
+msgid "Personal high"
+msgstr ""
+
+#: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
+msgid "Personal target range"
+msgstr ""
