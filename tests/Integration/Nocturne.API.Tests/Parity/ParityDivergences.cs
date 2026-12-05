@@ -50,6 +50,9 @@ public static class ParityDivergences
     private const string V3TolerantSkip =
         "(C) Nightscout rejects an out-of-tolerance skip (400); Nocturne tolerates it. Out of scope for #1746, behaviour unchanged.";
 
+    private const string V3ProfileOrder =
+        "(C) Nightscout orders a v3 profile search by its uuid identifier after any requested field; Nocturne orders documents by start time and ignores the sort field. Tracked in #1938.";
+
     private const string SummaryHoursValidated =
         "(C) Nocturne rejects an invalid hours value (400) where Nightscout answers an empty summary. Out of scope for #1746, behaviour unchanged.";
 
@@ -164,6 +167,8 @@ public static class ParityDivergences
         new("V3.ProfileParityTests.Create_Simple_ReturnsSameShape", "POST /api/v3/profile", 201, JsonValueKind.Object, V3Tolerant),
         new("V3.ProfileParityTests.Create_WithMmol_ReturnsSameShape", "POST /api/v3/profile", 201, JsonValueKind.Object, V3Tolerant),
         new("V3.ProfileParityTests.Create_WithMultipleTimePeriods_ReturnsSameShape", "POST /api/v3/profile", 201, JsonValueKind.Object, V3Tolerant),
+        new("V3.ProfileParityTests.Search_DefaultOrder_ReturnsSameShape", "GET /api/v3/profile", 200, JsonValueKind.Object, V3ProfileOrder),
+        new("V3.ProfileParityTests.Search_WithSort_ReturnsSameShape", "GET /api/v3/profile", 200, JsonValueKind.Object, V3ProfileOrder),
         new("V3.ProfileParityTests.Update_NotFound_ReturnsSameShape", "PUT /api/v3/profile/nonexistent123456789012", 200, JsonValueKind.Object, V3Tolerant),
         new("V3.TreatmentsParityTests.BulkCreate_Empty_ReturnsSameShape", "POST /api/v3/treatments/bulk", 400, JsonValueKind.Object, NoV3Bulk),
         new("V3.TreatmentsParityTests.BulkCreate_ReturnsSameShape", "POST /api/v3/treatments/bulk", 201, JsonValueKind.Array, NoV3Bulk),

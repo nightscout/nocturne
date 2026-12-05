@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -49,8 +50,6 @@ public class PebbleController : ControllerBase
     /// Largest <c>count</c> honoured: 24 hours of readings at 5 minute intervals.
     /// </summary>
     public const int MaxCount = 288;
-
-    private const int UploaderLookback = 20;
 
     /// <summary>
     /// Initializes a new instance of <see cref="PebbleController"/>.
@@ -124,7 +123,9 @@ public class PebbleController : ControllerBase
             var iobCob = await iobCobTask;
             var battery = await batteryTask;
             var cals = (await calsTask).ToArray();
-            var bwp = await ReadBolusWizardPreviewAsync(entries.FirstOrDefault(), iobCob, cancellationToken);
+            var bwp = entries.Length > 0 && iobCob?.Iob.Iob is not null
+                ? await ReadBolusWizardPreviewAsync(entries[0], iobCob, cancellationToken)
+                : null;
 
             // Build bgs array
             var bgs = new List<PebbleBg>();
@@ -155,7 +156,9 @@ public class PebbleController : ControllerBase
 
                     // NIGHTSCOUT-COMPAT: with no preview to give (no profile, no current reading or no
                     // IOB) bwp and bwpo are left out, where v15.0.9 writes "0" for both from the
-                    // errored preview; no therapy value is invented.
+                    // errored preview; no therapy value is invented. The estimate is computed in mg/dL,
+                    // where v15.0.9 computes it in the site's units, so on an mmol site it can differ in
+                    // the last digit. bwpo in mmol uses the core conversion factor, as sgv and bgdelta do.
                     if (bwp is { Errors: null or { Count: 0 } })
                     {
                         bg.Bwp = bwp.BolusEstimateDisplay;
@@ -218,14 +221,14 @@ public class PebbleController : ControllerBase
     }
 
     private async Task<BolusWizardResult?> ReadBolusWizardPreviewAsync(
-        Entry? newest, IobCobReading? iobCob, CancellationToken cancellationToken)
+        Entry newest, IobCobReading iobCob, CancellationToken cancellationToken)
     {
         try
         {
             return await _bolusWizardPreview.ReadAsync(
-                newest, iobCob, totalBasal: 0, _time.GetUtcNow().ToUnixTimeMilliseconds(), cancellationToken);
+                newest, iobCob, scheduledBasal: 0, _time.GetUtcNow().ToUnixTimeMilliseconds(), cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (DbException ex)
         {
             _logger.LogWarning(ex, "Pebble bolus wizard preview unavailable");
             return null;
@@ -238,9 +241,11 @@ public class PebbleController : ControllerBase
         {
             var newest = await _uploaderSnapshots.GetAsync(
                 from: null, to: null, device: null, source: null,
-                limit: UploaderLookback, offset: 0, descending: true, ct: cancellationToken
+                limit: 1, offset: 0, descending: true, ct: cancellationToken
             );
-            return newest.FirstOrDefault(u => u.Battery >= 0)?.Battery?.ToString(CultureInfo.InvariantCulture);
+            return newest.FirstOrDefault()?.Battery is > 0 and var battery
+                ? battery.ToString(CultureInfo.InvariantCulture)
+                : null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

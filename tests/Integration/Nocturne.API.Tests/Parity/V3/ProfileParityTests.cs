@@ -145,11 +145,22 @@ public class ProfileParityTests : ParityTestBase
     }
 
     [Fact]
+    public async Task Search_DefaultOrder_ReturnsSameShape()
+    {
+        await SeedProfileV3Async(
+            CreateTestProfile("Profile 1"),
+            CreateTestProfile("Profile 2"),
+            CreateTestProfile("Profile 3"));
+
+        await AssertGetParityAsync("/api/v3/profile");
+    }
+
+    [Fact]
     public async Task Search_WithSort_ReturnsSameShape()
     {
         await SeedProfileV3Async(
-            CreateTestProfile("Alpha"),
-            CreateTestProfile("Beta"));
+            CreateTestProfile("Beta"),
+            CreateTestProfile("Alpha"));
 
         await AssertGetParityAsync("/api/v3/profile?sort=defaultProfile");
         await AssertGetParityAsync("/api/v3/profile?sort$desc=defaultProfile");

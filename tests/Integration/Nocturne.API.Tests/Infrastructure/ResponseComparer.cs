@@ -487,7 +487,7 @@ public class ComparisonOptions
     /// Nocturne computes them at the request. The parity wait reads at least a second after that
     /// reload started, by design (<see cref="Parity.ParityTestBase.WaitForNightscoutBodyAsync"/>),
     /// so the two are a second or two apart. A value derived from now therefore lands one tick
-    /// apart: an IOB near a rounding boundary a hundredth, a displayed COB a tenth, and the minutes
+    /// apart: a bolus wizard preview's effect, outcome and estimate by the tick of IOB behind them, an IOB near a rounding boundary a hundredth, a displayed COB a tenth, and the minutes
     /// within the hour of a device age one minute, whenever a minute ticks in that lag. The
     /// unrounded COB moves by what the carbs absorb in that lag: 0.02 g is 3.6 seconds at the test
     /// profile's 20 g/h. The age, days and hours of a device change only at an hour boundary, which
@@ -498,6 +498,15 @@ public class ComparisonOptions
     [
         new("Body.state.iob", 0.01m),
         new("Body.state.bwp", 0.01m),
+        new("Body.bwp.effect", 0.2m),
+        new("Body.bwp.outcome", 0.2m),
+        new("Body.bwp.bolusEstimate", 0.002m),
+        new("Body.bwp.effectDisplay", 1m),
+        new("Body.bwp.outcomeDisplay", 1m),
+        new("Body.bwp.bolusEstimateDisplay", 0.01m),
+        new("Body.bwp.displayIOB", 0.01m),
+        new("Body.bwp.tempBasalAdjustment.thirtymin", 1m),
+        new("Body.bwp.tempBasalAdjustment.onehour", 1m),
         new("Body.iob.display", 0.01m),
         new("Body.iob.displayLine", 0.01m),
         new("Body.cob.cob", 0.02m),

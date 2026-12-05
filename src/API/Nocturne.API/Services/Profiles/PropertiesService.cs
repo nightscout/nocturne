@@ -972,7 +972,7 @@ public class PropertiesService : IPropertiesService
             var result = await _bolusWizardPreview.ReadAsync(
                 ddata.Sgvs?.MaxBy(s => s.Mills),
                 iobCob,
-                tempBasal?.TotalBasal ?? 0,
+                tempBasal?.Basal ?? 0,
                 now,
                 cancellationToken);
             var bwp = new Dictionary<string, object>

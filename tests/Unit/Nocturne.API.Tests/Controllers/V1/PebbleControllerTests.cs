@@ -155,19 +155,44 @@ public class PebbleControllerTests
     }
 
     [Fact]
-    public async Task Battery_IsTheNewestUploaderSnapshotThatHasOne()
+    public async Task Battery_IsTheNewestUploaderSnapshots()
     {
         _uploaderSnapshotsNewestFirst =
         [
-            new UploaderSnapshot { Timestamp = DateTime.UtcNow, Battery = null },
-            new UploaderSnapshot { Timestamp = DateTime.UtcNow.AddMinutes(-5), Battery = 64 },
-            new UploaderSnapshot { Timestamp = DateTime.UtcNow.AddMinutes(-10), Battery = 90 },
+            new UploaderSnapshot { Timestamp = DateTime.UtcNow, Battery = 64 },
+            new UploaderSnapshot { Timestamp = DateTime.UtcNow.AddMinutes(-5), Battery = 90 },
         ];
         var controller = NewController("mg/dl", Sgv(113, 0));
 
         var bg = FirstBg(await Get(controller));
 
         bg.GetProperty("battery").GetString().Should().Be("64");
+    }
+
+    [Fact]
+    public async Task ABatteryOfZero_IsLeftOffAsUpstreamTreatsZeroAsFalsy()
+    {
+        _uploaderSnapshotsNewestFirst = [new UploaderSnapshot { Timestamp = DateTime.UtcNow, Battery = 0 }];
+        var controller = NewController("mg/dl", Sgv(113, 0));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.TryGetProperty("battery", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task WhenTheNewestSnapshotHasNoBattery_NoOlderOneIsUsed()
+    {
+        _uploaderSnapshotsNewestFirst =
+        [
+            new UploaderSnapshot { Timestamp = DateTime.UtcNow, Battery = null },
+            new UploaderSnapshot { Timestamp = DateTime.UtcNow.AddMinutes(-5), Battery = 64 },
+        ];
+        var controller = NewController("mg/dl", Sgv(113, 0));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.TryGetProperty("battery", out _).Should().BeFalse();
     }
 
     [Fact]
@@ -203,7 +228,7 @@ public class PebbleControllerTests
         GivenIob(1.0);
         _therapySettings
             .Setup(t => t.HasDataAsync(It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException());
+            .ThrowsAsync(new StoreFault());
         var controller = NewController("mg/dl", Sgv(200, 0));
 
         var bg = FirstBg(await Get(controller));
@@ -211,6 +236,71 @@ public class PebbleControllerTests
         bg.GetProperty("sgv").GetString().Should().Be("200");
         bg.TryGetProperty("bwp", out _).Should().BeFalse();
     }
+
+    [Fact]
+    public async Task WhenTheTherapyReadIsCancelled_TheResponseIsTheEmpty500()
+    {
+        GivenIob(1.0);
+        _therapySettings
+            .Setup(t => t.HasDataAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException());
+        var controller = NewController("mg/dl", Sgv(200, 0));
+
+        var result = await controller.GetPebbleData("mg/dl");
+
+        var objectResult = result.Result.Should().BeOfType<ObjectResult>().Subject;
+        objectResult.StatusCode.Should().Be(500);
+        objectResult.Value.Should().BeOfType<PebbleResponse>().Which.Bgs.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task WhenTheIobReadIsCancelled_TheResponseIsTheEmpty500()
+    {
+        _iobCob
+            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException());
+        var controller = NewController("mg/dl", Sgv(200, 0));
+
+        var result = await controller.GetPebbleData("mg/dl");
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(500);
+    }
+
+    [Fact]
+    public async Task WhenTheBatteryReadIsCancelled_TheResponseIsTheEmpty500()
+    {
+        var controller = NewController("mg/dl", Sgv(200, 0));
+        _uploaders
+            .Setup(u => u.GetAsync(null, null, null, null, It.IsAny<int>(), 0, true, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException());
+
+        var result = await controller.GetPebbleData("mg/dl");
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(500);
+    }
+
+    [Fact]
+    public async Task WithNoReadings_TheTherapyIsNotRead()
+    {
+        GivenIob(1.0);
+        var controller = NewController("mg/dl");
+
+        await Get(controller);
+
+        _therapySettings.Verify(t => t.HasDataAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task WithAnUnknownIob_TheTherapyIsNotRead()
+    {
+        var controller = NewController("mg/dl", Sgv(200, 0));
+
+        await Get(controller);
+
+        _therapySettings.Verify(t => t.HasDataAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private sealed class StoreFault : System.Data.Common.DbException;
 
     [Fact]
     public async Task WithNoReadings_TheResponseHasNoBgs()
