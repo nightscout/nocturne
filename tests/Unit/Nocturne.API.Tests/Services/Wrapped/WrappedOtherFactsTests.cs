@@ -2,6 +2,7 @@ using Nocturne.API.Services.Wrapped;
 using Nocturne.Core.Clinical.Wrapped;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.Wrapped;
@@ -269,13 +270,13 @@ public class WrappedOtherFactsTests
     {
         WrappedOtherFacts.SourceSeen[] sources =
         [
-            new("Trio", "aid-system", 50_000),
-            new("Omnipod", "pump", 2_000),
-            new("Dexcom", "cgm", 100_000),
-            new("Mums Iphone", "unknown", 9_000),
-            new("Demo Data", "demo", 1_000_000),
-            new("dexcom", "cgm", 5),
-            new("Nightscout", "uploader", 300),
+            new("Trio", "aid-system", SourceDataTypes.DeviceStatus, 50_000),
+            new("Omnipod", "pump", SourceDataTypes.Boluses, 2_000),
+            new("Dexcom", "cgm", SourceDataTypes.Glucose, 100_000),
+            new("Mums Iphone", "unknown", SourceDataTypes.Glucose, 9_000),
+            new("Demo Data", "demo", SourceDataTypes.Steps, 1_000_000),
+            new("dexcom", "cgm", SourceDataTypes.Glucose, 5),
+            new("Nightscout", "uploader", SourceDataTypes.Notes, 300),
         ];
 
         var lineup = WrappedOtherFacts.Lineup(sources, new DateOnly(2024, 2, 4))!;
@@ -291,9 +292,81 @@ public class WrappedOtherFactsTests
     [Fact]
     public void TheLineupNamesTheYearsSetupNotTheOlderOne()
     {
-        WrappedOtherFacts.SourceSeen[] sources = [new("xDrip+", "cgm", 0), new("Juggluco", "cgm", 80_000), new("Libre", "cgm", 20_000)];
+        WrappedOtherFacts.SourceSeen[] sources =
+        [
+            new("xDrip+", "cgm", SourceDataTypes.Glucose, 0),
+            new("Juggluco", "cgm", SourceDataTypes.Glucose, 80_000),
+            new("Libre", "cgm", SourceDataTypes.Glucose, 20_000),
+        ];
 
         WrappedOtherFacts.Lineup(sources, null)!.Devices.Select(d => d.Name).Should().Equal("Juggluco", "Libre");
+    }
+
+    [Theory]
+    [InlineData(4_999, false)]
+    [InlineData(5_000, true)]
+    [InlineData(5_001, true)]
+    public void ASourceIsInTheLineupFromFivePercentOfItsKindOfRecord(long backupReadings, bool shown)
+    {
+        WrappedOtherFacts.SourceSeen[] sources =
+        [
+            new("Dexcom", "cgm", SourceDataTypes.Glucose, 100_000 - backupReadings),
+            new("Libre", "cgm", SourceDataTypes.Glucose, backupReadings),
+        ];
+
+        var names = WrappedOtherFacts.Lineup(sources, null)!.Devices.Select(d => d.Name);
+
+        if (shown)
+            names.Should().Equal("Dexcom", "Libre");
+        else
+            names.Should().Equal("Dexcom");
+    }
+
+    [Fact]
+    public void ASourceIsMeasuredAgainstEachKindOfRecordItSent()
+    {
+        WrappedOtherFacts.SourceSeen[] sources =
+        [
+            new("Dexcom", "cgm", SourceDataTypes.Glucose, 100_000),
+            new("Omnipod", "pump", SourceDataTypes.Glucose, 10),
+            new("Omnipod", "pump", SourceDataTypes.TempBasals, 2_000),
+            new("Trio", "aid-system", SourceDataTypes.TempBasals, 20_000),
+            new("Trio", "aid-system", SourceDataTypes.DeviceStatus, 100_000),
+            new("Medtronic", "pump", SourceDataTypes.Glucose, 4_000),
+            new("Medtronic", "pump", SourceDataTypes.DeviceStatus, 4_000),
+        ];
+
+        WrappedOtherFacts.Lineup(sources, null)!.Devices.Select(d => d.Name).Should().Equal(
+            ["Dexcom", "Omnipod", "Trio"],
+            "a pump needs its share of one kind of record it sent, not of all records; the pump far under 5% of every kind is left out");
+    }
+
+    [Fact]
+    public void RecordsOfSourcesTheLineupDoesNotShowStillCountTowardsTheKindsTotal()
+    {
+        WrappedOtherFacts.SourceSeen[] sources =
+        [
+            new("Nightscout", "connector", SourceDataTypes.Glucose, 60_000, Relay: true),
+            new("Mums Iphone", "unknown", SourceDataTypes.Glucose, 30_000),
+            new("Demo Data", "demo", SourceDataTypes.Glucose, 6_000),
+            new("Libre", "cgm", SourceDataTypes.Glucose, 4_000),
+        ];
+
+        WrappedOtherFacts.Lineup(sources, new DateOnly(2024, 2, 4))!.Devices.Should().BeEmpty(
+            "the Libre sent 4% of the window's readings, whoever sent the rest");
+    }
+
+    [Fact]
+    public void StreamsOfOneNameAreMergedBeforeTheirShareIsTaken()
+    {
+        WrappedOtherFacts.SourceSeen[] sources =
+        [
+            new("Dexcom", "cgm", SourceDataTypes.Glucose, 94_000),
+            new("Libre", "cgm", SourceDataTypes.Glucose, 3_000),
+            new("libre", "cgm", SourceDataTypes.Glucose, 3_000),
+        ];
+
+        WrappedOtherFacts.Lineup(sources, null)!.Devices.Select(d => d.Name).Should().Equal("Dexcom", "Libre");
     }
 
     [Fact]

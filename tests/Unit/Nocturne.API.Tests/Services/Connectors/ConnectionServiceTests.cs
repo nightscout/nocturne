@@ -50,7 +50,7 @@ public class ConnectionServiceTests
     private Task<ConnectionsOverview> ListAsync(IConnectorHealthService? health = null)
     {
         _sourceData
-            .Setup(s => s.WriterBucketsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.WriterBucketsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(_buckets);
         _dataSources
             .Setup(d => d.ConnectorHoldsDataAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
