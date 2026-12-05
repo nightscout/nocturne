@@ -703,7 +703,8 @@ public class DataQuality
 
     public int CalibrationEvents { get; set; }
 
-    public int SensorWarmups { get; set; }
+    /// <summary>Sensor sessions begun; null when the caller cannot read devices.</summary>
+    public int? SensorWarmups { get; set; }
 }
 
 public class GapAnalysis

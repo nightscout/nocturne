@@ -475,9 +475,11 @@ public partial class AnalyticsReadScopeGuardTests
         var data = PredictionReadScopeGuard.Redact(Forecast(), Granted(Scope.GlucoseRead));
 
         data.CurrentBg.Should().Be(120);
+        data.Delta.Should().Be(3);
+        data.EventualBg.Should().Be(140);
         data.Predictions.Default.Should().HaveCount(2);
-        data.Iob.Should().Be(0);
-        data.Cob.Should().Be(0);
+        data.Iob.Should().BeNull();
+        data.Cob.Should().BeNull();
         data.SensitivityRatio.Should().BeNull();
     }
 
@@ -486,11 +488,25 @@ public partial class AnalyticsReadScopeGuardTests
     {
         var data = PredictionReadScopeGuard.Redact(Forecast(), Granted(Scope.TreatmentsRead));
 
-        data.CurrentBg.Should().Be(0);
-        data.Delta.Should().Be(0);
-        data.EventualBg.Should().Be(0);
+        data.CurrentBg.Should().BeNull();
+        data.Delta.Should().BeNull();
+        data.EventualBg.Should().BeNull();
         data.Predictions.Default.Should().BeNull();
         data.Iob.Should().Be(2);
+        data.Cob.Should().Be(20);
+        data.SensitivityRatio.Should().Be(1.1);
+    }
+
+    [Fact]
+    public void Prediction_FullGrant_KeepsEveryScalar()
+    {
+        var data = PredictionReadScopeGuard.Redact(Forecast(), Granted(Scope.GlucoseRead, Scope.TreatmentsRead));
+
+        data.CurrentBg.Should().Be(120);
+        data.Delta.Should().Be(3);
+        data.EventualBg.Should().Be(140);
+        data.Iob.Should().Be(2);
+        data.Cob.Should().Be(20);
     }
 
     /// <summary>
@@ -543,7 +559,7 @@ public partial class AnalyticsReadScopeGuardTests
         var data = result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<GlucosePredictionResponse>().Subject;
         data.CurrentBg.Should().Be(120);
-        data.Iob.Should().Be(0);
+        data.Iob.Should().BeNull();
         data.SensitivityRatio.Should().BeNull();
     }
 
@@ -1067,7 +1083,7 @@ public partial class AnalyticsReadScopeGuardTests
         var redacted = StatisticsReadScopeGuard.Redact(cached, Granted(Scope.GlucoseRead));
 
         Periods(redacted).Should().OnlyContain(p =>
-            p.Analytics!.DataQuality.SensorWarmups == 0
+            p.Analytics!.DataQuality.SensorWarmups == null
             && p.TreatmentSummary == null && p.InsulinDelivery == null && p.TreatmentCount == 0);
         foreach (var (narrowed, original) in Periods(redacted).Zip(Periods(cached)))
         {
@@ -1151,7 +1167,7 @@ public partial class AnalyticsReadScopeGuardTests
         var result = StatisticsReadScopeGuard.Redact(cached, Granted(Scope.GlucoseRead, Scope.TreatmentsRead));
 
         Periods(result).Should().OnlyContain(p =>
-            p.Analytics!.DataQuality.SensorWarmups == 0
+            p.Analytics!.DataQuality.SensorWarmups == null
             && p.TreatmentSummary != null && p.InsulinDelivery != null && p.TreatmentCount == 2);
     }
 
@@ -1357,6 +1373,7 @@ public partial class AnalyticsReadScopeGuardTests
             (range.Summary.Insulin is null).Should().Be(Withheld(LoopAnalysisSeries.InsulinSummary));
             (day.TotalInsulin is null).Should().Be(Withheld(LoopAnalysisSeries.InsulinSummary));
             (range.Summary.NetLoopCorrectionPerDay is null).Should().Be(Withheld(LoopAnalysisSeries.NetLoopCorrectionSummary));
+            (range.Summary.NetLoopCorrectionDays is null).Should().Be(Withheld(LoopAnalysisSeries.NetLoopCorrectionSummary));
             (range.Summary.DeliveredToScheduledRatio is null).Should().Be(Withheld(LoopAnalysisSeries.DeliveredToScheduledRatio));
             day.Coverage.Analysed.Should().Be("a", "the masks a caller cannot read are dropped from its filter instead");
         }
@@ -1961,7 +1978,7 @@ public partial class AnalyticsReadScopeGuardTests
         foreach (var range in new[] { data.Primary, data.Comparison! })
         {
             range.Curves.Should().BeEmpty();
-            (range.Predictions == 0).Should().Be(!devices, "the count is of APS snapshots");
+            range.Predictions.Should().Be(devices ? 2 : null, "the count is of APS snapshots");
             (range.Algorithms.Count == 0).Should().Be(!devices);
         }
     }

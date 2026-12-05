@@ -51,21 +51,21 @@ export function apsSnapshotToPrediction(snapshot: ApsSnapshot): PredictionData |
 	// (OpenAPS always has IOB; Loop uses "default")
 	const effectiveMain = main.length > 0 ? main : iobOnly;
 
-	return {
-		timestamp: new Date(snapshot.mills ?? startMills),
-		currentBg: snapshot.currentBg ?? 0,
-		delta: 0, // Not stored in APS snapshots
-		eventualBg: snapshot.eventualBg ?? 0,
-		iob: snapshot.iob ?? 0,
-		cob: snapshot.cob ?? 0,
-		sensitivityRatio: snapshot.sensitivityRatio ?? null,
-		intervalMinutes: 5,
-		curves: {
-			main: effectiveMain,
-			iobOnly,
-			uam,
-			cob,
-			zeroTemp,
-		},
-	};
+  return {
+    timestamp: new Date(snapshot.mills ?? startMills),
+    currentBg: snapshot.currentBg ?? null,
+    delta: null, // Not stored in APS snapshots
+    eventualBg: snapshot.eventualBg ?? null,
+    iob: snapshot.iob ?? null,
+    cob: snapshot.cob ?? null,
+    sensitivityRatio: snapshot.sensitivityRatio ?? null,
+    intervalMinutes: 5,
+    curves: {
+      main: effectiveMain,
+      iobOnly,
+      uam,
+      cob,
+      zeroTemp,
+    },
+  };
 }
