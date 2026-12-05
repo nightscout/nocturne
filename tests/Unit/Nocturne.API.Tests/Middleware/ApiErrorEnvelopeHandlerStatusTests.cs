@@ -51,7 +51,7 @@ public class ApiErrorEnvelopeHandlerStatusTests
         var (context, body, logger) = await HandleAsync(new InvalidOperationException("boom"));
 
         context.Response.StatusCode.Should().Be(StatusCodes.Status500InternalServerError);
-        body.Should().Be("""{"status":500,"message":"Internal server error"}""");
+        body.Should().Be("""{"status":500,"message":"Database error"}""");
         logger.Entries.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Error);
     }
 }

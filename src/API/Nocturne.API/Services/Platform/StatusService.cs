@@ -725,22 +725,18 @@ public class StatusService : IStatusService
     /// <summary>
     /// Get the PostgreSQL server version string, read once per process
     /// </summary>
+    /// <remarks>
+    /// A failed read throws and caches nothing, so the v3 status and version answer 500 as Nightscout does
+    /// when its storage version cannot be read.
+    /// </remarks>
     private async Task<string> GetPostgresVersionAsync()
     {
         if (_postgresVersion is { } cached)
             return cached;
 
-        try
-        {
-            await using var ctx = await _dbContextFactory.CreatePlatformAsync();
-            await ctx.Database.OpenConnectionAsync();
-            return _postgresVersion = ctx.Database.GetDbConnection().ServerVersion;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to retrieve PostgreSQL version");
-            return "unknown";
-        }
+        await using var ctx = await _dbContextFactory.CreatePlatformAsync();
+        await ctx.Database.OpenConnectionAsync();
+        return _postgresVersion = ctx.Database.GetDbConnection().ServerVersion;
     }
 
     /// <summary>

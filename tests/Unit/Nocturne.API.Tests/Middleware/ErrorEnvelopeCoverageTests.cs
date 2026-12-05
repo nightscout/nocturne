@@ -5,11 +5,9 @@ using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.Authentication;
 using Nocturne.API.Controllers.V1;
-using Nocturne.API.Controllers.V3;
 using Nocturne.API.Tests.Authorization;
 using Xunit;
 using V1StatusController = Nocturne.API.Controllers.V1.StatusController;
-using V3StatusController = Nocturne.API.Controllers.V3.StatusController;
 
 namespace Nocturne.API.Tests.Middleware;
 
@@ -44,12 +42,6 @@ public class ErrorEnvelopeCoverageTests
             "A 500 carrying an empty Pebble response, the shape the watch face parses.",
         [(typeof(V1StatusController), nameof(V1StatusController.GetStatus))] =
             "A 200 status body with status error from its own catch, so a probe never reads as down.",
-        [(typeof(LastModifiedController), nameof(LastModifiedController.GetLastModified))] =
-            "A 200 V3 envelope with only the server time from its own catch, so a sync client keeps its shape.",
-        [(typeof(V3StatusController), nameof(V3StatusController.GetStatus))] =
-            "A 200 V3 status body with status error from its own catch, so a probe never reads as down.",
-        [(typeof(VersionController), nameof(VersionController.GetVersion))] =
-            "A 200 V3 version body with an unknown storage version from its own catch, so a probe never reads as down.",
     };
 
     /// <summary>Controllers whose protocol has an error body of its own, so the envelope would break clients.</summary>

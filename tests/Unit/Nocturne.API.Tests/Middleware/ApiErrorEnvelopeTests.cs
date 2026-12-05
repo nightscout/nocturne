@@ -165,7 +165,24 @@ public class ApiErrorEnvelopeTests : IClassFixture<ApiErrorEnvelopeTests.Throwin
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
         Assert.Equal(
-            """{"status":500,"message":"Internal server error"}""",
+            """{"status":500,"message":"Database error"}""",
+            await response.Content.ReadAsStringAsync()
+        );
+    }
+
+    /// <summary>Nightscout v15.0.9 answers a storage error on these three with 500 and <c>STORAGE_ERROR</c>.</summary>
+    [Theory]
+    [InlineData("/api/v3/lastModified")]
+    [InlineData("/api/v3/status")]
+    [InlineData("/api/v3/version")]
+    public async Task V3_StatusFamilyStorageError_Answers500WithTheStorageErrorEnvelope(string route)
+    {
+        var response = await _client.GetAsync(route);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(
+            """{"status":500,"message":"Database error"}""",
             await response.Content.ReadAsStringAsync()
         );
     }
@@ -341,6 +358,15 @@ public class ApiErrorEnvelopeTests : IClassFixture<ApiErrorEnvelopeTests.Throwin
                     .Setup(s => s.GetSupportedVersionsAsync())
                     .ThrowsAsync(new InvalidOperationException(BoomMessage));
                 services.AddSingleton(versions.Object);
+
+                var status = new Mock<IStatusService>();
+                status
+                    .Setup(s => s.GetLastModifiedAsync())
+                    .ThrowsAsync(new InvalidOperationException(BoomMessage));
+                status
+                    .Setup(s => s.GetV3SystemStatusAsync())
+                    .ThrowsAsync(new InvalidOperationException(BoomMessage));
+                services.AddSingleton(status.Object);
 
                 var loop = new Mock<ILoopService>();
                 loop.Setup(s => s.GetConfigurationStatus())

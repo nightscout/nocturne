@@ -336,6 +336,12 @@ public static class ApplicationConstants
         /// and <c>/api/v3/version</c>. Clients compare it against the Nightscout releases they support.
         /// </summary>
         public const string CompatibleVersion = "15.0.3";
+
+        /// <summary>
+        /// The <c>message</c> a v3 operation answers a server failure with, matching upstream Nightscout's
+        /// <c>STORAGE_ERROR</c>.
+        /// </summary>
+        public const string StorageError = "Database error";
     }
 
     /// <summary>
