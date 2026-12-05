@@ -1,4 +1,3 @@
-using System.Data.Common;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -16,6 +15,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.Entries;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Controllers.V1;
 
@@ -45,6 +45,11 @@ public class PebbleController : ControllerBase
     private readonly IBolusWizardPreviewReader _bolusWizardPreview;
     private readonly TimeProvider _time;
     private readonly ILogger<PebbleController> _logger;
+
+    /// <summary>
+    /// How far back the battery is read: the day of device statuses Nightscout loads.
+    /// </summary>
+    private static readonly TimeSpan UploaderWindow = TimeSpan.FromDays(1);
 
     /// <summary>
     /// Largest <c>count</c> honoured: 24 hours of readings at 5 minute intervals.
@@ -158,7 +163,8 @@ public class PebbleController : ControllerBase
                     // IOB) bwp and bwpo are left out, where v15.0.9 writes "0" for both from the
                     // errored preview; no therapy value is invented. The estimate is computed in mg/dL,
                     // where v15.0.9 computes it in the site's units, so on an mmol site it can differ in
-                    // the last digit. bwpo in mmol uses the core conversion factor, as sgv and bgdelta do.
+                    // the last digit. bwpo in mmol uses the core conversion factor, as sgv and bgdelta do, where
+                    // v15.0.9's units.mgdlToMMOL uses 18.01559 and rounds half up.
                     if (bwp is { Errors: null or { Count: 0 } })
                     {
                         bg.Bwp = bwp.BolusEstimateDisplay;
@@ -228,7 +234,7 @@ public class PebbleController : ControllerBase
             return await _bolusWizardPreview.ReadAsync(
                 newest, iobCob, scheduledBasal: 0, _time.GetUtcNow().ToUnixTimeMilliseconds(), cancellationToken);
         }
-        catch (DbException ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             _logger.LogWarning(ex, "Pebble bolus wizard preview unavailable");
             return null;
@@ -240,7 +246,7 @@ public class PebbleController : ControllerBase
         try
         {
             var newest = await _uploaderSnapshots.GetAsync(
-                from: null, to: null, device: null, source: null,
+                from: _time.GetUtcNow().UtcDateTime - UploaderWindow, to: null, device: null, source: null,
                 limit: 1, offset: 0, descending: true, ct: cancellationToken
             );
             return newest.FirstOrDefault()?.Battery is > 0 and var battery
@@ -266,9 +272,9 @@ public class PebbleController : ControllerBase
     {
         if (useMmol)
         {
-            return (mgdl / GlucoseConstants.MgdlPerMmol).ToString("F1");
+            return (mgdl / GlucoseConstants.MgdlPerMmol).ToString("F1", CultureInfo.InvariantCulture);
         }
-        return mgdl.ToString("F0");
+        return mgdl.ToString("F0", CultureInfo.InvariantCulture);
     }
 }
 

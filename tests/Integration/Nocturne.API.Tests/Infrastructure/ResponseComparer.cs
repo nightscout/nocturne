@@ -487,10 +487,13 @@ public class ComparisonOptions
     /// Nocturne computes them at the request. The parity wait reads at least a second after that
     /// reload started, by design (<see cref="Parity.ParityTestBase.WaitForNightscoutBodyAsync"/>),
     /// so the two are a second or two apart. A value derived from now therefore lands one tick
-    /// apart: a bolus wizard preview's effect, outcome and estimate by the tick of IOB behind them, an IOB near a rounding boundary a hundredth, a displayed COB a tenth, and the minutes
+    /// apart: an IOB near a rounding boundary a hundredth, a displayed COB a tenth, and the minutes
     /// within the hour of a device age one minute, whenever a minute ticks in that lag. The
     /// unrounded COB moves by what the carbs absorb in that lag: 0.02 g is 3.6 seconds at the test
-    /// profile's 20 g/h. The age, days and hours of a device change only at an hour boundary, which
+    /// profile's 20 g/h. The bolus wizard preview moves by what the IOB behind it decays: the
+    /// seeded 5 U bolus an hour old decays 0.00077 U a second, so 0.002 U of estimate, or 0.2 mg/dL
+    /// of effect and outcome at the test profile's 100 mg/dL per U, is 2.6 seconds; its displays
+    /// and percentages move one tick. The age, days and hours of a device change only at an hour boundary, which
     /// a lag of a second or two crosses about once in 2,000 tests, so they compare exactly. Every
     /// other path compares exactly.
     /// </summary>

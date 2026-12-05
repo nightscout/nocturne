@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -52,8 +53,9 @@ public class PebbleControllerTests
         var tenantAccessor = SettableTenantAccessor.Resolved(TenantId);
 
         _uploaders
-            .Setup(u => u.GetAsync(null, null, null, null, It.IsAny<int>(), 0, true, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => _uploaderSnapshotsNewestFirst.AsEnumerable());
+            .Setup(u => u.GetAsync(It.IsAny<DateTime?>(), null, null, null, It.IsAny<int>(), 0, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? from, DateTime? _, string? _, string? _, int _, int _, bool _, CancellationToken _) =>
+                _uploaderSnapshotsNewestFirst.Where(u => from is null || u.Timestamp >= from).AsEnumerable());
 
         return new PebbleController(
             _entryService.Object,
@@ -181,6 +183,30 @@ public class PebbleControllerTests
     }
 
     [Fact]
+    public async Task ABatteryOlderThanADayOfDeviceStatuses_IsLeftOff()
+    {
+        var now = DateTimeOffset.FromUnixTimeMilliseconds(Now).UtcDateTime;
+        _uploaderSnapshotsNewestFirst = [new UploaderSnapshot { Timestamp = now.AddDays(-1).AddMinutes(-1), Battery = 64 }];
+        var controller = NewController("mg/dl", Sgv(113, 0));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.TryGetProperty("battery", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ABatteryWithinADayOfDeviceStatuses_IsServed()
+    {
+        var now = DateTimeOffset.FromUnixTimeMilliseconds(Now).UtcDateTime;
+        _uploaderSnapshotsNewestFirst = [new UploaderSnapshot { Timestamp = now.AddDays(-1).AddMinutes(1), Battery = 64 }];
+        var controller = NewController("mg/dl", Sgv(113, 0));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.GetProperty("battery").GetString().Should().Be("64");
+    }
+
+    [Fact]
     public async Task WhenTheNewestSnapshotHasNoBattery_NoOlderOneIsUsed()
     {
         _uploaderSnapshotsNewestFirst =
@@ -238,6 +264,21 @@ public class PebbleControllerTests
     }
 
     [Fact]
+    public async Task WhenTheTherapyStoreRetriesAreExhausted_TheGlucoseStillReturnsWithoutBwp()
+    {
+        GivenIob(1.0);
+        _therapySettings
+            .Setup(t => t.HasDataAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Microsoft.EntityFrameworkCore.Storage.RetryLimitExceededException());
+        var controller = NewController("mg/dl", Sgv(200, 0));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.GetProperty("sgv").GetString().Should().Be("200");
+        bg.TryGetProperty("bwp", out _).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task WhenTheTherapyReadIsCancelled_TheResponseIsTheEmpty500()
     {
         GivenIob(1.0);
@@ -271,7 +312,7 @@ public class PebbleControllerTests
     {
         var controller = NewController("mg/dl", Sgv(200, 0));
         _uploaders
-            .Setup(u => u.GetAsync(null, null, null, null, It.IsAny<int>(), 0, true, It.IsAny<CancellationToken>()))
+            .Setup(u => u.GetAsync(It.IsAny<DateTime?>(), null, null, null, It.IsAny<int>(), 0, true, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new OperationCanceledException());
 
         var result = await controller.GetPebbleData("mg/dl");
@@ -514,6 +555,27 @@ public class PebbleControllerTests
         var bg = FirstBg(await Get(controller));
 
         bg.GetProperty("bgdelta").GetString().Should().Be("0.0");
+    }
+
+    [Theory]
+    [InlineData("mmol", "5.5")]
+    [InlineData("mg/dl", "100")]
+    public async Task Sgv_IsFormattedWithTheInvariantCulture(string units, string expected)
+    {
+        var previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+        try
+        {
+            var controller = NewController(units, Sgv(100, 0));
+
+            var bg = FirstBg(await Get(controller));
+
+            bg.GetProperty("sgv").GetString().Should().Be(expected);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 
     [Fact]
