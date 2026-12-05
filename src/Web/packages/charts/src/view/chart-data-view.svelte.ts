@@ -575,13 +575,18 @@ export function createChartDataView(
     return series[i - 1];
   }
 
-  /** The marker closest to `time` within the proximity window; the earlier one on a tie. */
+  /** The marker closest to `time` within the proximity window; the earlier one on a tie, whatever the array order. */
   function nearestTo<T extends { time: Date }>(markers: T[], time: Date) {
     let nearest: T | undefined;
     let nearestGap = TREATMENT_PROXIMITY_MS;
     for (const marker of markers) {
       const gap = Math.abs(marker.time.getTime() - time.getTime());
-      if (gap < nearestGap) {
+      if (
+        gap < nearestGap ||
+        (gap === nearestGap &&
+          nearest &&
+          marker.time.getTime() < nearest.time.getTime())
+      ) {
         nearest = marker;
         nearestGap = gap;
       }
@@ -634,12 +639,8 @@ export function createChartDataView(
   const findActiveBasalDelivery = (time: Date) =>
     findActiveSpan(displayBasalDeliverySpans, time, false);
 
-  function findNearbySystemEvent(time: Date) {
-    return displaySystemEvents.find(
-      (event) =>
-        Math.abs(event.time.getTime() - time.getTime()) < TREATMENT_PROXIMITY_MS
-    );
-  }
+  const findNearbySystemEvent = (time: Date) =>
+    nearestTo(displaySystemEvents, time);
 
   function isStaleBasalTime(time: Date): boolean {
     if (!staleBasalData) return false;
