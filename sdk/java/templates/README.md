@@ -120,8 +120,8 @@ model, a shrinker could drop none of them. That put xDrip's release APK over its
 A model that is not `isAdditionalPropertiesTrue` would not implement `JSON.Model`, so it would get
 Gson's plain reflective adapter. `../../verify-slim-java-models.sh` fails the build when that
 happens, when a model declares its own type adapter factory again, or when `JSON.java` names a model.
-`../tests/SharedModelAdapterTest.java`, which the publish workflow copies into the generated project,
-pins what the shared adapter does with a response.
+`../tests/SharedModelAdapterTest.java`, which `sdk-publish.yml` and `tests.yml` copy into the
+generated project, pins what the shared adapter does with a response.
 
 ### Consumer R8 rules: `../nocturne-java.pro`
 

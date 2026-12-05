@@ -12,7 +12,7 @@ import org.nightscoutfoundation.nocturne.model.PaginatedResponseOfSensorGlucose;
 import org.nightscoutfoundation.nocturne.model.SensorGlucose;
 import org.nightscoutfoundation.nocturne.model.SetDisplayNameRequest;
 
-// Copied into the generated project's tests by .github/workflows/sdk-publish.yml. Pins what the shared
+// Copied into the generated project's tests by sdk-publish.yml and tests.yml. Pins what the shared
 // model adapter in templates/libraries/okhttp-gson/JSON.mustache does with a response.
 public class SharedModelAdapterTest {
   static final String SG = "{\"id\":\"a\",\"mgdl\":120.5,\"direction\":\"SomethingNew\","

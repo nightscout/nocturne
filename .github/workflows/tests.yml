@@ -1230,13 +1230,14 @@ jobs:
           fi
 
   # Generates the Java SDK from the filtered spec of the API build and fails when a model rejects
-  # an unknown response field or enum value. Only sdk/** (filter, config, templates) or a generator
-  # bump can bring that back: the filter strips the setting from every schema the API emits.
+  # an unknown response field or enum value, or gets its own type adapter instead of the shared one
+  # (sdk/java/templates/README.md). Only sdk/** (filter, config, templates) or a generator bump can
+  # bring either back: the filter strips the setting from every schema the API emits.
   sdk-tolerant-models:
     needs: [changes, build]
     if: needs.changes.outputs.sdk == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -1259,6 +1260,24 @@ jobs:
             --ignore-file-override sdk/java/.openapi-generator-ignore
       - name: Verify models tolerate unknown fields and enum values
         run: bash sdk/verify-tolerant-java-models.sh sdk/java/out
+      - name: Verify models share one type adapter
+        run: bash sdk/verify-slim-java-models.sh sdk/java/out
+      - name: Fix file permissions
+        run: |
+          sudo chown -R "$USER:$USER" sdk/java/out
+          chmod +x sdk/java/out/gradlew
+      - name: Add the shared model adapter test
+        run: |
+          mkdir -p sdk/java/out/src/test/java/org/nightscoutfoundation/nocturne
+          cp sdk/java/tests/*.java sdk/java/out/src/test/java/org/nightscoutfoundation/nocturne/
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile against the OkHttp 3.12 floor and run the SDK tests
+        working-directory: sdk/java/out
+        run: ./gradlew compileOkhttp3Floor test
 
   # The machine-wide slots scripts/test-gate.sh takes (scripts/lib/slots.sh). Agents run them in
   # Git Bash on Windows, where every fork is far slower.
