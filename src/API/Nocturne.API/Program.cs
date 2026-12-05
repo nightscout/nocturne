@@ -422,9 +422,14 @@ app.UseWhen(
 app.UseWhen(
     context => !FromDocsSite(context) && !PublicDocsMiddleware.IsPublicDocsPath(context) && !UsesLegacyApiCors(context),
     branch => branch.UseCors());
-app.UseStaticFiles();
 app.UseNocturneForwardedHeaders(builder.Configuration);
 app.UseMiddleware<ClientAddressMiddleware>();
+// After the forwarded headers, so the host tested is the caller's rather than the gateway's. The
+// public year-in-review host serves no file: its requests reach tenant resolution's 404.
+var baseDomainOptions = app.Services.GetRequiredService<IOptions<BaseDomainOptions>>().Value;
+app.UseWhen(
+    context => !baseDomainOptions.IsWrappedHost(context.Request.Host),
+    branch => branch.UseStaticFiles());
 
 // Response caching must run after UseForwardedHeaders so its cache key uses the per-tenant
 // Host (rewritten from X-Forwarded-Host) rather than the constant gateway destination host
