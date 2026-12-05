@@ -121,5 +121,53 @@ describe("AmbulatoryGlucoseProfile", () => {
         .element(page.getByTestId("agp-chart"))
         .toHaveAttribute("data-y-max", "300");
     });
+
+    it("overlays the person's own targets beside the consensus range, keyed in the legend", async () => {
+      realtime.chartThresholds = {
+        veryLow: 54,
+        low: 80,
+        high: 160,
+        veryHigh: 250,
+        glucoseYMax: 300,
+        targetLow: 90,
+        targetHigh: 150,
+      };
+
+      render(AmbulatoryGlucoseProfile, {
+        averagedStats: makeStats([0, 6, 12, 18]),
+        thresholds: { targetBottom: 70, targetTop: 180 },
+      });
+
+      await expect.element(page.getByText("Low 70")).toBeVisible();
+      await expect.element(page.getByText("High 180")).toBeVisible();
+      await expect.element(page.getByText("Your low 90")).toBeVisible();
+      await expect.element(page.getByText("Your high 150")).toBeVisible();
+      await expect
+        .element(page.getByText(/Consensus target range 70\D+180/))
+        .toBeVisible();
+      await expect
+        .element(page.getByText(/Your target range 90\D+150/))
+        .toBeVisible();
+    });
+
+    it("draws no overlay when the person has no targets, and does not invent one from the alarm thresholds", async () => {
+      realtime.chartThresholds = {
+        veryLow: 54,
+        low: 80,
+        high: 160,
+        veryHigh: 250,
+        glucoseYMax: 300,
+      };
+
+      render(AmbulatoryGlucoseProfile, {
+        averagedStats: makeStats([0, 6, 12, 18]),
+        thresholds: { targetBottom: 70, targetTop: 180 },
+      });
+
+      await expect.element(page.getByText("Low 70")).toBeVisible();
+      await expect
+        .element(page.getByText(/Your (low|high|target)/))
+        .not.toBeInTheDocument();
+    });
   });
 });

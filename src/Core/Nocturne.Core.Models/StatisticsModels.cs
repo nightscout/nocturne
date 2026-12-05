@@ -1143,6 +1143,9 @@ public class ClinicalTargets
     /// <summary>Mean glucose (mg/dL) below which the goal is met; null where the consensus sets no goal for the population</summary>
     public double? TargetMeanGlucose { get; set; }
 
+    /// <summary><see cref="TargetMeanGlucose"/> in mmol/L as the AGP standard prints it, not a conversion of the mg/dL figure; null when <see cref="TargetMeanGlucose"/> is</summary>
+    public double? TargetMeanGlucoseMmol { get; set; }
+
     /// <summary>GMI (percent) below which the goal is met; null where the consensus sets no goal for the population</summary>
     public double? TargetGmi { get; set; }
 
@@ -1166,6 +1169,7 @@ public class ClinicalTargets
                 TargetLow = GlucoseConstants.TargetBottomMgdl,
                 TargetHigh = GlucoseConstants.TargetTopMgdl,
                 TargetMeanGlucose = GlucoseConstants.MeanGlucoseTargetMgdl,
+                TargetMeanGlucoseMmol = GlucoseConstants.MeanGlucoseTargetMmol,
                 TargetGmi = GlucoseConstants.A1cTargetPercent,
             },
             DiabetesPopulation.Elderly => new ClinicalTargets

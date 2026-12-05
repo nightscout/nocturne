@@ -65,6 +65,12 @@ public static class GlucoseConstants
     public const double MeanGlucoseTargetMgdl = 154;
 
     /// <summary>
+    /// <see cref="MeanGlucoseTargetMgdl"/> in mmol/L as AGP Report v5.0 prints it. Converting the
+    /// mg/dL figure gives 8.5, so the printed one is kept as its own constant.
+    /// </summary>
+    public const double MeanGlucoseTargetMmol = 8.6;
+
+    /// <summary>
     /// Coefficient of variation in percent at or below which glucose counts as stable.
     /// </summary>
     public const double CoefficientOfVariationTargetPercent = 36;

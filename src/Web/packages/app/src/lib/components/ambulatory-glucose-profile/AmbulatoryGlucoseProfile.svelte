@@ -61,6 +61,16 @@
       : null
   );
 
+  const ownRange = $derived(
+    tenantThresholds.current.targetLow != null &&
+      tenantThresholds.current.targetHigh != null
+      ? {
+          low: tenantThresholds.current.targetLow,
+          high: tenantThresholds.current.targetHigh,
+        }
+      : null
+  );
+
   // Time format for X-axis labels
   const is24Hour = $derived(timeFormat.current === "24");
   const formatHour = $derived((hour: number) => _formatHour(hour, is24Hour));
@@ -75,6 +85,9 @@
     inner: BAND_INNER,
     median: MEDIAN_COLOR,
   } = GLUCOSE_BANDS;
+
+  const { color: OWN_TARGET_COLOR, dash: OWN_TARGET_DASH } =
+    CHART_TEXTURES["glucose-target"];
 
   // Drawn over the bands, so each label wears a paper-coloured halo to stay legible where a band crosses it.
   const RULE_LABEL_CLASS =
@@ -145,54 +158,94 @@
         xDomain={[0, 24]}
         {yDomain}
         seriesLayout="overlap"
-        annotations={targetRange
-          ? [
-              {
-                type: "range",
-                layer: "below",
-                y: [
-                  convertToDisplayUnits(targetRange.low, units),
-                  convertToDisplayUnits(targetRange.high, units),
-                ],
-                fill: CHART_TEXTURES["target-band"].color,
-                class: patternClass("target-band"),
-              },
-              {
-                type: "line",
-                layer: "above",
-                y: convertToDisplayUnits(targetRange.low, units),
-                label: `Low ${bg(targetRange.low)}`,
-                labelPlacement: "bottom-left",
-                labelXOffset: 4,
-                labelYOffset: 4,
-                props: {
-                  label: { class: RULE_LABEL_CLASS },
-                  line: {
-                    class: "stroke-foreground",
-                    strokeWidth: 1,
-                    "stroke-dasharray": "5 3",
+        annotations={[
+          ...(targetRange
+            ? [
+                {
+                  type: "range" as const,
+                  layer: "below" as const,
+                  y: [
+                    convertToDisplayUnits(targetRange.low, units),
+                    convertToDisplayUnits(targetRange.high, units),
+                  ],
+                  fill: CHART_TEXTURES["target-band"].color,
+                  class: patternClass("target-band"),
+                },
+                {
+                  type: "line" as const,
+                  layer: "above" as const,
+                  y: convertToDisplayUnits(targetRange.low, units),
+                  label: `Low ${bg(targetRange.low)}`,
+                  labelPlacement: "bottom-left" as const,
+                  labelXOffset: 4,
+                  labelYOffset: 4,
+                  props: {
+                    label: { class: RULE_LABEL_CLASS },
+                    line: {
+                      class: "stroke-foreground",
+                      strokeWidth: 1,
+                      "stroke-dasharray": "5 3",
+                    },
                   },
                 },
-              },
-              {
-                type: "line",
-                layer: "above",
-                y: convertToDisplayUnits(targetRange.high, units),
-                label: `High ${bg(targetRange.high)}`,
-                labelPlacement: "top-left",
-                labelXOffset: 4,
-                labelYOffset: 4,
-                props: {
-                  label: { class: RULE_LABEL_CLASS },
-                  line: {
-                    class: "stroke-foreground",
-                    strokeWidth: 1,
-                    "stroke-dasharray": "5 3",
+                {
+                  type: "line" as const,
+                  layer: "above" as const,
+                  y: convertToDisplayUnits(targetRange.high, units),
+                  label: `High ${bg(targetRange.high)}`,
+                  labelPlacement: "top-left" as const,
+                  labelXOffset: 4,
+                  labelYOffset: 4,
+                  props: {
+                    label: { class: RULE_LABEL_CLASS },
+                    line: {
+                      class: "stroke-foreground",
+                      strokeWidth: 1,
+                      "stroke-dasharray": "5 3",
+                    },
                   },
                 },
-              },
-            ]
-          : []}
+              ]
+            : []),
+          ...(ownRange
+            ? [
+                {
+                  type: "line" as const,
+                  layer: "above" as const,
+                  y: convertToDisplayUnits(ownRange.low, units),
+                  label: `Your low ${bg(ownRange.low)}`,
+                  labelPlacement: "bottom-right" as const,
+                  labelXOffset: -4,
+                  labelYOffset: 4,
+                  props: {
+                    label: { class: RULE_LABEL_CLASS },
+                    line: {
+                      stroke: OWN_TARGET_COLOR,
+                      strokeWidth: 1.5,
+                      "stroke-dasharray": OWN_TARGET_DASH,
+                    },
+                  },
+                },
+                {
+                  type: "line" as const,
+                  layer: "above" as const,
+                  y: convertToDisplayUnits(ownRange.high, units),
+                  label: `Your high ${bg(ownRange.high)}`,
+                  labelPlacement: "top-right" as const,
+                  labelXOffset: -4,
+                  labelYOffset: 4,
+                  props: {
+                    label: { class: RULE_LABEL_CLASS },
+                    line: {
+                      stroke: OWN_TARGET_COLOR,
+                      strokeWidth: 1.5,
+                      "stroke-dasharray": OWN_TARGET_DASH,
+                    },
+                  },
+                },
+              ]
+            : []),
+        ]}
         props={{
           area: { motion: { type: "tween", duration: 200 } },
           xAxis: {
@@ -263,6 +316,15 @@
               {
                 texture: "target-band" as const,
                 label: `Consensus target range ${bgRange(targetRange.low, targetRange.high)}`,
+              },
+            ]
+          : []),
+        ...(ownRange
+          ? [
+              {
+                texture: "glucose-target" as const,
+                label: `Your target range ${bgRange(ownRange.low, ownRange.high)}`,
+                shape: "line" as const,
               },
             ]
           : []),

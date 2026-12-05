@@ -36,6 +36,7 @@
     formatLocale,
     formatMediumDateRange,
   } from "#lib/utils/formatting.js";
+  import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { plural } from "#lib/utils/plural.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
@@ -149,6 +150,12 @@
       : []
   );
 
+  const meanGoal = $derived(
+    glucoseUnits.current === "mmol"
+      ? targets?.targetMeanGlucoseMmol
+      : targets?.targetMeanGlucose
+  );
+
   const metrics = $derived([
     {
       label: "Average glucose",
@@ -158,9 +165,9 @@
           : "–",
       unit: bgLabel(),
       note:
-        targets?.targetMeanGlucose == null
+        meanGoal == null
           ? undefined
-          : `Goal: less than ${bg(targets.targetMeanGlucose)} ${bgLabel()}`,
+          : `Goal: less than ${meanGoal} ${bgLabel()}`,
       detail: goals.note(STRIP_FACTS.mean, range),
     },
     {
