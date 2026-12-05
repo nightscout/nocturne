@@ -205,7 +205,7 @@ public class StatusService : IStatusService
                 var publicAccess = await _publicAccessCacheService.GetPublicAccessAsync(publicTenantId.Value);
                 anonymousReadAccess = publicAccess is not null && GrantsReadAccess(publicAccess.EffectivePermissions);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (StoreFailure.Is(ex))
             {
                 // Resolving public access must not break the status endpoint. Fail safe: report no
                 // anonymous access so the web app requires sign-in rather than over-exposing.
@@ -290,7 +290,7 @@ public class StatusService : IStatusService
             var commitHash = ReadCommitFromGitDirectory(gitDirectory);
             return string.IsNullOrWhiteSpace(commitHash) ? "nocturne-dev" : commitHash;
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             return "nocturne-dev";
         }

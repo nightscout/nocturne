@@ -335,7 +335,7 @@ public static class ApplicationConstants
         /// The Nightscout release Nocturne matches, reported as <c>version</c> by the v1 and v3 status
         /// and <c>/api/v3/version</c>. Clients compare it against the Nightscout releases they support.
         /// </summary>
-        public const string CompatibleVersion = "15.0.3";
+        public const string CompatibleVersion = "15.0.9";
 
         /// <summary>
         /// The <c>message</c> a v3 operation answers a server failure with, matching upstream Nightscout's

@@ -7,7 +7,6 @@ using Nocturne.API.Controllers.Authentication;
 using Nocturne.API.Controllers.V1;
 using Nocturne.API.Tests.Authorization;
 using Xunit;
-using V1StatusController = Nocturne.API.Controllers.V1.StatusController;
 
 namespace Nocturne.API.Tests.Middleware;
 
@@ -40,8 +39,6 @@ public class ErrorEnvelopeCoverageTests
             "A 500 whose body is the exception message alone, so a superuser sees why the read failed.",
         [(typeof(PebbleController), nameof(PebbleController.GetPebbleData))] =
             "A 500 carrying an empty Pebble response, the shape the watch face parses.",
-        [(typeof(V1StatusController), nameof(V1StatusController.GetStatus))] =
-            "A 200 status body with status error from its own catch, so a probe never reads as down.",
     };
 
     /// <summary>Controllers whose protocol has an error body of its own, so the envelope would break clients.</summary>

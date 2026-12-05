@@ -21,6 +21,7 @@ using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -188,6 +189,36 @@ public class ApiErrorEnvelopeTests : IClassFixture<ApiErrorEnvelopeTests.Throwin
     }
 
     [Fact]
+    public async Task V1_StatusBuildFailure_Answers500WithTheV1Envelope()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/status");
+        request.Headers.Add("Accept", "application/json");
+
+        var response = await _client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal(
+            $$"""{"status":500,"message":"Internal server error","type":"internal","error":"{{BoomMessage}}"}""",
+            await response.Content.ReadAsStringAsync()
+        );
+    }
+
+    [Fact]
+    public async Task V3_EntryCreateThatStoresNothing_AnswersTheStorageErrorEnvelope()
+    {
+        var response = await _client.PostAsJsonAsync(
+            "/api/v3/entries",
+            new { type = "sgv", sgv = 100, date = 1727654400000L, device = "test" }
+        );
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal(
+            """{"status":500,"message":"Database error"}""",
+            await response.Content.ReadAsStringAsync()
+        );
+    }
+
+    [Fact]
     public async Task V4_ThrowingAction_AnswersProblemDetails()
     {
         var response = await _client.GetAsync("/api/v4/body-weight");
@@ -294,6 +325,10 @@ public class ApiErrorEnvelopeTests : IClassFixture<ApiErrorEnvelopeTests.Throwin
                         s.GetEntryByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())
                     )
                     .ThrowsAsync(new InvalidOperationException(BoomMessage));
+                entries
+                    .Setup(s => s.CreateEntriesAsync(
+                        It.IsAny<IEnumerable<Entry>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(new BulkWrite<Entry>([], 0));
                 services.AddSingleton(entries.Object);
                 services.AddSingleton(new Mock<IDocumentProcessingService>().Object);
 
@@ -362,6 +397,9 @@ public class ApiErrorEnvelopeTests : IClassFixture<ApiErrorEnvelopeTests.Throwin
                 var status = new Mock<IStatusService>();
                 status
                     .Setup(s => s.GetLastModifiedAsync())
+                    .ThrowsAsync(new InvalidOperationException(BoomMessage));
+                status
+                    .Setup(s => s.GetSystemStatusAsync())
                     .ThrowsAsync(new InvalidOperationException(BoomMessage));
                 status
                     .Setup(s => s.GetV3SystemStatusAsync())
