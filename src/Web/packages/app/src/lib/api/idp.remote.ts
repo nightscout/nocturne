@@ -36,7 +36,7 @@ export const getIdpData = query(DateRangeSchema.optional(), async (input) => {
     activeSchedules: activeSchedules ?? [],
     analysis: rangeAnalytics.analysis,
     averagedStats: rangeAnalytics.averagedStats,
-    personalTargetByHour: rangeAnalytics.personalTargetByHour,
+    personalTargetSteps: rangeAnalytics.personalTargetSteps,
     timeZoneUnavailableReason: rangeAnalytics.timeZoneUnavailableReason,
     aidSystemMetrics,
     dateRange: {

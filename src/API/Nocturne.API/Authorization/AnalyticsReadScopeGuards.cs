@@ -422,6 +422,26 @@ internal static class StatisticsReadScopeGuard
 }
 
 /// <summary>
+/// Per-category read scopes for <c>GET /api/v4/statistics/range-analytics</c>, admitted on
+/// <c>reports.read</c>. The target range schedule, in <see cref="ReportAnalysisResult.PersonalRange"/>
+/// and <see cref="ReportAnalysisResult.PersonalTargetSteps"/>, is a therapy setting.
+/// </summary>
+/// <remarks>The response is built per request and never cached server-side, so it is narrowed in place.</remarks>
+/// <seealso cref="AnalyticsReadScopes"/>
+internal static class RangeAnalyticsReadScopeGuard
+{
+    public static ReportAnalysisResult Redact(ReportAnalysisResult data, IReadOnlySet<string> grantedScopes)
+    {
+        if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TherapyRead))
+        {
+            data.PersonalRange = null;
+            data.PersonalTargetSteps = [];
+        }
+        return data;
+    }
+}
+
+/// <summary>
 /// Per-category read scopes for <c>GET /api/v4/statistics/aid-system-metrics</c>, admitted on
 /// <c>reports.read</c>. The CGM active time and the AID and pump shares, with their segments, are
 /// withheld as Loop health withholds the same figures

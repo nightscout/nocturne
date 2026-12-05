@@ -150,7 +150,7 @@ public class RangeAnalyticsReaderTests
             .Setup(r => r.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(schedule);
 
-        var read = await _reader.ReadPersonalRangeAsync(Readings(), TimeZoneInfo.Utc, CancellationToken.None);
+        var read = await _reader.ReadPersonalRangeAsync(Readings(), TimeZoneInfo.Utc, null, CancellationToken.None);
 
         read!.Schedule.Should().BeSameAs(schedule);
         read.Time!.InRangePercent.Should().Be(100, "every reading is 120 mg/dL");
@@ -163,7 +163,7 @@ public class RangeAnalyticsReaderTests
             .Setup(r => r.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Schedule());
 
-        (await _reader.ReadPersonalRangeAsync(Readings(), TimeZoneInfo.Utc, CancellationToken.None)).Should().BeNull();
+        (await _reader.ReadPersonalRangeAsync(Readings(), TimeZoneInfo.Utc, null, CancellationToken.None)).Should().BeNull();
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public class RangeAnalyticsReaderTests
             .Setup(r => r.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new NpgsqlException("connection refused"));
 
-        (await _reader.ReadPersonalRangeAsync(Readings(), TimeZoneInfo.Utc, CancellationToken.None)).Should().BeNull();
+        (await _reader.ReadPersonalRangeAsync(Readings(), TimeZoneInfo.Utc, null, CancellationToken.None)).Should().BeNull();
     }
 
     [Theory]
@@ -185,25 +185,32 @@ public class RangeAnalyticsReaderTests
             .Setup(r => r.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync((Exception)Activator.CreateInstance(failure)!);
 
-        var read = () => _reader.ReadPersonalRangeAsync(Readings(), TimeZoneInfo.Utc, CancellationToken.None);
+        var read = () => _reader.ReadPersonalRangeAsync(Readings(), TimeZoneInfo.Utc, null, CancellationToken.None);
 
         (await read.Should().ThrowAsync<Exception>()).Which.Should().BeOfType(failure);
     }
 
     [Fact]
-    public async Task ReadAsync_ServesTheTargetScheduleInForceAtTheWindowsEndForEachHour()
+    public async Task ReadAsync_ReadsTheScheduleOnceAtTheWindowsEndForBothThePersonalRangeAndTheSteps()
     {
+        var schedule = Schedule(("00:00", 100, 140), ("06:30", 80, 160), ("22:00", 100, 140));
         _targetRanges
             .Setup(r => r.GetActiveAtAsync("Default", End, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Schedule(("00:00", 100, 140), ("06:00", 80, 160), ("22:00", 100, 140)));
+            .ReturnsAsync(schedule);
+        _glucose
+            .Setup(r => r.GetForAnalyticsAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
+                It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync(Readings());
 
         var read = await _reader.ReadAsync(Start, End, DiabetesPopulation.Type1Adult, null, CancellationToken.None);
 
-        read.PersonalTargetByHour.Should().HaveCount(24);
-        read.PersonalTargetByHour.Where(h => h.Hour is < 6 or >= 22)
-            .Should().OnlyContain(h => h.Low == 100 && h.High == 140);
-        read.PersonalTargetByHour.Where(h => h.Hour is >= 6 and < 22)
-            .Should().OnlyContain(h => h.Low == 80 && h.High == 160);
+        read.PersonalRange!.Entries.Should().HaveCount(3);
+        read.PersonalTargetSteps.Select(s => (s.StartSeconds, s.Low, s.High)).Should().Equal(
+            (0, 100d, 140d), (6 * 3600 + 1800, 80d, 160d), (22 * 3600, 100d, 140d));
+        _targetRanges.Verify(
+            r => r.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once());
     }
 
     [Fact]
@@ -211,18 +218,29 @@ public class RangeAnalyticsReaderTests
     {
         var read = await _reader.ReadAsync(Start, End, DiabetesPopulation.Type1Adult, null, CancellationToken.None);
 
-        read.PersonalTargetByHour.Should().BeEmpty();
+        read.PersonalTargetSteps.Should().BeEmpty();
+        read.PersonalRange.Should().BeNull();
     }
 
     [Fact]
-    public void PersonalTargetByHour_WhenTheScheduleIsTheConsensusRangeAtEveryHour_ServesNothing()
+    public void PersonalTargetSteps_StartAtMidnightWithTheEarliestEntryWhenNoEntryStartsThere()
+    {
+        var steps = RangeAnalyticsReader.PersonalTargetSteps(Schedule(("06:00", 80, 160), ("22:00", 100, 140)), null);
+
+        steps.Select(s => (s.StartSeconds, s.Low, s.High)).Should().Equal(
+            (0, 80d, 160d), (6 * 3600, 80d, 160d), (22 * 3600, 100d, 140d));
+    }
+
+    [Fact]
+    public void PersonalTargetSteps_WhenTheScheduleNeverLeavesTheConsensusRange_ServesNothing()
     {
         var consensus = new GlycemicThresholds { TargetBottom = 70, TargetTop = 180 };
 
-        RangeAnalyticsReader.PersonalTargetByHour(Schedule(("00:00", 70, 180)), consensus).Should().BeEmpty();
-        RangeAnalyticsReader.PersonalTargetByHour(Schedule(), consensus).Should().BeEmpty();
-        RangeAnalyticsReader.PersonalTargetByHour(Schedule(("00:00", 70, 180), ("22:00", 70, 170)), consensus)
-            .Should().HaveCount(24);
+        RangeAnalyticsReader.PersonalTargetSteps(Schedule(("00:00", 70, 180)), consensus).Should().BeEmpty();
+        RangeAnalyticsReader.PersonalTargetSteps(Schedule(), consensus).Should().BeEmpty();
+        RangeAnalyticsReader.PersonalTargetSteps(null, consensus).Should().BeEmpty();
+        RangeAnalyticsReader.PersonalTargetSteps(Schedule(("00:00", 70, 180), ("22:00", 70, 170)), consensus)
+            .Should().HaveCount(2);
     }
 
     [Fact]

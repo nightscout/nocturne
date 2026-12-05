@@ -416,7 +416,7 @@ public class LoopAnalysisServiceReadTests
         var schedule = new TargetRangeSchedule();
         schedules.Setup(r => r.GetActiveAtAsync("Default", now.UtcDateTime, It.IsAny<CancellationToken>())).ReturnsAsync(schedule);
 
-        var active = await ActiveTargetRange.ScheduleAsync(profiles.Object, schedules.Object, new FakeTimeProvider(now), CancellationToken.None);
+        var active = await ActiveTargetRange.ScheduleAsync(profiles.Object, schedules.Object, new FakeTimeProvider(now), null, CancellationToken.None);
 
         active.Should().BeSameAs(schedule);
         profiles.Verify(r => r.GetProfileNameAsync(now.ToUnixTimeMilliseconds(), It.IsAny<CancellationToken>()), Times.Once);

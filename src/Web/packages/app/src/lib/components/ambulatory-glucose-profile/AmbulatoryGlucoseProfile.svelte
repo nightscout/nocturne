@@ -20,7 +20,7 @@
   import type {
     AveragedStats,
     GlycemicThresholds,
-    PersonalTargetHour,
+    PersonalTargetStep,
   } from "#lib/api/index.js";
   import {
     formatHour as _formatHour,
@@ -35,7 +35,7 @@
   }: {
     averagedStats?: AveragedStats[];
     thresholds?: GlycemicThresholds;
-    personalTarget?: PersonalTargetHour[];
+    personalTarget?: PersonalTargetStep[];
   } = $props();
 
   // Use props directly - parent should provide pre-fetched stats
@@ -69,34 +69,32 @@
       : null
   );
 
+  type PersonalPoint = { hour: number; low?: number; high?: number };
+
+  const SECONDS_PER_HOUR = 3600;
+
+  // Each step starts at its time of day and the last runs to the day's end.
+  const personalData = $derived.by<PersonalPoint[]>(() => {
+    const steps = [...(personalTarget ?? [])].sort(
+      (a, b) => (a.startSeconds ?? 0) - (b.startSeconds ?? 0)
+    );
+    const points = steps.map((step) => ({
+      hour: (step.startSeconds ?? 0) / SECONDS_PER_HOUR,
+      low:
+        step.low == null ? undefined : convertToDisplayUnits(step.low, units),
+      high:
+        step.high == null ? undefined : convertToDisplayUnits(step.high, units),
+    }));
+    const last = points.at(-1);
+    return last ? [...points, { ...last, hour: 24 }] : [];
+  });
+  const hasPersonal = $derived(personalData.length > 0);
   const personalByHour = $derived(
-    new Map((personalTarget ?? []).map((h) => [h.hour, h]))
+    new Map(personalData.map((point) => [point.hour, point]))
   );
-  const hasPersonal = $derived(personalByHour.size > 0);
 
-  type ChartPoint = AgpDataPoint & {
-    hour: number;
-    personalLow?: number;
-    personalHigh?: number;
-  };
-
-  // The last step runs to the day's end, so hour 24 holds hour 23's target.
-  const chartData = $derived(
-    dayData.map((d) => {
-      const target = personalByHour.get(d.hour === 24 ? 23 : d.hour);
-      return {
-        ...d,
-        personalLow:
-          target?.low == null
-            ? undefined
-            : convertToDisplayUnits(target.low, units),
-        personalHigh:
-          target?.high == null
-            ? undefined
-            : convertToDisplayUnits(target.high, units),
-      };
-    })
-  );
+  const personalAt = (hour: number) =>
+    personalData.findLast((point) => point.hour <= hour);
 
   // Time format for X-axis labels
   const is24Hour = $derived(timeFormat.current === "24");
@@ -125,10 +123,14 @@
     key: "personalLow" | "personalHigh",
     label: string
   ) => {
-    const value = (d: { personalLow?: number; personalHigh?: number }) =>
-      d[key];
+    const value = (d: AgpDataPoint) => {
+      const point = personalByHour.get(d.hour ?? 0);
+      return key === "personalLow" ? point?.low : point?.high;
+    };
     return {
       key,
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the chart types every series by one row shape; this one carries its own steps
+      data: personalData as unknown as AgpDataPoint[],
       value: [value, value],
       color: PERSONAL_COLOR,
       label,
@@ -151,7 +153,7 @@
   <div class="flex h-full w-full flex-col">
     <div class="min-h-0 flex-1">
       <AreaChart
-        data={chartData}
+        data={dayData}
         x={(d) => d.hour}
         y={(d) => d.median}
         series={[
@@ -282,7 +284,8 @@
         {#snippet tooltip({ context })}
           <Tooltip.Root {context}>
             {#snippet children({ data })}
-              {@const d: ChartPoint = data}
+              {@const d: AgpDataPoint & { hour: number } = data}
+              {@const personal = personalAt(d.hour)}
               <Tooltip.Header value={`${formatHour(d.hour)} · ${bgLabel()}`} />
               <Tooltip.List>
                 <Tooltip.Item
@@ -318,13 +321,13 @@
                 {#if hasPersonal}
                   <Tooltip.Item
                     label="Personal high"
-                    value={formatValue(d.personalHigh)}
+                    value={formatValue(personal?.high)}
                     color={PERSONAL_COLOR}
                     valueAlign="right"
                   />
                   <Tooltip.Item
                     label="Personal low"
-                    value={formatValue(d.personalLow)}
+                    value={formatValue(personal?.low)}
                     color={PERSONAL_COLOR}
                     valueAlign="right"
                   />

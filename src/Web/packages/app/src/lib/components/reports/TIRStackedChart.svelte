@@ -38,7 +38,10 @@
       belowPercent?: number;
       /** % of time above the personal range (0-100); marker drawn at 100 minus this offset */
       abovePercent?: number;
-      /** Caption shown under the chart, e.g. "Your range: 80-160 - 74% of time" */
+      /**
+       * Caption shown under the chart, e.g. "Personal range: 80-160 - 74% of
+       * time"
+       */
       label: string;
     };
   }

@@ -14,8 +14,8 @@ namespace Nocturne.API.Services.ChartData;
 /// collapse the "In Range" band onto a single value. The personal target is read from the active
 /// profile at the requested time and carried separately as <see cref="ChartThresholdsDto.TargetLow"/>/
 /// <see cref="ChartThresholdsDto.TargetHigh"/> for a distinct reference line; they are null when there
-/// is no profile or no target range schedule gives a range, never a default. The axis ceiling is <see cref="GlucoseYMaxCap"/>; chart data replaces it with one
-/// derived from its series.
+/// is no profile or no target range schedule gives a range, never a default. The axis ceiling is
+/// <see cref="GlucoseYMaxCap"/>; chart data replaces it with one derived from its series.
 /// </remarks>
 internal static class ChartThresholdsBuilder
 {

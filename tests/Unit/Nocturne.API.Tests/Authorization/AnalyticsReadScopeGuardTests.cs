@@ -1240,6 +1240,37 @@ public partial class AnalyticsReadScopeGuardTests
             .Should().Be(missing == Scope.DevicesRead);
     }
 
+    private static ReportAnalysisResult RangeAnalytics() => new()
+    {
+        PersonalRange = new PersonalRangeTimeInRange
+        {
+            InRangePercent = 80,
+            Entries = [new TargetRangeEntry { Time = "00:00", Low = 80, High = 140 }],
+        },
+        PersonalTargetSteps = [new PersonalTargetStep { StartSeconds = 0, Low = 80, High = 140 }],
+        ContributingDevices = [new ContributingDevice { Name = "Dexcom G7", ReadingCount = 12 }],
+    };
+
+    [Fact]
+    public void RangeAnalytics_WithTherapyRead_KeepsThePersonalTarget()
+    {
+        var redacted = RangeAnalyticsReadScopeGuard.Redact(RangeAnalytics(), Granted(Scope.ReportsRead, Scope.TherapyRead));
+
+        redacted.PersonalRange!.Entries.Should().HaveCount(1);
+        redacted.PersonalTargetSteps.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public void RangeAnalytics_WithoutTherapyRead_WithholdsTheTargetScheduleInBothFields()
+    {
+        var redacted = RangeAnalyticsReadScopeGuard.Redact(
+            RangeAnalytics(), Granted(Scope.ReportsRead, Scope.GlucoseRead));
+
+        redacted.PersonalRange.Should().BeNull();
+        redacted.PersonalTargetSteps.Should().BeEmpty();
+        redacted.ContributingDevices.Should().HaveCount(1, "only the therapy setting is withheld");
+    }
+
     // ── Loop Analysis ───────────────────────────────────────────────────────────────────────
 
     private static readonly string[] AllLoopAnalysisCategories =

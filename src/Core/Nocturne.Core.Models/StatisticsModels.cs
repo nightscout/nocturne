@@ -1507,13 +1507,14 @@ public class ReportAnalysisResult
     public PersonalRangeTimeInRange? PersonalRange { get; set; }
 
     /// <summary>
-    /// The tenant's target range schedule as it stands at the end of the requested window, one
-    /// point per hour of the tenant's day, for a chart to draw over <see cref="AveragedStats"/>.
-    /// Empty when no target range schedule is set, and when it equals the consensus target range
-    /// of the analysis's <see cref="TimeInRangeMetrics"/> at every hour, so a chart draws no
-    /// second copy of the band.
+    /// The points at which the tenant's target range schedule, as it stands at the end of the requested
+    /// window, changes the target range, for a chart to draw over <see cref="AveragedStats"/>. The
+    /// same schedule as <see cref="PersonalRange"/>. Empty when no target range schedule is set, when
+    /// the caller may not read therapy settings, and when the schedule never leaves the consensus
+    /// target range of the analysis's <see cref="TimeInRangeMetrics"/>, so a chart draws no second
+    /// copy of the band.
     /// </summary>
-    public List<PersonalTargetHour> PersonalTargetByHour { get; set; } = [];
+    public List<PersonalTargetStep> PersonalTargetSteps { get; set; } = [];
 
     /// <summary>
     /// Why the tenant's timezone was unavailable. Without a zone, <see cref="AveragedStats"/> groups
@@ -1548,11 +1549,11 @@ public class PersonalRangeTimeInRange
     public List<TargetRangeEntry> Entries { get; set; } = [];
 }
 
-/// <summary>The tenant's own target range (mg/dL) in force from the start of an hour of its day.</summary>
-public class PersonalTargetHour
+/// <summary>The tenant's own target range (mg/dL) in force from a time of its day until the next step.</summary>
+public class PersonalTargetStep
 {
-    /// <summary>Hour of the tenant's day, 0 to 23.</summary>
-    public int Hour { get; set; }
+    /// <summary>Seconds from the tenant's midnight at which the range starts.</summary>
+    public int StartSeconds { get; set; }
 
     /// <summary>Low bound in mg/dL.</summary>
     public double Low { get; set; }

@@ -193,7 +193,7 @@ export const getReportsAnalysis = query(
       averagedStats,
       hourlyBandThresholds,
       personalRange,
-      personalTargetByHour,
+      personalTargetSteps,
       contributingDevices,
       timeZoneUnavailableReason,
     } = await apiClient.statistics.getRangeAnalytics(startDate, endDate);
@@ -203,7 +203,7 @@ export const getReportsAnalysis = query(
       averagedStats,
       hourlyBandThresholds,
       personalRange,
-      personalTargetByHour,
+      personalTargetSteps,
       contributingDevices,
       timeZoneUnavailableReason,
       dateRange: {

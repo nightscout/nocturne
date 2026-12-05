@@ -122,12 +122,12 @@ describe("AmbulatoryGlucoseProfile", () => {
         .toHaveAttribute("data-y-max", "300");
     });
 
-    it("steps the person's own target with the hour it changes, in a dashed line distinct from the consensus rules", async () => {
-      const personalTarget = Array.from({ length: 24 }, (_, hour) =>
-        hour < 6 || hour >= 22
-          ? { hour, low: 100, high: 140 }
-          : { hour, low: 80, high: 160 }
-      );
+    it("steps the person's own target at the time it changes, in a dashed line distinct from the consensus rules", async () => {
+      const personalTarget = [
+        { startSeconds: 0, low: 100, high: 140 },
+        { startSeconds: 6 * 3600 + 1800, low: 80, high: 160 },
+        { startSeconds: 22 * 3600, low: 100, high: 140 },
+      ];
 
       render(AmbulatoryGlucoseProfile, {
         averagedStats: makeStats(Array.from({ length: 24 }, (_, h) => h)),
@@ -135,27 +135,24 @@ describe("AmbulatoryGlucoseProfile", () => {
         personalTarget,
       });
 
-      const low = (hour: number) =>
-        page.getByTestId(`personalLow-${hour}`).element().textContent;
-      const high = (hour: number) =>
-        page.getByTestId(`personalHigh-${hour}`).element().textContent;
+      const at = (key: string, hour: number) =>
+        page.getByTestId(`${key}-${hour}`).element().textContent;
       await expect
         .element(page.getByTestId("series-personalLow"))
         .toBeVisible();
-      expect([low(5), low(6), low(21), low(22), low(24)]).toEqual([
+      expect([0, 6.5, 22, 24].map((hour) => at("personalLow", hour))).toEqual([
         "100",
-        "80",
         "80",
         "100",
         "100",
       ]);
-      expect([high(5), high(6), high(21), high(22), high(24)]).toEqual([
+      expect([0, 6.5, 22, 24].map((hour) => at("personalHigh", hour))).toEqual([
         "140",
-        "160",
         "160",
         "140",
         "140",
       ]);
+      expect(page.getByTestId("personalLow-6").elements()).toHaveLength(0);
       await expect
         .element(page.getByTestId("series-personalLow"))
         .toHaveAttribute("data-step", "true");

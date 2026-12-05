@@ -1,9 +1,10 @@
 <script lang="ts">
   import { curveStepAfter } from "d3-shape";
 
-  type Point = { hour: number; personalLow?: number; personalHigh?: number };
+  type Point = { hour: number; low?: number; high?: number };
   type Series = {
     key: string;
+    data?: Point[];
     value: Array<(d: Point) => number | undefined>;
     props?: { curve?: unknown; line?: Record<string, unknown> };
   };
@@ -12,12 +13,10 @@
     yDomain,
     annotations,
     series,
-    data,
   }: {
     yDomain: [number, number];
     annotations: Array<{ label?: string }>;
     series: Series[];
-    data: Point[];
   } = $props();
 
   const personal = $derived(series.filter((s) => s.key.startsWith("personal")));
@@ -33,7 +32,7 @@
       data-step={s.props?.curve === curveStepAfter}
       data-dash={s.props?.line?.["stroke-dasharray"]}
     >
-      {#each data as d (d.hour)}
+      {#each s.data ?? [] as d (d.hour)}
         <span data-testid="{s.key}-{d.hour}">{s.value[0](d)}</span>
       {/each}
     </div>
