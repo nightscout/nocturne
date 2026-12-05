@@ -1,5 +1,6 @@
-using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -45,14 +46,15 @@ public sealed class RangeAnalyticsReader(
         DiabetesPopulation population,
         Guid? patientDeviceId,
         CancellationToken ct) =>
-        ReadCoreAsync(startDate, endDate, population, patientDeviceId, treatments: null, ct);
+        ReadCoreAsync(startDate, endDate, population, patientDeviceId, treatments: null, scheduleAt: endDate.AsUtc(), ct);
 
     /// <summary>
     /// The window's analytics and insulin delivery, which both need its manual boluses and carbs:
-    /// those are read once and shared.
+    /// those are read once and shared. <paramref name="scheduleAt"/> is the instant the target range
+    /// schedule is read at (now when null), so two windows compared read the same one.
     /// </summary>
     public async Task<RangeReads> ReadWithInsulinDeliveryAsync(
-        DateTime startDate, DateTime endDate, DiabetesPopulation population, CancellationToken ct)
+        DateTime startDate, DateTime endDate, DiabetesPopulation population, DateTimeOffset? scheduleAt, CancellationToken ct)
     {
         var treatments = TreatmentRangeReads.Start(
             bolusRepository,
@@ -61,7 +63,7 @@ public sealed class RangeAnalyticsReader(
             endDate.AsUtc(),
             ct);
 
-        var analytics = ReadCoreAsync(startDate, endDate, population, patientDeviceId: null, treatments, ct);
+        var analytics = ReadCoreAsync(startDate, endDate, population, patientDeviceId: null, treatments, scheduleAt, ct);
         var delivery = insulinDelivery.ReadAsync(startDate, endDate, ct, treatments);
 
         await Task.WhenAll(analytics, delivery);
@@ -75,6 +77,7 @@ public sealed class RangeAnalyticsReader(
         DiabetesPopulation population,
         Guid? patientDeviceId,
         TreatmentRangeReads? treatments,
+        DateTimeOffset? scheduleAt,
         CancellationToken ct)
     {
         var startDt = startDate.AsUtc();
@@ -95,14 +98,17 @@ public sealed class RangeAnalyticsReader(
         var devices = await devicesTask;
 
         var clock = await tenantClock.ResolveAsync(ct);
+        var analysis = Analyse(entries, startDt, endDt, population, clock, boluses, carbs);
+        var personalRange = await ReadPersonalRangeAsync(entries, clock.Zone, scheduleAt, ct);
 
         return new ReportAnalysisResult
         {
-            Analysis = Analyse(entries, startDt, endDt, population, clock, boluses, carbs),
+            Analysis = analysis,
             AveragedStats = statisticsService.CalculateAveragedStats(entries, clock.Zone).ToList(),
             HourlyBandThresholds = statisticsService.HourlyBandThresholds,
             ContributingDevices = statisticsService.CalculateContributingDevices(readingCounts, devices).ToList(),
-            PersonalRange = (await ReadPersonalRangeAsync(entries, clock.Zone, ct))?.Time,
+            PersonalRange = personalRange?.Time,
+            PersonalTargetSteps = PersonalTargetSteps(personalRange?.Schedule, analysis.TimeInRange.Thresholds),
             TimeZoneUnavailableReason = clock.Reason,
         };
     }
@@ -148,28 +154,56 @@ public sealed class RangeAnalyticsReader(
             StatisticsService.WindowDays(startUtc, endUtc, clock.Zone));
 
     /// <summary>
-    /// The tenant's target range schedule and the time <paramref name="entries"/> spent against it
-    /// (<see cref="ReadScheduleAsync"/>, <see cref="PersonalRange"/>).
+    /// The tenant's target range schedule in force at <paramref name="at"/> and the time
+    /// <paramref name="entries"/> spent against it (<see cref="ReadScheduleAsync"/>, <see cref="PersonalRange"/>).
     /// </summary>
     public async Task<PersonalRangeRead?> ReadPersonalRangeAsync(
-        IEnumerable<SensorGlucose> entries, TimeZoneInfo? tenantTimeZone, CancellationToken ct) =>
-        PersonalRange(await ReadScheduleAsync(ct), entries, tenantTimeZone);
+        IEnumerable<SensorGlucose> entries, TimeZoneInfo? tenantTimeZone, DateTimeOffset? at, CancellationToken ct) =>
+        PersonalRange(await ReadScheduleAsync(at, ct), entries, tenantTimeZone);
 
     /// <summary>
-    /// The target range schedule in force, or null when none is set or the store could not be read: the
-    /// personal range is an extra of the report, so a failed read leaves it out rather than failing the analysis.
+    /// The target range schedule in force at <paramref name="at"/> (now when null), or null when none is set or
+    /// the store could not be read: the personal range is an extra of the report, so a failed read leaves it
+    /// out rather than failing the analysis.
     /// </summary>
-    public async Task<TargetRangeSchedule?> ReadScheduleAsync(CancellationToken ct)
+    public async Task<TargetRangeSchedule?> ReadScheduleAsync(DateTimeOffset? at, CancellationToken ct)
     {
         try
         {
-            return await ActiveTargetRange.ScheduleAsync(activeProfileResolver, targetRangeScheduleRepository, timeProvider, ct);
+            return await ActiveTargetRange.ScheduleAsync(activeProfileResolver, targetRangeScheduleRepository, timeProvider, at, ct);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
             logger.LogWarning(ex, "Could not read the target range schedule; the personal range is left out");
             return null;
         }
+    }
+
+    /// <summary>
+    /// The points at which <paramref name="schedule"/> changes the target range, in order of time of day,
+    /// the first at midnight. None where it has no entries or never leaves <paramref name="consensus"/>.
+    /// </summary>
+    public static List<PersonalTargetStep> PersonalTargetSteps(TargetRangeSchedule? schedule, GlycemicThresholds? consensus)
+    {
+        if (schedule is null)
+            return [];
+
+        var starts = schedule.Entries
+            .Select(e => ScheduleEntryTime.SecondsOf(e.TimeAsSeconds, e.Time))
+            .Append(0)
+            .Distinct()
+            .Order();
+        var steps = new List<PersonalTargetStep>();
+        foreach (var start in starts)
+        {
+            if (ScheduleResolution.FindRangeAtTime(schedule.Entries, start) is not var (low, high))
+                return [];
+            steps.Add(new PersonalTargetStep { StartSeconds = start, Low = low, High = high });
+        }
+
+        return consensus is not null && steps.All(s => s.Low == consensus.TargetBottom && s.High == consensus.TargetTop)
+            ? []
+            : steps;
     }
 
     /// <summary>The time <paramref name="entries"/> spent against <paramref name="schedule"/>, or null when it has no entries.</summary>

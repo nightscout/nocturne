@@ -1143,6 +1143,9 @@ public class ClinicalTargets
     /// <summary>Mean glucose (mg/dL) below which the goal is met; null where the consensus sets no goal for the population</summary>
     public double? TargetMeanGlucose { get; set; }
 
+    /// <summary><see cref="TargetMeanGlucose"/> in mmol/L (<see cref="GlucoseConstants.MeanGlucoseTargetMmol"/>); null when <see cref="TargetMeanGlucose"/> is</summary>
+    public double? TargetMeanGlucoseMmol { get; set; }
+
     /// <summary>GMI (percent) below which the goal is met; null where the consensus sets no goal for the population</summary>
     public double? TargetGmi { get; set; }
 
@@ -1166,6 +1169,7 @@ public class ClinicalTargets
                 TargetLow = GlucoseConstants.TargetBottomMgdl,
                 TargetHigh = GlucoseConstants.TargetTopMgdl,
                 TargetMeanGlucose = GlucoseConstants.MeanGlucoseTargetMgdl,
+                TargetMeanGlucoseMmol = GlucoseConstants.MeanGlucoseTargetMmol,
                 TargetGmi = GlucoseConstants.A1cTargetPercent,
             },
             DiabetesPopulation.Elderly => new ClinicalTargets
@@ -1503,6 +1507,16 @@ public class ReportAnalysisResult
     public PersonalRangeTimeInRange? PersonalRange { get; set; }
 
     /// <summary>
+    /// The points at which the tenant's target range schedule, as it stands at the end of the requested
+    /// window, changes the target range, for a chart to draw over <see cref="AveragedStats"/>. The
+    /// same schedule as <see cref="PersonalRange"/>. Empty when no target range schedule is set, when
+    /// the caller may not read therapy settings, and when the schedule never leaves the consensus
+    /// target range of the analysis's <see cref="TimeInRangeMetrics"/>, so a chart draws no second
+    /// copy of the band.
+    /// </summary>
+    public List<PersonalTargetStep> PersonalTargetSteps { get; set; } = [];
+
+    /// <summary>
     /// Why the tenant's timezone was unavailable. Without a zone, <see cref="AveragedStats"/> groups
     /// readings by their own UTC offset, <see cref="Analysis"/> has no average daily risk range and
     /// counts days of data on UTC days, and <see cref="PersonalRange"/> is null unless the target
@@ -1533,6 +1547,19 @@ public class PersonalRangeTimeInRange
     /// result (e.g. "Your range: 80-160") without a second call.
     /// </summary>
     public List<TargetRangeEntry> Entries { get; set; } = [];
+}
+
+/// <summary>The tenant's own target range (mg/dL) in force from a time of its day until the next step.</summary>
+public class PersonalTargetStep
+{
+    /// <summary>Seconds from the tenant's midnight at which the range starts.</summary>
+    public int StartSeconds { get; set; }
+
+    /// <summary>Low bound in mg/dL.</summary>
+    public double Low { get; set; }
+
+    /// <summary>High bound in mg/dL.</summary>
+    public double High { get; set; }
 }
 
 /// <summary>

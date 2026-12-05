@@ -13,9 +13,9 @@ namespace Nocturne.API.Services.ChartData;
 /// glycemic band, not the patient's personal target, so a narrow target (e.g. 95-95) does not
 /// collapse the "In Range" band onto a single value. The personal target is read from the active
 /// profile at the requested time and carried separately as <see cref="ChartThresholdsDto.TargetLow"/>/
-/// <see cref="ChartThresholdsDto.TargetHigh"/> for a distinct reference line; it is null when there is
-/// no profile. The axis ceiling is <see cref="GlucoseYMaxCap"/>; chart data replaces it with one
-/// derived from its series.
+/// <see cref="ChartThresholdsDto.TargetHigh"/> for a distinct reference line; they are null when there
+/// is no profile or no target range schedule gives a range, never a default. The axis ceiling is
+/// <see cref="GlucoseYMaxCap"/>; chart data replaces it with one derived from its series.
 /// </remarks>
 internal static class ChartThresholdsBuilder
 {
@@ -48,7 +48,7 @@ internal static class ChartThresholdsBuilder
         if (!hasProfile)
             return thresholds;
 
-        var (targetLow, targetHigh) = await targetRangeResolver.GetBGTargetRangeAsync(atMills, ct: cancellationToken);
-        return thresholds with { TargetLow = targetLow, TargetHigh = targetHigh };
+        var target = await targetRangeResolver.FindBGTargetRangeAsync(atMills, ct: cancellationToken);
+        return thresholds with { TargetLow = target?.Low, TargetHigh = target?.High };
     }
 }

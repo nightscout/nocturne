@@ -56,6 +56,7 @@
     activeSchedules: reportsResource.current?.activeSchedules ?? [],
     analysis: reportsResource.current?.analysis,
     averagedStats: reportsResource.current?.averagedStats,
+    personalTargetSteps: reportsResource.current?.personalTargetSteps,
     aidSystemMetrics: reportsResource.current?.aidSystemMetrics,
     timeZoneUnavailableReason: reportsResource.current?.timeZoneUnavailableReason,
   });
@@ -257,7 +258,11 @@
     </CardHeader>
     <CardContent class="space-y-6">
       <div class="h-80 w-full @2xl:h-96">
-        <AmbulatoryGlucoseProfile averagedStats={data.averagedStats} thresholds={analysis?.timeInRange?.thresholds} />
+        <AmbulatoryGlucoseProfile
+          averagedStats={data.averagedStats}
+          thresholds={analysis?.timeInRange?.thresholds}
+          personalTarget={data.personalTargetSteps}
+        />
       </div>
 
       <div>

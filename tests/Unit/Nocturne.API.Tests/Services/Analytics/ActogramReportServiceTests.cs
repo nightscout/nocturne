@@ -75,11 +75,8 @@ public class ActogramReportServiceTests
         SetupEmpty();
         _therapy.Setup(t => t.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _targetRange
-            .Setup(t => t.GetLowBGTargetAsync(EndMills, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(95.0);
-        _targetRange
-            .Setup(t => t.GetHighBGTargetAsync(EndMills, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(115.0);
+            .Setup(t => t.FindBGTargetRangeAsync(EndMills, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((95.0, 115.0));
 
         var result = await CreateService().GetAsync(StartMills, EndMills);
 
@@ -89,6 +86,21 @@ public class ActogramReportServiceTests
         result.Thresholds.VeryHigh.Should().Be(250);
         result.Thresholds.TargetLow.Should().Be(95.0);
         result.Thresholds.TargetHigh.Should().Be(115.0);
+    }
+
+    [Fact]
+    public async Task GetAsync_WithProfileButNoTargetSchedule_CarriesNoTarget()
+    {
+        SetupEmpty();
+        _therapy.Setup(t => t.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _targetRange
+            .Setup(t => t.FindBGTargetRangeAsync(EndMills, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(((double Low, double High)?)null);
+
+        var result = await CreateService().GetAsync(StartMills, EndMills);
+
+        result.Thresholds.TargetLow.Should().BeNull();
+        result.Thresholds.TargetHigh.Should().BeNull();
     }
 
     [Fact]
@@ -397,8 +409,7 @@ public class ActogramReportServiceTests
         SetupEmpty();
         SetupZone("UTC");
         _therapy.Setup(t => t.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        _targetRange.Setup(t => t.GetLowBGTargetAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>())).ReturnsAsync(80);
-        _targetRange.Setup(t => t.GetHighBGTargetAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>())).ReturnsAsync(160);
+        _targetRange.Setup(t => t.FindBGTargetRangeAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>())).ReturnsAsync((80.0, 160.0));
 
         var act = async () => await CreateService().GetAsync(StartMills, EndMills);
 
