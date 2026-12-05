@@ -162,7 +162,6 @@ export const bulkDeleteEntries = command(
 		if (failedIds.length > 0) {
 			return {
 				success: false,
-				message: `Failed to delete ${failedIds.length} of ${items.length} entries`,
 				deletedEntryIds: deletedIds,
 				failedEntryIds: failedIds,
 			};
@@ -170,7 +169,6 @@ export const bulkDeleteEntries = command(
 
 		return {
 			success: true,
-			message: `Successfully deleted ${deletedIds.length} entr${deletedIds.length !== 1 ? 'ies' : 'y'}`,
 			deletedEntryIds: deletedIds,
 		};
 	}

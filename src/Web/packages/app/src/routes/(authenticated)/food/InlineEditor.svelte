@@ -6,6 +6,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { FoodFields } from '#lib/components/food/index.js';
 	import { useToastSubmission } from '#lib/forms/index.js';
+	import { plural } from '#lib/utils/plural.js';
 
 	interface Props {
 		food: Food;
@@ -54,7 +55,9 @@
 			<span class="text-sm">
 				Delete <strong>{food.name}</strong>?
 				{#if attributionCount > 0}
-					<span class="ml-1 text-muted-foreground">Used in {attributionCount} {'treatment' + (attributionCount === 1 ? '' : 's')}.</span>
+					<span class="ml-1 text-muted-foreground">
+						{plural(attributionCount, ['Used in # treatment.', 'Used in # treatments.'])}
+					</span>
 				{/if}
 			</span>
 			<div class="ml-auto flex items-center gap-2">

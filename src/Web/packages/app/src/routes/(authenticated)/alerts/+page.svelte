@@ -47,6 +47,7 @@
   import { refreshOnReturn } from "#lib/utils/refresh-on-return.svelte.js";
   import { severity } from "#lib/components/alerts/severity.js";
   import { severityLabel } from "#lib/components/alerts/severityLabel.svelte.js";
+  import { plural } from "#lib/utils/plural.js";
 
   // Every write on this page — rule toggle/delete/test-fire, acknowledge, and
   // clearing the manual mute — is gated on alerts.readwrite server-side.
@@ -237,10 +238,13 @@
       >
         <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" />
         <p class="text-sm font-medium">
-          {needsReview === 1
-            ? "1 alert rule needs review."
-            : `${needsReview} alert rules need review.`}
-          Some rules were created in an older format. An update changed or turned off some of them. For others, the conditions possibly do not alert as set. Each one is marked below.
+          {plural(needsReview, [
+            "# alert rule needs review.",
+            "# alert rules need review.",
+          ])}
+          Some rules were created in an older format. An update changed or turned
+          off some of them. For others, the conditions possibly do not alert as set.
+          Each one is marked below.
         </p>
       </div>
     {/if}

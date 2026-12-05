@@ -118,9 +118,7 @@ export function exerciseSessionsText(event: RecurringEventResult | null | undefi
   const notChecked = event?.exerciseSessionsNotChecked ?? 0;
   if (notChecked === 0) return null;
   const sessions = notChecked + (event?.exerciseSessionsChecked ?? 0);
-  return notChecked === 1
-    ? `1 of ${sessions} exercise sessions is not checked because the filters remove part of its time.`
-    : `${notChecked} of ${sessions} exercise sessions are not checked because the filters remove part of their time.`;
+  return `Of ${plural(sessions, ["# exercise session", "# exercise sessions"])}, ${plural(notChecked, ["# is not checked because the filters remove part of its time.", "# are not checked because the filters remove part of their time."])}`;
 }
 
 export function causeLabel(cause: LowAfterDoseCause | undefined): string {
@@ -185,7 +183,7 @@ export function breakdownLines(
     case RecurringEventBreakdownKind.MedianStart:
       return buckets.flatMap((b) => [
         `The median start time is ${time(atMinute(b.minuteOfDay ?? 0))}.`,
-        plural(of, [`It occurred on ${b.count ?? 0} of # night checked.`, `It occurred on ${b.count ?? 0} of # nights checked.`]),
+        `It occurred on ${b.count ?? 0} of ${plural(of, ["# night checked.", "# nights checked."])}`,
       ]);
     case RecurringEventBreakdownKind.SiteDay:
       return buckets.map((b) => `${part(b)} occurred on day ${b.siteDay ?? 0} of an infusion site.`);

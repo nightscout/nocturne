@@ -12,6 +12,7 @@
   import type { SyncProgressEvent } from "#lib/websocket/types.js";
   import { formatSyncMessage } from "#lib/utils/sync-messages.svelte.js";
   import { tick } from "svelte";
+  import { plural } from "#lib/utils/plural.js";
 
   interface LogEntry {
     time: string;
@@ -116,7 +117,7 @@
           {/if}
         </div>
       {:else if manualSyncResults}
-        {@const counts = `${successfulConnectors} of ${totalConnectors} connectors synced`}
+        {@const counts = `${successfulConnectors} of ${plural(totalConnectors, ["# connector", "# connectors"])} synced`}
         {#if outcome === "all-succeeded"}
           <div class="rounded-lg border border-success/30 bg-success/10 p-4">
             <div class="flex items-center gap-2 text-success">

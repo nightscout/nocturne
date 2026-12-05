@@ -74,10 +74,10 @@ describe("notCheckedText", () => {
 describe("exerciseSessionsText", () => {
   it("counts the sessions the filters kept from the check, in the singular and the plural", () => {
     expect(exerciseSessionsText({ exerciseSessionsChecked: 13, exerciseSessionsNotChecked: 1 })).toBe(
-      "1 of 14 exercise sessions is not checked because the filters remove part of its time."
+      "Of 14 exercise sessions, 1 is not checked because the filters remove part of its time."
     );
     expect(exerciseSessionsText({ exerciseSessionsChecked: 12, exerciseSessionsNotChecked: 2 })).toBe(
-      "2 of 14 exercise sessions are not checked because the filters remove part of their time."
+      "Of 14 exercise sessions, 2 are not checked because the filters remove part of their time."
     );
   });
 

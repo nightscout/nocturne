@@ -21,6 +21,7 @@
   import { bg, bgLabel, formatShortDate } from "#lib/utils/formatting.js";
   import { useSearchParams } from "runed/kit";
   import { z } from "zod";
+  import { plural } from "#lib/utils/plural.js";
 
   const reportsParams = requireDateParamsContext(14);
 
@@ -100,7 +101,10 @@
   <div class="@container space-y-6">
     <header class="print:hidden">
       <p class="text-sm text-muted-foreground">
-        {dateRangeDisplay} • {overallStats.totalReadings} readings
+        {dateRangeDisplay} • {plural(overallStats.totalReadings ?? 0, [
+          "# reading",
+          "# readings",
+        ])}
       </p>
     </header>
 

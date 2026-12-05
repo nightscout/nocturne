@@ -7,6 +7,7 @@
   import * as Popover from "#lib/components/ui/popover/index.js";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     disabled?: boolean;
@@ -65,7 +66,10 @@
               ? "All data sources"
               : selectedDataSources.length === 1
                 ? dataTypeLabel(selectedDataSources[0])
-                : `${selectedDataSources.length} sources`}
+                  : plural(selectedDataSources.length, [
+                      "# source",
+                      "# sources",
+                    ])}
           </span>
         </Select.Trigger>
         <Select.Content>

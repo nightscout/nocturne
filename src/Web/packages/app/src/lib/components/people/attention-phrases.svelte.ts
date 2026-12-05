@@ -129,9 +129,7 @@ export function activeAlertPhrase(
       ? "Active alert"
       : plural(count, ["# active alert", "# active alerts"]);
   }
-  return names.length === 1
-    ? `Alert: ${names[0]}`
-    : `Alerts: ${names.join(", ")}`;
+  return `${plural(names.length, ["Alert", "Alerts"])}: ${names.join(", ")}`;
 }
 
 export function attentionPhrase(

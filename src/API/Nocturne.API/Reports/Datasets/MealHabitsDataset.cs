@@ -110,7 +110,7 @@ internal sealed class MealHabitsDataset : ReportDataset<MealHabitsParameters>
         return new ReportDatasetOutput
         {
             Rows = [row],
-            Summary = Summarise(row, window, placed is null, omitted),
+            Summary = Summarise(row, window, placed is null, omitted, request.UseMmol),
             Facts = FactsOf(row),
             Sentence = analysis.Meals.Count == 0
                 ? "No meals in this period."
@@ -148,7 +148,7 @@ internal sealed class MealHabitsDataset : ReportDataset<MealHabitsParameters>
         return facts;
     }
 
-    internal static string Summarise(IReadOnlyDictionary<string, object?> row, string window, bool utcDays, IReadOnlyList<ReportOmittedField> omitted)
+    internal static string Summarise(IReadOnlyDictionary<string, object?> row, string window, bool utcDays, IReadOnlyList<ReportOmittedField> omitted, bool useMmol)
     {
         var lines = new List<string> { $"Meal habits from {window}." };
         if (row["meals"] is not double meals || meals == 0)
@@ -161,7 +161,7 @@ internal sealed class MealHabitsDataset : ReportDataset<MealHabitsParameters>
             ? $"{ReportFacts.Plural((int)meals, "meal")}, on {ReportFacts.Number(days)}% of the days."
             : $"{ReportFacts.Plural((int)meals, "meal")}.");
         if (row[SteadyField] is double steady)
-            lines.Add($"Steady meals: {ReportFacts.Number(steady)}% stayed from 70 to 180 mg/dL for 3 hours.");
+            lines.Add($"Steady meals: {ReportFacts.Number(steady)}% stayed from {GlucoseSummary.Format(WrappedMeals.SteadyLowMgdl, useMmol)} to {GlucoseSummary.Format(WrappedMeals.SteadyHighMgdl, useMmol)} {ReportFacts.GlucoseUnit(useMmol)} for 3 hours.");
         if (row[PreBolusField] is double preBolus)
             lines.Add(row[LeadField] is double lead
                 ? $"Pre-bolused meals: {ReportFacts.Number(preBolus)}% of the meals with a bolus, typically {ReportFacts.Number(lead)} minutes before."

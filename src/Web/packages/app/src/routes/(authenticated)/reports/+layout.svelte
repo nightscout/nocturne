@@ -144,6 +144,7 @@
     // hydration never reaches the URL, which would otherwise read as no range.
     const dateRangeDisplay = $derived.by(() => {
         const {days} = params.dateRangeInput;
+        // eslint-disable-next-line count/no-count-guard -- one day is worded "Today", not counted
         if (days) return days === 1 ? "Today" : `Last ${daysText(days)}`;
         return formatMediumDateRange(params.startDate, params.endDate);
     });
