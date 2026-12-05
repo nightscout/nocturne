@@ -404,6 +404,76 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
     [InlineData(Path.Stop)]
     [InlineData(Path.DeleteTeam)]
     [InlineData(Path.RemoveStaff)]
+    public async Task Ending_a_members_only_reason_stops_a_number_the_owner_typed_in_that_the_member_linked(Path path)
+    {
+        var (site, team, _, staff) = await StaffWithReasonAsync($"typed-linked-{path}");
+        var number = $"614{Random.Shared.Next(10_000_000, 99_999_999)}";
+        var ownersNumber = $"614{Random.Shared.Next(10_000_000, 99_999_999)}";
+        Guid channel;
+        Guid ownersChannel;
+        await using (var db = Context(site.Tenant, null))
+        {
+            var rule = new AlertRuleEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = site.Tenant,
+                Name = "Urgent low",
+                ConditionType = AlertConditionType.Threshold,
+                ConditionParams = """{"schema_version":2,"operator":"<","value":55}""",
+                IsEnabled = true,
+            };
+            db.AlertRules.Add(rule);
+            channel = Guid.CreateVersion7();
+            db.AlertRuleChannels.Add(new AlertRuleChannelEntity
+            {
+                Id = channel,
+                TenantId = site.Tenant,
+                AlertRuleId = rule.Id,
+                ChannelType = ChannelType.WhatsAppDm,
+                Destination = $"+{number}",
+                AddedBySubjectId = site.Owner,
+            });
+            ownersChannel = Guid.CreateVersion7();
+            db.AlertRuleChannels.Add(new AlertRuleChannelEntity
+            {
+                Id = ownersChannel,
+                TenantId = site.Tenant,
+                AlertRuleId = rule.Id,
+                ChannelType = ChannelType.WhatsAppDm,
+                Destination = $"+{ownersNumber}",
+                AddedBySubjectId = site.Owner,
+            });
+            foreach (var (holder, account) in new[] { (staff, number), (site.Owner, ownersNumber) })
+            {
+                db.ChatIdentityDirectory.Add(new ChatIdentityDirectoryEntry
+                {
+                    Id = Guid.CreateVersion7(),
+                    Platform = "whatsapp",
+                    PlatformUserId = account,
+                    TenantId = site.Tenant,
+                    NocturneUserId = holder,
+                    Label = "home",
+                    DisplayName = "home",
+                    IsDefault = true,
+                    IsActive = true,
+                    CreatedAt = Now,
+                });
+            }
+            await db.SaveChangesAsync(Ct);
+        }
+
+        await EndAsync(path, site, team, staff);
+
+        await using var read = Context(site.Tenant, null);
+        (await read.AlertRuleChannels.AsNoTracking().SingleAsync(c => c.Id == channel, Ct)).StopsAt.Should().Be(Now);
+        (await read.AlertRuleChannels.AsNoTracking().SingleAsync(c => c.Id == ownersChannel, Ct)).StopsAt
+            .Should().BeNull("the number is linked to the owner, who keeps their access");
+    }
+
+    [Theory]
+    [InlineData(Path.Stop)]
+    [InlineData(Path.DeleteTeam)]
+    [InlineData(Path.RemoveStaff)]
     public async Task A_member_let_in_directly_keeps_the_membership_and_what_they_made_is_capped_at_the_direct_end(Path path)
     {
         var (site, team, access, staff) = await SiteAndTeamAsync($"direct-ends-{path}");

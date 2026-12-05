@@ -108,6 +108,18 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
         return platformUser;
     }
 
+    private static string PhoneNumber() => $"+614{Random.Shared.Next(10_000_000, 99_999_999)}";
+
+    /// <summary>Links <paramref name="number"/> to the guest as WhatsApp sends it, without its <c>+</c>.</summary>
+    private async Task LinkWhatsAppAsync(Site site, string number)
+    {
+        var platform = new SuppliedContextFactory(() => Context(Guid.Empty));
+        await new ChatIdentityDirectoryService(
+                platform, new TenantMembershipRepository(platform, AccountLinkRoutes.Off), site.Clock,
+                Mock.Of<ILogger<ChatIdentityDirectoryService>>())
+            .CreateLinkAsync("whatsapp", number.TrimStart('+'), site.Tenant, site.Guest, "home", "Home", CancellationToken.None);
+    }
+
     /// <summary>A rule with one channel, as the rule editor saves it for <paramref name="saver"/>.</summary>
     private async Task<Guid> SaveRuleAsync(
         Site site, ChannelType type, string destination, Guid? saver = null, DateTime? saverAccessEndsAt = null,
@@ -347,6 +359,60 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
         (await ChannelAsync(site, rule)).StopsAt.Should().BeNull();
         await FireAsync(site, rule);
         site.Bot.Bodies.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Removing_a_member_stops_a_number_typed_in_before_they_linked_it()
+    {
+        var site = await SeedAsync("typed-linked-remove", accessEndsAt: null);
+        var number = PhoneNumber();
+        var rule = await SaveRuleAsync(site, ChannelType.WhatsAppDm, number);
+        await LinkWhatsAppAsync(site, number);
+        await FireAsync(site, rule);
+        site.Bot.Bodies.Should().ContainSingle("the number goes to the guest who linked it");
+
+        await RemoveGuestAsync(site);
+        var delivery = await FireAsync(site, rule);
+
+        site.Bot.Bodies.Should().ContainSingle("the removed guest's number gets no more of the site's alerts");
+        delivery.Status.Should().Be("failed");
+        delivery.LastError.Should().StartWith("Stopped at");
+        (await ChannelAsync(site, rule)).StopsAt.Should().Be(Now.UtcDateTime);
+    }
+
+    [Fact]
+    public async Task Removing_a_member_leaves_a_number_they_never_linked_a_stop_that_is_sooner_and_a_direct_message()
+    {
+        var site = await SeedAsync("typed-linked-others", accessEndsAt: null);
+        var stranger = await SaveRuleAsync(site, ChannelType.WhatsAppDm, PhoneNumber());
+        var number = PhoneNumber();
+        var sooner = Now.UtcDateTime.AddHours(-1);
+        var stopped = await SaveRuleAsync(site, ChannelType.WhatsAppDm, number, site.Guest, sooner);
+        await LinkWhatsAppAsync(site, number);
+        var toMember = await SaveRuleAsync(site, ChannelType.WhatsAppDm, number);
+        (await ChannelAsync(site, toMember)).RecipientSubjectId.Should().Be(site.Guest);
+
+        await RemoveGuestAsync(site);
+
+        (await ChannelAsync(site, stranger)).StopsAt.Should().BeNull();
+        (await ChannelAsync(site, stopped)).StopsAt.Should().Be(sooner);
+        (await ChannelAsync(site, toMember)).StopsAt.Should().BeNull("a channel to a member is judged by that member, not by a stop");
+    }
+
+    [Fact]
+    public async Task Deleting_an_account_stops_a_number_typed_in_before_it_was_linked()
+    {
+        var site = await SeedAsync("typed-linked-deleted", accessEndsAt: null);
+        var number = PhoneNumber();
+        var rule = await SaveRuleAsync(site, ChannelType.WhatsAppDm, number);
+        await LinkWhatsAppAsync(site, number);
+
+        await DeleteGuestAsync(site);
+        var delivery = await FireAsync(site, rule);
+
+        site.Bot.Bodies.Should().BeEmpty();
+        delivery.LastError.Should().StartWith("Stopped at");
+        (await ChannelAsync(site, rule)).StopsAt.Should().Be(Now.UtcDateTime);
     }
 
     /// <summary>
