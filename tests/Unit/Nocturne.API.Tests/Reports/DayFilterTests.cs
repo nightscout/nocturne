@@ -99,6 +99,63 @@ public class DayFilterTests
         harness.Loop.VerifyNoOtherCalls();
     }
 
+    private static readonly DateTimeOffset ActivityDay = new(RecordDatasetTests.Now.AddDays(-3).Date, TimeSpan.Zero);
+
+    private static StateSpan Span(StateSpanCategory category, string state, Dictionary<string, object>? metadata = null) => new()
+    {
+        Category = category,
+        State = state,
+        StartTimestamp = ActivityDay.AddHours(10).UtcDateTime,
+        EndTimestamp = ActivityDay.AddHours(11).UtcDateTime,
+        Metadata = metadata,
+    };
+
+    private static StateSpan ActivityTarget() => Span(
+        StateSpanCategory.TemporaryTarget, nameof(TemporaryTargetState.Active),
+        new() { ["reason"] = "Activity", ["targetTop"] = 140.0, ["targetBottom"] = 140.0 });
+
+    private static async Task<(IReadOnlyList<string> Dates, ReportReadLog Log)> ExerciseDaysAsync(
+        StateSpan span, params AdjustmentIdentity[] marked)
+    {
+        var harness = new RecordDatasetTests.Harness();
+        harness.StateSpans.Setup(s => s.GetByCategories(It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<StateSpanCategory, List<StateSpan>> { [span.Category] = [span] });
+        harness.Marks.Setup(m => m.GetMarkedAsync(It.IsAny<CancellationToken>())).ReturnsAsync(marked);
+        var (runner, context, log) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead);
+
+        var result = await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "hours": 336 }, "panels": [ { "kind": "table", "dataset": { "name": "daily_summary", "days": { "kind": "exercise" } } } ] }
+            """), context, CancellationToken.None);
+
+        return ([.. result.Panels[0].Rows.Select(r => (string)r["date"]!)], log);
+    }
+
+    [Fact]
+    public async Task A_day_with_only_a_marked_temporary_target_is_an_exercise_day_as_in_loop_analysis()
+    {
+        var (dates, log) = await ExerciseDaysAsync(
+            ActivityTarget(), AdjustmentIdentity.Create(AdjustmentKind.TemporaryTarget, "Activity", null, null, null));
+
+        dates.Should().Equal(ActivityDay.ToString("yyyy-MM-dd"));
+        log.Datasets.Should().Contain(["state_spans", "exercise_marks"]);
+    }
+
+    [Fact]
+    public async Task A_temporary_target_nobody_marked_is_not_an_exercise_day()
+    {
+        var (dates, _) = await ExerciseDaysAsync(ActivityTarget());
+
+        dates.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_day_with_an_exercise_span_is_an_exercise_day_whatever_is_marked()
+    {
+        var (dates, _) = await ExerciseDaysAsync(Span(StateSpanCategory.Exercise, "Running"));
+
+        dates.Should().Equal(ActivityDay.ToString("yyyy-MM-dd"));
+    }
+
     [Fact]
     public async Task The_day_by_day_rows_of_days_with_a_low_and_of_every_other_day_add_up_to_every_day()
     {
