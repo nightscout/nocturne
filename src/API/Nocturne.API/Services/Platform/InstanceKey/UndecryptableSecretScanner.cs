@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Auth;
@@ -39,19 +40,18 @@ public class UndecryptableSecretScanner(
 {
     /// <summary>
     /// The connector configurations and alert channels of the scope's tenant whose secrets do not
-    /// decrypt.
+    /// decrypt, a connector's stored addresses (<see cref="ConnectorAddressStore"/>) among them.
     /// </summary>
     public async Task<TenantUndecryptableSecrets> ScanTenantAsync(CancellationToken cancellationToken)
     {
-        var connectors = (await connectorConfigurations.ListAsync(cancellationToken))
-            .Where(c => c.SecretsJson != "{}")
-            .ToList();
+        var connectors = await connectorConfigurations.ListAsync(cancellationToken);
 
         var channels = await alertRules.GetChannelSecretsAsync(cancellationToken);
 
         return new TenantUndecryptableSecrets(
             connectors
-                .Where(c => !AllDecrypt(c.SecretsJson))
+                .Where(c => !AllDecrypt(c.SecretsJson)
+                    || !ConnectorAddressStore.Decrypts(encryption, c.EncryptedAddressesJson))
                 .Select(c => new UndecryptableConnector(
                     c.ConnectorName,
                     ConnectorMetadataService.GetByConnectorId(c.ConnectorName)?.DisplayName ?? c.ConnectorName))

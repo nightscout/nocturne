@@ -2,10 +2,12 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Connectors;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Connectors;
@@ -44,6 +46,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _dbContext;
     private readonly ConnectorConfigurationService _service;
+    private readonly ConnectorConfigurationService _serviceWithoutEncryption;
 
     public ConnectorConfigurationAddressTests()
     {
@@ -61,26 +64,22 @@ public class ConnectorConfigurationAddressTests : IDisposable
         });
         _dbContext.SaveChanges();
 
-        var encryption = new Mock<ISecretEncryptionService>();
-        encryption.SetupGet(e => e.IsConfigured).Returns(true);
-        encryption.Setup(e => e.EncryptSecrets(It.IsAny<Dictionary<string, string>>()))
-            .Returns((Dictionary<string, string> secrets) => secrets);
-        encryption.Setup(e => e.DecryptSecrets(It.IsAny<Dictionary<string, string>>()))
-            .Returns((Dictionary<string, string> secrets) => secrets);
-
-        _service = new ConnectorConfigurationService(
-            new ConnectorConfigurationRepository(_dbContext.AsFactory()),
-            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
-            new OAuthGrantRepository(_dbContext.AsFactory()),
-            encryption.Object,
-            Mock.Of<ISignalRBroadcastService>(),
-            Mock.Of<IAuditContext>(),
-            new ConfigurationBuilder().Build(),
-            Mock.Of<IHostEnvironment>(),
-            [],
-            TimeProvider.System,
-            NullLogger<ConnectorConfigurationService>.Instance);
+        _service = Service(new MarkingSecrets());
+        _serviceWithoutEncryption = Service(new MarkingSecrets(configured: false));
     }
+
+    private ConnectorConfigurationService Service(ISecretEncryptionService encryption) => new(
+        new ConnectorConfigurationRepository(_dbContext.AsFactory()),
+        new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+        new OAuthGrantRepository(_dbContext.AsFactory()),
+        encryption,
+        Mock.Of<ISignalRBroadcastService>(),
+        Mock.Of<IAuditContext>(),
+        new ConfigurationBuilder().Build(),
+        Mock.Of<IHostEnvironment>(),
+        [],
+        TimeProvider.System,
+        NullLogger<ConnectorConfigurationService>.Instance);
 
     public void Dispose()
     {
@@ -210,7 +209,108 @@ public class ConnectorConfigurationAddressTests : IDisposable
         (await StoredAsync()).GetProperty("realtimeUrl").GetString().Should().Be(StoredRealtimeUrl);
     }
 
+    [Fact]
+    public async Task A_save_stores_each_address_encrypted_and_only_its_shown_form_in_the_configuration()
+    {
+        await SaveAsync(AuthType.SessionCookie, RoleSeeds.Owner, Stored);
+
+        var row = await RowAsync();
+        row.ConfigurationJson.Should().NotContain(PathSecret).And.NotContain(ShortPathSecret).And.NotContain("synthetic-token");
+        var configuration = JsonDocument.Parse(row.ConfigurationJson).RootElement;
+        configuration.GetProperty("url").GetString().Should().Be("mine.example/…");
+        configuration.GetProperty("realtimeUrl").GetString().Should().Be("live.example:8443/…");
+        configuration.GetProperty("maxCount").GetInt32().Should().Be(1000);
+        ConnectorAddressStore.Ciphertexts(row.EncryptedAddressesJson).Should().BeEquivalentTo(new Dictionary<string, string>
+        {
+            ["url"] = MarkingSecrets.Mark + StoredUrl,
+            ["realtimeUrl"] = MarkingSecrets.Mark + StoredRealtimeUrl,
+        });
+        row.SecretsJson.Should().Be("{}", "an address is not a secret the connector holds");
+    }
+
+    [Fact]
+    public async Task A_save_that_names_no_new_url_keeps_the_stored_address_encrypted()
+    {
+        await SeedAsync();
+
+        await SaveAsync(AuthType.SessionCookie, RoleSeeds.Owner, """{"maxCount":500}""");
+
+        var row = await RowAsync();
+        row.ConfigurationJson.Should().NotContain(PathSecret);
+        ConnectorAddressStore.Ciphertexts(row.EncryptedAddressesJson)["url"].Should().Be(MarkingSecrets.Mark + StoredUrl);
+    }
+
+    [Fact]
+    public async Task A_save_that_clears_the_optional_address_drops_its_ciphertext()
+    {
+        await SeedAsync();
+
+        await SaveAsync(AuthType.SessionCookie, RoleSeeds.Owner, """{"realtimeUrl":""}""");
+
+        ConnectorAddressStore.Ciphertexts((await RowAsync()).EncryptedAddressesJson).Keys.Should().Equal("url");
+    }
+
+    [Theory]
+    [InlineData("https://mine.example/s3cr3t")]
+    [InlineData("https://mine.example/?token=synthetic-token")]
+    public async Task Without_encryption_a_save_of_an_address_with_a_hidden_part_is_refused(string url)
+    {
+        var saved = await Controller(AuthType.SessionCookie, RoleSeeds.Owner, _serviceWithoutEncryption)
+            .SaveConfiguration(Nightscout, JsonDocument.Parse(JsonSerializer.Serialize(new { url })), default);
+
+        var refusal = saved.Result.Should().BeOfType<ObjectResult>().Subject;
+        refusal.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        refusal.Value.Should().BeOfType<ProblemDetails>().Subject
+            .Extensions[ProblemCodeExtensions.CodeExtension].Should().Be(V4Problems.SecretEncryptionNotConfiguredCode);
+        (await _service.GetConfigurationAsync(Nightscout)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Without_encryption_an_address_with_nothing_after_its_origin_is_stored_as_sent()
+    {
+        var saved = await Controller(AuthType.SessionCookie, RoleSeeds.Owner, _serviceWithoutEncryption)
+            .SaveConfiguration(Nightscout, JsonDocument.Parse("""{"url":"http://mine.example:1337"}"""), default);
+
+        saved.Result.Should().BeOfType<OkObjectResult>();
+        var row = await RowAsync();
+        JsonDocument.Parse(row.ConfigurationJson).RootElement.GetProperty("url").GetString().Should().Be("http://mine.example:1337");
+        row.EncryptedAddressesJson.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_row_stored_before_the_encrypted_store_reads_its_address_from_the_configuration()
+    {
+        await SeedPlaintextAsync();
+
+        (await StoredAsync()).GetProperty("url").GetString().Should().Be(StoredUrl);
+    }
+
+    [Fact]
+    public async Task A_row_stored_before_the_encrypted_store_is_still_shown_without_its_path()
+    {
+        await SeedPlaintextAsync();
+
+        var read = await Controller(AuthType.SessionCookie, RoleSeeds.Owner).GetConfiguration(Nightscout, default);
+
+        Configuration(read).GetRawText().Should().NotContain(PathSecret).And.NotContain("synthetic-token");
+    }
+
     private Task SeedAsync() => _service.SaveConfigurationAsync(Nightscout, JsonDocument.Parse(Stored));
+
+    private async Task SeedPlaintextAsync()
+    {
+        _dbContext.ConnectorConfigurations.Add(new ConnectorConfigurationEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = _dbContext.TenantId,
+            ConnectorName = Nightscout,
+            ConfigurationJson = Stored,
+        });
+        await _dbContext.SaveChangesAsync();
+    }
+
+    private Task<ConnectorConfigurationEntity> RowAsync() =>
+        _dbContext.ConnectorConfigurations.AsNoTracking().SingleAsync();
 
     private async Task<JsonElement> StoredAsync() =>
         (await _service.GetConfigurationAsync(Nightscout))!.Configuration.RootElement;
@@ -223,7 +323,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
     private Task<ActionResult<ConnectorConfigurationResponse>> SaveAsync(AuthType authType, string role, string configuration) =>
         Controller(authType, role).SaveConfiguration(Nightscout, JsonDocument.Parse(configuration), default);
 
-    private ConfigurationController Controller(AuthType authType, string role)
+    private ConfigurationController Controller(AuthType authType, string role, ConnectorConfigurationService? service = null)
     {
         var httpContext = new DefaultHttpContext();
         httpContext.Items["AuthContext"] = new AuthContext
@@ -235,7 +335,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
         httpContext.Items["GrantedScopes"] = MemberScopeResolver.Resolve(
             new HashSet<string>(RoleSeeds.Permissions[role]), AuthType.SessionCookie, new HashSet<string>());
 
-        return new ConfigurationController(_service, NullLogger<ConfigurationController>.Instance)
+        return new ConfigurationController(service ?? _service, NullLogger<ConfigurationController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
             ProblemDetailsFactory = new EchoingProblemDetailsFactory(),

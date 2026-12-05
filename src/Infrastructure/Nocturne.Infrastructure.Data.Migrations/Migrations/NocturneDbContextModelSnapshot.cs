@@ -1597,6 +1597,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("connector_name");
 
+                    b.Property<string>("EncryptedAddressesJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("encrypted_addresses");
+
                     b.Property<bool>("IsHealthy")
                         .HasColumnType("boolean")
                         .HasColumnName("is_healthy");

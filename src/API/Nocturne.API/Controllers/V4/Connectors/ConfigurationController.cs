@@ -130,15 +130,8 @@ public class ConfigurationController : ControllerBase
     private async Task<ConnectorAddresses> AddressesAsync(string connectorName, CancellationToken ct)
     {
         var schema = await _configService.GetSchemaAsync(connectorName, ct);
-        return ConnectorAddresses.Of(schema, RequiredFields(schema.RootElement));
+        return ConnectorAddresses.Of(schema);
     }
-
-    private static HashSet<string> RequiredFields(JsonElement schemaRoot) =>
-        schemaRoot.ValueKind == JsonValueKind.Object
-        && schemaRoot.TryGetProperty("required", out var requiredFields)
-        && requiredFields.ValueKind == JsonValueKind.Array
-            ? requiredFields.EnumerateArray().Select(field => field.GetString()).OfType<string>().ToHashSet(StringComparer.Ordinal)
-            : [];
 
     private static string UnbindableMessage(string key, Type type, JsonElement root)
     {
@@ -218,7 +211,9 @@ public class ConfigurationController : ControllerBase
     /// connector sends in a request header is saved without the whitespace around it, and refused
     /// when no header carries what remains (<see cref="ConnectorHeaderValue"/>). An address the
     /// configuration leaves out keeps its stored value (<see cref="ConnectorAddresses"/>), and the
-    /// saved configuration is returned with each address in its shown form.
+    /// saved configuration is returned with each address in its shown form. An address with anything
+    /// after its origin is refused while secret encryption is not configured
+    /// (<see cref="IConnectorConfigurationService.SaveConfigurationAsync"/>).
     /// Refused for Google Health, whose options are saved by the Google Health endpoint. A delegated
     /// credential, and a caller without <c>tenant.settings</c>, is refused the changes
     /// <see cref="DelegatedConfigurationGuard"/> lists.
@@ -282,7 +277,17 @@ public class ConfigurationController : ControllerBase
                 StatusCodes.Status403Forbidden);
         }
 
-        var result = await _configService.SaveConfigurationAsync(connectorName, configuration, modifiedBy, ct);
+        ConnectorConfigurationResponse result;
+        try
+        {
+            result = await _configService.SaveConfigurationAsync(connectorName, configuration, modifiedBy, ct);
+        }
+        catch (SecretEncryptionNotConfiguredException ex)
+        {
+            _logger.LogWarning(ex, "Refused configuration for connector {ConnectorName}: encryption not configured", connectorName);
+            return this.SecretEncryptionNotConfiguredProblem();
+        }
+
         result.Configuration = addresses.Shown(result.Configuration);
         return Ok(result);
     }
@@ -397,7 +402,7 @@ public class ConfigurationController : ControllerBase
             }
         }
 
-        var required = RequiredFields(schemaRoot);
+        var required = ConnectorAddresses.RequiredIn(schemaRoot);
 
         // Validate required fields (skip secrets - they're saved separately)
         foreach (var fieldName in required)
@@ -514,9 +519,9 @@ public class ConfigurationController : ControllerBase
     /// <c>ConnectorUrl.TryResolveBase</c>, which the connectors resolve their base URL through.
     /// </para>
     /// <para>
-    /// Embedded credentials are refused because this value is stored unencrypted in the connector's
-    /// runtime configuration. The secret fields are the ones stored encrypted, and a password
-    /// smuggled into the URL would bypass that. The check runs
+    /// Embedded credentials are refused because a password belongs in the secret fields, which say
+    /// that the connector holds a secret and so lock its destination
+    /// (<see cref="DelegatedConfigurationGuard"/>). The check runs
     /// on the prepended form too, since <c>admin:hunter2@mysite.example</c> only reveals its
     /// userinfo once a scheme is in front of it.
     /// </para>
