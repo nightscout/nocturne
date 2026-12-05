@@ -297,13 +297,7 @@ public sealed class ScalarAuthProvider
     /// Whether <paramref name="requestHost"/> is the public year-in-review host, which has no documentation: its
     /// requests go on to tenant resolution's 404.
     /// </summary>
-    public bool IsWrappedHost(HostString requestHost)
-    {
-        var (baseHost, _) = _baseDomain.SplitHostPort();
-        if (baseHost is null || string.IsNullOrEmpty(requestHost.Host))
-            return false;
-        return SubdomainParser.Extract(requestHost.Host, baseHost) is { } slug && SubdomainParser.IsWrappedHost(slug);
-    }
+    public bool IsWrappedHost(HostString requestHost) => _baseDomain.IsWrappedHost(requestHost);
 
     private static string TenantCacheKey(string? slug) => $"scalar-tenant:{slug ?? "__apex__"}";
 
