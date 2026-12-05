@@ -29,7 +29,8 @@ namespace Nocturne.API.Services.Alerts;
 /// </list>
 /// Nothing is deleted when a channel does not deliver, so it delivers again with no edit once its
 /// member may receive again. Removal deletes a member's chat links, so a member who joins again
-/// must link their chat account again before a direct message reaches them.
+/// must link their chat account again before a direct message reaches them, and a typed destination
+/// judged by their link is stopped then (<see cref="Nocturne.Infrastructure.Data.Repositories.MemberCreations.StopTypedDestinationsLinkedToAsync"/>).
 /// </remarks>
 public sealed class AlertChannelStates
 {
@@ -136,8 +137,8 @@ public sealed class AlertChannelStates
     private AlertChannelVerdict TypedIn(AlertRuleChannelSnapshot channel) =>
         MembershipLiveness.HasEnded(channel.StopsAt, _now)
             ? new(AlertChannelState.Stopped, null,
-                $"Stopped at {channel.StopsAt:O}: the access of the member who added this channel has ended")
-                { TypedIn = true }
+                $"Stopped at {channel.StopsAt:O}: the access of the member who added this channel, or of the member this destination was linked to, has ended")
+            { TypedIn = true }
             : new(AlertChannelState.Active, null, null) { TypedIn = true };
 }
 
