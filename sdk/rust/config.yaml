@@ -1,5 +1,8 @@
 generatorName: rust
 outputDir: ./out
+# Overrides and the reason for each: sdk/rust/templates/README.md.
+# Path is relative to the CI working directory (repo root).
+templateDir: sdk/rust/templates
 globalProperties:
   skipFormModel: true
 additionalProperties:
