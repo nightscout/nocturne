@@ -137,7 +137,7 @@ public sealed class AlertChannelStates
     private AlertChannelVerdict TypedIn(AlertRuleChannelSnapshot channel) =>
         MembershipLiveness.HasEnded(channel.StopsAt, _now)
             ? new(AlertChannelState.Stopped, null,
-                $"Stopped at {channel.StopsAt:O}: the access of the member who added this channel, or of the member this destination was linked to, has ended")
+                $"Stopped at {channel.StopsAt:O}: the access of the member who added this channel has ended, or the member this destination was linked to was removed from this site")
             { TypedIn = true }
             : new(AlertChannelState.Active, null, null) { TypedIn = true };
 }

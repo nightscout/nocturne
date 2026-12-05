@@ -10,7 +10,9 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// gives it one, calls <see cref="CapAsync"/> at that end on the unit that commits it; the reason
 /// projection (<see cref="Services.MembershipReasons"/>) reports the end it lowered. A new kind of
 /// thing a member can make is capped here. A lapse never moves an end
-/// (<see cref="Core.Models.Identity.MembershipSum"/>), so nothing caps on one.
+/// (<see cref="Core.Models.Identity.MembershipSum"/>), so nothing caps on one. It also stops the typed
+/// channels anyone made that point at a member's chat links when those links go
+/// (<see cref="StopTypedDestinationsLinkedToAsync"/>).
 /// </summary>
 /// <remarks>
 /// It caps the guest links and device credentials the member made
@@ -100,7 +102,7 @@ public static class MemberCreations
             .Where(c => c.AddedBySubjectId == subjectId && (c.StopsAt == null || c.StopsAt > end))
             .ToListAsync(ct);
         foreach (var channel in channels)
-            channel.StopsAt = end;
+            StopNoLaterThan(channel, end);
     }
 
     /// <summary>
@@ -131,6 +133,13 @@ public static class MemberCreations
             .ToListAsync(ct);
         foreach (var channel in channels.Where(c => links.Contains(
                      (ChannelDestinations.PlatformOf(c.ChannelType)!, ChannelDestinations.LinkKey(c.ChannelType, c.Destination)))))
+            StopNoLaterThan(channel, end);
+    }
+
+    private static void StopNoLaterThan(Entities.AlertRuleChannelEntity channel, DateTime end)
+    {
+        // The queries filter on the stored stop; a stop staged earlier on the context is only on the tracked entity.
+        if (channel.StopsAt is not { } stops || stops > end)
             channel.StopsAt = end;
     }
 }

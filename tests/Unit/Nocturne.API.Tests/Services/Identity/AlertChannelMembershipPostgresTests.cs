@@ -110,14 +110,17 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
 
     private static string PhoneNumber() => $"+614{Random.Shared.Next(10_000_000, 99_999_999)}";
 
-    /// <summary>Links <paramref name="number"/> to the guest as WhatsApp sends it, without its <c>+</c>.</summary>
-    private async Task LinkWhatsAppAsync(Site site, string number)
+    /// <summary>
+    /// Links <paramref name="number"/> to the guest as WhatsApp sends it, without its <c>+</c>, on the site or on
+    /// <paramref name="tenant"/>.
+    /// </summary>
+    private async Task LinkWhatsAppAsync(Site site, string number, Guid? tenant = null)
     {
         var platform = new SuppliedContextFactory(() => Context(Guid.Empty));
         await new ChatIdentityDirectoryService(
                 platform, new TenantMembershipRepository(platform, AccountLinkRoutes.Off), site.Clock,
                 Mock.Of<ILogger<ChatIdentityDirectoryService>>())
-            .CreateLinkAsync("whatsapp", number.TrimStart('+'), site.Tenant, site.Guest, "home", "Home", CancellationToken.None);
+            .CreateLinkAsync("whatsapp", number.TrimStart('+'), tenant ?? site.Tenant, site.Guest, "home", "Home", CancellationToken.None);
     }
 
     /// <summary>A rule with one channel, as the rule editor saves it for <paramref name="saver"/>.</summary>
@@ -385,6 +388,15 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
     {
         var site = await SeedAsync("typed-linked-others", accessEndsAt: null);
         var stranger = await SaveRuleAsync(site, ChannelType.WhatsAppDm, PhoneNumber());
+        var otherSite = await SeedAsync("typed-linked-other-site", accessEndsAt: null);
+        var otherCaretaker = (await otherSite.Members.FindRoleIdBySlugAsync(otherSite.Tenant, RoleSeeds.Caretaker, CancellationToken.None))!.Value;
+        (await otherSite.Members.AddMemberAsync(
+                new NewTenantMember(otherSite.Tenant, site.Guest, [otherCaretaker]) { How = MembershipJoinHow.Direct, By = null },
+                CancellationToken.None))
+            .Should().BeTrue();
+        var linkedElsewhereNumber = PhoneNumber();
+        var linkedElsewhere = await SaveRuleAsync(site, ChannelType.WhatsAppDm, linkedElsewhereNumber);
+        await LinkWhatsAppAsync(site, linkedElsewhereNumber, otherSite.Tenant);
         var number = PhoneNumber();
         var sooner = Now.UtcDateTime.AddHours(-1);
         var stopped = await SaveRuleAsync(site, ChannelType.WhatsAppDm, number, site.Guest, sooner);
@@ -395,6 +407,7 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
         await RemoveGuestAsync(site);
 
         (await ChannelAsync(site, stranger)).StopsAt.Should().BeNull();
+        (await ChannelAsync(site, linkedElsewhere)).StopsAt.Should().BeNull("the guest linked that number on another site, and that link stays");
         (await ChannelAsync(site, stopped)).StopsAt.Should().Be(sooner);
         (await ChannelAsync(site, toMember)).StopsAt.Should().BeNull("a channel to a member is judged by that member, not by a stop");
     }
