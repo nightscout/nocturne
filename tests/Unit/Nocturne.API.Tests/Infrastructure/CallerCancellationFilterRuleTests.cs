@@ -34,8 +34,6 @@ public partial class CallerCancellationFilterRuleTests
 
     private static readonly Allowed[] FaultAfterCancellationEscapes =
     [
-        new("src/API/Nocturne.API/Services/Jobs/JobScheduler.cs", 1,
-            "the lease renewal ends with its run, and the clause after it returns quietly"),
         new("src/Infrastructure/Nocturne.Infrastructure.Data/Services/Deduplication/DeduplicationAdmin.cs", 1,
             "a fault while the job stops is not recorded as the run failing"),
     ];
