@@ -188,6 +188,7 @@ export interface SeriesFinders {
   ) => T | undefined;
   findNearbyBolus: (time: Date) => BolusMarkerData | undefined;
   findNearbyCarbs: (time: Date) => CarbMarkerData | undefined;
+  findNearbyBgCheck: (time: Date) => BgCheckMarkerData | undefined;
   findNearbyDeviceEvent: (time: Date) => DeviceEventMarkerData | undefined;
   findActivePumpMode: (time: Date) => DisplaySpan | undefined;
   findActiveOverride: (time: Date) => DisplaySpan | undefined;
@@ -588,6 +589,13 @@ export function createChartDataView(
     );
   }
 
+  function findNearbyBgCheck(time: Date) {
+    return bgCheckMarkers.find(
+      (b) =>
+        Math.abs(b.time.getTime() - time.getTime()) < TREATMENT_PROXIMITY_MS
+    );
+  }
+
   function findNearbyDeviceEvent(time: Date) {
     return deviceEventMarkers.find(
       (d) =>
@@ -660,6 +668,7 @@ export function createChartDataView(
     findBasalValue,
     findNearbyBolus,
     findNearbyCarbs,
+    findNearbyBgCheck,
     findNearbyDeviceEvent,
     findActivePumpMode,
     findActiveOverride,

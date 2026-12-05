@@ -9,6 +9,7 @@ const no_context_finders: SeriesFinders = {
   findBasalValue: () => undefined,
   findNearbyBolus: () => undefined,
   findNearbyCarbs: () => undefined,
+  findNearbyBgCheck: () => undefined,
   findNearbyDeviceEvent: () => undefined,
   findActivePumpMode: () => undefined,
   findActiveOverride: () => undefined,

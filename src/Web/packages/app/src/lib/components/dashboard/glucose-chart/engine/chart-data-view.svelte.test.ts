@@ -129,6 +129,7 @@ describe("createStaticChartView", () => {
       glucoseData: [0, 5, 10].map((m) => ({ time: at(m), sgv: 100 + m })),
       bolusMarkers: [{ time: at(20), insulin: 2 }],
       carbMarkers: [{ time: at(22), carbs: 30 }],
+      bgCheckMarkers: [{ time: at(23), glucose: 126 }],
       deviceEventMarkers: [{ time: at(24) }],
       systemEventMarkers: [{ time: at(26) }, { time: at(-30) }],
       basalSeries: [{ timestamp: at(0), rate: 0.8 }, { timestamp: at(60), rate: 1.2 }],
@@ -144,6 +145,8 @@ describe("createStaticChartView", () => {
 
     expect(finders.findNearbyBolus(date(21))?.insulin).toBe(2);
     expect(finders.findNearbyCarbs(date(21))?.carbs).toBe(30);
+    expect(finders.findNearbyBgCheck(date(21))?.glucose).toBe(126);
+    expect(finders.findNearbyBgCheck(date(40))).toBeUndefined();
     expect(finders.findNearbyDeviceEvent(date(30))).toBeUndefined();
     expect(finders.findNearbyDeviceEvent(date(25))).toBeDefined();
     expect(finders.findNearbySystemEvent(date(27))).toBeDefined();
