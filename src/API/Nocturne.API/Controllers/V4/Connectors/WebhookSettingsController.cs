@@ -72,8 +72,7 @@ public class WebhookSettingsController(
     /// </summary>
     /// <remarks>
     /// Gated for the demo's shared visitor because the destination is caller-chosen: the server
-    /// makes an outbound POST from its own address. <c>OutboundDestination</c> keeps it off private
-    /// networks, so what remains is a relay to public hosts.
+    /// makes an outbound POST from its own address under the deployment's webhook destination policy.
     /// </remarks>
     [HttpPost("test")]
     [DenyDemoSubject]

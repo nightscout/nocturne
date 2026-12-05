@@ -1258,19 +1258,21 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ICompressionLowDetectionService, CompressionLowDetection>();
         services.AddScheduledJob<CompressionLowDetectionJob>();
 
-        // Webhook infrastructure (reused by new alert engine)
-        services.AddScoped<WebhookRequestSender>();
+        var allowPrivateWebhookDestinations = configuration.GetValue<bool>(
+            "WebhookDelivery:AllowPrivateDestinations", false);
+        var webhookAddressPolicy = allowPrivateWebhookDestinations
+            ? OutboundAddressPolicy.NotLinkLocal
+            : OutboundAddressPolicy.PubliclyRoutable;
+        services.AddScoped(sp =>
+            ActivatorUtilities.CreateInstance<WebhookRequestSender>(sp, webhookAddressPolicy));
 
-        // Webhook targets are supplied by whoever is signed in. Nothing re-checks a hop here, so
-        // redirects are off outright rather than followed by a guard — a target answering 307 with
-        // http://169.254.169.254/ or an internal service name would otherwise be fetched from
-        // inside the deployment network.
         services.AddAlertDeliveryClient(WebhookRequestSender.HttpClientName)
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,
-                ConnectCallback =
-                    new PinnedConnector(OutboundAddressPolicy.PubliclyRoutable).ConnectAsync,
+                // A forward proxy can resolve the destination outside the pinned connector.
+                UseProxy = !allowPrivateWebhookDestinations,
+                ConnectCallback = new PinnedConnector(webhookAddressPolicy).ConnectAsync,
             });
 
         // The excursion tracker's per-rule serialisation gate is a singleton: the sweep and the
