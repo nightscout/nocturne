@@ -1,7 +1,8 @@
 import { render } from "vitest-browser-svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import DotField from "./DotField.svelte";
-import { Registry, plot, type Build } from "./dot-field.svelte.js";
+import { Registry, plot, registry as shared, type Build } from "./dot-field.svelte.js";
+import PlotOnScreen from "./PlotOnScreen.test.svelte";
 
 const dots = [
   { day: 0, minute: 300, mgdl: 110 },
@@ -63,6 +64,19 @@ describe("DotField", () => {
 
     action.update({ slide, build: after });
     await vi.waitFor(() => expect(after).toHaveBeenCalledTimes(1));
+  });
+
+  it("takes a slide's new formation through the action without looping", async () => {
+    const slide = {};
+    const before: Build = () => [];
+    const after: Build = () => [];
+    const view = render(PlotOnScreen, { slide, build: before });
+    expect(shared.for(slide)?.build).toBe(before);
+
+    await view.rerender({ build: after });
+
+    expect(shared.for(slide)?.build).toBe(after);
+    expect(shared.regs.filter((r) => r.slide === slide)).toHaveLength(1);
   });
 
   it("draws over the slides only while the current formation asks to", async () => {
