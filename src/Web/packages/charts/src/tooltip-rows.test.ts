@@ -42,6 +42,26 @@ describe("bgCheckTooltipRow", () => {
     expect(bgCheckTooltipRow(chartWithCheck("mg/dl"), at(55))).toBeUndefined();
   });
 
+  it("takes the check nearest the time, the earlier one on a tie", () => {
+    const view = createStaticChartView({
+      data: transformChartData({
+        maxBasalRate: 0,
+        maxIob: 0,
+        minIob: 0,
+        maxCob: 0,
+        bgCheckMarkers: [
+          { time: at(28).getTime(), glucose: 100 },
+          { time: at(31).getTime(), glucose: 110 },
+        ],
+      }),
+      range: { from: at(0), to: at(60) },
+    });
+    const chart = { view, glucoseUnits: "mg/dl" as const, labels: { fingerstickBg: "Fingerstick BG" } as ChartLabels };
+
+    expect(bgCheckTooltipRow(chart, at(30))?.value).toBe("110 mg/dL");
+    expect(bgCheckTooltipRow(chart, at(29.5))?.value).toBe("100 mg/dL");
+  });
+
   it("reaches up to, but not including, the treatment proximity", () => {
     const chart = chartWithCheck("mg/dl");
     const check = at(30).getTime();

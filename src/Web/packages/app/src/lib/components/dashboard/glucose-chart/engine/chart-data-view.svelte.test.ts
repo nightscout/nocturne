@@ -167,6 +167,28 @@ describe("createStaticChartView", () => {
     expect(finders.findPreviousGlucose(date(0))).toBeUndefined();
   });
 
+  it("finds the marker nearest the time, the earlier one on a tie", () => {
+    const engine = engineFor({
+      bolusMarkers: [
+        { time: at(18), insulin: 1 },
+        { time: at(21), insulin: 2 },
+        { time: at(24), insulin: 3 },
+      ],
+      bgCheckMarkers: [
+        { time: at(18), glucose: 100 },
+        { time: at(21), glucose: 110 },
+      ],
+    });
+    const { finders } = engine;
+
+    expect(finders.findNearbyBolus(date(20))?.insulin).toBe(2);
+    expect(finders.findNearbyBolus(date(22))?.insulin).toBe(2);
+    expect(finders.findNearbyBolus(date(22.6))?.insulin).toBe(3);
+    expect(finders.findNearbyBolus(date(19.5))?.insulin).toBe(1);
+    expect(finders.findNearbyBgCheck(date(19.5))?.glucose).toBe(100);
+    expect(finders.findNearbyBgCheck(date(20))?.glucose).toBe(110);
+  });
+
   it("draws the scheduled basal line only where a schedule covers the point, never at a temp's rate", () => {
     const engine = engineFor({
       basalSeries: [

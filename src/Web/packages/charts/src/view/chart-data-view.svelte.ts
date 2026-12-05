@@ -575,33 +575,25 @@ export function createChartDataView(
     return series[i - 1];
   }
 
-  function findNearbyBolus(time: Date) {
-    return bolusMarkers.find(
-      (b) =>
-        Math.abs(b.time.getTime() - time.getTime()) < TREATMENT_PROXIMITY_MS
-    );
+  /** The marker closest to `time` within the proximity window; the earlier one on a tie. */
+  function nearestTo<T extends { time: Date }>(markers: T[], time: Date) {
+    let nearest: T | undefined;
+    let nearestGap = TREATMENT_PROXIMITY_MS;
+    for (const marker of markers) {
+      const gap = Math.abs(marker.time.getTime() - time.getTime());
+      if (gap < nearestGap) {
+        nearest = marker;
+        nearestGap = gap;
+      }
+    }
+    return nearest;
   }
 
-  function findNearbyCarbs(time: Date) {
-    return carbMarkers.find(
-      (c) =>
-        Math.abs(c.time.getTime() - time.getTime()) < TREATMENT_PROXIMITY_MS
-    );
-  }
-
-  function findNearbyBgCheck(time: Date) {
-    return bgCheckMarkers.find(
-      (b) =>
-        Math.abs(b.time.getTime() - time.getTime()) < TREATMENT_PROXIMITY_MS
-    );
-  }
-
-  function findNearbyDeviceEvent(time: Date) {
-    return deviceEventMarkers.find(
-      (d) =>
-        Math.abs(d.time.getTime() - time.getTime()) < TREATMENT_PROXIMITY_MS
-    );
-  }
+  const findNearbyBolus = (time: Date) => nearestTo(bolusMarkers, time);
+  const findNearbyCarbs = (time: Date) => nearestTo(carbMarkers, time);
+  const findNearbyBgCheck = (time: Date) => nearestTo(bgCheckMarkers, time);
+  const findNearbyDeviceEvent = (time: Date) =>
+    nearestTo(deviceEventMarkers, time);
 
   function findActiveSpan<T extends { startTime: Date; endTime?: Date | null }>(
     spans: T[],
