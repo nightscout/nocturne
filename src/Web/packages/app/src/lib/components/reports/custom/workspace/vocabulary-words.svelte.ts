@@ -994,6 +994,7 @@ export function sourceLabels(): Record<string, string> {
     alert_instances: "Nocturne alerts",
     compression_lows: "Compression lows",
     heart_rate: "Heart rate",
+    meal_habits: "Meal habits",
     treatments: "Treatments",
     daily_summary: "Each day",
     event_response: "Each event",

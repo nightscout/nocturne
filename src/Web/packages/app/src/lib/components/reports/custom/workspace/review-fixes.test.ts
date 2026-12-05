@@ -162,6 +162,14 @@ describe("the words of the vocabulary", () => {
     expect([...new Set(missing)]).toEqual([]);
   });
 
+  it("names every source of figures and tables in words, never as its id", () => {
+    const { figures, tables } = vocab.ws.sources;
+    for (const id of new Set([...figures, ...tables]))
+      expect(words.sourceLabel(id), id).not.toBe(id);
+    expect(figures).toContain("meal_habits");
+    expect(words.sourceLabel("meal_habits")).toBe("Meal habits");
+  });
+
   it("shows an id the web has no word for as the id itself", () => {
     expect(words.signalLabel("ketones")).toBe("ketones");
     expect(words.anchorLabel("Fasting")).toBe("Fasting");
