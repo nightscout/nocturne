@@ -514,28 +514,53 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
 
     /// <summary>
     /// Statuses stored one at a time, some dated before statuses stored earlier. The rebuild folds each upload
-    /// again as it arrived, with the stored status after a late one folded against it, so it rebuilds the
-    /// spans the live folds stored.
+    /// again as it arrived, with the stored status after a late one folded against it and read as stored by
+    /// then, so it rebuilds the spans the live folds stored.
     /// </summary>
+    /// <remarks>
+    /// In <c>successor-stored-after-a-later-late-status</c> the status read first after <c>resume-late</c> when
+    /// it is folded again is <c>suspend-late</c>, stored after it, and the one stored by then is <c>still</c>.
+    /// </remarks>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_rebuild_of_statuses_stored_out_of_order_rebuilds_the_spans_their_folds_stored(bool resumeInside)
+    [InlineData("late-resume-and-suspend")]
+    [InlineData("suspend-before-late-resume")]
+    [InlineData("suspend-between-late-resume-and-resume")]
+    [InlineData("still-between-late-resume-and-resume")]
+    [InlineData("successor-stored-after-a-later-late-status")]
+    public async Task A_rebuild_of_statuses_stored_out_of_order_rebuilds_the_spans_their_folds_stored(string sequence)
     {
         var tenant = await NewTenantAsync();
         var t = _now.AddHours(-2);
-        (string Id, int Minutes, bool Suspended)[] arrivals = resumeInside
-            ? [("before", -60, false), ("suspend", 0, true), ("still", 15, true), ("resume", 30, false),
-                ("resume-late", 18, false), ("suspend-late", 20, true)]
-            : [("before", -60, false), ("suspend", 0, true), ("suspend-again", 45, true), ("resume-late", 30, false),
-                ("still", 60, true), ("resume", 90, false)];
+        (string Id, int Minutes, bool Suspended)[] arrivals = sequence switch
+        {
+            "late-resume-and-suspend" =>
+                [("before", -60, false), ("suspend", 0, true), ("still", 15, true), ("resume", 30, false),
+                    ("resume-late", 18, false), ("suspend-late", 20, true)],
+            "suspend-before-late-resume" =>
+                [("before", -60, false), ("suspend", 0, true), ("suspend-again", 45, true), ("resume-late", 30, false),
+                    ("still", 60, true), ("resume", 90, false)],
+            "suspend-between-late-resume-and-resume" =>
+                [("before", -60, false), ("suspend", 0, true), ("suspend-again", 45, true), ("still", 60, true),
+                    ("resume", 90, false), ("resume-late", 30, false)],
+            "still-between-late-resume-and-resume" =>
+                [("before", -60, false), ("suspend", 0, true), ("still", 15, true), ("still-again", 25, true),
+                    ("resume", 30, false), ("resume-late", 18, false)],
+            _ =>
+                [("before", -60, false), ("suspend", 0, true), ("still", 30, true), ("resume-late", 10, false),
+                    ("suspend-late", 20, true)],
+        };
+        List<(DateTime, DateTime?)> expected = sequence switch
+        {
+            "late-resume-and-suspend" => [(t, t.AddMinutes(18)), (t.AddMinutes(20), t.AddMinutes(30))],
+            "still-between-late-resume-and-resume" => [(t, t.AddMinutes(18)), (t.AddMinutes(25), t.AddMinutes(30))],
+            "successor-stored-after-a-later-late-status" => [(t, t.AddMinutes(10)), (t.AddMinutes(30), null)],
+            _ => [(t, t.AddMinutes(30)), (t.AddMinutes(45), t.AddMinutes(90))],
+        };
         foreach (var (id, minutes, suspended) in arrivals)
             await StoreStatusesAsync(tenant, Status(id, t.AddMinutes(minutes), suspended));
 
         var folded = await SuspensionsAsync(tenant);
-        folded.Values.Select(s => (s.Start, s.End)).Should().Equal(resumeInside
-            ? [(t, (DateTime?)t.AddMinutes(18)), (t.AddMinutes(20), (DateTime?)t.AddMinutes(30))]
-            : [(t, (DateTime?)t.AddMinutes(30)), (t.AddMinutes(45), (DateTime?)t.AddMinutes(90))]);
+        folded.Values.Select(s => (s.Start, s.End)).Should().Equal(expected);
 
         var startMinute = PumpModeSpanRefold.WholeMinutes(t.AddMinutes(-90));
         DateTimeOffset? at = null;

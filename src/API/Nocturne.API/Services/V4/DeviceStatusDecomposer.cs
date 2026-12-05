@@ -1091,7 +1091,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// <summary>
     /// Folds each of <paramref name="stored"/>, and the snapshot it is now the prior of (<see cref="Successors"/>),
     /// oldest first, into the <see cref="StateSpanCategory.PumpMode"/> spans, each against the newest snapshot
-    /// dated strictly before it (the first read of those dated alike).
+    /// dated strictly before it (of those dated alike, the one with the lowest id). A span a successor's fold
+    /// opens or changes belongs to the snapshot of <paramref name="stored"/> that made it a successor.
     /// </summary>
     /// <remarks>
     /// <para>Given <paramref name="storedBy"/>, only the snapshots stored by then are priors or successors: stored
@@ -1113,9 +1114,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         if (batch.Count == 0)
             return;
 
-        var timeline = await _pumpRepo.GetTimelineAsync(batch.Min(p => p.Timestamp), batch.Max(p => p.Timestamp), ct);
-        var priors = timeline.Where(p => storedBy is not { } by || p.CreatedAt <= by).OrderBy(p => p.Timestamp).ToList();
-        var pumps = batch.Concat(Successors(batch, priors)).OrderBy(p => p.Timestamp).ToList();
+        var timeline = await _pumpRepo.GetTimelineAsync(
+            batch.Min(p => p.Timestamp), batch.Max(p => p.Timestamp), storedBy, ct);
+        var priors = timeline.OrderBy(p => p.Timestamp).ThenBy(p => p.Id).ToList();
+        var successors = Successors(batch, priors);
+        var pumps = batch.Concat(successors.Values.Select(s => s.Successor)).OrderBy(p => p.Timestamp).ToList();
         var folds = new List<(V4Models.PumpSnapshot Pump, V4Models.PumpSnapshot? Prior)>(pumps.Count);
         var next = 0;
         V4Models.PumpSnapshot? prior = null;
@@ -1132,34 +1135,43 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
 
         await ReadGuardedSpansAsync(folds, spans, ct);
         var openerOf = await OpenersAsync(spans, timeline, ct);
+        var cuts = new List<CutEnd>();
         foreach (var (pump, before) in folds)
         {
-            foreach (var span in FoldSuspension(pump, before, spans, openerOf).Concat(FoldPumpMode(pump, before, spans, openerOf)))
-                owners[span] = pump.CorrelationId ?? Guid.Empty;
+            var owner = successors.TryGetValue(pump.Id, out var successor) ? successor.Follows : pump;
+            var folded = FoldSuspension(pump, before, spans, openerOf, cuts).Concat(FoldPumpMode(pump, before, spans, openerOf));
+            foreach (var span in folded)
+                owners[span] = owner.CorrelationId ?? Guid.Empty;
         }
     }
 
     /// <summary>
     /// The first of <paramref name="priors"/> dated after each of <paramref name="batch"/>, where that is not
-    /// in the batch: a snapshot of the batch dated before it is its prior now, and its transition was judged
-    /// against the one before.
+    /// in the batch, with the snapshot of the batch it follows: that one is its prior now, and its transition was
+    /// judged against the one before.
     /// </summary>
-    private static IEnumerable<V4Models.PumpSnapshot> Successors(
+    private static Dictionary<Guid, (V4Models.PumpSnapshot Successor, V4Models.PumpSnapshot Follows)> Successors(
         List<V4Models.PumpSnapshot> batch, List<V4Models.PumpSnapshot> priors)
     {
         var ids = batch.Select(p => p.Id).ToHashSet();
-        var successors = new List<V4Models.PumpSnapshot>();
+        var successors = new Dictionary<Guid, (V4Models.PumpSnapshot Successor, V4Models.PumpSnapshot Follows)>();
         var next = 0;
         foreach (var pump in batch.OrderBy(p => p.Timestamp))
         {
             while (next < priors.Count && priors[next].Timestamp <= pump.Timestamp)
                 next++;
             if (next < priors.Count && !ids.Contains(priors[next].Id))
-                successors.Add(priors[next]);
+                successors[priors[next].Id] = (priors[next], pump);
         }
 
-        return successors.DistinctBy(p => p.Id);
+        return successors;
     }
+
+    /// <summary>
+    /// The end a late resume took from a stored suspension it is dated inside, from the end the resume gave it,
+    /// <see cref="From"/>, to the end a stored resume gave it, <see cref="Until"/>.
+    /// </summary>
+    private readonly record struct CutEnd(DateTime From, DateTime Until);
 
     /// <summary>
     /// Adds to <paramref name="spans"/> the stored pump-mode spans the already-folded guards look for that it
@@ -1246,7 +1258,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// <returns>The spans the transition opened or changed.</returns>
     private List<StateSpan> FoldSuspension(
         V4Models.PumpSnapshot snapshot, V4Models.PumpSnapshot? prior, SpanState spans,
-        Func<StateSpan, PumpModeSpanClock.Transition?> openerOf)
+        Func<StateSpan, PumpModeSpanClock.Transition?> openerOf, List<CutEnd> cuts)
     {
         var priorSuspended = prior?.Suspended ?? false;
         var nowSuspended = snapshot.Suspended ?? false;
@@ -1280,9 +1292,15 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             if (reading.Count > overtaken.Count)
                 return overtaken;
 
-            var span = PumpModeSpan(
-                suspended, PumpModeSpanClock.OpensAt(transition, suspended, pumpModes, openerOf), snapshot.Device, key,
-                snapshot.CreatedAt);
+            var opensAt = PumpModeSpanClock.OpensAt(transition, suspended, pumpModes, openerOf);
+            var span = PumpModeSpan(suspended, opensAt, snapshot.Device, key, snapshot.CreatedAt);
+
+            // The stored resume that ended the cut suspension is not folded again, and no stored status
+            // between this one and it said the pump was delivering, or the cut suspension would have ended there.
+            span.EndTimestamp = cuts
+                .Where(c => c.From <= opensAt && opensAt < c.Until)
+                .Select(c => (DateTime?)c.Until)
+                .FirstOrDefault();
             spans.Open(span);
             return [.. overtaken, span];
         }
@@ -1318,11 +1336,15 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         }
 
         // A resume dated inside a suspension a later status ended says the pump was delivering from then.
-        DateTime? CutAt(StateSpan s) =>
-            s.StartTimestamp < transitionAt && s.EndTimestamp > transitionAt
-            && PumpModeSpanClock.EndAt(s, transition, openerOf(s)) is { } end && end < s.EndTimestamp
-                ? end
-                : null;
+        DateTime? CutAt(StateSpan s)
+        {
+            if (!(s.StartTimestamp < transitionAt && s.EndTimestamp is { } until && until > transitionAt)
+                || PumpModeSpanClock.EndAt(s, transition, openerOf(s)) is not { } end || end >= until)
+                return null;
+            cuts.Add(new CutEnd(end, until));
+            return end;
+        }
+
         var cut = End([.. pumpModes.Where(s => PumpModeLines.IsSuspension(s.State))], CutAt, spans);
         if (cut.Count > 0)
             return [.. ended, .. cut];

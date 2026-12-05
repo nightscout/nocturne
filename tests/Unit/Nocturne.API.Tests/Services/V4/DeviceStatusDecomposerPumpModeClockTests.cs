@@ -699,8 +699,8 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     /// <summary>
     /// An import, in order, of statuses a year old, arriving after twelve later suspensions were stored. The
     /// imported suspensions open at their own times, the last ends at the first later status, which says the
-    /// pump was delivering, and no later suspension moves. The fold reads the first ten spans after the import, not all twelve. Decomposed again,
-    /// nothing is written.
+    /// pump was delivering, and no later suspension moves. The fold reads the first ten spans after the import,
+    /// not all twelve. Decomposed again, nothing is written.
     /// </summary>
     [Fact]
     public async Task AnImportOfYearOldStatuses_OpensAtTheirOwnTimes_AndReadsOnlyTheFirstSpansAfterIt()
@@ -1189,40 +1189,51 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         ]);
     }
 
-    /// <summary>
-    /// A suspend dated 12:45 arrives before the resume dated 12:30 that comes before it. The resume ends the
-    /// first suspension, and the suspend after it is folded again against it, so the second suspension opens
-    /// at 12:45 and the next resume ends it.
-    /// </summary>
-    private static (int Arrives, DeviceStatus Status)[] SuspendBeforeLateResume =>
-    [
-        (-60, Suspension("before", T.AddHours(-1), suspended: false)),
-        (0, Suspension("suspend", T, suspended: true)),
-        (46, Suspension("suspend-again", T.AddMinutes(45), suspended: true)),
-        (50, Suspension("resume-late", T.AddMinutes(30), suspended: false)),
-        (60, Suspension("still", T.AddMinutes(60), suspended: true)),
-        (75, Suspension("still-again", T.AddMinutes(75), suspended: true)),
-        (90, Suspension("resume", T.AddMinutes(90), suspended: false)),
-    ];
+    public static TheoryData<string> LateSequences =>
+        ["suspend-before-late-resume", "late-resume-and-suspend", "suspend-between-late-resume-and-resume",
+            "still-between-late-resume-and-resume"];
 
-    /// <summary>
-    /// A suspension resumed at 12:30 is followed by a late resume dated 12:18 and a late suspend dated 12:20.
-    /// The pump delivered from 12:18 to 12:20, was suspended again until the 12:30 resume, and delivers after.
-    /// </summary>
-    private static (int Arrives, DeviceStatus Status)[] LateResumeAndSuspendInsideASuspension =>
-    [
-        (-60, Suspension("before", T.AddHours(-1), suspended: false)),
-        (0, Suspension("suspend", T, suspended: true)),
-        (15, Suspension("still", T.AddMinutes(15), suspended: true)),
-        (30, Suspension("resume", T.AddMinutes(30), suspended: false)),
-        (40, Suspension("resume-late", T.AddMinutes(18), suspended: false)),
-        (41, Suspension("suspend-late", T.AddMinutes(20), suspended: true)),
-    ];
-
-    public static TheoryData<string> LateSequences => ["suspend-before-late-resume", "late-resume-and-suspend"];
-
-    private static (int Arrives, DeviceStatus Status)[] LateSequence(string name) =>
-        name == "suspend-before-late-resume" ? SuspendBeforeLateResume : LateResumeAndSuspendInsideASuspension;
+    /// <summary>Statuses, each with the minute it arrives, of which some are dated before ones stored earlier.</summary>
+    private static (int Arrives, DeviceStatus Status)[] LateSequence(string name) => name switch
+    {
+        "suspend-before-late-resume" =>
+        [
+            (-60, Suspension("before", T.AddHours(-1), suspended: false)),
+            (0, Suspension("suspend", T, suspended: true)),
+            (46, Suspension("suspend-again", T.AddMinutes(45), suspended: true)),
+            (50, Suspension("resume-late", T.AddMinutes(30), suspended: false)),
+            (60, Suspension("still", T.AddMinutes(60), suspended: true)),
+            (75, Suspension("still-again", T.AddMinutes(75), suspended: true)),
+            (90, Suspension("resume", T.AddMinutes(90), suspended: false)),
+        ],
+        "late-resume-and-suspend" =>
+        [
+            (-60, Suspension("before", T.AddHours(-1), suspended: false)),
+            (0, Suspension("suspend", T, suspended: true)),
+            (15, Suspension("still", T.AddMinutes(15), suspended: true)),
+            (30, Suspension("resume", T.AddMinutes(30), suspended: false)),
+            (40, Suspension("resume-late", T.AddMinutes(18), suspended: false)),
+            (41, Suspension("suspend-late", T.AddMinutes(20), suspended: true)),
+        ],
+        "suspend-between-late-resume-and-resume" =>
+        [
+            (-60, Suspension("before", T.AddHours(-1), suspended: false)),
+            (0, Suspension("suspend", T, suspended: true)),
+            (46, Suspension("suspend-again", T.AddMinutes(45), suspended: true)),
+            (60, Suspension("still", T.AddMinutes(60), suspended: true)),
+            (90, Suspension("resume", T.AddMinutes(90), suspended: false)),
+            (100, Suspension("resume-late", T.AddMinutes(30), suspended: false)),
+        ],
+        _ =>
+        [
+            (-60, Suspension("before", T.AddHours(-1), suspended: false)),
+            (0, Suspension("suspend", T, suspended: true)),
+            (15, Suspension("still", T.AddMinutes(15), suspended: true)),
+            (25, Suspension("still-again", T.AddMinutes(25), suspended: true)),
+            (30, Suspension("resume", T.AddMinutes(30), suspended: false)),
+            (40, Suspension("resume-late", T.AddMinutes(18), suspended: false)),
+        ],
+    };
 
     private async Task FoldEachAsync((int Arrives, DeviceStatus Status)[] sequence)
     {
@@ -1230,22 +1241,34 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
             await FoldAsync(T.AddMinutes(arrives), status);
     }
 
-    [Fact]
-    public async Task ASuspendStoredBeforeTheLateResumeBeforeIt_OpensWhenTheResumeArrives()
+    /// <summary>
+    /// The suspensions the pump had, whichever status of a sequence arrives late:
+    /// <list type="bullet">
+    /// <item><description>A suspend dated 12:45 arrives before the resume dated 12:30 that comes before it, so the
+    /// suspend is folded again against that resume when it arrives.</description></item>
+    /// <item><description>A late resume dated 12:18 and a late suspend dated 12:20 arrive inside a suspension
+    /// resumed at 12:30: the pump delivered from 12:18 to 12:20.</description></item>
+    /// <item><description>A late resume dated 12:30 arrives inside a suspension resumed at 13:30, with a suspend
+    /// dated 12:45 stored between: the suspend opens a suspension that the 13:30 resume ends.</description></item>
+    /// <item><description>A late resume dated 12:18 arrives inside a suspension resumed at 12:30, with a suspended
+    /// status dated 12:25 stored between: the suspension it opens ends at the 12:30 resume.</description></item>
+    /// </list>
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(LateSequences))]
+    public async Task ASequenceWithALateStatus_StoresTheSuspensionsThePumpHad(string sequence)
     {
-        await FoldEachAsync(SuspendBeforeLateResume);
+        await FoldEachAsync(LateSequence(sequence));
 
-        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
-            [(T, (DateTime?)T.AddMinutes(30)), (T.AddMinutes(45), (DateTime?)T.AddMinutes(90))]);
-    }
-
-    [Fact]
-    public async Task ALateResumeAndSuspendInsideAnEndedSuspension_SplitItAndLeaveNothingOpen()
-    {
-        await FoldEachAsync(LateResumeAndSuspendInsideASuspension);
-
-        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
-            [(T, (DateTime?)T.AddMinutes(18)), (T.AddMinutes(20), (DateTime?)T.AddMinutes(30))]);
+        List<(DateTime, DateTime?)> expected = sequence switch
+        {
+            "suspend-before-late-resume" or "suspend-between-late-resume-and-resume" =>
+                [(T, (DateTime?)T.AddMinutes(30)), (T.AddMinutes(45), (DateTime?)T.AddMinutes(90))],
+            "late-resume-and-suspend" =>
+                [(T, (DateTime?)T.AddMinutes(18)), (T.AddMinutes(20), (DateTime?)T.AddMinutes(30))],
+            _ => [(T, (DateTime?)T.AddMinutes(18)), (T.AddMinutes(25), (DateTime?)T.AddMinutes(30))],
+        };
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
     }
 
     /// <summary>Each status of a sequence with a late status, sent again once all are stored, writes nothing.</summary>
@@ -1275,7 +1298,8 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         await FoldAsync(T.AddMinutes(30), Suspension("resume", T.AddMinutes(30), suspended: false));
 
         WritesNoSpan(await FoldAsync(T.AddMinutes(40), Suspension("still-late", T.AddMinutes(15), suspended: true)));
-        WritesNoSpan(await FoldAsync(T.AddMinutes(45), Suspension("delivering-late", T.AddMinutes(-30), suspended: false)));
+        WritesNoSpan(
+            await FoldAsync(T.AddMinutes(45), Suspension("delivering-late", T.AddMinutes(-30), suspended: false)));
 
         (await SpansAsync(PumpModeState.Suspended)).Should().Equal([(T, (DateTime?)T.AddMinutes(30))]);
     }
@@ -1347,7 +1371,10 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         ]);
     }
 
-    /// <summary>Stores an ended suspension of the pump's device, arriving at <paramref name="arrivedAt"/>, written apart from the fold.</summary>
+    /// <summary>
+    /// Stores an ended suspension of the pump's device, arriving at <paramref name="arrivedAt"/>, written apart
+    /// from the fold.
+    /// </summary>
     private async Task StoreEndedSpanAsync(DateTime arrivedAt, string id, DateTime start, DateTime end)
     {
         _clock.AdjustTime(new DateTimeOffset(arrivedAt));
@@ -1373,7 +1400,8 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         await FoldAsync(T.AddHours(-1), Mode("auto", T.AddHours(-1), PumpModeState.Automatic));
         await FoldAsync(T, Mode("manual", T, PumpModeState.Manual));
         await FoldAsync(T.AddMinutes(46), Mode("manual-again", T.AddMinutes(45), PumpModeState.Manual));
-        await FoldAsync(T.AddMinutes(50), Mode("auto-late", T.AddMinutes(30), PumpModeState.Automatic));
+        var late = (GroupedDecomposition)await FoldAsync(
+            T.AddMinutes(50), Mode("auto-late", T.AddMinutes(30), PumpModeState.Automatic));
 
         (await ModeSpansAsync()).Should().BeEquivalentTo(
         [
@@ -1381,6 +1409,36 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
             ("Manual", T, (DateTime?)T.AddMinutes(30)),
             ("Automatic", T.AddMinutes(30), (DateTime?)T.AddMinutes(45)),
             ("Manual", T.AddMinutes(45), (DateTime?)null),
+        ]);
+        var written = late.CreatedRecords.Concat(late.UpdatedRecords).OfType<StateSpan>().ToList();
+        written.Should().Contain(s => s.StartTimestamp == T.AddMinutes(45), "the switch after the late one is folded again");
+        written.Select(late.GroupOf).Should().AllBeEquivalentTo(
+            (Guid?)late.Groups.Single(), "the late switch made every span of its upload change");
+    }
+
+    /// <summary>
+    /// An upload holds a late resume dated inside a stored suspension and a newer suspend after the stored resume.
+    /// The suspension the stored status after the late resume opens ends at the stored resume; the newer suspend
+    /// opens after that resume and stays open.
+    /// </summary>
+    [Fact]
+    public async Task ALateResumeUploadedWithANewerSuspend_EndsOnlyTheSuspensionOpenedInsideTheCut()
+    {
+        await FoldAsync(T.AddHours(-1), Suspension("before", T.AddHours(-1), suspended: false));
+        await FoldAsync(T, Suspension("suspend", T, suspended: true));
+        await FoldAsync(T.AddMinutes(60), Suspension("still", T.AddMinutes(60), suspended: true));
+        await FoldAsync(T.AddMinutes(90), Suspension("resume", T.AddMinutes(90), suspended: false));
+
+        await FoldAsync(
+            T.AddMinutes(100),
+            Suspension("resume-late", T.AddMinutes(30), suspended: false),
+            Suspension("suspend-new", T.AddMinutes(100), suspended: true));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+        [
+            (T, (DateTime?)T.AddMinutes(30)),
+            (T.AddMinutes(60), (DateTime?)T.AddMinutes(90)),
+            (T.AddMinutes(100), (DateTime?)null),
         ]);
     }
 
