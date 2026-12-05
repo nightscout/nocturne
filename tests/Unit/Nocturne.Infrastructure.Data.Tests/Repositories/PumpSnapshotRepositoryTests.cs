@@ -68,6 +68,67 @@ public class PumpSnapshotRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task GetTimelineAsync_reads_the_window_with_the_newest_before_it_and_the_first_after_it()
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        await SeedAsync(TenantA,
+            (t.AddHours(-3), null), (t.AddHours(-2), null), (t, null), (t.AddHours(1), null), (t.AddHours(2), null), (t.AddHours(3), null));
+
+        var timeline = await _repository.GetTimelineAsync(t, t.AddHours(1));
+
+        timeline.Select(p => p.Timestamp).Should().BeEquivalentTo([t.AddHours(-2), t, t.AddHours(1), t.AddHours(2)]);
+    }
+
+    [Fact]
+    public async Task GetTimelineAsync_given_storedBy_reads_only_the_snapshots_stored_by_then()
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        var storedBy = t.AddDays(1);
+        await SeedStoredAsync(
+            (t.AddHours(-2), storedBy), (t.AddHours(-1), storedBy.AddSeconds(1)),
+            (t, storedBy), (t.AddMinutes(30), storedBy.AddSeconds(1)),
+            (t.AddHours(1), storedBy.AddSeconds(1)), (t.AddHours(2), storedBy));
+
+        var timeline = await _repository.GetTimelineAsync(t, t.AddMinutes(30), storedBy);
+
+        timeline.Select(p => p.Timestamp).Should().BeEquivalentTo([t.AddHours(-2), t, t.AddHours(2)]);
+    }
+
+    [Fact]
+    public async Task GetTimelineAsync_reads_every_snapshot_at_the_latest_date_before_and_the_first_date_after()
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        var ids = await SeedStoredAsync(
+            (t.AddHours(-2), t), (t.AddHours(-1), t), (t.AddHours(-1), t), (t, t), (t.AddHours(1), t),
+            (t.AddHours(1), t), (t.AddHours(2), t));
+
+        var timeline = await _repository.GetTimelineAsync(t, t);
+
+        timeline.Select(p => p.Id).Should().BeEquivalentTo([ids[1], ids[2], ids[3], ids[4], ids[5]]);
+    }
+
+    /// <summary>Seeds snapshots dated and stored as given.</summary>
+    private async Task<List<Guid>> SeedStoredAsync(params (DateTime At, DateTime StoredAt)[] rows)
+    {
+        var ids = rows.Select(_ => Guid.CreateVersion7()).ToList();
+        var entities = rows.Zip(ids, (row, id) => new PumpSnapshotEntity
+        {
+            Id = id,
+            TenantId = TenantA,
+            Timestamp = row.At,
+            UtcOffset = 0,
+        }).ToList();
+        _context.PumpSnapshots.AddRange(entities);
+        await _context.SaveChangesAsync();
+
+        // The save stamps when a row was added, so the stored times are set on a second save.
+        foreach (var (entity, (_, storedAt)) in entities.Zip(rows))
+            entity.SysCreatedAt = storedAt;
+        await _context.SaveChangesAsync();
+        return ids;
+    }
+
+    [Fact]
     public async Task GetAsync_FiltersBySource()
     {
         // The list read advertises a source filter on GET /api/v4/device-status/pump; dropping the
