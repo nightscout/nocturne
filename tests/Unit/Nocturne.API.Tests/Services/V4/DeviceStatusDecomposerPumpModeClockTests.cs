@@ -1191,7 +1191,8 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
 
     public static TheoryData<string> LateSequences =>
         ["suspend-before-late-resume", "late-resume-and-suspend", "suspend-between-late-resume-and-resume",
-            "still-between-late-resume-and-resume"];
+            "still-between-late-resume-and-resume", "late-resume-with-a-later-suspension-open",
+            "late-suspend-inside-the-cut-after-a-later-resume", "late-resume-and-suspend-with-a-later-suspension-open"];
 
     /// <summary>Statuses, each with the minute it arrives, of which some are dated before ones stored earlier.</summary>
     private static (int Arrives, DeviceStatus Status)[] LateSequence(string name) => name switch
@@ -1224,6 +1225,31 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
             (90, Suspension("resume", T.AddMinutes(90), suspended: false)),
             (100, Suspension("resume-late", T.AddMinutes(30), suspended: false)),
         ],
+        "late-resume-with-a-later-suspension-open" =>
+        [
+            (-60, Suspension("before", T.AddHours(-1), suspended: false)),
+            (0, Suspension("suspend", T, suspended: true)),
+            (60, Suspension("still", T.AddMinutes(60), suspended: true)),
+            (90, Suspension("resume", T.AddMinutes(90), suspended: false)),
+            (100, Suspension("suspend-new", T.AddMinutes(100), suspended: true)),
+            (110, Suspension("resume-late", T.AddMinutes(30), suspended: false)),
+        ],
+        "late-suspend-inside-the-cut-after-a-later-resume" =>
+        [
+            .. LateSequence("late-resume-with-a-later-suspension-open"),
+            (120, Suspension("resume-new", T.AddMinutes(120), suspended: false)),
+            (130, Suspension("suspend-late", T.AddMinutes(45), suspended: true)),
+        ],
+        "late-resume-and-suspend-with-a-later-suspension-open" =>
+        [
+            (-60, Suspension("before", T.AddHours(-1), suspended: false)),
+            (0, Suspension("suspend", T, suspended: true)),
+            (15, Suspension("still", T.AddMinutes(15), suspended: true)),
+            (30, Suspension("resume", T.AddMinutes(30), suspended: false)),
+            (60, Suspension("suspend-new", T.AddMinutes(60), suspended: true)),
+            (70, Suspension("resume-late", T.AddMinutes(18), suspended: false)),
+            (71, Suspension("suspend-late", T.AddMinutes(20), suspended: true)),
+        ],
         _ =>
         [
             (-60, Suspension("before", T.AddHours(-1), suspended: false)),
@@ -1252,6 +1278,12 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     /// dated 12:45 stored between: the suspend opens a suspension that the 13:30 resume ends.</description></item>
     /// <item><description>A late resume dated 12:18 arrives inside a suspension resumed at 12:30, with a suspended
     /// status dated 12:25 stored between: the suspension it opens ends at the 12:30 resume.</description></item>
+    /// <item><description>A late resume dated 12:30 arrives inside a suspension resumed at 13:30 while a suspension
+    /// from 13:40 is open: the suspended status dated 13:00 opens a suspension that ends at 13:30.</description></item>
+    /// <item><description>Then, after a resume at 14:00, a late suspend dated 12:45 opens a suspension that ends where
+    /// the one from 13:00 starts.</description></item>
+    /// <item><description>A late resume dated 12:18 and a late suspend dated 12:20 arrive inside a suspension resumed
+    /// at 12:30 while a suspension from 13:00 is open.</description></item>
     /// </list>
     /// </summary>
     [Theory]
@@ -1266,6 +1298,21 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
                 [(T, (DateTime?)T.AddMinutes(30)), (T.AddMinutes(45), (DateTime?)T.AddMinutes(90))],
             "late-resume-and-suspend" =>
                 [(T, (DateTime?)T.AddMinutes(18)), (T.AddMinutes(20), (DateTime?)T.AddMinutes(30))],
+            "late-resume-with-a-later-suspension-open" =>
+            [
+                (T, (DateTime?)T.AddMinutes(30)), (T.AddMinutes(60), (DateTime?)T.AddMinutes(90)),
+                (T.AddMinutes(100), (DateTime?)null),
+            ],
+            "late-suspend-inside-the-cut-after-a-later-resume" =>
+            [
+                (T, (DateTime?)T.AddMinutes(30)), (T.AddMinutes(45), (DateTime?)T.AddMinutes(60)),
+                (T.AddMinutes(60), (DateTime?)T.AddMinutes(90)), (T.AddMinutes(100), (DateTime?)T.AddMinutes(120)),
+            ],
+            "late-resume-and-suspend-with-a-later-suspension-open" =>
+            [
+                (T, (DateTime?)T.AddMinutes(18)), (T.AddMinutes(20), (DateTime?)T.AddMinutes(30)),
+                (T.AddMinutes(60), (DateTime?)null),
+            ],
             _ => [(T, (DateTime?)T.AddMinutes(18)), (T.AddMinutes(25), (DateTime?)T.AddMinutes(30))],
         };
         (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
@@ -1440,6 +1487,24 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
             (T.AddMinutes(60), (DateTime?)T.AddMinutes(90)),
             (T.AddMinutes(100), (DateTime?)null),
         ]);
+    }
+
+    /// <summary>
+    /// A late resume dated inside two overlapping stored suspensions cuts both. The suspension the stored status
+    /// after it opens ends at the earlier of their stored ends, so it never runs past either.
+    /// </summary>
+    [Fact]
+    public async Task ALateResumeInsideOverlappingSuspensions_EndsTheOneItOpensAtTheEarlierStoredEnd()
+    {
+        await FoldAsync(T.AddHours(-1), Suspension("before", T.AddHours(-1), suspended: false));
+        await FoldAsync(T, Suspension("suspend", T, suspended: true));
+        await FoldAsync(T.AddMinutes(15), Suspension("still", T.AddMinutes(15), suspended: true));
+        await FoldAsync(T.AddMinutes(30), Suspension("resume", T.AddMinutes(30), suspended: false));
+        await StoreEndedSpanAsync(T.AddMinutes(31), "inside", T.AddMinutes(10), T.AddMinutes(20));
+
+        await FoldAsync(T.AddMinutes(40), Suspension("resume-late", T.AddMinutes(12), suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Contain((T.AddMinutes(15), (DateTime?)T.AddMinutes(20)));
     }
 
     private static string Iso(DateTime at) => at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);

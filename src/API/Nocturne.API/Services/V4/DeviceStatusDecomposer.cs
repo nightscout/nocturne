@@ -1169,7 +1169,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
 
     /// <summary>
     /// The end a late resume took from a stored suspension it is dated inside, from the end the resume gave it,
-    /// <see cref="From"/>, to the end a stored resume gave it, <see cref="Until"/>.
+    /// <see cref="From"/>, to the end the stored span had, <see cref="Until"/>.
     /// </summary>
     private readonly record struct CutEnd(DateTime From, DateTime Until);
 
@@ -1281,6 +1281,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             DateTime? Overtaken(StateSpan s) => PumpModeSpanClock.OvertakenEnd(s, transition, openerOf(s));
             var reading = PumpModeSpanClock.OpenAfterRelease(pumpModes, PumpModeLines.IsSuspension, Overtaken);
             var overtaken = End(reading, Overtaken, spans);
+            var opensAt = PumpModeSpanClock.OpensAt(transition, suspended, pumpModes, openerOf);
+
+            // The cut suspension's stored end is not folded again, and no stored status between this one and
+            // that end said the pump was delivering, or the cut suspension would have ended there.
+            var carriedEnd = cuts.Where(c => c.From <= opensAt && opensAt < c.Until).Min(c => (DateTime?)c.Until);
 
             // Guard against duplicate open spans. An uploader can emit two device statuses for the
             // same suspend event sharing the SAME ingest Timestamp but different pump clocks (e.g.
@@ -1289,18 +1294,12 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             // prior=not-suspended — a spurious false→true transition. Opening a second span here
             // leaves an orphan the single resume can't fully close, latching the pump "suspended"
             // indefinitely. If a Suspended span is still open, this observation is already covered.
-            if (reading.Count > overtaken.Count)
+            // A span with a carried end is closed, so it cannot latch the pump.
+            if (carriedEnd is null && reading.Count > overtaken.Count)
                 return overtaken;
 
-            var opensAt = PumpModeSpanClock.OpensAt(transition, suspended, pumpModes, openerOf);
             var span = PumpModeSpan(suspended, opensAt, snapshot.Device, key, snapshot.CreatedAt);
-
-            // The stored resume that ended the cut suspension is not folded again, and no stored status
-            // between this one and it said the pump was delivering, or the cut suspension would have ended there.
-            span.EndTimestamp = cuts
-                .Where(c => c.From <= opensAt && opensAt < c.Until)
-                .Select(c => (DateTime?)c.Until)
-                .FirstOrDefault();
+            span.EndTimestamp = carriedEnd;
             spans.Open(span);
             return [.. overtaken, span];
         }

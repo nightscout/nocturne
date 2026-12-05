@@ -527,6 +527,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
     [InlineData("suspend-between-late-resume-and-resume")]
     [InlineData("still-between-late-resume-and-resume")]
     [InlineData("successor-stored-after-a-later-late-status")]
+    [InlineData("late-resume-with-a-later-suspension-open")]
     public async Task A_rebuild_of_statuses_stored_out_of_order_rebuilds_the_spans_their_folds_stored(string sequence)
     {
         var tenant = await NewTenantAsync();
@@ -545,6 +546,9 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
             "still-between-late-resume-and-resume" =>
                 [("before", -60, false), ("suspend", 0, true), ("still", 15, true), ("still-again", 25, true),
                     ("resume", 30, false), ("resume-late", 18, false)],
+            "late-resume-with-a-later-suspension-open" =>
+                [("before", -60, false), ("suspend", 0, true), ("still", 60, true), ("resume", 90, false),
+                    ("suspend-new", 100, true), ("resume-late", 30, false)],
             _ =>
                 [("before", -60, false), ("suspend", 0, true), ("still", 30, true), ("resume-late", 10, false),
                     ("suspend-late", 20, true)],
@@ -554,6 +558,8 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
             "late-resume-and-suspend" => [(t, t.AddMinutes(18)), (t.AddMinutes(20), t.AddMinutes(30))],
             "still-between-late-resume-and-resume" => [(t, t.AddMinutes(18)), (t.AddMinutes(25), t.AddMinutes(30))],
             "successor-stored-after-a-later-late-status" => [(t, t.AddMinutes(10)), (t.AddMinutes(30), null)],
+            "late-resume-with-a-later-suspension-open" =>
+                [(t, t.AddMinutes(30)), (t.AddMinutes(60), t.AddMinutes(90)), (t.AddMinutes(100), null)],
             _ => [(t, t.AddMinutes(30)), (t.AddMinutes(45), t.AddMinutes(90))],
         };
         foreach (var (id, minutes, suspended) in arrivals)
