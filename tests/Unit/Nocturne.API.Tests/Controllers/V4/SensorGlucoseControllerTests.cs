@@ -308,8 +308,11 @@ public class SensorGlucoseControllerTests
         VerifyStamperNeverRan();
     }
 
-    [Fact]
-    public async Task Update_WritesTheQualityAndSensorStatusAsSent_AndDropsAKeptUploadTheyReplace()
+    [Theory]
+    [InlineData(SensorGlucoseQuality.Valid, "G7:ok")]
+    [InlineData(null, null)]
+    public async Task Update_WritesTheQualityAndSensorStatusAsSent_AndDropsAKeptUploadTheyReplace(
+        SensorGlucoseQuality? quality, string? status)
     {
         var id = Guid.NewGuid();
         SensorGlucose? updated = null;
@@ -329,10 +332,16 @@ public class SensorGlucoseControllerTests
             .Callback<Guid, SensorGlucose, WriteOrigin, CancellationToken>((_, m, _, _) => updated = m)
             .ReturnsAsync((Guid _, SensorGlucose m, WriteOrigin _, CancellationToken _) => m);
 
-        await CreateController().Update(id, new UpsertSensorGlucoseRequest { Timestamp = DateTimeOffset.UtcNow, Mgdl = 76 });
+        await CreateController().Update(id, new UpsertSensorGlucoseRequest
+        {
+            Timestamp = DateTimeOffset.UtcNow,
+            Mgdl = 76,
+            Quality = quality,
+            SensorStatus = status,
+        });
 
-        updated!.Quality.Should().BeNull();
-        updated.SensorStatus.Should().BeNull();
+        updated!.Quality.Should().Be(quality);
+        updated.SensorStatus.Should().Be(status);
         updated.AdditionalProperties.Should().BeEquivalentTo(new Dictionary<string, object?> { ["units"] = "mg/dl" });
     }
 

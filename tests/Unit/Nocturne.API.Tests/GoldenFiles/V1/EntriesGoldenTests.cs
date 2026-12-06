@@ -623,6 +623,25 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
     }
 
     [Fact]
+    public async Task PostEntries_QualityAndSensorStatusSentAsObjectAndArray_StoresTheReading()
+    {
+        var posted = await PostJsonAsync("/api/v1/entries", new
+        {
+            date = 1768563315863L,
+            sgv = 100,
+            type = "sgv",
+            quality = new { code = 2 },
+            sensorStatus = new[] { "warmup" },
+        });
+
+        posted.EnsureSuccessStatusCode();
+        var read = JsonNode.Parse(await Client.GetStringAsync("/api/v1/entries"))!.AsArray().Single()!;
+        read["sgv"]!.GetValue<double>().Should().Be(100);
+        read["quality"].Should().BeNull();
+        read["sensorStatus"].Should().BeNull();
+    }
+
+    [Fact]
     public async Task PostEntries_Batch_ReturnsCreatedResponseShape()
     {
         var payload = new[]
