@@ -373,4 +373,33 @@ public class ApsSnapshotMapperTests
         given.PredictedDefaultJson.Should().Be(Iob);
         ApsSnapshotMapper.ToDomainModel(none).PredictedDefaultJson.Should().BeNull();
     }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(AidAlgorithm.Trio, true)]
+    [InlineData(AidAlgorithm.AndroidAps, false)]
+    [InlineData(AidAlgorithm.OpenAps, null)]
+    public void An_oref_snapshot_stores_the_closed_loop_it_reports(AidAlgorithm algorithm, bool? closedLoop)
+    {
+        var model = new ApsSnapshot { Timestamp = DateTime.UtcNow, AidAlgorithm = algorithm, ClosedLoop = closedLoop };
+
+        ApsSnapshotMapper.ToEntity(model).ClosedLoop.Should().Be(closedLoop);
+
+        var entity = new ApsSnapshotEntity { AidAlgorithm = algorithm.ToString(), ClosedLoop = !closedLoop };
+        ApsSnapshotMapper.UpdateEntity(entity, model);
+        entity.ClosedLoop.Should().Be(closedLoop);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public void A_loop_snapshot_leaves_the_closed_loop_to_the_repositorys_stamp()
+    {
+        var model = new ApsSnapshot { Timestamp = DateTime.UtcNow, AidAlgorithm = AidAlgorithm.Loop, ClosedLoop = true };
+
+        ApsSnapshotMapper.ToEntity(model).ClosedLoop.Should().BeNull();
+
+        var stamped = new ApsSnapshotEntity { AidAlgorithm = "Loop", ClosedLoop = false };
+        ApsSnapshotMapper.UpdateEntity(stamped, model);
+        stamped.ClosedLoop.Should().BeFalse();
+    }
 }
