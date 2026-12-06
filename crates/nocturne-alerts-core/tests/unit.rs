@@ -21,7 +21,7 @@ use nocturne_alerts_core::engine::{
 };
 use nocturne_alerts_core::enums::{GlucoseBucket, StateSpanCategory, TrendBucket, WireEnum};
 use nocturne_alerts_core::eval::{
-    DEFAULT_GLUCOSE_FRESHNESS, Env, eval_node, eval_payload as eval_parsed,
+    DEFAULT_GLUCOSE_FRESHNESS, Env, eval_node, eval_payload as eval_parsed, eval_payload_unknown,
 };
 use nocturne_alerts_core::excursion::{
     CloseReason, ExcursionTracker, TrackerState, TrackerStateKind, TransitionType,
@@ -3031,4 +3031,73 @@ fn a_start_is_bounded_only_by_the_not_true_instant_the_host_gives() {
         (False, noon),
         "a record raised to noon starts the run there"
     );
+}
+
+// ---------------------------------------------------------------------------
+// reservoir bounds
+// ---------------------------------------------------------------------------
+
+fn reservoir_ctx(units: &str, lower: bool, upper: bool) -> SensorContext {
+    SensorContext {
+        reservoir_units: Some(d(units)),
+        reservoir_is_lower_bound: lower,
+        reservoir_is_upper_bound: upper,
+        ..Default::default()
+    }
+}
+
+fn reservoir_truth(operator: &str, units: &str, lower: bool, upper: bool) -> (Truth, String) {
+    let payload = json!({"operator": operator, "value": 20});
+    let parsed = parse_body(ConditionKind::Reservoir, &payload).expect("payload parses");
+    let ctx = reservoir_ctx(units, lower, upper);
+    let mut timers = TimerStore::new();
+    let mut env = Env::new(base(), Uuid::nil(), &ctx, &mut timers);
+    let (truth, unknown) = eval_payload_unknown(&parsed, "reservoir", &mut env);
+    (truth, format!("{unknown:?}"))
+}
+
+/// An upper bound `U` allows every amount from zero to `U`, so a comparison is decided only
+/// where all of them agree, at `U` one below, at and one above the limit of 20.
+#[test]
+fn an_upper_bound_reservoir_is_decided_only_where_every_amount_up_to_it_agrees() {
+    let cases = [
+        ("<", "19", Some(true)),
+        ("<", "20", None),
+        ("<", "21", None),
+        ("<=", "19", Some(true)),
+        ("<=", "20", Some(true)),
+        ("<=", "21", None),
+        (">", "19", Some(false)),
+        (">", "20", Some(false)),
+        (">", "21", None),
+        (">=", "19", Some(false)),
+        (">=", "20", None),
+        (">=", "21", None),
+        ("==", "19", Some(false)),
+        ("==", "20", None),
+        ("==", "21", None),
+    ];
+    for (operator, units, decided) in cases {
+        let (truth, unknown) = reservoir_truth(operator, units, false, true);
+        let expected = match decided {
+            Some(true) => True,
+            Some(false) => False,
+            None => Unknown,
+        };
+        assert_eq!(truth, expected, "upper bound {units} {operator} 20");
+        assert_eq!(
+            unknown.contains("Inexact"),
+            decided.is_none(),
+            "upper bound {units} {operator} 20: {unknown:?}"
+        );
+    }
+}
+
+/// An exact reading is unaffected by either bound being false, and a lower bound wins when
+/// a host sends both.
+#[test]
+fn an_exact_reservoir_compares_and_a_lower_bound_outranks_an_upper_bound() {
+    assert_eq!(reservoir_truth("<", "20", false, false).0, False);
+    assert_eq!(reservoir_truth("<", "19", false, false).0, True);
+    assert_eq!(reservoir_truth("<", "19", true, true).0, Unknown);
 }

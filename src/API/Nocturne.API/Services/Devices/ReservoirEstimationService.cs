@@ -16,7 +16,10 @@ namespace Nocturne.API.Services.Devices;
 /// <param name="IsEstimated">True when the value was projected from an older reading
 /// rather than taken directly from the newest snapshot, or when part of the time since that reading has
 /// no temp basal, suspension or basal schedule, so basal delivered then is not counted.</param>
-public sealed record ReservoirEstimate(decimal Units, bool IsLowerBound, bool IsEstimated);
+/// <param name="IsUpperBound">True when part of the time since the reading has no temp basal, suspension or
+/// basal schedule, so the basal delivered then is not counted and the reservoir holds at most this much.
+/// Never set with <paramref name="IsLowerBound"/>.</param>
+public sealed record ReservoirEstimate(decimal Units, bool IsLowerBound, bool IsEstimated, bool IsUpperBound = false);
 
 /// <summary>
 /// Resolves the current reservoir level from pump snapshots, estimating between
@@ -48,9 +51,9 @@ public interface IReservoirEstimationService
 /// </para>
 /// <para>
 /// Time the fill leaves <see cref="ScheduledBasalFill.Uncounted"/> depletes nothing and marks the estimate
-/// <see cref="ReservoirEstimate.IsEstimated"/>: it is an upper bound, the true level at most this.
-/// The alert engine reads only <see cref="ReservoirEstimate.Units"/> and
-/// <see cref="ReservoirEstimate.IsLowerBound"/>, so a reservoir rule does not yet see that bound.
+/// <see cref="ReservoirEstimate.IsEstimated"/> and <see cref="ReservoirEstimate.IsUpperBound"/>: the true level is at most this.
+/// The alert engine reads it as <see cref="ReservoirEstimate.IsUpperBound"/>, as it reads
+/// <see cref="ReservoirEstimate.IsLowerBound"/>, so a reservoir rule is unknown where the bound cannot decide it.
 /// </para>
 /// </remarks>
 internal sealed class ReservoirEstimationService(
@@ -120,7 +123,8 @@ internal sealed class ReservoirEstimationService(
         return new ReservoirEstimate(
             Math.Round(estimate.ToDecimal(), 1),
             IsLowerBound: false,
-            IsEstimated: delivered >= EstimationEpsilon || basalUncounted);
+            IsEstimated: delivered >= EstimationEpsilon || basalUncounted,
+            IsUpperBound: basalUncounted);
     }
 
     /// <returns>

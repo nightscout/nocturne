@@ -73,6 +73,14 @@ public record SensorContext
     public bool ReservoirIsLowerBound { get; init; }
 
     /// <summary>
+    /// True when <see cref="ReservoirUnits"/> is an upper bound: time with no basal schedule
+    /// depleted nothing, so the reservoir holds at most this much.
+    /// Replay emits this fact as 0/1.
+    /// </summary>
+    [ReplayFact("reservoir_is_upper_bound", Scope.DevicesRead, decimals: 0)]
+    public bool ReservoirIsUpperBound { get; init; }
+
+    /// <summary>
     /// Timestamp of the most recent infusion site change. Used by the site-age condition.
     /// </summary>
     [ReplayFact("site_age_hours", Scope.DevicesRead, decimals: 1, conversion: ReplayFactConversion.HoursSinceNow)]

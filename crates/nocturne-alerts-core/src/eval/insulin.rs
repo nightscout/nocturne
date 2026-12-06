@@ -25,23 +25,32 @@ pub(super) fn cob(p: &ComparePayload, env: &Env) -> Held {
     )
 }
 
-/// A lower-bound reading ("50+") only proves the reservoir holds at least that
-/// much, so a comparison is decided only where every amount from the bound up
-/// gives the same answer: `>` / `>=` are true once the bound satisfies them,
-/// `<` / `<=` / `==` false once the bound is past them, and anything else is
-/// unknown.
+/// A bound reading is decided only where every amount it allows gives the same answer, else
+/// unknown. A lower bound ("50+", at least that much) allows every amount from the bound up:
+/// `>` / `>=` are true once the bound satisfies them, `<` / `<=` / `==` false once the bound is
+/// past them. An upper bound (an estimate that left basal uncounted, at most that much) allows
+/// every amount from zero to the bound: `<` / `<=` are true once the bound satisfies them,
+/// `>` / `>=` / `==` false once the bound is below them.
 pub(super) fn reservoir(p: &ComparePayload, env: &Env) -> Held {
     let Some(bound) = env.ctx.reservoir_units else {
         return Held::unknown(ContextFact::Pump, UnknownReason::Absent);
     };
     let limit = env.limit(p);
-    if !env.ctx.reservoir_is_lower_bound {
-        return Truth::from(p.operator.apply(bound, limit)).into();
-    }
-    let decided = match p.operator {
-        CmpOp::Gt | CmpOp::Ge => p.operator.apply(bound, limit).then_some(true),
-        CmpOp::Lt => (bound >= limit).then_some(false),
-        CmpOp::Le | CmpOp::Eq => (bound > limit).then_some(false),
+    let decided = match (
+        env.ctx.reservoir_is_lower_bound,
+        env.ctx.reservoir_is_upper_bound,
+    ) {
+        (false, false) => return Truth::from(p.operator.apply(bound, limit)).into(),
+        (true, _) => match p.operator {
+            CmpOp::Gt | CmpOp::Ge => p.operator.apply(bound, limit).then_some(true),
+            CmpOp::Lt => (bound >= limit).then_some(false),
+            CmpOp::Le | CmpOp::Eq => (bound > limit).then_some(false),
+        },
+        (false, true) => match p.operator {
+            CmpOp::Lt | CmpOp::Le => p.operator.apply(bound, limit).then_some(true),
+            CmpOp::Gt => (bound <= limit).then_some(false),
+            CmpOp::Ge | CmpOp::Eq => (bound < limit).then_some(false),
+        },
     };
     unknown_by(
         Truth::of(decided),

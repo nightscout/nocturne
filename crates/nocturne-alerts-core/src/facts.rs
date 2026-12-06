@@ -656,6 +656,7 @@ mod tests {
             last_carb_at: carbs.then(|| ago(30)),
             reservoir_units: pump.then(|| Decimal::from(10)),
             reservoir_is_lower_bound: pump,
+            reservoir_is_upper_bound: pump,
             pump_battery_percent: pump.then(|| Decimal::from(15)),
             has_ever_pump_snapshot: pump,
             last_aps_cycle_at: aps.then(|| ago(30)),

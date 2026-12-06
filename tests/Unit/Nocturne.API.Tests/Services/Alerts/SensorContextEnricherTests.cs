@@ -599,6 +599,24 @@ public class SensorContextEnricherTests
         enriched.ReservoirIsLowerBound.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task Reservoir_upper_bound_flows_to_context_only_when_basal_was_uncounted(
+        bool isUpperBound, bool expected)
+    {
+        var enricher = BuildEnricher();
+        _reservoirEstimator.Setup(e => e.GetEstimateAsync(null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ReservoirEstimate(
+                50m, IsLowerBound: false, IsEstimated: true, IsUpperBound: isUpperBound));
+        var rule = MakeRule(AlertConditionType.Reservoir, """{"schema_version":2,"operator":"<","value":50}""");
+
+        var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
+
+        enriched.ReservoirIsUpperBound.Should().Be(expected);
+        enriched.ReservoirIsLowerBound.Should().BeFalse();
+    }
+
     [Fact]
     public async Task Reservoir_missing_estimate_leaves_context_null()
     {
