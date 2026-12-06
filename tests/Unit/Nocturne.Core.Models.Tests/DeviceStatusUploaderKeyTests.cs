@@ -15,28 +15,6 @@ public class DeviceStatusUploaderKeyTests
     public void HasUploaderKey_IsWhetherTheUploadNamedAnUploader(string json, bool expected) =>
         JsonSerializer.Deserialize<DeviceStatus>(json)!.HasUploaderKey.Should().Be(expected);
 
-    [Theory]
-    [InlineData("""{"uploaderBattery":65,"uploader":{}}""")]
-    [InlineData("""{"uploader":{},"uploaderBattery":65}""")]
-    [InlineData("""{"uploaderBattery":65,"uploader":null}""")]
-    [InlineData("""{"uploader":null,"uploaderBattery":65}""")]
-    [InlineData("""{"uploaderBattery":65}""")]
-    [InlineData("""{"uploaderBattery":65,"uploader":{"name":"phone"}}""")]
-    [InlineData("""{"uploader":{"name":"phone"},"uploaderBattery":65}""")]
-    public void UploaderBattery_SurvivesAnyOrderAndAnEmptyOrNullUploader(string json) =>
-        JsonSerializer.Deserialize<DeviceStatus>(json)!.UploaderBattery.Should().Be(65);
-
-    [Fact]
-    public void UploaderBattery_AfterAnUploader_KeepsTheRestOfIt()
-    {
-        var status = JsonSerializer.Deserialize<DeviceStatus>(
-            """{"uploader":{"name":"phone","battery":1},"uploaderBattery":65}""")!;
-
-        status.Uploader!.Name.Should().Be("phone");
-        status.Uploader.Battery.Should().Be(1);
-         status.UploaderBattery.Should().Be(65);
-    }
-
     [Fact]
     public void UploaderBattery_WithoutAnUploaderKey_LeavesTheUploaderAbsent()
     {
@@ -52,15 +30,21 @@ public class DeviceStatusUploaderKeyTests
             .UploaderBattery.Should().Be(42);
 
     [Fact]
-    public void Serialising_KeepsTheKeysAsSent()
+    public void UploaderBattery_WithBothValues_ReadsTheFlattenedOne()
     {
-        var status = JsonSerializer.Deserialize<DeviceStatus>("""{"uploaderBattery":65,"uploader":{}}""")!;
+        var status = new DeviceStatus { Uploader = new UploaderStatus { Battery = 1 }, UploaderBattery = 65 };
 
-        var json = JsonSerializer.SerializeToElement(status);
+        status.UploaderBattery.Should().Be(65);
+        status.Uploader!.Battery.Should().Be(1);
+    }
 
-        json.GetProperty("uploaderBattery").GetInt32().Should().Be(65);
-        json.GetProperty("uploader").TryGetProperty("battery", out var nested).Should().BeTrue();
-        nested.ValueKind.Should().Be(JsonValueKind.Null);
+    [Fact]
+    public void UploaderBattery_SetWithoutAnUploader_LeavesTheUploaderAbsent()
+    {
+        var status = new DeviceStatus { UploaderBattery = 65 };
+
+        status.Uploader.Should().BeNull();
+        status.UploaderBattery.Should().Be(65);
     }
 
     [Fact]

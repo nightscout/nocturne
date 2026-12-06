@@ -1572,7 +1572,7 @@ public class DeviceStatusDecomposerTests : IDisposable
     [InlineData("""{"_id":"aaps-1","date":1700000000000,"device":"openaps://phone","uploaderBattery":64,"isCharging":true}""")]
     public async Task DecomposeAsync_FlattenedBatteryInAnyKeyOrder_IsStoredOnTheUploaderSnapshot(string body)
     {
-        var ds = System.Text.Json.JsonSerializer.Deserialize<DeviceStatus>(body)!;
+        var ds = NightscoutJsonBody.ReadObject<DeviceStatus>(JsonDocument.Parse(body).RootElement)!;
 
         var result = await _decomposer.DecomposeBatchAsync([ds], null, WriteOrigin.Live);
 
