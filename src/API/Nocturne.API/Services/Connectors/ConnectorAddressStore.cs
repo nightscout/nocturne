@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.Connectors.Nightscout.Services;
 
 namespace Nocturne.API.Services.Connectors;
@@ -43,32 +44,28 @@ public static class ConnectorAddressStore
 
     /// <summary>
     /// <paramref name="configurationJson"/> with each address <paramref name="encryptedAddressesJson"/>
-    /// holds decrypted in place of its shown form. An address whose ciphertext does not decrypt keeps
-    /// what the configuration holds; <see cref="Decrypts"/> tells when one does not.
+    /// holds decrypted in place of its shown form. An address whose ciphertext does not decrypt is
+    /// blank, as an undecryptable secret reads, and is named in <paramref name="unreadable"/>: the
+    /// configuration's value is read only for an address that has no ciphertext.
     /// </summary>
     public static JsonDocument Reveal(
-        ISecretEncryptionService encryption, string configurationJson, string? encryptedAddressesJson)
+        ISecretEncryptionService encryption, string configurationJson, string? encryptedAddressesJson,
+        out IReadOnlyList<string> unreadable)
     {
-        var ciphertexts = Ciphertexts(encryptedAddressesJson);
-        if (ciphertexts.Count == 0 || JsonNode.Parse(configurationJson) is not JsonObject configuration)
+        var decrypted = encryption.DecryptEach(encryptedAddressesJson);
+        var undecryptable = decrypted.Where(entry => entry.Value is null).Select(entry => entry.Key).ToList();
+        unreadable = undecryptable;
+        if (decrypted.Count == 0 || JsonNode.Parse(configurationJson) is not JsonObject configuration)
             return JsonDocument.Parse(configurationJson);
 
-        foreach (var (key, ciphertext) in ciphertexts)
+        foreach (var (key, address) in decrypted)
         {
-            if (ciphertext.Length > 0 && encryption.CanDecrypt(ciphertext))
-                configuration[key] = encryption.Decrypt(ciphertext);
+            if (address is null)
+                configuration[key] = "";
+            else if (address.Length > 0)
+                configuration[key] = address;
         }
 
         return JsonDocument.Parse(configuration.ToJsonString());
     }
-
-    /// <summary>Whether every address <paramref name="encryptedAddressesJson"/> holds decrypts.</summary>
-    public static bool Decrypts(ISecretEncryptionService encryption, string? encryptedAddressesJson) =>
-        Ciphertexts(encryptedAddressesJson).Values.All(encryption.CanDecrypt);
-
-    /// <summary>The ciphertext of each address <paramref name="encryptedAddressesJson"/> holds, by key.</summary>
-    public static Dictionary<string, string> Ciphertexts(string? encryptedAddressesJson) =>
-        string.IsNullOrEmpty(encryptedAddressesJson)
-            ? []
-            : JsonSerializer.Deserialize<Dictionary<string, string>>(encryptedAddressesJson) ?? [];
 }

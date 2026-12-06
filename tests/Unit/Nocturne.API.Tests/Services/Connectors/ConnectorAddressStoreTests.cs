@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Connectors;
+using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Core.Constants;
@@ -32,7 +33,7 @@ public class ConnectorAddressStoreTests
         configuration.GetProperty("url").GetString().Should().Be("mine.example/…");
         configuration.GetProperty("realtimeUrl").GetString().Should().Be("live.example:8443");
         configuration.GetProperty("maxCount").GetInt32().Should().Be(7);
-        ConnectorAddressStore.Ciphertexts(encryptedAddressesJson).Should().BeEquivalentTo(new Dictionary<string, string>
+        SecretMap.Parse(encryptedAddressesJson).Should().BeEquivalentTo(new Dictionary<string, string>
         {
             ["url"] = MarkingSecrets.Mark + Url,
             ["realtimeUrl"] = MarkingSecrets.Mark + RealtimeUrl,
@@ -48,7 +49,7 @@ public class ConnectorAddressStoreTests
             new MarkingSecrets(), Addresses, Configuration(new { url = Url, realtimeUrl }));
 
         JsonDocument.Parse(configurationJson).RootElement.GetProperty("realtimeUrl").GetString().Should().Be(realtimeUrl);
-        ConnectorAddressStore.Ciphertexts(encryptedAddressesJson).Keys.Should().Equal("url");
+        SecretMap.Parse(encryptedAddressesJson).Keys.Should().Equal("url");
     }
 
     [Fact]
@@ -58,7 +59,7 @@ public class ConnectorAddressStoreTests
             new MarkingSecrets(), Addresses, Configuration(new { url = Url, realtimeUrl = 5 }));
 
         JsonDocument.Parse(configurationJson).RootElement.GetProperty("realtimeUrl").GetInt32().Should().Be(5);
-        ConnectorAddressStore.Ciphertexts(encryptedAddressesJson).Keys.Should().Equal("url");
+        SecretMap.Parse(encryptedAddressesJson).Keys.Should().Equal("url");
     }
 
     [Fact]
@@ -97,7 +98,7 @@ public class ConnectorAddressStoreTests
         var (configurationJson, encryptedAddressesJson) = ConnectorAddressStore.Seal(
             encryption, Addresses, Configuration(new { url = Url, realtimeUrl = RealtimeUrl, maxCount = 7 }));
 
-        var revealed = ConnectorAddressStore.Reveal(encryption, configurationJson, encryptedAddressesJson).RootElement;
+        var revealed = ConnectorAddressStore.Reveal(encryption, configurationJson, encryptedAddressesJson, out _).RootElement;
 
         revealed.GetProperty("url").GetString().Should().Be(Url);
         revealed.GetProperty("realtimeUrl").GetString().Should().Be(RealtimeUrl);
@@ -109,12 +110,12 @@ public class ConnectorAddressStoreTests
     {
         var stored = JsonSerializer.Serialize(new { url = Url });
 
-        ConnectorAddressStore.Reveal(new MarkingSecrets(), stored, null).RootElement.GetProperty("url").GetString()
+        ConnectorAddressStore.Reveal(new MarkingSecrets(), stored, null, out _).RootElement.GetProperty("url").GetString()
             .Should().Be(Url);
     }
 
     [Fact]
-    public void Reveal_keeps_the_configuration_value_of_an_address_that_does_not_decrypt_and_Decrypts_says_so()
+    public void Reveal_blanks_an_address_that_does_not_decrypt_and_names_it_rather_than_reading_the_shown_form()
     {
         var stored = JsonSerializer.Serialize(new { url = "mine.example/…", realtimeUrl = "live.example:8443" });
         var encrypted = JsonSerializer.Serialize(new Dictionary<string, string>
@@ -122,18 +123,40 @@ public class ConnectorAddressStoreTests
             ["url"] = "not-a-ciphertext",
             ["realtimeUrl"] = MarkingSecrets.Mark + RealtimeUrl,
         });
-        var encryption = new MarkingSecrets();
 
-        var revealed = ConnectorAddressStore.Reveal(encryption, stored, encrypted).RootElement;
+        var revealed = ConnectorAddressStore.Reveal(new MarkingSecrets(), stored, encrypted, out var unreadable).RootElement;
 
-        revealed.GetProperty("url").GetString().Should().Be("mine.example/…");
+        revealed.GetProperty("url").GetString().Should().BeEmpty();
         revealed.GetProperty("realtimeUrl").GetString().Should().Be(RealtimeUrl);
-        ConnectorAddressStore.Decrypts(encryption, encrypted).Should().BeFalse();
-        ConnectorAddressStore.Decrypts(encryption, JsonSerializer.Serialize(new Dictionary<string, string>
-        {
-            ["realtimeUrl"] = MarkingSecrets.Mark + RealtimeUrl,
-        })).Should().BeTrue();
-        ConnectorAddressStore.Decrypts(encryption, null).Should().BeTrue();
+        unreadable.Should().Equal("url");
+    }
+
+    [Fact]
+    public void Reveal_names_no_address_when_every_ciphertext_decrypts()
+    {
+        var encryption = new MarkingSecrets();
+        var (configurationJson, encryptedAddressesJson) = ConnectorAddressStore.Seal(
+            encryption, Addresses, Configuration(new { url = Url }));
+
+        ConnectorAddressStore.Reveal(encryption, configurationJson, encryptedAddressesJson, out var unreadable).Dispose();
+
+        unreadable.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Reveal_decrypts_each_ciphertext_once()
+    {
+        var encryption = new Mock<ISecretEncryptionService>();
+        string? plaintext = Url;
+        encryption.Setup(e => e.TryDecrypt("ciphertext", out plaintext)).Returns(true);
+        var encrypted = JsonSerializer.Serialize(new Dictionary<string, string> { ["url"] = "ciphertext" });
+
+        ConnectorAddressStore.Reveal(encryption.Object, JsonSerializer.Serialize(new { url = "mine.example/…" }), encrypted, out _)
+            .RootElement.GetProperty("url").GetString().Should().Be(Url);
+
+        encryption.Verify(e => e.TryDecrypt(It.IsAny<string?>(), out plaintext), Times.Once);
+        encryption.Verify(e => e.Decrypt(It.IsAny<string>()), Times.Never);
+        encryption.Verify(e => e.CanDecrypt(It.IsAny<string?>()), Times.Never);
     }
 
     [Fact]
@@ -151,19 +174,11 @@ public class ConnectorAddressStoreTests
             ["realtimeUrl"] = "",
         });
 
-        var revealed = ConnectorAddressStore.Reveal(encryption, stored, encrypted).RootElement;
+        var revealed = ConnectorAddressStore.Reveal(encryption, stored, encrypted, out var unreadable).RootElement;
 
         revealed.GetProperty("url").GetString().Should().Be(Url);
         revealed.GetProperty("realtimeUrl").GetString().Should().Be("live.example:8443");
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("null")]
-    public void Ciphertexts_of_a_column_holding_no_map_is_empty(string? encryptedAddressesJson)
-    {
-        ConnectorAddressStore.Ciphertexts(encryptedAddressesJson).Should().BeEmpty();
+        unreadable.Should().BeEmpty();
     }
 
     private static JsonDocument Configuration(object value) => JsonDocument.Parse(JsonSerializer.Serialize(value));

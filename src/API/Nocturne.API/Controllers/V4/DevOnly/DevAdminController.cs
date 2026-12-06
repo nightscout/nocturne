@@ -286,7 +286,7 @@ public class DevAdminController : ControllerBase
                         TenantId = c.TenantId,
                         ConnectorName = c.ConnectorName,
                         ConfigurationJson = ConnectorAddressStore
-                            .Reveal(_encryption, c.ConfigurationJson, c.EncryptedAddressesJson).RootElement.GetRawText(),
+                            .Reveal(_encryption, c.ConfigurationJson, c.EncryptedAddressesJson, out _).RootElement.GetRawText(),
                         SecretsPlaintext = plaintext,
                         SchemaVersion = c.SchemaVersion,
                         LastModified = c.LastModified,

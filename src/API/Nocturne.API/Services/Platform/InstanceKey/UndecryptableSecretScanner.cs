@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Core.Services;
@@ -50,8 +49,7 @@ public class UndecryptableSecretScanner(
 
         return new TenantUndecryptableSecrets(
             connectors
-                .Where(c => !AllDecrypt(c.SecretsJson)
-                    || !ConnectorAddressStore.Decrypts(encryption, c.EncryptedAddressesJson))
+                .Where(c => !encryption.DecryptsEvery(c.SecretsJson) || !encryption.DecryptsEvery(c.EncryptedAddressesJson))
                 .Select(c => new UndecryptableConnector(
                     c.ConnectorName,
                     ConnectorMetadataService.GetByConnectorId(c.ConnectorName)?.DisplayName ?? c.ConnectorName))
@@ -74,14 +72,10 @@ public class UndecryptableSecretScanner(
             .ToListAsync(cancellationToken);
 
         return settings
-            .Where(s => !AllDecrypt(s.EncryptedJson))
+            .Where(s => !encryption.DecryptsEvery(s.EncryptedJson))
             .Select(s => new UndecryptablePlatformSetting(s.Category, s.Enabled))
             .ToList();
     }
-
-    private bool AllDecrypt(string secretsJson) =>
-        (JsonSerializer.Deserialize<Dictionary<string, string>>(secretsJson) ?? [])
-            .Values.All(encryption.CanDecrypt);
 
     /// <summary>
     /// The hosts only: a webhook URL can carry a token in its path. A destination that is not an

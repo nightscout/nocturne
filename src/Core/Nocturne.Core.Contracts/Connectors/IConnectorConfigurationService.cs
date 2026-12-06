@@ -124,8 +124,8 @@ public class ConnectorStatusInfo
 }
 
 /// <summary>
-/// Service for managing connector configurations stored in the database.
-/// Handles merging of environment variables (secrets) with database-stored runtime configuration.
+/// Service for managing connector configurations stored in the database. Secrets and full
+/// addresses are stored encrypted, apart from the runtime configuration.
 /// </summary>
 public interface IConnectorConfigurationService
 {
@@ -157,6 +157,13 @@ public interface IConnectorConfigurationService
     /// Encryption is not configured and an address holds a path, query, fragment or user info.
     /// </exception>
     Task<ConnectorConfigurationResponse> SaveConfigurationAsync(string connectorName, JsonDocument configuration, string? modifiedBy = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// The address keys whose stored ciphertext does not decrypt under the current instance key, as
+    /// after a key change. <see cref="GetConfigurationAsync"/> gives each blank; it can only be
+    /// entered again. Empty when the connector has no stored configuration.
+    /// </summary>
+    Task<IReadOnlyList<string>> GetUnreadableAddressesAsync(string connectorName, CancellationToken ct = default);
 
     /// <summary>
     /// The keys of <paramref name="configuration"/> a guarded caller (a delegated credential, or a

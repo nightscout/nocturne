@@ -158,10 +158,8 @@ public sealed class NightscoutAddress
     public static bool HoldsOnlyOrigin(string? url) =>
         ConnectorUrl.TryResolveBase(url?.Trim(), out var resolved)
         && Uri.TryCreate(resolved, UriKind.Absolute, out var uri)
-        && uri.AbsolutePath == "/"
-        && uri.Query.Length == 0
-        && uri.Fragment.Length == 0
-        && uri.UserInfo.Length == 0;
+        && uri.UserInfo.Length == 0
+        && string.Equals(resolved, uri.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     ///     <see cref="Origin"/>, followed by <c>/…</c> when the address has a path: the span URL of a

@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Nocturne.API.Tests.TestDoubles;
 
 /// <summary>
@@ -20,6 +22,12 @@ internal sealed class MarkingSecrets(bool configured = true) : ISecretEncryption
 
     public bool CanDecrypt(string? ciphertext) =>
         configured && ciphertext?.StartsWith(Mark, StringComparison.Ordinal) == true;
+
+    public bool TryDecrypt(string? ciphertext, [NotNullWhen(true)] out string? plaintext)
+    {
+        plaintext = CanDecrypt(ciphertext) ? ciphertext![Mark.Length..] : null;
+        return plaintext is not null;
+    }
 
     public Dictionary<string, string> EncryptSecrets(Dictionary<string, string> secrets) =>
         secrets.ToDictionary(s => s.Key, s => Encrypt(s.Value));

@@ -7,14 +7,15 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
-using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Connectors;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Connectors;
+using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
+using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Connectors;
@@ -23,6 +24,7 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Connectors;
@@ -47,6 +49,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
     private readonly NocturneDbContext _dbContext;
     private readonly ConnectorConfigurationService _service;
     private readonly ConnectorConfigurationService _serviceWithoutEncryption;
+    private readonly ListLogger<ConfigurationController> _logger = new();
 
     public ConnectorConfigurationAddressTests()
     {
@@ -220,7 +223,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
         configuration.GetProperty("url").GetString().Should().Be("mine.example/…");
         configuration.GetProperty("realtimeUrl").GetString().Should().Be("live.example:8443/…");
         configuration.GetProperty("maxCount").GetInt32().Should().Be(1000);
-        ConnectorAddressStore.Ciphertexts(row.EncryptedAddressesJson).Should().BeEquivalentTo(new Dictionary<string, string>
+        SecretMap.Parse(row.EncryptedAddressesJson).Should().BeEquivalentTo(new Dictionary<string, string>
         {
             ["url"] = MarkingSecrets.Mark + StoredUrl,
             ["realtimeUrl"] = MarkingSecrets.Mark + StoredRealtimeUrl,
@@ -237,7 +240,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
 
         var row = await RowAsync();
         row.ConfigurationJson.Should().NotContain(PathSecret);
-        ConnectorAddressStore.Ciphertexts(row.EncryptedAddressesJson)["url"].Should().Be(MarkingSecrets.Mark + StoredUrl);
+        SecretMap.Parse(row.EncryptedAddressesJson)["url"].Should().Be(MarkingSecrets.Mark + StoredUrl);
     }
 
     [Fact]
@@ -247,7 +250,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
 
         await SaveAsync(AuthType.SessionCookie, RoleSeeds.Owner, """{"realtimeUrl":""}""");
 
-        ConnectorAddressStore.Ciphertexts((await RowAsync()).EncryptedAddressesJson).Keys.Should().Equal("url");
+        SecretMap.Parse((await RowAsync()).EncryptedAddressesJson).Keys.Should().Equal("url");
     }
 
     [Theory]
@@ -261,8 +264,100 @@ public class ConnectorConfigurationAddressTests : IDisposable
         var refusal = saved.Result.Should().BeOfType<ObjectResult>().Subject;
         refusal.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
         refusal.Value.Should().BeOfType<ProblemDetails>().Subject
-            .Extensions[ProblemCodeExtensions.CodeExtension].Should().Be(V4Problems.SecretEncryptionNotConfiguredCode);
+            .Extensions[ProblemCodeExtensions.CodeExtension].Should().Be(ConfigurationController.AddressNeedsEncryptionCode);
+        var problem = (ProblemDetails)refusal.Value!;
+        problem.Detail.Should().Be(
+            "Nocturne cannot save an address with a path, a query or a user name until secret encryption is configured.");
+        problem.Title.Should().Be("Bad Request");
+        _logger.WarningEvents.Should().ContainSingle().Which.Properties.Should().Contain("ConnectorName", Nightscout);
         (await _service.GetConfigurationAsync(Nightscout)).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("""{"maxCount":500}""")]
+    [InlineData("""{"url":"","maxCount":500}""")]
+    public async Task After_a_key_change_a_save_that_keeps_the_unreadable_url_is_refused_and_the_connector_stays_reported(string proposed)
+    {
+        await SeedUnreadableUrlAsync();
+        var before = await RowAsync();
+
+        var saved = await SaveAsync(AuthType.SessionCookie, RoleSeeds.Owner, proposed);
+
+        var refusal = saved.Result.Should().BeOfType<ObjectResult>().Subject;
+        refusal.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        refusal.Value.Should().BeOfType<ProblemDetails>().Subject
+            .Extensions[ProblemCodeExtensions.CodeExtension].Should().Be(ConfigurationController.AddressUnreadableCode);
+        var problem = (ProblemDetails)refusal.Value!;
+        problem.Detail.Should().Be("Nocturne cannot read the stored address in url. Enter the full address again.");
+        problem.Title.Should().Be("Bad Request");
+        var row = await RowAsync();
+        row.ConfigurationJson.Should().Be(before.ConfigurationJson);
+        row.EncryptedAddressesJson.Should().Be(before.EncryptedAddressesJson);
+        (await ScanAsync()).Connectors.Select(c => c.ConnectorName).Should().Equal("nightscout");
+    }
+
+    [Fact]
+    public async Task A_save_that_keeps_two_unreadable_addresses_names_both_in_the_refusal_and_the_log()
+    {
+        await SeedAsync();
+        await SetEncryptedAddressesAsync(new Dictionary<string, string>
+        {
+            ["url"] = "previous-key:" + StoredUrl,
+            ["realtimeUrl"] = "previous-key:" + StoredRealtimeUrl,
+        });
+
+        var saved = await SaveAsync(AuthType.SessionCookie, RoleSeeds.Owner, """{"maxCount":500}""");
+
+        saved.Result.Should().BeOfType<ObjectResult>().Subject.Value.Should().BeOfType<ProblemDetails>().Subject
+            .Detail.Should().Be("Nocturne cannot read the stored address in url, realtimeUrl. Enter the full address again.");
+        _logger.WarningEvents.Should().ContainSingle().Which.Properties.Should()
+            .Contain("ConnectorName", Nightscout).And.Contain("Fields", "url, realtimeUrl");
+    }
+
+    [Fact]
+    public async Task After_a_key_change_a_save_with_a_new_url_replaces_the_unreadable_one_and_clears_the_report()
+    {
+        const string newUrl = "https://mine.example/n3w-s3cr3t/?token=new-token";
+        await SeedUnreadableUrlAsync();
+
+        var saved = await SaveAsync(AuthType.SessionCookie, RoleSeeds.Owner, JsonSerializer.Serialize(new { url = newUrl }));
+
+        saved.Result.Should().BeOfType<OkObjectResult>();
+        var row = await RowAsync();
+        SecretMap.Parse(row.EncryptedAddressesJson).Should().BeEquivalentTo(new Dictionary<string, string>
+        {
+            ["url"] = MarkingSecrets.Mark + newUrl,
+            ["realtimeUrl"] = MarkingSecrets.Mark + StoredRealtimeUrl,
+        });
+        (await StoredAsync()).GetProperty("url").GetString().Should().Be(newUrl);
+        (await ScanAsync()).IsEmpty.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task After_a_key_change_the_unreadable_url_reads_as_blank_and_not_as_its_shown_form()
+    {
+        await SeedUnreadableUrlAsync();
+
+        (await StoredAsync()).GetProperty("url").GetString().Should().BeEmpty();
+        (await _service.GetUnreadableAddressesAsync(Nightscout)).Should().Equal("url");
+    }
+
+    [Fact]
+    public async Task After_a_key_change_a_save_that_clears_the_unreadable_optional_address_is_accepted()
+    {
+        await SeedAsync();
+        var row = await RowAsync();
+        await SetEncryptedAddressesAsync(new Dictionary<string, string>
+        {
+            ["url"] = SecretMap.Parse(row.EncryptedAddressesJson)["url"],
+            ["realtimeUrl"] = "previous-key:" + StoredRealtimeUrl,
+        });
+
+        var saved = await SaveAsync(AuthType.SessionCookie, RoleSeeds.Owner, """{"realtimeUrl":""}""");
+
+        saved.Result.Should().BeOfType<OkObjectResult>();
+        SecretMap.Parse((await RowAsync()).EncryptedAddressesJson).Keys.Should().Equal("url");
+        (await ScanAsync()).IsEmpty.Should().BeTrue();
     }
 
     [Fact]
@@ -296,6 +391,33 @@ public class ConnectorConfigurationAddressTests : IDisposable
     }
 
     private Task SeedAsync() => _service.SaveConfigurationAsync(Nightscout, JsonDocument.Parse(Stored));
+
+    private async Task SeedUnreadableUrlAsync()
+    {
+        await SeedAsync();
+        await SetEncryptedAddressesAsync(new Dictionary<string, string>
+        {
+            ["url"] = "previous-key:" + StoredUrl,
+            ["realtimeUrl"] = MarkingSecrets.Mark + StoredRealtimeUrl,
+        });
+    }
+
+    private async Task SetEncryptedAddressesAsync(Dictionary<string, string> ciphertexts)
+    {
+        var row = await _dbContext.ConnectorConfigurations.SingleAsync();
+        row.EncryptedAddressesJson = JsonSerializer.Serialize(ciphertexts);
+        await _dbContext.SaveChangesAsync();
+        _dbContext.ChangeTracker.Clear();
+    }
+
+    private Task<TenantUndecryptableSecrets> ScanAsync() =>
+        new UndecryptableSecretScanner(
+                _dbContext.AsFactory(),
+                new ConnectorConfigurationRepository(_dbContext.AsFactory()),
+                Mock.Of<IAlertRuleRepository>(rules => rules.GetChannelSecretsAsync(It.IsAny<CancellationToken>())
+                    == Task.FromResult<IReadOnlyList<AlertChannelSecret>>(Array.Empty<AlertChannelSecret>())),
+                new MarkingSecrets())
+            .ScanTenantAsync(CancellationToken.None);
 
     private async Task SeedPlaintextAsync()
     {
@@ -335,7 +457,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
         httpContext.Items["GrantedScopes"] = MemberScopeResolver.Resolve(
             new HashSet<string>(RoleSeeds.Permissions[role]), AuthType.SessionCookie, new HashSet<string>());
 
-        return new ConfigurationController(service ?? _service, NullLogger<ConfigurationController>.Instance)
+        return new ConfigurationController(service ?? _service, _logger)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
             ProblemDetailsFactory = new EchoingProblemDetailsFactory(),

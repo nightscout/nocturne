@@ -111,12 +111,7 @@ public sealed class ConnectorAddresses
         var kept = false;
         foreach (var (key, required) in _addresses)
         {
-            if (!storedDocument.RootElement.TryGetProperty(key, out var storedAddress))
-                continue;
-
-            var keeps = !document.TryGetPropertyValue(key, out var sent)
-                || (required && IsBlank(sent));
-            if (!keeps)
+            if (!storedDocument.RootElement.TryGetProperty(key, out var storedAddress) || !Keeps(document, key, required))
                 continue;
 
             document[key] = JsonNode.Parse(storedAddress.GetRawText());
@@ -125,6 +120,24 @@ public sealed class ConnectorAddresses
 
         return kept ? JsonDocument.Parse(document.ToJsonString()) : proposed;
     }
+
+    /// <summary>
+    /// The addresses of <paramref name="keys"/> that a save of <paramref name="proposed"/> would keep
+    /// from the stored configuration (<see cref="WithStored"/>).
+    /// </summary>
+    public IReadOnlyList<string> Kept(JsonDocument proposed, IReadOnlyCollection<string> keys)
+    {
+        if (keys.Count == 0 || JsonNode.Parse(proposed.RootElement.GetRawText()) is not JsonObject document)
+            return [];
+
+        return _addresses
+            .Where(address => keys.Contains(address.Key) && Keeps(document, address.Key, address.Required))
+            .Select(address => address.Key)
+            .ToList();
+    }
+
+    private static bool Keeps(JsonObject proposed, string key, bool required) =>
+        !proposed.TryGetPropertyValue(key, out var sent) || (required && IsBlank(sent));
 
     private static bool IsBlank(JsonNode? value) =>
         value is null || (value is JsonValue text && text.TryGetValue<string>(out var address) && string.IsNullOrWhiteSpace(address));

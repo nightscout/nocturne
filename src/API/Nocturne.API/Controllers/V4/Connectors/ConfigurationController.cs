@@ -213,7 +213,9 @@ public class ConfigurationController : ControllerBase
     /// configuration leaves out keeps its stored value (<see cref="ConnectorAddresses"/>), and the
     /// saved configuration is returned with each address in its shown form. An address with anything
     /// after its origin is refused while secret encryption is not configured
-    /// (<see cref="IConnectorConfigurationService.SaveConfigurationAsync"/>).
+    /// (<see cref="IConnectorConfigurationService.SaveConfigurationAsync"/>), and so is every save of
+    /// a connector whose stored address has one, until a key is configured. A save that would keep a
+    /// stored address that does not decrypt is refused: that address must be entered again.
     /// Refused for Google Health, whose options are saved by the Google Health endpoint. A delegated
     /// credential, and a caller without <c>tenant.settings</c>, is refused the changes
     /// <see cref="DelegatedConfigurationGuard"/> lists.
@@ -249,6 +251,17 @@ public class ConfigurationController : ControllerBase
         }
 
         var addresses = await AddressesAsync(connectorName, ct);
+        if (addresses.Kept(configuration, await _configService.GetUnreadableAddressesAsync(connectorName, ct)) is [_, ..] unreadable)
+        {
+            _logger.LogWarning("Refused configuration for connector {ConnectorName}: the stored {Fields} do not decrypt",
+                connectorName, string.Join(", ", unreadable));
+            return this.ProblemWithCode(
+                AddressUnreadableCode,
+                $"Nocturne cannot read the stored address in {string.Join(", ", unreadable)}. Enter the full address again.",
+                StatusCodes.Status400BadRequest,
+                "Bad Request");
+        }
+
         configuration = addresses.WithStored(
             configuration, (await _configService.GetConfigurationAsync(connectorName, ct))?.Configuration);
         if (ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName) is { } configType)
@@ -285,7 +298,11 @@ public class ConfigurationController : ControllerBase
         catch (SecretEncryptionNotConfiguredException ex)
         {
             _logger.LogWarning(ex, "Refused configuration for connector {ConnectorName}: encryption not configured", connectorName);
-            return this.SecretEncryptionNotConfiguredProblem();
+            return this.ProblemWithCode(
+                AddressNeedsEncryptionCode,
+                "Nocturne cannot save an address with a path, a query or a user name until secret encryption is configured.",
+                StatusCodes.Status400BadRequest,
+                "Bad Request");
         }
 
         result.Configuration = addresses.Shown(result.Configuration);
@@ -297,6 +314,18 @@ public class ConfigurationController : ControllerBase
     /// caller.
     /// </summary>
     public const string DelegatedChangeRefusedCode = "connector_change_needs_own_sign_in";
+
+    /// <summary>
+    /// The problem code of a save that would keep a stored address whose ciphertext does not
+    /// decrypt (<see cref="IConnectorConfigurationService.GetUnreadableAddressesAsync"/>).
+    /// </summary>
+    public const string AddressUnreadableCode = "connector_address_unreadable";
+
+    /// <summary>
+    /// The problem code of a save refused because an address holds more than its origin while secret
+    /// encryption is not configured.
+    /// </summary>
+    public const string AddressNeedsEncryptionCode = "connector_address_needs_encryption";
 
     private static bool IsGrantDrivenConnector(string connectorName) =>
         ConnectorNames.Canonical(connectorName) == ConnectorNames.Canonical(nameof(ConnectSource.GoogleHealth));

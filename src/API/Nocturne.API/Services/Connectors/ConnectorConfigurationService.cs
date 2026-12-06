@@ -18,8 +18,8 @@ namespace Nocturne.API.Services.Connectors;
 
 /// <summary>
 /// Domain service for connector configuration management. Stores and retrieves per-tenant connector
-/// configuration in the database, merging database-stored JSON with environment-variable secrets at
-/// read time so that sensitive credentials never persist in the database.
+/// configuration in the database. Secrets and full addresses are stored encrypted through
+/// <see cref="ISecretEncryptionService"/>, apart from the runtime configuration.
 /// </summary>
 /// <seealso cref="IConnectorConfigurationService"/>
 public class ConnectorConfigurationService : IConnectorConfigurationService
@@ -114,7 +114,18 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
     /// what every reader binds, so no reader decrypts an address itself.
     /// </summary>
     private JsonDocument ConfigurationOf(ConnectorConfigurationRecord entity) =>
-        ConnectorAddressStore.Reveal(_encryptionService, entity.ConfigurationJson, entity.EncryptedAddressesJson);
+        ConnectorAddressStore.Reveal(_encryptionService, entity.ConfigurationJson, entity.EncryptedAddressesJson, out _);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> GetUnreadableAddressesAsync(string connectorName, CancellationToken ct = default)
+    {
+        if (await _configurations.FindAsync(connectorName, ct) is not { } entity)
+            return [];
+
+        using var _ = ConnectorAddressStore.Reveal(
+            _encryptionService, entity.ConfigurationJson, entity.EncryptedAddressesJson, out var unreadable);
+        return unreadable;
+    }
 
     /// <summary>
     /// Refuses a write from a demo tenant's shared visitor account.
