@@ -21,9 +21,11 @@ using V4Models = Nocturne.Core.Models.V4;
 namespace Nocturne.API.Tests.Controllers.V1;
 
 /// <summary>
-/// POST /api/v1/treatments through the real controller, service, store and decomposer. A document
-/// with no <c>_id</c>, <c>identifier</c> or <c>syncIdentifier</c> replaces the stored treatment at its
-/// <c>created_at</c> with its <c>eventType</c> and amounts, as Nightscout's upsert does.
+/// POST and PUT /api/v1/treatments through the real controller, service, store and decomposer. A
+/// document with no <c>_id</c>, <c>identifier</c> or <c>syncIdentifier</c> replaces the stored
+/// treatment at its <c>created_at</c> with its <c>eventType</c> that holds each client id
+/// (<c>id</c>, <c>uuid</c>, <c>NSCLIENT_ID</c>) it names, or, when it names none, that holds none
+/// and the same amounts, as Nightscout's upsert does.
 /// </summary>
 [Trait("Category", "Unit")]
 public class TreatmentsPostUpsertTests : IDisposable
@@ -229,6 +231,9 @@ public class TreatmentsPostUpsertTests : IDisposable
     [InlineData(Route.PostInBatch, "NSCLIENT_ID")]
     [InlineData(Route.Put, "id")]
     [InlineData(Route.Put, "NSCLIENT_ID")]
+    [InlineData(Route.Post, "uuid")]
+    [InlineData(Route.PostInBatch, "uuid")]
+    [InlineData(Route.Put, "uuid")]
     public async Task A_resend_with_the_stored_client_id_updates_that_treatment_in_place(Route route, string field)
     {
         await SendAsync(Route.Post, Fields(field, "c1", carbs: 20, notes: "first"));
@@ -245,6 +250,8 @@ public class TreatmentsPostUpsertTests : IDisposable
     [InlineData(Route.PostInBatch, "NSCLIENT_ID")]
     [InlineData(Route.Put, "id")]
     [InlineData(Route.Put, "NSCLIENT_ID")]
+    [InlineData(Route.Post, "uuid")]
+    // Different amounts: a same-content write with another client id collapses below the key through the synthetic legacy id (#5143).
     public async Task A_treatment_with_another_client_id_is_kept_beside_the_stored_one(Route route, string field)
     {
         await SendAsync(Route.Post, Fields(field, "c1", carbs: 20));
@@ -258,6 +265,7 @@ public class TreatmentsPostUpsertTests : IDisposable
     [InlineData(Route.Post)]
     [InlineData(Route.PostInBatch)]
     [InlineData(Route.Put)]
+    // Different amounts, for the reason on A_treatment_with_another_client_id_is_kept_beside_the_stored_one.
     public async Task A_treatment_with_a_client_id_is_kept_beside_a_stored_one_that_has_none(Route route)
     {
         await SendAsync(Route.Post, Fields(null, null, carbs: 20));
@@ -271,6 +279,7 @@ public class TreatmentsPostUpsertTests : IDisposable
     [InlineData(Route.Post)]
     [InlineData(Route.PostInBatch)]
     [InlineData(Route.Put)]
+    // Different amounts, for the reason on A_treatment_with_another_client_id_is_kept_beside_the_stored_one.
     public async Task A_treatment_with_no_client_id_is_kept_beside_a_stored_one_that_has_one(Route route)
     {
         await SendAsync(Route.Post, Fields("id", "c1", carbs: 20));
@@ -337,6 +346,29 @@ public class TreatmentsPostUpsertTests : IDisposable
     }
 
     [Fact]
+    public async Task A_uuid_is_stored_and_served_back()
+    {
+        await SendAsync(Route.Post, Fields("uuid", "u1", carbs: 20));
+
+        TreatmentClientId.UuidOf((await StoredAsync()).Single()).Should().Be("u1");
+    }
+
+    [Theory]
+    [InlineData(Route.Post)]
+    [InlineData(Route.PostInBatch)]
+    [InlineData(Route.Put)]
+    public async Task A_preBolus_meal_resent_with_other_notes_keeps_one_bolus_and_one_carbs_record(Route route)
+    {
+        await SendAsync(Route.Post, Fields(null, null, carbs: 30, insulin: 2, notes: "first", preBolus: 15));
+
+        await SendAsync(route, Fields(null, null, carbs: 30, insulin: 2, notes: "second", preBolus: 15));
+
+        var stored = await StoredAsync();
+        stored.Should().ContainSingle(t => t.Insulin > 0);
+        stored.Should().ContainSingle(t => t.Carbs > 0).Which.Notes.Should().Be("second");
+    }
+
+    [Fact]
     public async Task Post_WithDistinctIdentifiersAtOneTimeAndType_KeepsBoth()
     {
         await PostAsync(new[]
@@ -352,7 +384,8 @@ public class TreatmentsPostUpsertTests : IDisposable
         new { eventType, created_at = At, carbs, notes };
 
     private static Dictionary<string, object?> Fields(
-        string? clientIdField, string? clientId, double? carbs = null, double? insulin = null, string? notes = null)
+        string? clientIdField, string? clientId, double? carbs = null, double? insulin = null, string? notes = null,
+        double? preBolus = null)
     {
         var fields = new Dictionary<string, object?>
         {
@@ -362,6 +395,8 @@ public class TreatmentsPostUpsertTests : IDisposable
             ["insulin"] = insulin,
             ["notes"] = notes,
         };
+        if (preBolus is not null)
+            fields["preBolus"] = preBolus;
         if (clientIdField is not null)
             fields[clientIdField] = clientId;
         return fields;

@@ -8,7 +8,7 @@ namespace Nocturne.Core.Models;
 /// </summary>
 public static class IsoTimestamp
 {
-    public const string Pattern = "yyyy-MM-dd'T'HH:mm:ss.fff'Z'";
+    private const string Pattern = "yyyy-MM-dd'T'HH:mm:ss.fff'Z'";
 
     /// <summary>Formats <paramref name="utc"/>, whose clock reading is taken as UTC.</summary>
     public static string Format(DateTime utc) => utc.ToString(Pattern, CultureInfo.InvariantCulture);

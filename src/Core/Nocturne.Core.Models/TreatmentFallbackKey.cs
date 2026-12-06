@@ -22,7 +22,7 @@ public static class TreatmentFallbackKey
     [
         treatment => treatment.SyncIdentifier,
         TreatmentClientId.Of,
-        treatment => KeptField.AnyKindAsText(KeptField.Nullable(treatment.AdditionalProperties), "uuid"),
+        TreatmentClientId.UuidOf,
         TreatmentClientId.NsClientIdOf,
     ];
 

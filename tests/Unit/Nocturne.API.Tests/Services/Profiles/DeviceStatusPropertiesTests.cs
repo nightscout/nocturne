@@ -90,6 +90,7 @@ public class DeviceStatusPropertiesTests
 
         var data = Build(false, status).Pump["data"]!;
 
+        data["clock"]!["value"]!.GetValue<string>().Should().Be("2026-10-28T11:15:00.000Z");
         data["clock"]!["display"]!.GetValue<string>().Should().Be("45m ago");
         data["clock"]!["level"]!.GetValue<int>().Should().Be(DeviceAgeLevel.Warn);
         data["title"]!.GetValue<string>().Should().Be("Warning, Pump data stale");

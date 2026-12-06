@@ -388,9 +388,9 @@ public class TreatmentsController : ControllerBase
 
     /// <summary>
     /// Nightscout's save is an upsert. The treatment replaces the stored one its id names, else the
-    /// one its <c>syncIdentifier</c> names, else, when it carries no id, the one stored at the same
-    /// <c>created_at</c> with the same <c>eventType</c>. Anything else goes through the create path,
-    /// which keeps the client's id.
+    /// one its <c>syncIdentifier</c> names, else, when it carries no id, the one its
+    /// <see cref="TreatmentFallbackKey"/> matches (<see cref="SameEventIdAsync"/>). Anything else goes
+    /// through the create path, which keeps the client's id.
     /// </summary>
     /// <remarks>
     /// A treatment the user deleted is not brought back: the save answers 200 with an empty array, as

@@ -149,6 +149,20 @@ public class TreatmentSocketCollectionTests
         _created.Should().HaveCount(stores ? 1 : 0);
     }
 
+    [Fact]
+    public async Task A_resend_with_the_uuid_a_stored_treatment_was_written_with_matches_it()
+    {
+        var written = new Treatment { AdditionalProperties = new() { [TreatmentClientId.UuidField] = "u1" } };
+        var stored = Stored("s", T0, "Note", insulin: 5);
+        stored.AdditionalProperties = TreatmentClientId.ToTreatment(TreatmentClientId.ToRecord(written));
+        _window = [stored];
+
+        var answered = await Add($$"""{"created_at":"{{At}}","eventType":"Note","insulin":9,"uuid":"u1"}""");
+
+        _created.Should().BeEmpty();
+        answered.Should().ContainSingle();
+    }
+
     [Theory]
     [InlineData("id")]
     [InlineData("uuid")]
