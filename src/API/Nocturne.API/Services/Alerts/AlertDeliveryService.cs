@@ -27,7 +27,7 @@ namespace Nocturne.API.Services.Alerts;
 /// (docs/alerts/engine-semantics.md §6.5.6). A send goes at the level of the instance's latest
 /// re-notification, 0 before the first (docs/alerts/engine-semantics.md §6.5.7), to the channels
 /// whose <see cref="AlertRuleChannelSnapshot.FromLevel"/> is at or below the level
-/// <see cref="LevelSentAt"/> picks, and its payload carries the send's own level and the
+/// <see cref="AlertSendLevel.SentAt"/> picks, and its payload carries the send's own level and the
 /// re-notification's cause; a notice goes to every channel. Real-time
 /// <see cref="ISignalRBroadcastService"/> notifications and the <see cref="IEngineAlarmRelay"/> alarm
 /// are sent alongside channel deliveries, whatever the channels.
@@ -127,7 +127,7 @@ internal sealed class AlertDeliveryService(
         var level = 0;
         var sentAt = 0;
         if (notice)
-            channels = [.. channels.Where(c => c.ChannelType != ChannelType.DeviceAction)];
+            channels = AlertSendLevel.NoticeChannels(channels);
         else
         {
             if (instance?.RenotifiedAt is not null)
@@ -139,7 +139,7 @@ internal sealed class AlertDeliveryService(
                 };
                 level = payload.Level;
             }
-            sentAt = LevelSentAt(channels, level, states);
+            sentAt = AlertSendLevel.SentAt(channels, level, states);
             channels = [.. channels.Where(c => c.FromLevel <= sentAt)];
         }
 
@@ -219,23 +219,6 @@ internal sealed class AlertDeliveryService(
 
         foreach (var (delivery, channel) in deliveries)
             await DispatchIsolatedAsync(delivery, channel, states, payload, DispatchKind.Send, ct);
-    }
-
-    /// <summary>
-    /// The level a send at <paramref name="level"/> goes out at: the channels whose
-    /// <see cref="AlertRuleChannelSnapshot.FromLevel"/> is at or below it, while one of them sends or
-    /// was not judged (<see cref="AlertChannelVerdict.Unknown"/>), else the lowest level above it with
-    /// a channel that does. A channel stops after its rule is saved with it at level 0, so without this
-    /// the opening of a rule whose only level-0 channel stopped would reach no one. A mute does not
-    /// count: it is one member's, and does not send the alert higher.
-    /// </summary>
-    internal static int LevelSentAt(IReadOnlyList<AlertRuleChannelSnapshot> channels, int level, AlertChannelStates states)
-    {
-        var live = channels
-            .Where(c => states.Of(c) is { IsActive: true } or { Unknown: true })
-            .Select(c => c.FromLevel)
-            .ToList();
-        return live.Any(l => l <= level) ? level : live.DefaultIfEmpty(level).Min();
     }
 
     private enum DispatchKind { Send, TestFire, DryRun }

@@ -11,6 +11,7 @@ using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Npgsql;
 
 namespace Nocturne.API.Tests.Services.Alerts;
@@ -31,6 +32,7 @@ public class AlertDeliveryServiceLevelFallbackTests
         TestDbContextFactory.ForInMemoryDatabase($"delivery_level_fallback_{Guid.NewGuid()}", Tenant);
     private readonly WebhookTestHarness.CapturingWebhookHandler _webhook = new();
     private readonly Mock<IInAppNotificationService> _inApp = new();
+    private readonly ListLogger<AlertDeliveryService> _log = new();
 
     private AlertDeliveryService Service(ITenantMembershipRepository? members = null)
     {
@@ -46,7 +48,8 @@ public class AlertDeliveryServiceLevelFallbackTests
             _factory.AsNocturneFactory(),
             SettableTenantAccessor.Resolved(Tenant),
             providers: services,
-            members: members);
+            members: members,
+            logger: _log);
     }
 
     private static AlertRuleChannelSnapshot Webhook(int fromLevel, DateTime? stopsAt = null) =>
@@ -183,6 +186,19 @@ public class AlertDeliveryServiceLevelFallbackTests
         var rows = await DeliveriesAsync();
         rows.Keys.Should().BeEquivalentTo([stopped.Id, live.Id]);
         rows[live.Id].Status.Should().Be("delivered");
+        _log.Warnings.Should().BeEmpty("the send did not fall back");
+    }
+
+    [Fact]
+    public async Task A_send_that_falls_back_logs_the_level_it_went_out_at()
+    {
+        var (instance, excursion) = await SeedInstanceAsync(renotifyLevel: 1);
+
+        await Service().DispatchAsync(
+            instance, [Webhook(1, stopsAt: Ended), Webhook(3)], Payload(instance, excursion), CancellationToken.None);
+
+        _log.Warnings.Should().ContainSingle().Which.Should().Be(
+            $"Alert instance {instance} has no channel at level 1 or below that sends; sent to the channels at level 3");
     }
 
     [Fact]

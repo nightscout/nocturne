@@ -38,12 +38,11 @@ namespace Nocturne.API.Services.Alerts;
 /// critical severity when the severity is the unreadable part.
 /// </para>
 /// <para>
-/// A rule none of whose level-0 channels sends, while a channel at a higher level does
-/// (<see cref="AlertChannelStates"/>), is sent <see cref="AlertPayloadKind.NoLevelZeroChannel"/> on
-/// the same row, at info and never through Do Not Disturb as a partly notice is: the rule still
-/// fires, and its first alert goes to the lowest level that sends
-/// (<see cref="AlertDeliveryService.LevelSentAt"/>). A channel can stop after the save that checked
-/// the rule has one at level 0, and this is how its owner learns it.
+/// A rule whose first alert goes to a level above 0, as none of its level-0 channels sends
+/// (<see cref="AlertSendLevel.OpeningFallsBack"/>), is sent <see cref="AlertPayloadKind.NoLevelZeroChannel"/>
+/// on the same row, at info and never through Do Not Disturb as a partly notice is: the rule still
+/// fires. A channel can stop after the save that checked the rule has one at level 0, and this is
+/// how its owner learns it.
 /// </para>
 /// <para>
 /// Only <see cref="AlertSweepJob"/> sends, as the system, so that no upload waits on a webhook
@@ -115,21 +114,10 @@ internal sealed class UnevaluableRuleNotice(
     /// <summary>
     /// The version a <see cref="AlertPayloadKind.NoLevelZeroChannel"/> notice is sent for: the rule's
     /// level-0 channels that send, of which there are none for every such notice. So it is resolved
-    /// once one sends again, and the next loss records a new notice. It is never another version,
-    /// which is hex digits or begins <c>held:</c>.
+    /// once one sends again, and the next loss records a new notice. It is never a
+    /// <see cref="VersionOf(AlertRuleSnapshot)"/>, <see cref="PartsVersionOf"/> or <c>held:</c> version.
     /// </summary>
     internal const string NoLevelZeroChannelVersion = "level0:";
-
-    /// <summary>
-    /// Whether none of <paramref name="channels"/> at level 0 sends while one at a higher level
-    /// does. A rule whose channels all stop has no level to send its first alert to instead, and the
-    /// owner's notice per channel (<see cref="IAlertChannelNotice"/>) is all that reaches anyone.
-    /// </summary>
-    internal static bool HasNoLevelZeroChannel(IEnumerable<AlertRuleChannelSnapshot> channels, AlertChannelStates states)
-    {
-        var sending = channels.Where(c => states.Of(c).IsActive).ToList();
-        return sending.Count > 0 && sending.All(c => c.FromLevel > 0);
-    }
 
     /// <summary>The version of a rule's condition a notice is sent for.</summary>
     internal static string VersionOf(AlertRuleSnapshot rule) =>
@@ -295,9 +283,10 @@ internal sealed class UnevaluableRuleNotice(
 
     /// <summary>
     /// Sends <see cref="AlertPayloadKind.NoLevelZeroChannel"/> for each rule in <paramref name="rules"/>
-    /// that <see cref="HasNoLevelZeroChannel"/>, and resolves the <paramref name="standing"/> notice of
-    /// each that no longer has. A failed read of the channels or the members leaves every notice as it
-    /// is until the next run, since it shows neither a loss nor a return.
+    /// whose opening <see cref="AlertSendLevel.OpeningFallsBack"/>, and resolves the
+    /// <paramref name="standing"/> notice of each whose opening no longer does. A failed read of the
+    /// channels or the members leaves every notice as it is until the next run, since it shows
+    /// neither a loss nor a return.
     /// </summary>
     private async Task CheckLevelZeroAsync(
         IReadOnlyList<AlertRuleSnapshot> rules,
@@ -325,7 +314,7 @@ internal sealed class UnevaluableRuleNotice(
 
         foreach (var rule in rules)
         {
-            var version = HasNoLevelZeroChannel(channels.GetValueOrDefault(rule.Id) ?? [], states)
+            var version = AlertSendLevel.OpeningFallsBack(channels.GetValueOrDefault(rule.Id) ?? [], states)
                 ? NoLevelZeroChannelVersion
                 : null;
             await SendOnceAsync(

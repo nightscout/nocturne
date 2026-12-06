@@ -94,8 +94,13 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         public Mock<ISensorContextEnricher> Enricher { get; } = new();
         public IReadOnlySet<DndScope> Dnd { get; set; } = new HashSet<DndScope>();
 
-        /// <summary>The channels of a rule, by its id; unset, each rule has one webhook at level 0 that sends.</summary>
+        /// <summary>
+        /// The channels of a rule, by its id; unset, each rule has one webhook at level 0 that sends. A
+        /// rule given none is left out of the read, as the repository leaves out a rule with no channel.
+        /// </summary>
         public Func<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>? ChannelsOf { get; set; }
+
+        public ListLogger<UnevaluableRuleNotice> Log { get; } = new();
 
         public AlertRepository Repository() => new(new SuppliedContextFactory(Context));
 
@@ -201,10 +206,11 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
             var rules = new Mock<IAlertRuleRepository>();
             rules
                 .Setup(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
-                    ids.ToDictionary(id => id, IReadOnlyList<AlertRuleChannelSnapshot> (id) =>
-                        ChannelsOf?.Invoke(id)
-                        ?? [new AlertRuleChannelSnapshot(Guid.CreateVersion7(), id, ChannelType.Webhook, "https://example.test/hook", null, 0)]));
+                .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids
+                    .Select(id => (Id: id, Channels: ChannelsOf?.Invoke(id)
+                        ?? [new AlertRuleChannelSnapshot(Guid.CreateVersion7(), id, ChannelType.Webhook, "https://example.test/hook", null, 0)]))
+                    .Where(r => r.Channels.Count > 0)
+                    .ToDictionary(r => r.Id, r => r.Channels));
 
             return new UnevaluableRuleNotice(
                 repository ?? Counting(),
@@ -218,7 +224,7 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
                 log ?? new ConditionVersionLog(),
                 Validator.Object,
                 new FakeTimeProvider(new DateTimeOffset(Now)),
-                new ListLogger<UnevaluableRuleNotice>());
+                Log);
         }
 
         public void VerifySent(Times times, Guid? ruleId = null, string because = "") =>
@@ -595,8 +601,11 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
             It.IsAny<CancellationToken>()), Times.Once);
         run.Delivery.Verify(d => d.DispatchAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
             It.Is<AlertPayload>(p => p.Kind != AlertPayloadKind.NoLevelZeroChannel), It.IsAny<CancellationToken>()), Times.Never);
-        (await run.ExcursionsAsync()).Should().ContainSingle()
-            .Which.UnevaluableConditionVersion.Should().Be(UnevaluableRuleNotice.NoLevelZeroChannelVersion);
+        var notice = (await run.ExcursionsAsync()).Should().ContainSingle().Subject;
+        notice.UnevaluableConditionVersion.Should().Be(UnevaluableRuleNotice.NoLevelZeroChannelVersion);
+        var instance = (await run.InstancesAsync()).Should().ContainSingle().Subject;
+        run.Log.Messages.Should().Contain(
+            $"Notice {instance.Id} sent that no level 0 channel sends for alert rule {run.RuleId}");
     }
 
     [Fact]
@@ -641,15 +650,35 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
     public async Task A_rule_with_a_level_0_channel_that_sends_or_with_no_channel_that_sends_is_not_told()
     {
         var run = await SeedAsync();
+        run.ChannelsOf = id =>
+            id == run.RuleId ? [Webhook(id, 0, stopsAt: Ended), Webhook(id, 0), Webhook(id, 1)]
+            : id == run.OtherRuleId ? [Webhook(id, 0, stopsAt: Ended), Webhook(id, 1, stopsAt: Ended)]
+            : [];
+
+        await run.Process().CheckAsync(
+            Enabled(run.Rule(Valid), run.Rule(Valid, id: run.OtherRuleId), run.Rule(Valid, id: run.FailsDelivery)),
+            CancellationToken.None);
+
+        run.Delivery.VerifyNoOtherCalls();
+        (await run.StandingAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_device_action_neither_gets_the_notice_nor_is_passed_over_by_the_opening()
+    {
+        var run = await SeedAsync();
+        AlertRuleChannelSnapshot DeviceAction(Guid ruleId, int fromLevel) =>
+            new(Guid.CreateVersion7(), ruleId, ChannelType.DeviceAction, "phone", null, 0, FromLevel: fromLevel);
         run.ChannelsOf = id => id == run.RuleId
-            ? [Webhook(id, 0, stopsAt: Ended), Webhook(id, 0), Webhook(id, 1)]
-            : [Webhook(id, 0, stopsAt: Ended), Webhook(id, 1, stopsAt: Ended)];
+            ? [Webhook(id, 0, stopsAt: Ended), DeviceAction(id, 1)]
+            : [Webhook(id, 0, stopsAt: Ended), DeviceAction(id, 0), Webhook(id, 1)];
 
         await run.Process().CheckAsync(
             Enabled(run.Rule(Valid), run.Rule(Valid, id: run.OtherRuleId)), CancellationToken.None);
 
         run.Delivery.VerifyNoOtherCalls();
-        (await run.StandingAsync()).Should().BeEmpty();
+        (await run.StandingAsync()).Should().BeEmpty(
+            "a notice never goes to a device action, and an opening that reaches one at level 0 does not fall back");
     }
 
     [Fact]
@@ -709,6 +738,8 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         (await run.StandingAsync()).Should().Equal(notice);
         run.Resolution.Verify(h => h.HandleClosedAsync(It.IsAny<ExcursionTransition>(), It.IsAny<Guid>(),
             It.IsAny<CancellationToken>()), Times.Never);
+        run.Log.Errors.Should().Contain(
+            $"Reading the alert channels of tenant {run.Tenant} failed; their level 0 channels are checked again next run");
     }
 
     [Fact]

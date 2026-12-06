@@ -1986,10 +1986,10 @@ carries the level, and on a re-notification its `cause` (`interval`, `snooze_lap
 mapped from the transition's flags in one place, so webhooks and Home Assistant see both. A notice
 that a rule cannot be evaluated or waits for data goes to every channel.
 
-An enabled rule none of whose level-0 channels sends, while a channel at a higher level does, is
-told so through its channels, on the notice of §1.4: a payload of kind `no_level_zero_channel`, at
-`info` severity and never through Do Not Disturb, as `partly_unevaluable` is, since the rule still
-fires. It is versioned by the rule's level-0 channels that send, which is none, so it is resolved
+An enabled rule none of whose level-0 channels sends, while a channel at a higher level that a
+notice goes to (any but a `device_action`) does, is told so through its channels, on the notice of
+§1.4: a payload of kind `no_level_zero_channel`, at `info` severity and never through Do Not
+Disturb, as `partly_unevaluable` is, since the rule still fires. It is versioned by the rule's level-0 channels that send, which is none, so it is resolved
 once one sends again and sent again at the next loss. It stands beside the rule's other notices.
 
 The backend stores the engine's clock in the excursion's `renotify_from`. Its evaluations send the

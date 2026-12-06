@@ -36,7 +36,9 @@ public record AlertRuleSnapshot(Guid Id, Guid TenantId, string Name, AlertCondit
 /// </param>
 /// <param name="FromLevel">
 /// The lowest escalation level a send goes to the channel at (<see cref="AlertRenotify"/>): 0 for
-/// every send, the opening included.
+/// every send, the opening included. A send at a lower level also goes to it when no channel at or
+/// below that level delivers and this is the lowest level above it with one that does
+/// (<see cref="AlertPayload.Level"/>).
 /// </param>
 public record AlertRuleChannelSnapshot(
     Guid Id,
