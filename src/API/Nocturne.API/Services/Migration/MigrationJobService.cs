@@ -2018,13 +2018,13 @@ internal class MigrationJob
         string Label,
         PageCursor Cursor,
         bool OneRecordPerDocument,
-        Func<IServiceProvider, Func<T[], CancellationToken, Task<DecompositionResult>>> Decompose,
+        Func<IServiceProvider, string, Func<T[], CancellationToken, Task<DecompositionResult>>> Decompose,
         int PageSize = ApiPageSize
     ) where T : ProcessableDocumentBase;
 
     private static readonly PagedCollection<Entry> s_entriesCollection = new(
         "entries", "entries", s_dateCursor, OneRecordPerDocument: true,
-        sp =>
+        (sp, _) =>
         {
             var entries = sp.GetRequiredService<IEntryService>();
             return (page, ct) => entries.ImportEntriesAsync(page, ct);
@@ -2032,7 +2032,7 @@ internal class MigrationJob
 
     private static readonly PagedCollection<Treatment> s_treatmentsCollection = new(
         "treatments", "treatments", s_createdAtCursor, OneRecordPerDocument: false,
-        sp =>
+        (sp, _) =>
         {
             var treatments = sp.GetRequiredService<ITreatmentService>();
             return (page, ct) => treatments.ImportTreatmentsAsync(page, ct);
@@ -2040,16 +2040,16 @@ internal class MigrationJob
 
     private static readonly PagedCollection<DeviceStatus> s_deviceStatusCollection = new(
         "devicestatus", "device statuses", s_createdAtCursor, OneRecordPerDocument: false,
-        sp =>
+        (sp, importSource) =>
         {
             var deviceStatuses = sp.GetRequiredService<IDeviceStatusService>();
-            return (page, ct) => deviceStatuses.ImportDeviceStatusesAsync(page, source: null, ct);
+            return (page, ct) => deviceStatuses.ImportDeviceStatusesAsync(page, importSource, ct);
         },
         DeviceStatusPageSize);
 
     private static readonly PagedCollection<Activity> s_activityCollection = new(
         "activity", "activities", s_createdAtCursor, OneRecordPerDocument: false,
-        sp =>
+        (sp, _) =>
         {
             var decomposer = sp.GetRequiredService<IActivityDecomposer>();
             return async (page, ct) => await decomposer.DecomposeBatchAsync(page, WriteOrigin.Backfill, ct);
@@ -2078,6 +2078,7 @@ internal class MigrationJob
             {
                 if (ReadDocument<T>(documents[i]) is { } document)
                 {
+                    StampImportSource(document);
                     parsed.Add(document);
                     continue;
                 }
@@ -2099,6 +2100,36 @@ internal class MigrationJob
         }
 
         return ([.. parsed], newlyFailed);
+    }
+
+    /// <summary>
+    /// The data source a record of this run carries when its document names none, so an imported
+    /// record is never the <see cref="DeduplicationInput.UnknownDataSource"/> a direct upload is.
+    /// </summary>
+    private string ImportSource => ImportSourceFor(_request.Mode);
+
+    internal static string ImportSourceFor(MigrationMode mode) =>
+        mode == MigrationMode.Api ? DataSources.NightscoutApiImport : DataSources.MongoDbImport;
+
+    /// <summary>
+    /// Gives a document that stores its data source and names none the run's <see cref="ImportSource"/>.
+    /// Device statuses take it as the decomposer's <c>source</c>; profiles and foods keep none, since
+    /// neither stores a record's origin.
+    /// </summary>
+    private void StampImportSource(object document)
+    {
+        switch (document)
+        {
+            case Entry { DataSource: null or "" } entry:
+                entry.DataSource = ImportSource;
+                break;
+            case Treatment { DataSource: null or "" } treatment:
+                treatment.DataSource = ImportSource;
+                break;
+            case Activity { DataSource: null or "" } activity:
+                activity.DataSource = ImportSource;
+                break;
+        }
     }
 
     /// <summary>
@@ -2156,7 +2187,7 @@ internal class MigrationJob
             _pulls[collection.Name] = pull = new PagedPull { KnownTotal = Progress(collection.Name).TotalDocuments };
 
         using var scope = CreateTenantScope();
-        var decompose = collection.Decompose(scope.ServiceProvider);
+        var decompose = collection.Decompose(scope.ServiceProvider, ImportSource);
 
         // The count reaches as far as the envelope, so what the window turns away comes off it.
         long Expected() => pull.KnownTotal > 0 ? Math.Max(pull.KnownTotal - pull.OutsideWindow, pull.Seen) : 0;
@@ -2509,7 +2540,7 @@ internal class MigrationJob
         var failedIds = new HashSet<string>(StringComparer.Ordinal);
 
         using var scope = CreateTenantScope();
-        var decompose = collection.Decompose(scope.ServiceProvider);
+        var decompose = collection.Decompose(scope.ServiceProvider, ImportSource);
 
         using var cursor = await source.FindAsync(
             FilterDefinition<BsonDocument>.Empty,
@@ -2716,7 +2747,7 @@ internal class MigrationJob
 
         using var scope = CreateTenantScope();
         await scope.ServiceProvider.GetRequiredService<IDeviceStatusService>()
-            .CreateDeviceStatusesAsync([status], source: null, WriteOrigin.Backfill, ct);
+            .CreateDeviceStatusesAsync([status], ImportSource, WriteOrigin.Backfill, ct);
     }
 
     private async Task TransformProfileAsync(
