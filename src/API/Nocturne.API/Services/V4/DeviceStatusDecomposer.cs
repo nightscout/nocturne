@@ -1508,6 +1508,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             SensitivityRatio = command?.SensitivityRatio,
             Enacted = openAps.Enacted != null
                 && (openAps.Enacted.Received == true || openAps.Enacted.Recieved == true),
+            ClosedLoop = OrefClosedLoopOf(ds, apsSystem),
             EnactedRate = openAps.Enacted?.Rate,
             EnactedDuration = openAps.Enacted?.Duration,
             EnactedBolusVolume = openAps.Enacted?.Smb is > 0
@@ -1521,6 +1522,17 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         snapshot.EnactedJson = ApsSnapshotCurves.SerializeCommand(openAps.Enacted, snapshot, JsonOptions);
         return snapshot;
     }
+
+    private static bool? OrefClosedLoopOf(DeviceStatus ds, V4Models.AidAlgorithm apsSystem) => apsSystem switch
+    {
+        V4Models.AidAlgorithm.Trio => V4Models.OrefClosedLoop.FromTrioDosingMode(
+            ds.OpenAps!.ExtensionData?.GetValueOrDefault("dosingMode") is { ValueKind: JsonValueKind.String } mode
+                ? mode.GetString()
+                : null),
+        V4Models.AidAlgorithm.AndroidAps or V4Models.AidAlgorithm.OpenAps => V4Models.OrefClosedLoop.FromAapsPumpStatus(
+            ds.Pump?.Status?.Status),
+        _ => null,
+    };
 
     private V4Models.ApsSnapshot MapToApsSnapshotFromLoop(
         DeviceStatus ds, string? legacyId, string? source, Guid? correlationId)
