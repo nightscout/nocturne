@@ -1383,6 +1383,8 @@ public class TreatmentDecomposerTests : IDisposable
     [InlineData(null, false, null)]
     [InlineData(null, null, "PUMP_SUSPEND")]
     [InlineData(null, null, "EMULATED_PUMP_SUSPEND")]
+    [InlineData(null, null, "FAKE_EXTENDED")]
+    [InlineData(null, null, "SUPERBOLUS")]
     public void MapToTempBasal_OriginTheUploadStatesIsReported(string? reason, bool? automatic, string? type)
     {
         var treatment = TempBasalForOrigin(reason, automatic, basalOrigin: null, "openaps://AndroidAPS");
@@ -1395,13 +1397,47 @@ public class TreatmentDecomposerTests : IDisposable
     [Theory]
     [InlineData("PUMP_SUSPEND", V4Models.TempBasalOrigin.Suspended)]
     [InlineData("EMULATED_PUMP_SUSPEND", V4Models.TempBasalOrigin.Suspended)]
+    [InlineData("FAKE_EXTENDED", V4Models.TempBasalOrigin.ExtendedBolus)]
+    [InlineData("SUPERBOLUS", V4Models.TempBasalOrigin.Superbolus)]
     [InlineData("NORMAL", V4Models.TempBasalOrigin.Algorithm)]
-    public void MapToTempBasal_AapsTypeNamesItsSuspends(string type, V4Models.TempBasalOrigin expected)
+    public void MapToTempBasal_AapsTypeNamesItsOrigin(string type, V4Models.TempBasalOrigin expected)
     {
         var treatment = TempBasalForOrigin(reason: null, automatic: null, basalOrigin: null, "openaps://AndroidAPS");
         treatment.BolusType = type;
 
         TreatmentDecomposer.MapToTempBasal(treatment, correlationId: null).Origin.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("NORMAL")]
+    [InlineData("PUMP_SUSPEND")]
+    [InlineData("EMULATED_PUMP_SUSPEND")]
+    [InlineData("FAKE_EXTENDED")]
+    [InlineData("SUPERBOLUS")]
+    public void MapToTempBasal_ServesTheUploadedAapsTypeBackWhateverOriginItGave(string type)
+    {
+        var upload = TempBasalForOrigin(reason: null, automatic: null, basalOrigin: null, "openaps://AndroidAPS");
+        upload.BolusType = type;
+
+        var record = TreatmentDecomposer.MapToTempBasal(upload, correlationId: null);
+        record.AdditionalProperties = JsonSerializer.Deserialize<Dictionary<string, object?>>(
+            JsonSerializer.Serialize(record.AdditionalProperties));
+
+        Nocturne.Infrastructure.Data.Mappers.TempBasalToTreatmentMapper.ToTreatment(record).BolusType.Should().Be(type);
+    }
+
+    [Fact]
+    public void MapToTempBasal_AnOriginAnEditReportsOutranksTheAapsType()
+    {
+        var edit = TempBasalForOrigin(reason: null, automatic: null, basalOrigin: null, "openaps://AndroidAPS");
+        edit.BolusType = "FAKE_EXTENDED";
+        edit.AdditionalProperties = new Dictionary<string, object>
+        {
+            [V4Models.TempBasalOriginProvenance.OriginField] = nameof(V4Models.TempBasalOrigin.Manual),
+            [V4Models.TempBasalOriginProvenance.EvidenceField] = nameof(V4Models.TempBasalOriginEvidence.Reported),
+        };
+
+        TreatmentDecomposer.MapToTempBasal(edit, correlationId: null).Origin.Should().Be(V4Models.TempBasalOrigin.Manual);
     }
 
     [Fact]

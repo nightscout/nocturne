@@ -1926,8 +1926,10 @@ public class ChartDataServiceTests
     {
         [Theory]
         [InlineData(TempBasalOrigin.Manual, 1)]
+        [InlineData(TempBasalOrigin.ExtendedBolus, 1)]
+        [InlineData(TempBasalOrigin.Superbolus, 1)]
         [InlineData(TempBasalOrigin.Algorithm, 0)]
-        public void Only_a_manual_temp_draws_a_temp_basal_band(TempBasalOrigin origin, int bands)
+        public void Only_a_temp_the_user_runs_draws_a_temp_basal_band(TempBasalOrigin origin, int bands)
         {
             var tempBasal = new TempBasal
             {
