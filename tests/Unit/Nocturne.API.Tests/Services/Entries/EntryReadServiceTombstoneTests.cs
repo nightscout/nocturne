@@ -83,7 +83,10 @@ public class EntryReadServiceTombstoneTests
     {
         var reading = new SensorGlucose
         {
-            Id = Guid.NewGuid(), CorrelationId = Guid.NewGuid(), Mgdl = 40, Quality = SensorGlucoseQuality.Invalid,
+            Id = Guid.NewGuid(),
+            CorrelationId = Guid.NewGuid(),
+            Mgdl = 40,
+            Quality = SensorGlucoseQuality.Invalid,
         };
         _sgRepo.Setup(r => r.GetByLegacyIdAsync("e1", It.IsAny<CancellationToken>())).ReturnsAsync(reading);
 

@@ -9,6 +9,7 @@ using Nocturne.Core.Models.Projections;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities.V4;
 namespace Nocturne.API.Services.Entries;
 
 /// <summary>
@@ -47,9 +48,6 @@ internal class EntryReadService : IEntryStore
     /// only be applied after projection and therefore defeat limit pushdown.
     /// </summary>
     private const int MaxFilterFetch = 100_000;
-
-    /// <summary>The table a <see cref="StoredTombstone"/> of a sensor glucose reading names.</summary>
-    private const string SensorGlucoseTable = "sensor_glucose";
 
     /// <summary>
     /// Widest time span one batch duplicate query may cover, whatever the batch asks for.
@@ -226,8 +224,9 @@ internal class EntryReadService : IEntryStore
     /// <remarks>
     /// A uuid-shaped id is also looked up in the ObjectId form an older v1 POST served it as, as
     /// <see cref="GetStoredByIdAsync"/> looks it up. A live untrusted sgv is named as one the system
-    /// deleted, since the legacy reads serve it as deleted (<see cref="GetByIdAsync"/>). A delete of it
-    /// still finds it live (<see cref="GetStoredByIdAsync"/>), so only an erase acts on that entry.
+    /// deleted, since the legacy reads serve it as deleted (<see cref="GetByIdAsync"/>). A delete never
+    /// reaches that name: it deletes the live reading first, and the tombstone writes act only on rows
+    /// already deleted.
     /// </remarks>
     public async Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default)
     {
@@ -241,7 +240,7 @@ internal class EntryReadService : IEntryStore
         }
 
         if (await GetStoredByIdAsync(id, ct) is SensorGlucose withheld && !withheld.IsTrusted())
-            found.Add(new StoredTombstone(SensorGlucoseTable, withheld.Id, withheld.CorrelationId, DeletedByUser: false));
+            found.Add(new StoredTombstone(SensorGlucoseEntity.TableName, withheld.Id, withheld.CorrelationId, DeletedByUser: false));
 
         return [.. found.DistinctBy(t => (t.Table, t.Id))];
     }

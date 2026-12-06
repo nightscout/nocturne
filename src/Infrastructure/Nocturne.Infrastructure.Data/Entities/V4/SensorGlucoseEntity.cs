@@ -10,9 +10,12 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// PostgreSQL entity for continuous glucose monitor (CGM) readings
 /// Maps to Nocturne.Core.Models.V4.SensorGlucose
 /// </summary>
-[Table("sensor_glucose")]
+[Table(TableName)]
 public class SensorGlucoseEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceAttributedEntity, IDuplicateFlagged, IWriteBackTracked, IUpstreamFingerprinted
 {
+    /// <summary>The table's name, as a <see cref="Nocturne.Core.Models.StoredTombstone"/> names it.</summary>
+    public const string TableName = "sensor_glucose";
+
     /// <inheritdoc />
     [AuditIgnored]
     [Column("upstream_fingerprint")]

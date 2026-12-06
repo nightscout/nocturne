@@ -8,8 +8,8 @@ namespace Nocturne.Core.Models.V4;
 /// <remarks>
 /// <c>null</c> means the uploader did not report one, and the reading is used as before. The vendor's
 /// own state is kept beside it in <see cref="SensorGlucose.SensorStatus"/>. <see cref="Invalid"/>
-/// readings are stored and returned on v4, marked, but statistics, alerts and the v1/v3 reads leave
-/// them out (<see cref="SensorGlucoseQualityRules"/>).
+/// readings are stored and returned on v4, marked; statistics and the v1/v3 reads leave them out, and
+/// alerts read them as readings with no value (<see cref="SensorGlucoseQualityRules"/>).
 /// </remarks>
 [JsonConverter(typeof(JsonStringEnumConverter<SensorGlucoseQuality>))]
 public enum SensorGlucoseQuality
@@ -39,7 +39,7 @@ public static class SensorGlucoseQualityRules
 {
     /// <summary>
     /// False for <see cref="SensorGlucoseQuality.Invalid"/>: the sensor itself said the value is not
-    /// glucose. A reader that cannot show the flag (v1/v3, a clock face) never sees the reading.
+    /// glucose. The v1/v3 reads, which cannot show the flag, never serve an untrusted reading.
     /// </summary>
     public static bool IsTrusted(this SensorGlucose reading) =>
         reading.Quality != SensorGlucoseQuality.Invalid;

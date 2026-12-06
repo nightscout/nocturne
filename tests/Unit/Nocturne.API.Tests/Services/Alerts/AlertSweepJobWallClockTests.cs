@@ -144,7 +144,9 @@ public class AlertSweepJobWallClockTests
         for (var minutes = 5; minutes <= 20; minutes += 5)
             fixture.Readings.Add(new SensorGlucose
             {
-                Timestamp = T0.AddMinutes(minutes), Mgdl = 50, Quality = SensorGlucoseQuality.Invalid,
+                Timestamp = T0.AddMinutes(minutes),
+                Mgdl = 50,
+                Quality = SensorGlucoseQuality.Invalid,
             });
         fixture.LastReadingAt = T0.AddMinutes(20);
 

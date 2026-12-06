@@ -105,7 +105,6 @@ public class StatisticsController : ControllerBase
         StatisticsService.UntilMills(endUtc, _timeProvider.GetUtcNow());
 
     /// <summary>
-    /// <summary>
     /// Calculate basic glucose statistics from provided glucose values
     /// </summary>
     /// <param name="values">Array of glucose values in mg/dL</param>

@@ -121,8 +121,9 @@ public interface ISensorGlucoseRepository
         GlucoseStreams streams, CancellationToken ct = default);
 
     /// <summary>
-    /// The visible readings in [<paramref name="from"/>, <paramref name="to"/>] of every stream, counted
-    /// per registered device, a null device counting the unattributed ones.
+    /// The visible readings in [<paramref name="from"/>, <paramref name="to"/>] of every stream that
+    /// statistics use (<see cref="SensorGlucoseQualityRules.CountsInStatistics"/>), counted per registered
+    /// device, a null device counting the unattributed ones.
     /// </summary>
     Task<IReadOnlyList<(Guid? PatientDeviceId, int Count)>> CountByPatientDeviceAsync(
         DateTime from, DateTime to, Guid? patientDeviceId = null, CancellationToken ct = default);

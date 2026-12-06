@@ -695,7 +695,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         DateTime from, DateTime to, Guid? patientDeviceId = null, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var query = ctx.SensorGlucose.AsNoTracking().ExcludeDuplicates()
+        var query = ctx.SensorGlucose.AsNoTracking().ExcludeDuplicates().CountedInStatistics()
             .Where(e => e.Timestamp >= from && e.Timestamp <= to);
         if (patientDeviceId is { } deviceId)
             query = query.Where(e => e.PatientDeviceId == deviceId);
