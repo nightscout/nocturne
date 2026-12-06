@@ -112,7 +112,7 @@ public class SensorGlucoseEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDevi
     /// The vendor's raw state behind <see cref="Quality"/>. Null when not reported.
     /// </summary>
     [Column("sensor_status")]
-    [MaxLength(64)]
+    [MaxLength(ColumnLengths.SensorGlucose.SensorStatus)]
     public string? SensorStatus { get; set; }
 
     /// <summary>

@@ -65,8 +65,7 @@ public static class SensorGlucoseMapper
     internal static GlucoseDirection? ParseDirection(string? direction) =>
         Enum.TryParse<GlucoseDirection>(direction, out var parsed) ? parsed : null;
 
-    internal static SensorGlucoseQuality? ParseQuality(string? quality) =>
-        Enum.TryParse<SensorGlucoseQuality>(quality, out var parsed) ? parsed : null;
+    internal static SensorGlucoseQuality? ParseQuality(string? quality) => SensorGlucoseWireFields.ParseQuality(quality);
 
     /// <summary>
     /// Update existing entity with data from domain model

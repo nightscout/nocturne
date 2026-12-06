@@ -575,6 +575,42 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
     }
 
     [Fact]
+    public async Task PostThenRead_FlaggedSgv_ServesQualityAndSensorStatusAsSentOnEveryRead()
+    {
+        var payload = new
+        {
+            date = 1768563315863L,
+            device = "xDrip-DexcomG7",
+            sgv = 100,
+            type = "sgv",
+            quality = "uncertain",
+            sensorStatus = "G7:info14",
+        };
+
+        var posted = await PostJsonAsync("/api/v1/entries", payload);
+        posted.EnsureSuccessStatusCode();
+        using var body = JsonDocument.Parse(await posted.Content.ReadAsStringAsync());
+        var id = body.RootElement[0].GetProperty("_id").GetString();
+
+        var reads = new[]
+        {
+            Single(await Client.GetStringAsync($"/api/v1/entries/{id}")),
+            Single(await Client.GetStringAsync("/api/v1/entries")),
+            Single(await Client.GetStringAsync("/api/v1/entries/current")),
+            JsonNode.Parse(await Client.GetStringAsync("/api/v3/entries"))!["result"]!.AsArray().Single()!,
+            JsonNode.Parse(await Client.GetStringAsync($"/api/v3/entries/{id}"))!["result"]!,
+        };
+
+        reads.Should().AllSatisfy(read =>
+        {
+            read["quality"]!.GetValue<string>().Should().Be("uncertain");
+            read["sensorStatus"]!.GetValue<string>().Should().Be("G7:info14");
+        });
+
+        static JsonNode Single(string json) => JsonNode.Parse(json)!.AsArray().Single()!;
+    }
+
+    [Fact]
     public async Task PostEntries_Batch_ReturnsCreatedResponseShape()
     {
         var payload = new[]

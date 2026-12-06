@@ -53,7 +53,7 @@ public class EntryResponseQualityTests
     }
 
     [Fact]
-    public void V1_ReadsAnExtraKeyThatArrivedAsJson()
+    public void V1_ServesTheKeysAnUploadCarried()
     {
         var entry = JsonSerializer.Deserialize<Entry>(
             """{"type":"sgv","sgv":140,"date":1794833191967,"quality":"Uncertain","sensorStatus":"L3:notActionable"}""")!;

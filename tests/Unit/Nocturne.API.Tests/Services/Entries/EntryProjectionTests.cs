@@ -26,7 +26,7 @@ public class EntryProjectionTests
     }
 
     [Fact]
-    public void FromSensorGlucose_WritesQualityAsExtraKeys()
+    public void FromSensorGlucose_ServesQualityAndSensorStatus()
     {
         var sg = CreateSensorGlucose();
         sg.Quality = SensorGlucoseQuality.Valid;
@@ -34,15 +34,17 @@ public class EntryProjectionTests
 
         var entry = EntryProjection.FromSensorGlucose(sg);
 
-        entry.AdditionalProperties.Should().Contain("quality", "Valid")
-            .And.Contain("sensorStatus", "G7:info14");
+        entry.Quality.Should().Be("Valid");
+        entry.SensorStatus.Should().Be("G7:info14");
     }
 
     [Fact]
-    public void FromSensorGlucose_WithoutQuality_AddsNoExtraKeys()
+    public void FromSensorGlucose_WithoutQuality_ServesNeither()
     {
         var entry = EntryProjection.FromSensorGlucose(CreateSensorGlucose());
 
+        entry.Quality.Should().BeNull();
+        entry.SensorStatus.Should().BeNull();
         entry.AdditionalProperties.Should().BeNullOrEmpty();
     }
 
