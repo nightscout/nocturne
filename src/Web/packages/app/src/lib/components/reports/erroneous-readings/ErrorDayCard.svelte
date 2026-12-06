@@ -11,7 +11,7 @@
   import ReportGlucoseChart from "#lib/components/reports/ReportGlucoseChart.svelte";
   import { BgCheckMarkers } from "@nocturne/charts";
   import EpisodeBands from "./EpisodeBands.svelte";
-  import { daySummary } from "./days";
+  import { daySummary } from "./days.svelte";
   import { minutes } from "./format";
 
   interface Props {

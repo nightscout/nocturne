@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ErroneousEpisodeKind, type ErroneousReadingEpisode } from "#lib/api/index.js";
-import { daySummary } from "./days";
+import { daySummary } from "./days.svelte";
 
 const readings = (invalid: number): ErroneousReadingEpisode => ({
   kind: ErroneousEpisodeKind.Readings,
