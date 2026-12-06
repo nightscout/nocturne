@@ -543,6 +543,16 @@ describe("hooks — the wrapped host", () => {
       "/auth/handoff?code=guest-secret-1&next=%2F",
       "/auth/handoff?code={code}&next=%2F",
     ],
+    [
+      "/auth/login?returnUrl=%2Fclock%2Fconfig%2Fface-secret-1",
+      "/auth/login?returnUrl=%2Fclock%2Fconfig%2F%7Bid%7D",
+    ],
+    [
+      "/_app/remote/abc/getInviteInfo?payload=c2VjcmV0LTE",
+      "/_app/remote/abc/getInviteInfo?payload={payload}",
+    ],
+    ["/join?%E0=1&token=secret-1", "/join?%E0=1&token={token}"],
+    ["/join?token=%E0secret-1", "/join?token={token}"],
   ])(
     "takes the credential of %s out of the URL on the root trace span",
     async (path, redacted) => {
@@ -565,6 +575,26 @@ describe("hooks — the wrapped host", () => {
       expect(JSON.stringify(setAttribute.mock.calls)).not.toContain("secret-1");
     }
   );
+
+  it("serves a request with a malformed escape in its query and traces nothing for it", async () => {
+    getStatus.mockResolvedValue(ready);
+    const setAttribute = vi.fn();
+    const event = Object.assign(
+      requestEvent(freshHost(), "/dashboard?%E0=1", signedIn),
+      {
+        tracing: {
+          enabled: true,
+          root: { setAttribute },
+          current: { setAttribute },
+        },
+      }
+    );
+
+    const { response } = await run(event);
+
+    expect(response.status).toBe(200);
+    expect(setAttribute).not.toHaveBeenCalled();
+  });
 
   it("serves the public route and the public prefix on no other host", async () => {
     getStatus.mockResolvedValue(ready);

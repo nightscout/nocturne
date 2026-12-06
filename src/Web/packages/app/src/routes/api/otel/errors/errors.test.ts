@@ -164,6 +164,31 @@ describe("POST /api/otel/errors", () => {
     );
   });
 
+  it("stores a route only when it is made of route id characters", async () => {
+    const stored = async (route: string) => {
+      startSpan.mockClear();
+      await post(request(JSON.stringify({ ...REPORT, route })));
+      return startSpan.mock.calls[0][1].attributes["error.route"];
+    };
+
+    expect(await stored("/(authenticated)/settings/[[tab=name]]/a_b-c.d")).toBe(
+      "/(authenticated)/settings/[[tab=name]]/a_b-c.d"
+    );
+    expect(await stored("/clock/8f14e45f-ceea-4a7a-9d6b-7f3b2f0c1a11")).toBe(
+      "/clock/8f14e45f-ceea-4a7a-9d6b-7f3b2f0c1a11"
+    );
+    for (const refused of [
+      "/clock/abc?token=x",
+      "/clock/%66ace",
+      "/clock/a:b",
+      "/clock/a b",
+      "clock/abc",
+      "https://acme.nocturne.run/clock/abc",
+    ]) {
+      expect(await stored(refused), refused).toBe("");
+    }
+  });
+
   it("stores no URL an old client sends, nor a route that is not a route id", async () => {
     const { route: _route, ...withoutRoute } = REPORT;
     await post(

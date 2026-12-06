@@ -11,6 +11,7 @@ const UUID_RE =
 const MAX_FIELD_LENGTH = 4096;
 const MAX_BODY_BYTES = 16_384;
 const MAX_ROUTE_LENGTH = 256;
+const ROUTE_ID = /^\/[\w()[\]=.\-/]*$/;
 
 /**
  * Clamps a reported field to a fixed length before it reaches a span attribute.
@@ -29,9 +30,7 @@ const clampField = (value: unknown): string =>
  */
 function routeId(value: unknown): string {
   const route = clampField(value);
-  return route.startsWith("/") && !route.includes("?")
-    ? route.slice(0, MAX_ROUTE_LENGTH)
-    : "";
+  return ROUTE_ID.test(route) ? route.slice(0, MAX_ROUTE_LENGTH) : "";
 }
 
 /** The browser's `report-uri` body: one object under `csp-report`. */

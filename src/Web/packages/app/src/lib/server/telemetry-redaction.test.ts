@@ -114,6 +114,60 @@ describe("redactCapabilityTarget on a credential query", () => {
     );
   });
 
+  it("replaces claim and state, which carry a chat link", () => {
+    expect(
+      redactCapabilityTarget("/auth/bot/discord/finalize?claim=abc123")
+    ).toBe("/auth/bot/discord/finalize?claim={claim}");
+    expect(redactCapabilityTarget("/auth/bot/authorize?state=abc123")).toBe(
+      "/auth/bot/authorize?state={state}"
+    );
+  });
+
+  it("replaces the payload of a remote function and no other parameter of it", () => {
+    expect(
+      redactCapabilityTarget(
+        "/_app/remote/abc/getInviteInfo?payload=Wzoic2VjcmV0Il0&x=1"
+      )
+    ).toBe("/_app/remote/abc/getInviteInfo?payload={payload}&x=1");
+    expect(redactCapabilityTarget("/dashboard?payload=abc")).toBeUndefined();
+  });
+
+  it("redacts a capability nested in a return address and writes it back encoded", () => {
+    expect(
+      redactCapabilityTarget(
+        "/auth/login?returnUrl=%2Fclock%2Fconfig%2Fface-secret-1"
+      )
+    ).toBe(`/auth/login?returnUrl=${encodeURIComponent("/clock/config/{id}")}`);
+    expect(
+      redactCapabilityTarget("/auth/login?returnUrl=%2Fjoin%3Ftoken%3Dabc123")
+    ).toBe(
+      `/auth/login?returnUrl=${encodeURIComponent("/join?token={token}")}`
+    );
+    expect(
+      redactCapabilityTarget(
+        "/x?redirect=%2Fguest%2Fsecret&next=%2Fclock%2Fsecret"
+      )
+    ).toBe(
+      `/x?redirect=${encodeURIComponent("/guest/{code}")}&next=${encodeURIComponent("/clock/{id}")}`
+    );
+    expect(
+      redactCapabilityTarget("/auth/login?returnUrl=%2Fdashboard")
+    ).toBeUndefined();
+  });
+
+  it("replaces a return address that cannot be decoded, and does not throw on a malformed escape elsewhere", () => {
+    expect(redactCapabilityTarget("/auth/login?returnUrl=%E0")).toBe(
+      "/auth/login?returnUrl={returnUrl}"
+    );
+    expect(redactCapabilityTarget("/dashboard?%E0=1")).toBeUndefined();
+    expect(redactCapabilityTarget("/dashboard?%E0=1&token=abc")).toBe(
+      "/dashboard?%E0=1&token={token}"
+    );
+    expect(redactCapabilityTarget("/join?token=%E0")).toBe(
+      "/join?token={token}"
+    );
+  });
+
   it("redacts the path and the query together", () => {
     expect(redactCapabilityTarget("/clock/face-secret-1?token=abc123")).toBe(
       "/clock/{id}?token={token}"
@@ -126,6 +180,65 @@ describe("redactCapabilityTarget on a credential query", () => {
     ).toBeUndefined();
     expect(redactCapabilityTarget("/join?token=&code")).toBeUndefined();
     expect(redactCapabilityTarget("/dashboard?days=7")).toBeUndefined();
+  });
+});
+
+describe("redactCapabilityPath on the API's credential routes", () => {
+  it.each([
+    [
+      "/api/v4/member-invites/noc_secret/info",
+      "/api/v4/member-invites/{token}/info",
+    ],
+    [
+      "/api/v4/member-invites/noc_secret/accept",
+      "/api/v4/member-invites/{token}/accept",
+    ],
+    ["/api/v4/alert-invites/noc_secret", "/api/v4/alert-invites/{token}"],
+    [
+      "/api/v4/alert-invites/noc_secret/redeem",
+      "/api/v4/alert-invites/{token}/redeem",
+    ],
+    [
+      "/api/v4/tenant-invites/noc_secret/info",
+      "/api/v4/tenant-invites/{token}/info",
+    ],
+    ["/api/v4/me/teams/invites/noc_secret", "/api/v4/me/teams/invites/{token}"],
+    [
+      "/api/v4/me/teams/staff-invites/noc_secret/accept",
+      "/api/v4/me/teams/staff-invites/{token}/accept",
+    ],
+    [
+      "/api/v4/me/teams/access-links/noc_secret/approve",
+      "/api/v4/me/teams/access-links/{token}/approve",
+    ],
+    [
+      "/api/v4/chat-identity/links/pending/noc_secret",
+      "/api/v4/chat-identity/links/pending/{token}",
+    ],
+    [
+      "/api/v2/authorization/request/noc_secret",
+      "/api/v2/authorization/request/{accessToken}",
+    ],
+  ])("replaces the credential of %s", (path, redacted) => {
+    expect(redactCapabilityPath(path)).toBe(redacted);
+  });
+
+  it("leaves the literal routes beside a credential alone", () => {
+    for (const path of [
+      "/api/v4/member-invites",
+      "/api/v4/member-invites/members",
+      "/api/v4/member-invites/team-access",
+      "/api/v4/member-invites/team-staff-blocks",
+      "/api/v4/clockfaces",
+      "/api/v4/clockfaces/starter",
+      "/api/v4/clockfaces/parts",
+      "/api/v4/clockfaces/preview/data",
+      "/api/v4/me/teams/invites",
+      "/api/v4/me/teams/7d3f0a52-0000-4000-8000-000000000000/invites",
+      "/clock/config",
+    ]) {
+      expect(redactCapabilityPath(path), path).toBeUndefined();
+    }
   });
 });
 
@@ -191,7 +304,25 @@ describe("span attributes", () => {
       "http.target": "/guest/{code}?token={token}",
       "http.url": "http://dev.nocturne.run/guest/{code}?token={token}",
       "url.path": "/guest/{code}",
+      "url.query": "token={token}",
     });
+  });
+
+  it("replace the query attribute of an outgoing call, which undici sets with its question mark", () => {
+    const attributes = clientSpanAttributes(
+      "http://nocturne-api:8080",
+      "/api/oauth/device-info?user_code=ABCD-EFGH"
+    );
+    expect(attributes).toEqual({
+      "url.full":
+        "http://nocturne-api:8080/api/oauth/device-info?user_code={user_code}",
+      "url.path": "/api/oauth/device-info",
+      "http.url":
+        "http://nocturne-api:8080/api/oauth/device-info?user_code={user_code}",
+      "http.target": "/api/oauth/device-info?user_code={user_code}",
+      "url.query": "?user_code={user_code}",
+    });
+    expect(JSON.stringify(attributes)).not.toContain("ABCD-EFGH");
   });
 
   it("change nothing for a request that holds no token", () => {

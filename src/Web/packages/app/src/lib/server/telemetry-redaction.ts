@@ -24,19 +24,51 @@ type RouteSegment =
 const wrappedLinkSegment = WRAPPED_LINK_ROUTE.slice(1);
 const wrappedApiSegments = WRAPPED_PUBLIC_API_PREFIX.split("/").filter(Boolean);
 
+const id = { placeholder: "{id}" };
+const token = { placeholder: "{token}" };
+
+/**
+ * A credential in the position of a literal sibling route, which the API
+ * defines beside it.
+ */
+const credentialExcept = (placeholder: string, ...literals: string[]) => ({
+  placeholder,
+  holds: (value: string) => !literals.includes(value.toLowerCase()),
+});
+
 /**
  * Every route whose path holds a credential, as the segments it starts with,
- * first match wins. A page path is matched by the token's shape in either case,
- * since the API reads a token in either case; every segment after the API's
- * public prefix is a token, whatever its shape.
+ * first match wins: the web app's pages, and the API routes the web server
+ * calls or proxies that the API marks with `CredentialRouteValue`. A page path
+ * is matched by the token's shape in either case, since the API reads a token
+ * in either case; every segment after the API's public prefix is a token,
+ * whatever its shape.
  */
 const CAPABILITY_ROUTES: readonly (readonly RouteSegment[])[] = [
-  ["clock", "config", { placeholder: "{id}" }],
-  ["clock", { placeholder: "{id}" }],
+  ["clock", "config", id],
+  ["clock", credentialExcept("{id}", "config")],
   ["guest", { placeholder: "{code}" }],
-  [wrappedLinkSegment, { placeholder: "{token}" }],
-  [...wrappedApiSegments, { placeholder: "{token}" }],
-  ["api", "v4", "clockfaces", { placeholder: "{id}" }],
+  [wrappedLinkSegment, token],
+  [...wrappedApiSegments, token],
+  [
+    "api",
+    "v4",
+    "clockfaces",
+    credentialExcept("{id}", "starter", "parts", "preview"),
+  ],
+  [
+    "api",
+    "v4",
+    "member-invites",
+    credentialExcept("{token}", "members", "team-access", "team-staff-blocks"),
+  ],
+  ["api", "v4", "me", "teams", "invites", token],
+  ["api", "v4", "me", "teams", "staff-invites", token],
+  ["api", "v4", "me", "teams", "access-links", token],
+  ["api", "v4", "tenant-invites", token],
+  ["api", "v4", "alert-invites", token],
+  ["api", "v4", "chat-identity", "links", "pending", token],
+  ["api", "v2", "authorization", "request", { placeholder: "{accessToken}" }],
   [
     {
       placeholder: "{token}",
@@ -45,7 +77,32 @@ const CAPABILITY_ROUTES: readonly (readonly RouteSegment[])[] = [
   ],
 ];
 
-const CREDENTIAL_QUERY_PARAMETERS = new Set(["token", "code", "user_code"]);
+/**
+ * The lowercase names of the query parameters that are a credential; a value
+ * becomes the name in braces.
+ */
+const CREDENTIAL_QUERY_PARAMETERS = new Set([
+  "token",
+  "code",
+  "user_code",
+  "claim",
+  "state",
+]);
+
+/**
+ * A query parameter holding the address of a page to return to, which can
+ * itself hold a capability link: its value is decoded, redacted as a target and
+ * written back encoded.
+ */
+const RETURN_ADDRESS_PARAMETERS = new Map<string, string>(
+  ["returnUrl", "redirect", "next"].map((name): [string, string] => [
+    name.toLowerCase(),
+    name,
+  ])
+);
+
+const REMOTE_FUNCTION_PREFIX = "/_app/remote/";
+const REMOTE_PAYLOAD_PARAMETER = "payload";
 
 /**
  * `pathname` with its credential segment replaced, or undefined when it holds
@@ -77,21 +134,50 @@ export function redactCapabilityPath(pathname: string): string | undefined {
     .join("/");
 }
 
-function redactCapabilityQuery(query: string): string | undefined {
+/**
+ * A remote function's argument travels in the `payload` parameter of its own
+ * path, opaque to a reader of the trace and able to hold a capability, so it is
+ * always replaced.
+ */
+function redactCapabilityQuery(
+  query: string,
+  path: string
+): string | undefined {
+  const remote = path.startsWith(REMOTE_FUNCTION_PREFIX);
   let changed = false;
   const pairs = query.split("&").map((pair) => {
     const equals = pair.indexOf("=");
     if (equals < 0 || equals === pair.length - 1) return pair;
-    let name = pair.slice(0, equals);
+    let name: string;
     try {
-      name = decodeURIComponent(name.replaceAll("+", " "));
+      name = decodeURIComponent(
+        pair.slice(0, equals).replaceAll("+", " ")
+      ).toLowerCase();
     } catch {
       return pair;
     }
-    name = name.toLowerCase();
-    if (!CREDENTIAL_QUERY_PARAMETERS.has(name)) return pair;
+    const key = pair.slice(0, equals);
+    const value = pair.slice(equals + 1);
+    if (
+      CREDENTIAL_QUERY_PARAMETERS.has(name) ||
+      (remote && name === REMOTE_PAYLOAD_PARAMETER)
+    ) {
+      changed = true;
+      return `${key}={${name}}`;
+    }
+    const returnAddress = RETURN_ADDRESS_PARAMETERS.get(name);
+    if (returnAddress === undefined) return pair;
+    let address: string;
+    try {
+      address = decodeURIComponent(value.replaceAll("+", " "));
+    } catch {
+      changed = true;
+      return `${key}={${returnAddress}}`;
+    }
+    const redacted = redactCapabilityTarget(address);
+    if (redacted === undefined) return pair;
     changed = true;
-    return `${pair.slice(0, equals)}={${name}}`;
+    return `${key}=${encodeURIComponent(redacted)}`;
   });
   return changed ? pairs.join("&") : undefined;
 }
@@ -105,7 +191,9 @@ export function redactCapabilityTarget(target: string): string | undefined {
   const path = query < 0 ? target : target.slice(0, query);
   const redactedPath = redactCapabilityPath(path);
   const redactedQuery =
-    query < 0 ? undefined : redactCapabilityQuery(target.slice(query + 1));
+    query < 0
+      ? undefined
+      : redactCapabilityQuery(target.slice(query + 1), path);
   if (redactedPath === undefined && redactedQuery === undefined)
     return undefined;
   return (
@@ -132,9 +220,10 @@ export function redactCapabilityUrl(href: string): string | undefined {
 /**
  * The attributes that replace the URL attributes of the http instrumentation's
  * span for an incoming request to `target` (the request line's path and query)
- * on `host`, in both the old and the stable conventions; empty when the target
- * holds no credential. They are applied when the span starts, so the token is
- * never set on it.
+ * on `host`, in both the old and the stable conventions (`url.query` without
+ * its `?`, as the instrumentation sets it); empty when the target holds no
+ * credential. They are applied when the span starts, so the token is never set
+ * on it.
  */
 export function incomingSpanAttributes(
   target: string | undefined,
@@ -148,13 +237,15 @@ export function incomingSpanAttributes(
     "http.target": redacted,
     "http.url": `http://${host ?? "localhost"}${redacted}`,
     "url.path": query < 0 ? redacted : redacted.slice(0, query),
+    ...(query < 0 ? {} : { "url.query": redacted.slice(query + 1) }),
   };
 }
 
 /**
  * The attributes that replace the URL attributes of a client span for an
  * outgoing request to `path` at `origin` (undici's `fetch`, or Node's http
- * client), in both conventions; empty when the path holds no credential.
+ * client), in both conventions (`url.query` with its `?`, as undici sets it);
+ * empty when the path holds no credential.
  */
 export function clientSpanAttributes(
   origin: string,
@@ -170,12 +261,14 @@ export function clientSpanAttributes(
     "url.path": query < 0 ? redacted : redacted.slice(0, query),
     "http.url": full,
     "http.target": redacted,
+    ...(query < 0 ? {} : { "url.query": redacted.slice(query) }),
   };
 }
 
 /**
- * The options of `getNodeAutoInstrumentations` that redact the token from the
- * http and undici instrumentations' spans, as they start.
+ * The options of `getNodeAutoInstrumentations` that redact every capability
+ * link (a path credential, a credential query value) from the http and undici
+ * instrumentations' spans, as they start.
  */
 export const tokenRedactingInstrumentations = {
   "@opentelemetry/instrumentation-http": {
