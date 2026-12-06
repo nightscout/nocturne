@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Connectors;
+using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Core.Contracts.Connectors;
@@ -72,7 +73,7 @@ public class ConnectorAddressBackfillJobTests : IDisposable
         configuration.GetProperty("url").GetString().Should().Be("mine.example/…");
         configuration.GetProperty("realtimeUrl").GetString().Should().Be("live.example:8443");
         configuration.GetProperty("maxCount").GetInt32().Should().Be(7);
-        ConnectorAddressStore.Ciphertexts(row.EncryptedAddressesJson).Should().BeEquivalentTo(new Dictionary<string, string>
+        SecretMap.Parse(row.EncryptedAddressesJson).Should().BeEquivalentTo(new Dictionary<string, string>
         {
             ["url"] = MarkingSecrets.Mark + Url,
             ["realtimeUrl"] = MarkingSecrets.Mark + RealtimeUrl,
@@ -157,14 +158,25 @@ public class ConnectorAddressBackfillJobTests : IDisposable
     }
 
     [Fact]
-    public async Task It_seals_only_the_row_it_read()
+    public async Task A_row_turned_on_between_the_read_and_the_write_is_left_and_sealed_when_the_job_comes_due_again()
     {
-        var stored = JsonSerializer.Serialize(new { url = Url });
-        await SeedAsync("nightscout", stored);
+        await SeedAsync("nightscout", JsonSerializer.Serialize(new { url = Url }));
+        _repository.BeforeSeal = () => _repository.SetActiveAsync("nightscout", true, "owner", CancellationToken.None);
 
-        (await _repository.SealAddressesAsync("nightscout", """{"url":"https://other.example"}""", "{}", "{}", CancellationToken.None))
-            .Should().BeFalse();
-        (await RowAsync("nightscout")).ConfigurationJson.Should().Be(stored);
+        var outcome = await RunAsync(new MarkingSecrets());
+
+        outcome.Should().Be(JobOutcome.Resume(null, StartedAt + ConnectorAddressBackfillJob.RetryAfter));
+        var toggled = await RowAsync("nightscout");
+        toggled.ConfigurationJson.Should().Contain(PathSecret);
+        toggled.EncryptedAddressesJson.Should().BeNull();
+
+        _repository.BeforeSeal = null;
+        (await RunAsync(new MarkingSecrets())).Should().Be(JobOutcome.Done);
+
+        var row = await RowAsync("nightscout");
+        row.ConfigurationJson.Should().NotContain(PathSecret);
+        ConnectorEnabledKey.IsEnabled(row.ConfigurationJson).Should().BeTrue();
+        SecretMap.Parse(row.EncryptedAddressesJson)["url"].Should().Be(MarkingSecrets.Mark + Url);
     }
 
     [Fact]
@@ -212,10 +224,14 @@ public class ConnectorAddressBackfillJobTests : IDisposable
     {
         public int Seals { get; private set; }
 
+        public Func<Task>? BeforeSeal { get; set; }
+
         public override async Task<bool> SealAddressesAsync(
             string connectorName, string readConfigurationJson, string configurationJson, string encryptedAddressesJson,
             CancellationToken ct)
         {
+            if (BeforeSeal is not null)
+                await BeforeSeal();
             var sealedRow = await base.SealAddressesAsync(connectorName, readConfigurationJson, configurationJson, encryptedAddressesJson, ct);
             if (sealedRow)
                 Seals++;

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Jobs;
 
@@ -12,11 +13,12 @@ namespace Nocturne.API.Services.Connectors;
 /// </summary>
 /// <remarks>
 /// A row whose addresses cannot be sealed (encryption not configured and an address holds more than
-/// its origin, or an address already stored does not decrypt) is left as it is and logged, and the
-/// job comes due again <see cref="RetryAfter"/> later, so the row is sealed without a save once the
-/// instance key is set or restored. Each row is written only while its configuration is still the
-/// one read (<see cref="IConnectorConfigurationRepository.SealAddressesAsync"/>): a save meanwhile
-/// has sealed it already.
+/// its origin, or an address already stored does not decrypt) is left as it is and logged. A row
+/// whose configuration changed between this run's read and its write (a save, or the connector
+/// turned on or off) is not written
+/// (<see cref="IConnectorConfigurationRepository.SealAddressesAsync"/>) and counts as left too. While
+/// any row is left, the job comes due again <see cref="RetryAfter"/> later, so the row is sealed
+/// without a save once it can be.
 /// </remarks>
 internal sealed class ConnectorAddressBackfillJob(ILogger<ConnectorAddressBackfillJob> logger) : IScheduledJob
 {
@@ -39,12 +41,14 @@ internal sealed class ConnectorAddressBackfillJob(ILogger<ConnectorAddressBackfi
         foreach (var record in await configurations.ListAsync(ct))
         {
             var addresses = ConnectorAddresses.Of(record.ConnectorName);
-            var ciphertexts = ConnectorAddressStore.Ciphertexts(record.EncryptedAddressesJson);
+            var ciphertexts = SecretMap.Parse(record.EncryptedAddressesJson);
             using var stored = JsonDocument.Parse(record.ConfigurationJson);
             if (addresses.Named(stored).Keys.All(ciphertexts.ContainsKey))
                 continue;
 
-            if (!ConnectorAddressStore.Decrypts(encryption, record.EncryptedAddressesJson))
+            using var full = ConnectorAddressStore.Reveal(
+                encryption, record.ConfigurationJson, record.EncryptedAddressesJson, out var unreadable);
+            if (unreadable.Count > 0)
             {
                 logger.LogWarning(
                     "Left the addresses of connector {ConnectorName} of tenant {TenantId} in the configuration: a stored address does not decrypt",
@@ -57,7 +61,6 @@ internal sealed class ConnectorAddressBackfillJob(ILogger<ConnectorAddressBackfi
             string? encryptedAddressesJson;
             try
             {
-                using var full = ConnectorAddressStore.Reveal(encryption, record.ConfigurationJson, record.EncryptedAddressesJson);
                 (configurationJson, encryptedAddressesJson) = ConnectorAddressStore.Seal(encryption, addresses, full);
             }
             catch (SecretEncryptionNotConfiguredException)
@@ -69,10 +72,14 @@ internal sealed class ConnectorAddressBackfillJob(ILogger<ConnectorAddressBackfi
                 continue;
             }
 
-            if (encryptedAddressesJson is not null
-                && await configurations.SealAddressesAsync(
+            if (encryptedAddressesJson is null)
+                continue;
+
+            if (await configurations.SealAddressesAsync(
                     record.ConnectorName, record.ConfigurationJson, configurationJson, encryptedAddressesJson, ct))
                 sealedCount++;
+            else
+                left++;
         }
 
         if (sealedCount > 0)
