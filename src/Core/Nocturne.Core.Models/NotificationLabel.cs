@@ -130,6 +130,15 @@ public enum NotificationLabel
 
     [EnumMember(Value = "dismiss"), JsonStringEnumMemberName("dismiss")]
     Dismiss,
+
+    [EnumMember(Value = "connector_reconnect_required"), JsonStringEnumMemberName("connector_reconnect_required")]
+    ConnectorReconnectRequired,
+
+    [EnumMember(Value = "connector_reconnect_soon"), JsonStringEnumMemberName("connector_reconnect_soon")]
+    ConnectorReconnectSoon,
+
+    [EnumMember(Value = "connector_open_settings"), JsonStringEnumMemberName("connector_open_settings")]
+    ConnectorOpenSettings,
 }
 
 public static class NotificationLabelExtensions

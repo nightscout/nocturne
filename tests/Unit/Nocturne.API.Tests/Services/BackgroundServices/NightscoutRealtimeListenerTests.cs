@@ -34,6 +34,7 @@ using Nocturne.Tests.Shared.Mocks;
 using SocketIOClient;
 using SocketIOClient.Common;
 using Xunit;
+using Nocturne.Connectors.Core.Services;
 
 namespace Nocturne.API.Tests.Services.BackgroundServices;
 

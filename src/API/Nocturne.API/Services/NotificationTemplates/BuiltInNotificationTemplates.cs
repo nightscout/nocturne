@@ -117,6 +117,26 @@ public static class BuiltInNotificationTemplates
 
         registry.Register(new NotificationTemplate
         {
+            Type = InAppNotificationType.ConnectorReconnectRequired.ToWireString(),
+            Category = NotificationCategory.ActionRequired,
+            NamesSubject = false,
+            DefaultUrgency = NotificationUrgency.Warn,
+            Icon = "plug-zap",
+            Source = "connectors"
+        });
+
+        registry.Register(new NotificationTemplate
+        {
+            Type = InAppNotificationType.ConnectorReconnectSoon.ToWireString(),
+            Category = NotificationCategory.Reminder,
+            NamesSubject = false,
+            DefaultUrgency = NotificationUrgency.Info,
+            Icon = "plug-zap",
+            Source = "connectors"
+        });
+
+        registry.Register(new NotificationTemplate
+        {
             Type = InAppNotificationType.SharingLinkRotated.ToWireString(),
             Category = NotificationCategory.ActionRequired,
             NamesSubject = false,
