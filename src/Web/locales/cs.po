@@ -549,7 +549,6 @@ msgstr "Ověřovací kód"
 #: src/lib/components/people/PeoplePage.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
-#: src/lib/components/profile/ProfileCreateDialog.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/profile/ProfileSwitchDialog.svelte
 #: src/lib/components/reports/loop-analysis/ExerciseAdjustmentChoice.svelte
@@ -1376,7 +1375,6 @@ msgid "General"
 msgstr "Obecné"
 
 #: src/lib/components/patient/PatientClinicalForm.svelte
-#: src/lib/components/profile/ProfileCreateDialog.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/profile/+page.svelte
@@ -5046,24 +5044,20 @@ msgstr "<0/> {0} inzulin"
 #~ msgid "Delete Insulin"
 #~ msgstr "Odstranit inzulin"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Profile name is required"
-msgstr "Název profilu je povinný"
+#~ msgid "Profile name is required"
+#~ msgstr "Název profilu je povinný"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "DIA must be between 0 and 10 hours"
-msgstr "DIA musí být mezi 0 a 10 hodinami"
+#~ msgid "DIA must be between 0 and 10 hours"
+#~ msgstr "DIA musí být mezi 0 a 10 hodinami"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Carbs/hr must be between 0 and 100"
-msgstr "Sacharidy/h musí být mezi 0 a 100"
+#~ msgid "Carbs/hr must be between 0 and 100"
+#~ msgstr "Sacharidy/h musí být mezi 0 a 100"
 
 #~ msgid "<0/> Create New Profile"
 #~ msgstr "<0/> Vytvořit nový profil"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Create a new therapy profile with your insulin settings."
-msgstr "Vytvořte nový terapeutický profil s nastavením inzulinu."
+#~ msgid "Create a new therapy profile with your insulin settings."
+#~ msgstr "Vytvořte nový terapeutický profil s nastavením inzulinu."
 
 #~ msgid "Profile Name *"
 #~ msgstr "Název profilu *"
@@ -5074,21 +5068,17 @@ msgstr "Vytvořte nový terapeutický profil s nastavením inzulinu."
 #~ msgid "Blood Glucose Units"
 #~ msgstr "Jednotky glykémie"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Select units"
-msgstr "Vyberte jednotky"
+#~ msgid "Select units"
+#~ msgstr "Vyberte jednotky"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "DIA (hours)"
-msgstr "DIA (hodiny)"
+#~ msgid "DIA (hours)"
+#~ msgstr "DIA (hodiny)"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Carbs/hr (g/hr)"
-msgstr "Vstřebávání sacharidů (g/h)"
+#~ msgid "Carbs/hr (g/hr)"
+#~ msgstr "Vstřebávání sacharidů (g/h)"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Creating..."
-msgstr "Vytváření..."
+#~ msgid "Creating..."
+#~ msgstr "Vytváření..."
 
 #~ msgid "Create Profile"
 #~ msgstr "Vytvořit profil"
@@ -12091,7 +12081,6 @@ msgstr "Zobrazovat ukazatele sledování"
 #~ msgid "Configure measurement units and display formats"
 #~ msgstr ""
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Blood glucose units"
@@ -33787,21 +33776,17 @@ msgstr "Vytvořit roli"
 msgid "View role"
 msgstr "Zobrazit roli"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "<0/> Create new profile"
-msgstr "<0/> Vytvořit nový profil"
+#~ msgid "<0/> Create new profile"
+#~ msgstr "<0/> Vytvořit nový profil"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Profile name *"
-msgstr "Název profilu *"
+#~ msgid "Profile name *"
+#~ msgstr "Název profilu *"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Profile icon"
-msgstr "Ikona profilu"
+#~ msgid "Profile icon"
+#~ msgstr "Ikona profilu"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Create profile"
-msgstr "Vytvořit profil"
+#~ msgid "Create profile"
+#~ msgstr "Vytvořit profil"
 
 #. 0: editedStoreName ?? "Unknown"
 #: src/lib/components/profile/ProfileEditDialog.svelte

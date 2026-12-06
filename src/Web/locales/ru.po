@@ -549,7 +549,6 @@ msgstr ""
 #: src/lib/components/people/PeoplePage.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
-#: src/lib/components/profile/ProfileCreateDialog.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/profile/ProfileSwitchDialog.svelte
 #: src/lib/components/reports/loop-analysis/ExerciseAdjustmentChoice.svelte
@@ -1376,7 +1375,6 @@ msgid "General"
 msgstr ""
 
 #: src/lib/components/patient/PatientClinicalForm.svelte
-#: src/lib/components/profile/ProfileCreateDialog.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/profile/+page.svelte
@@ -5046,24 +5044,20 @@ msgstr ""
 #~ msgid "Delete Insulin"
 #~ msgstr ""
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Profile name is required"
-msgstr ""
+#~ msgid "Profile name is required"
+#~ msgstr ""
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "DIA must be between 0 and 10 hours"
-msgstr ""
+#~ msgid "DIA must be between 0 and 10 hours"
+#~ msgstr ""
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Carbs/hr must be between 0 and 100"
-msgstr ""
+#~ msgid "Carbs/hr must be between 0 and 100"
+#~ msgstr ""
 
 #~ msgid "<0/> Create New Profile"
 #~ msgstr ""
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Create a new therapy profile with your insulin settings."
-msgstr ""
+#~ msgid "Create a new therapy profile with your insulin settings."
+#~ msgstr ""
 
 #~ msgid "Profile Name *"
 #~ msgstr ""
@@ -5074,21 +5068,17 @@ msgstr ""
 #~ msgid "Blood Glucose Units"
 #~ msgstr ""
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Select units"
-msgstr ""
+#~ msgid "Select units"
+#~ msgstr ""
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "DIA (hours)"
-msgstr ""
+#~ msgid "DIA (hours)"
+#~ msgstr ""
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Carbs/hr (g/hr)"
-msgstr ""
+#~ msgid "Carbs/hr (g/hr)"
+#~ msgstr ""
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Creating..."
-msgstr ""
+#~ msgid "Creating..."
+#~ msgstr ""
 
 #~ msgid "Create Profile"
 #~ msgstr ""
@@ -12091,7 +12081,6 @@ msgstr ""
 #~ msgid "Configure measurement units and display formats"
 #~ msgstr ""
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Blood glucose units"
@@ -33787,21 +33776,17 @@ msgstr ""
 msgid "View role"
 msgstr ""
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "<0/> Create new profile"
-msgstr ""
+#~ msgid "<0/> Create new profile"
+#~ msgstr ""
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Profile name *"
-msgstr ""
+#~ msgid "Profile name *"
+#~ msgstr ""
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Profile icon"
-msgstr ""
+#~ msgid "Profile icon"
+#~ msgstr ""
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Create profile"
-msgstr ""
+#~ msgid "Create profile"
+#~ msgstr ""
 
 #. 0: editedStoreName ?? "Unknown"
 #: src/lib/components/profile/ProfileEditDialog.svelte

@@ -558,7 +558,6 @@ msgstr "Código de verificación"
 #: src/lib/components/people/PeoplePage.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
-#: src/lib/components/profile/ProfileCreateDialog.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/profile/ProfileSwitchDialog.svelte
 #: src/lib/components/reports/loop-analysis/ExerciseAdjustmentChoice.svelte
@@ -1393,7 +1392,6 @@ msgid "General"
 msgstr "General"
 
 #: src/lib/components/patient/PatientClinicalForm.svelte
-#: src/lib/components/profile/ProfileCreateDialog.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/profile/+page.svelte
@@ -5135,24 +5133,20 @@ msgstr "<0/> Insulina {0}"
 #~ msgid "Delete Insulin"
 #~ msgstr "Eliminar insulina"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Profile name is required"
-msgstr "El nombre del perfil es obligatorio"
+#~ msgid "Profile name is required"
+#~ msgstr "El nombre del perfil es obligatorio"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "DIA must be between 0 and 10 hours"
-msgstr "La DIA debe estar entre 0 y 10 horas"
+#~ msgid "DIA must be between 0 and 10 hours"
+#~ msgstr "La DIA debe estar entre 0 y 10 horas"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Carbs/hr must be between 0 and 100"
-msgstr "Los carbohidratos/h deben estar entre 0 y 100"
+#~ msgid "Carbs/hr must be between 0 and 100"
+#~ msgstr "Los carbohidratos/h deben estar entre 0 y 100"
 
 #~ msgid "<0/> Create New Profile"
 #~ msgstr "<0/> Crear perfil nuevo"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Create a new therapy profile with your insulin settings."
-msgstr "Crea un nuevo perfil de terapia con tus ajustes de insulina."
+#~ msgid "Create a new therapy profile with your insulin settings."
+#~ msgstr "Crea un nuevo perfil de terapia con tus ajustes de insulina."
 
 #~ msgid "Profile Name *"
 #~ msgstr "Nombre del perfil *"
@@ -5163,21 +5157,17 @@ msgstr "Crea un nuevo perfil de terapia con tus ajustes de insulina."
 #~ msgid "Blood Glucose Units"
 #~ msgstr "Unidades de glucemia"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Select units"
-msgstr "Seleccionar unidades"
+#~ msgid "Select units"
+#~ msgstr "Seleccionar unidades"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "DIA (hours)"
-msgstr "DIA (horas)"
+#~ msgid "DIA (hours)"
+#~ msgstr "DIA (horas)"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Carbs/hr (g/hr)"
-msgstr "Carbohidratos/h (g/h)"
+#~ msgid "Carbs/hr (g/hr)"
+#~ msgstr "Carbohidratos/h (g/h)"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Creating..."
-msgstr "Creando..."
+#~ msgid "Creating..."
+#~ msgstr "Creando..."
 
 #~ msgid "Create Profile"
 #~ msgstr "Crear perfil"
@@ -12321,7 +12311,6 @@ msgstr "Mostrar indicadores de seguimiento"
 #~ msgid "Configure measurement units and display formats"
 #~ msgstr ""
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Blood glucose units"
@@ -34572,21 +34561,17 @@ msgstr "Crear rol"
 msgid "View role"
 msgstr "Ver rol"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "<0/> Create new profile"
-msgstr "<0/> Crear perfil nuevo"
+#~ msgid "<0/> Create new profile"
+#~ msgstr "<0/> Crear perfil nuevo"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Profile name *"
-msgstr "Nombre del perfil *"
+#~ msgid "Profile name *"
+#~ msgstr "Nombre del perfil *"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Profile icon"
-msgstr "Icono del perfil"
+#~ msgid "Profile icon"
+#~ msgstr "Icono del perfil"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Create profile"
-msgstr "Crear perfil"
+#~ msgid "Create profile"
+#~ msgstr "Crear perfil"
 
 #. 0: editedStoreName ?? "Unknown"
 #: src/lib/components/profile/ProfileEditDialog.svelte
