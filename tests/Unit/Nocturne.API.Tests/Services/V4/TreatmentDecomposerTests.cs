@@ -2381,7 +2381,7 @@ public class TreatmentDecomposerTests : IDisposable
     }
 
     [Fact]
-    public async Task DecomposeAsync_Exercise_ProducesNote()
+    public async Task DecomposeAsync_Exercise_ProducesExerciseSpanNotNote()
     {
         var treatment = new Treatment
         {
@@ -2394,9 +2394,10 @@ public class TreatmentDecomposerTests : IDisposable
 
         var result = await _decomposer.DecomposeOneAsync(treatment, WriteOrigin.Live);
 
-        var note = result.CreatedRecords.Should().ContainSingle()
-            .Which.Should().BeOfType<V4Models.Note>().Subject;
-        note.Text.Should().Be("30 min run");
+        var span = result.CreatedRecords.Should().ContainSingle()
+            .Which.Should().BeOfType<StateSpan>().Subject;
+        span.Category.Should().Be(StateSpanCategory.Exercise);
+        span.Metadata.TryReadString("notes").Should().Be("30 min run");
     }
 
     [Fact]
