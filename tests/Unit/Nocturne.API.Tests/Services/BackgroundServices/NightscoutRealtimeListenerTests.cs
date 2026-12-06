@@ -1,14 +1,21 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.BackgroundServices;
+using Nocturne.API.Services.ConnectorPublishing;
+using Nocturne.API.Services.Connectors;
+using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Connectors.Core.Interfaces;
@@ -17,9 +24,11 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Mocks;
 using SocketIOClient;
@@ -433,6 +442,55 @@ public class NightscoutRealtimeListenerTests
             "the handshake carries the query exactly as the reads send it, a + included");
         NightscoutAddress.Resolve(config.Url).For("api/v1/status")
             .Should().EndWith("?token=reader-abc123&key=a+b%2Bc");
+    }
+
+    /// <summary>
+    /// The stored configuration holds only the shown form of the address, so the listener has to take
+    /// the full one from the connector's own loader, or it handshakes where nothing answers.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_SubPathStoredEncrypted_HandshakesUnderTheFullPath()
+    {
+        const string pathSecret = "AGYLdvgzOeq24CB8XwYVaZDkXyxFxPGI";
+        var tenantId = Guid.NewGuid();
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(tenantId, "test-tenant");
+        using var site = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        site.Start();
+        var port = ((System.Net.IPEndPoint)site.LocalEndpoint).Port;
+
+        using var context = db.CreateContext(tenantId);
+        var stored = new ConnectorConfigurationService(
+            new ConnectorConfigurationRepository(context.AsFactory()),
+            new SubjectRepository(context.AsFactory(), AccountLinkRoutes.Off),
+            new OAuthGrantRepository(context.AsFactory()),
+            new MarkingSecrets(),
+            Mock.Of<ISignalRBroadcastService>(),
+            Mock.Of<IAuditContext>(),
+            new ConfigurationBuilder().Build(),
+            Mock.Of<IHostEnvironment>(),
+            [],
+            TimeProvider.System,
+            NullLogger<ConnectorConfigurationService>.Instance);
+        await stored.SaveConfigurationAsync("nightscout", JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(
+            new { enabled = true, url = $"http://127.0.0.1:{port}/{pathSecret}/?token=reader-abc123" })));
+        context.ConnectorConfigurations.AsNoTracking().Single().ConfigurationJson.Should().NotContain(pathSecret);
+
+        var clock = new FakeTimeProvider();
+        var serviceProvider = BuildServiceProvider(db, stored: stored);
+        var sut = new NightscoutConnectorBackgroundService(serviceProvider, new ConnectorSyncBudget(), Mock.Of<IJobLedger>(), serviceProvider.GetRequiredService<ActiveTenantSnapshot>(), new ListLogger<NightscoutConnectorBackgroundService>(), clock)
+        {
+            ConnectTimeout = TimeSpan.FromHours(1),
+        };
+
+        var start = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+        using var accepted = await site.AcceptTcpClientAsync().WaitAsync(Eventually.DefaultPatience);
+        using var reader = new StreamReader(accepted.GetStream());
+        var requestLine = await reader.ReadLineAsync().WaitAsync(Eventually.DefaultPatience);
+
+        clock.Advance(TimeSpan.FromHours(1));
+        await start.WaitAsync(Eventually.DefaultPatience);
+
+        requestLine.Should().StartWith($"GET /{pathSecret}/socket.io/").And.Contain("token=reader-abc123");
     }
 
     /// <summary>
@@ -994,12 +1052,17 @@ public class NightscoutRealtimeListenerTests
     /// config loader is registered (used for the "no tenants" scenario where it's never resolved).
     /// </summary>
     /// <param name="network">A handler beneath the realtime client's own, in place of the network.</param>
+    /// <param name="stored">
+    /// The configuration service the installer's own loader reads, through the view a connector holds,
+    /// in place of a loader serving <paramref name="config"/>.
+    /// </param>
     private static IServiceProvider BuildServiceProvider(
         SqliteTestDatabase db,
         NightscoutConnectorConfiguration? config = null,
         ConcurrentQueue<string>? sent = null,
         bool connectorClient = true,
-        Func<DelegatingHandler>? network = null)
+        Func<DelegatingHandler>? network = null,
+        IConnectorConfigurationService? stored = null)
     {
         var services = new ServiceCollection();
 
@@ -1015,7 +1078,13 @@ public class NightscoutRealtimeListenerTests
         services.AddScoped<ITenantAccessor, Nocturne.API.Multitenancy.HttpContextTenantAccessor>();
 
         // After the installer, whose own loader reads the tenant's stored configuration.
-        if (config != null)
+        if (stored != null)
+        {
+            services.AddKeyedSingleton(
+                ConnectorServiceKeys.Configuration, ConnectorStoreFailures<IConnectorConfigurationService>.Over(stored));
+            services.TryAddSingleton(TimeProvider.System);
+        }
+        else if (config != null)
         {
             services.AddScoped<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>(
                 _ => new StaticConfigLoader(config));

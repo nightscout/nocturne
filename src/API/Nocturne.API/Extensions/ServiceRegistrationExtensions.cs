@@ -1384,6 +1384,7 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<ISecretEncryptionService, SecretEncryptionService>();
         services.AddScoped<IConnectorConfigurationService, ConnectorConfigurationService>();
         services.AddConnectorConfigurationView();
+        services.AddScheduledJob<ConnectorAddressBackfillJob>();
         services.AddScoped<IConnectorStateStore, ConnectorStateStore>();
         services.AddScoped<PlatformSettingsService>();
         services.AddScoped<IConnectorSyncService, ConnectorSyncService>();

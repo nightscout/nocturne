@@ -283,4 +283,24 @@ public class NightscoutAddressTests
         shown.Should().Be(expected);
         shown.Should().NotContainAny("s3cr3t", "token", "user", "pass", "?");
     }
+
+    [Theory]
+    [InlineData("https://ns.example.com", true)]
+    [InlineData("https://ns.example.com/", true)]
+    [InlineData("http://localhost:1337", true)]
+    [InlineData("ns.example.com:1337", true)]
+    [InlineData("HTTPS://NS.Example.com", true)]
+    [InlineData("https://ns.example.com/s3cr3t", false)]
+    [InlineData("https://ns.example.com/s3cr3t/..", false)]
+    [InlineData("https://ns.example.com/s3cr3t/%2E%2E", false)]
+    [InlineData("https://ns.example.com/?token=synthetic-token", false)]
+    [InlineData("https://ns.example.com/#s3cr3t", false)]
+    [InlineData("https://user:pass@ns.example.com", false)]
+    [InlineData("user:pass@ns.example.com", false)]
+    [InlineData("", false)]
+    [InlineData("ftp://ns.example.com", false)]
+    public void HoldsOnlyOrigin_is_true_only_for_an_address_with_nothing_after_its_origin(string url, bool expected)
+    {
+        NightscoutAddress.HoldsOnlyOrigin(url).Should().Be(expected);
+    }
 }

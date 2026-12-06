@@ -11,6 +11,7 @@ using Moq;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Migration;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.DeviceStatuses;
@@ -55,28 +56,6 @@ internal static class MigrationJobHarness
 
     public static HttpMessageHandler Serving(string path, string body) =>
         Serving(new Dictionary<string, string> { [path] = body });
-
-    /// <summary>Marks what it encrypts, so a test can tell stored ciphertext from plaintext, and reads only that back.</summary>
-    internal sealed class MarkingSecrets : ISecretEncryptionService
-    {
-        private const string Mark = "encrypted:";
-
-        public bool IsConfigured => true;
-
-        public string Encrypt(string plaintext) => Mark + plaintext;
-
-        public string Decrypt(string ciphertext) => CanDecrypt(ciphertext)
-            ? ciphertext[Mark.Length..]
-            : throw new ArgumentException("Invalid ciphertext format");
-
-        public bool CanDecrypt(string? ciphertext) => ciphertext?.StartsWith(Mark, StringComparison.Ordinal) == true;
-
-        public Dictionary<string, string> EncryptSecrets(Dictionary<string, string> secrets) =>
-            secrets.ToDictionary(s => s.Key, s => Encrypt(s.Value));
-
-        public Dictionary<string, string> DecryptSecrets(Dictionary<string, string> encryptedSecrets) =>
-            encryptedSecrets.ToDictionary(s => s.Key, s => Decrypt(s.Value));
-    }
 
     /// <summary>
     /// The service over <paramref name="provider"/>. A provider with no data services gets a factory

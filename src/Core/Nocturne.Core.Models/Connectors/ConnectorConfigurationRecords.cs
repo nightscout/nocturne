@@ -3,6 +3,10 @@ namespace Nocturne.Core.Models.Connectors;
 /// <summary>A tenant's stored configuration of one connector.</summary>
 /// <param name="ConnectorName">The canonical (lower-case) connector name.</param>
 /// <param name="SecretsJson">The secrets as stored: a JSON object of encrypted values.</param>
+/// <param name="EncryptedAddressesJson">
+/// The full addresses as stored: a JSON object of encrypted values by configuration key, whose
+/// <see cref="ConfigurationJson"/> holds each in its shown form; null when none is held.
+/// </param>
 /// <param name="VendorStateJson">The connector's vendor state, a JSON object keyed by the connector; null when none is held.</param>
 /// <param name="ResumeStateJson">The connector's resume state, a JSON map of named UTC times; null when none is held.</param>
 public sealed record ConnectorConfigurationRecord(
@@ -10,6 +14,7 @@ public sealed record ConnectorConfigurationRecord(
     string ConnectorName,
     string ConfigurationJson,
     string SecretsJson,
+    string? EncryptedAddressesJson,
     int SchemaVersion,
     DateTimeOffset LastModified,
     string? ModifiedBy,
@@ -29,7 +34,10 @@ public sealed record ConnectorConfigurationRecord(
     /// </summary>
     public const int LastErrorMessageMaxLength = 1000;
 
-    /// <summary>Leaves <see cref="SecretsJson"/> out of the generated text form, so a logged record never carries it.</summary>
+    /// <summary>
+    /// Leaves <see cref="SecretsJson"/>, <see cref="EncryptedAddressesJson"/> and the configuration out of
+    /// the generated text form, so a logged record never carries them.
+    /// </summary>
     private bool PrintMembers(System.Text.StringBuilder builder)
     {
         builder.Append($"TenantId = {TenantId}, ConnectorName = {ConnectorName}, SchemaVersion = {SchemaVersion}, ");
