@@ -119,7 +119,7 @@ public class LoopAnalysisPredictionAccuracyIntegrationTests(ApiIntegrationTestFi
         body.GetProperty("timeZoneUnavailableReason").GetString().Should().Be("NotConfigured");
         Absent(body, "primaryRange").Should().BeTrue();
         body.GetProperty("primary").GetProperty("curves").GetArrayLength().Should().Be(0);
-        body.GetProperty("primary").GetProperty("predictions").GetInt32().Should().Be(0);
+        body.GetProperty("primary").GetProperty("predictions").ValueKind.Should().Be(JsonValueKind.Null);
         Absent(body, "comparison").Should().BeTrue();
     }
 

@@ -45,7 +45,7 @@ public static class PreBolusSplit
         }, CarbsId);
 
     /// <summary>
-    /// What Nightscout write-back sends for a stored treatment: <see cref="Split"/> of a copy of it,
+    /// What Nightscout write-back sends for a stored treatment: <see cref="Split(Treatment, Action{Treatment})"/> of a copy of it,
     /// keyed by its legacy id as a v1 POST keys the meal, so a meal stored as one record goes upstream
     /// as the two documents a v1 POST of it stores, and its carbs come back under an id the pull
     /// resolves to it (<see cref="WriteBackCarbsId"/> of that legacy id). Anything else goes as it
@@ -66,7 +66,7 @@ public static class PreBolusSplit
         || string.Equals(eventType, TreatmentTypes.SnackBolus, StringComparison.OrdinalIgnoreCase)
         || string.Equals(eventType, TreatmentTypes.ComboBolus, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Whether <see cref="Split"/> changes <paramref name="treatment"/> once it has an id.</summary>
+    /// <summary>Whether <see cref="Split(Treatment, Action{Treatment})"/> changes <paramref name="treatment"/> once it has an id.</summary>
     public static bool Applies(Treatment treatment) => CarbsAt(treatment) is not null;
 
     /// <summary>

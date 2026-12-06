@@ -226,7 +226,9 @@ export function eventResponse(
       }
       if (withheld.has(LoopAnalysisSeries.EventNetInsulin)) {
         for (const key of INSULIN_FIGURES) if (c.metrics) c.metrics[key] = undefined;
-        c.gramsPerUnitNotIsolated = c.gramsPerUnitNoNetInsulin = c.gramsPerUnitUncovered = 0;
+        c.gramsPerUnitNotIsolated = undefined;
+        c.gramsPerUnitNoNetInsulin = undefined;
+        c.gramsPerUnitUncovered = undefined;
       }
       if (withheld.has(LoopAnalysisSeries.EventIob) && c.metrics) c.metrics.iobAtAnchor = c.metrics.iobAtEnd = undefined;
     }

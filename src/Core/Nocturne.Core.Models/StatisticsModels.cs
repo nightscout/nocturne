@@ -703,7 +703,8 @@ public class DataQuality
 
     public int CalibrationEvents { get; set; }
 
-    public int SensorWarmups { get; set; }
+    /// <summary>Sensor sessions begun; null when the caller cannot read devices, or when no device events were counted.</summary>
+    public int? SensorWarmups { get; set; }
 }
 
 public class GapAnalysis
@@ -861,7 +862,7 @@ public class PeriodStatistics
 
     public int EntryCount { get; set; }
 
-    public int TreatmentCount { get; set; }
+    public int? TreatmentCount { get; set; }
 }
 
 /// <summary>
