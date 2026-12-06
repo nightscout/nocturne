@@ -116,7 +116,7 @@ public static class ApsSnapshotMapper
         entity.RecommendedBolus = model.RecommendedBolus;
         entity.SensitivityRatio = model.SensitivityRatio;
         entity.Enacted = model.Enacted;
-        if (!IsStampedClosedLoop(model.AidAlgorithm))
+        if (!IsStampedClosedLoop(model.AidAlgorithm) && model.ClosedLoop is not null)
             entity.ClosedLoop = model.ClosedLoop;
         entity.EnactedRate = model.EnactedRate;
         entity.EnactedDuration = model.EnactedDuration;

@@ -390,6 +390,20 @@ public class ApsSnapshotMapperTests
         entity.ClosedLoop.Should().Be(closedLoop);
     }
 
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(AidAlgorithm.Trio, false)]
+    [InlineData(AidAlgorithm.AndroidAps, true)]
+    public void An_oref_update_that_carries_no_closed_loop_keeps_the_stored_one(AidAlgorithm algorithm, bool stored)
+    {
+        var model = new ApsSnapshot { Timestamp = DateTime.UtcNow, AidAlgorithm = algorithm, ClosedLoop = null };
+        var entity = new ApsSnapshotEntity { AidAlgorithm = algorithm.ToString(), ClosedLoop = stored };
+
+        ApsSnapshotMapper.UpdateEntity(entity, model);
+
+        entity.ClosedLoop.Should().Be(stored);
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
     public void A_loop_snapshot_leaves_the_closed_loop_to_the_repositorys_stamp()

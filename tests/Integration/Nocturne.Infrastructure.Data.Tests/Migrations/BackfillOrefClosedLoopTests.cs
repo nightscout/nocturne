@@ -39,6 +39,9 @@ public class BackfillOrefClosedLoopFixture : IAsyncLifetime
     internal static readonly Guid AapsInTenantB = Row(16);
     internal static readonly Guid AapsPumpOfAnotherTenant = Row(17);
     internal static readonly Guid AapsLowGlucoseSuspend = Row(18);
+    internal static readonly Guid TrioDeleted = Row(19);
+    internal static readonly Guid AapsDeleted = Row(20);
+    internal static readonly Guid AapsWithOnlyADeletedPump = Row(21);
 
     internal const int BulkRows = BackfillOrefClosedLoop.PageSize + 5;
 
@@ -75,6 +78,9 @@ public class BackfillOrefClosedLoopFixture : IAsyncLifetime
         await InsertAsync(TenantB, AapsInTenantB, "AndroidAps", pumpStatus: "Open Loop");
         await InsertAsync(TenantA, AapsPumpOfAnotherTenant, "AndroidAps", pumpStatus: "Open Loop", pumpTenant: TenantB);
         await InsertAsync(TenantA, AapsLowGlucoseSuspend, "AndroidAps", pumpStatus: "Low Glucose Suspend");
+        await InsertAsync(TenantA, TrioDeleted, "Trio", dosingMode: "closed", deleted: true);
+        await InsertAsync(TenantA, AapsDeleted, "AndroidAps", pumpStatus: "Closed Loop", deleted: true);
+        await InsertAsync(TenantA, AapsWithOnlyADeletedPump, "AndroidAps", pumpStatus: "Closed Loop", pumpDeleted: true);
 
         await NpgsqlTestCommands.ExecuteAsTenantAsync(_migrator, Bulk, $"""
             INSERT INTO aps_snapshots (id, tenant_id, "timestamp", aps_system, enacted, additional_properties)
@@ -97,15 +103,17 @@ public class BackfillOrefClosedLoopFixture : IAsyncLifetime
 
     private async Task InsertAsync(
         Guid tenant, Guid id, string system, string? dosingMode = null, string? pumpStatus = null,
-        bool? closedLoop = null, Guid? pumpTenant = null)
+        bool? closedLoop = null, Guid? pumpTenant = null, bool deleted = false, bool pumpDeleted = false)
     {
         var correlation = Guid.NewGuid();
         var extras = dosingMode is null ? "NULL" : Extras(dosingMode);
         await NpgsqlTestCommands.ExecuteAsTenantAsync(_migrator, tenant, $"""
             INSERT INTO aps_snapshots
-                (id, tenant_id, "timestamp", aps_system, enacted, correlation_id, additional_properties, closed_loop)
+                (id, tenant_id, "timestamp", aps_system, enacted, correlation_id, additional_properties, closed_loop,
+                 deleted_at, deleted_by_user)
             VALUES ('{id}', '{tenant}', now(), '{system}', false, '{correlation}', {extras},
-                    {(closedLoop is { } stamped ? (stamped ? "true" : "false") : "NULL")});
+                    {(closedLoop is { } stamped ? (stamped ? "true" : "false") : "NULL")},
+                    {(deleted ? "now()" : "NULL")}, {deleted});
             """);
 
         if (pumpStatus is null)
@@ -113,8 +121,9 @@ public class BackfillOrefClosedLoopFixture : IAsyncLifetime
 
         var owner = pumpTenant ?? tenant;
         await NpgsqlTestCommands.ExecuteAsTenantAsync(_migrator, owner, $"""
-            INSERT INTO pump_snapshots (id, tenant_id, "timestamp", correlation_id, pump_status)
-            VALUES (gen_random_uuid(), '{owner}', now(), '{correlation}', '{pumpStatus}');
+            INSERT INTO pump_snapshots (id, tenant_id, "timestamp", correlation_id, pump_status, deleted_at, deleted_by_user)
+            VALUES (gen_random_uuid(), '{owner}', now(), '{correlation}', '{pumpStatus}',
+                    {(pumpDeleted ? "now()" : "NULL")}, {pumpDeleted});
             """);
     }
 
@@ -201,6 +210,14 @@ public partial class BackfillOrefClosedLoopTests(BackfillOrefClosedLoopFixture f
     public void Up_does_not_read_the_pump_of_another_tenant()
     {
         fixture.AfterUp[BackfillOrefClosedLoopFixture.AapsPumpOfAnotherTenant].Should().BeNull();
+    }
+
+    [Fact]
+    public void Up_leaves_a_soft_deleted_row_and_a_soft_deleted_pump_snapshot_alone()
+    {
+        fixture.AfterUp[BackfillOrefClosedLoopFixture.TrioDeleted].Should().BeNull();
+        fixture.AfterUp[BackfillOrefClosedLoopFixture.AapsDeleted].Should().BeNull();
+        fixture.AfterUp[BackfillOrefClosedLoopFixture.AapsWithOnlyADeletedPump].Should().BeNull();
     }
 
     [Fact]

@@ -27,7 +27,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
             UPDATE aps_snapshots s
             SET closed_loop = m.closed
             FROM (VALUES {{ValuesOf(OrefClosedLoop.TrioDosingModes)}}) AS m(mode, closed)
-            WHERE s.tenant_id = t.id AND s.aps_system = sys
+            WHERE s.tenant_id = t.id AND s.aps_system = sys AND s.deleted_at IS NULL
               AND ("timestamp", id) > (after_at, after_id) AND ("timestamp", id) <= (last_at, last_id)
               AND s.closed_loop IS NULL
               AND s.additional_properties #>> '{uploaded:openaps,dosingMode}' = m.mode;
@@ -37,10 +37,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
             UPDATE aps_snapshots s
             SET closed_loop = m.closed
             FROM pump_snapshots p, (VALUES {{ValuesOf(OrefClosedLoop.AapsPumpStatuses)}}) AS m(status, closed)
-            WHERE s.tenant_id = t.id AND s.aps_system = sys
+            WHERE s.tenant_id = t.id AND s.aps_system = sys AND s.deleted_at IS NULL
               AND (s."timestamp", s.id) > (after_at, after_id) AND (s."timestamp", s.id) <= (last_at, last_id)
               AND s.closed_loop IS NULL
-              AND p.tenant_id = s.tenant_id AND p.correlation_id = s.correlation_id
+              AND p.tenant_id = s.tenant_id AND p.deleted_at IS NULL AND p.correlation_id = s.correlation_id
               AND p.pump_status = m.status;
             """);
 
@@ -70,7 +70,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                             SELECT "timestamp", id INTO last_at, last_id
                             FROM (
                                 SELECT "timestamp", id FROM aps_snapshots
-                                WHERE tenant_id = t.id AND aps_system = sys AND closed_loop IS NULL
+                                WHERE tenant_id = t.id AND aps_system = sys AND deleted_at IS NULL AND closed_loop IS NULL
                                   AND ("timestamp", id) > (after_at, after_id)
                                 ORDER BY "timestamp", id
                                 LIMIT {{PageSize}}) page

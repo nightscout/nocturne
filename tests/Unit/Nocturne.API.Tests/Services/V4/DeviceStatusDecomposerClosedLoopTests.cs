@@ -94,6 +94,20 @@ public class DeviceStatusDecomposerClosedLoopTests
             .GetProperty("dosingMode").GetString().Should().Be("open");
     }
 
+    [Theory]
+    [InlineData("Open Loop", false)]
+    [InlineData("normal", null)]
+    public void AnOpenApsLabelledStatus_ReadsItsPumpStatusByTheAapsTable(string pumpStatus, bool? expected)
+    {
+        var ds = Aaps(pumpStatus);
+        ds.Uploader = null;
+
+        var snapshot = Snapshot(ds);
+
+        snapshot.AidAlgorithm.Should().Be(V4Models.AidAlgorithm.OpenAps);
+        snapshot.ClosedLoop.Should().Be(expected);
+    }
+
     [Fact]
     public void VanillaOpenAps_StoresNoLoopState()
     {

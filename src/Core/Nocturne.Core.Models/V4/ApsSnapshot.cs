@@ -80,7 +80,8 @@ public class ApsSnapshot : V4RecordBase, IPatientDeviceLinked
     /// <summary>
     /// Whether the loop was closed at this cycle. Loop: the <c>loopSettings.dosingEnabled</c> in force,
     /// stamped by <c>IApsSnapshotRepository.StampLoopClosedLoopAsync</c>. Trio and AAPS: what the uploader
-    /// reports of its mode (<see cref="OrefClosedLoop"/>), set on insert. Null where the system or mode is unknown.
+    /// reports of its mode (<see cref="OrefClosedLoop"/>), set from each upload; a snapshot labelled
+    /// <c>OpenAps</c> reads the AAPS table too. Null where the system or mode is unknown.
     /// </summary>
     /// <remarks>
     /// Loop reports <see cref="Enacted"/> in open loop too, so for Loop it alone cannot tell the two apart.
