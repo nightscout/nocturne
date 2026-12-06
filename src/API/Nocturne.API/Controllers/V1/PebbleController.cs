@@ -155,7 +155,7 @@ public class PebbleController : ControllerBase
                     );
 
                     bg.Battery = battery;
-                    // NIGHTSCOUT-COMPAT: an unknown IOB is left out; see <see cref="IobResult.Iob"/>.
+                    // NIGHTSCOUT-COMPAT: an unknown IOB is left out; see <see cref="IobResult.Iob"/>. An unknown COB (no carb ratio or no carbs/hr) is left out where Nightscout sends 0.
                     bg.Iob = iobCob?.Iob.Display;
                     bg.Cob = iobCob?.Cob?.Display;
 

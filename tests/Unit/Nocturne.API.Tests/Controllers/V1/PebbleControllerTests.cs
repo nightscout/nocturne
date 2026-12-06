@@ -160,6 +160,34 @@ public class PebbleControllerTests
     }
 
     [Fact]
+    public async Task CarbsOnBoardWithNoCarbSettings_LeaveCobOffWhereNightscoutSendsZero()
+    {
+        _iobCob
+            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IobCobReading(
+                new IobResult { Iob = 1.5 }, null, new IobCobInputs([], [], [], PumpSuspensions.None)));
+        var controller = NewController("mg/dl", Sgv(113, 0));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.TryGetProperty("cob", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task NoCarbsOnBoardWithNoCarbSettings_SendsAKnownZeroCob()
+    {
+        _iobCob
+            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IobCobReading(
+                new IobResult { Iob = 1.5 }, new CobResult { Cob = 0 }, new IobCobInputs([], [], [], PumpSuspensions.None)));
+        var controller = NewController("mg/dl", Sgv(113, 0));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.GetProperty("cob").GetDouble().Should().Be(0);
+    }
+
+    [Fact]
     public async Task Battery_IsTheNewestUploaderSnapshots()
     {
         _uploaderSnapshotsNewestFirst =
