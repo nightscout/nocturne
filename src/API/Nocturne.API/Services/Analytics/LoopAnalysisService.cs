@@ -292,18 +292,18 @@ internal sealed partial class LoopAnalysisService(
         IReadOnlyList<ProfileInterval> profiles,
         long openEnd) => new()
         {
-            Overrides = [.. SpansOf(spans, StateSpanCategory.Override, openEnd).Select(s => s.Interval)],
+            Overrides = [.. ExerciseTimeReader.SpansOf(spans, StateSpanCategory.Override, openEnd).Select(s => s.Interval)],
             TemporaryTargets = [.. ActiveTemporaryTargets(spans, openEnd).Select(s => s.Interval)],
             Exercise = ExerciseTimeReader.Intervals(spans, exerciseMarks, openEnd),
-            Illness = [.. SpansOf(spans, StateSpanCategory.Illness, openEnd).Select(s => s.Interval)],
-            DataExclusions = [.. SpansOf(spans, StateSpanCategory.DataExclusion, openEnd).Select(s => s.Interval)],
+            Illness = [.. ExerciseTimeReader.SpansOf(spans, StateSpanCategory.Illness, openEnd).Select(s => s.Interval)],
+            DataExclusions = [.. ExerciseTimeReader.SpansOf(spans, StateSpanCategory.DataExclusion, openEnd).Select(s => s.Interval)],
             OpenLoop = OpenLoop(spans, devices, deviceDates, snapshots, openEnd).Intervals,
             Profiles = profiles,
         };
 
     private static List<(StateSpan Span, MillsInterval Interval)> ActiveTemporaryTargets(
         Dictionary<StateSpanCategory, List<StateSpan>> spans, long openEnd) =>
-        [.. SpansOf(spans, StateSpanCategory.TemporaryTarget, openEnd)
+        [.. ExerciseTimeReader.SpansOf(spans, StateSpanCategory.TemporaryTarget, openEnd)
             .Where(s => !TemporaryTargetStates.IsCancelled(s.Span.State))];
 
     /// <summary>
@@ -324,19 +324,13 @@ internal sealed partial class LoopAnalysisService(
         MillsInterval Window(PatientDevice pump) => deviceDates.Window(pump.StartDate, pump.EndDate, to);
 
         return LoopAnalysisMask.OpenLoop(
-            SpansOf(spans, StateSpanCategory.PumpMode, to)
+            ExerciseTimeReader.SpansOf(spans, StateSpanCategory.PumpMode, to)
                 .Where(s => PumpModeLines.ModeOf(s.Span.State) is PumpModeState.Manual or PumpModeState.Off)
                 .Select(s => s.Interval),
             pumps.Where(p => p.AidAlgorithm == AidAlgorithm.None).Select(Window),
             pumps.Where(p => p.AidAlgorithm != AidAlgorithm.None).Select(Window),
             snapshots);
     }
-
-    internal static List<(StateSpan Span, MillsInterval Interval)> SpansOf(
-        Dictionary<StateSpanCategory, List<StateSpan>> spans, StateSpanCategory category, long to) =>
-        spans.TryGetValue(category, out var list)
-            ? [.. list.Select(s => (s, new MillsInterval(s.StartMills, s.EndMills ?? to)))]
-            : [];
 
     private readonly record struct Window(long From, long To)
     {

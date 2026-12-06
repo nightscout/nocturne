@@ -52,6 +52,13 @@ internal sealed class ExerciseTimeReader(
         return new ExerciseTimeRead(Intervals(spans, marks, to), spans.Values.Sum(list => list.Count), marks.Count);
     }
 
+    /// <summary>The spans of <paramref name="category"/> as intervals, one still open ending at <paramref name="openEnd"/>.</summary>
+    internal static List<(StateSpan Span, MillsInterval Interval)> SpansOf(
+        Dictionary<StateSpanCategory, List<StateSpan>> spans, StateSpanCategory category, long openEnd) =>
+        spans.TryGetValue(category, out var list)
+            ? [.. list.Select(s => (s, new MillsInterval(s.StartMills, s.EndMills ?? openEnd)))]
+            : [];
+
     /// <summary>
     /// The Exercise spans and the marked adjustments as <see cref="ExerciseAdjustments.Exercise"/> joins
     /// them. A span still open ends at <paramref name="openEnd"/>.
@@ -59,7 +66,7 @@ internal sealed class ExerciseTimeReader(
     internal static IReadOnlyList<MillsInterval> Intervals(
         Dictionary<StateSpanCategory, List<StateSpan>> spans, IReadOnlySet<AdjustmentIdentity> marks, long openEnd) =>
         ExerciseAdjustments.Exercise(
-            [.. LoopAnalysisService.SpansOf(spans, StateSpanCategory.Exercise, openEnd).Select(s => s.Interval)],
+            [.. SpansOf(spans, StateSpanCategory.Exercise, openEnd).Select(s => s.Interval)],
             MarkedExercise(spans, marks, openEnd));
 
     /// <summary>

@@ -186,22 +186,24 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
             _ => (StateSpanCategory?)null,
         };
         List<MillsInterval> spans = [];
+        var spansRead = 0;
+        var marksRead = 0;
         if (category is { } read)
         {
             var found = await request.Services.GetRequiredService<IStateSpanRepository>().GetByCategories(
                 [read], DateTimeOffset.FromUnixTimeMilliseconds(starts[0]).UtcDateTime,
                 DateTimeOffset.FromUnixTimeMilliseconds(end).UtcDateTime, cancellationToken);
-            spans = [.. found.GetValueOrDefault(read, []).Select(s => new MillsInterval(s.StartMills, s.EndMills ?? end))];
-            request.ReadLog.Record(ReportReadCategory.StateSpans, spans.Count);
+            spans = [.. ExerciseTimeReader.SpansOf(found, read, end).Select(s => s.Interval)];
+            spansRead = spans.Count;
         }
         IReadOnlyList<MillsInterval> exercise = [];
         if (filter.Kind == ReportDayKind.Exercise)
         {
             var exerciseRead = await request.Services.GetRequiredService<ExerciseTimeReader>().ReadAsync(starts[0], end, cancellationToken);
             exercise = exerciseRead.Intervals;
-            request.ReadLog.Record(ReportReadCategory.StateSpans, exerciseRead.SpansRead);
-            request.ReadLog.Record(ReportReadCategory.ExerciseMarks, exerciseRead.MarksRead);
+            (spansRead, marksRead) = (exerciseRead.SpansRead, exerciseRead.MarksRead);
         }
+        DailyProfileDataset.RecordDayFilterRead(request.ReadLog, filter, spansRead, marksRead);
         // Lows are read off the readings outside the data exclusions, as the typical day reads them.
         var exclusions = category == StateSpanCategory.DataExclusion ? IntervalSet.Of(spans) : IntervalSet.Empty;
         var now = request.Services.GetRequiredService<TimeProvider>().GetUtcNow().ToUnixTimeMilliseconds();
