@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Legacy;
@@ -497,12 +498,9 @@ public class AlexaService : IAlexaService
         return Translate(
             "virtAsstStatus",
             request.Locale,
-            GlucoseUnits.FromMgdl(
-                latest.GlucoseMgdl(),
-                await _glucoseUnits.UsesMmolAsync(request.CancellationToken)
-                    ? GlucoseUnit.Mmol
-                    : GlucoseUnit.MgDl
-            ),
+            await _glucoseUnits.UsesMmolAsync(request.CancellationToken)
+                ? LegacyMmol.FromMgdl(latest.GlucoseMgdl())
+                : GlucoseUnits.FromMgdl(latest.GlucoseMgdl(), GlucoseUnit.MgDl),
             Translate(latest.Direction ?? "NONE", request.Locale),
             MomentRelativeTime.From(
                 DateTimeOffset.FromUnixTimeMilliseconds(latest.Mills),
@@ -770,10 +768,8 @@ public class AlexaService : IAlexaService
             return null;
         }
 
-        var mgdl = Convert.ToDouble(delta["mgdl"], CultureInfo.InvariantCulture);
-        var useMmol = await _glucoseUnits.UsesMmolAsync(request.CancellationToken);
-        var display = useMmol
-            ? $"{(mgdl >= 0 ? "+" : string.Empty)}{GlucoseUnits.FromMgdl(mgdl, GlucoseUnit.Mmol).ToString("F1", CultureInfo.InvariantCulture)}"
+        var display = await _glucoseUnits.UsesMmolAsync(request.CancellationToken)
+            ? LegacyMmol.DeltaDisplay(LegacyMmol.Delta(RecentMean(delta), Convert.ToDouble(delta["mean5MinsAgo"], CultureInfo.InvariantCulture)))
             : (string)delta["display"];
 
         return Translate(
@@ -784,6 +780,10 @@ public class AlexaService : IAlexaService
             MomentRelativeTime.From(DateTimeOffset.FromUnixTimeMilliseconds(times["previous"]), request.Now)
         );
     }
+
+    private static double RecentMean(Dictionary<string, object> delta) =>
+        Convert.ToDouble(((Dictionary<string, object>)delta["previous"])["mean"], CultureInfo.InvariantCulture)
+        + Convert.ToDouble(delta["absolute"], CultureInfo.InvariantCulture);
 
     private async Task<IEnumerable<DeviceStatus>> RecentPumpStatusesAsync(SpeechRequest request)
     {

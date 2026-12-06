@@ -1,19 +1,23 @@
 using Nocturne.API.Tests.Infrastructure;
 using System.Text.Json;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Configuration;
+using Nocturne.API.Services.BolusWizard;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Profiles;
-using Nocturne.API.Services.BolusWizard;
+using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Tests.Services.Profiles;
 
@@ -29,6 +33,7 @@ public class PropertiesServiceTests
     private readonly Mock<ITherapySettingsResolver> _therapySettings = new();
     private readonly Mock<ISensitivityResolver> _sensitivity = new();
     private readonly Mock<ITargetRangeResolver> _targetRange = new();
+    private readonly Mock<IBasalRateResolver> _basalRates = new();
     private readonly PropertiesService _service;
 
     public PropertiesServiceTests()
@@ -51,6 +56,10 @@ public class PropertiesServiceTests
             .Setup(x => x.GetBatteryAgeAsync(It.IsAny<DeviceAgePreferences>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DeviceAgeInfo());
 
+        _basalRates
+            .Setup(r => r.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1.0);
+
         _service = new PropertiesService(
             _mockDDataService.Object,
             _mockLogger.Object,
@@ -58,6 +67,7 @@ public class PropertiesServiceTests
             mockAr2Service.Object,
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
+            _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             TimeProvider.System,
@@ -203,6 +213,7 @@ public class PropertiesServiceTests
             Mock.Of<IAr2Service>(),
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
+            _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             TimeProvider.System,
@@ -458,6 +469,7 @@ public class PropertiesServiceTests
             new Ar2Service(NullLogger<Ar2Service>.Instance),
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
+            _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             TimeProvider.System,
@@ -638,6 +650,7 @@ public class PropertiesServiceTests
             Mock.Of<IAr2Service>(),
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
+            _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             TimeProvider.System,
@@ -955,6 +968,7 @@ public class PropertiesServiceTests
             Mock.Of<IAr2Service>(),
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
+            _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             openAps.Object,
             TimeProvider.System,
@@ -1052,6 +1066,7 @@ public class PropertiesServiceTests
             Mock.Of<IAr2Service>(),
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
+            _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             new FakeTimeProvider(now),
@@ -1586,105 +1601,7 @@ public class PropertiesServiceTests
     }
 
     [Fact]
-    public async Task GetAllPropertiesAsync_BasalEntriesCarryingOnlyTime_ResolveAsTheSameEntriesWithTimeAsSeconds()
-    {
-        var hour = DateTimeOffset.UtcNow.Hour;
-        var upcoming = $"{(hour + 1) % 24:00}:00";
-        var current = $"{hour:00}:00";
-
-        List<TimeValue> Schedule(bool withSeconds) =>
-        [
-            new() { Time = upcoming, Value = 9.0, TimeAsSeconds = withSeconds ? ((hour + 1) % 24) * 3600 : null },
-            new() { Time = current, Value = 5.0, TimeAsSeconds = withSeconds ? hour * 3600 : null },
-        ];
-
-        async Task<double> CurrentBasal(List<TimeValue> schedule)
-        {
-            _mockDDataService
-                .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(CreateTestDDataWithBasalProfile(schedule));
-            var result = await _service.GetAllPropertiesAsync(CancellationToken.None);
-            var basal = (Dictionary<string, object>)result["basal"];
-            return Convert.ToDouble(((Dictionary<string, object>)basal["current"])["basal"]);
-        }
-
-        Assert.Equal(5.0, await CurrentBasal(Schedule(withSeconds: true)));
-        Assert.Equal(5.0, await CurrentBasal(Schedule(withSeconds: false)));
-    }
-
-    private PropertiesService ServiceAt(DateTimeOffset now) =>
-        new(
-            _mockDDataService.Object,
-            _mockLogger.Object,
-            TestIobCobReader.Empty(),
-            Mock.Of<IAr2Service>(),
-            _mockDeviceAgeService.Object,
-            _therapySettings.Object,
-            new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
-            new OpenApsService(),
-            new FakeTimeProvider(now),
-            Options.Create(new DbSizeOptions())
-        );
-
-    private async Task<double> CurrentBasalAt(DateTimeOffset now, List<TimeValue> schedule)
-    {
-        _mockDDataService
-            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateTestDDataWithBasalProfile(schedule));
-        var result = await ServiceAt(now).GetAllPropertiesAsync(CancellationToken.None);
-        var basal = (Dictionary<string, object>)result["basal"];
-        return Convert.ToDouble(((Dictionary<string, object>)basal["current"])["basal"]);
-    }
-
-    [Fact]
-    public async Task GetAllPropertiesAsync_BasalIsTheRateAtThePatientsLocalTimeOfDay()
-    {
-        // 03:00 UTC is 16:00 in Auckland (UTC+13, daylight time).
-        var now = new DateTimeOffset(2026, 1, 15, 3, 0, 0, TimeSpan.Zero);
-        _therapySettings
-            .Setup(x => x.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("Pacific/Auckland");
-
-        var rate = await CurrentBasalAt(now,
-        [
-            new() { Time = "03:00", Value = 9.0 },
-            new() { Time = "16:00", Value = 5.0 },
-            new() { Time = "22:00", Value = 7.0 },
-        ]);
-
-        rate.Should().Be(5.0);
-    }
-
-    [Fact]
-    public async Task GetAllPropertiesAsync_BasalWithNoKnownZone_ReadsTheScheduleInUtc()
-    {
-        var now = new DateTimeOffset(2026, 1, 15, 3, 0, 0, TimeSpan.Zero);
-
-        var rate = await CurrentBasalAt(now,
-        [
-            new() { Time = "03:00", Value = 9.0 },
-            new() { Time = "16:00", Value = 5.0 },
-        ]);
-
-        rate.Should().Be(9.0);
-    }
-
-    [Fact]
-    public async Task GetAllPropertiesAsync_BasalBeforeTheFirstEntry_TakesTheEarliestEntryByTime()
-    {
-        var now = new DateTimeOffset(2026, 1, 15, 3, 0, 0, TimeSpan.Zero);
-
-        var rate = await CurrentBasalAt(now,
-        [
-            new() { Time = "08:00", Value = 3.0 },
-            new() { Time = "06:00", Value = 2.0 },
-        ]);
-
-        rate.Should().Be(2.0);
-    }
-
-    [Fact]
-    public async Task GetPropertiesAsync_WithoutBasalRequested_DoesNotResolveTheTimezone()
+    public async Task GetPropertiesAsync_WithoutBasalRequested_DoesNotReadTheBasalRate()
     {
         _mockDDataService
             .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
@@ -1692,9 +1609,101 @@ public class PropertiesServiceTests
 
         await _service.GetPropertiesAsync(new[] { "iob" }, CancellationToken.None);
 
-        _therapySettings.Verify(
-            x => x.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+        _basalRates.Verify(
+            x => x.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task Basal_FollowsAProfileSwitchToAnotherStore()
+    {
+        var now = new DateTimeOffset(2026, 1, 15, 3, 0, 0, TimeSpan.Zero);
+        var schedules = new Mock<IBasalScheduleRepository>();
+        schedules
+            .Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([StoreSchedule("Default", 1.0)]);
+        schedules
+            .Setup(r => r.GetByProfileNameAsync("Weekend", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([StoreSchedule("Weekend", 2.4)]);
+        var active = Resolvers.ActiveProfileResolverMock.WithDefault();
+        active
+            .Setup(r => r.GetActiveProfileNameAsync(now.ToUnixTimeMilliseconds(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("Weekend");
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var service = new PropertiesService(
+            _mockDDataService.Object,
+            _mockLogger.Object,
+            TestIobCobReader.Empty(),
+            Mock.Of<IAr2Service>(),
+            _mockDeviceAgeService.Object,
+            _therapySettings.Object,
+            new BasalRateResolver(
+                schedules.Object,
+                Mock.Of<ITherapySettingsRepository>(),
+                Mock.Of<IPatientRecordRepository>(),
+                active.Object,
+                new ProfileVersionCache(TestTenantCache.Create(cache)),
+                NullLogger<BasalRateResolver>.Instance),
+            new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
+            new OpenApsService(),
+            new FakeTimeProvider(now),
+            Options.Create(new DbSizeOptions()));
+        _mockDDataService
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateTestDDataWithBasalProfile([new() { Time = "00:00", Value = 1.0 }]));
+
+        var result = await service.GetPropertiesAsync(["basal"], CancellationToken.None);
+
+        var current = (Dictionary<string, object>)((Dictionary<string, object>)result["basal"])["current"];
+        Convert.ToDouble(current["basal"]).Should().Be(2.4);
+    }
+
+    private static BasalSchedule StoreSchedule(string profileName, double rate) => new()
+    {
+        Id = Guid.NewGuid(),
+        ProfileName = profileName,
+        Entries = [new ScheduleEntry { TimeAsSeconds = 0, Value = rate }],
+    };
+
+    [Fact]
+    public async Task Bwp_TempBasalAdjustmentIsAPercentageOfTheBasalTheActiveProfileReads()
+    {
+        _basalRates
+            .Setup(r => r.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(2.0);
+
+        var bwp = await BwpAsync(readingAgeMinutes: 0, iob: 3.9, hasProfile: true);
+
+        var adjustment = bwp.GetProperty("tempBasalAdjustment");
+        adjustment.GetProperty("thirtymin").GetInt32().Should().Be(-270);
+        adjustment.GetProperty("onehour").GetInt32().Should().Be(-85);
+    }
+
+    [Fact]
+    public async Task Basal_AScheduledBasalOfZero_IsNotOffered()
+    {
+        _basalRates
+            .Setup(r => r.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(0.0);
+        _mockDDataService
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateTestDDataWithBasalProfile([new() { Time = "00:00", Value = 1.0 }]));
+
+        var result = await _service.GetPropertiesAsync(["basal"], CancellationToken.None);
+
+        result.Should().NotContainKey("basal");
+    }
+
+    [Fact]
+    public async Task Bwp_AScheduledBasalOfZero_OffersNoTempBasalAdjustment()
+    {
+        _basalRates
+            .Setup(r => r.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(0.0);
+
+        var bwp = await BwpAsync(readingAgeMinutes: 0, iob: 3.9, hasProfile: true);
+
+        bwp.TryGetProperty("tempBasalAdjustment", out _).Should().BeFalse();
     }
 
     [Fact]
@@ -1865,6 +1874,9 @@ public class PropertiesServiceTests
     public async Task GetAllPropertiesAsync_WithNoTempBasal_TempBasalIsTheScheduledRate()
     {
         var rate = 9.0;
+        _basalRates
+            .Setup(r => r.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(rate);
         _mockDDataService
             .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(CreateTestDDataWithBasalProfile([new() { Time = "00:00", Value = rate }]));

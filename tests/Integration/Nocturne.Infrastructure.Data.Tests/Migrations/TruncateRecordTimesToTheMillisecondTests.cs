@@ -80,6 +80,7 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("sensor_glucose", "upstream_fingerprint", "text"),
         ("meter_glucose", "upstream_fingerprint", "text"),
         ("calibrations", "upstream_fingerprint", "text"),
+        ("uploader_snapshots", "has_uploader_block", "boolean NOT NULL DEFAULT true"),
     ];
 
     /// <summary>

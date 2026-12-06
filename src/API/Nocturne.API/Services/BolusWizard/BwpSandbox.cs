@@ -1,3 +1,4 @@
+using Nocturne.API.Helpers;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -45,9 +46,8 @@ public sealed record BwpSandbox(
 
     public IBwpProfile? GetProfile() => Profile;
 
-    /// <summary>Nightscout's <c>roundInsulinForDisplayFormat</c>, which floors to the hundredth.</summary>
-    public string RoundInsulinForDisplayFormat(double insulin) =>
-        insulin == 0 ? "0" : JsNumber.ToFixed2(Math.Floor(insulin / 0.01) * 0.01);
+    /// <summary>Nightscout's <c>roundInsulinForDisplayFormat</c>; see <see cref="LegacyInsulinDisplay"/>.</summary>
+    public string RoundInsulinForDisplayFormat(double insulin) => LegacyInsulinDisplay.Format(insulin);
 
     /// <summary>Nightscout's <c>roundBGToDisplayFormat</c> in mg/dl: JavaScript's <c>Math.round</c>.</summary>
     public double RoundBGToDisplayFormat(double bg) => Math.Floor(bg + 0.5);

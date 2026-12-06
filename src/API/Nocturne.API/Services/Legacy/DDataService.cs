@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Entries;
@@ -416,8 +417,8 @@ public class DDataService : IDDataService
             if (!TemporaryTargetUnits.IsMmol(treatment.TargetTop, treatment.TargetBottom, treatment.Units))
                 continue;
 
-            (treatment.TargetTop, treatment.TargetBottom) =
-                TemporaryTargetUnits.ToMgdl(treatment.TargetTop, treatment.TargetBottom, treatment.Units);
+            treatment.TargetTop *= LegacyMmol.MgdlPerMmol;
+            treatment.TargetBottom *= LegacyMmol.MgdlPerMmol;
             treatment.Units = "mg/dl";
         }
 

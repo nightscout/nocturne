@@ -12460,6 +12460,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("device_id");
 
+                    b.Property<bool>("HasUploaderBlock")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("has_uploader_block");
+
                     b.Property<bool?>("IsCharging")
                         .HasColumnType("boolean")
                         .HasColumnName("is_charging");

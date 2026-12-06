@@ -476,6 +476,25 @@ public class DeviceStatusDecomposerTests : IDisposable
         uploader.Battery.Should().Be(65);
     }
 
+    [Theory]
+    [InlineData("""{"device":"xDrip+","uploaderBattery":65}""", false)]
+    [InlineData("""{"device":"xDrip+","uploader":{"battery":65}}""", true)]
+    [InlineData("""{"device":"xDrip+","uploaderBattery":65,"uploader":{"battery":65}}""", true)]
+    [InlineData("""{"device":"xDrip+","uploader":{"battery":65},"uploaderBattery":65}""", true)]
+    public async Task DecomposeAsync_RecordsWhetherTheUploadCarriedAnUploaderKey(string json, bool hasKey)
+    {
+        var ds = System.Text.Json.JsonSerializer.Deserialize<DeviceStatus>(json)!;
+        ds.Id = "uploader-shape";
+        ds.Mills = 1700000000000;
+
+        var result = await _decomposer.DecomposeBatchAsync([ds], null, WriteOrigin.Live);
+
+        var uploader = result.CreatedRecords.Should().ContainSingle().Which
+            .Should().BeOfType<V4Models.UploaderSnapshot>().Subject;
+        uploader.Battery.Should().Be(65);
+        uploader.HasUploaderBlock.Should().Be(hasKey);
+    }
+
     #endregion
 
     #region Override → StateSpan
