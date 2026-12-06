@@ -161,6 +161,7 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
         title: "Configuration",
         items: [
             { href: "/docs/configuration", label: "Configuration guide" },
+            { href: "/docs/configuration/github-build-app", label: "GitHub App for app builds" },
             { href: "/docs/page-counts", label: "Page counts" },
         ],
     },

@@ -6,3 +6,19 @@ export function withSearchParam(url: ReadonlyURL, name: string, value: string | 
   else next.searchParams.set(name, value);
   return next;
 }
+
+/**
+ * `value` when it is an absolute `https:` URL, else undefined. For a link whose
+ * address comes from the API or a third party, so a `javascript:` or `http:`
+ * address is never rendered as a link.
+ */
+export function httpsHref(
+  value: string | null | undefined
+): string | undefined {
+  if (!value) return undefined;
+  try {
+    return new URL(value).protocol === "https:" ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
