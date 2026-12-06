@@ -127,12 +127,12 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
 
     /// <inheritdoc/>
     public virtual async Task<IReadOnlyList<WriterBucket>> WriterBucketsAsync(
-        DateTime windowStart, DateTime last24Hours, CancellationToken ct)
+        DateTime windowStart, DateTime last24Hours, bool excludeDuplicates, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
         var buckets = new List<WriterBucket>();
         foreach (var table in V4RecordTables.All)
-            buckets.AddRange(await table.WriterBucketsAsync(db, windowStart, last24Hours, ct));
+            buckets.AddRange(await table.WriterBucketsAsync(db, windowStart, last24Hours, excludeDuplicates, ct));
         return buckets;
     }
 

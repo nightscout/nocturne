@@ -27,10 +27,11 @@ public interface ISourceOwnedDataReader
 
     /// <summary>
     /// The rows of every table a connection is listed by, from <paramref name="windowStart"/> on,
-    /// one bucket per table, writer and pair of origin handles.
+    /// one bucket per table, writer and pair of origin handles. With <paramref name="excludeDuplicates"/>, only
+    /// the rows a read shows: none that deduplication marked a copy of another.
     /// </summary>
     Task<IReadOnlyList<WriterBucket>> WriterBucketsAsync(
-        DateTime windowStart, DateTime last24Hours, CancellationToken ct);
+        DateTime windowStart, DateTime last24Hours, bool excludeDuplicates, CancellationToken ct);
 
     /// <summary>
     /// Whether any table holds a row whose <c>DataSource</c> is <paramref name="dataSource"/> exactly.

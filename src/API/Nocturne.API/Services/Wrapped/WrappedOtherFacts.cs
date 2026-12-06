@@ -3,6 +3,7 @@ using Nocturne.Core.Clinical.Wrapped;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.Timezones;
@@ -449,23 +450,39 @@ public static class WrappedOtherFacts
     public static bool IsRelay(DataSourceInfo info) =>
         info.Category == "connector" && RelayDataSources.Contains(info.SourceType);
 
-    /// <summary>A device or app that sent data, and what it is.</summary>
-    public readonly record struct SourceSeen(string Name, string Category, long Records);
+    /// <summary>
+    /// The records of one kind (a <see cref="SourceDataTypes"/> name) a device or app sent, and what it is, and
+    /// whether it is a relay (<see cref="IsRelay"/>), which <see cref="Lineup"/> reads.
+    /// </summary>
+    public readonly record struct SourceSeen(string Name, string Category, string DataType, long Records, bool Relay = false);
+
+    /// <summary>
+    /// The least share, in percent, of the window's records of its main kind that puts a device in the lineup. A
+    /// phone that filled a gap for a day, or a pump tried for a week, sent records but was not part of the year's
+    /// setup. The share is of its main kind, the one it sent the most records of, since a kind with few records a
+    /// year (BG checks, notes) would let one record pass.
+    /// </summary>
+    public const int LineupMinSharePercent = 5;
 
     /// <summary>
     /// The devices and apps that sent data in the window, CGM first, then pumps, AID apps and the rest, the busiest
     /// in the window first within each; and the date of the first reading Nocturne holds. Null when there is neither.
     /// </summary>
     /// <remarks>
-    /// <paramref name="sources"/>: each with its records in the window and the category the data-source catalogue
-    /// gives it (<c>cgm</c>, <c>pump</c>, <c>aid-system</c>, ...). An <c>unknown</c> source is named by the raw
-    /// device string its uploader sent, which may name a person or a phone, so it is left out, as demo data is.
+    /// <paramref name="sources"/>: each with its records of one kind in the window and the category the data-source
+    /// catalogue gives it (<c>cgm</c>, <c>pump</c>, <c>aid-system</c>, ...). An <c>unknown</c> source is named by the
+    /// raw device string its uploader sent, which may name a person or a phone, so it is left out, as demo data and
+    /// relays are. A device is shown once the streams of its name hold <see cref="LineupMinSharePercent"/> of the
+    /// records of their main kind, every source's records of that kind counted.
     /// </remarks>
     public static WrappedLineupPayload? Lineup(IEnumerable<SourceSeen> sources, DateOnly? since)
     {
-        var devices = sources
-            .Where(s => !string.IsNullOrWhiteSpace(s.Name) && s.Records > 0 && s.Category is not ("demo" or "unknown"))
+        var seen = sources.Where(s => s.Records > 0).ToList();
+        var recordsOfKind = seen.GroupBy(s => s.DataType).ToDictionary(g => g.Key, g => g.Sum(s => s.Records));
+        var devices = seen
+            .Where(s => !s.Relay && !string.IsNullOrWhiteSpace(s.Name) && s.Category is not ("demo" or "unknown"))
             .GroupBy(s => s.Name.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Where(g => HoldsLineupShare(g, recordsOfKind))
             .Select(g => (Device: new WrappedDevice(g.First().Name.Trim(), KindOf(g.Select(s => s.Category))), Records: g.Sum(s => s.Records)))
             .OrderBy(d => d.Device.Kind)
             .ThenByDescending(d => d.Records)
@@ -474,6 +491,16 @@ public static class WrappedOtherFacts
             .Select(d => d.Device)
             .ToList();
         return devices.Count == 0 && since is null ? null : new WrappedLineupPayload(devices, since);
+    }
+
+    private static bool HoldsLineupShare(IEnumerable<SourceSeen> device, IReadOnlyDictionary<string, long> recordsOfKind)
+    {
+        var main = device.GroupBy(s => s.DataType)
+            .Select(kind => (Kind: kind.Key, Records: kind.Sum(s => s.Records)))
+            .OrderByDescending(kind => kind.Records)
+            .ThenBy(kind => kind.Kind, StringComparer.Ordinal)
+            .First();
+        return main.Records * 100 >= recordsOfKind[main.Kind] * LineupMinSharePercent;
     }
 
     private static WrappedDeviceKind KindOf(IEnumerable<string> categories)
