@@ -58,7 +58,7 @@ internal readonly record struct ReadingTrend(decimal? Rate, TrendBucket? Bucket)
     public static async Task<ReadingTrend> ForAsync(
         SensorGlucose reading, ICanonicalGlucoseService canonical, CancellationToken ct)
     {
-        if (reading.TrendRate is not null || reading.Mgdl <= 0)
+        if (reading.TrendRate is not null || !AlertReadings.HasValue(reading))
             return Of(reading, []);
 
         var previous = await canonical.GetStreamPredecessorAsync(reading, reading.Timestamp - MaxGap, ct);
@@ -80,7 +80,7 @@ internal readonly record struct ReadingTrend(decimal? Rate, TrendBucket? Bucket)
             .Where(c => c.DuplicateOf != reading.Id)
             .Select(c => c.Reading)
             .Where(c => c.Id != reading.Id
-                        && c.Mgdl > 0
+                        && AlertReadings.HasValue(c)
                         && c.Timestamp <= reading.Timestamp
                         && reading.Timestamp - c.Timestamp <= MaxGap
                         && (c.DataSource ?? "") == source
@@ -90,7 +90,7 @@ internal readonly record struct ReadingTrend(decimal? Rate, TrendBucket? Bucket)
 
     private static decimal? Derive(SensorGlucose reading, SensorGlucose? previous)
     {
-        if (previous is null || reading.Mgdl <= 0) return null;
+        if (previous is null || !AlertReadings.HasValue(reading)) return null;
 
         var gap = reading.Timestamp - previous.Timestamp;
         if (gap < MinGap) return null;

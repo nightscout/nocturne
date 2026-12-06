@@ -3813,7 +3813,7 @@ public partial class StatisticsControllerTests
         _statsServiceMock
             .Setup(s => s.AnalyzeGlucoseDataExtended(
                 It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<IEnumerable<Bolus>>(),
-                It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<int>(), It.IsAny<DiabetesPopulation>(),
+                It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<DiabetesPopulation>(),
                 It.IsAny<ExtendedAnalysisConfig?>(), It.IsAny<TimeZoneInfo?>()))
             .Returns(new ExtendedGlucoseAnalytics());
 
@@ -3822,7 +3822,7 @@ public partial class StatisticsControllerTests
 
         _statsServiceMock.Verify(s => s.AnalyzeGlucoseDataExtended(
             It.Is<IEnumerable<SensorGlucose>>(e => AreTheCountedReadings(e)), It.IsAny<IEnumerable<Bolus>>(),
-            It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<int>(), It.IsAny<DiabetesPopulation>(),
+            It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<DiabetesPopulation>(),
             It.IsAny<ExtendedAnalysisConfig?>(), It.IsAny<TimeZoneInfo?>()), Times.Once);
     }
 

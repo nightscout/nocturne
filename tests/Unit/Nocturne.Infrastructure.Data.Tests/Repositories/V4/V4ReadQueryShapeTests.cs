@@ -118,8 +118,7 @@ public class V4ReadQueryShapeTests
 
         Where('s').Should().Be(
             $"WHERE {Tenant} AND {Window} AND t.patient_device_id = @patientDeviceId_Value"
-            + " AND NOT (t.is_secondary_stream) AND (t.quality IS NULL OR t.quality <> 'Invalid')"
-            + " AND (t.data_source IS NULL OR t.data_source NOT IN ('demo-service', 'testing'))"
+            + " AND NOT (t.is_secondary_stream) AND (t.data_source IS NULL OR t.data_source NOT IN ('demo-service', 'testing'))"
             + $" AND NOT (t.is_duplicate) AND {DescendingCursor}");
     }
 
@@ -133,7 +132,7 @@ public class V4ReadQueryShapeTests
         OrderBy().Should().Be("ORDER BY s.mgdl DESC, s.timestamp DESC, s.id DESC");
         Where('s').Should().Be(
             $"WHERE {Tenant} AND t.timestamp >= @from_Value AND t.timestamp <= @to_Value"
-            + " AND t.data_source = @source AND NOT (t.is_duplicate)");
+            + " AND t.data_source = @source AND (t.quality IS NULL OR t.quality <> 'Invalid') AND NOT (t.is_duplicate)");
     }
 
     [Fact]

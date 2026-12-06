@@ -6,10 +6,10 @@ namespace Nocturne.Core.Models.V4;
 /// The uploader's verdict, from the sensor's own state, on whether a reading can be trusted.
 /// </summary>
 /// <remarks>
-/// <c>null</c> means the uploader did not report one, and the reading counts as before. The vendor's
+/// <c>null</c> means the uploader did not report one, and the reading is used as before. The vendor's
 /// own state is kept beside it in <see cref="SensorGlucose.SensorStatus"/>. <see cref="Invalid"/>
-/// readings are stored and returned, marked, but statistics and alerts leave them out
-/// (<see cref="SensorGlucoseQualityRules"/>).
+/// readings are stored and returned on v4, marked, but statistics, alerts and the v1/v3 reads leave
+/// them out (<see cref="SensorGlucoseQualityRules"/>).
 /// </remarks>
 [JsonConverter(typeof(JsonStringEnumConverter<SensorGlucoseQuality>))]
 public enum SensorGlucoseQuality
@@ -31,17 +31,35 @@ public enum SensorGlucoseQuality
     Invalid,
 }
 
-/// <summary>The one rule for which readings statistics and alerts use.</summary>
+/// <summary>
+/// Which readings each reader uses, by <see cref="SensorGlucose.Quality"/>. The query forms are in
+/// Infrastructure (<c>SensorGlucoseQueryExtensions</c>) and must agree with these.
+/// </summary>
 public static class SensorGlucoseQualityRules
 {
     /// <summary>
     /// False for <see cref="SensorGlucoseQuality.Invalid"/>: the sensor itself said the value is not
-    /// glucose. Leaving it out turns an error episode into missing data, so time in range treats it
-    /// as uncovered time rather than time out of range, and a single-stream reader (v1/v3, alerts),
-    /// which can't see the field, never acts on the value.
+    /// glucose. A reader that cannot show the flag (v1/v3, a clock face) never sees the reading.
     /// </summary>
-    public static bool CountsInStatistics(this SensorGlucose reading) =>
+    public static bool IsTrusted(this SensorGlucose reading) =>
         reading.Quality != SensorGlucoseQuality.Invalid;
+
+    /// <summary>
+    /// Whether statistics use the reading. Leaving an untrusted one out turns an error episode into
+    /// missing data, so time in range treats it as uncovered time rather than time out of range.
+    /// </summary>
+    /// <remarks>
+    /// Only the reading's own state decides it. Time a user or a detector marked as a data exclusion
+    /// (<see cref="StateSpanCategory.DataExclusion"/>) is left out by the readers, which hold the
+    /// spans.
+    /// </remarks>
+    public static bool CountsInStatistics(this SensorGlucose reading) => reading.IsTrusted();
+
+    /// <summary>
+    /// Whether an alert reads the reading's value. A reading without one is the sensor's no-value
+    /// state, which signal loss and staleness measure from the last reading that has one.
+    /// </summary>
+    public static bool HasUsableValue(this SensorGlucose reading) => reading.Mgdl > 0 && reading.IsTrusted();
 
     /// <summary>The stored form of <see cref="SensorGlucoseQuality.Invalid"/>, for query filters.</summary>
     public const string InvalidStored = nameof(SensorGlucoseQuality.Invalid);
