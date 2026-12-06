@@ -24,8 +24,8 @@ public sealed class ProfileSnapshotResponse
     public List<ProfileSnapshotSegment> Segments { get; set; } = new();
 
     /// <summary>
-    /// True when the tenant has no therapy data, so basal, sensitivity, carb ratio and targets are
-    /// defaults; a client sends no targets to its alert engine for it, as the server leaves them absent.
+    /// Always false. A tenant with no therapy data has no carb ratio, so it gets no snapshot; the
+    /// field stays for devices that read it.
     /// </summary>
     [JsonPropertyName("uses_defaults")]
     public bool UsesDefaults { get; set; }

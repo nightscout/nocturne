@@ -30,7 +30,6 @@ public class ProfileSnapshotServiceTests
     private readonly Mock<ITherapyTimelineResolver> _timeline = new();
     private readonly Mock<IBasalSegmentService> _basal = MockBasalSegments.Of(Entry(0, 1.0));
     private readonly Mock<ITargetRangeResolver> _targetRange = new();
-    private readonly Mock<ITherapySettingsResolver> _therapySettings = new();
     private readonly Mock<IPatientInsulinRepository> _insulins = new();
     private readonly FakeTimeProvider _clock = new(Midnight);
     private readonly ProfileSnapshotService _sut;
@@ -39,10 +38,6 @@ public class ProfileSnapshotServiceTests
 
     public ProfileSnapshotServiceTests()
     {
-        _therapySettings.Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        _therapySettings
-            .Setup(r => r.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(5.0);
         GivenStoredTargets(_ => (100.0, 120.0));
         _insulins.Setup(r => r.GetPrimaryBolusInsulinAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PatientInsulin { Peak = 60, Curve = "ultra-rapid", Dia = 5.0 });
@@ -51,7 +46,6 @@ public class ProfileSnapshotServiceTests
             _timeline.Object,
             _basal.Object,
             _targetRange.Object,
-            _therapySettings.Object,
             _insulins.Object,
             _clock,
             NullLogger<ProfileSnapshotService>.Instance);
@@ -87,7 +81,7 @@ public class ProfileSnapshotServiceTests
     {
         GivenTimeline(new TherapySegment(_now, _now + Day, Snapshot()));
 
-        var result = (await _sut.BuildAsync(null))!;
+        var result = (await _sut.BuildAsync(null)).Snapshot!;
 
         result.FetchedAtMills.Should().Be(_now);
         result.Segments.Should().ContainSingle();
@@ -110,7 +104,7 @@ public class ProfileSnapshotServiceTests
         GivenSchedule((from, to) => MockBasalSegments.Over(from, to, [Entry(0, 0.8), Entry(6 * 3600, 1.0)]));
         GivenTimeline(new TherapySegment(_now, _now + Day, Snapshot()));
 
-        var result = (await _sut.BuildAsync(null))!;
+        var result = (await _sut.BuildAsync(null)).Snapshot!;
 
         result.Segments.Should().HaveCount(2);
         result.Segments[0].StartMills.Should().Be(_now);
@@ -128,7 +122,7 @@ public class ProfileSnapshotServiceTests
         var sens = new[] { Entry(0, 45.0), Entry(12 * 3600, 55.0) };
         GivenTimeline(new TherapySegment(_now, _now + Day, Snapshot(sens: sens)));
 
-        var result = (await _sut.BuildAsync(null))!;
+        var result = (await _sut.BuildAsync(null)).Snapshot!;
 
         result.Segments[0].StartMills.Should().Be(_now);
         result.Segments[^1].EndMills.Should().Be(_now + Day);
@@ -141,7 +135,7 @@ public class ProfileSnapshotServiceTests
     {
         GivenTimeline(new TherapySegment(_now, _now + Day, Snapshot(ccpPercentage: 200)));
 
-        var result = (await _sut.BuildAsync(null))!;
+        var result = (await _sut.BuildAsync(null)).Snapshot!;
 
         var seg = result.Segments.Should().ContainSingle().Subject;
         seg.Sens.Should().Be(25.0);
@@ -162,7 +156,7 @@ public class ProfileSnapshotServiceTests
             }));
         GivenStoredTargets(t => t >= split ? (110.0, 120.0) : (100.0, 120.0));
 
-        var result = (await _sut.BuildAsync(null))!;
+        var result = (await _sut.BuildAsync(null)).Snapshot!;
 
         result.Segments.Should().HaveCount(2);
         result.Segments[0].MinBg.Should().Be(100.0);
@@ -170,33 +164,56 @@ public class ProfileSnapshotServiceTests
         result.Segments[1].StartMills.Should().Be(split);
     }
 
+    /// <summary>The snapshot the timeline gives a tenant with no therapy settings: no carb ratio schedule.</summary>
+    private static TherapySnapshot NoSettingsSnapshot(double? dia) => new(dia, null, null, null, 0, null, null);
+
     [Fact]
-    public async Task NoData_EmitsSingleDefaultSegmentMatchingPredictionServiceDefaults()
+    public async Task NoTherapySettings_RefusesWithNoCarbRatioSet()
     {
-        _therapySettings.Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
-        GivenSchedule((_, _) => []);
+        GivenTimeline(new TherapySegment(_now, _now + Day, NoSettingsSnapshot(dia: 4.0)));
+
+        var result = await _sut.BuildAsync(null);
+
+        result.Refusal.Should().Be(ProfileSnapshotRefusal.NoCarbRatioSet);
+        result.Snapshot.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AProfileSwitchToOneWithNoCarbRatio_RefusesWithNoCarbRatioSet()
+    {
+        var split = _now + 8 * Hour;
+        GivenTimeline(
+            new TherapySegment(_now, split, Snapshot()),
+            new TherapySegment(split, _now + Day, new TherapySnapshot(5.0, 30.0, null, null, 0, [Entry(0, 50.0)], null)));
+
+        var result = await _sut.BuildAsync(null);
+
+        result.Refusal.Should().Be(ProfileSnapshotRefusal.NoCarbRatioSet);
+        result.Snapshot.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ACarbRatioScheduleThatChangesToZero_RefusesWithNoCarbRatioSet()
+    {
+        GivenTimeline(new TherapySegment(_now, _now + Day, Snapshot(carb: [Entry(0, 10.0), Entry(12 * 3600, 0)])));
+
+        var result = await _sut.BuildAsync(null);
+
+        result.Refusal.Should().Be(ProfileSnapshotRefusal.NoCarbRatioSet);
+    }
+
+    [Fact]
+    public async Task APrimaryInsulinWithNoPeakOrCurve_SendsTheRapidActingPeakAndCurve()
+    {
         _insulins.Setup(r => r.GetPrimaryBolusInsulinAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PatientInsulin { Dia = 4.0 });
-        _therapySettings
-            .Setup(r => r.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(4.0);
+        GivenTimeline(new TherapySegment(_now, _now + Day, Snapshot()));
 
-        var result = (await _sut.BuildAsync(null))!;
+        var result = (await _sut.BuildAsync(null)).Snapshot!;
 
         var seg = result.Segments.Should().ContainSingle().Subject;
-        seg.StartMills.Should().Be(_now);
-        seg.EndMills.Should().Be(_now + Day);
-        seg.Dia.Should().Be(4.0);
-        seg.Basal.Should().Be(0);
-        seg.Sens.Should().Be(50.0);
-        seg.CarbRatio.Should().Be(10.0);
-        seg.MinBg.Should().Be(100.0);
-        seg.MaxBg.Should().Be(120.0);
         seg.Peak.Should().Be(75);
         seg.Curve.Should().Be("rapid-acting");
-        seg.DefaultTargets.Should().BeTrue();
-        result.UsesDefaults.Should().BeTrue();
-        _timeline.Verify(r => r.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -204,7 +221,7 @@ public class ProfileSnapshotServiceTests
     {
         GivenTimeline(new TherapySegment(_now, _now + Day, Snapshot()));
 
-        var result = (await _sut.BuildAsync(null))!;
+        var result = (await _sut.BuildAsync(null)).Snapshot!;
 
         result.UsesDefaults.Should().BeFalse();
         result.Segments.Should().ContainSingle().Which.DefaultTargets.Should().BeFalse();
@@ -216,7 +233,7 @@ public class ProfileSnapshotServiceTests
         GivenStoredTargets(_ => null);
         GivenTimeline(new TherapySegment(_now, _now + Day, Snapshot()));
 
-        var result = (await _sut.BuildAsync(null))!;
+        var result = (await _sut.BuildAsync(null)).Snapshot!;
 
         result.UsesDefaults.Should().BeFalse();
         var seg = result.Segments.Should().ContainSingle().Subject;
@@ -233,7 +250,7 @@ public class ProfileSnapshotServiceTests
         GivenStoredTargets(t => t >= split ? null : (FallbackLow, FallbackHigh));
         GivenTimeline(new TherapySegment(_now, _now + Day, Snapshot()));
 
-        var result = (await _sut.BuildAsync(null))!;
+        var result = (await _sut.BuildAsync(null)).Snapshot!;
 
         result.Segments.Should().HaveCount(2);
         result.Segments[0].DefaultTargets.Should().BeFalse();
@@ -242,53 +259,25 @@ public class ProfileSnapshotServiceTests
     }
 
     [Fact]
-    public async Task NoData_TakesTheDiaTheResolverGives()
+    public async Task NoTherapySettingsAndNoInsulin_RefusesWithNoInsulinSetFirst()
     {
-        _therapySettings.Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
-        _therapySettings
-            .Setup(r => r.GetDIAAsync(_now, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(4.5);
+        GivenTimeline(new TherapySegment(_now, _now + Day, NoSettingsSnapshot(dia: null)));
 
-        var result = (await _sut.BuildAsync(null))!;
+        var result = await _sut.BuildAsync(null);
 
-        result.Segments.Should().ContainSingle().Which.Dia.Should().Be(4.5);
+        result.Refusal.Should().Be(ProfileSnapshotRefusal.NoInsulinSet);
+        result.Snapshot.Should().BeNull();
     }
 
     [Fact]
-    public async Task NoTherapySettingsAndNoInsulin_SendsNoSnapshot()
+    public async Task TherapySettingsWithNoDiaAndNoInsulin_RefusesWithNoInsulinSet()
     {
-        var sut = new ProfileSnapshotService(
-            _timeline.Object,
-            _basal.Object,
-            _targetRange.Object,
-            UnsetTherapySettings(hasData: false),
-            Mock.Of<IPatientInsulinRepository>(),
-            _clock,
-            NullLogger<ProfileSnapshotService>.Instance);
-
-        var result = await sut.BuildAsync(null);
-
-        result.Should().BeNull();
-        _timeline.Verify(r => r.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task TherapySettingsWithNoDiaAndNoInsulin_SendsNoSnapshot()
-    {
-        var sut = new ProfileSnapshotService(
-            _timeline.Object,
-            _basal.Object,
-            _targetRange.Object,
-            UnsetTherapySettings(hasData: true),
-            Mock.Of<IPatientInsulinRepository>(),
-            _clock,
-            NullLogger<ProfileSnapshotService>.Instance);
         GivenTimeline(new TherapySegment(_now, _now + Day, new TherapySnapshot(
             null, 30.0, null, null, 0, [Entry(0, 50.0)], [Entry(0, 10.0)])));
 
-        var result = await sut.BuildAsync(null);
+        var result = await _sut.BuildAsync(null);
 
-        result.Should().BeNull();
+        result.Refusal.Should().Be(ProfileSnapshotRefusal.NoInsulinSet);
     }
 
     [Fact]
@@ -305,41 +294,19 @@ public class ProfileSnapshotServiceTests
 
         var result = await _sut.BuildAsync(null);
 
-        result.Should().BeNull();
-    }
-
-    /// <summary>A resolver with nothing set up, as one with no DIA set answers.</summary>
-    private static ITherapySettingsResolver UnsetTherapySettings(bool hasData)
-    {
-        var settings = new Mock<ITherapySettingsResolver>();
-        settings.Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(hasData);
-        return settings.Object;
-    }
-
-    [Fact]
-    public async Task NoTherapySettings_StillSendsTheBasalSchedule_CutWhereItsRateChanges()
-    {
-        _therapySettings.Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
-        GivenSchedule((from, to) => MockBasalSegments.Over(from, to, [Entry(0, 0.8), Entry(6 * 3600, 1.2), Entry(18 * 3600, 0.6)]));
-
-        var result = (await _sut.BuildAsync(null))!;
-
-        result.UsesDefaults.Should().BeTrue();
-        result.Segments.Select(s => (s.StartMills, s.EndMills, s.Basal)).Should().Equal(
-            (_now, _now + 6 * Hour, 0.8),
-            (_now + 6 * Hour, _now + 18 * Hour, 1.2),
-            (_now + 18 * Hour, _now + Day, 0.6));
+        result.Refusal.Should().Be(ProfileSnapshotRefusal.NoInsulinSet);
     }
 
     [Fact]
     public async Task ANamedProfile_ReadsThatProfilesSchedule()
     {
-        _therapySettings.Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        _timeline.Setup(r => r.BuildAsync(_now, _now + Day, "Night", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TherapyTimeline([new TherapySegment(_now, _now + Day, Snapshot())]));
         _basal.Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), "Night", It.IsAny<CancellationToken>()))
             .Returns((long from, long to, string _, CancellationToken _) =>
                 MockBasalSegments.Over(from, to, [Entry(0, 0.4)]).ToAsyncEnumerable());
 
-        var result = (await _sut.BuildAsync("Night"))!;
+        var result = (await _sut.BuildAsync("Night")).Snapshot!;
 
         result.Segments.Should().ContainSingle().Which.Basal.Should().Be(0.4);
     }
@@ -379,14 +346,13 @@ public class ProfileSnapshotServiceTests
                 activeProfile.Object, schedules.Object, Mock.Of<ITherapySettingsRepository>(),
                 Mock.Of<IPatientRecordRepository>(), cache),
             _targetRange.Object,
-            _therapySettings.Object,
             _insulins.Object,
             _clock,
             NullLogger<ProfileSnapshotService>.Instance);
         _timeline.Setup(r => r.BuildAsync(_now, _now + Day, "Night", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TherapyTimeline([new TherapySegment(_now, _now + Day, Snapshot())]));
 
-        var result = (await sut.BuildAsync("Night"))!;
+        var result = (await sut.BuildAsync("Night")).Snapshot!;
 
         long[] instants = [_now, switchEnd - 1, switchEnd, _now + 3 * Hour, _now + Day - 1];
         var sent = instants.Select(t => result.Segments.Single(s => s.StartMills <= t && t < s.EndMills).Basal);
@@ -407,7 +373,7 @@ public class ProfileSnapshotServiceTests
         ]);
         GivenTimeline(new TherapySegment(_now, _now + Day, Snapshot()));
 
-        var result = (await _sut.BuildAsync(null))!;
+        var result = (await _sut.BuildAsync(null)).Snapshot!;
 
         result.Segments.Should().ContainSingle().Which.Basal.Should().Be(1.0);
     }
@@ -415,10 +381,10 @@ public class ProfileSnapshotServiceTests
     [Fact]
     public async Task AZeroRateEntryBesideTimeWithNoSchedule_IsNotCutApart()
     {
-        _therapySettings.Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        GivenTimeline(new TherapySegment(_now, _now + Day, Snapshot()));
         GivenSchedule((from, _) => [new BasalSegment(from, from + 3 * Hour, 0, 0, "Default")]);
 
-        var result = (await _sut.BuildAsync(null))!;
+        var result = (await _sut.BuildAsync(null)).Snapshot!;
 
         result.Segments.Should().ContainSingle().Which.Basal.Should().Be(0);
     }

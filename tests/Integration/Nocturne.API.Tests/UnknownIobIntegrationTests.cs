@@ -50,7 +50,37 @@ public class UnknownIobIntegrationTests : ApiIntegrationTestBase
         var upload = await client.PostAsJsonAsync("/api/v1/treatments", new JsonArray(treatment));
         upload.EnsureSuccessStatusCode();
 
+        (await client.PostAsJsonAsync("/api/v1/profile", ProfileWithNoDia())).EnsureSuccessStatusCode();
+
         ForgetLiveReadings();
+    }
+
+    /// <summary>
+    /// A profile that sets the carb settings COB needs but no DIA, so only the insulin is missing.
+    /// </summary>
+    private static JsonObject ProfileWithNoDia()
+    {
+        static JsonArray Flat(double value) => new(new JsonObject { ["time"] = "00:00", ["value"] = value });
+        return new JsonObject
+        {
+            ["defaultProfile"] = "Default",
+            ["startDate"] = "2024-01-01T00:00:00.000Z",
+            ["units"] = "mg/dl",
+            ["store"] = new JsonObject
+            {
+                ["Default"] = new JsonObject
+                {
+                    ["timezone"] = "UTC",
+                    ["units"] = "mg/dl",
+                    ["carbs_hr"] = 30,
+                    ["basal"] = Flat(1.0),
+                    ["carbratio"] = Flat(10),
+                    ["sens"] = Flat(50),
+                    ["target_low"] = Flat(90),
+                    ["target_high"] = Flat(140),
+                },
+            },
+        };
     }
 
     /// <summary>A live IOB and COB reading is held for a minute, and a test before this one may have read it.</summary>

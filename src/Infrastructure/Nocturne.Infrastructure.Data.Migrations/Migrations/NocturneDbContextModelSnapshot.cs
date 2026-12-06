@@ -12235,7 +12235,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("app");
 
-                    b.Property<int>("CarbsHr")
+                    b.Property<int?>("CarbsHr")
                         .HasColumnType("integer")
                         .HasColumnName("carbs_hr");
 

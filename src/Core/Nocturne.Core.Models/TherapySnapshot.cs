@@ -18,8 +18,8 @@ namespace Nocturne.Core.Models;
 /// <para>
 /// Schedule entries are sorted once at construction so each lookup is a forward
 /// scan with no allocation. A null entry list means "no schedule loaded for this
-/// segment": sensitivity and carb ratio fall back to their defaults without CCP scaling,
-/// matching the early-return branches in the legacy resolvers.
+/// segment": sensitivity falls back to its default without CCP scaling, matching the early-return
+/// branch in the legacy resolver, and the carb ratio is unknown.
 /// </para>
 /// <para>
 /// CCP is conveyed via primitives (<see cref="CcpPercentage"/> nullable, <see cref="CcpTimeshiftMs"/> long).
@@ -30,15 +30,13 @@ namespace Nocturne.Core.Models;
 public sealed class TherapySnapshot
 {
     public const double DefaultSensitivity = 50.0;
-    public const double DefaultCarbRatio = 30.0;
-    public const double DefaultCarbsPerHour = 30.0;
 
     private readonly IReadOnlyList<TimedValue>? _sensitivityEntries;
     private readonly IReadOnlyList<TimedValue>? _carbRatioEntries;
 
     public TherapySnapshot(
         double? dia,
-        double carbsPerHour,
+        double? carbsPerHour,
         TimeZoneInfo? timezone,
         double? ccpPercentage,
         long ccpTimeshiftMs,
@@ -47,7 +45,7 @@ public sealed class TherapySnapshot
     )
     {
         Dia = dia;
-        CarbsPerHour = carbsPerHour;
+        CarbsPerHour = carbsPerHour > 0 ? carbsPerHour : null;
         Timezone = timezone;
         CcpPercentage = ccpPercentage;
         CcpTimeshiftMs = ccpTimeshiftMs;
@@ -66,8 +64,11 @@ public sealed class TherapySnapshot
     /// <summary>Duration of Insulin Action (hours); null when nothing sets one.</summary>
     public double? Dia { get; }
 
-    /// <summary>Carb absorption rate (g/hr). Profile-level constant; no schedule variation.</summary>
-    public double CarbsPerHour { get; }
+    /// <summary>
+    /// Carb absorption rate (g/hr), a profile-level constant with no schedule variation; null when
+    /// nothing sets one. A value of 0 or less is not set.
+    /// </summary>
+    public double? CarbsPerHour { get; }
 
     /// <summary>Resolved IANA timezone for time-of-day lookup, or <c>null</c> for UTC.</summary>
     public TimeZoneInfo? Timezone { get; }
@@ -84,11 +85,15 @@ public sealed class TherapySnapshot
             ? DefaultSensitivity
             : ApplyInverseCcp(LookupAt(_sensitivityEntries, ShiftedSecondsFromMidnight(timeMills)) ?? DefaultSensitivity);
 
-    /// <summary>Returns the active carb ratio (g/U) at the given time.</summary>
-    public double CarbRatioAt(long timeMills) =>
-        _carbRatioEntries is null
-            ? DefaultCarbRatio
-            : ApplyInverseCcp(LookupAt(_carbRatioEntries, ShiftedSecondsFromMidnight(timeMills)) ?? DefaultCarbRatio);
+    /// <summary>
+    /// Returns the active carb ratio (g/U) at the given time; null when no schedule sets one there.
+    /// A value of 0 or less is not set.
+    /// </summary>
+    public double? CarbRatioAt(long timeMills) =>
+        _carbRatioEntries is not null
+        && LookupAt(_carbRatioEntries, ShiftedSecondsFromMidnight(timeMills)) is > 0 and var ratio
+            ? ApplyInverseCcp(ratio)
+            : null;
 
     /// <summary>
     /// Appends everything a lookup on this snapshot reads to <paramref name="sb"/>, so two snapshots
@@ -97,7 +102,7 @@ public sealed class TherapySnapshot
     public void AppendFingerprint(StringBuilder sb)
     {
         sb.Append(Dia?.ToString() ?? "~").Append(':')
-            .Append(CarbsPerHour).Append(':')
+            .Append(CarbsPerHour?.ToString() ?? "~").Append(':')
             .Append(Timezone?.Id ?? "~").Append(':')
             .Append(CcpPercentage?.ToString() ?? "~").Append(':')
             .Append(CcpTimeshiftMs);

@@ -196,7 +196,8 @@ public class PredictionService : IPredictionService
     /// active segment at that instant rather than at wall-clock now. The basal schedule is read whether
     /// or not therapy settings exist, as live IOB reads it. Where no basal
     /// schedule is in force the current basal is 0, so a zero temp withholds nothing and the zero-temp
-    /// curve follows the IOB curve. With no insulin action time there is no forecast, so it throws.
+    /// curve follows the IOB curve. With no insulin action time or no carb ratio there is no forecast,
+    /// so it throws.
     /// </summary>
     private async Task<(OrefModels.OrefProfile Profile, bool HasScheduledBasal)> GetProfileAsync(
         string? profileId, long nowMills, CancellationToken cancellationToken)
@@ -207,6 +208,8 @@ public class PredictionService : IPredictionService
         var curve = bolusInsulin?.Curve;
         var dia = await _therapySettings.GetDIAAsync(nowMills, profileId, cancellationToken)
             ?? throw new InvalidOperationException("No insulin action time is set, so there is no forecast.");
+        var carbRatio = await _carbRatio.GetCarbRatioAsync(nowMills, profileId, cancellationToken)
+            ?? throw new NoCarbRatioSetException();
         double? basal = null;
 
         try
@@ -216,7 +219,6 @@ public class PredictionService : IPredictionService
             if (hasData)
             {
                 var sens = await _sensitivity.GetSensitivityAsync(nowMills, profileId, cancellationToken);
-                var carbs = await _carbRatio.GetCarbRatioAsync(nowMills, profileId, cancellationToken);
                 var minBg = await _targetRange.GetLowBGTargetAsync(nowMills, profileId, cancellationToken);
                 var maxBg = await _targetRange.GetHighBGTargetAsync(nowMills, profileId, cancellationToken);
 
@@ -225,7 +227,7 @@ public class PredictionService : IPredictionService
                     Dia = dia,
                     CurrentBasal = basal ?? 0,
                     Sens = sens,
-                    CarbRatio = carbs,
+                    CarbRatio = carbRatio,
                     MinBg = minBg,
                     MaxBg = maxBg,
                     MaxIob = 10.0,
@@ -249,7 +251,7 @@ public class PredictionService : IPredictionService
             Dia = dia,
             CurrentBasal = basal ?? 0,
             Sens = 50.0,
-            CarbRatio = 10.0,
+            CarbRatio = carbRatio,
             MinBg = 100.0,
             MaxBg = 120.0,
             MaxIob = 10.0,

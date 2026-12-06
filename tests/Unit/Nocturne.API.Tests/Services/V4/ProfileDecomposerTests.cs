@@ -121,6 +121,16 @@ public class ProfileDecomposerTests
     }
 
     [Fact]
+    public async Task DecomposeBatchAsync_AStoreUploadedWithoutCarbsHr_StoresNoAbsorptionRate()
+    {
+        var repos = new Repositories();
+
+        await repos.Decomposer.DecomposeBatchAsync([Upload("doc", "\"startDate\": \"2025-10-01T06:00:00.000Z\"")], WriteOrigin.Live);
+
+        repos.Written.OfType<TherapySettings>().Single().CarbsHr.Should().BeNull();
+    }
+
+    [Fact]
     public async Task DecomposeBatchAsync_AStoreUploadedWithADia_StoresIt()
     {
         var repos = new Repositories();

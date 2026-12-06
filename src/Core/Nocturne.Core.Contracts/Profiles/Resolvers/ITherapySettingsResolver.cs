@@ -19,9 +19,10 @@ public interface ITherapySettingsResolver
     Task<Core.Models.V4.InsulinActionTime> GetActionTimeAsync(long timeMills, string? specProfile = null, CancellationToken ct = default);
 
     /// <summary>
-    /// Returns the carb absorption rate in grams per hour. Defaults to 20.0.
+    /// Returns the carb absorption rate in grams per hour; null when none is set. A value of 0 or
+    /// less is not set.
     /// </summary>
-    Task<double> GetCarbAbsorptionRateAsync(long timeMills, string? specProfile = null, CancellationToken ct = default);
+    Task<double?> GetCarbAbsorptionRateAsync(long timeMills, string? specProfile = null, CancellationToken ct = default);
 
     /// <summary>
     /// Returns the IANA timezone for the profile now, or null if not set.

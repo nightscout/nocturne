@@ -34,6 +34,7 @@ public class PropertiesService : IPropertiesService
     private readonly IAr2Service _ar2Service;
     private readonly IDeviceAgeService _deviceAgeService;
     private readonly ITherapySettingsResolver _therapySettings;
+    private readonly ICarbRatioResolver _carbRatio;
     private readonly IBasalRateResolver _basalRates;
     private readonly IBolusWizardPreviewReader _bolusWizardPreview;
     private readonly IOpenApsService _openAps;
@@ -63,6 +64,7 @@ public class PropertiesService : IPropertiesService
         IAr2Service ar2Service,
         IDeviceAgeService deviceAgeService,
         ITherapySettingsResolver therapySettings,
+        ICarbRatioResolver carbRatio,
         IBasalRateResolver basalRates,
         IBolusWizardPreviewReader bolusWizardPreview,
         IOpenApsService openAps,
@@ -76,6 +78,7 @@ public class PropertiesService : IPropertiesService
         _ar2Service = ar2Service;
         _deviceAgeService = deviceAgeService;
         _therapySettings = therapySettings;
+        _carbRatio = carbRatio;
         _basalRates = basalRates;
         _bolusWizardPreview = bolusWizardPreview;
         _openAps = openAps;
@@ -230,7 +233,14 @@ public class PropertiesService : IPropertiesService
                 // NIGHTSCOUT-COMPAT: an unknown IOB is left out; see <see cref="IobResult.Iob"/>.
                 if (iobCob.Iob.Iob is not null)
                     SetIobProperties(properties, iobCob.Iob, ddata, now);
-                if (iobCob.Cob is not null)
+                if (iobCob.Cob is { ReportedByDevice: true } deviceCob)
+                    SetCobProperties(properties, deviceCob, null, ddata, now);
+                // Nightscout's cobTotal answers {} when no carb ratio is set at the time and no device COB is current.
+                else if (await _carbRatio.GetCarbRatioAsync(now, null, cancellationToken) is null)
+                    properties["cob"] = new Dictionary<string, object?>();
+                // NIGHTSCOUT-COMPAT: an unknown COB is left out. With carbs on board and no carbs_hr,
+                // Nightscout's decay arithmetic runs on NaN and reports a COB of 0; see ICobCalculator.
+                else if (iobCob.Cob is not null)
                     SetCobProperties(properties, iobCob.Cob, await CarbsPerHourAsync(iobCob.Cob, now, cancellationToken), ddata, now);
             }
 
@@ -503,8 +513,10 @@ public class PropertiesService : IPropertiesService
             ? IsoTimestamp.Format(DateTimeOffset.FromUnixTimeMilliseconds(decayedBy))
             : 0;
         detail["isDecaying"] = isDecaying;
-        detail["carbs_hr"] = cobResult.CarbsHr ?? carbsHr;
-        detail["rawCarbImpact"] = cobResult.RawCarbImpact ?? 0;
+        // With no carbs_hr Nightscout's carbs_hr is undefined, which JSON leaves out, and its carb impact is NaN, sent as null.
+        if (carbsHr is not null)
+            detail["carbs_hr"] = carbsHr;
+        detail["rawCarbImpact"] = carbsHr is null ? null : cobResult.RawCarbImpact ?? 0;
         var lastCarbs = cobResult.LastCarbs;
         detail["lastCarbs"] = lastCarbs is null
             ? null

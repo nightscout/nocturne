@@ -25,7 +25,6 @@
         store: {
           Default: {
             dia: 5,
-            carbs_hr: 20,
             delay: 20,
             timezone: UTC,
             units: mg/dl,

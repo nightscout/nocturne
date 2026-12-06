@@ -81,6 +81,11 @@ public class PredictionController : ControllerBase
             var result = await _predictionService.GetPredictionsAsync(profileId, asOf: null, cancellationToken);
             return Ok(PredictionReadScopeGuard.Redact(result, HttpContext.GetGrantedScopes()));
         }
+        catch (NoCarbRatioSetException ex)
+        {
+            _logger.LogWarning(ex, "No carb ratio is set, so there is no forecast");
+            return this.ProblemWithCode(NoCarbRatioSetCode, NoCarbRatioSetDetail, StatusCodes.Status404NotFound, "Not Found");
+        }
         catch (InvalidOperationException ex)
         {
             // The source has no forecast to give, which is the normal state for a care-portal-only
@@ -139,17 +144,22 @@ public class PredictionController : ControllerBase
         [FromQuery] string? profileId = null,
         CancellationToken cancellationToken = default)
     {
-        if (await _profileSnapshotService.BuildAsync(profileId, cancellationToken) is not { } result)
+        var built = await _profileSnapshotService.BuildAsync(profileId, cancellationToken);
+        return built.Refusal switch
         {
-            return this.ProblemWithCode(
+            ProfileSnapshotRefusal.NoInsulinSet => this.ProblemWithCode(
                 NoInsulinSetCode,
                 "No insulin action time is set, so there is no forecast. Set a rapid-acting insulin and its action time.",
-                StatusCodes.Status409Conflict);
-        }
-        return Ok(result);
+                StatusCodes.Status409Conflict),
+            ProfileSnapshotRefusal.NoCarbRatioSet => this.ProblemWithCode(
+                NoCarbRatioSetCode, NoCarbRatioSetDetail, StatusCodes.Status409Conflict),
+            _ => Ok(built.Snapshot),
+        };
     }
 
     internal const string NoInsulinSetCode = "no_insulin_set";
+    internal const string NoCarbRatioSetCode = "no_carb_ratio_set";
+    private const string NoCarbRatioSetDetail = "No carb ratio is set, so there is no forecast. Set a carb ratio in your profile.";
 }
 
 /// <summary>

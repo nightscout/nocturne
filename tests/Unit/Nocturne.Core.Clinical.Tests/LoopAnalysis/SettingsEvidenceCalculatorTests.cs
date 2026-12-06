@@ -32,11 +32,11 @@ public class SettingsEvidenceCalculatorTests
         return SettingsEvidenceCalculator.Calculate(inputs, mask, from, to, listEpisodes);
     }
 
-    private static TherapyTimeline Therapy(long from, long to, double isf = 40, double carbRatio = 10, double dia = 4) =>
+    private static TherapyTimeline Therapy(long from, long to, double isf = 40, double? carbRatio = 10, double dia = 4) =>
         new([new TherapySegment(from, to, new TherapySnapshot(
             dia, 30, Sydney, null, 0,
             [new ScheduleEntry { TimeAsSeconds = 0, Value = isf }],
-            [new ScheduleEntry { TimeAsSeconds = 0, Value = carbRatio }]))]);
+            carbRatio is { } ratio ? [new ScheduleEntry { TimeAsSeconds = 0, Value = ratio }] : null))]);
 
     #region Recovery from a simulated loop
 
@@ -354,10 +354,11 @@ public class SettingsEvidenceCalculatorTests
         public LoopAnalysisMasks Masks { get; set; } = new();
         public double Isf { get; init; } = 40;
         public double Dia { get; init; } = 4;
+        public double? CarbRatio { get; init; } = 10;
 
         public long At(int day, int hour, int minute = 0) => From + day * Day + hour * Hour + minute * Minute;
 
-        public TherapyTimeline Timeline() => Therapy(From - Day, To + Day, isf: Isf, dia: Dia);
+        public TherapyTimeline Timeline() => Therapy(From - Day, To + Day, isf: Isf, carbRatio: CarbRatio, dia: Dia);
 
         public SettingsEvidenceRange Run(bool listEpisodes = true) =>
             Calculate(Series(), Timeline(), From, To, Sources, Masks, listEpisodes);
@@ -446,9 +447,9 @@ public class SettingsEvidenceCalculatorTests
     }
 
     /// <summary>40 g at 08:00 every day, bolused 4 U, glucose flat throughout: a carb ratio of 10.</summary>
-    private static Week Meals(int days = 7)
+    private static Week Meals(int days = 7, double? carbRatio = 10)
     {
-        var week = new Week { Days = Math.Max(7, days) };
+        var week = new Week { Days = Math.Max(7, days), CarbRatio = carbRatio };
         for (var d = 0; d < days; d++)
         {
             week.Carbs.Add(new CarbEvent(week.At(d, 8), 40));
@@ -782,6 +783,18 @@ public class SettingsEvidenceCalculatorTests
         episode.InsulinActed.Should().Be(4);
         episode.InsulinNeeded.Should().Be(4);
         (episode.End - episode.At).Should().Be(TimeSpan.FromHours(4));
+    }
+
+    [Fact]
+    public void AMealWithNoCarbRatioSet_IsObserved_ButComparedWithNoSetRatio()
+    {
+        var morning = CarbRatio(Meals(carbRatio: null).Run(), SettingsEvidenceBlock.Morning);
+
+        morning.Observed.Should().Be(10);
+        morning.Profile.Should().BeNull();
+        morning.TowardsMoreInsulin.Should().BeFalse();
+        morning.TowardsLessInsulin.Should().BeFalse();
+        morning.Episodes.Should().NotBeEmpty().And.OnlyContain(e => e.Profile == null);
     }
 
     public static TheoryData<SettingsEvidenceRule> CarbRatioRules =>

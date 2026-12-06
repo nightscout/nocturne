@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Migrations;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -97,8 +98,8 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
             foreach (var (table, _) in TruncateRecordTimesToTheMillisecond.Tables)
             {
                 var entity = EntityOf(db, table);
-                var stale = RecordTableRows.New(entity, tenant, Whole);
-                var whole = RecordTableRows.New(entity, tenant, Whole);
+                var stale = AtPriorMigration(RecordTableRows.New(entity, tenant, Whole));
+                var whole = AtPriorMigration(RecordTableRows.New(entity, tenant, Whole));
                 db.AddRange(stale, whole);
                 rows.Add((table, ((IIdentified)stale).Id, ((IIdentified)whole).Id));
             }
@@ -119,6 +120,17 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         }
 
         await transaction.CommitAsync();
+    }
+
+    /// <summary>
+    /// <paramref name="row"/> with the columns the current model leaves null but the prior migration
+    /// still holds NOT NULL filled: <c>therapy_settings.carbs_hr</c>.
+    /// </summary>
+    private static object AtPriorMigration(object row)
+    {
+        if (row is TherapySettingsEntity therapy)
+            therapy.CarbsHr = 20;
+        return row;
     }
 
     private static IEntityType EntityOf(NocturneDbContext db, string table) =>

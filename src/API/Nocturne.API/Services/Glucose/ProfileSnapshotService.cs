@@ -24,13 +24,39 @@ namespace Nocturne.API.Services.Glucose;
 public interface IProfileSnapshotService
 {
     /// <summary>
-    /// Builds the snapshot covering <c>[now, now + 24h)</c>; null when no insulin action time is set
-    /// anywhere in it, since oref has nothing to run without one.
+    /// Builds the snapshot covering <c>[now, now + 24h)</c>, or refuses when an insulin action time or
+    /// a carb ratio is not set somewhere in it, since oref has nothing to run on without them.
     /// </summary>
     /// <param name="profileId">Optional explicit profile name. The device omits it; when null the
     /// active profile is resolved (and honors profile switches inside the window).</param>
     /// <param name="ct">Cancellation token.</param>
-    Task<ProfileSnapshotResponse?> BuildAsync(string? profileId, CancellationToken ct = default);
+    Task<ProfileSnapshotBuild> BuildAsync(string? profileId, CancellationToken ct = default);
+}
+
+/// <summary>Why <see cref="IProfileSnapshotService.BuildAsync"/> sends no snapshot.</summary>
+public enum ProfileSnapshotRefusal
+{
+    NoInsulinSet,
+    NoCarbRatioSet,
+}
+
+/// <summary>A built snapshot, or the reason none is sent.</summary>
+public sealed record ProfileSnapshotBuild
+{
+    private ProfileSnapshotBuild(ProfileSnapshotResponse? snapshot, ProfileSnapshotRefusal? refusal)
+    {
+        Snapshot = snapshot;
+        Refusal = refusal;
+    }
+
+    /// <summary>The snapshot; null exactly when <see cref="Refusal"/> is set.</summary>
+    public ProfileSnapshotResponse? Snapshot { get; }
+
+    public ProfileSnapshotRefusal? Refusal { get; }
+
+    public static ProfileSnapshotBuild Built(ProfileSnapshotResponse snapshot) => new(snapshot, null);
+
+    public static ProfileSnapshotBuild Refused(ProfileSnapshotRefusal refusal) => new(null, refusal);
 }
 
 /// <inheritdoc />
@@ -39,17 +65,12 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
     private const long WindowMillis = 24L * 60 * 60 * 1000;
     private const long StepMillis = 60_000;
 
-    private const double DefaultSens = 50.0;
-    private const double DefaultCarbRatio = 10.0;
-    private const double DefaultMinBg = 100.0;
-    private const double DefaultMaxBg = 120.0;
     private const int DefaultPeak = 75;
     private const string DefaultCurve = "rapid-acting";
 
     private readonly ITherapyTimelineResolver _timeline;
     private readonly IBasalSegmentService _basalSegments;
     private readonly ITargetRangeResolver _targetRange;
-    private readonly ITherapySettingsResolver _therapySettings;
     private readonly IPatientInsulinRepository _insulins;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ProfileSnapshotService> _logger;
@@ -58,7 +79,6 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
         ITherapyTimelineResolver timeline,
         IBasalSegmentService basalSegments,
         ITargetRangeResolver targetRange,
-        ITherapySettingsResolver therapySettings,
         IPatientInsulinRepository insulins,
         TimeProvider timeProvider,
         ILogger<ProfileSnapshotService> logger)
@@ -66,13 +86,12 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
         _timeline = timeline;
         _basalSegments = basalSegments;
         _targetRange = targetRange;
-        _therapySettings = therapySettings;
         _insulins = insulins;
         _timeProvider = timeProvider;
         _logger = logger;
     }
 
-    public async Task<ProfileSnapshotResponse?> BuildAsync(string? profileId, CancellationToken ct = default)
+    public async Task<ProfileSnapshotBuild> BuildAsync(string? profileId, CancellationToken ct = default)
     {
         var nowMills = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         var windowEnd = nowMills + WindowMillis;
@@ -88,37 +107,9 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
             .ToListAsync(ct);
         var basal = new ScheduledBasal(basalSegments, []);
 
-        if (!await _therapySettings.HasDataAsync(ct))
-        {
-            if (await _therapySettings.GetDIAAsync(nowMills, profileId, ct) is not { } dia)
-                return null;
-
-            response.UsesDefaults = true;
-            for (var start = nowMills; start < windowEnd;)
-            {
-                var end = NextBasalChange(basalSegments, basal, start, windowEnd);
-                response.Segments.Add(new ProfileSnapshotSegment
-                {
-                    StartMills = start,
-                    EndMills = end,
-                    Dia = dia,
-                    Basal = basal.At(start) ?? 0,
-                    Sens = DefaultSens,
-                    CarbRatio = DefaultCarbRatio,
-                    MinBg = DefaultMinBg,
-                    MaxBg = DefaultMaxBg,
-                    DefaultTargets = true,
-                    Peak = peak,
-                    Curve = curve,
-                });
-                start = end;
-            }
-            return response;
-        }
-
         var timeline = await _timeline.BuildAsync(nowMills, windowEnd, profileId, ct);
         if (timeline.Segments.Any(s => s.Snapshot.Dia is null))
-            return null;
+            return ProfileSnapshotBuild.Refused(ProfileSnapshotRefusal.NoInsulinSet);
 
         foreach (var segment in timeline.Segments)
         {
@@ -128,14 +119,17 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
             var t = segment.StartMills;
             while (t < segment.EndMills)
             {
-                var scalars = await ScalarsAtAsync(snap, basal, t, profileId, targetCache, ct);
+                if (await ScalarsAtAsync(snap, basal, t, profileId, targetCache, ct) is not { } scalars)
+                    return ProfileSnapshotBuild.Refused(ProfileSnapshotRefusal.NoCarbRatioSet);
 
                 var stretchEnd = NextBasalChange(basalSegments, basal, t, segment.EndMills);
                 var tNext = stretchEnd;
                 for (var c = t + StepMillis; c < stretchEnd; c += StepMillis)
                 {
                     var probe = await ScalarsAtAsync(snap, basal, c, profileId, targetCache, ct);
-                    if (!probe.Equals(scalars))
+                    if (probe is null)
+                        return ProfileSnapshotBuild.Refused(ProfileSnapshotRefusal.NoCarbRatioSet);
+                    if (!probe.Value.Equals(scalars))
                     {
                         tNext = c;
                         break;
@@ -162,7 +156,7 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
         }
 
         EnsureContiguous(response.Segments, nowMills, windowEnd);
-        return response;
+        return ProfileSnapshotBuild.Built(response);
     }
 
     private readonly record struct Targets(double Low, double High, bool IsDefault);
@@ -171,7 +165,8 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
     private readonly record struct Scalars(
         double Sens, double CarbRatio, double Basal, double MinBg, double MaxBg, bool DefaultTargets);
 
-    private async Task<Scalars> ScalarsAtAsync(
+    /// <summary>Null where no carb ratio is set.</summary>
+    private async Task<Scalars?> ScalarsAtAsync(
         TherapySnapshot snap,
         ScheduledBasal basal,
         long t,
@@ -179,6 +174,9 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
         Dictionary<int, Targets> targetCache,
         CancellationToken ct)
     {
+        if (snap.CarbRatioAt(t) is not { } carbRatio)
+            return null;
+
         var bucket = ScheduleEntryTime.SecondsOfDay(t + snap.CcpTimeshiftMs, snap.Timezone);
         if (!targetCache.TryGetValue(bucket, out var target))
         {
@@ -190,7 +188,7 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
 
         return new Scalars(
             snap.SensitivityAt(t),
-            snap.CarbRatioAt(t),
+            carbRatio,
             basal.At(t) ?? 0,
             target.Low,
             target.High,
