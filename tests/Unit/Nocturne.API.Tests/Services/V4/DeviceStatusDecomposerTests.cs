@@ -1565,26 +1565,38 @@ public class DeviceStatusDecomposerTests : IDisposable
         second.CreatedRecords.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("""{"_id":"aaps-1","date":1700000000000,"device":"openaps://phone","uploaderBattery":64,"isCharging":true,"uploader":{}}""")]
+    [InlineData("""{"_id":"aaps-1","date":1700000000000,"device":"openaps://phone","uploader":{},"uploaderBattery":64,"isCharging":true}""")]
+    [InlineData("""{"_id":"aaps-1","date":1700000000000,"device":"openaps://phone","uploaderBattery":64,"isCharging":true,"uploader":null}""")]
+    [InlineData("""{"_id":"aaps-1","date":1700000000000,"device":"openaps://phone","uploaderBattery":64,"isCharging":true}""")]
+    public async Task DecomposeAsync_FlattenedBatteryInAnyKeyOrder_IsStoredOnTheUploaderSnapshot(string body)
+    {
+        var ds = NightscoutJsonBody.ReadObject<DeviceStatus>(JsonDocument.Parse(body).RootElement)!;
+
+        var result = await _decomposer.DecomposeBatchAsync([ds], null, WriteOrigin.Live);
+
+        var uploader = result.CreatedRecords[0].Should().BeOfType<V4Models.UploaderSnapshot>().Subject;
+        uploader.Battery.Should().Be(64);
+        uploader.IsCharging.Should().BeTrue();
+    }
+
     [Fact]
     public async Task DecomposeAsync_UploaderWithBothObjectAndBatteryField_UploaderObjectTakesPriority()
     {
-        // Arrange - both Uploader object and UploaderBattery set
-        // UploaderBattery setter creates Uploader if null, sets Uploader.Battery
-        // So setting both means Uploader.Battery is the authoritative value
         var ds = new DeviceStatus
         {
             Id = "uploader-dual",
             Mills = 1700000000000,
             Device = "xDrip+",
-            Uploader = new UploaderStatus { Battery = 90, Name = "Pixel" }
+            Uploader = new UploaderStatus { Battery = 90, Name = "Pixel" },
+            UploaderBattery = 75,
         };
-        // Setting UploaderBattery when Uploader exists updates Uploader.Battery
-        ds.UploaderBattery = 75;
 
         var result = await _decomposer.DecomposeBatchAsync([ds], null, WriteOrigin.Live);
 
         var uploader = result.CreatedRecords[0].Should().BeOfType<V4Models.UploaderSnapshot>().Subject;
-        uploader.Battery.Should().Be(75, "UploaderBattery setter updates Uploader.Battery");
+        uploader.Battery.Should().Be(90);
         uploader.Name.Should().Be("Pixel");
     }
 
