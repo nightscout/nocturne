@@ -509,10 +509,8 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
             Name = uploaderSnapshot.Name,
             Type = uploaderSnapshot.Type,
             IsCharging = uploaderSnapshot.IsCharging,
-            ExtensionData = uploaderSnapshot.AdditionalProperties?.ToDictionary(
-                kvp => kvp.Key,
-                kvp => JsonSerializer.SerializeToElement(kvp.Value)),
         };
+        UploadedExtras.RestoreUploader(ds.Uploader, uploaderSnapshot.AdditionalProperties);
 
         ds.IsCharging = uploaderSnapshot.IsCharging;
     }

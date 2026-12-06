@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -420,6 +421,35 @@ public class DeviceStatusDecomposerTests : IDisposable
             Status = "OK",
             Temperature = 31,
         });
+    }
+
+    [Fact]
+    public async Task DecomposeBatchAsync_AStringUploaderAmongOthers_StoresEveryStatusAndReadsBackAsSent()
+    {
+        var json = """
+            [
+                { "device": "phone", "mills": 1700000000000, "uploader": { "name": "phone", "battery": 60 } },
+                { "device": "GG-Host", "mills": 1700000060000, "uploader": "GG-Host" }
+            ]
+            """;
+        var batch = NightscoutJsonBody.ReadObjects<DeviceStatus>(JsonDocument.Parse(json).RootElement)!;
+
+        await _decomposer.DecomposeBatchAsync(batch, null, WriteOrigin.Live);
+
+        var uploaderRepo = new UploaderSnapshotRepository(
+            new TestNocturneDbContextFactory(_context), new SystemAuditContext(),
+            NullLogger<UploaderSnapshotRepository>.Instance);
+        var newest = await uploaderRepo.GetLatestWithUploaderBlockAsync(DateTime.UnixEpoch);
+
+        (await _context.UploaderSnapshots.CountAsync()).Should().Be(2);
+        newest!.Name.Should().Be("GG-Host");
+        newest.HasUploaderBlock.Should().BeTrue();
+        newest.Battery.Should().BeNull();
+
+        var served = NightscoutJsonBody.ToServed(
+            DeviceStatusProjectionService.ProjectFromSnapshots(null, null, newest, null, null));
+        served["uploader"]!.GetValue<string>().Should().Be("GG-Host");
+        served.ToJsonString().Should().NotContain("uploader-string");
     }
 
     [Fact]
