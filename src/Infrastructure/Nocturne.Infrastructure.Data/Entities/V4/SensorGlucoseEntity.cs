@@ -113,6 +113,7 @@ public class SensorGlucoseEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDevi
     /// </summary>
     [Column("sensor_status")]
     [MaxLength(ColumnLengths.SensorGlucose.SensorStatus)]
+    [FitToColumn]
     public string? SensorStatus { get; set; }
 
     /// <summary>

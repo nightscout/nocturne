@@ -309,6 +309,34 @@ public class SensorGlucoseControllerTests
     }
 
     [Fact]
+    public async Task Update_WritesTheQualityAndSensorStatusAsSent_AndDropsAKeptUploadTheyReplace()
+    {
+        var id = Guid.NewGuid();
+        SensorGlucose? updated = null;
+        _repoMock
+            .Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SensorGlucose
+            {
+                Id = id,
+                Timestamp = DateTime.UtcNow,
+                Mgdl = 76,
+                Quality = SensorGlucoseQuality.Invalid,
+                SensorStatus = "G7:Errors",
+                AdditionalProperties = new() { ["quality"] = "invalid", ["units"] = "mg/dl" },
+            });
+        _repoMock
+            .Setup(r => r.UpdateAsync(id, It.IsAny<SensorGlucose>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<Guid, SensorGlucose, WriteOrigin, CancellationToken>((_, m, _, _) => updated = m)
+            .ReturnsAsync((Guid _, SensorGlucose m, WriteOrigin _, CancellationToken _) => m);
+
+        await CreateController().Update(id, new UpsertSensorGlucoseRequest { Timestamp = DateTimeOffset.UtcNow, Mgdl = 76 });
+
+        updated!.Quality.Should().BeNull();
+        updated.SensorStatus.Should().BeNull();
+        updated.AdditionalProperties.Should().BeEquivalentTo(new Dictionary<string, object?> { ["units"] = "mg/dl" });
+    }
+
+    [Fact]
     public async Task Update_PreservesAttribution_AndStamps_WhenRequestOmitsPatientDeviceId()
     {
         var id = Guid.NewGuid();

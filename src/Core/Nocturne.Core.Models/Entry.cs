@@ -261,10 +261,12 @@ public class Entry : ProcessableDocumentBase
     /// Not a Nightscout field; an <c>sgv</c> carries it like any other key.
     /// </summary>
     [JsonPropertyName("quality")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Quality { get; set; }
 
     /// <summary>The vendor's raw state behind <see cref="Quality"/>.</summary>
     [JsonPropertyName("sensorStatus")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? SensorStatus { get; set; }
 
     [JsonPropertyName("slope")]

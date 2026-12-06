@@ -54,7 +54,7 @@ public static class SensorGlucoseMapper
             Unfiltered = entity.Unfiltered,
             Delta = entity.Delta,
             Rssi = entity.Rssi,
-            Quality = ParseQuality(entity.Quality),
+            Quality = SensorGlucoseWireFields.ParseQuality(entity.Quality),
             SensorStatus = entity.SensorStatus,
             GlucoseProcessing = Enum.TryParse<GlucoseProcessing>(entity.GlucoseProcessing, out var gp) ? gp : null,
             SmoothedMgdl = entity.SmoothedMgdl,
@@ -64,8 +64,6 @@ public static class SensorGlucoseMapper
 
     internal static GlucoseDirection? ParseDirection(string? direction) =>
         Enum.TryParse<GlucoseDirection>(direction, out var parsed) ? parsed : null;
-
-    internal static SensorGlucoseQuality? ParseQuality(string? quality) => SensorGlucoseWireFields.ParseQuality(quality);
 
     /// <summary>
     /// Update existing entity with data from domain model

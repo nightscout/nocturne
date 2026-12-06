@@ -94,6 +94,33 @@ public class SensorGlucoseWireFieldsTests
     }
 
     [Fact]
+    public void AKeptUploadAWriteReplaced_DoesNotComeBackAfterAnother()
+    {
+        var kept = SensorGlucoseWireFields.Keep(new Entry { Quality = "bad", SensorStatus = new string('s', 70) }, null);
+
+        var afterFirst = SensorGlucoseWireFields.Settled(kept, SensorGlucoseQuality.Valid, "X");
+        var afterSecond = SensorGlucoseWireFields.Settled(afterFirst, null, new string('s', 64));
+
+        afterFirst.Should().BeNull();
+        var served = EntryProjection.FromSensorGlucose(new SensorGlucose
+        {
+            Mgdl = 140,
+            SensorStatus = new string('s', 64),
+            AdditionalProperties = afterSecond,
+        });
+        served.Quality.Should().BeNull();
+        served.SensorStatus.Should().Be(new string('s', 64));
+    }
+
+    [Fact]
+    public void AWriteThatKeepsTheColumns_KeepsTheUpload()
+    {
+        var kept = SensorGlucoseWireFields.Keep(new Entry { Quality = "invalid" }, new() { ["units"] = "mg/dl" });
+
+        SensorGlucoseWireFields.Settled(kept, SensorGlucoseQuality.Invalid, null).Should().BeSameAs(kept);
+    }
+
+    [Fact]
     public void AnUnknownQualityIsServedAsSentWhileTheColumnHoldsNone()
     {
         var reading = new SensorGlucose
