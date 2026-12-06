@@ -82,7 +82,9 @@
 
   const both = $derived([...slots, ...(comparisonSlots ?? [])]);
 
-  const glucoseDomain = $derived<[number, number]>([0, toDisplay(thresholds.current.glucoseYMax)]);
+  const glucoseDomain = $derived<[number, number] | null>(
+    thresholds.current.glucoseYMax === null ? null : [0, toDisplay(thresholds.current.glucoseYMax)]
+  );
   const basalDomain = $derived<[number, number]>([
     0,
     axisEnd(both.flatMap((s) => [s.deliveredBasal?.p90, s.scheduledBasal?.p50]), 0.5),
@@ -324,6 +326,7 @@
           </p>
         {/if}
 
+        {#if glucoseDomain}
         <div {@attach loopAnalysisMark("loop-analysis-daily-profile.glucose")}>
           <TimeOfDayPanel
             id="glucose"
@@ -386,6 +389,7 @@
             {/snippet}
           </TimeOfDayPanel>
         </div>
+        {/if}
 
         <TimeOfDayPanel
           id="basal"

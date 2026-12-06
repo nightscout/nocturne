@@ -6,7 +6,7 @@ import type { AveragedStats } from "#lib/api/index.js";
 import type { ChartThresholdsDto } from "@nocturne/api-client";
 
 const realtime = vi.hoisted(() => ({
-  chartThresholds: null as ChartThresholdsDto | null,
+  chartThresholds: { glucoseYMax: 400 } as ChartThresholdsDto | null,
 }));
 
 vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
@@ -81,7 +81,18 @@ describe("AmbulatoryGlucoseProfile", () => {
 
   describe("thresholds", () => {
     beforeEach(() => {
+      realtime.chartThresholds = { glucoseYMax: 400 };
+    });
+
+    it("draws no chart until the server sends a glucose ceiling", async () => {
       realtime.chartThresholds = null;
+      render(AmbulatoryGlucoseProfile, {
+        averagedStats: makeStats([0, 6, 12, 18]),
+      });
+
+      await expect
+        .element(page.getByTestId("agp-chart"))
+        .not.toBeInTheDocument();
     });
 
     it("draws no target range when none is served", async () => {

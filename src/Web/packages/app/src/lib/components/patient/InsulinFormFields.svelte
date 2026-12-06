@@ -54,7 +54,7 @@
     role = $bindable(""),
     dia = $bindable(null),
     peak = $bindable(null),
-    concentration = $bindable(100),
+    concentration = $bindable(null),
     formulations = [],
     catalog = [],
     startDate = $bindable(""),

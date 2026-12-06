@@ -250,6 +250,7 @@ export interface ChartDataView {
   /** The server's axis limits; undefined until it answers. */
   readonly maxIOB: number | undefined;
   readonly minIOB: number | undefined;
+  readonly maxCob: number | undefined;
   readonly maxBasalRate: number | undefined;
   /** Whether an unknown IOB in `iobData` is unknown because no insulin action time is set. */
   readonly noInsulinActionTime: boolean;
@@ -376,6 +377,7 @@ export function createChartDataView(
   const basalData = $derived(serverChartData?.basalSeries ?? []);
   const maxIOB = $derived(serverChartData?.maxIob);
   const minIOB = $derived(serverChartData?.minIob);
+  const maxCob = $derived(serverChartData?.maxCob);
   const maxBasalRate = $derived(serverChartData?.maxBasalRate);
   const noInsulinActionTime = $derived(serverChartData?.noInsulinActionTime === true);
 
@@ -753,6 +755,9 @@ export function createChartDataView(
     },
     get minIOB() {
       return minIOB;
+    },
+    get maxCob() {
+      return maxCob;
     },
     get maxBasalRate() {
       return maxBasalRate;

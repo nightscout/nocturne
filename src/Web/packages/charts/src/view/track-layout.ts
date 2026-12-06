@@ -32,6 +32,12 @@ export interface TrackLayout {
   readonly basal: TrackGeometry | null;
   readonly glucose: TrackGeometry;
   readonly iobCob: TrackGeometry | null;
+  /** False when the lane holds only markers: the server sent an empty IOB range and an empty COB range, so no series is scaled. */
+  readonly iobCobRanged: boolean;
+  /** The server sent a non-empty IOB range, so the IOB series is drawn. */
+  readonly iobRanged: boolean;
+  /** The server sent a non-empty COB range, so the COB series is drawn. */
+  readonly cobRanged: boolean;
   readonly swimLanes: SwimLanePositions;
   readonly ratios: {
     basal: number;
@@ -56,6 +62,21 @@ export interface SwimLaneData {
   activity: boolean;
 }
 
+/** The share of a lane's sent range added above its maximum, for headroom. */
+export const AXIS_HEADROOM = 0.1;
+
+/**
+ * The upper end of a lane's axis: the maximum the server sent, plus headroom over the range.
+ * Null when the range is empty (`max <= min`), which is a lane with nothing to scale.
+ */
+export function paddedAxisMax(min: number, max: number): number | null {
+  if (!(max > min)) return null;
+  return max + (max - min) * AXIS_HEADROOM;
+}
+
+/** The carb ratio the IOB/COB lane divides COB by to put it on the insulin axis. */
+export const COB_AXIS_CARB_RATIO = 15;
+
 export function computeTrackLayout(
   chartHeight: number,
   glucoseYMax: number,
@@ -63,20 +84,33 @@ export function computeTrackLayout(
   maxIOB: number | undefined,
   visibility: TrackVisibility,
   swimLaneData: SwimLaneData,
-  minIOB: number | undefined
+  minIOB: number | undefined,
+  hasMarkers = false,
+  maxCob: number | undefined = undefined,
+  carbRatio: number = COB_AXIS_CARB_RATIO
 ): TrackLayout {
   const showBasalTrack = visibility.basal ?? false;
   const showIobTrack = (visibility.iob ?? false) || (visibility.cob ?? false);
-  const basalLimit = showBasalTrack ? maxBasalRate : undefined;
-  const iobLimits =
+  const basalLimit =
+    showBasalTrack && maxBasalRate !== undefined ? paddedAxisMax(0, maxBasalRate) : null;
+  const cobMax = maxCob !== undefined && maxCob > 0 ? maxCob / carbRatio : 0;
+  const iobRange =
     showIobTrack && maxIOB !== undefined && minIOB !== undefined
-      ? { min: minIOB, max: maxIOB }
-      : undefined;
+      ? { min: minIOB, max: paddedAxisMax(minIOB, Math.max(maxIOB, cobMax)) }
+      : null;
+  const iobLimits =
+    iobRange !== null && iobRange.max !== null ? { min: iobRange.min, max: iobRange.max } : null;
+  const iobRanged =
+    iobLimits !== null && maxIOB !== undefined && minIOB !== undefined && maxIOB > minIOB;
+  const cobRanged = iobLimits !== null && cobMax > iobLimits.min;
+  const basalEmpty = maxBasalRate !== undefined && basalLimit === null;
+  const iobEmpty = iobRange !== null && iobRange.max === null && !hasMarkers;
+  const iobMarkersOnly = iobRange !== null && iobLimits === null && hasMarkers;
 
   const visibleSwimLaneCount = Object.values(swimLaneData).filter(Boolean).length;
   const swimLanesRatio = visibleSwimLaneCount * SWIM_LANE_HEIGHT;
-  const basalRatio = showBasalTrack ? 0.12 : 0;
-  const iobRatio = showIobTrack ? 0.18 : 0;
+  const basalRatio = showBasalTrack && !basalEmpty ? 0.12 : 0;
+  const iobRatio = showIobTrack && !iobEmpty ? 0.18 : 0;
   const glucoseRatio = 1 - basalRatio - iobRatio - swimLanesRatio;
 
   const basalTrackHeight = chartHeight * basalRatio;
@@ -97,7 +131,7 @@ export function computeTrackLayout(
   const pixelToGlucoseDomain = (pixelY: number) =>
     glucoseYMax * (1 - pixelY / chartHeight);
 
-  const basal: TrackGeometry | null = basalLimit !== undefined
+  const basal: TrackGeometry | null = basalLimit !== null
     ? {
         top: basalTrackTop,
         bottom: basalTrackBottom,
@@ -129,7 +163,16 @@ export function computeTrackLayout(
     zero: pixelToGlucoseDomain(glucoseTrackBottom),
   };
 
-  const iobCob: TrackGeometry | null = iobLimits
+  const iobCob: TrackGeometry | null = iobMarkersOnly
+    ? {
+        top: iobTrackTop,
+        bottom: iobTrackBottom,
+        height: iobTrackHeight,
+        scale: () => pixelToGlucoseDomain(iobTrackBottom),
+        axisScale: scaleLinear().domain([0, 1]).range([iobTrackBottom, iobTrackTop]),
+        zero: pixelToGlucoseDomain(iobTrackBottom),
+      }
+    : iobLimits
     ? (() => {
         const { min, max } = iobLimits;
         const scale = (value: number) =>
@@ -149,6 +192,9 @@ export function computeTrackLayout(
     basal,
     glucose,
     iobCob,
+    iobCobRanged: iobLimits !== null,
+    iobRanged,
+    cobRanged,
     swimLanes,
     ratios: { basal: basalRatio, glucose: glucoseRatio, iob: iobRatio, swimLanes: swimLanesRatio },
     pixelToGlucoseDomain,
@@ -217,7 +263,8 @@ export function computeNightscoutTrackLayout(
     maxBasalRate === undefined
       ? null
       : (() => {
-          const basalMax = Math.max(maxBasalRate, 0.1) * 1.1;
+          const basalMax = paddedAxisMax(0, maxBasalRate);
+          if (basalMax === null) return null;
           return {
             top: 0,
             bottom: basalHeight,
@@ -233,6 +280,9 @@ export function computeNightscoutTrackLayout(
     basal,
     glucose,
     iobCob: null,
+    iobCobRanged: false,
+    iobRanged: false,
+    cobRanged: false,
     swimLanes: { pumpMode: hidden, override: hidden, profile: hidden, activity: hidden },
     ratios: { basal: 0.25, glucose: 1, iob: 0, swimLanes: 0 },
     pixelToGlucoseDomain,

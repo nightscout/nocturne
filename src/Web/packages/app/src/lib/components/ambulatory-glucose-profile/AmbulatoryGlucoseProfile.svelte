@@ -58,10 +58,12 @@
   const tenantThresholds = tenantChartThresholds();
 
   // Dynamic Y-axis domain based on units
-  const yDomain = $derived<[number, number]>([
-    0,
-    convertToDisplayUnits(tenantThresholds.current.glucoseYMax, units),
-  ]);
+  const glucoseYMax = $derived(tenantThresholds.current.glucoseYMax);
+  const yDomain = $derived<[number, number] | null>(
+    glucoseYMax === null
+      ? null
+      : [0, convertToDisplayUnits(glucoseYMax, units)],
+  );
 
   const targetRange = $derived(
     thresholds?.targetBottom != null && thresholds.targetTop != null
@@ -147,7 +149,7 @@
     "text-xs fill-foreground stroke-background [stroke-width:3px] [paint-order:stroke]";
 </script>
 
-{#if rawData.length > 0}
+{#if rawData.length > 0 && yDomain}
   <div class="flex h-full w-full flex-col">
     <div class="min-h-0 flex-1">
       <AreaChart

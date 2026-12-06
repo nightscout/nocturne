@@ -267,6 +267,46 @@ describe("replaceWindow", () => {
     expect(result.minIob).toBe(-1.5);
   });
 
+  it("keeps the ceiling the server sent when only one half has one, and none when neither does", () => {
+    const merged = (initial: number | null, historical: number | null) =>
+      mergeChartData(
+        chartData({ thresholds: thresholds({ glucoseYMax: initial }) }),
+        chartData({ thresholds: thresholds({ glucoseYMax: historical }) })
+      ).thresholds.glucoseYMax;
+
+    expect(merged(null, 370)).toBe(370);
+    expect(merged(300, null)).toBe(300);
+    expect(merged(null, null)).toBeNull();
+  });
+
+  it("sends no ceiling for a fresh window the server sent none for", () => {
+    const result = replaceWindow(
+      chartData({ thresholds: thresholds({ glucoseYMax: 400 }) }),
+      chartData({ thresholds: thresholds({ glucoseYMax: null }) }),
+      start
+    );
+
+    expect(result.thresholds.glucoseYMax).toBeNull();
+  });
+
+  it("keeps the basal axis over a scheduled rate in the older part of the series", () => {
+    const basal = (iso: string, rate: number, scheduledRate: number) =>
+      ({ timestamp: T(iso).getTime(), rate, scheduledRate }) as never;
+    const current = chartData({
+      basalSeries: [
+        basal("2026-08-29T08:00:00Z", 0.5, 2.4),
+        basal("2026-08-29T11:00:00Z", 0.6, 0.8),
+      ],
+      maxBasalRate: 2.4,
+    });
+    const recent = chartData({
+      basalSeries: [basal("2026-08-29T11:00:00Z", 0.7, 0.8)],
+      maxBasalRate: 0.8,
+    });
+
+    expect(replaceWindow(current, recent, start).maxBasalRate).toBe(2.4);
+  });
+
   it("sizes the glucose axis from the fresh response and the readings that remain", () => {
     const reading = (iso: string, sgv: number) =>
       ({ time: T(iso), sgv, color: "" }) as never;

@@ -1,10 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import type { ChartThresholdsDto } from "@nocturne/api-client";
-import {
-	FALLBACK_GLUCOSE_THRESHOLDS,
-	FALLBACK_GLUCOSE_Y_MAX,
-} from "@nocturne/charts/core";
+import { FALLBACK_GLUCOSE_THRESHOLDS } from "@nocturne/charts/core";
 import Harness from "./GlucoseSparklineHarness.test.svelte";
 
 const realtime = vi.hoisted(() => ({
@@ -54,7 +51,7 @@ describe("GlucoseSparkline day domain", () => {
 		readings: Array<{ mills: number; mgdl: number }>,
 		day: { startMills: number; endMills: number },
 	) {
-		const { container } = render(Harness, { entries: readings, day });
+		const { container } = render(Harness, { entries: readings, day, thresholds: { glucoseYMax: 400 } });
 		await expect.poll(() => container.querySelector("svg path.lc-area-line")).not.toBeNull();
 		const box = (container.querySelector("svg path.lc-area-line") as SVGGraphicsElement).getBBox();
 		const plotWidth = container.querySelector("svg")!.getBoundingClientRect().width - 2;
@@ -94,14 +91,35 @@ describe("GlucoseSparkline thresholds", () => {
 		realtime.chartThresholds = null;
 	});
 
-	it("falls back to the shared cut-points and axis ceiling when none are supplied", async () => {
-		const offset = await veryLowBoundaryOffset();
+	it("draws no curve until the server sends a glucose ceiling", async () => {
+    const { container } = render(Harness, { entries });
+
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		expect(container.querySelector("svg")).toBeNull();
+		expect(container.querySelector("path.lc-area-line")).toBeNull();
+  });
+
+	it("falls back to the shared cut-points when only the ceiling is supplied", async () => {
+		const offset = await veryLowBoundaryOffset({ glucoseYMax: 400 });
 
 		expect(offset).toBeCloseTo(
-			fallbackOffset(FALLBACK_GLUCOSE_THRESHOLDS.veryLow, FALLBACK_GLUCOSE_Y_MAX),
-			2,
+			fallbackOffset(FALLBACK_GLUCOSE_THRESHOLDS.veryLow, 400),
+			2
 		);
 	});
+
+	it("takes the tenant's ceiling when the supplied thresholds carry none", async () => {
+		realtime.chartThresholds = { glucoseYMax: 400 };
+
+		const offset = await veryLowBoundaryOffset({
+			veryLow: 80,
+			low: 100,
+			high: 160,
+			veryHigh: 220,
+    });
+
+		expect(offset).toBeCloseTo(fallbackOffset(80, 400), 2);
+  });
 
 	it("honours a supplied cut-point and axis ceiling", async () => {
 		const offset = await veryLowBoundaryOffset({
