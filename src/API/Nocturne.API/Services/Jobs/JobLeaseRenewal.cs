@@ -15,6 +15,11 @@ namespace Nocturne.API.Services.Jobs;
 /// again at once while the lease is still held, since the timer's missed beat is already due. The lost source is cancelled when the ledger
 /// answers that the lease is no longer held, when the lease's end passes with no renewal, or when a renewal
 /// fails any other way; the holder must then write nothing more, since another run may hold the row by then.
+/// The lease's end is also a deadline on the <see cref="TimeProvider"/>, moved on every granted renewal, so a
+/// renewal call still in flight at the end cannot keep the holder running past the point another run can claim
+/// the row. A loss is told and cancelled once, by whichever of the deadline and the loop gets there first, and the
+/// loop renews nothing after it. The deadline is disposed by awaiting it, so a callback already running finishes
+/// before the holder can dispose the lost source.
 /// </remarks>
 internal static class JobLeaseRenewal
 {
@@ -29,15 +34,26 @@ internal static class JobLeaseRenewal
         IJobLedger ledger, JobLease lease, DateTimeOffset heldUntil, TimeSpan beat, TimeSpan leaseLength, TimeProvider time,
         Action<HoldTrouble, Exception?> told, CancellationTokenSource lostSource, CancellationToken ct)
     {
+        var lostOnce = 0;
         using var timer = new PeriodicTimer(beat, time);
+        await using var deadline = time.CreateTimer(
+            _ =>
+            {
+                if (!ct.IsCancellationRequested)
+                    Lose(HoldTrouble.RanOut, null);
+            },
+            null, DueIn(heldUntil), Timeout.InfiniteTimeSpan);
         try
         {
             while (await timer.WaitForNextTickAsync(ct))
             {
+                if (IsLost())
+                    return;
+
                 var beatAt = time.GetUtcNow();
                 if (beatAt >= heldUntil)
                 {
-                    await LoseAsync(HoldTrouble.RanOut, null);
+                    Lose(HoldTrouble.RanOut, null);
                     return;
                 }
 
@@ -46,20 +62,21 @@ internal static class JobLeaseRenewal
                     var until = time.GetUtcNow() + leaseLength;
                     if (!await ledger.ExtendLeaseAsync(lease, until, ct))
                     {
-                        await LoseAsync(HoldTrouble.Refused, null);
+                        Lose(HoldTrouble.Refused, null);
                         return;
                     }
 
                     heldUntil = until;
+                    deadline.Change(DueIn(until), Timeout.InfiniteTimeSpan);
                 }
                 catch (DbException ex) when (!ct.IsCancellationRequested)
                 {
-                    if (await RetryAsync(ex, beatAt))
+                    if (Retry(ex, beatAt))
                         return;
                 }
                 catch (TimeoutException ex) when (!ct.IsCancellationRequested)
                 {
-                    if (await RetryAsync(ex, beatAt))
+                    if (Retry(ex, beatAt))
                         return;
                 }
             }
@@ -70,10 +87,10 @@ internal static class JobLeaseRenewal
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             if (!ct.IsCancellationRequested)
-                await LoseAsync(HoldTrouble.Broken, ex);
+                Lose(HoldTrouble.Broken, ex);
         }
 
-        async Task<bool> RetryAsync(Exception error, DateTimeOffset beatAt)
+        bool Retry(Exception error, DateTimeOffset beatAt)
         {
             var now = time.GetUtcNow();
             if (now < heldUntil && (now - beatAt >= beat || now + beat <= heldUntil))
@@ -82,16 +99,27 @@ internal static class JobLeaseRenewal
                 return false;
             }
 
-            await LoseAsync(HoldTrouble.RanOut, error);
+            Lose(HoldTrouble.RanOut, error);
             return true;
         }
 
-        async Task LoseAsync(HoldTrouble trouble, Exception? error)
+        bool IsLost() => Volatile.Read(ref lostOnce) == 1;
+
+        TimeSpan DueIn(DateTimeOffset end)
         {
+            var left = end - time.GetUtcNow();
+            return left > TimeSpan.Zero ? left : TimeSpan.Zero;
+        }
+
+        void Lose(HoldTrouble trouble, Exception? error)
+        {
+            if (Interlocked.Exchange(ref lostOnce, 1) == 1)
+                return;
+
             told(trouble, error);
             try
             {
-                await lostSource.CancelAsync();
+                lostSource.Cancel();
             }
             catch (AggregateException ex)
             {
