@@ -281,14 +281,15 @@ public sealed class ActogramReportService : IActogramReportService
             };
         }
 
+        var target = await _targetRangeResolver.FindBGTargetRangeAsync(atMills, ct: ct);
         return new ChartThresholdsDto
         {
             VeryLow = DefaultVeryLow,
             Low = DefaultLow,
             High = DefaultHigh,
             VeryHigh = DefaultVeryHigh,
-            TargetLow = await _targetRangeResolver.GetLowBGTargetAsync(atMills, ct: ct),
-            TargetHigh = await _targetRangeResolver.GetHighBGTargetAsync(atMills, ct: ct),
+            TargetLow = target?.Low,
+            TargetHigh = target?.High,
         };
     }
 }

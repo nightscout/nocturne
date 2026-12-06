@@ -6,7 +6,7 @@
   import { getBasalSeries } from "#lib/api/generated/chartDatas.generated.remote.js";
   import { bg, bgLabel, formatLocale, toDate } from "#lib/utils/formatting.js";
   import { resolveChartColor } from "@nocturne/charts/core";
-  import { FALLBACK_GLUCOSE_Y_MAX } from "@nocturne/charts/core";
+  import { paddedAxisMax } from "@nocturne/charts/core";
   import {
     laneForStage,
     HYPNOGRAM_LANE_ORDER,
@@ -54,8 +54,10 @@
   const glucosePoints = $derived(
     actogramQuery.error ? [] : (actogramQuery.current?.glucoseData ?? [])
   );
-  const glucoseYMax = $derived(actogramQuery.current?.thresholds?.glucoseYMax ?? FALLBACK_GLUCOSE_Y_MAX);
-  const hasGlucose = $derived(glucosePoints.length > 0);
+  const glucoseYMax = $derived(
+    actogramQuery.current?.thresholds?.glucoseYMax || null
+  );
+  const hasGlucose = $derived(glucosePoints.length > 0 && glucoseYMax !== null);
 
   const basalPoints = $derived.by(() => {
     if (basalQuery.error) return [];
@@ -66,9 +68,10 @@
   const maxBasalRate = $derived(
     basalQuery.error ? undefined : basalQuery.current?.maxBasalRate
   );
-  const hasBasal = $derived(
-    basalPoints.length > 0 && maxBasalRate !== undefined
+  const basalAxisMax = $derived(
+    maxBasalRate === undefined ? null : paddedAxisMax(0, maxBasalRate)
   );
+  const hasBasal = $derived(basalPoints.length > 0 && basalAxisMax !== null);
 
   interface StageSpan {
     start: Date;
@@ -175,12 +178,26 @@
   );
 
   // Glucose overlay spans the stage-lane region.
-  const glucoseScale = $derived(scaleLinear([0, glucoseYMax], [stagesHeight, 0]));
-  const glucoseTicks = $derived(hasGlucose ? glucoseScale.ticks(3).filter((v) => v > 0 && v < glucoseYMax) : []);
+  const glucoseScale = $derived(
+    glucoseYMax === null
+      ? null
+      : scaleLinear([0, glucoseYMax], [stagesHeight, 0])
+  );
+  const glucoseTicks = $derived(
+    glucoseScale === null || glucoseYMax === null
+      ? []
+      : glucoseScale.ticks(3).filter((v) => v > 0 && v < glucoseYMax)
+  );
 
-  function buildGlucosePath(xScale: (d: Date) => number): string {
+  function buildGlucosePath(
+    xScale: (d: Date) => number,
+    scale: (sgv: number) => number
+  ): string {
     return glucosePoints
-      .map((p, i) => `${i === 0 ? "M" : "L"} ${xScale(new Date(p.mills))} ${glucoseScale(p.sgv)}`)
+      .map(
+        (p, i) =>
+          `${i === 0 ? "M" : "L"} ${xScale(new Date(p.mills))} ${scale(p.sgv)}`
+      )
       .join(" ");
   }
 
@@ -305,9 +322,12 @@
           {/each}
 
           <!-- Glucose overlay across the stage-lane region -->
-          {#if hasGlucose}
+          {#if hasGlucose && glucoseScale}
             <Path
-              pathData={buildGlucosePath((d) => context.xScale(d))}
+              pathData={buildGlucosePath(
+                (d) => context.xScale(d),
+                glucoseScale
+              )}
               fill="none"
               class="stroke-muted-foreground/50 pointer-events-none"
               strokeWidth={1.5}
@@ -338,7 +358,7 @@
           {/if}
 
           <!-- Basal swim lane -->
-          {#if hasBasal && maxBasalRate !== undefined}
+          {#if hasBasal && basalAxisMax !== null}
             <Rect
               x={context.xScale(windowStart)}
               y={basalTop}
@@ -359,13 +379,13 @@
               {@const segStart = new Date(point.timestamp ?? 0)}
               {@const segEnd = i < basalPoints.length - 1 ? new Date(basalPoints[i + 1].timestamp ?? 0) : windowEnd}
               {@const h =
-                basalFloor - basalLaneY(point.rate ?? 0, maxBasalRate)}
+                basalFloor - basalLaneY(point.rate ?? 0, basalAxisMax)}
               {#if h > 0}
                 {@const x1 = context.xScale(segStart)}
                 {@const x2 = context.xScale(segEnd)}
                 <Rect
                   x={x1}
-                  y={basalLaneY(point.rate ?? 0, maxBasalRate)}
+                  y={basalLaneY(point.rate ?? 0, basalAxisMax)}
                   width={Math.max(x2 - x1, 1)}
                   height={h}
                   fill={resolveChartColor(point.fillColor ?? "insulin-basal")}
@@ -379,7 +399,7 @@
               <Path
                 pathData={buildScheduledPath(
                   (d) => context.xScale(d),
-                  maxBasalRate
+                  basalAxisMax
                 )}
                 fill="none"
                 class="stroke-muted-foreground/50 pointer-events-none [stroke-dasharray:3_3]"

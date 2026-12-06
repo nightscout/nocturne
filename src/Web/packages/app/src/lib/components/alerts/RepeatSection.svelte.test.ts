@@ -1,7 +1,11 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
-import { ChannelType, type AlertRenotify } from "@nocturne/api-client";
+import {
+  AlertChannelState,
+  ChannelType,
+  type AlertRenotify,
+} from "@nocturne/api-client";
 import RepeatSection from "./RepeatSection.svelte";
 import type { ChannelDef } from "./types";
 
@@ -148,5 +152,60 @@ describe("RepeatSection", () => {
     await expect
       .element(page.getByTestId("alert-repeat-no-first-alert"))
       .toHaveTextContent("The first alert goes to no channel. Set one channel to level 0.");
+  });
+
+  it("says a stopped level 0 channel does not get the first alert, and where the first alert goes", async () => {
+    render(RepeatSection, {
+      renotify: withSteps,
+      channels: [
+        { ...inApp, state: AlertChannelState.Stopped },
+        { ...webhook, state: AlertChannelState.Active },
+      ],
+    });
+
+    await expect
+      .element(page.getByLabelText("In-app"))
+      .toHaveAccessibleDescription(
+        "One channel must get the first alert, so the only channel at level 0 stays at level 0. This channel does not send, so it does not get the first alert."
+      );
+    await expect
+      .element(page.getByTestId("alert-repeat-first-alert-falls-back"))
+      .toHaveTextContent(
+        "No level 0 channel sends, so the first alert goes to the next level that has a channel that sends."
+      );
+  });
+
+  it("does not say the first alert goes higher while another level 0 channel sends", async () => {
+    render(RepeatSection, {
+      renotify: withSteps,
+      channels: [
+        { ...inApp, state: AlertChannelState.NoRecipient },
+        { ...webhook, _uid: "c", fromLevel: 0 },
+        { ...webhook, state: AlertChannelState.Active },
+      ],
+    });
+
+    await expect
+      .element(page.getByLabelText("In-app"))
+      .toHaveAccessibleDescription(
+        "This channel does not send, so it does not get the first alert."
+      );
+    expect(
+      page.getByTestId("alert-repeat-first-alert-falls-back").elements()
+    ).toHaveLength(0);
+  });
+
+  it("does not say the first alert goes higher when no channel at a higher level sends", async () => {
+    render(RepeatSection, {
+      renotify: withSteps,
+      channels: [
+        { ...inApp, state: AlertChannelState.Stopped },
+        { ...webhook, state: AlertChannelState.Stopped },
+      ],
+    });
+
+    expect(
+      page.getByTestId("alert-repeat-first-alert-falls-back").elements()
+    ).toHaveLength(0);
   });
 });

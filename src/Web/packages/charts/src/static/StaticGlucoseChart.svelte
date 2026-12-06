@@ -13,6 +13,7 @@
   import type { ChartLabels } from "../labels.js";
   import { gradientStroke, paint, staticText, type StaticRender } from "../theme/static-theme.js";
   import type { ChartDataView, GlucosePoint } from "../view/chart-data-view.svelte.js";
+  import { paddedAxisMax } from "../view/track-layout.js";
   import { lineStopsFor, type LineColorMode } from "../view/glucose-gradient-stops.js";
   import StaticFrame, { staticPadding, type StaticKeyItem } from "../report/static/StaticFrame.svelte";
   import { linePath, markerPath } from "../report/static/static-marks.js";
@@ -35,11 +36,14 @@
   const basal = $derived(view.basalData);
   const domain = $derived<[Date, Date]>([view.displayDateRange.from, view.displayDateRange.to]);
 
+  const maxRate = $derived(view.maxBasalRate === undefined ? null : paddedAxisMax(0, view.maxBasalRate));
+  const hasBasal = $derived(basal.length > 0 && maxRate !== null);
+
   const key = $derived.by((): StaticKeyItem[] => {
     const items: StaticKeyItem[] = [
       { label: labels.glucose, color: lineColorMode === "single" ? paint(theme, "var(--glucose-in-range)") : null, shape: "line" },
     ];
-    if (basal.length > 0) items.push({ label: labels.basal, color: paint(theme, basal[0].fillColor) });
+    if (hasBasal) items.push({ label: labels.basal, color: paint(theme, basal[0].fillColor) });
     if (view.bolusMarkers.length > 0) items.push({ label: labels.bolus, color: paint(theme, "var(--insulin-bolus)") });
     if (view.carbMarkers.length > 0) items.push({ label: labels.carbs, color: paint(theme, "var(--carbs)") });
     return items;
@@ -47,9 +51,12 @@
   const padding = $derived(staticPadding({ key: true }));
   const innerHeight = $derived(still.height - padding.top - padding.bottom);
   /** The basal lane's share of the plot, above the glucose. */
-  const lane = $derived(basal.length > 0 ? Math.round(innerHeight * 0.16) : 0);
-  const yMax = $derived(Math.max(thresholds.glucoseYMax, thresholds.veryHigh, ...glucose.map((g) => g.sgv)) * 1.05);
-  const maxRate = $derived(Math.max(...(view.maxBasalRate === undefined ? [] : [view.maxBasalRate]), ...basal.map((p) => p.rate ?? 0), 0.1));
+  const lane = $derived(hasBasal ? Math.round(innerHeight * 0.16) : 0);
+  const yMax = $derived(
+    thresholds.glucoseYMax === null
+      ? null
+      : Math.max(thresholds.glucoseYMax, thresholds.veryHigh, ...glucose.map((g) => g.sgv)) * 1.05
+  );
 
   function pointFill(sgv: number): string {
     if (lineColorMode === "single") return paint(theme, "var(--glucose-in-range)");
@@ -66,6 +73,7 @@
   /** The delivered basal as steps hanging from the top of its lane, each rate held to the next point or the window's end. */
   function basalSteps(xScale: (d: Date) => number): { path: string; fill: string }[] {
     const steps: { path: string; fill: string }[] = [];
+    if (maxRate === null) return steps;
     for (const [i, point] of basal.entries()) {
       const until = basal[i + 1]?.timestamp ?? domain[1].getTime();
       if (!point.rate) continue;
@@ -100,6 +108,7 @@
   }
 </script>
 
+{#if yMax !== null}
 <Chart
   ssr
   width={still.width}
@@ -133,7 +142,7 @@
       <Rule y={thresholds.high} stroke={paint(theme, "var(--glucose-high)", undefined, 0.5)} dashArray={dashOf("target-range-limit")} />
       <Rule y={thresholds.low} stroke={paint(theme, "var(--glucose-very-low)", undefined, 0.5)} dashArray={dashOf("target-range-limit")} />
       {#each [...new Set([thresholds.targetLow, thresholds.targetHigh])] as target (target)}
-        {#if target !== null}
+        {#if target != null}
           <Rule y={target} stroke={paint(theme, "var(--glucose-in-range)", undefined, 0.7)} dashArray={dashOf("glucose-target")} />
         {/if}
       {/each}
@@ -180,3 +189,4 @@
     </Canvas>
   {/snippet}
 </Chart>
+{/if}

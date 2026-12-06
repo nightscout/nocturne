@@ -83,6 +83,8 @@ public class AddDuplicateFlagToLinkedRecordTypesFixture : IAsyncLifetime
         ("carb_intakes", "write_back_sent_fingerprint", "text"),
         ("state_spans", "upstream_fingerprint", "text"),
         ("sensor_glucose", "upstream_fingerprint", "text"),
+        ("sensor_glucose", "quality", "character varying(16)"),
+        ("sensor_glucose", "sensor_status", "character varying(64)"),
     ];
 
     /// <summary>

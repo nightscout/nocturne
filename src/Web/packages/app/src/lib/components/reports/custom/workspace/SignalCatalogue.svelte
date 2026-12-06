@@ -43,6 +43,7 @@
     signalPhrase,
   } from "./vocabulary-words.svelte.js";
   import type { CatalogueEntry } from "./workspace.svelte.js";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     report: Report;
@@ -353,7 +354,9 @@
       />
     </InputGroup.Root>
     <p id="catalogue-found" class="sr-only" aria-live="polite">
-      {results === null ? "" : found.length === 1 ? "1 signal found." : `${found.length} signals found.`}
+      {results === null
+        ? ""
+        : plural(found.length, ["# signal found.", "# signals found."])}
     </p>
     {#if needs.length > 0}
     <div class="divide-y divide-border rounded-md border border-border bg-muted/50 text-sm">
@@ -364,7 +367,7 @@
         data-testid="range-need"
       >
         <span>
-          {need.signals.length === 1 ? "1 signal needs" : `${need.signals.length} signals need`}
+          {plural(need.signals.length, ["# signal needs", "# signals need"])}
           {wholeDaysText(need.hours)} or less.
         </span>
         {#if need.preset}

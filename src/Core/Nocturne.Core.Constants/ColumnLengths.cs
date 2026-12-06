@@ -181,6 +181,12 @@ public static class ColumnLengths
         public const int Note = 1000;
     }
 
+    /// <summary>The string columns of a sensor glucose reading that a client sets.</summary>
+    public static class SensorGlucose
+    {
+        public const int SensorStatus = 64;
+    }
+
     /// <summary>The string columns of a state span.</summary>
     public static class StateSpan
     {

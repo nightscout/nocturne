@@ -123,6 +123,8 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
             Notice = new UnevaluableRuleNotice(
                 repository,
                 rules,
+                new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
+                contexts,
                 accessor,
                 delivery.Object,
                 enricher.Object,

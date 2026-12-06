@@ -549,7 +549,6 @@ msgstr "Ověřovací kód"
 #: src/lib/components/people/PeoplePage.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
-#: src/lib/components/profile/ProfileCreateDialog.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/profile/ProfileSwitchDialog.svelte
 #: src/lib/components/reports/loop-analysis/ExerciseAdjustmentChoice.svelte
@@ -1227,10 +1226,8 @@ msgstr "Není nakonfigurována žádná podmínka"
 msgid "{0} minutes"
 msgstr "{0} min"
 
-#. 0: source.readingCount; 1: source.readingCount === 1 ? "" \\: "s"
-#: src/lib/components/patient/PatientDeviceManager.svelte
-msgid "{0} reading{1}"
-msgstr "Počet hodnot: {0}"
+#~ msgid "{0} reading{1}"
+#~ msgstr "Počet hodnot: {0}"
 
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
@@ -1378,7 +1375,6 @@ msgid "General"
 msgstr "Obecné"
 
 #: src/lib/components/patient/PatientClinicalForm.svelte
-#: src/lib/components/profile/ProfileCreateDialog.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/profile/+page.svelte
@@ -4573,12 +4569,8 @@ msgstr "Současným filtrům neodpovídají žádná jídla."
 msgid "Insulin"
 msgstr "Inzulin"
 
-#. 0: recentMeals.length; 1: recentMeals.length !== 1 ? "s" \\: ""
-#. 0: day.meals.length; 1: day.meals.length !== 1 ? "s" \\: ""
-#: src/lib/components/dashboard/widgets/MealsWidget.svelte
-#: src/lib/components/meals/MealsTable.svelte
-msgid "{0} meal{1}"
-msgstr "Počet jídel: {0}"
+#~ msgid "{0} meal{1}"
+#~ msgstr "Počet jídel: {0}"
 
 #: src/lib/components/meals/MealsTable.svelte
 msgid "Attributed"
@@ -5052,24 +5044,20 @@ msgstr "<0/> {0} inzulin"
 #~ msgid "Delete Insulin"
 #~ msgstr "Odstranit inzulin"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Profile name is required"
-msgstr "Název profilu je povinný"
+#~ msgid "Profile name is required"
+#~ msgstr "Název profilu je povinný"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "DIA must be between 0 and 10 hours"
-msgstr "DIA musí být mezi 0 a 10 hodinami"
+#~ msgid "DIA must be between 0 and 10 hours"
+#~ msgstr "DIA musí být mezi 0 a 10 hodinami"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Carbs/hr must be between 0 and 100"
-msgstr "Sacharidy/h musí být mezi 0 a 100"
+#~ msgid "Carbs/hr must be between 0 and 100"
+#~ msgstr "Sacharidy/h musí být mezi 0 a 100"
 
 #~ msgid "<0/> Create New Profile"
 #~ msgstr "<0/> Vytvořit nový profil"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Create a new therapy profile with your insulin settings."
-msgstr "Vytvořte nový terapeutický profil s nastavením inzulinu."
+#~ msgid "Create a new therapy profile with your insulin settings."
+#~ msgstr "Vytvořte nový terapeutický profil s nastavením inzulinu."
 
 #~ msgid "Profile Name *"
 #~ msgstr "Název profilu *"
@@ -5080,29 +5068,23 @@ msgstr "Vytvořte nový terapeutický profil s nastavením inzulinu."
 #~ msgid "Blood Glucose Units"
 #~ msgstr "Jednotky glykémie"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Select units"
-msgstr "Vyberte jednotky"
+#~ msgid "Select units"
+#~ msgstr "Vyberte jednotky"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "DIA (hours)"
-msgstr "DIA (hodiny)"
+#~ msgid "DIA (hours)"
+#~ msgstr "DIA (hodiny)"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Carbs/hr (g/hr)"
-msgstr "Vstřebávání sacharidů (g/h)"
+#~ msgid "Carbs/hr (g/hr)"
+#~ msgstr "Vstřebávání sacharidů (g/h)"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Creating..."
-msgstr "Vytváření..."
+#~ msgid "Creating..."
+#~ msgstr "Vytváření..."
 
 #~ msgid "Create Profile"
 #~ msgstr "Vytvořit profil"
 
-#. 0: member.directPermissions.length; 1: member .directPermissions.length !== 1 ? "s" \\: ""
-#: src/lib/components/members/MemberCard.svelte
-msgid "{0} direct permission{1}"
-msgstr "Přímá oprávnění: {0}"
+#~ msgid "{0} direct permission{1}"
+#~ msgstr "Přímá oprávnění: {0}"
 
 #: src/lib/components/members/MemberCard.svelte
 #: src/lib/components/members/MemberCard.svelte
@@ -6034,10 +6016,8 @@ msgstr "Přejít na konec"
 msgid "No scheduled basal rate data"
 msgstr "Nejsou k dispozici žádná data o naplánované bazální dávce"
 
-#. 0: info.lastChangedAt ? formatNumericDate(new Date(info.lastChangedAt)) \\: 'during period'; 1: info.changeCount; 2: info.changeCount === 1 ? '' \\: 's'
-#: src/lib/components/reports/ScheduleFooter.svelte
-msgid "Changed {0} ({1} change{2} during this period)"
-msgstr "Změněno {0} ({1} změn v tomto období)"
+#~ msgid "Changed {0} ({1} change{2} during this period)"
+#~ msgstr "Změněno {0} ({1} změn v tomto období)"
 
 #~ msgid "Correction Range"
 #~ msgstr "Korekční rozmezí"
@@ -6438,10 +6418,8 @@ msgstr "Minimum: {0}"
 msgid "Maximum: {0}"
 msgstr "Maximum: {0}"
 
-#. 0: advancedGroup.properties.length
-#: src/lib/components/settings/ConnectorConfigForm.svelte
-msgid "{0} settings"
-msgstr "Počet nastavení: {0}"
+#~ msgid "{0} settings"
+#~ msgstr "Počet nastavení: {0}"
 
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 msgid "<0/> Credentials"
@@ -6539,10 +6517,8 @@ msgstr "Zatím nebyly nahrány žádné vlastní zvuky"
 #~ msgstr "<0/> Neaktivní"
 
 #. 0: formatNumber(lane.migrated)
-#. 0: rejectedCount
 #. 0: formatNumber(allRows.length)
 #: src/lib/components/migration/CollectionLanes.svelte
-#: src/routes/(authenticated)/reports/data-quality/+page.svelte
 #: src/routes/(authenticated)/reports/treatments/+page.svelte
 msgid "{0} records"
 msgstr "{0} záznamů"
@@ -7341,10 +7317,8 @@ msgstr "★ Oblíbené"
 msgid "· {0}h lifespan"
 msgstr "· životnost {0} h"
 
-#. 0: def.notificationThresholds.length; 1: def .notificationThresholds.length > 1 ? "s" \\: ""
-#: src/lib/components/trackers/TrackerDefinitionsTab.svelte
-msgid "· {0} threshold{1}"
-msgstr "· prahové hodnoty: {0}"
+#~ msgid "· {0} threshold{1}"
+#~ msgstr "· prahové hodnoty: {0}"
 
 #: src/lib/components/trackers/TrackerDefinitionsTab.svelte
 msgid "<0/> Start"
@@ -7520,10 +7494,8 @@ msgstr "Vymazat"
 msgid "<0/> Columns"
 msgstr "<0/> Sloupce"
 
-#. 0: selectedCount; 1: selectedCount !== 1 ? "s" \\: ""
-#: src/lib/components/treatments/DataTableToolbar.svelte
-msgid "{0} record{1} selected"
-msgstr "Vybráno záznamů: {0}"
+#~ msgid "{0} record{1} selected"
+#~ msgstr "Vybráno záznamů: {0}"
 
 #~ msgid "<0/> Delete Selected"
 #~ msgstr "<0/> Odstranit vybrané"
@@ -8070,12 +8042,8 @@ msgstr "Zkusit znovu"
 #~ msgid "No foods yet — add one to get started"
 #~ msgstr "Zatím zde nejsou žádné potraviny — začněte přidáním první"
 
-#. 0: picked.length
-#. 0: state.foods.length
-#: src/lib/components/reports/loop-analysis/EventCohortBuilder.svelte
-#: src/routes/(authenticated)/food/+page.svelte
-msgid "{0} foods"
-msgstr "{0} potravin"
+#~ msgid "{0} foods"
+#~ msgstr "{0} potravin"
 
 #: src/routes/(authenticated)/food/+page.svelte
 msgid "<0/> Export"
@@ -8092,10 +8060,8 @@ msgstr "<0/> Importovat CSV"
 msgid "<0/> Add food"
 msgstr "<0/> Přidat potravinu"
 
-#. 0: state.foods.length
-#: src/routes/(authenticated)/food/+page.svelte
-msgid "Search {0} foods..."
-msgstr "Hledat v {0} potravinách..."
+#~ msgid "Search {0} foods..."
+#~ msgstr "Hledat v {0} potravinách..."
 
 #: src/lib/components/meals/MealsFilterBar.svelte
 #: src/routes/(authenticated)/food/+page.svelte
@@ -8291,10 +8257,8 @@ msgstr "na {0} {1}"
 #~ msgid "{0} kcal"
 #~ msgstr "{0} kcal"
 
-#. 0: attributionCount; 1: 'treatment' + (attributionCount === 1 ? '' \\: 's')
-#: src/routes/(authenticated)/food/InlineEditor.svelte
-msgid "Used in {0} {1}."
-msgstr "Použito u záznamů léčby: {0}."
+#~ msgid "Used in {0} {1}."
+#~ msgstr "Použito u záznamů léčby: {0}."
 
 #: src/routes/(authenticated)/food/InlineEditor.svelte
 msgid "Delete <0/>? <1/>"
@@ -9485,17 +9449,13 @@ msgstr "Variabilita:"
 msgid "<0/> {0} ({1}% CV)"
 msgstr "<0/> {0} ({1} % CV)"
 
-#. 0: basic.count
 #. 0: formatNumber(totalReadings)
 #. 0: side.window.readings
 #. 0: formatNumber(readingCount)
-#. 0: readings.length
 #. 0: formatNumber(readingCount)
-#: src/lib/components/dashboard/widgets/DailySummaryWidget.svelte
 #: src/lib/components/dashboard/widgets/TirChartWidget.svelte
 #: src/lib/components/therapy-timeline/ChangeDetail.svelte
 #: src/routes/(authenticated)/reports/+page.svelte
-#: src/routes/(authenticated)/reports/battery/+page.svelte
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 msgid "{0} readings"
 msgstr "{0} měření"
@@ -9907,10 +9867,8 @@ msgstr "Na tomto zařízení není k dispozici"
 msgid "Blocked on this device"
 msgstr "Na tomto zařízení je blokováno"
 
-#. 0: categoryTotal
-#: src/lib/components/tools/packing/supply-category.svelte
-msgid "{0} items"
-msgstr "{0} položek"
+#~ msgid "{0} items"
+#~ msgstr "{0} položek"
 
 #~ msgid "<0/> Snooze Settings"
 #~ msgstr "<0/> Nastavení odložení"
@@ -10829,10 +10787,8 @@ msgstr "Zamítnuto"
 #~ msgid "{0} events"
 #~ msgstr ""
 
-#. 0: pendingCount; 1: pendingCount !== 1 ? 's' \\: ''
-#: src/routes/(authenticated)/reports/data-quality/+page.svelte
-msgid "You have {0} item{1} waiting for review"
-msgstr "Ke kontrole: {0}"
+#~ msgid "You have {0} item{1} waiting for review"
+#~ msgstr "Ke kontrole: {0}"
 
 #~ msgid "Review detected compression lows to improve your statistics accuracy"
 #~ msgstr ""
@@ -11074,10 +11030,8 @@ msgstr "Report vytvořen: {0}"
 #~ msgid "Tight Range"
 #~ msgstr "Úzké cílové rozmezí"
 
-#. 0: dateRangeDisplay; 1: overallStats.totalReadings
-#: src/routes/(authenticated)/reports/glucose-distribution/+page.svelte
-msgid "{0} • {1} readings"
-msgstr "{0} • {1} měření"
+#~ msgid "{0} • {1} readings"
+#~ msgstr "{0} • {1} měření"
 
 #~ msgid "Distribution Chart"
 #~ msgstr "Graf rozložení"
@@ -11657,10 +11611,8 @@ msgstr "Odstranění se nezdařilo"
 #~ msgid "Delete {0} Records"
 #~ msgstr "Odstranit záznamy ({0})"
 
-#. 0: rowsToDelete.length; 1: rowsToDelete.length !== 1 ? "s" \\: ""
-#: src/routes/(authenticated)/reports/treatments/+page.svelte
-msgid "Are you sure you want to delete {0} selected record{1}? This action cannot be undone."
-msgstr "Opravdu chcete odstranit vybrané záznamy ({0})? Tuto akci nelze vrátit zpět."
+#~ msgid "Are you sure you want to delete {0} selected record{1}? This action cannot be undone."
+#~ msgstr "Opravdu chcete odstranit vybrané záznamy ({0})? Tuto akci nelze vrátit zpět."
 
 #~ msgid "Selected Records"
 #~ msgstr "Vybrané záznamy"
@@ -11674,10 +11626,8 @@ msgstr "... a dalších {0} záznamů"
 msgid "Failed to delete records"
 msgstr "Záznamy se nepodařilo odstranit"
 
-#. 0: rowsToDelete.length; 1: rowsToDelete.length !== 1 ? "s" \\: ""
-#: src/routes/(authenticated)/reports/treatments/+page.svelte
-msgid "Delete {0} Record{1}"
-msgstr "Odstranit záznamy ({0})"
+#~ msgid "Delete {0} Record{1}"
+#~ msgstr "Odstranit záznamy ({0})"
 
 #: src/routes/(authenticated)/settings/access-requests/+page.svelte
 msgid "Access request approved."
@@ -12101,10 +12051,8 @@ msgstr "Výchozí nastavení podle zdroje dat"
 msgid "No source rules configured. All uploads use the default processing."
 msgstr "Nejsou nastavena žádná pravidla pro zdroje. Všechna nahraná data používají výchozí způsob zpracování."
 
-#. 0: sourceDefaults.length; 1: sourceDefaults.length === 1 ? '' \\: 's'
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-msgid "{0} rule{1} configured"
-msgstr "Nakonfigurovaná pravidla: {0}"
+#~ msgid "{0} rule{1} configured"
+#~ msgstr "Nakonfigurovaná pravidla: {0}"
 
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Configure"
@@ -12133,7 +12081,6 @@ msgstr "Zobrazovat ukazatele sledování"
 #~ msgid "Configure measurement units and display formats"
 #~ msgstr ""
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Blood glucose units"
@@ -12466,10 +12413,8 @@ msgstr "Porovnání"
 #~ msgid "Recommendation on whether it is safe to stop using your Nightscout instance"
 #~ msgstr "Doporučení, zda lze bezpečně přestat používat vaši instanci Nightscoutu"
 
-#. 0: status.recommendation.stabilityDaysRemaining; 1: status.recommendation.stabilityDaysRemaining === 1 ? "day" \\: "days"
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "{0} stability {1} remaining"
-msgstr "Zbývající doba ověřování stability: {0} d."
+#~ msgid "{0} stability {1} remaining"
+#~ msgstr "Zbývající doba ověřování stability: {0} d."
 
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Blockers"
@@ -12659,17 +12604,11 @@ msgstr "Role byla úspěšně odstraněna."
 msgid "<0/> Edit"
 msgstr "<0/> Upravit"
 
-#. 0: role.permissions?.length ?? 0; 1: (role.permissions?.length ?? 0) !== 1 ? "s" \\: ""
-#: src/lib/components/members/RolesSection.svelte
-msgid "{0} permission{1}"
-msgstr "Počet oprávnění: {0}"
+#~ msgid "{0} permission{1}"
+#~ msgstr "Počet oprávnění: {0}"
 
-#. 0: role.memberCount ?? 0; 1: (role.memberCount ?? 0) !== 1 ? "s" \\: ""
-#. 0: memberCount; 1: memberCount !== 1 ? "s" \\: ""
-#: src/lib/components/members/RolesSection.svelte
-#: src/routes/(authenticated)/settings/members/+page.svelte
-msgid "<0/> {0} member{1}"
-msgstr "<0/> Členové ({0})"
+#~ msgid "<0/> {0} member{1}"
+#~ msgstr "<0/> Členové ({0})"
 
 #~ msgid "No roles configured. Create a role to get started."
 #~ msgstr "Nejsou nastaveny žádné role. Začněte vytvořením role."
@@ -12924,10 +12863,8 @@ msgstr "Spravujte nastavení terapeutického profilu diabetu"
 msgid "Your therapy settings and insulin parameters"
 msgstr "Vaše nastavení léčby a parametry inzulinu"
 
-#. 0: profileNames.length; 1: profileNames.length !== 1 ? "s" \\: ""
-#: src/routes/(authenticated)/settings/profile/+page.svelte
-msgid "<0/> {0} profile{1}"
-msgstr "<0/> Profily ({0})"
+#~ msgid "<0/> {0} profile{1}"
+#~ msgstr "<0/> Profily ({0})"
 
 #~ msgid "No Profile Found"
 #~ msgstr "Nebyl nalezen žádný profil"
@@ -13040,10 +12977,8 @@ msgstr "Cesta"
 msgid "Your 14-day average insulin use is <0>~{0}u/day</0>."
 msgstr "Vaše průměrná spotřeba inzulinu za posledních 14 dní je <0>~{0} U/den</0>."
 
-#. 0: totalItems
-#: src/routes/(authenticated)/tools/packing/+page.svelte
-msgid "{0} items across your selected supplies"
-msgstr "{0} položek ve vybraných zásobách"
+#~ msgid "{0} items across your selected supplies"
+#~ msgstr "{0} položek ve vybraných zásobách"
 
 #: src/routes/(authenticated)/tools/packing/+page.svelte
 msgid "Enable some supplies above to generate your list"
@@ -16296,10 +16231,8 @@ msgstr "<0/> Zobrazit"
 #~ msgid "System roles are managed by Nocturne and can't be changed."
 #~ msgstr "Systémové role spravuje Nocturne a nelze je měnit."
 
-#. 0: deleteMemberCount; 1: deleteMemberCount !== 1 ? "s" \\: ""
-#: src/lib/components/members/RolesSection.svelte
-msgid "This role is currently assigned to {0} member{1}. They will lose any permissions granted by this role."
-msgstr "Tuto roli aktuálně používá počet členů: {0}. Odebráním role ztratí oprávnění, která jim poskytuje."
+#~ msgid "This role is currently assigned to {0} member{1}. They will lose any permissions granted by this role."
+#~ msgstr "Tuto roli aktuálně používá počet členů: {0}. Odebráním role ztratí oprávnění, která jim poskytuje."
 
 #~ msgid "Introduce yourself to the site owner so they know who you are."
 #~ msgstr "Představte se vlastníkovi instance, aby věděl, kdo jste."
@@ -16697,10 +16630,8 @@ msgstr "{0} min"
 msgid "Browser, screen size, route, and locale are always included. Toggle additional info below:"
 msgstr "Prohlížeč, velikost obrazovky, aktuální stránka a jazykové nastavení jsou zahrnuty vždy. Další informace lze zapnout níže:"
 
-#. 0: food.portions; 1: food.portions !== 1 ? "s" \\: ""
-#: src/lib/components/treatments/FoodEntryDetails.svelte
-msgid "{0} portion{1}"
-msgstr "Počet porcí: {0}"
+#~ msgid "{0} portion{1}"
+#~ msgstr "Počet porcí: {0}"
 
 #~ msgid "Add Record"
 #~ msgstr "Přidat záznam"
@@ -17670,12 +17601,8 @@ msgstr "Doba do minima"
 msgid "Insulin in window"
 msgstr "Inzulin v období"
 
-#. 0: selectedDataSources.length
-#. 0: otherSources.length
-#: src/lib/components/reports/year-overview/YearOverviewFilters.svelte
-#: src/routes/(authenticated)/settings/connectors/+page.svelte
-msgid "{0} sources"
-msgstr "Zdroje: {0}"
+#~ msgid "{0} sources"
+#~ msgstr "Zdroje: {0}"
 
 #~ msgid "<0/> Basal Insulin"
 #~ msgstr "<0/> Bazální inzulin"
@@ -18427,10 +18354,8 @@ msgstr "Hledat konektory"
 msgid "{0} coming soon"
 msgstr "Připravujeme: {0}"
 
-#. 0: activeMatches; 1: activeMatches === 1 ? "" \\: "es"
-#: ../portal/src/lib/components/features/ConnectorsDemo.svelte
-msgid "{0} match{1}"
-msgstr "Počet shod: {0}"
+#~ msgid "{0} match{1}"
+#~ msgstr "Počet shod: {0}"
 
 #. 0: activeMatches
 #: ../portal/src/lib/components/features/ConnectorsDemo.svelte
@@ -19662,10 +19587,8 @@ msgstr "Data sledování nejsou dostupná, proto se nezobrazují výměny infuzn
 #~ msgid "Toggle {0}"
 #~ msgstr "Přepnout {0}"
 
-#. 0: rangeLabel; 1: Math.round(personalRange.inRangePercent ?? 0)
-#: src/routes/(authenticated)/reports/+page.svelte
-msgid "Your range: {0} · {1}% of time"
-msgstr "Vaše rozmezí: {0} · {1} % času"
+#~ msgid "Your range: {0} · {1}% of time"
+#~ msgstr "Vaše rozmezí: {0} · {1} % času"
 
 #~ msgid "Consensus target: at least 70%"
 #~ msgstr ""
@@ -20659,10 +20582,8 @@ msgstr "Samsung"
 msgid "{0} · includes estimated"
 msgstr "{0} · včetně odhadovaných"
 
-#. 0: tirNightsCount; 1: tirNightsCount === 1 ? "" \\: "s"
-#: src/routes/(authenticated)/reports/sleep/+page.svelte
-msgid "{0} night{1} with CGM"
-msgstr "Nocí s CGM: {0}"
+#~ msgid "{0} night{1} with CGM"
+#~ msgstr "Nocí s CGM: {0}"
 
 #. 0: Math.round(sleepSummary?.coveragePct ?? 0)
 #. 0: Math.round(sleepSummary?.nightsWithHypoPct ?? 0)
@@ -20748,12 +20669,8 @@ msgstr "Odstranit ukázková měření a léčbu vytvořenou pro demonstraci apl
 msgid "Platform default"
 msgstr "Výchozí nastavení platformy"
 
-#. 0: mutations.length; 1: mutationsTotal
-#. 0: reads.length; 1: readsTotal
-#: src/routes/(authenticated)/settings/audit/+page.svelte
-#: src/routes/(authenticated)/settings/audit/+page.svelte
-msgid "Showing the {0} most recent of {1} entries in this range. Narrow the dates to see the rest."
-msgstr "Zobrazeno {0} nejnovějších z celkem {1} záznamů v tomto období. Pro zobrazení dalších zúžte rozsah dat."
+#~ msgid "Showing the {0} most recent of {1} entries in this range. Narrow the dates to see the rest."
+#~ msgstr "Zobrazeno {0} nejnovějších z celkem {1} záznamů v tomto období. Pro zobrazení dalších zúžte rozsah dat."
 
 #: src/routes/(authenticated)/settings/admin/+page.svelte
 msgid "Failed to delete provider."
@@ -21190,10 +21107,8 @@ msgstr "V toleranci {0} {1} nebo 15 %"
 msgid "No paired readings in this range at this tolerance."
 msgstr "V tomto období nebyla při zadané toleranci nalezena žádná spárovaná měření."
 
-#. 0: comparison.deviceAName; 1: comparison.readingCountA; 2: comparison.unpairedCountA; 3: comparison.deviceBName; 4: comparison.readingCountB; 5: comparison.unpairedCountB
-#: src/routes/(authenticated)/reports/data-quality/cgm-comparison/+page.svelte
-msgid "{0}: {1} readings, {2} unpaired. {3}: {4} readings, {5} unpaired."
-msgstr "{0}: {1} měření, {2} nespárovaných. {3}: {4} měření, {5} nespárovaných."
+#~ msgid "{0}: {1} readings, {2} unpaired. {3}: {4} readings, {5} unpaired."
+#~ msgstr "{0}: {1} měření, {2} nespárovaných. {3}: {4} měření, {5} nespárovaných."
 
 #~ msgid "Each point is one matched pair; the dashed line is where the two read the same value."
 #~ msgstr "Každý bod představuje jednu spárovanou dvojici; přerušovaná čára označuje shodnou hodnotu obou senzorů."
@@ -22021,28 +21936,22 @@ msgstr "Ukládání…"
 #~ msgid "<0/> Clear drafts"
 #~ msgstr "<0/> Vymazat koncepty"
 
-#. 0: drafts.size || ""; 1: drafts.size === 1 ? "" \\: "s"
-#: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
-msgid "<0/> Submit {0} draft{1}"
-msgstr "<0/> Odeslat koncepty ({0})"
+#~ msgid "<0/> Submit {0} draft{1}"
+#~ msgstr "<0/> Odeslat koncepty ({0})"
 
 #: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
 msgid "<0/> Loading catalogs…"
 msgstr "<0/> Načítání katalogů…"
 
-#. 0: submitResult.remaining; 1: submitResult.remaining === 1 ? "" \\: "s"
-#: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
-msgid "· {0} draft{1} kept"
-msgstr "· zachované koncepty: {0}"
+#~ msgid "· {0} draft{1} kept"
+#~ msgstr "· zachované koncepty: {0}"
 
 #: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
 msgid "Contribution submitted"
 msgstr "Příspěvek odeslán"
 
-#. 0: submitResult.applied; 1: submitResult.applied === 1 ? "" \\: "s"
-#: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
-msgid "{0} translation{1} proposed <0/>"
-msgstr "Navržené překlady: {0} <0/>"
+#~ msgid "{0} translation{1} proposed <0/>"
+#~ msgstr "Navržené překlady: {0} <0/>"
 
 #: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
 msgid "View the pull request"
@@ -22082,10 +21991,8 @@ msgstr "<0/> Odeslat"
 msgid "Clear all drafts?"
 msgstr "Vymazat všechny koncepty?"
 
-#. 0: drafts.size; 1: drafts.size === 1 ? "" \\: "s"; 2: languageLabel
-#: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
-msgid "All {0} draft{1} for {2} will be deleted. This cannot be undone."
-msgstr "Všechny koncepty pro {2} ({0}) budou odstraněny. Tuto akci nelze vrátit zpět."
+#~ msgid "All {0} draft{1} for {2} will be deleted. This cannot be undone."
+#~ msgstr "Všechny koncepty pro {2} ({0}) budou odstraněny. Tuto akci nelze vrátit zpět."
 
 #: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
 msgid "Clear drafts"
@@ -22255,12 +22162,12 @@ msgstr "Tisk"
 msgid "Glucose target range {0}"
 msgstr "Cílové rozmezí glykémie {0}"
 
-#. 0: bg(targetRange.low)
+#. 0: bgText(targetRange.low)
 #: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
 msgid "Low {0}"
 msgstr "Nízká {0}"
 
-#. 0: bg(targetRange.high)
+#. 0: bgText(targetRange.high)
 #: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
 msgid "High {0}"
 msgstr "Vysoká {0}"
@@ -22803,10 +22710,8 @@ msgstr "Nad rozmezím"
 msgid "· {0} pending"
 msgstr "· čeká: {0}"
 
-#. 0: acceptedCount
-#: src/routes/(authenticated)/reports/data-quality/+page.svelte
-msgid "{0} events<0/>"
-msgstr "Události: {0}<0/>"
+#~ msgid "{0} events<0/>"
+#~ msgstr "Události: {0}<0/>"
 
 #. 0: committed.b.label
 #: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
@@ -23182,23 +23087,17 @@ msgstr "Funguje vaše léčba?"
 #~ msgid "Pump battery trends and longevity"
 #~ msgstr "Vývoj baterie pumpy a její výdrž"
 
-#: src/lib/components/shared/SkippedRecordsNote.svelte
-msgid "1 record was not added again because you had deleted it."
-msgstr "1 záznam nebyl znovu přidán, protože jste jej dříve odstranili."
+#~ msgid "1 record was not added again because you had deleted it."
+#~ msgstr "1 záznam nebyl znovu přidán, protože jste jej dříve odstranili."
 
-#. 0: formatNumber(deleted)
-#: src/lib/components/shared/SkippedRecordsNote.svelte
-msgid "{0} records were not added again because you had deleted them."
-msgstr "Záznamy nebyly znovu přidány, protože jste je dříve odstranili. Počet: {0}."
+#~ msgid "{0} records were not added again because you had deleted them."
+#~ msgstr "Záznamy nebyly znovu přidány, protože jste je dříve odstranili. Počet: {0}."
 
-#: src/lib/components/shared/SkippedRecordsNote.svelte
-msgid "1 record was not added because Nocturne does not store that kind of record."
-msgstr "1 záznam nebyl přidán, protože Nocturne tento typ záznamu neukládá."
+#~ msgid "1 record was not added because Nocturne does not store that kind of record."
+#~ msgstr "1 záznam nebyl přidán, protože Nocturne tento typ záznamu neukládá."
 
-#. 0: formatNumber(unsupported)
-#: src/lib/components/shared/SkippedRecordsNote.svelte
-msgid "{0} records were not added because Nocturne does not store that kind of record."
-msgstr "Záznamy nebyly přidány, protože Nocturne tento typ záznamu neukládá. Počet: {0}."
+#~ msgid "{0} records were not added because Nocturne does not store that kind of record."
+#~ msgstr "Záznamy nebyly přidány, protože Nocturne tento typ záznamu neukládá. Počet: {0}."
 
 #: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
 msgid "Profile time zone"
@@ -25276,10 +25175,8 @@ msgstr "Záznamy za posledních {0} dní"
 #~ msgid "{0} records in total"
 #~ msgstr "Celkem záznamů: {0}"
 
-#. 0: formatNumber(stream.totalRecords); 1: windowDays
-#: src/routes/(authenticated)/settings/connectors/+page.svelte
-msgid "{0} records in the last {1} days"
-msgstr "Záznamy za posledních {1} dní: {0}"
+#~ msgid "{0} records in the last {1} days"
+#~ msgstr "Záznamy za posledních {1} dní: {0}"
 
 #~ msgid "Unable to load the content"
 #~ msgstr "Obsah se nepodařilo načíst"
@@ -25296,10 +25193,8 @@ msgstr "Záznamy za posledních {1} dní: {0}"
 #~ msgid "There is one way into this account. Add a second passkey, link a sign-in method, or save recovery codes, which are one-time codes you can type in if you lose your device."
 #~ msgstr "Tento účet má pouze jeden způsob přihlášení. Přidejte druhý přístupový klíč, propojte další způsob přihlášení nebo si uložte obnovovací kódy – jednorázové kódy, které můžete zadat při ztrátě zařízení."
 
-#. 0: successfulConnectors; 1: totalConnectors
-#: src/lib/components/connectors/ManualSyncDialog.svelte
-msgid "{0} of {1} connectors synced"
-msgstr "Synchronizované konektory: {0} z {1}"
+#~ msgid "{0} of {1} connectors synced"
+#~ msgstr "Synchronizované konektory: {0} z {1}"
 
 #. 0: result.durationMs
 #. 0: ms
@@ -25346,14 +25241,11 @@ msgstr "Na tomto serveru Nocturne není zapnuto"
 msgid "Not connected"
 msgstr "Nepřipojeno"
 
-#: src/routes/(authenticated)/settings/connectors/google-health/GoogleHealthSyncProgress.svelte
-msgid "1 Google page read for this data type"
-msgstr "Pro tento typ dat načtena 1 stránka Googlu"
+#~ msgid "1 Google page read for this data type"
+#~ msgstr "Pro tento typ dat načtena 1 stránka Googlu"
 
-#. 0: status.syncPagesRead
-#: src/routes/(authenticated)/settings/connectors/google-health/GoogleHealthSyncProgress.svelte
-msgid "{0} Google pages read for this data type"
-msgstr "Pro tento typ dat načteno stránek Googlu: {0}"
+#~ msgid "{0} Google pages read for this data type"
+#~ msgstr "Pro tento typ dat načteno stránek Googlu: {0}"
 
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
 msgid "Connect Google Health first."
@@ -25558,22 +25450,17 @@ msgstr "Vyžaduje kontrolu"
 #~ msgid "Part of this rule's conditions is malformed, so the rule may not alert as set. Edit its conditions and save it."
 #~ msgstr "Část podmínek tohoto pravidla má neplatný formát, takže upozornění nemusí fungovat podle nastavení. Upravte podmínky a pravidlo znovu uložte."
 
-#. 0: needsReview
-#: src/routes/(authenticated)/alerts/+page.svelte
-msgid "{0} alert rules need review."
-msgstr "Pravidla upozornění vyžadující kontrolu: {0}."
+#~ msgid "{0} alert rules need review."
+#~ msgstr "Pravidla upozornění vyžadující kontrolu: {0}."
 
 #~ msgid "{0} An update changed or turned off rules set up in an older format, or their conditions may not alert as set. They are marked below."
 #~ msgstr "{0} Aktualizace změnila nebo vypnula pravidla vytvořená ve starším formátu, případně jejich podmínky nemusí fungovat podle původního nastavení. Dotčená pravidla jsou označena níže."
 
-#: src/lib/components/shared/SkippedRecordsNote.svelte
-msgid "1 record could not be stored. It is listed under"
-msgstr "1 záznam se nepodařilo uložit. Najdete jej v části"
+#~ msgid "1 record could not be stored. It is listed under"
+#~ msgstr "1 záznam se nepodařilo uložit. Najdete jej v části"
 
-#. 0: formatNumber(refused)
-#: src/lib/components/shared/SkippedRecordsNote.svelte
-msgid "{0} records could not be stored. They are listed under"
-msgstr "Záznamy se nepodařilo uložit. Počet: {0}. Najdete je v části"
+#~ msgid "{0} records could not be stored. They are listed under"
+#~ msgstr "Záznamy se nepodařilo uložit. Počet: {0}. Najdete je v části"
 
 #~ msgid "Rejected Uploads"
 #~ msgstr "Odmítnuté záznamy"
@@ -26673,6 +26560,7 @@ msgstr[1] ""
 #: src/lib/components/reports/loop-analysis/EventResponseBody.svelte
 #: src/lib/components/reports/loop-analysis/EventResponseBody.svelte
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
+#: src/routes/(authenticated)/reports/data-quality/+page.svelte
 msgid "# event"
 msgid_plural "# events"
 msgstr[0] ""
@@ -26685,8 +26573,14 @@ msgid_plural "# loop cycles"
 msgstr[0] ""
 msgstr[1] ""
 
+#: src/lib/components/dashboard/widgets/DailySummaryWidget.svelte
+#: src/lib/components/patient/PatientDeviceManager.svelte
 #: src/lib/components/reports/loop-analysis/AggregateReadout.svelte
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
+#: src/routes/(authenticated)/reports/battery/+page.svelte
+#: src/routes/(authenticated)/reports/data-quality/cgm-comparison/+page.svelte
+#: src/routes/(authenticated)/reports/data-quality/cgm-comparison/+page.svelte
+#: src/routes/(authenticated)/reports/glucose-distribution/+page.svelte
 msgid "# reading"
 msgid_plural "# readings"
 msgstr[0] ""
@@ -29706,10 +29600,8 @@ msgstr "Jako náhradní možnost se v nové kartě otevřel předvyplněný form
 msgid "What you expected to happen..."
 msgstr "Co jste očekávali, že se stane…"
 
-#. 0: recentFailureCount; 1: recentFailureCount === 1 ? "request" \\: "requests"
-#: src/lib/components/support/IssueCreatorDialog.svelte
-msgid "{0} failed {1}: time, status, page and message"
-msgstr "{0} selhalo {1}: čas, stav, stránka a zpráva"
+#~ msgid "{0} failed {1}: time, status, page and message"
+#~ msgstr "{0} selhalo {1}: čas, stav, stránka a zpráva"
 
 #~ msgid "Your report is filed as a public issue on GitHub. Anything you turn on here is published with it, and anyone can read it. Check the preview before you send."
 #~ msgstr ""
@@ -32721,7 +32613,7 @@ msgstr "Průvodce instalací"
 msgid "Configuration guide"
 msgstr "Průvodce konfigurací"
 
-#. 0: needsReview === 1 ? "1 alert rule needs review." \\: `${needsReview} alert rules need review.`
+#. 0: plural(needsReview, [ "# alert rule needs review.", "# alert rules need review.", ])
 #: src/routes/(authenticated)/alerts/+page.svelte
 msgid "{0} Some rules were created in an older format. An update changed or turned off some of them. For others, the conditions possibly do not alert as set. Each one is marked below."
 msgstr "{0} Některá pravidla byla vytvořena ve starším formátu. Aktualizace některá z nich změnila nebo vypnula. U ostatních nemusí podmínky upozorňovat podle nastavení. Každé z nich je označeno níže."
@@ -33884,21 +33776,17 @@ msgstr "Vytvořit roli"
 msgid "View role"
 msgstr "Zobrazit roli"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "<0/> Create new profile"
-msgstr "<0/> Vytvořit nový profil"
+#~ msgid "<0/> Create new profile"
+#~ msgstr "<0/> Vytvořit nový profil"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Profile name *"
-msgstr "Název profilu *"
+#~ msgid "Profile name *"
+#~ msgstr "Název profilu *"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Profile icon"
-msgstr "Ikona profilu"
+#~ msgid "Profile icon"
+#~ msgstr "Ikona profilu"
 
-#: src/lib/components/profile/ProfileCreateDialog.svelte
-msgid "Create profile"
-msgstr "Vytvořit profil"
+#~ msgid "Create profile"
+#~ msgstr "Vytvořit profil"
 
 #. 0: editedStoreName ?? "Unknown"
 #: src/lib/components/profile/ProfileEditDialog.svelte
@@ -35265,10 +35153,8 @@ msgstr "Při načítání léčebných údajů došlo k chybě"
 msgid "<0/> Add treatment"
 msgstr "<0/> Přidat léčebný údaj"
 
-#. 0: rowsToDelete.length
-#: src/routes/(authenticated)/reports/treatments/+page.svelte
-msgid "Delete {0} records"
-msgstr "Odstranit záznamy: {0}"
+#~ msgid "Delete {0} records"
+#~ msgstr "Odstranit záznamy: {0}"
 
 #: src/routes/(authenticated)/reports/treatments/+page.svelte
 msgid "Selected records"
@@ -37925,27 +37811,21 @@ msgstr "<0/> Otevřít na GitHubu"
 msgid "Watchtower installs it automatically at about {0}."
 msgstr "Watchtower ji automaticky nainstaluje přibližně v {0}."
 
-#: src/lib/components/notifications/InstallTiming.svelte
-msgid "Watchtower installs it automatically in the next hour."
-msgstr "Watchtower ji automaticky nainstaluje během následující hodiny."
+#~ msgid "Watchtower installs it automatically in the next hour."
+#~ msgstr "Watchtower ji automaticky nainstaluje během následující hodiny."
 
-#. 0: hours
-#: src/lib/components/notifications/InstallTiming.svelte
-msgid "Watchtower installs it automatically in the next {0} hours."
-msgstr "Watchtower ji automaticky nainstaluje během následujících {0} hodin."
+#~ msgid "Watchtower installs it automatically in the next {0} hours."
+#~ msgstr "Watchtower ji automaticky nainstaluje během následujících {0} hodin."
 
 #: src/lib/components/notifications/InstallTiming.svelte
 msgid "Watchtower installs it automatically."
 msgstr "Watchtower ji nainstaluje automaticky."
 
-#: src/lib/components/notifications/InstallTiming.svelte
-msgid "Watchtower is running. If it installs updates, it installs this one in the next hour."
-msgstr "Watchtower běží. Pokud instaluje aktualizace, nainstaluje tuto během následující hodiny."
+#~ msgid "Watchtower is running. If it installs updates, it installs this one in the next hour."
+#~ msgstr "Watchtower běží. Pokud instaluje aktualizace, nainstaluje tuto během následující hodiny."
 
-#. 0: hours
-#: src/lib/components/notifications/InstallTiming.svelte
-msgid "Watchtower is running. If it installs updates, it installs this one in the next {0} hours."
-msgstr "Watchtower běží. Pokud instaluje aktualizace, nainstaluje tuto během následujících {0} hodin."
+#~ msgid "Watchtower is running. If it installs updates, it installs this one in the next {0} hours."
+#~ msgstr "Watchtower běží. Pokud instaluje aktualizace, nainstaluje tuto během následujících {0} hodin."
 
 #: src/lib/components/notifications/InstallTiming.svelte
 msgid "Watchtower is running. If it installs updates, it installs this one automatically."
@@ -38676,15 +38556,11 @@ msgstr ""
 msgid "No jobs are scheduled."
 msgstr ""
 
-#. 0: jobs.length
-#: src/lib/components/admin/JobsTabContent.svelte
-msgid "This list shows the first {0} rows only."
-msgstr ""
+#~ msgid "This list shows the first {0} rows only."
+#~ msgstr ""
 
-#. 0: jobs.length
-#: src/lib/components/admin/JobsTabContent.svelte
-msgid "This list shows all {0} rows."
-msgstr ""
+#~ msgid "This list shows all {0} rows."
+#~ msgstr ""
 
 #: src/lib/components/admin/JobsTabContent.svelte
 msgid "Job"
@@ -39681,14 +39557,11 @@ msgstr ""
 msgid "Complete"
 msgstr ""
 
-#: src/lib/components/migration/CollectionLanes.svelte
-msgid "1 record could not be imported."
-msgstr ""
+#~ msgid "1 record could not be imported."
+#~ msgstr ""
 
-#. 0: formatNumber(lane.failed)
-#: src/lib/components/migration/CollectionLanes.svelte
-msgid "{0} records could not be imported."
-msgstr ""
+#~ msgid "{0} records could not be imported."
+#~ msgstr ""
 
 #: src/lib/components/migration/TimeRemaining.svelte
 msgid "Less than 1 minute remaining"
@@ -40594,14 +40467,11 @@ msgstr ""
 msgid "<0/> Full access"
 msgstr ""
 
-#: src/lib/components/connectors/ConnectionDetailDialog.svelte
-msgid "1 permission"
-msgstr ""
+#~ msgid "1 permission"
+#~ msgstr ""
 
-#. 0: scopes.length
-#: src/lib/components/connectors/ConnectionDetailDialog.svelte
-msgid "{0} permissions"
-msgstr ""
+#~ msgid "{0} permissions"
+#~ msgstr ""
 
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
 msgid "No permissions"
@@ -40654,14 +40524,11 @@ msgstr ""
 msgid "Belongs to another member"
 msgstr ""
 
-#: src/lib/components/connectors/ConnectionDetailDialog.svelte
-msgid "Nocturne also removes its 1 paired device, and the device stops receiving alerts."
-msgstr ""
+#~ msgid "Nocturne also removes its 1 paired device, and the device stops receiving alerts."
+#~ msgstr ""
 
-#. 0: credential.deviceCount
-#: src/lib/components/connectors/ConnectionDetailDialog.svelte
-msgid "Nocturne also removes its {0} paired devices, and they stop receiving alerts."
-msgstr ""
+#~ msgid "Nocturne also removes its {0} paired devices, and they stop receiving alerts."
+#~ msgstr ""
 
 #. 0: name
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
@@ -40722,15 +40589,11 @@ msgstr ""
 msgid "Sync a date range"
 msgstr ""
 
-#. 0: name
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
-msgid "Deleted 1 record from {0}"
-msgstr ""
+#~ msgid "Deleted 1 record from {0}"
+#~ msgstr ""
 
-#. 0: formatNumber(result.totalDeleted); 1: name
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
-msgid "Deleted {0} records from {1}"
-msgstr ""
+#~ msgid "Deleted {0} records from {1}"
+#~ msgstr ""
 
 #: src/lib/components/connectors/DataSourceManageDialog.svelte
 msgid "Records in the last 24 hours"
@@ -40848,9 +40711,8 @@ msgstr ""
 msgid "Records in the last {0} days that no connection wrote."
 msgstr ""
 
-#: src/routes/(authenticated)/settings/connectors/+page.svelte
-msgid "1 source"
-msgstr ""
+#~ msgid "1 source"
+#~ msgstr ""
 
 #: src/routes/(authenticated)/settings/connectors/+page.svelte
 msgid "A connection also sends records under this name."
@@ -42882,23 +42744,17 @@ msgstr ""
 #~ msgid "{0} of {1} days."
 #~ msgstr ""
 
-#: src/lib/components/reports/custom/workspace/DayGroups.svelte
-msgid "One day is only partly in the range and is in neither group."
-msgstr ""
+#~ msgid "One day is only partly in the range and is in neither group."
+#~ msgstr ""
 
-#. 0: days.partial
-#: src/lib/components/reports/custom/workspace/DayGroups.svelte
-msgid "{0} days are only partly in the range and are in neither group."
-msgstr ""
+#~ msgid "{0} days are only partly in the range and are in neither group."
+#~ msgstr ""
 
-#: src/lib/components/reports/custom/workspace/DayGroups.svelte
-msgid "One day is before the history your access reads."
-msgstr ""
+#~ msgid "One day is before the history your access reads."
+#~ msgstr ""
 
-#. 0: days.undecided
-#: src/lib/components/reports/custom/workspace/DayGroups.svelte
-msgid "{0} days are before the history your access reads."
-msgstr ""
+#~ msgid "{0} days are before the history your access reads."
+#~ msgstr ""
 
 #: src/lib/components/reports/custom/workspace/DayGroups.svelte
 msgid "Weekday"
@@ -43517,22 +43373,18 @@ msgstr ""
 msgid "Search signals"
 msgstr ""
 
-#. 0: found.length
-#: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
-msgid "{0} signals found."
-msgstr ""
+#~ msgid "{0} signals found."
+#~ msgstr ""
 
-#. 0: need.signals.length
-#: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
-msgid "{0} signals need"
-msgstr ""
+#~ msgid "{0} signals need"
+#~ msgstr ""
 
 #. 0: rangeLabel(need.preset.id)
 #: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
 msgid "Use {0}"
 msgstr ""
 
-#. 0: need.signals.length === 1 ? "1 signal needs" \\: `${need.signals.length} signals need`; 1: wholeDaysText(need.hours)
+#. 0: plural(need.signals.length, ["# signal needs", "# signals need"]); 1: wholeDaysText(need.hours)
 #: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
 msgid "{0} {1} or less."
 msgstr ""
@@ -45199,10 +45051,8 @@ msgstr ""
 msgid "You will not need a code on this device during that time. Select this only on a device that only you use."
 msgstr ""
 
-#. 0: otherSessionCount; 1: otherSessionCount === 1 ? "other session" \\: "other sessions"
-#: src/lib/components/settings/ActiveSessions.svelte
-msgid "Sign out {0} {1}? This device stays signed in. The other devices will need to sign in again, and Nocturne stops trusting them."
-msgstr ""
+#~ msgid "Sign out {0} {1}? This device stays signed in. The other devices will need to sign in again, and Nocturne stops trusting them."
+#~ msgstr ""
 
 #: src/lib/components/settings/TrustedDevices.svelte
 msgid "Device removed."
@@ -47255,15 +47105,11 @@ msgstr ""
 msgid "This channel does not send."
 msgstr ""
 
-#. 0: count
-#: src/lib/components/alerts/channelState.svelte.ts
-msgid "{0} channel is not sending."
-msgstr ""
+#~ msgid "{0} channel is not sending."
+#~ msgstr ""
 
-#. 0: count
-#: src/lib/components/alerts/channelState.svelte.ts
-msgid "{0} channels are not sending."
-msgstr ""
+#~ msgid "{0} channels are not sending."
+#~ msgstr ""
 
 #~ msgid "A channel would not send."
 #~ msgstr ""
@@ -48117,90 +47963,58 @@ msgstr ""
 msgid "{0} gave the team {1} access. The detail is no longer stored."
 msgstr ""
 
-#. 0: actor; 1: entry.team.name; 2: teamRoles; 3: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave the team {1} access with the role {2} to the last 24 hours only, until {3}."
-msgstr ""
+#~ msgid "{0} gave the team {1} access with the role {2} to the last 24 hours only, until {3}."
+#~ msgstr ""
 
-#. 0: actor; 1: entry.team.name; 2: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave the team {1} access with the role {2} to the last 24 hours only."
-msgstr ""
+#~ msgid "{0} gave the team {1} access with the role {2} to the last 24 hours only."
+#~ msgstr ""
 
-#. 0: actor; 1: entry.team.name; 2: teamRoles; 3: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave the team {1} access with the role {2} until {3}."
-msgstr ""
+#~ msgid "{0} gave the team {1} access with the role {2} until {3}."
+#~ msgstr ""
 
-#. 0: actor; 1: entry.team.name; 2: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave the team {1} access with the role {2}."
-msgstr ""
+#~ msgid "{0} gave the team {1} access with the role {2}."
+#~ msgstr ""
 
-#. 0: actor; 1: entry.team.name; 2: teamRoles; 3: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave the team {1} access with the roles {2} to the last 24 hours only, until {3}."
-msgstr ""
+#~ msgid "{0} gave the team {1} access with the roles {2} to the last 24 hours only, until {3}."
+#~ msgstr ""
 
-#. 0: actor; 1: entry.team.name; 2: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave the team {1} access with the roles {2} to the last 24 hours only."
-msgstr ""
+#~ msgid "{0} gave the team {1} access with the roles {2} to the last 24 hours only."
+#~ msgstr ""
 
-#. 0: actor; 1: entry.team.name; 2: teamRoles; 3: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave the team {1} access with the roles {2} until {3}."
-msgstr ""
+#~ msgid "{0} gave the team {1} access with the roles {2} until {3}."
+#~ msgstr ""
 
-#. 0: actor; 1: entry.team.name; 2: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave the team {1} access with the roles {2}."
-msgstr ""
+#~ msgid "{0} gave the team {1} access with the roles {2}."
+#~ msgstr ""
 
 #. 0: actor
 #: src/lib/components/members/MemberHistoryEntryRow.svelte
 msgid "{0} gave a team that was deleted access. The detail is no longer stored."
 msgstr ""
 
-#. 0: actor; 1: teamRoles; 2: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave a team that was deleted access with the role {1} to the last 24 hours only, until {2}."
-msgstr ""
+#~ msgid "{0} gave a team that was deleted access with the role {1} to the last 24 hours only, until {2}."
+#~ msgstr ""
 
-#. 0: actor; 1: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave a team that was deleted access with the role {1} to the last 24 hours only."
-msgstr ""
+#~ msgid "{0} gave a team that was deleted access with the role {1} to the last 24 hours only."
+#~ msgstr ""
 
-#. 0: actor; 1: teamRoles; 2: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave a team that was deleted access with the role {1} until {2}."
-msgstr ""
+#~ msgid "{0} gave a team that was deleted access with the role {1} until {2}."
+#~ msgstr ""
 
-#. 0: actor; 1: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave a team that was deleted access with the role {1}."
-msgstr ""
+#~ msgid "{0} gave a team that was deleted access with the role {1}."
+#~ msgstr ""
 
-#. 0: actor; 1: teamRoles; 2: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave a team that was deleted access with the roles {1} to the last 24 hours only, until {2}."
-msgstr ""
+#~ msgid "{0} gave a team that was deleted access with the roles {1} to the last 24 hours only, until {2}."
+#~ msgstr ""
 
-#. 0: actor; 1: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave a team that was deleted access with the roles {1} to the last 24 hours only."
-msgstr ""
+#~ msgid "{0} gave a team that was deleted access with the roles {1} to the last 24 hours only."
+#~ msgstr ""
 
-#. 0: actor; 1: teamRoles; 2: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave a team that was deleted access with the roles {1} until {2}."
-msgstr ""
+#~ msgid "{0} gave a team that was deleted access with the roles {1} until {2}."
+#~ msgstr ""
 
-#. 0: actor; 1: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "{0} gave a team that was deleted access with the roles {1}."
-msgstr ""
+#~ msgid "{0} gave a team that was deleted access with the roles {1}."
+#~ msgstr ""
 
 #: src/lib/components/members/TeamAccessCard.svelte
 #: src/lib/components/members/TeamAccessTermsFields.svelte
@@ -49742,15 +49556,11 @@ msgstr ""
 msgid "{0} changed who approves the staff of a team that was deleted. The detail is no longer stored."
 msgstr ""
 
-#. 0: staffTeam
-#: src/lib/components/layout/NotificationItem.svelte
-msgid "1 staff member of the team {0} is waiting for your approval. They cannot see this site's data until an owner approves them."
-msgstr ""
+#~ msgid "1 staff member of the team {0} is waiting for your approval. They cannot see this site's data until an owner approves them."
+#~ msgstr ""
 
-#. 0: staffCount; 1: staffTeam
-#: src/lib/components/layout/NotificationItem.svelte
-msgid "{0} staff members of the team {1} are waiting for your approval. They cannot see this site's data until an owner approves them."
-msgstr ""
+#~ msgid "{0} staff members of the team {1} are waiting for your approval. They cannot see this site's data until an owner approves them."
+#~ msgstr ""
 
 #. 0: staffTeam
 #: src/lib/components/layout/NotificationItem.svelte
@@ -49784,45 +49594,29 @@ msgstr ""
 msgid "The detail is no longer stored."
 msgstr ""
 
-#. 0: teamRoles; 1: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "After this change, the team had access with the role {0} to the last 24 hours only, until {1}."
-msgstr ""
+#~ msgid "After this change, the team had access with the role {0} to the last 24 hours only, until {1}."
+#~ msgstr ""
 
-#. 0: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "After this change, the team had access with the role {0} to the last 24 hours only."
-msgstr ""
+#~ msgid "After this change, the team had access with the role {0} to the last 24 hours only."
+#~ msgstr ""
 
-#. 0: teamRoles; 1: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "After this change, the team had access with the role {0} until {1}."
-msgstr ""
+#~ msgid "After this change, the team had access with the role {0} until {1}."
+#~ msgstr ""
 
-#. 0: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "After this change, the team had access with the role {0}."
-msgstr ""
+#~ msgid "After this change, the team had access with the role {0}."
+#~ msgstr ""
 
-#. 0: teamRoles; 1: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "After this change, the team had access with the roles {0} to the last 24 hours only, until {1}."
-msgstr ""
+#~ msgid "After this change, the team had access with the roles {0} to the last 24 hours only, until {1}."
+#~ msgstr ""
 
-#. 0: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "After this change, the team had access with the roles {0} to the last 24 hours only."
-msgstr ""
+#~ msgid "After this change, the team had access with the roles {0} to the last 24 hours only."
+#~ msgstr ""
 
-#. 0: teamRoles; 1: accessEnd
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "After this change, the team had access with the roles {0} until {1}."
-msgstr ""
+#~ msgid "After this change, the team had access with the roles {0} until {1}."
+#~ msgstr ""
 
-#. 0: teamRoles
-#: src/lib/components/members/MemberHistoryEntryRow.svelte
-msgid "After this change, the team had access with the roles {0}."
-msgstr ""
+#~ msgid "After this change, the team had access with the roles {0}."
+#~ msgstr ""
 
 #: src/lib/teams/problem-messages.svelte.ts
 msgid "Staff cannot be limited to this role. Choose another role."
@@ -52065,11 +51859,9 @@ msgstr ""
 
 #. 0: rule.team.name
 #. 0: rule.team.name
-#. 0: names[0]
 #. 0: rule.team.name
 #: src/lib/components/people/AttentionReasons.svelte
 #: src/lib/components/people/AttentionReasons.svelte
-#: src/lib/components/people/PeopleRuleStrip.svelte
 #: src/lib/components/people/flag-rule-text.svelte.ts
 msgid "Team: {0}"
 msgstr ""
@@ -52099,10 +51891,8 @@ msgstr ""
 msgid "Flagged by Nocturne's fixed rules and {0}'s rules."
 msgstr ""
 
-#. 0: ruleTeams.length; 1: formatList( ruleTeams.map((team) => team.name ?? "") )
-#: src/lib/components/people/PeopleWall.svelte
-msgid "Flagged by Nocturne's fixed rules and the rules of {0} teams: {1}."
-msgstr ""
+#~ msgid "Flagged by Nocturne's fixed rules and the rules of {0} teams: {1}."
+#~ msgstr ""
 
 #~ msgid "{0}: {1} (team rule: below {2})"
 #~ msgstr ""
@@ -52316,7 +52106,10 @@ msgctxt "cohort-anchor-and-times"
 msgid "{0} {1}"
 msgstr ""
 
+#: src/lib/components/reports/loop-analysis/EventCohortBuilder.svelte
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
+#: src/routes/(authenticated)/food/+page.svelte
+#: src/routes/(authenticated)/food/FoodList.svelte
 msgid "# food"
 msgid_plural "# foods"
 msgstr[0] ""
@@ -53048,9 +52841,8 @@ msgstr ""
 msgid "overnight average"
 msgstr ""
 
-#: src/lib/components/reports/loop-analysis/EventCohortBuilder.svelte
-msgid "1 food"
-msgstr ""
+#~ msgid "1 food"
+#~ msgstr ""
 
 #: src/lib/components/reports/sensor-integrity/DataQualityHeadline.svelte
 msgid "physiologically implausible patterns"
@@ -53220,10 +53012,8 @@ msgstr ""
 msgid "You cannot leave a team in the demo."
 msgstr ""
 
-#. 0: shown; 1: foodState.filteredFoods.length
-#: src/routes/(authenticated)/food/FoodList.svelte
-msgid "Showing {0} of {1} foods."
-msgstr ""
+#~ msgid "Showing {0} of {1} foods."
+#~ msgstr ""
 
 #. 0: Math.min(PAGE_SIZE, remaining)
 #: src/routes/(authenticated)/food/FoodList.svelte
@@ -53280,15 +53070,11 @@ msgstr ""
 msgid "<0/> Not opened yet"
 msgstr ""
 
-#. 0: names[0]
-#: src/lib/components/people/attention-phrases.svelte.ts
-msgid "Alert: {0}"
-msgstr ""
+#~ msgid "Alert: {0}"
+#~ msgstr ""
 
-#. 0: names.join(", ")
-#: src/lib/components/people/attention-phrases.svelte.ts
-msgid "Alerts: {0}"
-msgstr ""
+#~ msgid "Alerts: {0}"
+#~ msgstr ""
 
 #: src/routes/(authenticated)/compatibility/+page.svelte
 msgid "<0/> Show compatible requests (perfect & minor differences)"
@@ -53923,10 +53709,8 @@ msgstr ""
 msgid "The view goes away from the Filter menu. The people in it and their data do not change."
 msgstr ""
 
-#. 0: formatList(names)
-#: src/lib/components/people/PeopleRuleStrip.svelte
-msgid "Teams: {0}"
-msgstr ""
+#~ msgid "Teams: {0}"
+#~ msgstr ""
 
 #: src/lib/components/people/PeopleRuleStrip.svelte
 msgid "Shows all the people in this list that match this condition."
@@ -55559,10 +55343,8 @@ msgid_plural "Your average change interval is # days"
 msgstr[0] ""
 msgstr[1] ""
 
-#. 0: allDevices.length; 1: allDevices.length !== 1 ? "s" \\: ""; 2: plural(reportsParams.dayCount, ["# day", "# days"])
-#: src/routes/(authenticated)/reports/battery/+page.svelte
-msgid "Data collected from {0} device{1} over {2}"
-msgstr ""
+#~ msgid "Data collected from {0} device{1} over {2}"
+#~ msgstr ""
 
 #. 0: offer.deviceName; 1: daysText(days)
 #: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
@@ -57452,7 +57234,7 @@ msgstr ""
 msgid "Each dot is one day, placed by its readings at midnight and at noon. On the bright ones, the two were the same."
 msgstr ""
 
-#. 0: goal
+#. 0: formatNumber(goal)
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Goal: less than {0}%"
 msgstr ""
@@ -57471,7 +57253,7 @@ msgstr ""
 msgid "High and very high"
 msgstr ""
 
-#. 0: targets.targetTIR
+#. 0: formatNumber(targets.targetTIR)
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Goal: {0}% or more"
 msgstr ""
@@ -57494,7 +57276,7 @@ msgstr ""
 msgid "Low and very low"
 msgstr ""
 
-#. 0: bg(targets.targetMeanGlucose); 1: bgLabel()
+#. 0: formatNumber(meanGoal); 1: bgLabel()
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Goal: less than {0} {1}"
 msgstr ""
@@ -57507,7 +57289,7 @@ msgstr ""
 msgid "Glucose variability (%CV)"
 msgstr ""
 
-#. 0: targets.targetCV
+#. 0: formatNumber(targets.targetCV)
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Goal: {0}% or less"
 msgstr ""
@@ -57959,10 +57741,8 @@ msgstr ""
 msgid "The filters remove part of the time of each exercise session, so the report did not check this rule."
 msgstr ""
 
-#. 0: notChecked; 1: sessions
-#: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
-msgid "{0} of {1} exercise sessions are not checked because the filters remove part of their time."
-msgstr ""
+#~ msgid "{0} of {1} exercise sessions are not checked because the filters remove part of their time."
+#~ msgstr ""
 
 #. 0: part(b); 1: causeLabel(b.cause)
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
@@ -57979,15 +57759,11 @@ msgstr ""
 msgid "The median start time is {0}."
 msgstr ""
 
-#. 0: b.count ?? 0
-#: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
-msgid "It occurred on {0} of # night checked."
-msgstr ""
+#~ msgid "It occurred on {0} of # night checked."
+#~ msgstr ""
 
-#. 0: b.count ?? 0
-#: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
-msgid "It occurred on {0} of # nights checked."
-msgstr ""
+#~ msgid "It occurred on {0} of # nights checked."
+#~ msgstr ""
 
 #. 0: part(b); 1: b.siteDay ?? 0
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
@@ -58501,4 +58277,574 @@ msgstr ""
 
 #: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "<0/> Loading what the link shows"
+msgstr ""
+
+#: src/lib/components/admin/JobsTabContent.svelte
+#: src/lib/components/admin/JobsTabContent.svelte
+msgid "# row"
+msgid_plural "# rows"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: plural(jobs.length, ["# row", "# rows"])
+#: src/lib/components/admin/JobsTabContent.svelte
+msgid "This list shows the first {0} only."
+msgstr ""
+
+#. 0: plural(jobs.length, ["# row", "# rows"])
+#: src/lib/components/admin/JobsTabContent.svelte
+msgid "This list shows all {0}."
+msgstr ""
+
+#: src/lib/components/alerts/channelState.svelte.ts
+msgid "# channel is not sending."
+msgid_plural "# channels are not sending."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+#: src/lib/components/members/RolesSection.svelte
+msgid "# permission"
+msgid_plural "# permissions"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+msgid "Nocturne also removes its # paired device, and the device stops receiving alerts."
+msgid_plural "Nocturne also removes its # paired devices, and they stop receiving alerts."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
+#: src/routes/(authenticated)/reports/data-quality/+page.svelte
+#: src/routes/(authenticated)/settings/connectors/+page.svelte
+msgid "# record"
+msgid_plural "# records"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: plural(result.totalDeleted ?? 0, ["# record", "# records"]); 1: name
+#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
+msgid "Deleted {0} from {1}"
+msgstr ""
+
+#: src/lib/components/connectors/ManualSyncDialog.svelte
+msgid "# connector"
+msgid_plural "# connectors"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: successfulConnectors; 1: plural(totalConnectors, ["# connector", "# connectors"])
+#: src/lib/components/connectors/ManualSyncDialog.svelte
+msgid "{0} of {1} synced"
+msgstr ""
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "# staff member is waiting for your approval."
+msgid_plural "# staff members are waiting for your approval."
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: staffTeam; 1: plural(staffCount, [ "# staff member is waiting for your approval.", "# staff members are waiting for your approval.", ])
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "Team {0}: {1} They cannot see this site's data until an owner approves them."
+msgstr ""
+
+#: src/lib/components/migration/CollectionLanes.svelte
+msgid "# record could not be imported."
+msgid_plural "# records could not be imported."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/dashboard/widgets/MealsWidget.svelte
+#: src/lib/components/meals/MealsTable.svelte
+msgid "# meal"
+msgid_plural "# meals"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/notifications/InstallTiming.svelte
+msgid "Watchtower installs it automatically in the next hour."
+msgid_plural "Watchtower installs it automatically in the next # hours."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/notifications/InstallTiming.svelte
+msgid "Watchtower is running. If it installs updates, it installs this one in the next hour."
+msgid_plural "Watchtower is running. If it installs updates, it installs this one in the next # hours."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/members/MemberCard.svelte
+msgid "# direct permission"
+msgid_plural "# direct permissions"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "the role"
+msgid_plural "the roles"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: actor; 1: entry.team.name; 2: teamRoleNoun; 3: teamRoles; 4: accessEnd
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "{0} gave the team {1} access with {2} {3} to the last 24 hours only, until {4}."
+msgstr ""
+
+#. 0: actor; 1: entry.team.name; 2: teamRoleNoun; 3: teamRoles
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "{0} gave the team {1} access with {2} {3} to the last 24 hours only."
+msgstr ""
+
+#. 0: actor; 1: entry.team.name; 2: teamRoleNoun; 3: teamRoles; 4: accessEnd
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "{0} gave the team {1} access with {2} {3} until {4}."
+msgstr ""
+
+#. 0: actor; 1: entry.team.name; 2: teamRoleNoun; 3: teamRoles
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "{0} gave the team {1} access with {2} {3}."
+msgstr ""
+
+#. 0: actor; 1: teamRoleNoun; 2: teamRoles; 3: accessEnd
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "{0} gave a team that was deleted access with {1} {2} to the last 24 hours only, until {3}."
+msgstr ""
+
+#. 0: actor; 1: teamRoleNoun; 2: teamRoles
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "{0} gave a team that was deleted access with {1} {2} to the last 24 hours only."
+msgstr ""
+
+#. 0: actor; 1: teamRoleNoun; 2: teamRoles; 3: accessEnd
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "{0} gave a team that was deleted access with {1} {2} until {3}."
+msgstr ""
+
+#. 0: actor; 1: teamRoleNoun; 2: teamRoles
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "{0} gave a team that was deleted access with {1} {2}."
+msgstr ""
+
+#. 0: teamRoleNoun; 1: teamRoles; 2: accessEnd
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "After this change, the team had access with {0} {1} to the last 24 hours only, until {2}."
+msgstr ""
+
+#. 0: teamRoleNoun; 1: teamRoles
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "After this change, the team had access with {0} {1} to the last 24 hours only."
+msgstr ""
+
+#. 0: teamRoleNoun; 1: teamRoles; 2: accessEnd
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "After this change, the team had access with {0} {1} until {2}."
+msgstr ""
+
+#. 0: teamRoleNoun; 1: teamRoles
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "After this change, the team had access with {0} {1}."
+msgstr ""
+
+#: src/lib/components/members/PendingInvitesList.svelte
+msgid "# use"
+msgid_plural "# uses"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/members/RolesSection.svelte
+#: src/routes/(authenticated)/settings/members/+page.svelte
+msgid "# member"
+msgid_plural "# members"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/members/RolesSection.svelte
+msgid "This role is currently assigned to # member."
+msgid_plural "This role is currently assigned to # members."
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: plural(deleteMemberCount, [ "This role is currently assigned to # member.", "This role is currently assigned to # members.", ])
+#: src/lib/components/members/RolesSection.svelte
+msgid "{0} They will lose any permissions granted by this role."
+msgstr ""
+
+#: src/lib/components/people/PeopleRuleStrip.svelte
+msgid "Team"
+msgid_plural "Teams"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/people/PeopleWall.svelte
+msgid "# team"
+msgid_plural "# teams"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: plural( ruleTeams.length, ["# team", "# teams"] ); 1: formatList(ruleTeams.map((team) => team.name ?? ""))
+#: src/lib/components/people/PeopleWall.svelte
+msgid "Flagged by Nocturne's fixed rules and the rules of {0}: {1}."
+msgstr ""
+
+#: src/lib/components/people/attention-phrases.svelte.ts
+msgid "Alert"
+msgid_plural "Alerts"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/ScheduleFooter.svelte
+msgid "# change during this period"
+msgid_plural "# changes during this period"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: info.lastChangedAt ? formatNumericDate(new Date(info.lastChangedAt)) \\: 'during period'; 1: plural(info.changeCount ?? 0, [ '# change during this period', '# changes during this period', ])
+#: src/lib/components/reports/ScheduleFooter.svelte
+msgid "Changed {0} ({1})"
+msgstr ""
+
+#: src/lib/components/settings/ActiveSessions.svelte
+msgid "Sign out # other session?"
+msgid_plural "Sign out # other sessions?"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: plural(otherSessionCount, [ "Sign out # other session?", "Sign out # other sessions?", ])
+#: src/lib/components/settings/ActiveSessions.svelte
+msgid "{0} This device stays signed in. The other devices will need to sign in again, and Nocturne stops trusting them."
+msgstr ""
+
+#: src/lib/components/shared/SkippedRecordsNote.svelte
+msgid "# record was not added again because you had deleted it."
+msgid_plural "# records were not added again because you had deleted them."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/shared/SkippedRecordsNote.svelte
+msgid "# record was not added because Nocturne does not store that kind of record."
+msgid_plural "# records were not added because Nocturne does not store that kind of record."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/shared/SkippedRecordsNote.svelte
+msgid "# record could not be stored. It is listed under"
+msgid_plural "# records could not be stored. They are listed under"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "# failed request: time, status, page and message"
+msgid_plural "# failed requests: time, status, page and message"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/treatments/DataTableToolbar.svelte
+msgid "# record selected"
+msgid_plural "# records selected"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/treatments/FoodEntryDetails.svelte
+msgid "# portion"
+msgid_plural "# portions"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/trackers/TrackerDefinitionsTab.svelte
+msgid "# threshold"
+msgid_plural "# thresholds"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/alerts/+page.svelte
+msgid "# alert rule needs review."
+msgid_plural "# alert rules need review."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/food/+page.svelte
+msgid "Search # food..."
+msgid_plural "Search # foods..."
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: shown; 1: plural(foodState.filteredFoods.length, [ "# food", "# foods", ])
+#: src/routes/(authenticated)/food/FoodList.svelte
+msgid "Showing {0} of {1}."
+msgstr ""
+
+#: src/routes/(authenticated)/food/InlineEditor.svelte
+msgid "Used in # treatment."
+msgid_plural "Used in # treatments."
+msgstr[0] ""
+msgstr[1] ""
+
+#: ../portal/src/lib/components/features/ConnectorsDemo.svelte
+msgid "# match"
+msgid_plural "# matches"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
+msgid "# exercise session"
+msgid_plural "# exercise sessions"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
+msgid "# is not checked because the filters remove part of its time."
+msgid_plural "# are not checked because the filters remove part of their time."
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: plural(sessions, ["# exercise session", "# exercise sessions"]); 1: plural(notChecked, ["# is not checked because the filters remove part of its time.", "# are not checked because the filters remove part of their time."])
+#: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
+msgid "Of {0}, {1}"
+msgstr ""
+
+#: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
+msgid "# night checked."
+msgid_plural "# nights checked."
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: b.count ?? 0; 1: plural(of, ["# night checked.", "# nights checked."])
+#: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
+msgid "It occurred on {0} of {1}"
+msgstr ""
+
+#: src/lib/components/reports/sensor-integrity/NoiseClusterStrips.svelte
+msgid "# window"
+msgid_plural "# windows"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/year-overview/YearOverviewFilters.svelte
+#: src/routes/(authenticated)/settings/connectors/+page.svelte
+msgid "# source"
+msgid_plural "# sources"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/tools/packing/supply-category.svelte
+msgid "# item"
+msgid_plural "# items"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/settings/ConnectorConfigForm.svelte
+msgid "# setting"
+msgid_plural "# settings"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/reports/battery/+page.svelte
+msgid "# warning"
+msgid_plural "# warnings"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/reports/battery/+page.svelte
+msgid "# device"
+msgid_plural "# devices"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: plural(allDevices.length, [ "# device", "# devices", ]); 1: plural(reportsParams.dayCount, ["# day", "# days"])
+#: src/routes/(authenticated)/reports/battery/+page.svelte
+msgid "Data collected from {0} over {1}"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/data-quality/+page.svelte
+msgid "You have # item waiting for review"
+msgid_plural "You have # items waiting for review"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/reports/sleep/+page.svelte
+msgid "avg of # scored night"
+msgid_plural "avg of # scored nights"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/reports/sleep/+page.svelte
+msgid "# night with CGM"
+msgid_plural "# nights with CGM"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/reports/treatments/+page.svelte
+msgid "Deleted # entry."
+msgid_plural "Deleted # entries."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/reports/treatments/+page.svelte
+msgid "# entry was not deleted."
+msgid_plural "# entries were not deleted."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/reports/treatments/+page.svelte
+msgid "Delete # record"
+msgid_plural "Delete # records"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/reports/treatments/+page.svelte
+msgid "Are you sure you want to delete # selected record? This action cannot be undone."
+msgid_plural "Are you sure you want to delete # selected records? This action cannot be undone."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/reports/treatments/+page.svelte
+msgid "Delete # Record"
+msgid_plural "Delete # Records"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/settings/audit/+page.svelte
+#: src/routes/(authenticated)/settings/audit/+page.svelte
+msgid "# entry"
+msgid_plural "# entries"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: mutations.length; 1: plural(mutationsTotal, [ "# entry", "# entries", ])
+#. 0: reads.length; 1: plural(readsTotal, [ "# entry", "# entries", ])
+#: src/routes/(authenticated)/settings/audit/+page.svelte
+#: src/routes/(authenticated)/settings/audit/+page.svelte
+msgid "Showing the {0} most recent of {1} in this range. Narrow the dates to see the rest."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/appearance/+page.svelte
+msgid "# rule configured"
+msgid_plural "# rules configured"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: plural(stream.totalRecords ?? 0, [ "# record", "# records", ]); 1: windowDays
+#: src/routes/(authenticated)/settings/connectors/+page.svelte
+msgid "{0} in the last {1} days"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "# stability day remaining"
+msgid_plural "# stability days remaining"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "# profile"
+msgid_plural "# profiles"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/tools/packing/+page.svelte
+msgid "# item across your selected supplies"
+msgid_plural "# items across your selected supplies"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/custom/workspace/DayGroups.svelte
+msgid "One day is only partly in the range and is in neither group."
+msgid_plural "# days are only partly in the range and are in neither group."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/custom/workspace/DayGroups.svelte
+msgid "One day is before the history your access reads."
+msgid_plural "# days are before the history your access reads."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
+msgid "# signal found."
+msgid_plural "# signals found."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
+msgid "# signal needs"
+msgid_plural "# signals need"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "Meal habits"
+msgstr ""
+
+#. 0: comparison.deviceAName; 1: plural(comparison.readingCountA ?? 0, ["# reading", "# readings"]); 2: comparison.unpairedCountA; 3: comparison.deviceBName; 4: plural(comparison.readingCountB ?? 0, ["# reading", "# readings"]); 5: comparison.unpairedCountB
+#: src/routes/(authenticated)/reports/data-quality/cgm-comparison/+page.svelte
+msgid "{0}: {1}, {2} unpaired. {3}: {4}, {5} unpaired."
+msgstr ""
+
+#: src/routes/(authenticated)/reports/data-quality/sensor-integrity/+page.svelte
+msgid "# flagged window"
+msgid_plural "# flagged windows"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
+msgid "Submit # draft"
+msgid_plural "Submit # drafts"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
+msgid "# translation proposed"
+msgid_plural "# translations proposed"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
+msgid "# draft kept"
+msgid_plural "# drafts kept"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
+msgid "All # draft for"
+msgid_plural "All # drafts for"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: plural(drafts.size, ["All # draft for", "All # drafts for"]); 1: languageLabel
+#: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
+msgid "{0} {1} will be deleted. This cannot be undone."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/google-health/GoogleHealthSyncProgress.svelte
+msgid "# Google page read for this data type"
+msgid_plural "# Google pages read for this data type"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: rangeLabel; 1: Math.round(personalRange.inRangePercent ?? 0)
+#: src/routes/(authenticated)/reports/+page.svelte
+msgid "Personal range: {0} · {1}% of time"
+msgstr ""
+
+#: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
+#: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
+msgid "Personal low"
+msgstr ""
+
+#: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
+#: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
+msgid "Personal high"
+msgstr ""
+
+#: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
+msgid "Personal target range"
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "This channel does not send, so it does not get the first alert."
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "No level 0 channel sends, so the first alert goes to the next level that has a channel that sends."
 msgstr ""

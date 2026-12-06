@@ -319,6 +319,27 @@ public class PropertiesParityTests : ParityTestBase
         await AssertGetParityAsync("/api/v2/properties/bwp");
     }
 
+    /// <summary>
+    /// With a bolus on board the preview is below the low target, so it carries <c>tempBasalAdjustment</c>,
+    /// whose <c>thirtymin</c> and <c>onehour</c> are percentages of the scheduled basal.
+    /// </summary>
+    [Fact]
+    public async Task GetSpecificProperty_Bwp_WithABolusOnBoard_ReturnsSameShape()
+    {
+        await SeedEntrySequenceAsync(count: 5);
+        await SeedProfileForTestAsync();
+        await SeedTreatmentsAsync(
+        [
+            TestDataFactory.CreateTreatment(
+                eventType: "Meal Bolus",
+                insulin: 5.0,
+                timestamp: TestTimeProvider.GetTestTime().AddHours(-1))
+        ]);
+
+        await WaitForNightscoutReloadAsync("/api/v2/summary", sgvs: 5, treatments: 1);
+        await AssertGetParityAsync("/api/v2/properties/bwp");
+    }
+
     [Fact]
     public async Task GetSpecificProperty_Cage_ReturnsSameShape()
     {

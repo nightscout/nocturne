@@ -105,7 +105,7 @@
   function ownerLine(chip: Chip): string {
     if (isYours(chip)) return "Your rule";
     const names = chip.owners.map((owner) => owner.team?.name ?? "");
-    return names.length === 1 ? `Team: ${names[0]}` : `Teams: ${formatList(names)}`;
+    return `${plural(names.length, ["Team", "Teams"])}: ${formatList(names)}`;
   }
 
   function cannotCheckLines(chip: Chip): string[] {

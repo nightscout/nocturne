@@ -96,7 +96,11 @@ describe("RecurringEventsBody", () => {
     show(recurringEventsResponse({ primary: range }));
 
     await expect
-      .element(section("Not found in this range").getByText("2 of 14 exercise sessions are not checked because the filters remove part of their time."))
+      .element(
+        section("Not found in this range").getByText(
+          "Of 14 exercise sessions, 2 are not checked because the filters remove part of their time."
+        )
+      )
       .toBeVisible();
   });
 

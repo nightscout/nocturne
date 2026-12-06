@@ -48,10 +48,10 @@ using FluentValidation;
 using FluentValidation.AspNetCore;
 using JwtOptions = Nocturne.Core.Models.Configuration.JwtOptions;
 
-var builder = WebApplication.CreateBuilder(
-    TandemRedateCommand.IsInvoked(args) ? [] : args);
-if (TandemRedateCommand.IsInvoked(args))
-    TandemRedateCommand.QuietLogging(builder.Services);
+var operatorCommand = TandemCommands.IsInvoked(args);
+var builder = WebApplication.CreateBuilder(operatorCommand ? [] : args);
+if (operatorCommand)
+    TandemCommands.QuietLogging(builder.Services);
 
 // Try to find appsettings.json in solution root first, fallback to current directory
 var configPath = Directory.GetCurrentDirectory();
@@ -341,9 +341,9 @@ builder.Services.AddOptions<CorsOptions>().Configure<IConfiguration>((options, c
 
 var app = builder.Build();
 
-if (TandemRedateCommand.IsInvoked(args))
+if (operatorCommand)
 {
-    Environment.ExitCode = await TandemRedateCommand.RunAsync(
+    Environment.ExitCode = await TandemCommands.RunAsync(
         app.Services, args, Console.Out, CancellationToken.None);
     return;
 }
@@ -422,9 +422,14 @@ app.UseWhen(
 app.UseWhen(
     context => !FromDocsSite(context) && !PublicDocsMiddleware.IsPublicDocsPath(context) && !UsesLegacyApiCors(context),
     branch => branch.UseCors());
-app.UseStaticFiles();
 app.UseNocturneForwardedHeaders(builder.Configuration);
 app.UseMiddleware<ClientAddressMiddleware>();
+// After the forwarded headers, so the host tested is the caller's rather than the gateway's. The
+// public year-in-review host serves no file: its requests reach tenant resolution's 404.
+var baseDomainOptions = app.Services.GetRequiredService<IOptions<BaseDomainOptions>>().Value;
+app.UseWhen(
+    context => !baseDomainOptions.IsWrappedHost(context.Request.Host),
+    branch => branch.UseStaticFiles());
 
 // Response caching must run after UseForwardedHeaders so its cache key uses the per-tenant
 // Host (rewritten from X-Forwarded-Host) rather than the constant gateway destination host

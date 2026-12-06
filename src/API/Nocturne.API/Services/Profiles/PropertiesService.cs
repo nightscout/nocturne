@@ -1,10 +1,8 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Configuration;
-using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Legacy;
@@ -18,6 +16,7 @@ using Nocturne.Core.Models.Battery;
 using Nocturne.Core.Models.V4;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.BolusWizard;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Profiles;
 
@@ -35,9 +34,8 @@ public class PropertiesService : IPropertiesService
     private readonly IAr2Service _ar2Service;
     private readonly IDeviceAgeService _deviceAgeService;
     private readonly ITherapySettingsResolver _therapySettings;
-    private readonly ISensitivityResolver _sensitivity;
-    private readonly ITargetRangeResolver _targetRange;
-    private readonly IBolusWizardService _bolusWizard;
+    private readonly IBasalRateResolver _basalRates;
+    private readonly IBolusWizardPreviewReader _bolusWizardPreview;
     private readonly IOpenApsService _openAps;
     private readonly TimeProvider _time;
     private readonly DbSizeOptions _dbSize;
@@ -65,9 +63,8 @@ public class PropertiesService : IPropertiesService
         IAr2Service ar2Service,
         IDeviceAgeService deviceAgeService,
         ITherapySettingsResolver therapySettings,
-        ISensitivityResolver sensitivity,
-        ITargetRangeResolver targetRange,
-        IBolusWizardService bolusWizard,
+        IBasalRateResolver basalRates,
+        IBolusWizardPreviewReader bolusWizardPreview,
         IOpenApsService openAps,
         TimeProvider time,
         IOptions<DbSizeOptions> dbSize
@@ -79,9 +76,8 @@ public class PropertiesService : IPropertiesService
         _ar2Service = ar2Service;
         _deviceAgeService = deviceAgeService;
         _therapySettings = therapySettings;
-        _sensitivity = sensitivity;
-        _targetRange = targetRange;
-        _bolusWizard = bolusWizard;
+        _basalRates = basalRates;
+        _bolusWizardPreview = bolusWizardPreview;
         _openAps = openAps;
         _time = time;
         _dbSize = dbSize.Value;
@@ -504,7 +500,7 @@ public class PropertiesService : IPropertiesService
 
         var decayedBy = cobResult.DecayedBy ?? 0;
         detail["decayedBy"] = decayedBy > 0
-            ? DateTimeOffset.FromUnixTimeMilliseconds(decayedBy).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)
+            ? IsoTimestamp.Format(DateTimeOffset.FromUnixTimeMilliseconds(decayedBy))
             : 0;
         detail["isDecaying"] = isDecaying;
         detail["carbs_hr"] = cobResult.CarbsHr ?? carbsHr;
@@ -904,25 +900,20 @@ public class PropertiesService : IPropertiesService
     }
 
     /// <summary>
-    /// Nightscout's <c>profile.getTempBasal</c> now, from the newest profile's default store; null
-    /// when it has no basal schedule.
+    /// Nightscout's <c>profile.getTempBasal</c> now, from the schedule the active profile reads (see
+    /// <see cref="IBasalRateResolver"/>); null when none is in force or it is 0, as <c>basalprofile.js</c> offers no
+    /// <c>basal</c> then.
     /// </summary>
     private async Task<TempBasalResult?> CurrentTempBasalAsync(
         DData ddata, long now, CancellationToken cancellationToken)
     {
         try
         {
-            var profile = ddata.Profiles?.OrderByDescending(p => p.Mills).FirstOrDefault();
-            if (profile?.Store == null
-                || !profile.Store.TryGetValue(profile.DefaultProfile ?? "Default", out var profileData)
-                || profileData?.Basal == null)
-                return null;
-
-            var zone = TimeZoneHelper.GetTimeZoneInfoFromId(
-                await _therapySettings.GetTimezoneAsync(ct: cancellationToken));
-            return CalculateTempBasal(now, profileData, ddata.Treatments ?? new List<Treatment>(), zone);
+            return await _basalRates.GetBasalRateAsync(now, ct: cancellationToken) is { } basal and not 0
+                ? CalculateTempBasal(now, basal, ddata.Treatments ?? new List<Treatment>())
+                : null;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             _logger.LogError(ex, "Error calculating the current temp basal");
             return null;
@@ -963,9 +954,7 @@ public class PropertiesService : IPropertiesService
     /// <remarks>
     /// NIGHTSCOUT-COMPAT: the glucose fields (<c>scaledSGV</c>, <c>effect</c>, <c>outcome</c>, their
     /// displays and <c>aimTarget</c>) are always mg/dl, where Nightscout gives them in the display
-    /// units. The insulin fields do not depend on units. A sensitivity or target the profile does
-    /// not give is sent as 0, Nightscout's falsy value, so the wizard reports the missing fields
-    /// rather than estimate a bolus from the resolvers' defaults.
+    /// units. The insulin fields do not depend on units.
     /// </remarks>
     private async Task SetBwpPropertiesAsync(
         Dictionary<string, object> properties,
@@ -977,24 +966,12 @@ public class PropertiesService : IPropertiesService
     {
         try
         {
-            BwpProfile? profile = null;
-            if (await _therapySettings.HasDataAsync(cancellationToken))
-            {
-                var targets = await _targetRange.FindBGTargetRangeAsync(now, ct: cancellationToken);
-                profile = new BwpProfile(
-                    await _sensitivity.FindSensitivityAsync(now, ct: cancellationToken) ?? 0,
-                    targets?.Low ?? 0,
-                    targets?.High ?? 0,
-                    tempBasal?.TotalBasal ?? 0);
-            }
-            var sandbox = new BwpSandbox(
-                now,
+            var result = await _bolusWizardPreview.ReadAsync(
                 ddata.Sgvs?.MaxBy(s => s.Mills),
-                iobCob?.Iob is { Iob: not null } iob ? iob : null,
-                iobCob?.Inputs.CarbIntakes ?? [],
-                profile);
-
-            var result = _bolusWizard.Calculate(sandbox);
+                iobCob,
+                tempBasal?.Basal ?? 0,
+                now,
+                cancellationToken);
             var bwp = new Dictionary<string, object>
             {
                 ["effect"] = result.Effect,
@@ -1031,7 +1008,7 @@ public class PropertiesService : IPropertiesService
                 bwp["tempBasalAdjustment"] = new Dictionary<string, object>
                 {
                     ["thirtymin"] = adjustment.ThirtyMin,
-                    ["1hour"] = adjustment.OneHour,
+                    ["onehour"] = adjustment.OneHour,
                 };
             }
 
@@ -1046,17 +1023,11 @@ public class PropertiesService : IPropertiesService
     /// <summary>
     /// Calculate temp basal result - matches legacy profile.getTempBasal() logic exactly
     /// </summary>
-    private TempBasalResult CalculateTempBasal(
-        long time,
-        ProfileData profileData,
-        List<Treatment> treatments,
-        TimeZoneInfo zone
-    )
+    private TempBasalResult CalculateTempBasal(long time, double basal, List<Treatment> treatments)
     {
         var result = new TempBasalResult();
 
-        // Get base basal rate from profile for the current time
-        result.Basal = GetBasalRateAtTime(time, profileData.Basal, zone);
+        result.Basal = basal;
         result.TempBasal = result.Basal;
         result.TotalBasal = result.Basal;
 
@@ -1107,15 +1078,6 @@ public class PropertiesService : IPropertiesService
         }
 
         return result;
-    }
-
-    private static double GetBasalRateAtTime(long time, List<TimeValue> basalSchedule, TimeZoneInfo zone)
-    {
-        var entries = basalSchedule
-            .Select(b => new ScheduleEntry { Time = b.Time, Value = b.Value, TimeAsSeconds = b.TimeAsSeconds })
-            .ToList();
-        return ScheduleResolution.FindValueAtTime(entries, ScheduleEntryTime.SecondsOfDay(time, zone))
-            ?? 0.0;
     }
 
     /// <summary>

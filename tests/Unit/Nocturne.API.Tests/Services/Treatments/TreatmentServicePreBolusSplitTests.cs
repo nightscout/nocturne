@@ -455,6 +455,16 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
     }
 
     [Fact]
+    public async Task A_v1_post_without_an_id_with_other_notes_replaces_a_meal_stored_whole()
+    {
+        await _service.CreateTreatmentsAsync([Parse(Repro)]);
+
+        await PostToV1Async(Repro.Replace("}", ""","notes":"second"}"""));
+
+        await OneSplitMealAsync();
+    }
+
+    [Fact]
     public async Task A_v1_post_re_sending_a_meal_stored_before_the_split_announces_the_meal_as_updated()
     {
         await _service.CreateTreatmentsAsync([Parse(MealWithId)]);

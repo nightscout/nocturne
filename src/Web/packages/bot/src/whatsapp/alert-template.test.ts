@@ -66,6 +66,7 @@ describe("alertTemplateMessage", () => {
     AlertPayloadKind.Unevaluable,
     AlertPayloadKind.PartlyUnevaluable,
     AlertPayloadKind.RepeatUnevaluable,
+    AlertPayloadKind.NoLevelZeroChannel,
     AlertPayloadKind.Held,
     AlertPayloadKind.HeldClosed,
   ])(

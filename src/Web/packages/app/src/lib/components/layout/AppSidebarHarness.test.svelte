@@ -20,7 +20,7 @@
   } = $props();
 
   // The glucose widget reads the store from context. Never initialized, so no socket opens.
-  createRealtimeStore({
+  const store = createRealtimeStore({
     url: "",
     reconnectAttempts: 0,
     reconnectDelay: 0,
@@ -28,6 +28,7 @@
     pingTimeout: 0,
     pingInterval: 0,
   });
+  store.chartThresholds = { glucoseYMax: 400 };
 </script>
 
 <Sidebar.Provider>

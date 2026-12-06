@@ -84,9 +84,11 @@ public interface ITreatmentService
     );
 
     /// <summary>
-    /// The id of the stored treatment at <paramref name="treatment"/>'s time with its event type, or
-    /// <see langword="null"/> when none is stored: Nightscout's upsert key for a document with neither
-    /// <c>identifier</c> nor <c>_id</c>.
+    /// The id of the stored treatment <see cref="TreatmentFallbackKey"/> (with amounts) matches
+    /// <paramref name="treatment"/> to, or <see langword="null"/> when none is stored: Nightscout's
+    /// v1 upsert key for a document with neither <c>identifier</c> nor <c>_id</c>. A meal whose bolus
+    /// <see cref="PreBolusSplit"/> stores without its carbs is matched without them, as Nightscout
+    /// drops a preBolus meal's carbs before it matches, and also with them, for a meal stored whole.
     /// </summary>
     Task<string?> FindSameEventIdAsync(Treatment treatment, CancellationToken cancellationToken = default);
 

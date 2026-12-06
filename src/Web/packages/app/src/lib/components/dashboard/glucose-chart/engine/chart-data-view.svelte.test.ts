@@ -129,6 +129,7 @@ describe("createStaticChartView", () => {
       glucoseData: [0, 5, 10].map((m) => ({ time: at(m), sgv: 100 + m })),
       bolusMarkers: [{ time: at(20), insulin: 2 }],
       carbMarkers: [{ time: at(22), carbs: 30 }],
+      bgCheckMarkers: [{ time: at(23), glucose: 126 }],
       deviceEventMarkers: [{ time: at(24) }],
       systemEventMarkers: [{ time: at(26) }, { time: at(-30) }],
       basalSeries: [{ timestamp: at(0), rate: 0.8 }, { timestamp: at(60), rate: 1.2 }],
@@ -144,6 +145,8 @@ describe("createStaticChartView", () => {
 
     expect(finders.findNearbyBolus(date(21))?.insulin).toBe(2);
     expect(finders.findNearbyCarbs(date(21))?.carbs).toBe(30);
+    expect(finders.findNearbyBgCheck(date(21))?.glucose).toBe(126);
+    expect(finders.findNearbyBgCheck(date(40))).toBeUndefined();
     expect(finders.findNearbyDeviceEvent(date(30))).toBeUndefined();
     expect(finders.findNearbyDeviceEvent(date(25))).toBeDefined();
     expect(finders.findNearbySystemEvent(date(27))).toBeDefined();
@@ -162,6 +165,28 @@ describe("createStaticChartView", () => {
     expect(finders.findSeriesValue(engine.glucoseData, date(99))?.sgv).toBe(110);
     expect(finders.findPreviousGlucose(date(12))?.sgv).toBe(105);
     expect(finders.findPreviousGlucose(date(0))).toBeUndefined();
+  });
+
+  it("finds the marker nearest the time, the earlier one on a tie", () => {
+    const engine = engineFor({
+      bolusMarkers: [
+        { time: at(18), insulin: 1 },
+        { time: at(21), insulin: 2 },
+        { time: at(24), insulin: 3 },
+      ],
+      bgCheckMarkers: [
+        { time: at(18), glucose: 100 },
+        { time: at(21), glucose: 110 },
+      ],
+    });
+    const { finders } = engine;
+
+    expect(finders.findNearbyBolus(date(20))?.insulin).toBe(2);
+    expect(finders.findNearbyBolus(date(22))?.insulin).toBe(2);
+    expect(finders.findNearbyBolus(date(22.6))?.insulin).toBe(3);
+    expect(finders.findNearbyBolus(date(19.5))?.insulin).toBe(1);
+    expect(finders.findNearbyBgCheck(date(19.5))?.glucose).toBe(100);
+    expect(finders.findNearbyBgCheck(date(20))?.glucose).toBe(110);
   });
 
   it("draws the scheduled basal line only where a schedule covers the point, never at a temp's rate", () => {

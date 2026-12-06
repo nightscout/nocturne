@@ -1,7 +1,5 @@
-using System.Data.Common;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Platform;
@@ -97,19 +95,14 @@ public class ClockFaceService : IClockFaceService
                     .ExecuteUpdateAsync(set => set.SetProperty(cf => cf.LastSeenAt, now), cancellationToken);
             }
         }
-        catch (DbException ex)
-        {
-            LogHeartbeatFailed(ex);
-        }
-        catch (RetryLimitExceededException ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             LogHeartbeatFailed(ex);
         }
     }
 
     /// <remarks>
-    /// Only the database's own refusals: the runtime context always retries, so a transient failure
-    /// arrives as <see cref="RetryLimitExceededException"/>. Anything else is a bug and surfaces.
+    /// Only a failure of the store (<see cref="StoreFailure"/>); anything else is a bug and surfaces.
     /// </remarks>
     private void LogHeartbeatFailed(Exception ex) =>
         _logger.LogWarning(ex, "Could not record a clock face heartbeat");

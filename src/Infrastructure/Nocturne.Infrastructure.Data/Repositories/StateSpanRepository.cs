@@ -733,7 +733,7 @@ public class StateSpanRepository : IStateSpanRepository
         string id,
         StateSpan stateSpan,
         CancellationToken cancellationToken = default
-    ) => EditByIdAsync(id, stateSpan, s => true, keepOwner: false, cancellationToken);
+    ) => EditByIdAsync(id, stateSpan, spans => spans, keepOwner: false, cancellationToken);
 
     /// <summary>
     /// The span of <paramref name="spans"/> whose record id is <paramref name="id"/>, or else whose row id is.
@@ -767,13 +767,13 @@ public class StateSpanRepository : IStateSpanRepository
     private async Task<StateSpan?> EditByIdAsync(
         string id,
         StateSpan stateSpan,
-        Expression<Func<StateSpanEntity, bool>> scope,
+        Func<IQueryable<StateSpanEntity>, IQueryable<StateSpanEntity>> scope,
         bool keepOwner,
         CancellationToken cancellationToken)
     {
         AtRecordTime([stateSpan]);
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        var entity = await FindByIdAsync(db.StateSpans.Where(scope), id, cancellationToken);
+        var entity = await FindByIdAsync(scope(db.StateSpans), id, cancellationToken);
         if (entity == null)
             return null;
 
@@ -1337,6 +1337,10 @@ public class StateSpanRepository : IStateSpanRepository
 
     #region Activity Compatibility Methods
 
+    /// <summary>The spans of an activity category that are activities, not an exercise written from a treatment.</summary>
+    private static IQueryable<StateSpanEntity> Activities(IQueryable<StateSpanEntity> spans) =>
+        spans.Where(s => ActivityCategories.Contains(s.Category)).Where(StateSpanOrigin.NotWrittenFromTreatment);
+
     /// <summary>
     /// Get state spans that represent Activity records (Exercise, Sleep, Illness, Travel categories)
     /// </summary>
@@ -1355,8 +1359,7 @@ public class StateSpanRepository : IStateSpanRepository
     )
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        var query = db.StateSpans.AsNoTracking()
-            .Where(s => ActivityCategories.Contains(s.Category))
+        var query = Activities(db.StateSpans.AsNoTracking())
             .InWindow(s => s.StartTimestamp, from, to)
             .ExcludeDuplicates();
 
@@ -1374,14 +1377,14 @@ public class StateSpanRepository : IStateSpanRepository
         string source,
         DateTime notAfter,
         CancellationToken cancellationToken = default
-    ) => GetLatestStartAsync(source, ActivityCategories, notAfter, cancellationToken);
+    ) => GetLatestStartAsync(source, ActivityCategories, activities: true, notAfter, cancellationToken);
 
     /// <inheritdoc />
     public Task<DateTime?> GetLatestNonActivityTimestampAsync(
         string source,
         DateTime notAfter,
         CancellationToken cancellationToken = default
-    ) => GetLatestStartAsync(source, NonActivityCategories, notAfter, cancellationToken);
+    ) => GetLatestStartAsync(source, NonActivityCategories, activities: false, notAfter, cancellationToken);
 
     /// <summary>
     /// One <c>max</c> probe per category, because an <c>IN</c> list cannot use the min/max index
@@ -1391,18 +1394,24 @@ public class StateSpanRepository : IStateSpanRepository
     private async Task<DateTime?> GetLatestStartAsync(
         string source,
         IReadOnlyList<string> categories,
+        bool activities,
         DateTime notAfter,
         CancellationToken cancellationToken
     )
     {
         await using var ctx = await _contexts.CreateAsync(cancellationToken);
+        var firstCategory = activities ? 4 : 3;
+        var origin = activities ? $"AND {StateSpanOrigin.NotWrittenFromTreatmentSql(3)}" : "";
         var arms = categories.Select((_, i) => $$"""
             SELECT max(s.start_timestamp) AS v FROM state_spans s
             WHERE s.tenant_id = {0} AND s.deleted_at IS NULL
-              AND s.source = {1} AND s.start_timestamp <= {2} AND s.category = {{{i + 3}}}
+              AND s.source = {1} AND s.start_timestamp <= {2} AND s.category = {{{i + firstCategory}}}
+              {{origin}}
             """);
         var sql = $"SELECT max(p.v) AS \"Value\" FROM ({string.Join(" UNION ALL ", arms)}) p";
-        object[] parameters = [ctx.TenantId, source, notAfter, .. categories];
+        object[] parameters = activities
+            ? [ctx.TenantId, source, notAfter, StateSpanMetadataExtensions.TreatmentsCollectionJson, .. categories]
+            : [ctx.TenantId, source, notAfter, .. categories];
         return await ctx.Database
             .SqlQueryRaw<DateTime?>(sql, parameters)
             .SingleAsync(cancellationToken);
@@ -1420,18 +1429,7 @@ public class StateSpanRepository : IStateSpanRepository
     )
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        var entity = await db.StateSpans.AsNoTracking().FirstOrDefaultAsync(
-            s => s.LegacyId == id && ActivityCategories.Contains(s.Category),
-            cancellationToken
-        );
-
-        if (entity == null && Guid.TryParse(id, out var guidId))
-        {
-            entity = await db.StateSpans.AsNoTracking().FirstOrDefaultAsync(
-                s => s.Id == guidId && ActivityCategories.Contains(s.Category),
-                cancellationToken
-            );
-        }
+        var entity = await FindByIdAsync(Activities(db.StateSpans.AsNoTracking()), id, cancellationToken);
 
         return entity != null ? StateSpanMapper.ToDomainModel(entity) : null;
     }
@@ -1461,7 +1459,7 @@ public class StateSpanRepository : IStateSpanRepository
         StateSpan stateSpan,
         CancellationToken cancellationToken = default
     ) => EditByIdAsync(
-        id, stateSpan, s => ActivityCategories.Contains(s.Category), keepOwner: true, cancellationToken);
+        id, stateSpan, Activities, keepOwner: true, cancellationToken);
 
     /// <summary>
     /// Delete an Activity state span by ID
@@ -1476,7 +1474,7 @@ public class StateSpanRepository : IStateSpanRepository
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var entity = await FindByIdAsync(
-            db.StateSpans.Where(s => ActivityCategories.Contains(s.Category)), id, cancellationToken);
+            Activities(db.StateSpans), id, cancellationToken);
 
         return entity == null ? [] : await SoftDeleteWithCopiesAsync(db, entity, cancellationToken);
     }

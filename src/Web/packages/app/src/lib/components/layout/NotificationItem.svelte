@@ -15,6 +15,7 @@
   import { channelNoticeSubtitle } from "#lib/components/alerts/channelState.svelte.js";
   import InstallTiming from "#lib/components/notifications/InstallTiming.svelte";
   import InstanceKeyChanged from "#lib/components/notifications/InstanceKeyChanged.svelte";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     notification: InAppNotificationDto;
@@ -158,13 +159,14 @@
           platform={notification.type === InAppNotificationType.SystemInstanceKeyChangedPlatform}
         />
       </div>
-    {:else if staffWaiting && staffTeam && staffCount === 1}
+    {:else if staffWaiting && staffTeam && staffCount > 0}
       <p class="text-xs mt-0.5 opacity-75">
-        1 staff member of the team {staffTeam} is waiting for your approval. They cannot see this site's data until an owner approves them.
-      </p>
-    {:else if staffWaiting && staffTeam && staffCount > 1}
-      <p class="text-xs mt-0.5 opacity-75">
-        {staffCount} staff members of the team {staffTeam} are waiting for your approval. They cannot see this site's data until an owner approves them.
+        Team {staffTeam}:
+        {plural(staffCount, [
+          "# staff member is waiting for your approval.",
+          "# staff members are waiting for your approval.",
+        ])}
+        They cannot see this site's data until an owner approves them.
       </p>
     {:else if staffJoined && staffTeam}
       <p class="text-xs mt-0.5 opacity-75">

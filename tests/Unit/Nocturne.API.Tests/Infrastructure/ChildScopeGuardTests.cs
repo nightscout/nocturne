@@ -54,6 +54,7 @@ public partial class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/BackgroundServices/NocturneRemoteConnectorBackgroundService.cs: NocturneRemoteConnectorBackgroundService.StartRealtimeListenersAsync",
         "src/API/Nocturne.API/Services/Chat/ChatIdentityPendingLinkCleanupService.cs: ChatIdentityPendingLinkCleanupService.SweepAsync",
         "src/API/Nocturne.API/Services/Compatibility/DiscrepancyMaintenanceService.cs: DiscrepancyMaintenanceService.PerformMaintenanceAsync",
+        "src/API/Nocturne.API/Services/Connectors/Tandem/TandemDedupeSnapshotsCommand.cs: TandemDedupeSnapshotsCommand.RunAsync",
         "src/API/Nocturne.API/Services/Connectors/Tandem/TandemRedateCommand.cs: TandemRedateCommand.RunAsync",
         "src/API/Nocturne.API/Services/Health/GoogleHealth/GoogleHealthWorker.cs: GoogleHealthWorker.ProcessRequestsAsync",
         "src/API/Nocturne.API/Services/Health/GoogleHealth/GoogleHealthWorker.cs: GoogleHealthWorker.SyncTenantAsync",

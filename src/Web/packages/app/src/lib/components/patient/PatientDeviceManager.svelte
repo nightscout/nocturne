@@ -40,6 +40,7 @@
   import { EmptyState } from "#lib/components/shared/index.js";
   import DeviceNameCombobox from "./DeviceNameCombobox.svelte";
   import { trackerNote } from "./device-catalog";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     /** "inline" = wizard-style card forms, "dialog" = settings-style dialog CRUD */
@@ -500,8 +501,15 @@
                   <Badge variant="outline" class="font-mono">{source.dataSource}</Badge>
                 {/if}
               </div>
-              <div class="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
-                <span>{source.readingCount} reading{source.readingCount === 1 ? "" : "s"}</span>
+              <div
+                class="flex items-center gap-3 text-xs text-muted-foreground flex-wrap"
+              >
+                <span>
+                  {plural(source.readingCount ?? 0, [
+                    "# reading",
+                    "# readings",
+                  ])}
+                </span>
                 <span>Last seen {formatLastSeen(source.lastSeen)}</span>
               </div>
             </div>

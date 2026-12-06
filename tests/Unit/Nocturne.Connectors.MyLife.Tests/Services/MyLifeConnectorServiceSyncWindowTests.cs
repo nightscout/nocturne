@@ -403,9 +403,9 @@ public class MyLifeConnectorServiceSyncWindowTests
             treatments
                 .Setup(p => p.PublishTempBasalsAsync(
                     It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(),
-                    It.IsAny<CancellationToken>()))
-                .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken>(
-                    (records, _, _, _) => TempBasals.AddRange(records))
+                    It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>()))
+                .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken, IReadOnlySet<string>?>(
+                    (records, _, _, _, _) => TempBasals.AddRange(records))
                 .ReturnsAsync(true);
 
             var glucose = new Mock<IGlucosePublisher>();

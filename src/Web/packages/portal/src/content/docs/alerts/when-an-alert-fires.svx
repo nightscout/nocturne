@@ -18,8 +18,9 @@ acknowledging, snoozing and Do not disturb each do.
 
 1. The alert is recorded in **Alerts > History**, with the time it started.
 2. Unless Do not disturb holds it back, it goes at once to the channels on the
-   rule that start at level 0. Without levels, that is **every channel**. See
-   [Repeat](/docs/alerts/building-rules#repeat).
+   rule that start at level 0. Without levels, that is **every channel**. If
+   no channel at level 0 sends, the alert goes to the lowest level with a
+   channel that sends. See [Repeat](/docs/alerts/building-rules#repeat).
 3. In the Nocturne app, it shows as an active alert until it ends.
 
 If the rule has no repeat, Nocturne sends the alert **once**, when it fires. If

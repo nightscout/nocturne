@@ -118,6 +118,15 @@ public class PopulationTargetRangeTests
         analysis.TimeInRange.Percentages.Low.Should().BeApproximately(expectedLow, 0.5);
     }
 
+    [Fact]
+    public void AnalyzeGlucoseDataExtended_ServesTheMeanGlucoseGoalInEachUnitAsTheStandardPrintsIt()
+    {
+        var targets = AnalyzeAtSixtyFive(DiabetesPopulation.Type1Adult).ClinicalAssessment.Targets;
+
+        targets.TargetMeanGlucose.Should().Be(154);
+        targets.TargetMeanGlucoseMmol.Should().Be(8.6);
+    }
+
     [Theory]
     [InlineData(DiabetesPopulation.Type1Adult, 70, 180)]
     [InlineData(DiabetesPopulation.Pregnancy, 63, 140)]

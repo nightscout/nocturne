@@ -1,4 +1,4 @@
-using Nocturne.Core.Constants;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -164,11 +164,11 @@ public static class DirectionService
         var useMmol = GlucoseUnits.Parse(units) == GlucoseUnit.Mmol;
         var scaled =
             useMmol
-                ? RoundBGToDisplayFormat(ScaleMgdl(recentMean) - ScaleMgdl(mean5MinsAgo))
+                ? LegacyMmol.Delta(recentMean, mean5MinsAgo)
                 : mgdl;
         var display =
             useMmol
-                ? (scaled >= 0 ? $"+{scaled:F1}" : $"{scaled:F1}")
+                ? LegacyMmol.DeltaDisplay(scaled)
                 : (scaled >= 0 ? $"+{scaled}" : scaled.ToString());
         return new Core.Models.DeltaInfo
         {
@@ -228,19 +228,6 @@ public static class DirectionService
             return string.Empty;
 
         return $"&#{(int)character[0]};";
-    }
-
-    private static double ScaleMgdl(double mgdl)
-    {
-        return mgdl / GlucoseConstants.MgdlPerMmol;
-    }
-
-    /// <summary>
-    /// Round BG to display format - exact legacy rounding
-    /// </summary>
-    private static double RoundBGToDisplayFormat(double value)
-    {
-        return ScaledRounding.Round(value, 1);
     }
 }
 

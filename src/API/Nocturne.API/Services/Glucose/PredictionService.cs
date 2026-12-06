@@ -1,11 +1,10 @@
-using System.Data.Common;
-using Microsoft.EntityFrameworkCore.Storage;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Oref;
+using Nocturne.Infrastructure.Data;
 using OrefModels = Nocturne.Core.Oref.Models;
 
 namespace Nocturne.API.Services.Glucose;
@@ -240,11 +239,7 @@ public class PredictionService : IPredictionService
                 return (orefProfile, basal is not null);
             }
         }
-        catch (DbException ex)
-        {
-            LogProfileFallback(ex);
-        }
-        catch (RetryLimitExceededException ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             LogProfileFallback(ex);
         }
@@ -272,11 +267,7 @@ public class PredictionService : IPredictionService
         {
             return await _insulins.GetPrimaryBolusInsulinAsync();
         }
-        catch (DbException ex)
-        {
-            LogInsulinFallback(ex);
-        }
-        catch (RetryLimitExceededException ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             LogInsulinFallback(ex);
         }

@@ -24,6 +24,7 @@
   import { databaseArtwork } from "#lib/watercolour-icons.js";
   import { resolve } from "$app/paths";
   import { getTransitionStatus } from "#lib/api/generated/nightscoutTransitions.generated.remote.js";
+  import { plural } from "#lib/utils/plural.js";
 
   const statusQuery = getTransitionStatus();
   const status = $derived(statusQuery.current ?? null);
@@ -253,8 +254,10 @@
 
           {#if status.recommendation?.status === "almost-ready" && status.recommendation?.stabilityDaysRemaining != null}
             <span class="text-sm text-muted-foreground">
-              {status.recommendation.stabilityDaysRemaining} stability
-              {status.recommendation.stabilityDaysRemaining === 1 ? "day" : "days"} remaining
+              {plural(status.recommendation.stabilityDaysRemaining, [
+                "# stability day remaining",
+                "# stability days remaining",
+              ])}
             </span>
           {/if}
         </div>

@@ -61,7 +61,7 @@ public class WrappedDataReaderTests
                     It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
                     It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new Dictionary<StateSpanCategory, List<StateSpan>>());
-            SourceData.Setup(s => s.WriterBucketsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            SourceData.Setup(s => s.WriterBucketsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<WriterBucket>());
             SourceData.Setup(s => s.ApsSnapshotDevicesAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<ApsDeviceLastSeen>());
@@ -213,32 +213,62 @@ public class WrappedDataReaderTests
     }
 
     [Fact]
-    public async Task TheSourcesAreTheStreamsWithRecordsInTheWindow()
+    public async Task TheSourcesAreTheStreamsWithRecordsInTheWindowByKindOfRecord()
     {
         var harness = new Harness();
-        harness.SourceData.Setup(s => s.WriterBucketsAsync(From, To, It.IsAny<CancellationToken>()))
+        harness.SourceData.Setup(s => s.WriterBucketsAsync(From, To, true, It.IsAny<CancellationToken>()))
             .ReturnsAsync(
             [
-                new WriterBucket("SensorGlucose", null, null, "mums-iphone", 1_000, 200, To.AddDays(2), From),
-                new WriterBucket("Bolus", null, null, "mums-iphone", 50, 0, To.AddDays(-1), From.AddDays(1)),
-                new WriterBucket("SensorGlucose", null, null, "new-phone", 30, 30, To.AddDays(3), To.AddDays(1)),
+                new WriterBucket(SourceDataTypes.Glucose, null, null, "mums-iphone", 1_000, 200, To.AddDays(2), From),
+                new WriterBucket(SourceDataTypes.Glucose, Guid.NewGuid(), null, "mums-iphone", 100, 0, To.AddDays(-1), From),
+                new WriterBucket(SourceDataTypes.Boluses, null, null, "mums-iphone", 50, 0, To.AddDays(-1), From.AddDays(1)),
+                new WriterBucket(SourceDataTypes.Glucose, null, null, "new-phone", 30, 30, To.AddDays(3), To.AddDays(1)),
             ]);
-        harness.SourceData.Setup(s => s.ApsSnapshotDevicesAsync(From, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<ApsDeviceLastSeen>());
 
         var sources = await harness.ReadAsync(Scopes(Scope.GlucoseRead, Scope.DevicesRead));
 
-        sources.Sources.Should().ContainSingle()
-            .Which.Should().Be(new WrappedOtherFacts.SourceSeen("Mums Iphone", "unknown", 850),
-                "the rows from the window's end on are not the window's, and a stream with none in it is left out");
+        sources.Sources.Should().BeEquivalentTo(
+            [
+                new WrappedOtherFacts.SourceSeen("Mums Iphone", "unknown", SourceDataTypes.Glucose, 900),
+                new WrappedOtherFacts.SourceSeen("Mums Iphone", "unknown", SourceDataTypes.Boluses, 50),
+            ],
+            "the rows from the window's end on are not the window's, and a stream with none in it is left out");
     }
 
     [Fact]
-    public async Task AStreamARelayConnectorCopiedWithNoDeviceOfItsOwnIsNotASource()
+    public async Task TheSourcesCountNoRecordDeduplicationMarkedACopy()
     {
         var harness = new Harness();
-        WriterBucket Bucket(string dataSource, string? device = null) => new("SensorGlucose", null, dataSource, device, 100, 0, To, From);
-        harness.SourceData.Setup(s => s.WriterBucketsAsync(From, To, It.IsAny<CancellationToken>()))
+        harness.SourceData.Setup(s => s.WriterBucketsAsync(From, To, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new WriterBucket(SourceDataTypes.Glucose, null, "dexcom-connector", null, 2_000, 0, To, From)]);
+        harness.SourceData.Setup(s => s.WriterBucketsAsync(From, To, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new WriterBucket(SourceDataTypes.Glucose, null, "dexcom-connector", null, 1_000, 0, To, From)]);
+
+        var sources = await harness.ReadAsync(Scopes(Scope.GlucoseRead, Scope.DevicesRead));
+
+        sources.Sources.Should().ContainSingle().Which.Records.Should().Be(1_000);
+    }
+
+    [Fact]
+    public async Task TheFirstReadingIsTheFirstOneTheCanonicalReadShows()
+    {
+        var harness = new Harness();
+        var first = new DateTime(2023, 5, 6, 7, 8, 0, DateTimeKind.Utc);
+        harness.Glucose.Setup(g => g.GetForAnalyticsAsync(
+                null, null, null, null, 1, 0, false, null, null, It.IsAny<CancellationToken>(), null, GlucoseStreams.Canonical))
+            .ReturnsAsync([new SensorGlucose { Timestamp = first, Mgdl = 100 }]);
+
+        var sources = await harness.ReadAsync(Scopes(Scope.GlucoseRead));
+
+        sources.FirstReadingUtc.Should().Be(first);
+    }
+
+    [Fact]
+    public async Task AStreamARelayConnectorCopiedWithNoDeviceOfItsOwnIsARelay()
+    {
+        var harness = new Harness();
+        WriterBucket Bucket(string dataSource, string? device = null) => new(SourceDataTypes.Glucose, null, dataSource, device, 100, 0, To, From);
+        harness.SourceData.Setup(s => s.WriterBucketsAsync(From, To, true, It.IsAny<CancellationToken>()))
             .ReturnsAsync(
             [
                 Bucket(DataSources.NocturneRemoteConnector),
@@ -252,9 +282,10 @@ public class WrappedDataReaderTests
 
         var sources = await harness.ReadAsync(Scopes(Scope.GlucoseRead, Scope.DevicesRead));
 
-        sources.Sources.Select(s => s.Name).Should().BeEquivalentTo(
+        sources.Sources.Where(s => !s.Relay).Select(s => s.Name).Should().BeEquivalentTo(
             ["xDrip+", "Dexcom", "Oura"],
             "a relayed record that names its device still shows that device, and other connectors are the person's kit");
+        sources.Sources.Should().HaveCount(7, "a relay's records are still the window's records of their kind");
     }
 
     [Fact]

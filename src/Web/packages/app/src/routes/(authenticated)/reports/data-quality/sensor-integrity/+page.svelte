@@ -22,6 +22,7 @@
   import HypoMarker from "#lib/components/reports/sensor-integrity/HypoMarker.svelte";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import type { GlucoseCluster } from "#lib/api/index.js";
+  import { plural } from "#lib/utils/plural.js";
 
   const params = requireDateParamsContext(14);
 
@@ -128,8 +129,10 @@
         <CardHeader class="pb-3">
           <CardTitle class="text-base">{selectedBucket.label}</CardTitle>
           <CardDescription>
-            {selectedBucket.clusterCount}
-            {selectedBucket.clusterCount === 1 ? "flagged window" : "flagged windows"}
+            {plural(selectedBucket.clusterCount, [
+              "# flagged window",
+              "# flagged windows",
+            ])}
           </CardDescription>
         </CardHeader>
         <CardContent>

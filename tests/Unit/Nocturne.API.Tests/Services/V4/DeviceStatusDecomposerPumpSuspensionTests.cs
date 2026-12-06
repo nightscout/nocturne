@@ -49,8 +49,9 @@ public class DeviceStatusDecomposerPumpSuspensionTests
                 return [.. written];
             });
         _pumpRepoMock
-            .Setup(r => r.GetTimelineAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => [.. _stored]);
+            .Setup(r => r.GetTimelineAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime _, DateTime _, DateTime? storedBy, CancellationToken _) =>
+                [.. _stored.Where(p => storedBy is not { } by || p.CreatedAt <= by)]);
 
         _decomposer = DeviceStatusDecomposerDoubles.Build(
             pump: _pumpRepoMock.Object,
@@ -212,7 +213,7 @@ public class DeviceStatusDecomposerPumpSuspensionTests
 
         Suspensions.Should().ContainSingle(span => span.EndTimestamp == null);
         _pumpRepoMock.Verify(
-            r => r.GetTimelineAsync(Noon.AddHours(-1), Noon.AddHours(-1), It.IsAny<CancellationToken>()), Times.Once);
+            r => r.GetTimelineAsync(Noon.AddHours(-1), Noon.AddHours(-1), null, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>
@@ -231,17 +232,31 @@ public class DeviceStatusDecomposerPumpSuspensionTests
     }
 
     /// <summary>
-    /// Of stored snapshots dated alike before the new one, the prior is the first the timeline read.
+    /// Of stored snapshots dated alike before the new one, the prior is the one with the lowest id, in whatever
+    /// order the timeline read them.
     /// </summary>
-    [Fact]
-    public async Task OfPriorsDatedAlike_TheFirstReadIsThePrior()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OfPriorsDatedAlike_TheOneWithTheLowestIdIsThePrior(bool lowestReadFirst)
     {
-        Stored(Noon.AddHours(-1), suspended: true);
-        Stored(Noon.AddHours(-1), suspended: false);
+        var lowest = new V4Models.PumpSnapshot
+        {
+            Id = Guid.Parse("00000000-0000-0000-0000-000000000001"),
+            Timestamp = Noon.AddHours(-1),
+            Suspended = true,
+        };
+        var highest = new V4Models.PumpSnapshot
+        {
+            Id = Guid.Parse("00000000-0000-0000-0000-000000000002"),
+            Timestamp = Noon.AddHours(-1),
+            Suspended = false,
+        };
+        _stored.AddRange(lowestReadFirst ? [lowest, highest] : [highest, lowest]);
 
         await _decomposer.DecomposeBatchAsync([MakeDeviceStatus("legacy-tie", Noon, suspended: true)], null, WriteOrigin.Live);
 
-        Suspensions.Should().BeEmpty("the first prior read was suspended too, so there is no transition");
+        Suspensions.Should().BeEmpty("the prior with the lowest id was suspended too, so there is no transition");
     }
 
     /// <summary>

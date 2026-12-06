@@ -488,6 +488,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ICobCalculator, CobCalculator>();
         services.AddScoped<IAr2Service, Ar2Service>();
         services.AddScoped<IBolusWizardService, BolusWizardService>();
+        services.AddScoped<IBolusWizardPreviewReader, BolusWizardPreviewReader>();
 
         services.AddScoped<IAuthorizationService, AuthorizationService>();
         services.AddScoped<IHubTokenAuthorizer, HubTokenAuthorizer>();
@@ -1089,6 +1090,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IActogramReportService, ActogramReportService>();
         services.AddScoped<IShareClockReader, ShareClockReader>();
         services.AddScoped<TenantClockResolver>();
+        services.AddScoped<ExerciseTimeReader>();
         services.AddScoped<ILoopAnalysisService, LoopAnalysisService>();
         services.AddScoped<IExerciseAdjustmentService, ExerciseAdjustmentService>();
         services.AddScoped<IDataOverviewService, DataOverviewService>();
@@ -1382,12 +1384,14 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<ISecretEncryptionService, SecretEncryptionService>();
         services.AddScoped<IConnectorConfigurationService, ConnectorConfigurationService>();
         services.AddConnectorConfigurationView();
+        services.AddScheduledJob<ConnectorAddressBackfillJob>();
         services.AddScoped<IConnectorStateStore, ConnectorStateStore>();
         services.AddScoped<PlatformSettingsService>();
         services.AddScoped<IConnectorSyncService, ConnectorSyncService>();
         services.AddScoped<IConnectorCursorResetService, ConnectorCursorResetService>();
         services.AddScoped<MutationAuditHorizon>();
         services.AddScoped<TandemRedate>();
+        services.AddScoped<TandemSnapshotDedupe>();
         // One process-wide gate shared by every connector caller, so a manual sync and the
         // scheduled poller agree on which (tenant, connector) keys are in flight.
         services.TryAddSingleton<TenantRunGuard>();

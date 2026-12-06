@@ -383,6 +383,44 @@ public partial class StatisticsControllerTests
         var ok = result.Result.Should().BeOfType<OkObjectResult>().Subject;
         var payload = ok.Value.Should().BeOfType<ReportAnalysisResult>().Subject;
         payload.PersonalRange.Should().BeSameAs(personalRange);
+        payload.PersonalTargetSteps.Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new PersonalTargetStep { StartSeconds = 0, Low = 80, High = 160 });
+    }
+
+    [Fact]
+    public async Task GetRangeAnalytics_WithoutTherapyRead_WithholdsTheTargetSchedule()
+    {
+        SetupGlucose(new List<SensorGlucose>());
+        SetupEmptyTreatments();
+        SetupAnalysis();
+        var scheduleEntries = new List<TargetRangeEntry>
+        {
+            new() { Time = "00:00", TimeAsSeconds = 0, Low = 80, High = 160 },
+        };
+        _activeProfileResolverMock
+            .Setup(r => r.GetActiveProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("Default");
+        _targetRangeScheduleRepoMock
+            .Setup(r => r.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TargetRangeSchedule { Entries = scheduleEntries });
+        _therapySettingsResolverMock
+            .Setup(r => r.GetTimezoneAsync(null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync("UTC");
+        _statsServiceMock
+            .Setup(s => s.CalculatePersonalRangeTime(
+                It.IsAny<IEnumerable<SensorGlucose>>(), scheduleEntries, TimeZoneInfo.Utc))
+            .Returns(new PersonalRangeTimeInRange { InRangePercent = 42, Entries = scheduleEntries });
+        var controller = CreateController();
+        controller.HttpContext.Items["GrantedScopes"] = new HashSet<string> { Scope.ReportsRead };
+
+        var result = await controller.GetRangeAnalytics(
+            new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            new DateTime(2026, 1, 15, 0, 0, 0, DateTimeKind.Utc));
+
+        var payload = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<ReportAnalysisResult>().Subject;
+        payload.PersonalRange.Should().BeNull();
+        payload.PersonalTargetSteps.Should().BeEmpty();
     }
 
     [Fact]
@@ -3757,5 +3795,67 @@ public partial class StatisticsControllerTests
         }
 
         return days;
+    }
+
+    private static SensorGlucose[] PostedWithAnInvalidReading() =>
+    [
+        new SensorGlucose { Mgdl = 120 },
+        new SensorGlucose { Mgdl = 45, Quality = SensorGlucoseQuality.Invalid },
+        new SensorGlucose { Mgdl = 118, Quality = SensorGlucoseQuality.Uncertain },
+    ];
+
+    private static bool AreTheCountedReadings(IEnumerable<SensorGlucose> entries) =>
+        entries.Select(r => r.Mgdl).SequenceEqual(new[] { 120.0, 118.0 });
+
+    [Fact]
+    public async Task AnalyzeGlucoseDataExtended_LeavesOutPostedInvalidReadings()
+    {
+        _statsServiceMock
+            .Setup(s => s.AnalyzeGlucoseDataExtended(
+                It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<IEnumerable<Bolus>>(),
+                It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<DiabetesPopulation>(),
+                It.IsAny<ExtendedAnalysisConfig?>(), It.IsAny<TimeZoneInfo?>()))
+            .Returns(new ExtendedGlucoseAnalytics());
+
+        await CreateController().AnalyzeGlucoseDataExtended(
+            new ExtendedGlucoseAnalyticsRequest { Entries = PostedWithAnInvalidReading() });
+
+        _statsServiceMock.Verify(s => s.AnalyzeGlucoseDataExtended(
+            It.Is<IEnumerable<SensorGlucose>>(e => AreTheCountedReadings(e)), It.IsAny<IEnumerable<Bolus>>(),
+            It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<DiabetesPopulation>(),
+            It.IsAny<ExtendedAnalysisConfig?>(), It.IsAny<TimeZoneInfo?>()), Times.Once);
+    }
+
+    [Fact]
+    public void CalculateTimeInRange_LeavesOutPostedInvalidReadings()
+    {
+        CreateController().CalculateTimeInRange(new TimeInRangeRequest { Entries = PostedWithAnInvalidReading() });
+
+        _statsServiceMock.Verify(s => s.CalculateTimeInRange(
+            It.Is<IEnumerable<SensorGlucose>>(e => AreTheCountedReadings(e)),
+            It.IsAny<GlycemicThresholds?>()), Times.Once);
+    }
+
+    [Fact]
+    public void CalculateGlucoseDistribution_LeavesOutPostedInvalidReadings()
+    {
+        CreateController().CalculateGlucoseDistribution(
+            new GlucoseDistributionRequest { Entries = PostedWithAnInvalidReading() });
+
+        _statsServiceMock.Verify(s => s.CalculateGlucoseDistribution(
+            It.Is<IEnumerable<SensorGlucose>>(e => AreTheCountedReadings(e)),
+            It.IsAny<IEnumerable<DistributionBin>?>()), Times.Once);
+    }
+
+    [Fact]
+    public void CalculateSiteChangeImpact_LeavesOutPostedInvalidReadings()
+    {
+        CreateController().CalculateSiteChangeImpact(
+            new SiteChangeImpactRequest { Entries = PostedWithAnInvalidReading() });
+
+        _statsServiceMock.Verify(s => s.CalculateSiteChangeImpact(
+            It.Is<IEnumerable<SensorGlucose>>(e => AreTheCountedReadings(e)),
+            It.IsAny<IEnumerable<DeviceEvent>>(),
+            It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>()), Times.Once);
     }
 }

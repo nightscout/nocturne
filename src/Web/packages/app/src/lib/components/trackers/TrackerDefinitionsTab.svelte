@@ -17,7 +17,11 @@
   import { EmptyState } from "#lib/components/shared/index.js";
   import { TrackerCategoryIcon } from "#lib/components/icons/index.js";
   import { cn } from "#lib/utils/index.js";
-  import { TrackerCategory, type TrackerDefinitionDto } from "#lib/api/index.js";
+  import { plural } from "#lib/utils/plural.js";
+  import {
+    TrackerCategory,
+    type TrackerDefinitionDto,
+  } from "#lib/api/index.js";
 
   interface Props {
     definitions: TrackerDefinitionDto[];
@@ -91,10 +95,10 @@
                       · {def.lifespanHours}h lifespan
                     {/if}
                     {#if def.notificationThresholds && def.notificationThresholds.length > 0}
-                      · {def.notificationThresholds.length} threshold{def
-                        .notificationThresholds.length > 1
-                        ? "s"
-                        : ""}
+                      · {plural(def.notificationThresholds.length, [
+                        "# threshold",
+                        "# thresholds",
+                      ])}
                     {/if}
                   </div>
                 </div>

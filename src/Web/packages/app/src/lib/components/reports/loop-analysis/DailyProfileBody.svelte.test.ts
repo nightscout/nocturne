@@ -1,9 +1,15 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TimeZoneUnavailableReason } from "#lib/api/index.js";
 import DailyProfileBody from "./DailyProfileBody.svelte";
 import { profileResponse } from "./daily-profile.test-fixtures";
+
+vi.mock("#lib/stores/realtime-store.svelte.js", async (importOriginal) =>
+  (await import("#lib/test-stubs/tenant-thresholds.js")).withGlucoseCeiling(
+    await importOriginal()
+  )
+);
 
 const focused = () => document.activeElement?.getAttribute("aria-label");
 

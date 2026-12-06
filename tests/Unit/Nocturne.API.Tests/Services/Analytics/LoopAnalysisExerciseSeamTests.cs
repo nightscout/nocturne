@@ -123,7 +123,7 @@ public class LoopAnalysisExerciseSeamTests
             deviceEventRepository: null!,
             treatmentFoodRepository: null!,
             sleepSessionRepository: null!,
-            exerciseAdjustmentRepository: repository.Object);
+            exerciseTime: new ExerciseTimeReader(null!, repository.Object));
 
         using var cancelled = new CancellationTokenSource();
         var first = service.GetAppliedExerciseAsync(cancelled.Token);

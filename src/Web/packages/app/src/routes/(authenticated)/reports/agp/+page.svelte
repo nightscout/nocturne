@@ -35,7 +35,9 @@
     bgText,
     formatLocale,
     formatMediumDateRange,
+    formatNumber,
   } from "#lib/utils/formatting.js";
+  import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { plural } from "#lib/utils/plural.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
@@ -81,7 +83,7 @@
   const percent = (value: number | undefined) =>
     value == null ? "–" : `${value.toFixed(0)}%`;
   const lessThan = (goal: number | undefined) =>
-    goal == null ? undefined : `Goal: less than ${goal}%`;
+    goal == null ? undefined : `Goal: less than ${formatNumber(goal)}%`;
 
   /**
    * The bands top to bottom, as the AGP stacks them. A combined goal follows
@@ -120,7 +122,7 @@
             goal:
               targets?.targetTIR == null
                 ? undefined
-                : `Goal: ${targets.targetTIR}% or more`,
+                : `Goal: ${formatNumber(targets.targetTIR)}% or more`,
             detail: "Each 5% increase gives a clinical benefit.",
             personal: goals.note(STRIP_FACTS.timeInRange, range),
           },
@@ -149,6 +151,12 @@
       : []
   );
 
+  const meanGoal = $derived(
+    glucoseUnits.current === "mmol"
+      ? targets?.targetMeanGlucoseMmol
+      : targets?.targetMeanGlucose
+  );
+
   const metrics = $derived([
     {
       label: "Average glucose",
@@ -158,9 +166,9 @@
           : "–",
       unit: bgLabel(),
       note:
-        targets?.targetMeanGlucose == null
+        meanGoal == null
           ? undefined
-          : `Goal: less than ${bg(targets.targetMeanGlucose)} ${bgLabel()}`,
+          : `Goal: less than ${formatNumber(meanGoal)} ${bgLabel()}`,
       detail: goals.note(STRIP_FACTS.mean, range),
     },
     {
@@ -181,7 +189,7 @@
       note:
         targets?.targetCV == null
           ? undefined
-          : `Goal: ${targets.targetCV}% or less`,
+          : `Goal: ${formatNumber(targets.targetCV)}% or less`,
       detail: goals.note(STRIP_FACTS.cv, range),
     },
   ]);

@@ -14,12 +14,14 @@ import type { GlucoseThresholds } from "./colors.js";
 export type { GlucoseThresholds };
 
 /**
- * `ChartThresholdsDto` with every field resolved; a target is null when there
- * is no profile.
+ * `ChartThresholdsDto` with the cut-points resolved. A target is null when there is no profile,
+ * and the glucose ceiling is null until the server sends one: nothing stands in for it, so a
+ * surface draws no glucose axis without it.
  */
 export type ChartThresholds = Required<
-  Omit<ChartThresholdsDto, "targetLow" | "targetHigh">
+  Omit<ChartThresholdsDto, "targetLow" | "targetHigh" | "glucoseYMax">
 > & {
+  glucoseYMax: number | null;
   targetLow: number | null;
   targetHigh: number | null;
 };
@@ -37,15 +39,8 @@ export const FALLBACK_GLUCOSE_THRESHOLDS: GlucoseThresholds = {
 };
 
 /**
- * Glucose axis ceiling in mg/dL when the payload carries none: the server's cap
- * on the ceiling it derives (`ChartThresholdsBuilder.GlucoseYMaxCap`), so no
- * reading the server would plot is clipped.
- */
-export const FALLBACK_GLUCOSE_Y_MAX = 400;
-
-/**
  * Overlay backend-supplied chart thresholds on the fallbacks. A supplied 0
- * cut-point or axis ceiling is treated as absent: the API sends 0 for a tenant
+ * cut-point or axis ceiling is treated as absent (the ceiling stays null): the API sends 0 for a tenant
  * with no profile yet and an all-zero DTO to a caller without glucose read,
  * and 0 would collapse the buckets onto each other or the axis onto its floor.
  * The targets are the backend's call, so any value it sends is kept.
@@ -58,7 +53,7 @@ export function resolveChartThresholds(
     low: supplied?.low || FALLBACK_GLUCOSE_THRESHOLDS.low,
     high: supplied?.high || FALLBACK_GLUCOSE_THRESHOLDS.high,
     veryHigh: supplied?.veryHigh || FALLBACK_GLUCOSE_THRESHOLDS.veryHigh,
-    glucoseYMax: supplied?.glucoseYMax || FALLBACK_GLUCOSE_Y_MAX,
+    glucoseYMax: supplied?.glucoseYMax || null,
     targetLow: supplied?.targetLow ?? null,
     targetHigh: supplied?.targetHigh ?? null,
   };

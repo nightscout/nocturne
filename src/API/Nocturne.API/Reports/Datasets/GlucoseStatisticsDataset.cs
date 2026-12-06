@@ -333,7 +333,7 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
     /// </summary>
     private static Task<TargetRangeSchedule?> ScheduleAsync(ReportDatasetRequest request, CancellationToken cancellationToken) =>
         request.Cache.ScheduleAsync(
-            request, () => request.Services.GetRequiredService<RangeAnalyticsReader>().ReadScheduleAsync(cancellationToken));
+            request, () => request.Services.GetRequiredService<RangeAnalyticsReader>().ReadScheduleAsync(null, cancellationToken));
 
     /// <summary>
     /// The person's own target range (<see cref="ScheduleAsync"/>) and the time <paramref name="entries"/> spent against

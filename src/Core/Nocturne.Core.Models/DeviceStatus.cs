@@ -10,7 +10,9 @@ namespace Nocturne.Core.Models;
 /// <remarks>
 /// Device status records are submitted by diabetes management apps (Loop, OpenAPS/AAPS, xDrip+)
 /// and contain nested status objects for the specific systems they manage.
-/// The <see cref="UploaderBattery"/> property is a computed convenience alias for <see cref="UploaderStatus.Battery"/>.
+/// <see cref="UploaderBattery"/> is the flattened battery some uploaders send beside, or instead of,
+/// <see cref="UploaderStatus.Battery"/>. It is held apart from <see cref="Uploader"/>, so the order of the
+/// two keys in a body does not matter.
 /// Unknown top-level keys (e.g. AAPS <c>configuration</c>) are captured in <see cref="ExtensionData"/>.
 /// </remarks>
 /// <seealso cref="ProcessableDocumentBase"/>
@@ -109,23 +111,19 @@ public class DeviceStatus : ProcessableDocumentBase
     public override int? UtcOffset { get; set; } = 0;
 
     /// <summary>
-    /// Uploader battery level (for compatibility with Nightscout flattened format)
-    /// Maps to/from Uploader.Battery
+    /// Uploader battery level in the Nightscout flattened format. Reads as the nested
+    /// <see cref="UploaderStatus.Battery"/> when the status carries no flattened value.
     /// </summary>
     [JsonPropertyName("uploaderBattery")]
+    [JsonConverter(typeof(FlexibleNullableIntConverter))]
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public int? UploaderBattery
     {
-        get => Uploader?.Battery;
-        set
-        {
-            if (value.HasValue)
-            {
-                Uploader ??= new UploaderStatus();
-                Uploader.Battery = value;
-            }
-        }
+        get => _uploaderBattery ?? Uploader?.Battery;
+        set => _uploaderBattery = value;
     }
+
+    private int? _uploaderBattery;
 
     [JsonPropertyName("device")]
     [Sanitizable]
@@ -142,7 +140,25 @@ public class DeviceStatus : ProcessableDocumentBase
     public bool? IsCharging { get; set; }
 
     [JsonPropertyName("uploader")]
-    public UploaderStatus? Uploader { get; set; }
+    [JsonConverter(typeof(UploaderStatusConverter))]
+    public UploaderStatus? Uploader
+    {
+        get => _uploader;
+        set
+        {
+            _uploader = value;
+            HasUploaderKey = true;
+        }
+    }
+
+    private UploaderStatus? _uploader;
+
+    /// <summary>
+    /// Whether the status was given an <c>uploader</c> key, as opposed to only the top-level
+    /// <c>uploaderBattery</c>.
+    /// </summary>
+    [JsonIgnore]
+    public bool HasUploaderKey { get; private set; }
 
     [JsonPropertyName("pump")]
     public PumpStatus? Pump { get; set; }
@@ -222,6 +238,13 @@ public class UploaderStatus
 
     [JsonPropertyName("type")]
     public string? Type { get; set; }
+
+    /// <summary>
+    /// Whether the uploader was sent as a bare string, which <see cref="Name"/> holds and which
+    /// <see cref="Serializers.UploaderStatusConverter"/> writes back as sent.
+    /// </summary>
+    [JsonIgnore]
+    public bool SentAsName { get; set; }
 
     /// <summary>
     /// Keys the uploader sends beyond the typed ones, e.g. the readings xDrip+ reports for a

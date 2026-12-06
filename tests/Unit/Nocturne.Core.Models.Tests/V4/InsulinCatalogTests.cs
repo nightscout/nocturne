@@ -156,4 +156,12 @@ public class InsulinCatalogTests
                 InsulinCatalog.MatchName($"{alias}®")!.Id.Should().Be(formulation.Id, alias);
         }
     }
+
+    [Fact]
+    public void GetNamed_HoldsNoCustomEntry_AndGetAllStillDoes()
+    {
+        InsulinCatalog.GetNamed().Should().NotContain(f => f.Id == InsulinCatalog.CustomId);
+        InsulinCatalog.GetByCategory(InsulinCategory.RapidActing).Should().NotContain(f => f.Id == InsulinCatalog.CustomId);
+        InsulinCatalog.GetAll().Should().Contain(f => f.Id == InsulinCatalog.CustomId);
+    }
 }

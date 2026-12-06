@@ -59,8 +59,9 @@ public class CanonicalAlertEvaluatorTests
     private void RulesAre(params AlertRuleSnapshot[] rules) =>
         _rules.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(rules);
 
-    private static SensorGlucose Latest(DateTime timestamp, double mgdl = 120, double? trendRate = 0.5) =>
-        new() { Timestamp = timestamp, CreatedAt = timestamp, Mgdl = mgdl, TrendRate = trendRate };
+    private static SensorGlucose Latest(
+        DateTime timestamp, double mgdl = 120, double? trendRate = 0.5, SensorGlucoseQuality? quality = null) =>
+        new() { Timestamp = timestamp, CreatedAt = timestamp, Mgdl = mgdl, TrendRate = trendRate, Quality = quality };
 
     private CanonicalAlertEvaluator Evaluator(
         Guid tenantId, AlertRuleDecisions? decisions = null, ILogger<CanonicalAlertEvaluator>? logger = null) =>
@@ -298,6 +299,38 @@ public class CanonicalAlertEvaluatorTests
         seen.LatestTimestamp.Should().Be(Reading);
         seen.LatestReceivedAt.Should().Be(Reading);
         seen.LastReadingAt.Should().Be(Reading.AddMinutes(-15), "signal loss means no reading with a value");
+        seen.SensorState.Should().Be(new SensorStateSnapshot(SensorState.NoValue, Reading.AddMinutes(-10)));
+    }
+
+    /// <summary>
+    /// A reading the sensor marked invalid has no usable value, so it is evaluated as the no-value state
+    /// however low its value reads, and signal loss reads from the last trusted reading.
+    /// </summary>
+    [Fact]
+    public async Task EvaluateAsync_EvaluatesAnInvalidReadingAsTheNoValueState()
+    {
+        static SensorGlucose Invalid(DateTime at) => Latest(at, mgdl: 40, quality: SensorGlucoseQuality.Invalid);
+        LatestIs(Invalid(Reading));
+        _canonical
+            .Setup(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                Latest(Reading.AddMinutes(-15), mgdl: 90, quality: SensorGlucoseQuality.Uncertain),
+                Invalid(Reading.AddMinutes(-10)),
+                Invalid(Reading.AddMinutes(-5)),
+                Invalid(Reading),
+            ]);
+        SensorContext? seen = null;
+        _orchestrator
+            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<AlertRuleSnapshot>, IReadOnlySet<Guid>, SensorContext, long?, CancellationToken>((_, _, c, _, _) => seen = c)
+            .ReturnsAsync(AlertPassOutcome.Decided);
+
+        await Evaluator(Tenant).EvaluateAsync(GlucoseMoved);
+
+        VerifyPasses(1);
+        seen!.LatestValue.Should().BeNull();
+        seen.TrendRate.Should().BeNull();
+        seen.LastReadingAt.Should().Be(Reading.AddMinutes(-15));
         seen.SensorState.Should().Be(new SensorStateSnapshot(SensorState.NoValue, Reading.AddMinutes(-10)));
     }
 

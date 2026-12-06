@@ -125,7 +125,7 @@
       {formatNumericDate(reportsParams.startDate)} – {formatNumericDate(reportsParams.endDate)}
     </span>
     <span class="text-muted-foreground/50">•</span>
-    <span>{readings.length} readings</span>
+    <span>{plural(readings.length, ["# reading", "# readings"])}</span>
   </div>
 
   {#if statistics.length === 0}
@@ -314,8 +314,10 @@
                   <div class="flex items-center gap-1 text-warning print:text-foreground">
                     <AlertTriangle class="h-4 w-4" />
                     <span>
-                      {stat?.warningEventCount ?? 0}
-                      {stat?.warningEventCount === 1 ? "warning" : "warnings"}
+                        {plural(stat?.warningEventCount ?? 0, [
+                          "# warning",
+                          "# warnings",
+                        ])}
                     </span>
                   </div>
                 {/if}
@@ -394,9 +396,10 @@
 
     <div class="text-center text-xs text-muted-foreground space-y-1">
       <p>
-        Data collected from {allDevices.length} device{allDevices.length !== 1
-          ? "s"
-          : ""} over {plural(reportsParams.dayCount, ["# day", "# days"])}
+          Data collected from {plural(allDevices.length, [
+            "# device",
+            "# devices",
+          ])} over {plural(reportsParams.dayCount, ["# day", "# days"])}
       </p>
       <p class="text-muted-foreground/60">
         Battery statistics are calculated from device status reports sent by

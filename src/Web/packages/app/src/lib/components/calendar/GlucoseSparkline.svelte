@@ -27,7 +27,11 @@
     entries: Array<{ mills: number; mgdl: number }>;
     /** The calendar day in Unix milliseconds: its start and its exclusive end, the next local midnight */
     day?: { startMills: number; endMills: number };
-    /** Overrides the realtime store's tenant thresholds; the shared fallbacks apply when neither is present. */
+    /**
+     * Overrides the realtime store's tenant thresholds; the glucose cut-points
+     * fall back to the shared set when neither is present. A ceiling it lacks
+     * is the tenant's, and no curve is drawn until there is one.
+     */
     thresholds?: ChartThresholdsDto | null;
     /** Adds the glucose axis, the time axis and the threshold lines, for a trace read on its own rather than as a thumbnail. */
     detailed?: boolean;
@@ -45,7 +49,13 @@
 
   const tenantThresholds = tenantChartThresholds();
   const thresholds = $derived(
-    supplied ? resolveChartThresholds(supplied) : tenantThresholds.current
+    supplied
+      ? {
+          ...resolveChartThresholds(supplied),
+          glucoseYMax:
+            supplied.glucoseYMax || tenantThresholds.current.glucoseYMax,
+        }
+      : tenantThresholds.current
   );
 
   const glucoseData = $derived(
@@ -83,10 +93,14 @@
     },
   });
 
+  const glucoseYMax = $derived(thresholds.glucoseYMax);
+
   const layout = $derived(
-    computeTrackLayout(
+    glucoseYMax === null
+      ? null
+      : computeTrackLayout(
       chartHeight,
-      thresholds.glucoseYMax,
+          glucoseYMax,
       undefined,
       undefined,
       { basal: false, iob: false, cob: false },
@@ -100,12 +114,15 @@
       return engineStub;
     },
     get layout() {
+      if (layout === null) {
+        throw new Error("The sparkline has no layout until the glucose ceiling arrives");
+      }
       return layout;
     },
   }));
 </script>
 
-{#if entries.length > 0 && xDomain}
+{#if entries.length > 0 && xDomain && glucoseYMax !== null && layout}
   <div class="h-full w-full">
     <Chart
       data={glucoseData}
@@ -113,7 +130,7 @@
       y={(d) => d.sgv}
       xScale={scaleTime()}
       {xDomain}
-      yDomain={[0, thresholds.glucoseYMax]}
+      yDomain={[0, glucoseYMax]}
       padding={detailed
         ? { top: 8, bottom: 20, left: 32, right: 8 }
         : { top: 1, bottom: 1, left: 1, right: 1 }}

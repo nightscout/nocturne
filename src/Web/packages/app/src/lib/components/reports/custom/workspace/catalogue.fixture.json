@@ -2499,7 +2499,8 @@
       "orientation": "vertical",
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -2509,6 +2510,7 @@
        "fields": [
         "date",
         "day",
+        "basalEstimated",
         "partial"
        ],
        "counts": [],
@@ -2577,7 +2579,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -2616,6 +2619,7 @@
        "input": "field",
        "fields": [
         "date",
+        "basalEstimated",
         "partial"
        ],
        "counts": [],
@@ -2638,7 +2642,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -5492,6 +5497,18 @@
      "setting": false
     },
     {
+     "name": "glucoseP5",
+     "label": "Glucose P5",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
      "name": "glucoseP10",
      "label": "Glucose P10",
      "kind": "number",
@@ -5542,6 +5559,18 @@
     {
      "name": "glucoseP90",
      "label": "Glucose P90",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "glucoseP95",
+     "label": "Glucose P95",
      "kind": "number",
      "unit": "mg/dL",
      "description": "",
@@ -5704,11 +5733,13 @@
      "name": "table",
      "columns": [
       "hour",
+      "glucoseP5",
       "glucoseP10",
       "glucoseP25",
       "glucoseP50",
       "glucoseP75",
       "glucoseP90",
+      "glucoseP95",
       "mean",
       "readings",
       "days",
@@ -5745,7 +5776,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -5764,11 +5796,13 @@
        "label": "Band edges: low and high",
        "input": "fields",
        "fields": [
+        "glucoseP5",
         "glucoseP10",
         "glucoseP25",
         "glucoseP50",
         "glucoseP75",
         "glucoseP90",
+        "glucoseP95",
         "mean",
         "readings",
         "days",
@@ -5777,7 +5811,9 @@
         "tightRange",
         "aboveTightRange",
         "high",
-        "veryHigh"
+        "veryHigh",
+        "targetLow",
+        "targetHigh"
        ],
        "counts": [
         2,
@@ -5791,11 +5827,13 @@
        "label": "Middle line",
        "input": "fields",
        "fields": [
+        "glucoseP5",
         "glucoseP10",
         "glucoseP25",
         "glucoseP50",
         "glucoseP75",
         "glucoseP90",
+        "glucoseP95",
         "mean",
         "readings",
         "days",
@@ -5804,7 +5842,9 @@
         "tightRange",
         "aboveTightRange",
         "high",
-        "veryHigh"
+        "veryHigh",
+        "targetLow",
+        "targetHigh"
        ],
        "counts": [
         1
@@ -5837,7 +5877,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -5856,11 +5897,13 @@
        "label": "Lines",
        "input": "fields",
        "fields": [
+        "glucoseP5",
         "glucoseP10",
         "glucoseP25",
         "glucoseP50",
         "glucoseP75",
         "glucoseP90",
+        "glucoseP95",
         "mean",
         "readings",
         "days",
@@ -5869,7 +5912,9 @@
         "tightRange",
         "aboveTightRange",
         "high",
-        "veryHigh"
+        "veryHigh",
+        "targetLow",
+        "targetHigh"
        ],
        "counts": [],
        "required": true,
@@ -5905,7 +5950,8 @@
       "orientation": "vertical",
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -5924,11 +5970,13 @@
        "label": "Bars",
        "input": "fields",
        "fields": [
+        "glucoseP5",
         "glucoseP10",
         "glucoseP25",
         "glucoseP50",
         "glucoseP75",
         "glucoseP90",
+        "glucoseP95",
         "mean",
         "readings",
         "days",
@@ -5937,7 +5985,9 @@
         "tightRange",
         "aboveTightRange",
         "high",
-        "veryHigh"
+        "veryHigh",
+        "targetLow",
+        "targetHigh"
        ],
        "counts": [],
        "required": true,
@@ -6560,8 +6610,32 @@
      "setting": false
     },
     {
+     "name": "timeVeryLow",
+     "label": "Time very low",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
      "name": "timeAbove",
      "label": "Time above consensus range",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "timeVeryHigh",
+     "label": "Time very high",
      "kind": "percent",
      "unit": "%",
      "description": "",
@@ -6987,7 +7061,9 @@
      "columns": [
       "timeInRangePercent",
       "timeBelow",
+      "timeVeryLow",
       "timeAbove",
+      "timeVeryHigh",
       "mean",
       "gmi",
       "cv",
@@ -7007,7 +7083,6 @@
       "carbsPerDay"
      ],
      "onRequest": [
-      "basalEstimated",
       "gri",
       "highMinutesPerDay",
       "highEpisodesPerDay",
@@ -7023,7 +7098,8 @@
       "bolusesPerDay",
       "icr",
       "daysWithData",
-      "readingsPerDay"
+      "readingsPerDay",
+      "basalEstimated"
      ]
     },
     {
@@ -7031,7 +7107,9 @@
      "columns": [
       "timeInRangePercent",
       "timeBelow",
+      "timeVeryLow",
       "timeAbove",
+      "timeVeryHigh",
       "mean",
       "gmi",
       "cv",
@@ -7051,7 +7129,6 @@
       "carbsPerDay"
      ],
      "onRequest": [
-      "basalEstimated",
       "gri",
       "highMinutesPerDay",
       "highEpisodesPerDay",
@@ -7067,7 +7144,8 @@
       "bolusesPerDay",
       "icr",
       "daysWithData",
-      "readingsPerDay"
+      "readingsPerDay",
+      "basalEstimated"
      ]
     }
    ],
@@ -7526,6 +7604,123 @@
     }
    ],
    "defaultRangeHours": 2160,
+   "maxRangeHours": 2160,
+   "rangeLimit": "This data covers at most 90 days.",
+   "maxReadsPerReport": 16,
+   "seriesField": null,
+   "seriesParameter": null,
+   "defaultSeriesCount": null
+  },
+  {
+   "name": "meal_habits",
+   "label": "Meal habits",
+   "description": "",
+   "requiredScope": "treatments.read",
+   "permitted": true,
+   "parameters": {},
+   "fields": [
+    {
+     "name": "meals",
+     "label": "Meals",
+     "kind": "number",
+     "unit": "meals",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "mealDaysPercent",
+     "label": "Days with meals",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "steadyMealPercent",
+     "label": "Steady meals",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "glucose.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "preBolusPercent",
+     "label": "Pre-bolused meals",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "preBolusLeadMinutes",
+     "label": "Pre-bolus lead",
+     "kind": "number",
+     "unit": "min",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "postMealWalkPercent",
+     "label": "Meals with a walk after",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "stepcount.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    }
+   ],
+   "xKinds": [],
+   "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "meals",
+      "mealDaysPercent",
+      "steadyMealPercent",
+      "preBolusPercent",
+      "preBolusLeadMinutes",
+      "postMealWalkPercent"
+     ],
+     "onRequest": []
+    },
+    {
+     "name": "table",
+     "columns": [
+      "meals",
+      "mealDaysPercent",
+      "steadyMealPercent",
+      "preBolusPercent",
+      "preBolusLeadMinutes",
+      "postMealWalkPercent"
+     ],
+     "onRequest": []
+    }
+   ],
+   "marks": [],
+   "defaultRangeHours": 336,
    "maxRangeHours": 2160,
    "rangeLimit": "This data covers at most 90 days.",
    "maxReadsPerReport": 16,
@@ -18248,7 +18443,8 @@
     "meter_glucose",
     "alert_instances",
     "compression_lows",
-    "heart_rate"
+    "heart_rate",
+    "meal_habits"
    ],
    "tables": [
     "treatments",

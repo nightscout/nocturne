@@ -130,15 +130,8 @@ public class ConfigurationController : ControllerBase
     private async Task<ConnectorAddresses> AddressesAsync(string connectorName, CancellationToken ct)
     {
         var schema = await _configService.GetSchemaAsync(connectorName, ct);
-        return ConnectorAddresses.Of(schema, RequiredFields(schema.RootElement));
+        return ConnectorAddresses.Of(schema);
     }
-
-    private static HashSet<string> RequiredFields(JsonElement schemaRoot) =>
-        schemaRoot.ValueKind == JsonValueKind.Object
-        && schemaRoot.TryGetProperty("required", out var requiredFields)
-        && requiredFields.ValueKind == JsonValueKind.Array
-            ? requiredFields.EnumerateArray().Select(field => field.GetString()).OfType<string>().ToHashSet(StringComparer.Ordinal)
-            : [];
 
     private static string UnbindableMessage(string key, Type type, JsonElement root)
     {
@@ -218,7 +211,11 @@ public class ConfigurationController : ControllerBase
     /// connector sends in a request header is saved without the whitespace around it, and refused
     /// when no header carries what remains (<see cref="ConnectorHeaderValue"/>). An address the
     /// configuration leaves out keeps its stored value (<see cref="ConnectorAddresses"/>), and the
-    /// saved configuration is returned with each address in its shown form.
+    /// saved configuration is returned with each address in its shown form. An address with anything
+    /// after its origin is refused while secret encryption is not configured
+    /// (<see cref="IConnectorConfigurationService.SaveConfigurationAsync"/>), and so is every save of
+    /// a connector whose stored address has one, until a key is configured. A save that would keep a
+    /// stored address that does not decrypt is refused: that address must be entered again.
     /// Refused for Google Health, whose options are saved by the Google Health endpoint. A delegated
     /// credential, and a caller without <c>tenant.settings</c>, is refused the changes
     /// <see cref="DelegatedConfigurationGuard"/> lists.
@@ -254,6 +251,17 @@ public class ConfigurationController : ControllerBase
         }
 
         var addresses = await AddressesAsync(connectorName, ct);
+        if (addresses.Kept(configuration, await _configService.GetUnreadableAddressesAsync(connectorName, ct)) is [_, ..] unreadable)
+        {
+            _logger.LogWarning("Refused configuration for connector {ConnectorName}: the stored {Fields} do not decrypt",
+                connectorName, string.Join(", ", unreadable));
+            return this.ProblemWithCode(
+                AddressUnreadableCode,
+                $"Nocturne cannot read the stored address in {string.Join(", ", unreadable)}. Enter the full address again.",
+                StatusCodes.Status400BadRequest,
+                "Bad Request");
+        }
+
         configuration = addresses.WithStored(
             configuration, (await _configService.GetConfigurationAsync(connectorName, ct))?.Configuration);
         if (ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName) is { } configType)
@@ -282,7 +290,21 @@ public class ConfigurationController : ControllerBase
                 StatusCodes.Status403Forbidden);
         }
 
-        var result = await _configService.SaveConfigurationAsync(connectorName, configuration, modifiedBy, ct);
+        ConnectorConfigurationResponse result;
+        try
+        {
+            result = await _configService.SaveConfigurationAsync(connectorName, configuration, modifiedBy, ct);
+        }
+        catch (SecretEncryptionNotConfiguredException ex)
+        {
+            _logger.LogWarning(ex, "Refused configuration for connector {ConnectorName}: encryption not configured", connectorName);
+            return this.ProblemWithCode(
+                AddressNeedsEncryptionCode,
+                "Nocturne cannot save an address with a path, a query or a user name until secret encryption is configured.",
+                StatusCodes.Status400BadRequest,
+                "Bad Request");
+        }
+
         result.Configuration = addresses.Shown(result.Configuration);
         return Ok(result);
     }
@@ -292,6 +314,18 @@ public class ConfigurationController : ControllerBase
     /// caller.
     /// </summary>
     public const string DelegatedChangeRefusedCode = "connector_change_needs_own_sign_in";
+
+    /// <summary>
+    /// The problem code of a save that would keep a stored address whose ciphertext does not
+    /// decrypt (<see cref="IConnectorConfigurationService.GetUnreadableAddressesAsync"/>).
+    /// </summary>
+    public const string AddressUnreadableCode = "connector_address_unreadable";
+
+    /// <summary>
+    /// The problem code of a save refused because an address holds more than its origin while secret
+    /// encryption is not configured.
+    /// </summary>
+    public const string AddressNeedsEncryptionCode = "connector_address_needs_encryption";
 
     private static bool IsGrantDrivenConnector(string connectorName) =>
         ConnectorNames.Canonical(connectorName) == ConnectorNames.Canonical(nameof(ConnectSource.GoogleHealth));
@@ -397,7 +431,7 @@ public class ConfigurationController : ControllerBase
             }
         }
 
-        var required = RequiredFields(schemaRoot);
+        var required = ConnectorAddresses.RequiredIn(schemaRoot);
 
         // Validate required fields (skip secrets - they're saved separately)
         foreach (var fieldName in required)
@@ -514,9 +548,9 @@ public class ConfigurationController : ControllerBase
     /// <c>ConnectorUrl.TryResolveBase</c>, which the connectors resolve their base URL through.
     /// </para>
     /// <para>
-    /// Embedded credentials are refused because this value is stored unencrypted in the connector's
-    /// runtime configuration. The secret fields are the ones stored encrypted, and a password
-    /// smuggled into the URL would bypass that. The check runs
+    /// Embedded credentials are refused because a password belongs in the secret fields, which say
+    /// that the connector holds a secret and so lock its destination
+    /// (<see cref="DelegatedConfigurationGuard"/>). The check runs
     /// on the prepended form too, since <c>admin:hunter2@mysite.example</c> only reveals its
     /// userinfo once a scheme is in front of it.
     /// </para>

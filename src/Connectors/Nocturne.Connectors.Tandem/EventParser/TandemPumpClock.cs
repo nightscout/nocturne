@@ -198,6 +198,15 @@ public sealed class TandemPumpClock
     public TandemClockReading ReadingOf(TandemPumpEvent ev) =>
         _readings.TryGetValue((ev.SequenceGroup, ev.SeqNum), out var reading) ? reading.Kind : TandemClockReading.Zone;
 
+    /// <summary>The index in <see cref="Stretches"/> of the stretch that holds <paramref name="ev"/>, or -1 for an event not read here.</summary>
+    public int StretchOf(TandemPumpEvent ev)
+    {
+        for (var i = 0; i < Stretches.Count; i++)
+            if (Stretches[i].SequenceGroup == ev.SequenceGroup && Stretches[i].First <= ev.SeqNum && ev.SeqNum <= Stretches[i].Last)
+                return i;
+        return -1;
+    }
+
     /// <summary>
     /// The pump dates of each stretch the pump logged with its date set wrong by whole days, for the
     /// real dates <paramref name="from"/> to <paramref name="to"/>. The pump-logs API is read by pump

@@ -1,5 +1,6 @@
 using FluentValidation;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.Core.Constants;
 
 namespace Nocturne.API.Validators.V4;
 
@@ -12,6 +13,7 @@ namespace Nocturne.API.Validators.V4;
 /// <item><description>The header rules of <see cref="RecordColumnRules"/>: caps on DataSource, SyncIdentifier, Device and App, and DataSource required when SyncIdentifier is supplied.</description></item>
 /// <item><description>Mgdl must be between 0 and 10,000 (mg/dL range guard).</description></item>
 /// <item><description>Direction, when provided, must be a valid <see cref="Core.Models.V4.GlucoseDirection"/> enum value.</description></item>
+/// <item><description>Quality, when provided, must be a valid <see cref="Core.Models.V4.SensorGlucoseQuality"/>; SensorStatus is capped at its column's width.</description></item>
 /// </list>
 /// </remarks>
 /// <seealso cref="UpsertSensorGlucoseRequest"/>
@@ -32,6 +34,8 @@ public class UpsertSensorGlucoseRequestValidator : AbstractValidator<UpsertSenso
         RuleFor(x => x.DataSource).DataSourceRequiredWithSyncIdentifier(x => x.SyncIdentifier);
         RuleFor(x => x.Mgdl).InclusiveBetween(0, 10000).WithMessage("Mgdl must be between 0 and 10000");
         RuleFor(x => x.Direction).IsInEnum().When(x => x.Direction is not null);
+        RuleFor(x => x.Quality).IsInEnum().When(x => x.Quality is not null);
+        RuleFor(x => x.SensorStatus).MaximumLength(ColumnLengths.SensorGlucose.SensorStatus).When(x => x.SensorStatus is not null);
         RuleFor(x => x.GlucoseProcessing)
             .Must(v => Enum.TryParse<Core.Models.V4.GlucoseProcessing>(v, ignoreCase: true, out _))
             .When(x => x.GlucoseProcessing is not null)

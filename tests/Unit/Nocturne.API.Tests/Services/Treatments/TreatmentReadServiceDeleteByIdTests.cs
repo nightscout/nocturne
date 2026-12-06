@@ -75,6 +75,30 @@ public class TreatmentReadServiceDeleteByIdTests
             Times.Once);
     }
 
+    [Theory]
+    [InlineData("Nightscout")]
+    [InlineData("Trio")]
+    public async Task DeleteAsync_ExerciseServedFromAStateSpan_DeletesTheSpan(string enteredBy)
+    {
+        const string servedId = "6650f1f77bcf86cd79943901";
+        var spanId = Guid.CreateVersion7().ToString();
+        _projection
+            .Setup(p => p.GetProjectedStateSpanTreatmentAsync(servedId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Treatment { Id = spanId, EventType = "Exercise", EnteredBy = enteredBy, Duration = 45 });
+        _projection
+            .Setup(p => p.GetStateSpanTreatmentIdAsync(servedId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(servedId);
+        _stateSpans.Setup(s => s.DeleteStateSpanAsync(spanId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var deleted = await _service.DeleteAsync(servedId, findUpstreamCopies: false);
+
+        deleted!.Served!.EventType.Should().Be("Exercise");
+        _stateSpans.Verify(s => s.DeleteStateSpanAsync(spanId, It.IsAny<CancellationToken>()), Times.Once);
+        _decomposer.Verify(
+            p => p.DeleteByLegacyIdAsync(servedId, WriteOrigin.Live, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
     [Fact]
     public async Task DeleteAsync_RawGuidWithLegacyId_DeletesViaLegacyIdForSiblingCleanup()
     {

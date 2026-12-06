@@ -197,7 +197,16 @@
     <ChartKey
       items={[
         { texture: 'glucose-trace', label: 'Glucose', shape: 'line' },
-        { texture: 'target-range-limit', label: `Glucose target range ${bgRange(target.low, target.high)}`, color: 'var(--muted-foreground)', shape: 'line' },
+        ...(target
+          ? [
+              {
+                texture: "target-range-limit" as const,
+                label: `Glucose target range ${bgRange(target.low, target.high)}`,
+                color: "var(--muted-foreground)",
+                shape: "line" as const,
+              },
+            ]
+          : []),
       ]}
       class="mt-1 hidden justify-start pl-14 @md/actogram:pl-20 [.chart-patterns-on_&]:flex"
     />

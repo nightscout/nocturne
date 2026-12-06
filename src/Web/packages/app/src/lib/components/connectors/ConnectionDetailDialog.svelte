@@ -45,6 +45,7 @@
   import ConnectionStatusLabel from "./ConnectionStatusLabel.svelte";
   import ConnectionTime from "./ConnectionTime.svelte";
   import DeleteRecordsConfirmDialog from "./DeleteRecordsConfirmDialog.svelte";
+  import { plural } from "#lib/utils/plural.js";
 
   let {
     open = $bindable(false),
@@ -196,11 +197,7 @@
       <Collapsible.Trigger>
         {#snippet child({ props }: { props: Record<string, unknown> })}
           <Button {...props} variant="subtle" size="inline" class="group">
-            {#if scopes.length === 1}
-              1 permission
-            {:else}
-              {scopes.length} permissions
-            {/if}
+            {plural(scopes.length, ["# permission", "# permissions"])}
             {@render disclosureChevron()}
           </Button>
         {/snippet}
@@ -477,12 +474,11 @@
                         {#if connection.kind === ConnectionKind.App}
                           Revoke the access of {name} to your data? To give access
                           again, authorize the app again.
-                          {#if credential.deviceCount === 1}
-                            Nocturne also removes its 1 paired device, and the
-                            device stops receiving alerts.
-                          {:else if (credential.deviceCount ?? 0) > 1}
-                            Nocturne also removes its {credential.deviceCount} paired
-                            devices, and they stop receiving alerts.
+                          {#if (credential.deviceCount ?? 0) > 0}
+                            {plural(credential.deviceCount ?? 0, [
+                              "Nocturne also removes its # paired device, and the device stops receiving alerts.",
+                              "Nocturne also removes its # paired devices, and they stop receiving alerts.",
+                            ])}
                           {/if}
                         {:else}
                           Revoke "{credential.label ?? name}"? Apps that use this

@@ -740,6 +740,29 @@ public class TreatmentPublisherTests
     }
 
     [Fact]
+    public async Task PublishTempBasalsAsync_KeepsTheIdsOfTheOtherBatchesOfTheRead()
+    {
+        IReadOnlySet<string>? keepLegacyIds = null;
+        _mockTempBasalRepository
+            .Setup(r => r.SoftDeleteAbsentBySourceAndDateRangeAsync(
+                It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
+                It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, DateTime _, DateTime _, IReadOnlySet<string> keep, CancellationToken _) =>
+                keepLegacyIds = keep)
+            .ReturnsAsync(0);
+        var ts = new DateTime(2026, 5, 14, 12, 0, 0, DateTimeKind.Utc);
+        var records = new List<TempBasal>
+        {
+            new() { Id = Guid.NewGuid(), LegacyId = "tandem_basal_2", StartTimestamp = ts, Rate = 0.5, Origin = TempBasalOrigin.Algorithm, DataSource = "tandem-connector" },
+        };
+
+        await _publisher.PublishTempBasalsAsync(
+            records, "tandem-connector", WriteOrigin.Live, kept: new HashSet<string> { "tandem_basal_1", "tandem_basal_3" });
+
+        keepLegacyIds.Should().BeEquivalentTo(["tandem_basal_1", "tandem_basal_2", "tandem_basal_3"]);
+    }
+
+    [Fact]
     public async Task PublishTempBasalsAsync_ReconcilesAndReclassifiesOnlyTheBatchsOwnSpan()
     {
         // A scheduled run that fetched a short window publishes only that window's records, so a

@@ -4,7 +4,6 @@ using Nocturne.API.Services.ChartData;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Analytics;
-using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -29,7 +28,6 @@ public class ChartDataService : IChartDataService
     private readonly IEnumerable<IChartDataStage> _pipeline;
     private readonly IChartDataAssembler _assembler;
     private readonly IBasalSeriesBuilder _basalSeriesBuilder;
-    private readonly IBasalRateResolver _basalRateResolver;
     private readonly ITempBasalRepository _tempBasalRepository;
     private readonly IBolusRepository _bolusRepository;
     private readonly IStateSpanRepository _stateSpanRepository;
@@ -42,7 +40,6 @@ public class ChartDataService : IChartDataService
     /// <param name="pipeline">The ordered sequence of <see cref="IChartDataStage"/> stages to execute.</param>
     /// <param name="assembler">The assembler that converts the completed context into the final DTO.</param>
     /// <param name="basalSeriesBuilder">Builds basal delivery series from temp basals and profile rates.</param>
-    /// <param name="basalRateResolver">Resolves the scheduled rate the basal axis is sized from.</param>
     /// <param name="tempBasalRepository">Repository for fetching temp basal records.</param>
     /// <param name="bolusRepository">Repository for the boluses that end a pump suspension still open.</param>
     /// <param name="stateSpanRepository">Repository for fetching the override spans that scale the scheduled basal.</param>
@@ -52,7 +49,6 @@ public class ChartDataService : IChartDataService
         IEnumerable<IChartDataStage> pipeline,
         IChartDataAssembler assembler,
         IBasalSeriesBuilder basalSeriesBuilder,
-        IBasalRateResolver basalRateResolver,
         ITempBasalRepository tempBasalRepository,
         IBolusRepository bolusRepository,
         IStateSpanRepository stateSpanRepository,
@@ -63,7 +59,6 @@ public class ChartDataService : IChartDataService
         _pipeline = pipeline;
         _assembler = assembler;
         _basalSeriesBuilder = basalSeriesBuilder;
-        _basalRateResolver = basalRateResolver;
         _tempBasalRepository = tempBasalRepository;
         _bolusRepository = bolusRepository;
         _stateSpanRepository = stateSpanRepository;
@@ -120,8 +115,7 @@ public class ChartDataService : IChartDataService
     )
     {
         var points = await GetBasalSeriesAsync(startTime, endTime, cancellationToken);
-        var scheduled = await _basalRateResolver.GetBasalRateAsync(endTime, ct: cancellationToken);
-        return new BasalSeriesResponse { Points = points, MaxBasalRate = BasalAxis.MaxRate(scheduled, points) };
+        return new BasalSeriesResponse { Points = points, MaxBasalRate = BasalAxis.MaxRate(points) };
     }
 
     /// <inheritdoc />
@@ -296,7 +290,7 @@ public class ChartDataService : IChartDataService
             .Select(piece =>
             {
                 var (tb, id) = piece;
-                var origin = BasalSeriesBuilder.MapTempBasalOrigin(tb.Origin);
+                var origin = tb.Origin.ToDeliveryOrigin();
                 return new BasalDeliverySpanDto
                 {
                     Id = id,
@@ -345,7 +339,7 @@ public class ChartDataService : IChartDataService
         List<TempBasal> tempBasals
     )
     {
-        return WithPieceIds(tempBasals.Where(tb => tb.Origin == TempBasalOrigin.Manual))
+        return WithPieceIds(tempBasals.Where(tb => tb.Origin.ToDeliveryOrigin() == BasalDeliveryOrigin.Manual))
             .Select(piece => new ChartStateSpanDto
             {
                 Id = piece.Id,

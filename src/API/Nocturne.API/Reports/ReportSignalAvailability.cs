@@ -171,7 +171,7 @@ internal static class ReportDataSources
 
     /// <summary>The sensor readings a report reads: the canonical stream's, as <see cref="Datasets.ReportRunCache.GlucoseAsync"/> asks for them.</summary>
     private static IQueryable<SensorGlucoseEntity> Canonical(NocturneDbContext db) =>
-        db.SensorGlucose.ExcludeDuplicates().Where(e => !e.IsSecondaryStream);
+        db.SensorGlucose.ExcludeDuplicates().Where(e => !e.IsSecondaryStream).CountedInStatistics();
 
     private static ReportDataSource DeviceEventsOf(string id, ReportDeviceEventGroup group)
     {

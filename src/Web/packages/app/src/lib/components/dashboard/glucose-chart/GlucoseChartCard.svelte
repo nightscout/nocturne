@@ -365,7 +365,7 @@
         {/if}
       {/snippet}
       {#snippet belowPlot()}
-        {#if engine.glucoseData.length > 0}
+        {#if engine.glucoseData.length > 0 && engine.thresholds.glucoseYMax !== null}
           <MiniOverviewChart
             variant={nightscout ? "nightscout" : "default"}
             data={engine.glucoseData}

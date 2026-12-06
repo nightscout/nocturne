@@ -180,8 +180,9 @@ public static class BackwardTimePager
     public static string CreatedAtUpperBound(DateTime bound)
     {
         var upper = bound.ToUniversalTime();
-        var format = IsWholeSecond(upper) ? "yyyy-MM-dd'T'HH:mm:ss'Z'" : "yyyy-MM-dd'T'HH:mm:ss.fff'Z'";
-        return upper.ToString(format, CultureInfo.InvariantCulture);
+        return IsWholeSecond(upper)
+            ? upper.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)
+            : IsoTimestamp.Format(upper);
     }
 
     /// <summary>The latest created_at the bound <see cref="CreatedAtUpperBound"/> writes admits.</summary>

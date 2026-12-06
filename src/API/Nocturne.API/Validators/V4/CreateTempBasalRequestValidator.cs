@@ -25,6 +25,7 @@ public class CreateTempBasalRequestValidator : AbstractValidator<CreateTempBasal
             RuleFor(x => x.DataSource).WithinProvenance();
             RuleFor(x => x.SyncIdentifier).WithinSyncIdentifier();
             RuleFor(x => x.PumpRecordId).MaximumLength(RecordColumnLengths.PumpRecordId).When(x => x.PumpRecordId is not null);
+            RuleFor(x => x.Origin).IsInEnum().When(x => x.Origin is not null);
             RuleFor(x => x.Rate).GreaterThanOrEqualTo(0).WithMessage("Rate must be >= 0");
             RuleFor(x => x.DurationMinutes).GreaterThanOrEqualTo(0).When(x => x.DurationMinutes is not null)
                 .WithMessage("DurationMinutes must be >= 0");

@@ -80,7 +80,7 @@ internal static class EventFigures
         EventAnchorKind.Meal => "A carb entry; entries at the same instant are one meal.",
         EventAnchorKind.CorrectionBolus => "A manual bolus with no carbs logged from 30 minutes before it to an hour after it.",
         EventAnchorKind.SensorStart => "A CGM sensor start or change; records within two hours are one new sensor.",
-        EventAnchorKind.ExerciseStart => "The start of an exercise span.",
+        EventAnchorKind.ExerciseStart => "The start of an exercise span, or of a temporary target or override marked as exercise.",
         EventAnchorKind.OverrideStart => "The start of an override.",
         EventAnchorKind.TemporaryTargetStart => "The start of a temporary target.",
         EventAnchorKind.UnannouncedRise => "A meal-like glucose rise with no carbs logged near it.",

@@ -99,6 +99,17 @@ describe("AlertCard for a rule that cannot run", () => {
     expect(cardButtons(card)).toHaveLength(0);
   });
 
+  it("says the first alert of a rule with no level 0 channel that sends goes to the next level", () => {
+    const card = AlertCard({ payload: { ...notice, kind: "no_level_zero_channel" } });
+
+    expect(cardTitle(card)).toBe("CRITICAL: Urgent low");
+    expect(cardTexts(card)).toEqual([
+      "No level 0 channel of this rule sends, so the first alert goes to the next level that has a channel that sends. Open the rule and check its channels.",
+    ]);
+    expect(cardFields(card)).toHaveLength(0);
+    expect(cardButtons(card)).toHaveLength(0);
+  });
+
   it("says a rule whose auto-resolve or smart snooze cannot run still sends alerts", () => {
     const card = AlertCard({ payload: { ...notice, kind: "partly_unevaluable" } });
 

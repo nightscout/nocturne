@@ -295,36 +295,6 @@ public class BolusWizardServiceTests
         Assert.Equal(0, result.BolusEstimate);
     }
 
-    [Fact]
-    public void HighSnoozedByIOB_WithHighBGAndLowBolusEstimate_ShouldReturnTrue()
-    {
-        // Arrange
-        var result = new BolusWizardResult { ScaledSGV = 200, BolusEstimate = 0.05 };
-        var settings = new BwpNotificationSettings { SnoozeBWP = 0.10 };
-        var mockSandbox = new Mock<IBwpSandbox>();
-
-        // Act
-        var shouldSnooze = _service.HighSnoozedByIOB(result, settings, mockSandbox.Object);
-
-        // Assert
-        Assert.True(shouldSnooze);
-    }
-
-    [Fact]
-    public void HighSnoozedByIOB_WithHighBGAndHighBolusEstimate_ShouldReturnFalse()
-    {
-        // Arrange
-        var result = new BolusWizardResult { ScaledSGV = 200, BolusEstimate = 0.15 };
-        var settings = new BwpNotificationSettings { SnoozeBWP = 0.10 };
-        var mockSandbox = new Mock<IBwpSandbox>();
-
-        // Act
-        var shouldSnooze = _service.HighSnoozedByIOB(result, settings, mockSandbox.Object);
-
-        // Assert
-        Assert.False(shouldSnooze);
-    }
-
     private Mock<IBwpSandbox> CreateMockSandbox(
         double currentBG,
         double iob,
@@ -344,7 +314,7 @@ public class BolusWizardServiceTests
         mockProfile
             .Setup(p => p.GetLowBGTarget(It.IsAny<long>(), null))
             .Returns(profileData.TargetLow);
-        mockProfile.Setup(p => p.GetTotalBasal(It.IsAny<long>(), null)).Returns(profileData.Basal);
+        mockProfile.Setup(p => p.GetScheduledBasal(It.IsAny<long>(), null)).Returns(profileData.Basal);
 
         // Create concrete Entry object instead of mocking
         var entry = new Entry

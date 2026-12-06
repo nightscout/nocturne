@@ -40,6 +40,7 @@
     type PropertyCategory,
     type PropertyMeta,
   } from "#lib/config/connectorPropertyMeta.js";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     schema: JsonSchema;
@@ -686,7 +687,10 @@
                 <CardTitle class="flex items-center gap-2">
                   {advancedGroup.name}
                   <Badge variant="secondary">
-                    {advancedGroup.properties.length} settings
+                    {plural(advancedGroup.properties.length, [
+                      "# setting",
+                      "# settings",
+                    ])}
                   </Badge>
                 </CardTitle>
                 {#if advancedExpanded}

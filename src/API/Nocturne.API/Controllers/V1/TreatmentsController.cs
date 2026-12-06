@@ -388,9 +388,9 @@ public class TreatmentsController : ControllerBase
 
     /// <summary>
     /// Nightscout's save is an upsert. The treatment replaces the stored one its id names, else the
-    /// one its <c>syncIdentifier</c> names, else, when it carries no id, the one stored at the same
-    /// <c>created_at</c> with the same <c>eventType</c>. Anything else goes through the create path,
-    /// which keeps the client's id.
+    /// one its <c>syncIdentifier</c> names, else, when it carries no id, the one its
+    /// <see cref="TreatmentFallbackKey"/> matches (<see cref="SameEventIdAsync"/>). Anything else goes
+    /// through the create path, which keeps the client's id.
     /// </summary>
     /// <remarks>
     /// A treatment the user deleted is not brought back: the save answers 200 with an empty array, as
@@ -454,8 +454,8 @@ public class TreatmentsController : ControllerBase
     }
 
     /// <summary>
-    /// Stores each document, replacing the stored treatment at its <c>created_at</c> with its
-    /// <c>eventType</c> when it carries no identity, as Nightscout's upsert does.
+    /// Stores each document, replacing the stored treatment its <see cref="TreatmentFallbackKey"/>
+    /// matches when it carries no identity, as Nightscout's upsert does.
     /// </summary>
     /// <remarks>
     /// Documents with an identity are written in runs, so a replaced treatment is stored before a later
@@ -505,8 +505,8 @@ public class TreatmentsController : ControllerBase
     }
 
     /// <summary>
-    /// The stored treatment a document without an identity replaces: the one at its <c>created_at</c>
-    /// with its <c>eventType</c>, which Nightscout's upsert matches.
+    /// The stored treatment a document without an identity replaces: the one its
+    /// <see cref="TreatmentFallbackKey"/> matches, which Nightscout's upsert matches.
     /// </summary>
     private async Task<string?> SameEventIdAsync(Treatment treatment, CancellationToken cancellationToken) =>
         // NIGHTSCOUT-COMPAT: Nightscout replaces that document with one sent with isValid: false,

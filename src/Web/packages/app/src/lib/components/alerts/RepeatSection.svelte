@@ -8,6 +8,7 @@
   import Plus from "@lucide/svelte/icons/plus";
   import X from "@lucide/svelte/icons/x";
   import { channelLabel } from "./channelText.svelte";
+  import { isNotSending } from "./channelState.svelte";
   import { findChannelMeta } from "./channelMeta";
   import { highestLevel, type ChannelDef } from "./types";
 
@@ -45,6 +46,11 @@
     channels.map((c) => ((c.fromLevel ?? 0) <= highest ? (c.fromLevel ?? 0) : 0))
   );
   const firstAlertChannels = $derived(effectiveLevels.filter((l) => l === 0).length);
+  const firstAlertFallsBack = $derived(
+    firstAlertChannels > 0 &&
+      channels.every((c, i) => effectiveLevels[i] > 0 || isNotSending(c)) &&
+      channels.some((c, i) => effectiveLevels[i] > 0 && !isNotSending(c))
+  );
 
   function wholeIn(value: number | undefined, min: number, max: number): boolean {
     return value !== undefined && Number.isInteger(value) && value >= min && value <= max;
@@ -113,6 +119,24 @@
   /** Whether the channel is the only one that gets the first alert, so it cannot wait for a later one. */
   function holdsTheFirstAlert(i: number): boolean {
     return effectiveLevels[i] === 0 && firstAlertChannels === 1;
+  }
+
+  /**
+   * Whether the channel is at level 0 but the API says it does not send, so it
+   * gets no first alert.
+   */
+  function missesTheFirstAlert(i: number): boolean {
+    return effectiveLevels[i] === 0 && isNotSending(channels[i]);
+  }
+
+  function levelDescription(i: number): string | undefined {
+    const ids = [
+      holdsTheFirstAlert(i) ? "alert-channel-level-first" : undefined,
+      missesTheFirstAlert(i)
+        ? `alert-channel-level-${i}-not-sending`
+        : undefined,
+    ].filter((id) => id !== undefined);
+    return ids.length > 0 ? ids.join(" ") : undefined;
   }
 </script>
 
@@ -258,7 +282,7 @@
                   id="alert-channel-level-{i}"
                   size="sm"
                   class="w-44"
-                  aria-describedby={holds ? "alert-channel-level-first" : undefined}
+                  aria-describedby={levelDescription(i)}
                 >
                   {levelLabel(effectiveLevels[i])}
                 </Select.Trigger>
@@ -268,6 +292,15 @@
                   {/each}
                 </Select.Content>
               </Select.Root>
+              {#if missesTheFirstAlert(i)}
+                <p
+                  id="alert-channel-level-{i}-not-sending"
+                  class="text-xs text-muted-foreground"
+                >
+                  This channel does not send, so it does not get the first
+                  alert.
+                </p>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -275,7 +308,16 @@
           <p class="text-xs text-destructive" data-testid="alert-repeat-no-first-alert">
             The first alert goes to no channel. Set one channel to level 0.
           </p>
-        {:else if firstAlertChannels === 1}
+        {:else if firstAlertFallsBack}
+          <p
+            class="text-xs text-status-warning"
+            data-testid="alert-repeat-first-alert-falls-back"
+          >
+            No level 0 channel sends, so the first alert goes to the next level
+            that has a channel that sends.
+          </p>
+        {/if}
+        {#if firstAlertChannels === 1}
           <p id="alert-channel-level-first" class="text-xs text-muted-foreground">
             One channel must get the first alert, so the only channel at level 0 stays at level 0.
           </p>

@@ -354,9 +354,10 @@
           {:else if ruleTeams.length === 1}
             Flagged by Nocturne's fixed rules and {ruleTeams[0].name}'s rules.
           {:else}
-            Flagged by Nocturne's fixed rules and the rules of {ruleTeams.length} teams: {formatList(
-              ruleTeams.map((team) => team.name ?? "")
-            )}.
+            Flagged by Nocturne's fixed rules and the rules of {plural(
+              ruleTeams.length,
+              ["# team", "# teams"]
+            )}: {formatList(ruleTeams.map((team) => team.name ?? ""))}.
           {/if}
         </span>
         <div class="flex flex-wrap items-center gap-3" data-testid="wall-connection">

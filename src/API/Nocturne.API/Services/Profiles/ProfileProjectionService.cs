@@ -1,4 +1,3 @@
-using System.Globalization;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Profiles;
@@ -292,14 +291,16 @@ public class ProfileProjectionService : IProfileProjectionService
             DefaultProfile = defaultProfile,
             StartDate = UploaderTimestamp.ParseUtcDateTime(head.StartDate) == head.Timestamp
                 ? head.StartDate
-                : head.Timestamp.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
+                : IsoTimestamp.Format(head.Timestamp),
             Mills = head.Mills,
-            CreatedAt = head.CreatedAt.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
+            CreatedAt = IsoTimestamp.Format(head.CreatedAt),
             SrvModified = srvModified,
             Units = head.Units ?? "mg/dL",
             EnteredBy = head.EnteredBy,
             LoopSettings = head.LoopSettings,
             IsAPNSProduction = head.IsAPNSProduction,
+            App = head.App,
+            UtcOffset = head.UtcOffset,
             IsExternallyManaged = head.IsExternallyManaged,
             Store = store,
         };

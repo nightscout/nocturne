@@ -129,7 +129,7 @@ describe("NotificationItem team staff notice", () => {
     await expect
       .element(
         page.getByText(
-          "1 staff member of the team Ward 4 is waiting for your approval. They cannot see this site's data until an owner approves them.",
+          "Team Ward 4: 1 staff member is waiting for your approval. They cannot see this site's data until an owner approves them.",
         ),
       )
       .toBeVisible();
@@ -144,7 +144,7 @@ describe("NotificationItem team staff notice", () => {
     await expect
       .element(
         page.getByText(
-          "11 staff members of the team Ward 4 are waiting for your approval. They cannot see this site's data until an owner approves them.",
+          "Team Ward 4: 11 staff members are waiting for your approval. They cannot see this site's data until an owner approves them.",
         ),
       )
       .toBeVisible();

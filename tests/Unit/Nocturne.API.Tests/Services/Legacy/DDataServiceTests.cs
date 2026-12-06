@@ -463,6 +463,20 @@ public class DDataServiceTests
     }
 
     [Fact]
+    public void ConvertTempTargetUnits_MultipliesByNightscoutsFactorWithoutRounding()
+    {
+        var treatments = new List<Treatment>
+        {
+            new() { TargetTop = 5.5, TargetBottom = 5.5, Units = "mmol" },
+        };
+
+        var result = _ddataService.ConvertTempTargetUnits(treatments);
+
+        Assert.Equal(99.085745, result[0].TargetTop!.Value, 9);
+        Assert.Equal(99.085745, result[0].TargetBottom!.Value, 9);
+    }
+
+    [Fact]
     public void ConvertTempTargetUnits_ShouldConvertMmolToMgdl()
     {
         // Arrange

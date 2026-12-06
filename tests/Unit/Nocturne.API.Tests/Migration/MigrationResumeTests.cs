@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Migration;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -154,7 +155,7 @@ public class MigrationResumeTests
             provider,
             new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
             provider.GetRequiredService<Nocturne.Infrastructure.Data.Services.INocturneDbContextFactory>(),
-            new MigrationJobHarness.MarkingSecrets(),
+            new MarkingSecrets(),
             time)
         {
             SliceLength = TimeSpan.Zero,
@@ -376,7 +377,7 @@ public class MigrationResumeTests
             provider,
             new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
             provider.GetRequiredService<Nocturne.Infrastructure.Data.Services.INocturneDbContextFactory>(),
-            new MigrationJobHarness.MarkingSecrets(),
+            new MarkingSecrets(),
             time)
         {
             SliceLength = TimeSpan.Zero,

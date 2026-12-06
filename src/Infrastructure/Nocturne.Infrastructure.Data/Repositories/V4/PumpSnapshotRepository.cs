@@ -58,12 +58,18 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<PumpSnapshot>> GetTimelineAsync(DateTime from, DateTime through, CancellationToken ct = default)
+    public async Task<IReadOnlyList<PumpSnapshot>> GetTimelineAsync(
+        DateTime from, DateTime through, DateTime? storedBy = null, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var snapshots = ctx.PumpSnapshots.AsNoTracking();
-        var entities = await snapshots.Where(e => e.Timestamp < from).OrderByDescending(e => e.Timestamp).Take(1)
+        if (storedBy is { } by)
+            snapshots = snapshots.Where(e => e.SysCreatedAt <= by);
+        var entities = await snapshots
+            .Where(e => e.Timestamp == snapshots.Where(p => p.Timestamp < from).Max(p => (DateTime?)p.Timestamp))
             .Concat(snapshots.Where(e => e.Timestamp >= from && e.Timestamp <= through))
+            .Concat(snapshots
+                .Where(e => e.Timestamp == snapshots.Where(p => p.Timestamp > through).Min(p => (DateTime?)p.Timestamp)))
             .ToListAsync(ct);
         return [.. entities.Select(PumpSnapshotMapper.ToDomainModel)];
     }

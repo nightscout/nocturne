@@ -1975,10 +1975,22 @@ level to volume or critical override. The backend gives each channel a `from_lev
 at most the highest level of the rule's steps: a send at level L goes to the channels whose
 `from_level` is at most L, so a send at a higher level goes to every channel at or below it, not only
 the new ones. The opening is level 0, and so is every send of a rule without steps, so the backend
-refuses a rule that has channels and none at level 0: its opening would reach no channel. The payload
+refuses to save a rule that has channels and none at level 0: its opening would reach no channel.
+That check holds only at the save, since a channel stops sending later (its member loses access, or
+its stop passes). So a send at level L with no channel at or below L that sends goes to the channels
+at or below the lowest level above L with one that does, and the payload keeps level L. A channel
+that goes to a member, sent while the members cannot be read, is not known to have stopped, so the
+send does not pass it; a mute is one member's, and does not send the alert higher. The no-channel
+row of a send is left only when no channel at any level sends. The payload
 carries the level, and on a re-notification its `cause` (`interval`, `snooze_lapse`, `release`),
 mapped from the transition's flags in one place, so webhooks and Home Assistant see both. A notice
 that a rule cannot be evaluated or waits for data goes to every channel.
+
+An enabled rule none of whose level-0 channels sends, while a channel at a higher level that a
+notice goes to (any but a `device_action`) does, is told so through its channels, on the notice of
+§1.4: a payload of kind `no_level_zero_channel`, at `info` severity and never through Do Not
+Disturb, as `partly_unevaluable` is, since the rule still fires. It is versioned by the rule's level-0 channels that send, which is none, so it is resolved
+once one sends again and sent again at the next loss. It stands beside the rule's other notices.
 
 The backend stores the engine's clock in the excursion's `renotify_from`. Its evaluations send the
 rule's `renotify` only with a tracker that has no active excursion, so the engine starts the clock of

@@ -32,13 +32,22 @@ public interface IConnectorConfigurationRepository
     Task<bool> AnyAsync(CancellationToken ct);
 
     /// <summary>
-    /// Stores <paramref name="configurationJson"/> as the connector's configuration, creating its row
-    /// with no secrets when there is none. A stored row that has an <c>enabled</c> key keeps it,
-    /// whatever the document carries; a row with none, and a new row, take the document's
-    /// (<see cref="ConnectorEnabledKey"/>). The key is stored spelled <c>enabled</c>.
+    /// Stores <paramref name="configurationJson"/> as the connector's configuration and
+    /// <paramref name="encryptedAddressesJson"/>, already encrypted, as its full addresses, in one
+    /// write, creating its row with no secrets when there is none. A stored row that has an
+    /// <c>enabled</c> key keeps it, whatever the document carries; a row with none, and a new row,
+    /// take the document's (<see cref="ConnectorEnabledKey"/>). The key is stored spelled <c>enabled</c>.
     /// </summary>
     Task<ConnectorConfigurationRecord> SaveConfigurationAsync(
-        string connectorName, string configurationJson, string? modifiedBy, CancellationToken ct);
+        string connectorName, string configurationJson, string? encryptedAddressesJson, string? modifiedBy, CancellationToken ct);
+
+    /// <summary>
+    /// Replaces the connector's configuration and full addresses while its configuration is still
+    /// <paramref name="readConfigurationJson"/>, leaving who modified it and when as they are; false
+    /// when the row is gone or its configuration has changed since it was read.
+    /// </summary>
+    Task<bool> SealAddressesAsync(
+        string connectorName, string readConfigurationJson, string configurationJson, string encryptedAddressesJson, CancellationToken ct);
 
     /// <summary>
     /// Stores <paramref name="secretsJson"/>, already encrypted, as the connector's secrets, creating

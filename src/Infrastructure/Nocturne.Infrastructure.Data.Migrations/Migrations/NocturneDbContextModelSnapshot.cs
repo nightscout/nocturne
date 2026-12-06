@@ -1597,6 +1597,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("connector_name");
 
+                    b.Property<string>("EncryptedAddressesJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("encrypted_addresses");
+
                     b.Property<bool>("IsHealthy")
                         .HasColumnType("boolean")
                         .HasColumnName("is_healthy");
@@ -11620,9 +11624,19 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("patient_device_id");
 
+                    b.Property<string>("Quality")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("quality");
+
                     b.Property<int?>("Rssi")
                         .HasColumnType("integer")
                         .HasColumnName("rssi");
+
+                    b.Property<string>("SensorStatus")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("sensor_status");
 
                     b.Property<double?>("SmoothedMgdl")
                         .HasColumnType("double precision")
@@ -12459,6 +12473,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<Guid?>("DeviceId")
                         .HasColumnType("uuid")
                         .HasColumnName("device_id");
+
+                    b.Property<bool>("HasUploaderBlock")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("has_uploader_block");
 
                     b.Property<bool?>("IsCharging")
                         .HasColumnType("boolean")

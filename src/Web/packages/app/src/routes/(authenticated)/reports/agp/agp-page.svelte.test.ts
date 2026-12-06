@@ -44,6 +44,7 @@ const TARGETS = {
   targetLow: 70,
   targetHigh: 180,
   targetMeanGlucose: 150 as number | null,
+  targetMeanGlucoseMmol: 8.7 as number | null,
   targetGmi: 6.9 as number | null,
 };
 
@@ -128,6 +129,12 @@ vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
 }));
 
 import Agp from "./+page.svelte";
+
+vi.mock("#lib/stores/realtime-store.svelte.js", async (importOriginal) =>
+  (await import("#lib/test-stubs/tenant-thresholds.js")).withGlucoseCeiling(
+    await importOriginal()
+  )
+);
 
 const USER = {
   subjectId: "0193b6a0-0000-7000-8000-0000000000c1",
@@ -473,8 +480,62 @@ describe("the AGP page's glucose metrics", () => {
     await expect.element(metrics).toHaveTextContent("Goal: 35% or less");
   });
 
+  it("writes the average glucose goal as the API serves it in the viewer's unit, 154 mg/dL and 8.6 mmol/L", async () => {
+    analysis.targets = {
+      ...TARGETS,
+      targetMeanGlucose: 154,
+      targetMeanGlucoseMmol: 8.6,
+    };
+    render(Agp);
+
+    const metrics = page.getByTestId("agp-section").nth(2);
+    await expect
+      .element(metrics)
+      .toHaveTextContent("Goal: less than 154 mg/dL");
+  });
+
+  it("writes the average glucose goal as 8.6 mmol/L, not the 8.5 a conversion of 154 mg/dL gives", async () => {
+    applyPreferences({ glucoseUnits: "mmol" });
+    analysis.targets = {
+      ...TARGETS,
+      targetMeanGlucose: 154,
+      targetMeanGlucoseMmol: 8.6,
+    };
+    render(Agp);
+
+    const metrics = page.getByTestId("agp-section").nth(2);
+    await expect
+      .element(metrics)
+      .toHaveTextContent("Goal: less than 8.6 mmol/L");
+    expect(metrics.element().textContent).not.toContain("Goal: less than 8.5");
+  });
+
+  it("writes the goal figures in the viewer's regional number format", async () => {
+    applyPreferences({ glucoseUnits: "mmol", regionFormat: "de-DE" });
+    analysis.targets = {
+      ...TARGETS,
+      targetMeanGlucose: 154,
+      targetMeanGlucoseMmol: 8.6,
+    };
+    try {
+      render(Agp);
+
+      const metrics = page.getByTestId("agp-section").nth(2);
+      await expect
+        .element(metrics)
+        .toHaveTextContent("Goal: less than 8,6 mmol/L");
+    } finally {
+      applyPreferences({ regionFormat: "" });
+    }
+  });
+
   it("shows no goal for average glucose or GMI where the API sets none", async () => {
-    analysis.targets = { ...TARGETS, targetMeanGlucose: null, targetGmi: null };
+    analysis.targets = {
+      ...TARGETS,
+      targetMeanGlucose: null,
+      targetMeanGlucoseMmol: null,
+      targetGmi: null,
+    };
     render(Agp);
 
     const metrics = page.getByTestId("agp-section").nth(2);

@@ -545,6 +545,15 @@ jobs:
       - name: Verify models tolerate unknown fields and enum values
         run: bash sdk/verify-tolerant-java-models.sh sdk/java/out
 
+      - name: Verify models share one type adapter
+        run: bash sdk/verify-slim-java-models.sh sdk/java/out
+
+      # `./gradlew build` below runs it.
+      - name: Add the shared model adapter test
+        run: |
+          mkdir -p sdk/java/out/src/test/java/org/nightscoutfoundation/nocturne
+          cp sdk/java/tests/*.java sdk/java/out/src/test/java/org/nightscoutfoundation/nocturne/
+
       - name: Setup Java
         uses: actions/setup-java@v5
         with:
@@ -564,6 +573,18 @@ jobs:
         env:
           SIGNING_KEY: ${{ secrets.MAVEN_SIGNING_KEY }}
           SIGNING_PASSWORD: ${{ secrets.MAVEN_SIGNING_PASSWORD }}
+
+      - name: Check the jar ships its R8 rules
+        working-directory: sdk/java/out
+        run: |
+          jar="$(ls build/libs/nocturne-java-*.jar | grep -vE -- '-(sources|javadoc)\.jar$')"
+          unzip -l "$jar" | grep -q 'META-INF/proguard/nocturne-java.pro'
+          {
+            echo "### nocturne-java jar"
+            echo "- size: $(stat -c %s "$jar") bytes"
+            echo "- classes: $(unzip -Z1 "$jar" | grep -c '\.class$')"
+            echo "- model classes: $(unzip -Z1 "$jar" | grep -c '/model/.*\.class$')"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload to Maven Central
         if: startsWith(github.ref, 'refs/tags/v')

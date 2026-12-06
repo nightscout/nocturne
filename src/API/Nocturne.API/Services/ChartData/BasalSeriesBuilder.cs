@@ -69,7 +69,7 @@ internal sealed class BasalSeriesBuilder(
                 continue;
             }
 
-            var origin = MapTempBasalOrigin(tb.Origin);
+            var origin = tb.Origin.ToDeliveryOrigin();
 
             series.Add(
                 new BasalPoint
@@ -149,19 +149,4 @@ internal sealed class BasalSeriesBuilder(
             cursor++;
         return cursor;
     }
-
-    /// <summary>
-    /// Maps a TempBasalOrigin enum value to the corresponding BasalDeliveryOrigin enum value.
-    /// Both enums have identical members (Algorithm, Scheduled, Manual, Suspended, Inferred).
-    /// </summary>
-    internal static BasalDeliveryOrigin MapTempBasalOrigin(TempBasalOrigin origin) =>
-        origin switch
-        {
-            TempBasalOrigin.Algorithm => BasalDeliveryOrigin.Algorithm,
-            TempBasalOrigin.Scheduled => BasalDeliveryOrigin.Scheduled,
-            TempBasalOrigin.Manual => BasalDeliveryOrigin.Manual,
-            TempBasalOrigin.Suspended => BasalDeliveryOrigin.Suspended,
-            TempBasalOrigin.Inferred => BasalDeliveryOrigin.Inferred,
-            _ => BasalDeliveryOrigin.Scheduled,
-        };
 }

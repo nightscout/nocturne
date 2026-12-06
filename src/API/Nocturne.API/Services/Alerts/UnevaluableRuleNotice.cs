@@ -7,6 +7,8 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Services;
 using NoticeRule = Nocturne.API.Services.Alerts.RuleNoticeDispatch.NoticeRule;
 
 namespace Nocturne.API.Services.Alerts;
@@ -34,6 +36,13 @@ namespace Nocturne.API.Services.Alerts;
 /// whose stored condition type, severity or scope class no engine member has (<see cref="UnreadableAlertRule"/>)
 /// is skipped too, and is sent the same notice through its channels with no condition type, at
 /// critical severity when the severity is the unreadable part.
+/// </para>
+/// <para>
+/// A rule whose first alert goes to a level above 0, as none of its level-0 channels sends
+/// (<see cref="AlertSendLevel.OpeningFallsBack"/>), is sent <see cref="AlertPayloadKind.NoLevelZeroChannel"/>
+/// on the same row, at info and never through Do Not Disturb as a partly notice is: the rule still
+/// fires. A channel can stop after the save that checked the rule has one at level 0, and this is
+/// how its owner learns it.
 /// </para>
 /// <para>
 /// Only <see cref="AlertSweepJob"/> sends, as the system, so that no upload waits on a webhook
@@ -85,6 +94,8 @@ public interface IUnevaluableRuleNotice
 internal sealed class UnevaluableRuleNotice(
     IAlertRepository repository,
     IAlertRuleRepository ruleRepository,
+    ITenantMembershipRepository members,
+    INocturneDbContextFactory contexts,
     ITenantAccessor tenantAccessor,
     IAlertDeliveryService deliveryService,
     ISensorContextEnricher contextEnricher,
@@ -99,6 +110,14 @@ internal sealed class UnevaluableRuleNotice(
     private const string AutoResolveScope = "auto_resolve";
     private const string SnoozeScope = "snooze";
     private const string RenotifyScope = "renotify";
+
+    /// <summary>
+    /// The version a <see cref="AlertPayloadKind.NoLevelZeroChannel"/> notice is sent for: the rule's
+    /// level-0 channels that send, of which there are none for every such notice. So it is resolved
+    /// once one sends again, and the next loss records a new notice. It is never a
+    /// <see cref="VersionOf(AlertRuleSnapshot)"/>, <see cref="PartsVersionOf"/> or <c>held:</c> version.
+    /// </summary>
+    internal const string NoLevelZeroChannelVersion = "level0:";
 
     /// <summary>The version of a rule's condition a notice is sent for.</summary>
     internal static string VersionOf(AlertRuleSnapshot rule) =>
@@ -221,7 +240,9 @@ internal sealed class UnevaluableRuleNotice(
         var tenantId = tenantAccessor.TenantId;
         if (tenantId == Guid.Empty) return;
 
-        var standing = await repository.GetStandingUnevaluableNoticesAsync(null, ct);
+        var all = await repository.GetStandingUnevaluableNoticesAsync(null, ct);
+        var levelZero = all.Where(n => n.ConditionVersion == NoLevelZeroChannelVersion).ToList();
+        var standing = all.Except(levelZero).ToList();
         var enabledIds = enabled.Rules.Select(r => r.Id).Concat(enabled.Unreadable.Select(r => r.Id)).ToHashSet();
 
         foreach (var rule in enabled.Rules)
@@ -254,8 +275,55 @@ internal sealed class UnevaluableRuleNotice(
                 standing, tenantId, ct);
         }
 
-        foreach (var orphan in standing.Where(n => !enabledIds.Contains(n.AlertRuleId)))
+        await CheckLevelZeroAsync(enabled.Rules, levelZero, tenantId, ct);
+
+        foreach (var orphan in all.Where(n => !enabledIds.Contains(n.AlertRuleId)))
             await TryResolveAsync(orphan, ExcursionCloseReason.RuleDisabled, ct);
+    }
+
+    /// <summary>
+    /// Sends <see cref="AlertPayloadKind.NoLevelZeroChannel"/> for each rule in <paramref name="rules"/>
+    /// whose opening <see cref="AlertSendLevel.OpeningFallsBack"/>, and resolves the
+    /// <paramref name="standing"/> notice of each whose opening no longer does. A failed read of the
+    /// channels or the members leaves every notice as it is until the next run, since it shows
+    /// neither a loss nor a return.
+    /// </summary>
+    private async Task CheckLevelZeroAsync(
+        IReadOnlyList<AlertRuleSnapshot> rules,
+        IReadOnlyList<StandingUnevaluableNotice> standing,
+        Guid tenantId,
+        CancellationToken ct)
+    {
+        if (rules.Count == 0) return;
+
+        IReadOnlyDictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>> channels;
+        AlertChannelStates states;
+        try
+        {
+            channels = await ruleRepository.GetChannelsAsync([.. rules.Select(r => r.Id)], ct);
+            states = await AlertChannelStates.LoadAsync(
+                channels.Values.SelectMany(c => c), tenantId, timeProvider.GetUtcNow().UtcDateTime, members, contexts, ct);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            logger.LogError(ex,
+                "Reading the alert channels of tenant {TenantId} failed; their level 0 channels are checked again next run",
+                tenantId);
+            return;
+        }
+
+        foreach (var rule in rules)
+        {
+            var version = AlertSendLevel.OpeningFallsBack(channels.GetValueOrDefault(rule.Id) ?? [], states)
+                ? NoLevelZeroChannelVersion
+                : null;
+            await SendOnceAsync(
+                PartlyNoticeRule(rule),
+                version,
+                AlertPayloadKind.NoLevelZeroChannel,
+                at => repository.RecordUnevaluableNoticeAsync(rule, NoLevelZeroChannelVersion, at, ct),
+                standing, tenantId, ct);
+        }
     }
 
     /// <summary>
@@ -298,8 +366,8 @@ internal sealed class UnevaluableRuleNotice(
         catch (Exception ex) when (ProviderFailure.Is(ex))
         {
             logger.LogError(ex,
-                "Sending the notice that {Part} of alert rule {AlertRuleId} for tenant {TenantId} cannot be evaluated failed",
-                PartOf(kind), rule.Id, tenantId);
+                "Sending the notice that {Problem} for alert rule {AlertRuleId} for tenant {TenantId} failed",
+                ProblemOf(kind), rule.Id, tenantId);
         }
     }
 
@@ -380,16 +448,17 @@ internal sealed class UnevaluableRuleNotice(
             tenantId, repository, ruleRepository, deliveryService, contextEnricher, resolutionHandler, logger, ct);
 
         logger.LogInformation(
-            "Notice {InstanceId} sent that {Part} of alert rule {AlertRuleId} cannot be evaluated until it is edited",
-            notice.InstanceId, PartOf(kind), rule.Id);
+            "Notice {InstanceId} sent that {Problem} for alert rule {AlertRuleId}",
+            notice.InstanceId, ProblemOf(kind), rule.Id);
     }
 
-    /// <summary>What of the rule a notice of <paramref name="kind"/> says cannot be evaluated, for the log.</summary>
-    private static string PartOf(AlertPayloadKind kind) => kind switch
+    /// <summary>What a notice of <paramref name="kind"/> says of the rule, for the log.</summary>
+    private static string ProblemOf(AlertPayloadKind kind) => kind switch
     {
-        AlertPayloadKind.PartlyUnevaluable => "the auto-resolve or smart-snooze conditions",
-        AlertPayloadKind.RepeatUnevaluable => "the repeat settings",
-        _ => "the condition",
+        AlertPayloadKind.PartlyUnevaluable => "the auto-resolve or smart-snooze conditions cannot be evaluated until it is edited",
+        AlertPayloadKind.RepeatUnevaluable => "the repeat settings cannot be evaluated until it is edited",
+        AlertPayloadKind.NoLevelZeroChannel => "no level 0 channel sends",
+        _ => "the condition cannot be evaluated until it is edited",
     };
 
     private Task ResolveNoticeAsync(Guid excursionId, ExcursionCloseReason reason, CancellationToken ct) =>

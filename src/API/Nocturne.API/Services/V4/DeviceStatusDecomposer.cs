@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
@@ -131,7 +130,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         if (ds.Mills == 0 && ds.Date is > 0)
             ds.Mills = ds.Date.Value;
 
-        ds.CreatedAt ??= _time.GetUtcNow().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+        ds.CreatedAt ??= IsoTimestamp.Format(_time.GetUtcNow());
     }
 
     private Task StampLoopAsync(V4Models.DecompositionResult result, CancellationToken ct) =>
@@ -1089,12 +1088,13 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     }
 
     /// <summary>
-    /// Folds each of <paramref name="stored"/>, oldest first, into the
-    /// <see cref="StateSpanCategory.PumpMode"/> spans, each against the newest snapshot dated strictly
-    /// before it (the first read of those dated alike).
+    /// Folds each of <paramref name="stored"/>, and the snapshot it is now the prior of (<see cref="Successors"/>),
+    /// oldest first, into the <see cref="StateSpanCategory.PumpMode"/> spans, each against the newest snapshot
+    /// dated strictly before it (of those dated alike, the one with the lowest id). A span a successor's fold
+    /// opens or changes belongs to the snapshot of <paramref name="stored"/> that made it a successor.
     /// </summary>
     /// <remarks>
-    /// <para>Given <paramref name="storedBy"/>, only the snapshots stored by then are priors: stored
+    /// <para>Given <paramref name="storedBy"/>, only the snapshots stored by then are priors or successors: stored
     /// snapshots folded again are judged against the prior their first fold had, as a snapshot stored after
     /// them was not there. A live batch reads every stored snapshot, since one sent again keeps the time it
     /// was first stored, which says nothing of what it is folded against now.</para>
@@ -1109,12 +1109,15 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         IEnumerable<V4Models.PumpSnapshot> stored, SpanState spans, Dictionary<StateSpan, Guid> owners, CancellationToken ct,
         DateTime? storedBy = null)
     {
-        var pumps = stored.OrderBy(p => p.Timestamp).ToList();
-        if (pumps.Count == 0)
+        var batch = stored.ToList();
+        if (batch.Count == 0)
             return;
 
-        var timeline = await _pumpRepo.GetTimelineAsync(pumps[0].Timestamp, pumps[^1].Timestamp, ct);
-        var priors = timeline.Where(p => storedBy is not { } by || p.CreatedAt <= by).OrderBy(p => p.Timestamp).ToList();
+        var timeline = await _pumpRepo.GetTimelineAsync(
+            batch.Min(p => p.Timestamp), batch.Max(p => p.Timestamp), storedBy, ct);
+        var priors = timeline.OrderBy(p => p.Timestamp).ThenBy(p => p.Id).ToList();
+        var successors = Successors(batch, priors);
+        var pumps = batch.Concat(successors.Values.Select(s => s.Successor)).OrderBy(p => p.Timestamp).ToList();
         var folds = new List<(V4Models.PumpSnapshot Pump, V4Models.PumpSnapshot? Prior)>(pumps.Count);
         var next = 0;
         V4Models.PumpSnapshot? prior = null;
@@ -1131,12 +1134,43 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
 
         await ReadGuardedSpansAsync(folds, spans, ct);
         var openerOf = await OpenersAsync(spans, timeline, ct);
+        var cuts = new List<CutEnd>();
         foreach (var (pump, before) in folds)
         {
-            foreach (var span in FoldSuspension(pump, before, spans, openerOf).Concat(FoldPumpMode(pump, before, spans, openerOf)))
-                owners[span] = pump.CorrelationId ?? Guid.Empty;
+            var owner = successors.TryGetValue(pump.Id, out var successor) ? successor.Follows : pump;
+            var folded = FoldSuspension(pump, before, spans, openerOf, cuts).Concat(FoldPumpMode(pump, before, spans, openerOf));
+            foreach (var span in folded)
+                owners[span] = owner.CorrelationId ?? Guid.Empty;
         }
     }
+
+    /// <summary>
+    /// The first of <paramref name="priors"/> dated after each of <paramref name="batch"/>, where that is not
+    /// in the batch, with the snapshot of the batch it follows: that one is its prior now, and its transition was
+    /// judged against the one before.
+    /// </summary>
+    private static Dictionary<Guid, (V4Models.PumpSnapshot Successor, V4Models.PumpSnapshot Follows)> Successors(
+        List<V4Models.PumpSnapshot> batch, List<V4Models.PumpSnapshot> priors)
+    {
+        var ids = batch.Select(p => p.Id).ToHashSet();
+        var successors = new Dictionary<Guid, (V4Models.PumpSnapshot Successor, V4Models.PumpSnapshot Follows)>();
+        var next = 0;
+        foreach (var pump in batch.OrderBy(p => p.Timestamp))
+        {
+            while (next < priors.Count && priors[next].Timestamp <= pump.Timestamp)
+                next++;
+            if (next < priors.Count && !ids.Contains(priors[next].Id))
+                successors[priors[next].Id] = (priors[next], pump);
+        }
+
+        return successors;
+    }
+
+    /// <summary>
+    /// The end a late resume took from a stored suspension it is dated inside, from the end the resume gave it,
+    /// <see cref="From"/>, to the end the stored span had, <see cref="Until"/>.
+    /// </summary>
+    private readonly record struct CutEnd(DateTime From, DateTime Until);
 
     /// <summary>
     /// Adds to <paramref name="spans"/> the stored pump-mode spans the already-folded guards look for that it
@@ -1207,7 +1241,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// </summary>
     /// <remarks>
     /// <para>On a <c>false → true</c> transition (or first observation with <c>Suspended == true</c>),
-    /// opens a new span. On <c>true → false</c>, closes the open span. Equal-state comparisons are no-ops.</para>
+    /// opens a new span. On <c>true → false</c>, closes the open span, or with none open, ends at its own time
+    /// a suspension it is dated inside that a later status ended. Equal-state comparisons are no-ops.</para>
     /// <para>First observation: when there is no prior snapshot, opening on
     /// <c>Suspended == true</c> anchors the span at the first observed timestamp — there is no
     /// transition signal to anchor on otherwise.</para>
@@ -1222,7 +1257,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// <returns>The spans the transition opened or changed.</returns>
     private List<StateSpan> FoldSuspension(
         V4Models.PumpSnapshot snapshot, V4Models.PumpSnapshot? prior, SpanState spans,
-        Func<StateSpan, PumpModeSpanClock.Transition?> openerOf)
+        Func<StateSpan, PumpModeSpanClock.Transition?> openerOf, List<CutEnd> cuts)
     {
         var priorSuspended = prior?.Suspended ?? false;
         var nowSuspended = snapshot.Suspended ?? false;
@@ -1245,6 +1280,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             DateTime? Overtaken(StateSpan s) => PumpModeSpanClock.OvertakenEnd(s, transition, openerOf(s));
             var reading = PumpModeSpanClock.OpenAfterRelease(pumpModes, PumpModeLines.IsSuspension, Overtaken);
             var overtaken = End(reading, Overtaken, spans);
+            var opensAt = PumpModeSpanClock.OpensAt(transition, suspended, pumpModes, openerOf);
+
+            // The cut suspension's stored end is not folded again, and no stored status between this one and
+            // that end said the pump was delivering, or the cut suspension would have ended there.
+            var carriedEnd = cuts.Where(c => c.From <= opensAt && opensAt < c.Until).Min(c => (DateTime?)c.Until);
 
             // Guard against duplicate open spans. An uploader can emit two device statuses for the
             // same suspend event sharing the SAME ingest Timestamp but different pump clocks (e.g.
@@ -1253,12 +1293,12 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             // prior=not-suspended — a spurious false→true transition. Opening a second span here
             // leaves an orphan the single resume can't fully close, latching the pump "suspended"
             // indefinitely. If a Suspended span is still open, this observation is already covered.
-            if (reading.Count > overtaken.Count)
+            // A span with a carried end is closed, so it cannot latch the pump.
+            if (carriedEnd is null && reading.Count > overtaken.Count)
                 return overtaken;
 
-            var span = PumpModeSpan(
-                suspended, PumpModeSpanClock.OpensAt(transition, suspended, pumpModes, openerOf), snapshot.Device, key,
-                snapshot.CreatedAt);
+            var span = PumpModeSpan(suspended, opensAt, snapshot.Device, key, snapshot.CreatedAt);
+            span.EndTimestamp = carriedEnd;
             spans.Open(span);
             return [.. overtaken, span];
         }
@@ -1292,6 +1332,20 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
                 snapshot.Id);
             return ended;
         }
+
+        // A resume dated inside a suspension a later status ended says the pump was delivering from then.
+        DateTime? CutAt(StateSpan s)
+        {
+            if (!(s.StartTimestamp < transitionAt && s.EndTimestamp is { } until && until > transitionAt)
+                || PumpModeSpanClock.EndAt(s, transition, openerOf(s)) is not { } end || end >= until)
+                return null;
+            cuts.Add(new CutEnd(end, until));
+            return end;
+        }
+
+        var cut = End([.. pumpModes.Where(s => PumpModeLines.IsSuspension(s.State))], CutAt, spans);
+        if (cut.Count > 0)
+            return [.. ended, .. cut];
 
         // A span keyed to the prior snapshot already records this suspension.
         var backfillKey = $"{SuspendedSpanKey}{prior.Id}";
@@ -1453,6 +1507,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             SensitivityRatio = command?.SensitivityRatio,
             Enacted = openAps.Enacted != null
                 && (openAps.Enacted.Received == true || openAps.Enacted.Recieved == true),
+            ClosedLoop = OrefClosedLoopOf(ds, apsSystem),
             EnactedRate = openAps.Enacted?.Rate,
             EnactedDuration = openAps.Enacted?.Duration,
             EnactedBolusVolume = openAps.Enacted?.Smb is > 0
@@ -1466,6 +1521,17 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         snapshot.EnactedJson = ApsSnapshotCurves.SerializeCommand(openAps.Enacted, snapshot, JsonOptions);
         return snapshot;
     }
+
+    private static bool? OrefClosedLoopOf(DeviceStatus ds, V4Models.AidAlgorithm apsSystem) => apsSystem switch
+    {
+        V4Models.AidAlgorithm.Trio => V4Models.OrefClosedLoop.FromTrioDosingMode(
+            ds.OpenAps!.ExtensionData?.GetValueOrDefault("dosingMode") is { ValueKind: JsonValueKind.String } mode
+                ? mode.GetString()
+                : null),
+        V4Models.AidAlgorithm.AndroidAps or V4Models.AidAlgorithm.OpenAps => V4Models.OrefClosedLoop.FromAapsPumpStatus(
+            ds.Pump?.Status?.Status),
+        _ => null,
+    };
 
     private V4Models.ApsSnapshot MapToApsSnapshotFromLoop(
         DeviceStatus ds, string? legacyId, string? source, Guid? correlationId)
@@ -1526,6 +1592,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         };
     }
 
+    /// <remarks>
+    /// The battery is <c>uploader.battery</c> when the status sends one, else the flattened <c>uploaderBattery</c>,
+    /// so a V3 edit of <c>uploader.battery</c> takes effect.
+    /// </remarks>
     private V4Models.UploaderSnapshot MapToUploaderSnapshot(
         DeviceStatus ds, string? legacyId, string? source, Guid? correlationId)
     {
@@ -1543,9 +1613,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             IsCharging = ds.IsCharging ?? ds.Uploader?.IsCharging,
             Temperature = ds.Uploader?.Temperature,
             Type = ds.Uploader?.Type,
-            AdditionalProperties = ds.Uploader?.ExtensionData is { Count: > 0 } reported
-                ? reported.ToDictionary(kvp => kvp.Key, kvp => (object?)kvp.Value)
-                : null,
+            HasUploaderBlock = ds.HasUploaderKey,
+            AdditionalProperties = UploadedExtras.OfUploader(ds.Uploader),
         };
     }
 

@@ -1,6 +1,5 @@
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
-using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.Core.Constants;
@@ -391,8 +390,8 @@ public partial class DeviceSetupService(
 
     private static IReadOnlyList<(InsulinGroup Group, IReadOnlyList<InsulinFormulation> Formulations)> ShortList()
     {
-        // Diluted and custom formulations stay in the full insulin editor; this is the short list.
-        var all = InsulinCatalog.GetAll().Where(f => f.Id != InsulinCatalog.CustomId && f.Concentration >= 100).ToList();
+        // Diluted formulations stay in the full insulin editor; this is the short list.
+        var all = InsulinCatalog.GetNamed().Where(f => f.Concentration >= 100).ToList();
         return
         [
             (InsulinGroup.RapidActing, all.Where(f => f.Category == InsulinCategory.RapidActing).ToList()),

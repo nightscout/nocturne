@@ -119,6 +119,8 @@ public class SensorGlucoseController(
         Unfiltered = request.Unfiltered,
         Delta = request.Delta,
         Rssi = request.Rssi,
+        Quality = request.Quality,
+        SensorStatus = request.SensorStatus,
     }.WithHeaderFrom(request);
 
     protected override SensorGlucose MapUpdateToModel(Guid id, UpsertSensorGlucoseRequest request, SensorGlucose existing) => new SensorGlucose
@@ -132,11 +134,13 @@ public class SensorGlucoseController(
         Unfiltered = request.Unfiltered,
         Delta = request.Delta,
         Rssi = request.Rssi,
+        Quality = request.Quality,
+        SensorStatus = request.SensorStatus,
         SyncIdentifier = existing.SyncIdentifier,
         CorrelationId = existing.CorrelationId,
         LegacyId = existing.LegacyId,
         CreatedAt = existing.CreatedAt,
-        AdditionalProperties = existing.AdditionalProperties,
+        AdditionalProperties = SensorGlucoseWireFields.Settled(existing.AdditionalProperties, request.Quality, request.SensorStatus),
     }.WithHeaderFrom(request);
 
     /// <inheritdoc/>

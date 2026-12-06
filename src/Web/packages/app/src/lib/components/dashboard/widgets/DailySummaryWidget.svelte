@@ -10,6 +10,7 @@
   import TrendingUp from "@lucide/svelte/icons/trending-up";
   import TrendingDown from "@lucide/svelte/icons/trending-down";
   import Minus from "@lucide/svelte/icons/minus";
+  import { plural } from "#lib/utils/plural.js";
 
   const units = $derived(glucoseUnits.current);
   const unitLabel = $derived(getUnitLabel(units));
@@ -75,7 +76,7 @@
           {/if}
 
           <div class="text-xs text-muted-foreground text-right">
-            {basic.count} readings
+            {plural(basic.count ?? 0, ["# reading", "# readings"])}
           </div>
         </div>
       {:else}

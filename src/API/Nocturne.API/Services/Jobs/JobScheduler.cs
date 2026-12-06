@@ -16,10 +16,11 @@ namespace Nocturne.API.Services.Jobs;
 /// <para>
 /// The ledger holds every schedule and cursor, so a restart resumes where the last process stopped
 /// rather than replaying work: a row is due when its time has come, not when the process starts.
-/// The claim leases a row for <see cref="LeaseLength"/>, renewed while the run lasts, so replicas
-/// sharing the ledger never run one row at once, and a row whose holder died is claimable when its
-/// lease runs out. A run whose lease is lost is cancelled and records nothing. Only rows of jobs this
-/// process has are claimed, so during a rolling deploy each version runs only the jobs it knows.
+/// The claim leases a row for <see cref="LeaseLength"/>, renewed every <see cref="HeartbeatInterval"/> while
+/// the run lasts (<see cref="JobLeaseRenewal"/>), so replicas sharing the ledger never run one row at once,
+/// and a row whose holder died is claimable when its lease runs out. A run whose lease is lost is cancelled
+/// and records nothing. Only rows of jobs this process has are claimed, so during a rolling deploy each
+/// version runs only the jobs it knows.
 /// </para>
 /// <para>
 /// A run that throws keeps its cursor and is due again after <see cref="Backoff"/>, or, once it has failed
@@ -228,7 +229,9 @@ public sealed class JobScheduler : BackgroundService
             using var leaseLost = new CancellationTokenSource();
             using var running = CancellationTokenSource.CreateLinkedTokenSource(ct, leaseLost.Token);
             using var heartbeat = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            var renewing = RenewLeaseAsync(lease, leaseLost, heartbeat.Token);
+            var renewing = JobLeaseRenewal.RunAsync(
+                _ledger, lease, startedAt + LeaseLength, HeartbeatInterval, LeaseLength, _time,
+                (trouble, error) => LogLeaseTrouble(lease, trouble, error), leaseLost, heartbeat.Token);
 
             JobOutcome? result = null;
             Exception? thrown = null;
@@ -316,45 +319,26 @@ public sealed class JobScheduler : BackgroundService
 
     private static TaskCompletionSource NewWake() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    /// <summary>
-    /// Extends the lease every <see cref="HeartbeatInterval"/> until <paramref name="ct"/> ends it.
-    /// A failed extension is retried at the next beat; only the ledger answering that the lease is no
-    /// longer held stops it, and that cancels the run through <paramref name="leaseLost"/>. Never throws.
-    /// </summary>
-    private async Task RenewLeaseAsync(JobLease lease, CancellationTokenSource leaseLost, CancellationToken ct)
+    private void LogLeaseTrouble(JobLease lease, HoldTrouble trouble, Exception? error)
     {
-        while (!ct.IsCancellationRequested)
+        switch (trouble)
         {
-            try
-            {
-                await Task.Delay(HeartbeatInterval, _time, ct);
-                if (await _ledger.ExtendLeaseAsync(lease, _time.GetUtcNow() + LeaseLength, ct))
-                    continue;
-            }
-            // After the run ends a fault is expected and not worth a warning; the clause below returns quietly.
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-            {
-                _logger.LogWarning(ex, "Could not renew the lease of scheduled job {Job}; retrying at the next beat", lease.Job);
-                continue;
-            }
-            catch (Exception)
-            {
-                return;
-            }
-
-            _logger.LogWarning(
-                "Scheduled job {Job} lost its lease on row {RowId}; the run is cancelled and records nothing",
-                lease.Job, lease.Id);
-            try
-            {
-                await leaseLost.CancelAsync();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "A cancellation callback of scheduled job {Job} threw", lease.Job);
-            }
-
-            return;
+            case HoldTrouble.Retrying:
+                _logger.LogWarning(error, "Could not renew the lease of scheduled job {Job}; retrying at the next beat", lease.Job);
+                break;
+            case HoldTrouble.CancellationFailed:
+                _logger.LogWarning(error, "A cancellation callback of scheduled job {Job} threw", lease.Job);
+                break;
+            case HoldTrouble.Broken:
+                _logger.LogError(
+                    error, "Could not renew the lease of scheduled job {Job} on row {RowId}; the run is cancelled and records nothing",
+                    lease.Job, lease.Id);
+                break;
+            default:
+                _logger.LogWarning(
+                    error, "Scheduled job {Job} lost its lease on row {RowId} ({Trouble}); the run is cancelled and records nothing",
+                    lease.Job, lease.Id, trouble);
+                break;
         }
     }
 }

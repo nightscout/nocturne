@@ -596,9 +596,7 @@ public class EntriesController : ControllerBase
         // Materialize dateString from mills if the client didn't send one
         if (string.IsNullOrEmpty(entry.DateString) && entry.Mills > 0)
         {
-            entry.DateString = DateTimeOffset
-                .FromUnixTimeMilliseconds(entry.Mills)
-                .ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+            entry.DateString = IsoTimestamp.Format(DateTimeOffset.FromUnixTimeMilliseconds(entry.Mills));
         }
 
         // Default type to "sgv" if not specified

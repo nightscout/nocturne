@@ -205,7 +205,7 @@ public class StatusService : IStatusService
                 var publicAccess = await _publicAccessCacheService.GetPublicAccessAsync(publicTenantId.Value);
                 anonymousReadAccess = publicAccess is not null && GrantsReadAccess(publicAccess.EffectivePermissions);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (StoreFailure.Is(ex))
             {
                 // Resolving public access must not break the status endpoint. Fail safe: report no
                 // anonymous access so the web app requires sign-in rather than over-exposing.
@@ -290,7 +290,7 @@ public class StatusService : IStatusService
             var commitHash = ReadCommitFromGitDirectory(gitDirectory);
             return string.IsNullOrWhiteSpace(commitHash) ? "nocturne-dev" : commitHash;
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             return "nocturne-dev";
         }
@@ -725,22 +725,18 @@ public class StatusService : IStatusService
     /// <summary>
     /// Get the PostgreSQL server version string, read once per process
     /// </summary>
+    /// <remarks>
+    /// A failed read throws and caches nothing, so the v3 status and version answer 500 as Nightscout does
+    /// when its storage version cannot be read.
+    /// </remarks>
     private async Task<string> GetPostgresVersionAsync()
     {
         if (_postgresVersion is { } cached)
             return cached;
 
-        try
-        {
-            await using var ctx = await _dbContextFactory.CreatePlatformAsync();
-            await ctx.Database.OpenConnectionAsync();
-            return _postgresVersion = ctx.Database.GetDbConnection().ServerVersion;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to retrieve PostgreSQL version");
-            return "unknown";
-        }
+        await using var ctx = await _dbContextFactory.CreatePlatformAsync();
+        await ctx.Database.OpenConnectionAsync();
+        return _postgresVersion = ctx.Database.GetDbConnection().ServerVersion;
     }
 
     /// <summary>
