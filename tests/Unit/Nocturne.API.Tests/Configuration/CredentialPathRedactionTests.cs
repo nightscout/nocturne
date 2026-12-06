@@ -251,6 +251,17 @@ public partial class CredentialPathRedactionTests : IClassFixture<CredentialPath
     }
 
     [Theory]
+    [InlineData("/api/v4/clockfaces/8f14e45f-ceea-4a7a-9d6b-7f3b2f0c1a11", "/api/v4/clockfaces/{id}")]
+    [InlineData("/api/v4/clockfaces/8f14e45f-ceea-4a7a-9d6b-7f3b2f0c1a11/glucose", "/api/v4/clockfaces/{id}/glucose")]
+    public void ConstrainedRouteParameter_IsRedactedByItsName(string input, string expected)
+    {
+        var redactor = _factory.Services.GetRequiredService<CredentialPathRedactor>();
+
+        redactor.TryRedact(input, out var redacted).Should().BeTrue();
+        redacted.Should().Be(expected);
+    }
+
+    [Theory]
     [InlineData("/api/v2//authorization/request/sample", "/api/v2//authorization/request/{accessToken}")]
     [InlineData("/api/v2/authorization/request//sample", "/api/v2/authorization/request//{accessToken}")]
     [InlineData("//api/v2/authorization/request/sample", "//api/v2/authorization/request/{accessToken}")]
