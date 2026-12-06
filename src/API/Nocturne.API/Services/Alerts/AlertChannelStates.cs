@@ -102,7 +102,8 @@ public sealed class AlertChannelStates
             case ChannelDestinationMode.Member or ChannelDestinationMode.LinkedIdentity
                 when _receivers is null && !ChannelDestinations.IsTypedIn(channel.ChannelType, channel.RecipientSubjectId):
                 return new(AlertChannelState.NoRecipient, null,
-                    "Not sent: the members of this site could not be read");
+                    "Not sent: the members of this site could not be read")
+                { Unknown = true };
 
             case ChannelDestinationMode.Member:
                 if (!Guid.TryParse(channel.Destination, out var named))
@@ -156,4 +157,10 @@ public sealed record AlertChannelVerdict(AlertChannelState State, Guid? MemberSu
     /// WhatsApp number that a member has since linked is judged by the link, and this is false.
     /// </summary>
     public bool TypedIn { get; init; }
+
+    /// <summary>
+    /// Whether the channel was not judged, as it goes to a member and the members could not be read
+    /// (<see cref="AlertChannelStates.Unread"/>): it is not sent, but it is not known to have stopped.
+    /// </summary>
+    public bool Unknown { get; init; }
 }

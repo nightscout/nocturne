@@ -10,8 +10,10 @@ using Nocturne.API.Tests.Services.BackgroundServices;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -323,6 +325,8 @@ public class AlertOrchestratorConditionIssueTests
             var notice = new UnevaluableRuleNotice(
                 NoticeRows.Object,
                 Mock.Of<IAlertRuleRepository>(),
+                Mock.Of<ITenantMembershipRepository>(),
+                Mock.Of<INocturneDbContextFactory>(),
                 tenant,
                 Delivery.Object,
                 enricher.Object,

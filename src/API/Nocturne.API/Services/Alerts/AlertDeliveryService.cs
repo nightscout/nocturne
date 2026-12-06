@@ -26,8 +26,9 @@ namespace Nocturne.API.Services.Alerts;
 /// any channel, for an instance under <see cref="AlertSnooze"/>, or whose excursion is silent
 /// (docs/alerts/engine-semantics.md §6.5.6). A send goes at the level of the instance's latest
 /// re-notification, 0 before the first (docs/alerts/engine-semantics.md §6.5.7), to the channels
-/// whose <see cref="AlertRuleChannelSnapshot.FromLevel"/> is at or below it, and its payload carries
-/// that level and the re-notification's cause; a notice goes to every channel. Real-time
+/// whose <see cref="AlertRuleChannelSnapshot.FromLevel"/> is at or below the level
+/// <see cref="AlertSendLevel.SentAt"/> picks, and its payload carries the send's own level and the
+/// re-notification's cause; a notice goes to every channel. Real-time
 /// <see cref="ISignalRBroadcastService"/> notifications and the <see cref="IEngineAlarmRelay"/> alarm
 /// are sent alongside channel deliveries, whatever the channels.
 /// </remarks>
@@ -120,21 +121,27 @@ internal sealed class AlertDeliveryService(
                 .ToListAsync(ct)
             : [];
 
+        var states = await StatesAsync(channels, ct);
         var notice = payload.Kind.IsNotice();
         var configured = channels.Count;
+        var level = 0;
+        var sentAt = 0;
         if (notice)
-            channels = [.. channels.Where(c => c.ChannelType != ChannelType.DeviceAction)];
-        else if (instance?.RenotifiedAt is not null)
-        {
-            payload = payload with
-            {
-                Level = instance.RenotifyLevel,
-                Cause = AlertRenotifyCauses.FromStored(instance.RenotifyCause),
-            };
-            channels = AtLevel(channels, payload.Level);
-        }
+            channels = AlertSendLevel.NoticeChannels(channels);
         else
-            channels = AtLevel(channels, 0);
+        {
+            if (instance?.RenotifiedAt is not null)
+            {
+                payload = payload with
+                {
+                    Level = instance.RenotifyLevel,
+                    Cause = AlertRenotifyCauses.FromStored(instance.RenotifyCause),
+                };
+                level = payload.Level;
+            }
+            sentAt = AlertSendLevel.SentAt(channels, level, states);
+            channels = [.. channels.Where(c => c.FromLevel <= sentAt)];
+        }
 
         var muted = channels.Count == 0
             ? null
@@ -147,6 +154,11 @@ internal sealed class AlertDeliveryService(
             .ToList();
         if (earlier.Count > 0 && owed.Count == 0)
             return;
+
+        if (sentAt != level)
+            logger.LogWarning(
+                "Alert instance {InstanceId} has no channel at level {Level} or below that sends; sent to the channels at level {SentAt}",
+                alertInstanceId, level, sentAt);
 
         // Every fire emits the alert_dispatch broadcast so SignalR-connected web clients render
         // the toast even when there are zero configured channels (the user explicitly opted
@@ -168,12 +180,15 @@ internal sealed class AlertDeliveryService(
             if (configured > 0)
                 anchor.LastError = payload.Kind switch
                 {
-                    _ when !notice => $"No channel of the rule starts at level {payload.Level} or below",
+                    _ when !notice =>
+                        $"No channel of the rule starts at level {level} or below, and no channel above it sends",
                     _ when payload.Kind.IsHeld() => "No channel of the rule carries a notice that it has waited for usable data",
                     AlertPayloadKind.PartlyUnevaluable =>
                         "No channel of the rule carries a notice that its auto-resolve or smart-snooze conditions cannot be evaluated",
                     AlertPayloadKind.RepeatUnevaluable =>
                         "No channel of the rule carries a notice that its repeat settings cannot be evaluated",
+                    AlertPayloadKind.NoLevelZeroChannel =>
+                        "No channel of the rule carries a notice that no level 0 channel sends",
                     _ => "No channel of the rule carries a notice that it cannot be evaluated",
                 };
             db.AlertDeliveries.Add(anchor);
@@ -202,14 +217,9 @@ internal sealed class AlertDeliveryService(
         }
         await db.SaveChangesAsync(ct);
 
-        var states = await StatesAsync(channels, ct);
-
         foreach (var (delivery, channel) in deliveries)
             await DispatchIsolatedAsync(delivery, channel, states, payload, DispatchKind.Send, ct);
     }
-
-    private static IReadOnlyList<AlertRuleChannelSnapshot> AtLevel(IReadOnlyList<AlertRuleChannelSnapshot> channels, int level) =>
-        [.. channels.Where(c => c.FromLevel <= level)];
 
     private enum DispatchKind { Send, TestFire, DryRun }
 
