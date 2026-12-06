@@ -713,6 +713,60 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
     }
 
     [Fact]
+    public async Task Removing_a_direct_reason_beside_an_ending_teams_stops_at_once_a_number_the_person_typed_and_linked()
+    {
+        var s = await SeedAsync("remove-typed-linked-kept");
+        var teamEnds = Now.UtcDateTime.AddDays(20);
+        await TenantService(Contexts(s.Tenant, s.Manager)).AddMemberAsync(s.Tenant, s.Person, [s.ViewerRole]);
+        await TeamReasonAsync(s.Tenant, s.Person, s.CaretakerRole, "Clinic", endsAt: teamEnds);
+        var number = $"614{Random.Shared.Next(10_000_000, 99_999_999)}";
+        var channel = Guid.CreateVersion7();
+        await using (var db = Context(s.Tenant, null))
+        {
+            var rule = new AlertRuleEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = s.Tenant,
+                Name = "Urgent low",
+                ConditionType = AlertConditionType.Threshold,
+                ConditionParams = """{"schema_version":2,"operator":"<","value":55}""",
+                IsEnabled = true,
+            };
+            db.AlertRules.Add(rule);
+            db.AlertRuleChannels.Add(new AlertRuleChannelEntity
+            {
+                Id = channel,
+                TenantId = s.Tenant,
+                AlertRuleId = rule.Id,
+                ChannelType = ChannelType.WhatsAppDm,
+                Destination = $"+{number}",
+                AddedBySubjectId = s.Person,
+            });
+            db.ChatIdentityDirectory.Add(new ChatIdentityDirectoryEntry
+            {
+                Id = Guid.CreateVersion7(),
+                Platform = "whatsapp",
+                PlatformUserId = number,
+                TenantId = s.Tenant,
+                NocturneUserId = s.Person,
+                Label = "home",
+                DisplayName = "home",
+                IsDefault = true,
+                IsActive = true,
+                CreatedAt = Now.UtcDateTime,
+            });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        (await TenantService(Contexts(s.Tenant, s.Manager)).RemoveMemberAsync(s.Tenant, s.Person)).Ok.Should().BeTrue();
+
+        (await AccessEndAsync(s)).Should().Be(teamEnds);
+        await using var read = Context(s.Tenant, null);
+        (await read.AlertRuleChannels.AsNoTracking().SingleAsync(c => c.Id == channel, Ct)).StopsAt.Should().Be(
+            Now.UtcDateTime, "the link the number was judged by went with the direct reason, and the cap at the team's end only lowers");
+    }
+
+    [Fact]
     public async Task Removing_a_direct_reason_with_an_end_beside_a_later_teams_lets_what_the_person_made_last_to_the_teams_end()
     {
         var s = await SeedAsync("remove-ended-direct-kept");
