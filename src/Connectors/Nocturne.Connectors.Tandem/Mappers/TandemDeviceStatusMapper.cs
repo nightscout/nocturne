@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Tandem.Configurations;
@@ -40,12 +39,12 @@ public sealed class TandemDeviceStatusMapper(ILogger logger, TandemPumpClock clo
             Id = LegacyIds.Of("devicestatus", pump, TandemMapHelpers.EventKey(latest)),
             Device = TandemMapHelpers.Source,
             Mills = utc.ToMills(),
-            CreatedAt = utc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
+            CreatedAt = IsoTimestamp.Format(utc),
             UtcOffset = utcOffset,
             Pump = new PumpStatus
             {
                 Manufacturer = "Tandem",
-                Clock = utc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
+                Clock = IsoTimestamp.Format(utc),
                 Battery = new PumpBattery
                 {
                     Percent = (int)Math.Round(100 * batteryPercent),

@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -498,7 +497,7 @@ public class PropertiesService : IPropertiesService
 
         var decayedBy = cobResult.DecayedBy ?? 0;
         detail["decayedBy"] = decayedBy > 0
-            ? DateTimeOffset.FromUnixTimeMilliseconds(decayedBy).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)
+            ? IsoTimestamp.Format(DateTimeOffset.FromUnixTimeMilliseconds(decayedBy))
             : 0;
         detail["isDecaying"] = isDecaying;
         detail["carbs_hr"] = cobResult.CarbsHr ?? carbsHr;

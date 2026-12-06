@@ -1985,7 +1985,7 @@ internal class MigrationJob
         BackwardTimePager.CreatedAtOffsetEnvelope,
         // Millisecond precision sorts at or below both spellings of its instant ("...:00.000Z" and
         // "...:00Z") in a source that compares created_at as a string.
-        from => $"&find[created_at][$gte]={from.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture)}",
+        from => $"&find[created_at][$gte]={IsoTimestamp.Format(from.ToUniversalTime())}",
         // A value that will not parse is kept: a crawl never drops records it cannot date.
         (d, window) => !UploaderTimestamp.TryParse(d.CreatedAt, out var at) || window.Holds(at.UtcDateTime),
         page => page
@@ -2588,8 +2588,7 @@ internal class MigrationJob
             value.AsBsonDocument.Select(e => KeyValuePair.Create(e.Name, ToJsonNode(e.Value)))),
         BsonType.Array => new System.Text.Json.Nodes.JsonArray([.. value.AsBsonArray.Select(ToJsonNode)]),
         BsonType.ObjectId => value.AsObjectId.ToString(),
-        BsonType.DateTime => value.ToUniversalTime().ToString(
-            "yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture),
+        BsonType.DateTime => IsoTimestamp.Format(value.ToUniversalTime()),
         BsonType.String => value.AsString,
         BsonType.Boolean => value.AsBoolean,
         BsonType.Int32 => value.AsInt32,

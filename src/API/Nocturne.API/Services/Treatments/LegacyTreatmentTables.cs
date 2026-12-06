@@ -1,5 +1,4 @@
 using Nocturne.Core.Constants;
-using System.Globalization;
 using System.Linq.Expressions;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -1107,8 +1106,7 @@ internal static class LegacyTreatmentTables
     /// and profile switches with no <c>timestamp</c> and reads that field as a number.
     /// </summary>
     private static string NightscoutKitTimestamp(DateTime start) =>
-        DateTime.SpecifyKind(start, DateTimeKind.Utc)
-            .ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+        IsoTimestamp.Format(DateTime.SpecifyKind(start, DateTimeKind.Utc));
 
     /// <summary>Metadata key for a span treatment's <c>notes</c>.</summary>
     internal const string NotesKey = "notes";

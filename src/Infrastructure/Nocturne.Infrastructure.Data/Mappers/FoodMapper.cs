@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Common;
@@ -64,7 +63,7 @@ public static class FoodMapper
             Position = entity.Position,
             DataSource = entity.ExternalSource,
             // Map SysCreatedAt to created_at for Nightscout parity
-            CreatedAt = entity.SysCreatedAt.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
+            CreatedAt = IsoTimestamp.Format(entity.SysCreatedAt),
             SrvModified = entity.SysUpdatedAt.ToMills(),
             SrvCreated = entity.SysCreatedAt.ToMills(),
         };

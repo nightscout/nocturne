@@ -454,8 +454,8 @@ public class TreatmentsController : ControllerBase
     }
 
     /// <summary>
-    /// Stores each document, replacing the stored treatment at its <c>created_at</c> with its
-    /// <c>eventType</c> when it carries no identity, as Nightscout's upsert does.
+    /// Stores each document, replacing the stored treatment its <see cref="TreatmentFallbackKey"/>
+    /// matches when it carries no identity, as Nightscout's upsert does.
     /// </summary>
     /// <remarks>
     /// Documents with an identity are written in runs, so a replaced treatment is stored before a later
@@ -505,8 +505,8 @@ public class TreatmentsController : ControllerBase
     }
 
     /// <summary>
-    /// The stored treatment a document without an identity replaces: the one at its <c>created_at</c>
-    /// with its <c>eventType</c>, which Nightscout's upsert matches.
+    /// The stored treatment a document without an identity replaces: the one its
+    /// <see cref="TreatmentFallbackKey"/> matches, which Nightscout's upsert matches.
     /// </summary>
     private async Task<string?> SameEventIdAsync(Treatment treatment, CancellationToken cancellationToken) =>
         // NIGHTSCOUT-COMPAT: Nightscout replaces that document with one sent with isValid: false,

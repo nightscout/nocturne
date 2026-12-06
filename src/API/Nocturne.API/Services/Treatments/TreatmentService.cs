@@ -139,7 +139,7 @@ internal class TreatmentService : ITreatmentService
 
         return (await _store.GetByRangeAsync(treatment.Mills, treatment.Mills, cancellationToken))
             .FirstOrDefault(stored => !string.IsNullOrEmpty(stored.Id)
-                && string.Equals(stored.EventType, treatment.EventType, StringComparison.Ordinal))
+                && TreatmentFallbackKey.Matches(treatment, stored, withAmounts: true))
             ?.Id;
     }
 
