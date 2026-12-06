@@ -130,6 +130,12 @@ vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
 
 import Agp from "./+page.svelte";
 
+vi.mock("#lib/stores/realtime-store.svelte.js", async (importOriginal) =>
+  (await import("#lib/test-stubs/tenant-thresholds.js")).withGlucoseCeiling(
+    await importOriginal()
+  )
+);
+
 const USER = {
   subjectId: "0193b6a0-0000-7000-8000-0000000000c1",
   name: "Reader",

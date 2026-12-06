@@ -60,9 +60,10 @@ public class PatientInsulin
 
     /// <summary>
     /// Identifier in the <see cref="InsulinCatalog"/> (e.g., "humalog", "fiasp").
-    /// Null for custom insulins not present in the catalog.
+    /// Null for custom insulins not present in the catalog; an empty value is stored as null, so the
+    /// formulation match never looks for an id of "".
     /// </summary>
-    public string? FormulationId { get; set; }
+    public string? FormulationId { get; set => field = string.IsNullOrEmpty(value) ? null : value; }
 
     /// <summary>
     /// Duration of Insulin Action in hours; 0 when it is not set.

@@ -1,7 +1,18 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import DayGlucoseProfile from "./DayGlucoseProfile.svelte";
+
+vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
+	const { resolveChartThresholds } = await import("@nocturne/charts/core");
+	return {
+		tenantChartThresholds: () => ({
+			get current() {
+				return resolveChartThresholds({ glucoseYMax: 400 });
+			},
+		}),
+	};
+});
 
 const hour = 3_600_000;
 const start = 1792879200000;

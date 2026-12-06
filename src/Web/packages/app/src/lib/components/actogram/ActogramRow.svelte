@@ -4,10 +4,7 @@
   import { scaleTime } from "d3-scale";
   import { timeScale } from "#lib/components/charts/scale-guards.js";
   import { curveMonotoneX } from "d3";
-  import {
-    FALLBACK_GLUCOSE_Y_MAX,
-    type ChartThresholds,
-  } from "@nocturne/charts/core";
+  import type { ChartThresholds } from "@nocturne/charts/core";
   import { bg, bgLabel, time } from "#lib/utils/formatting.js";
   import { dashClass } from "@nocturne/charts/core";
   import {
@@ -39,6 +36,8 @@
   let { day, data, bgData, thresholds, height, row, tooltipValue }: Props =
     $props();
 
+  const glucoseYMax = $derived(thresholds?.glucoseYMax ?? null);
+
   // X domain: 0–48 hours from day start; the dimmed half starts where the served day ends.
   const dayStart = $derived(new Date(day.startMills));
   const xDomainEnd = $derived(
@@ -66,7 +65,7 @@
     y="sgv"
     xScale={scaleTime()}
     xDomain={[dayStart, xDomainEnd]}
-    yDomain={[0, thresholds?.glucoseYMax ?? FALLBACK_GLUCOSE_Y_MAX]}
+    yDomain={glucoseYMax === null ? undefined : [0, glucoseYMax]}
     padding={{ left: 0, top: 0, bottom: 0, right: 0 }}
     tooltipContext={{ mode: "manual" }}
   >
@@ -83,7 +82,7 @@
         {@render row(rowContext)}
 
         <!-- BG overlay line (middle layer) -->
-        {#if bgChartData.length > 1 && thresholds}
+        {#if bgChartData.length > 1 && thresholds && glucoseYMax !== null}
           {@const target = resolveTargetRange(thresholds)}
           <!-- The dots' range colour is lost in black and white; these limits carry it instead. -->
           {#each target ? [target.low, target.high] : [] as limit, index (index)}

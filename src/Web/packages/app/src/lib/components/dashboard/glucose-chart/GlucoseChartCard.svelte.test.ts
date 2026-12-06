@@ -9,6 +9,7 @@ vi.mock("#lib/api/chart-data.remote.js", () => ({
       maxIob: 0,
       minIob: 0,
       maxCob: 0,
+      thresholds: { glucoseYMax: 300 },
     })
   ),
 }));

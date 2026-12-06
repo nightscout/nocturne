@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { paddedAxisMax } from "@nocturne/charts/core";
 
 const start = new Date("2026-09-01T00:00:00Z");
 const end = new Date("2026-09-01T06:00:00Z");
@@ -49,15 +50,26 @@ describe("Hypnogram basal lane", () => {
     basal = undefined;
   });
 
-  it.each([
-    [2, 12],
-    [4, 6],
-  ])(
-    "draws the delivered rate against the server's maximum, %s U/h",
-    async (maxBasalRate, height) => {
-      expect(await deliveredHeight(maxBasalRate)).toBeCloseTo(height);
+  it.each([2, 4])(
+    "draws the delivered rate against the server's maximum, %s U/h, with headroom over it",
+    async (maxBasalRate) => {
+      const laneDepth = 24;
+
+      expect(await deliveredHeight(maxBasalRate)).toBeCloseTo(
+        laneDepth / paddedAxisMax(0, maxBasalRate)!
+      );
     }
   );
+
+  it("draws no basal lane for the empty range a reader without treatments.read is sent", async () => {
+    basal = basalOf(0);
+    render(Hypnogram, { stages: [], startTime: start, endTime: end });
+
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await expect
+      .element(page.getByText("Basal", { exact: true }))
+      .not.toBeInTheDocument();
+  });
 
   it("draws no basal lane before the server has answered", async () => {
     basal = undefined;

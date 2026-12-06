@@ -1,11 +1,17 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DayOfWeek, LoopAnalysisSeries, TimeZoneUnavailableReason } from "#lib/api/index.js";
 import EventResponseBody from "./EventResponseBody.svelte";
 import { eventResponse, TREATMENT_SERIES } from "./event-response.test-fixtures";
 import { time } from "#lib/utils/formatting.js";
 import { atMinute } from "./daily-profile-view";
+
+vi.mock("#lib/stores/realtime-store.svelte.js", async (importOriginal) =>
+  (await import("#lib/test-stubs/tenant-thresholds.js")).withGlucoseCeiling(
+    await importOriginal()
+  )
+);
 
 const PANELS = [
   "Glucose change from the event",

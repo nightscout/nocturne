@@ -49,11 +49,18 @@ public static partial class InsulinCatalog
         new() { Id = CustomId, Name = "Custom", Category = InsulinCategory.RapidActing, DefaultDia = 4.0, DefaultPeak = 75, Curve = "rapid-acting", Concentration = 100 },
     ];
 
+    private static readonly IReadOnlyList<InsulinFormulation> _named = [.. _formulations.Where(f => f.Id != CustomId)];
+
     /// <summary>
     /// Returns all known insulin formulations across all categories.
     /// </summary>
     /// <returns>A read-only list of all <see cref="InsulinFormulation"/> records.</returns>
     public static IReadOnlyList<InsulinFormulation> GetAll() => _formulations;
+
+    /// <summary>
+    /// The formulations a person can pick: every entry but <see cref="CustomId"/>, which names none.
+    /// </summary>
+    public static IReadOnlyList<InsulinFormulation> GetNamed() => _named;
 
     /// <summary>
     /// Looks up an insulin formulation by its unique identifier.
@@ -64,12 +71,12 @@ public static partial class InsulinCatalog
         _formulations.FirstOrDefault(f => f.Id == id);
 
     /// <summary>
-    /// Returns all formulations that belong to the specified <see cref="InsulinCategory"/>.
+    /// Returns the pickable formulations (see <see cref="GetNamed"/>) that belong to the specified <see cref="InsulinCategory"/>.
     /// </summary>
     /// <param name="category">The pharmacokinetic category to filter by.</param>
     /// <returns>A read-only list of <see cref="InsulinFormulation"/> records in the given category.</returns>
     public static IReadOnlyList<InsulinFormulation> GetByCategory(InsulinCategory category) =>
-        _formulations.Where(f => f.Category == category).ToList();
+        _named.Where(f => f.Category == category).ToList();
 
     /// <summary>
     /// The formulation a free-text insulin name ("Tresiba®U100", "NovoLog®", "Basaglar KwikPen")

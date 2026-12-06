@@ -59,7 +59,7 @@
     changes: ProfileChange[];
     selectedChange: number | null;
     hidden: ReadonlySet<LaneGroup>;
-    thresholds: GlucoseThresholds & { glucoseYMax: number };
+    thresholds: GlucoseThresholds & { glucoseYMax: number | null };
     onSelectChange?: (mills: number) => void;
   }
 
@@ -160,7 +160,12 @@
 
   /** Wide enough for the readings and the high threshold, so the trace fills the lane. */
   const glucoseMax = $derived(
-    Math.min(thresholds.glucoseYMax, Math.max(thresholds.high * 1.4, ...trace.map((p) => p.high * 1.05)))
+    thresholds.glucoseYMax === null
+      ? null
+      : Math.min(
+          thresholds.glucoseYMax,
+          Math.max(thresholds.high * 1.4, ...trace.map((p) => p.high * 1.05))
+        )
   );
 
   const hasProfile = $derived(
@@ -381,7 +386,7 @@
     {/if}
 
     {#if !hidden.has("glucose") && glucose !== null}
-      {#if trace.length > 1}
+      {#if trace.length > 1 && glucoseMax !== null}
         <TimelineLane
           label="Glucose"
           unit={bgLabel()}
@@ -401,7 +406,7 @@
           lines={[{ key: "average", points: trace, class: "stroke-glucose-in-range stroke-2" }]}
           axisFormat={(v) => String(bg(v))}
         />
-      {:else}
+      {:else if trace.length <= 1}
         <p class="border-t border-border py-3 text-sm text-muted-foreground">
           No glucose readings in this time.
         </p>
