@@ -115,6 +115,7 @@ public class DeviceStatus : ProcessableDocumentBase
     /// <see cref="UploaderStatus.Battery"/> when the status carries no flattened value.
     /// </summary>
     [JsonPropertyName("uploaderBattery")]
+    [JsonConverter(typeof(FlexibleNullableIntConverter))]
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public int? UploaderBattery
     {
@@ -139,6 +140,7 @@ public class DeviceStatus : ProcessableDocumentBase
     public bool? IsCharging { get; set; }
 
     [JsonPropertyName("uploader")]
+    [JsonConverter(typeof(UploaderStatusConverter))]
     public UploaderStatus? Uploader
     {
         get => _uploader;
@@ -236,6 +238,13 @@ public class UploaderStatus
 
     [JsonPropertyName("type")]
     public string? Type { get; set; }
+
+    /// <summary>
+    /// Whether the uploader was sent as a bare string, which <see cref="Name"/> holds and which
+    /// <see cref="Serializers.UploaderStatusConverter"/> writes back as sent.
+    /// </summary>
+    [JsonIgnore]
+    public bool SentAsName { get; set; }
 
     /// <summary>
     /// Keys the uploader sends beyond the typed ones, e.g. the readings xDrip+ reports for a
