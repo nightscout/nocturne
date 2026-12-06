@@ -58,6 +58,13 @@ public interface IUploaderSnapshotRepository : ILegacyKeyedRepository<UploaderSn
     Task<UploaderSnapshot?> GetLatestAsync(DateTime? asOf, CancellationToken ct = default);
 
     /// <summary>
+    /// Returns the newest <see cref="UploaderSnapshot"/> at or after <paramref name="from"/> whose legacy
+    /// status carried an <c>uploader</c> object (<see cref="UploaderSnapshot.HasUploaderBlock"/>), or
+    /// <c>null</c> if none does.
+    /// </summary>
+    Task<UploaderSnapshot?> GetLatestWithUploaderBlockAsync(DateTime from, CancellationToken ct = default);
+
+    /// <summary>
     /// Returns the most recent <see cref="UploaderSnapshot"/> of one <see cref="UploaderSnapshot.Type"/>,
     /// however old, or <c>null</c> if none exists.
     /// </summary>

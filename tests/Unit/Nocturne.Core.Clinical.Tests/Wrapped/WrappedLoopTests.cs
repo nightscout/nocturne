@@ -1,0 +1,184 @@
+using Nocturne.Core.Clinical.LoopAnalysis;
+using Nocturne.Core.Clinical.Wrapped;
+using Nocturne.Core.Models.V4;
+using static Nocturne.Core.Clinical.Tests.Wrapped.WrappedTherapyFixtures;
+
+namespace Nocturne.Core.Clinical.Tests.Wrapped;
+
+public class WrappedLoopTests
+{
+    [Fact]
+    public void The_insulin_runs_each_temp_by_its_origin_and_fills_a_short_gap_with_the_rate_the_temp_before_replaced()
+    {
+        var insulin = WrappedInsulin.Build(
+        [
+            Temp(At(0, 0), At(0, 1), 2.0),
+            Temp(At(0, 2), At(0, 3), 0.5, origin: TempBasalOrigin.Manual),
+            Temp(At(0, 3), At(0, 4), 0, origin: TempBasalOrigin.Suspended),
+            Temp(At(0, 9), At(0, 10), 1.0),
+        ], [], At(1, 0));
+
+        insulin.Over(At(0, 0), At(0, 1)).AlgorithmTemp.Should().BeApproximately(1, 1e-9);
+        var gap = insulin.Over(At(0, 1), At(0, 2));
+        (gap.Total, gap.CoveredMs).Should().Be((0.0, Hour), "the hour between two temps runs the schedule the first replaced");
+        insulin.Over(At(0, 2), At(0, 3)).ManualTemp.Should().BeApproximately(-0.5, 1e-9);
+        insulin.Over(At(0, 3), At(0, 4)).Suspend.Should().BeApproximately(-1, 1e-9);
+        insulin.Over(At(0, 4), At(0, 9)).CoveredMs.Should().Be(0, "five hours without a record are not taken to run the schedule");
+    }
+
+    private static readonly long From = At(0, 0);
+    private static readonly long To = At(3, 0);
+    private static readonly long RiseAt = At(1, 12);
+
+    /// <summary>Flat at 110, then from <see cref="RiseAt"/> a climb of 3 mg/dL a minute to 200.</summary>
+    private static List<GlucoseSample> Rise() =>
+    [
+        .. Readings(From, To, m => From + m * Minute <= RiseAt ? 110 : Math.Min(200, 110 + 3.0 * (From + m * Minute - RiseAt) / Minute)),
+    ];
+
+    /// <summary>An hour-long neutral algorithm temp every hour of the first two days, one stored twice.</summary>
+    private static List<TempBasal> LoopTemps() =>
+    [
+        .. Enumerable.Range(0, 48).Select(h => Temp(From + h * Hour, From + (h + 1) * Hour, 1.0)),
+        Temp(From + 5 * Hour, From + 6 * Hour, 1.0),
+        Temp(At(2, 6), At(2, 7), 0.5, origin: TempBasalOrigin.Manual),
+    ];
+
+    [Fact]
+    public void Loop_changes_are_the_algorithms_temps_once_per_start_and_its_boluses_and_a_rise_it_met_is_counted()
+    {
+        var temps = LoopTemps();
+        var doses = new[] { Automatic(RiseAt + 10 * Minute, 1.0), Manual(At(0, 8), 4) };
+
+        var result = WrappedLoop.Loop(temps, WrappedInsulin.Build(temps, doses, To), Rise(), [], From, To);
+
+        result.Should().Be(new WrappedLoopResult(49, 1));
+    }
+
+    [Fact]
+    public void A_rise_a_carb_entry_announced_is_not_unannounced()
+    {
+        var temps = LoopTemps();
+        var doses = new[] { Automatic(RiseAt + 10 * Minute, 1.0) };
+
+        var result = WrappedLoop.Loop(temps, WrappedInsulin.Build(temps, doses, To), Rise(), [Carbs(RiseAt, 40)], From, To);
+
+        result!.Unannounced.Should().Be(0);
+    }
+
+    [Fact]
+    public void Without_an_algorithm_temp_or_an_automatic_bolus_there_is_no_loop()
+    {
+        var temps = new[] { Temp(At(0, 6), At(0, 7), 0.5, origin: TempBasalOrigin.Manual) };
+        var doses = new[] { Manual(At(0, 8), 4) };
+
+        WrappedLoop.Loop(temps, WrappedInsulin.Build(temps, doses, To), Rise(), [], From, To).Should().BeNull();
+    }
+
+    /// <summary>Each day: the algorithm at 2 U/h from 00:00 to 06:00, the schedule at 1 U/h to 18:00, an automatic 1 U at 09:00 and a manual 5 U at 12:00.</summary>
+    private static NetInsulinAboveSchedule SharedDays(int days, int shiftHours = 0)
+    {
+        var temps = new List<TempBasal>();
+        var doses = new List<InsulinDose>();
+        for (var d = 0; d < days; d++)
+        {
+            temps.Add(Temp(At(d, 0) + shiftHours * Hour, At(d, 6) + shiftHours * Hour, 2.0));
+            temps.Add(Temp(At(d, 6) + shiftHours * Hour, At(d, 18) + shiftHours * Hour, 1.0, origin: TempBasalOrigin.Scheduled));
+            doses.Add(Automatic(At(d, 9) + shiftHours * Hour, 1));
+            doses.Add(Manual(At(d, 12) + shiftHours * Hour, 5));
+        }
+        return WrappedInsulin.Build(temps, doses, At(days, 0) + shiftHours * Hour);
+    }
+
+    [Fact]
+    public void Shared_work_splits_each_local_hours_insulin_between_the_loop_and_the_person()
+    {
+        var result = WrappedLoop.SharedWork(SharedDays(2), TimeZoneInfo.Utc, At(0, 0), At(2, 0))!;
+
+        result.NightLoopPercent.Should().Be(100);
+        result.DayYouPercent.Should().Be(94, "of 16 U from 08:00 to 21:00 a day, the loop gave the 1 U at 09:00");
+        result.HourlyLoopShare.Should().HaveCount(24);
+        result.HourlyLoopShare[0].Should().Be(100);
+        result.HourlyLoopShare[9].Should().Be(50);
+        result.HourlyLoopShare[12].Should().Be(0);
+        result.HourlyLoopShare[18].Should().BeNull("nothing was delivered from 18:00");
+        result.HourlyLoopShare[23].Should().BeNull();
+    }
+
+    [Fact]
+    public void Shared_work_reads_hours_on_the_local_clock()
+    {
+        var zone = TimeZoneInfo.CreateCustomTimeZone("Test+10", TimeSpan.FromHours(10), "Test+10", "Test+10");
+
+        var result = WrappedLoop.SharedWork(SharedDays(2, shiftHours: -10), zone, At(0, 0) - 10 * Hour, At(2, 0) - 10 * Hour)!;
+
+        result.HourlyLoopShare[0].Should().Be(100, "local midnight is 14:00 UTC");
+        result.HourlyLoopShare[14].Should().Be(0);
+        result.HourlyLoopShare[18].Should().BeNull();
+        result.DayYouPercent.Should().Be(94);
+    }
+
+    [Fact]
+    public void Shared_work_needs_insulin_from_the_loop()
+    {
+        var insulin = WrappedInsulin.Build(
+            [Temp(At(0, 0), At(1, 0), 1.0, origin: TempBasalOrigin.Scheduled)], [Manual(At(0, 12), 5)], At(1, 0));
+
+        WrappedLoop.SharedWork(insulin, TimeZoneInfo.Utc, At(0, 0), At(1, 0)).Should().BeNull();
+    }
+
+    private static readonly long NightsFrom = At(0, 0);
+    private static readonly long NightsTo = At(4, 0);
+
+    /// <summary>One change on the night of day 0, three on the night of day 1.</summary>
+    private static (List<TempBasal> Temps, List<InsulinDose> Doses) NightChanges() =>
+    (
+        [
+            Temp(At(0, 23, 30), At(1, 0), 2.0),
+            Temp(At(1, 23), At(2, 0), 2.0),
+            Temp(At(2, 2), At(2, 3), 0),
+        ],
+        [Automatic(At(2, 3), 0.3), Manual(At(2, 4), 2)]
+    );
+
+    [Fact]
+    public void The_busy_night_is_the_one_with_the_most_loop_changes()
+    {
+        var (temps, doses) = NightChanges();
+
+        var result = WrappedLoop.BusyNight(temps, doses, Flat(NightsFrom, NightsTo, 120), TimeZoneInfo.Utc, NightsFrom, NightsTo)!;
+
+        result.Date.Should().Be(new DateOnly(2026, 3, 3));
+        result.Changes.Should().Equal(new WrappedLoopChange(60, true), new WrappedLoopChange(240, false), new WrappedLoopChange(300, true));
+        result.Trace.Should().HaveCount(WrappedLoop.NightTracePoints).And.OnlyContain(v => v == 120);
+        result.WakeMgdl.Should().Be(120);
+    }
+
+    [Fact]
+    public void A_night_that_wakes_out_of_range_gives_way_to_the_next_busiest()
+    {
+        var (temps, doses) = NightChanges();
+        var glucose = Flat(NightsFrom, NightsTo, 120).Select(g => g.Mills >= At(2, 6, 30) && g.Mills < At(2, 7, 30) ? g with { Mgdl = 200 } : g);
+
+        var result = WrappedLoop.BusyNight(temps, doses, glucose, TimeZoneInfo.Utc, NightsFrom, NightsTo)!;
+
+        result.Date.Should().Be(new DateOnly(2026, 3, 2));
+        result.Changes.Should().Equal(new WrappedLoopChange(90, true));
+    }
+
+    [Fact]
+    public void A_night_with_too_few_readings_does_not_count()
+    {
+        var (temps, doses) = NightChanges();
+        var glucose = Flat(NightsFrom, NightsTo, 120).Where(g => g.Mills < At(0, 22) || g.Mills >= At(1, 7));
+
+        WrappedLoop.BusyNight(temps, doses, glucose, TimeZoneInfo.Utc, NightsFrom, NightsTo)!.Date.Should().Be(new DateOnly(2026, 3, 3));
+        WrappedLoop.BusyNight(temps, doses, glucose.Where(g => g.Mills < At(1, 22) || g.Mills >= At(2, 1)), TimeZoneInfo.Utc, NightsFrom, NightsTo)
+            .Should().BeNull("the night of day 1 has three hours without readings and the night of day 0 none");
+    }
+
+    [Fact]
+    public void Without_a_loop_change_there_is_no_busy_night() =>
+        WrappedLoop.BusyNight([], [Manual(At(1, 23), 2)], Flat(NightsFrom, NightsTo, 120), TimeZoneInfo.Utc, NightsFrom, NightsTo)
+            .Should().BeNull();
+}

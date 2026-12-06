@@ -44,6 +44,7 @@
   import TeamAccessList from "#lib/components/members/TeamAccessList.svelte";
   import TeamStaffBlocksSection from "#lib/components/members/TeamStaffBlocksSection.svelte";
   import GuestLinksSection from "#lib/components/members/GuestLinksSection.svelte";
+  import WrappedLinksSection from "#lib/components/members/WrappedLinksSection.svelte";
   import PublicAccessCard from "#lib/components/members/PublicAccessCard.svelte";
   import MembershipRequestsCard from "#lib/components/members/MembershipRequestsCard.svelte";
   import RolesSection from "#lib/components/members/RolesSection.svelte";
@@ -52,6 +53,7 @@
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { MemberReasonKind } from "@nocturne/api-client";
+  import { plural } from "#lib/utils/plural.js";
 
   const granted = $derived(page.data.effectivePermissions ?? []);
   const canInvite = $derived(satisfiesScope(granted, "members.invite"));
@@ -283,7 +285,7 @@
       {#if canListMembers}
         <span class="inline-flex h-8 items-center gap-2 rounded-full bg-secondary px-3 text-xs font-medium">
           <Users class="h-3.5 w-3.5 text-muted-foreground" />
-          {memberCount} member{memberCount !== 1 ? "s" : ""}
+          {plural(memberCount, ["# member", "# members"])}
         </span>
       {/if}
     </div>
@@ -454,6 +456,9 @@
 
   <!-- Temporary Guest Links (self-gates on sharing.guest) -->
   <GuestLinksSection signInRequired={handedOff} />
+
+  <!-- Public year in review links (self-gates on sharing.manage) -->
+  <WrappedLinksSection signInRequired={handedOff} />
 
   <!-- Roles & permissions -->
   {#if canManageRoles}

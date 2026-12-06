@@ -467,7 +467,7 @@ public class MembershipTeamReasonPostgresTests(MembershipTeamReasonPostgresTests
         member.Roles.Select(r => r.RoleId).Should().Equal(site.CaretakerRole);
 
         (await InUnitAsync(site, unit => TenantMembershipRepository.StageRemoveTeamReasonAsync(
-            unit, site.Tenant, subject, access, bySelf, Now, Ct))).Should().BeEmpty();
+            unit, site.Tenant, subject, access, bySelf, Now, Ct)))!.Grants.Should().BeEmpty();
 
         var rows = await RowsAsync(site, subject);
         rows.Select(r => r.EventType).Should().Equal(
@@ -485,7 +485,7 @@ public class MembershipTeamReasonPostgresTests(MembershipTeamReasonPostgresTests
         var (subject, member, access) = await MixedAsync(site, "team-end-mixed-member");
 
         (await InUnitAsync(site, unit => TenantMembershipRepository.StageRemoveTeamReasonAsync(
-            unit, site.Tenant, subject, access, MemberAccessSource.System, Now, Ct))).Should().BeEmpty();
+            unit, site.Tenant, subject, access, MemberAccessSource.System, Now, Ct)))!.Grants.Should().BeEmpty();
 
         (await ReasonsAsync(member)).Should().Equal((MembershipReasonKind.Direct, (Guid?)null));
         await RowIsTheSumAsync(site, member);

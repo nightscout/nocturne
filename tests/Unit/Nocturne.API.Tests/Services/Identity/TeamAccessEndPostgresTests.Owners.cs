@@ -47,7 +47,7 @@ public partial class TeamAccessEndPostgresTests
         Options.Create(new OperatorConfiguration()),
         Mock.Of<IHttpClientFactory>(),
         Mock.Of<ITenantRoleService>(),
-        new GrantRevocationService(NewSessions()),
+        new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())),
         new FakeTimeProvider(new DateTimeOffset(Now)),
         Mock.Of<ILogger<TenantService>>(),
         AccountLinkRoutes.Off, InertTeamStaff.Announcer());
@@ -63,7 +63,7 @@ public partial class TeamAccessEndPostgresTests
         new FakeTimeProvider(new DateTimeOffset(Now)),
         NullLogger<MemberInviteService>.Instance,
         AccountLinkRoutes.Off,
-        new GrantRevocationService(NewSessions()), InertTeamStaff.Announcer());
+        new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), InertTeamStaff.Announcer());
 
     private MembershipRequestService Requests(Site site, Guid actor) => new(
         new TenantRepository(Contexts(site.Tenant, actor)),
@@ -78,7 +78,7 @@ public partial class TeamAccessEndPostgresTests
         new FakeTimeProvider(new DateTimeOffset(Now)),
         NullLogger<MembershipRequestService>.Instance,
         AccountLinkRoutes.Off,
-        new GrantRevocationService(NewSessions()), InertTeamStaff.Announcer());
+        new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), InertTeamStaff.Announcer());
 
     private async Task<Guid> OwnerRoleAsync(Site site) =>
         (await Members(site.Tenant).FindRoleIdBySlugAsync(site.Tenant, RoleSeeds.Owner, Ct))!.Value;

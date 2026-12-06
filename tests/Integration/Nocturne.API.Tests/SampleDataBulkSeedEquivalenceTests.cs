@@ -386,9 +386,9 @@ public sealed partial class SampleDataBulkSeedEquivalenceTests(
             IReadOnlyList<HeartRate> heartRates, IReadOnlyList<StepCount> steps, CancellationToken ct)
         {
             foreach (var batch in heartRates.Chunk(BatchSize))
-                await services.GetRequiredService<IHeartRateService>().CreateHeartRatesAsync(batch, ct);
+                await services.GetRequiredService<IHeartRateService>().CreateHeartRatesAsync(batch, WriteOrigin.Backfill, ct);
             foreach (var batch in steps.Chunk(BatchSize))
-                await services.GetRequiredService<IStepCountService>().CreateStepCountsAsync(batch, ct);
+                await services.GetRequiredService<IStepCountService>().CreateStepCountsAsync(batch, WriteOrigin.Backfill, ct);
         }
     }
 }

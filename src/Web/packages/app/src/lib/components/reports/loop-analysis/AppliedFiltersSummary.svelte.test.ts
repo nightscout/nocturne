@@ -32,4 +32,43 @@ describe("AppliedFiltersSummary", () => {
 
     expect(page.getByTestId("loop-analysis-applied-filters").elements()).toHaveLength(0);
   });
+
+  it("names what the response counted as exercise when exercise time is not used", async () => {
+    render(AppliedFiltersSummary, {
+      props: {
+        applied: { days: [], excludeExercise: true },
+        exercise: { markedTemporaryTargets: 2, markedOverrides: 1 },
+      },
+    });
+
+    await expect
+      .element(page.getByTestId("loop-analysis-exercise-definition"))
+      .toHaveTextContent(
+        /Exercise is the time of exercise records from connected apps and devices, 2 marked temporary targets,? and 1 marked override\./
+      );
+  });
+
+  it("claims no marked items for a response that applied none, as a share's does", async () => {
+    render(AppliedFiltersSummary, {
+      props: {
+        applied: { days: [], excludeExercise: true },
+        exercise: { markedTemporaryTargets: 0, markedOverrides: 0 },
+      },
+    });
+
+    const line = page.getByTestId("loop-analysis-exercise-definition");
+    await expect.element(line).toHaveTextContent(/Exercise is the time of exercise records from connected apps and devices\./);
+    await expect.element(line).not.toHaveTextContent(/marked/);
+  });
+
+  it("does not name what counts as exercise when exercise time is used", async () => {
+    render(AppliedFiltersSummary, {
+      props: {
+        applied: { days: [], excludeExercise: false, excludeOpenLoop: true },
+        exercise: { markedTemporaryTargets: 2, markedOverrides: 0 },
+      },
+    });
+
+    expect(page.getByTestId("loop-analysis-exercise-definition").elements()).toHaveLength(0);
+  });
 });

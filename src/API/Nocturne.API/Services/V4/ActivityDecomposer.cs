@@ -69,8 +69,7 @@ public class ActivityDecomposer : IActivityDecomposer
 
         // Dated by receipt, like a Nightscout upload with no created_at.
         activity.Mills = receivedAt.ToUnixTimeMilliseconds();
-        activity.CreatedAt ??= receivedAt.UtcDateTime.ToString(
-            "yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture);
+        activity.CreatedAt ??= IsoTimestamp.Format(receivedAt.UtcDateTime);
     }
 
     /// <summary>

@@ -39,6 +39,9 @@ public class SystemPinnedAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TenantMembershipRepository.cs: TenantMembershipRepository.ReadSetupGateAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TenantMembershipRepository.cs: TenantMembershipRepository.CountSetupCredentialsAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TenantMembershipRepository.cs: TenantMembershipRepository.ListOrphanedMembersAsync",
+        // The public year-in-review read: the request has no tenant, share or caller, and reads one published
+        // snapshot and its images by the link id its token's route names.
+        "src/API/Nocturne.API/Services/Wrapped/WrappedPublicReader.cs: WrappedPublicReader.OpenLinkContextAsync",
     ];
 
     /// <summary>

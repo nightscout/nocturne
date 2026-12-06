@@ -7,6 +7,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 
@@ -48,11 +49,11 @@ public sealed class OuraImportService(
 
         progress.Phase = OuraImportPhase.HeartRate;
         foreach (var batch in export.ReadHeartRates().Chunk(BatchSize))
-            progress.AddHeartRates((await heartRates.CreateHeartRatesAsync(batch, ct)).Count());
+            progress.AddHeartRates((await heartRates.CreateHeartRatesAsync(batch, WriteOrigin.Backfill, ct)).Count());
 
         progress.Phase = OuraImportPhase.Steps;
         foreach (var batch in export.ReadDailySteps().Chunk(BatchSize))
-            progress.AddStepDays((await stepCounts.CreateStepCountsAsync(batch, ct)).Count());
+            progress.AddStepDays((await stepCounts.CreateStepCountsAsync(batch, WriteOrigin.Backfill, ct)).Count());
 
         logger.LogInformation(
             "Imported an Oura export: {SleepSessions} sleep sessions, {HeartRates} heart rate readings, {StepDays} days of steps",

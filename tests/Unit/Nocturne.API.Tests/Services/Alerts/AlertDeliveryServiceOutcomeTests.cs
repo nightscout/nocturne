@@ -379,6 +379,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
     [InlineData(AlertPayloadKind.HeldClosed, "No channel of the rule carries a notice that it has waited for usable data")]
     [InlineData(AlertPayloadKind.PartlyUnevaluable, "No channel of the rule carries a notice that its auto-resolve or smart-snooze conditions cannot be evaluated")]
     [InlineData(AlertPayloadKind.RepeatUnevaluable, "No channel of the rule carries a notice that its repeat settings cannot be evaluated")]
+    [InlineData(AlertPayloadKind.NoLevelZeroChannel, "No channel of the rule carries a notice that no level 0 channel sends")]
     public async Task A_notice_with_only_device_action_channels_names_its_own_kind(AlertPayloadKind kind, string error)
     {
         var instanceId = await SeedInstanceAsync();

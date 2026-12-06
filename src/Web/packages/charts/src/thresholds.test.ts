@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
   FALLBACK_GLUCOSE_THRESHOLDS,
-  FALLBACK_GLUCOSE_Y_MAX,
   resolveChartThresholds,
 } from "./thresholds";
 import { getGlucoseColor } from "./colors";
@@ -32,17 +31,10 @@ describe("FALLBACK_GLUCOSE_THRESHOLDS", () => {
 
 const FALLBACK_CHART_THRESHOLDS = {
   ...FALLBACK_GLUCOSE_THRESHOLDS,
-  glucoseYMax: FALLBACK_GLUCOSE_Y_MAX,
+  glucoseYMax: null,
   targetLow: null,
   targetHigh: null,
 };
-
-describe("FALLBACK_GLUCOSE_Y_MAX", () => {
-  it("is the server's axis ceiling cap, so nothing clips without thresholds", () => {
-    // ChartThresholdsBuilder.GlucoseYMaxCap
-    expect(FALLBACK_GLUCOSE_Y_MAX).toBe(400);
-  });
-});
 
 describe("resolveChartThresholds", () => {
   it("prefers the supplied values", () => {
@@ -81,11 +73,11 @@ describe("resolveChartThresholds", () => {
     ).toEqual(FALLBACK_CHART_THRESHOLDS);
   });
 
-  it("treats a supplied 0 axis ceiling as absent", () => {
+  it("leaves the axis ceiling null until the server sends one, and for a 0", () => {
     // A caller without glucose.read gets an empty thresholds DTO, ceiling 0.
-    expect(resolveChartThresholds({ glucoseYMax: 0 }).glucoseYMax).toBe(
-      FALLBACK_GLUCOSE_Y_MAX
-    );
+    expect(resolveChartThresholds({ glucoseYMax: 0 }).glucoseYMax).toBeNull();
+    expect(resolveChartThresholds({ high: 160 }).glucoseYMax).toBeNull();
+    expect(resolveChartThresholds(null).glucoseYMax).toBeNull();
   });
 
   it("keeps supplied 0 targets", () => {

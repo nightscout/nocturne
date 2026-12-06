@@ -501,8 +501,15 @@ public abstract class BaseV3Controller<T> : ControllerBase
     protected async Task<ActionResult> V3MissingAsync(
         Task<IReadOnlyList<StoredTombstone>> tombstones, string message, string? description = null) =>
         (await tombstones).Count > 0
-            ? StatusCode(StatusCodes.Status410Gone, new { status = StatusCodes.Status410Gone })
+            ? V3Gone()
             : CreateV3ErrorResponse(404, message, description);
+
+    /// <summary>
+    /// The V3 answer to a read or update of a deleted document: <c>410</c> with <c>{"status": 410}</c>,
+    /// as Nightscout v15.0.9 answers it.
+    /// </summary>
+    protected ActionResult V3Gone() =>
+        StatusCode(StatusCodes.Status410Gone, new { status = StatusCodes.Status410Gone });
 
     /// <summary>
     /// A V3 DELETE, as Nightscout v15.0.9 answers it (<see cref="ITombstoneStore.DeleteAsync"/>):

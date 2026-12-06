@@ -125,7 +125,7 @@ public class SettingsBroadcastTests : IDisposable
         await _controller.UpdateSettings(Command, Json(CommandDocument(counter: 1)));
         _sent.Clear();
 
-        await _controller.DeleteSettings(Command);
+        await _controller.DeleteSettings(Command, null, new TombstoneStore(_context.AsFactory()));
 
         _sent.Should().ContainSingle();
         var (method, group, data) = _sent[0];
@@ -139,7 +139,7 @@ public class SettingsBroadcastTests : IDisposable
     [Fact]
     public async Task A_delete_of_an_unknown_identifier_announces_nothing()
     {
-        await _controller.DeleteSettings("aaps_clientcontrol_unknown");
+        await _controller.DeleteSettings("aaps_clientcontrol_unknown", null, new TombstoneStore(_context.AsFactory()));
 
         _sent.Should().BeEmpty();
     }

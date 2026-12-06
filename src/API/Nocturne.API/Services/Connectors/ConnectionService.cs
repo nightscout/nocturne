@@ -44,7 +44,7 @@ public class ConnectionService(
     {
         var now = time.GetUtcNow();
         var windowStart = now.AddDays(-DataSourceService.DiscoveryWindowDays).UtcDateTime;
-        var buckets = await sourceData.WriterBucketsAsync(windowStart, now.AddHours(-24).UtcDateTime, ct);
+        var buckets = await sourceData.WriterBucketsAsync(windowStart, now.AddHours(-24).UtcDateTime, excludeDuplicates: false, ct);
         var androidApsDevices = (await sourceData.ApsSnapshotDevicesAsync(windowStart, ct))
             .Where(d => DataSourceService.IsAndroidAps(d.AidAlgorithm))
             .Select(d => d.Device)
@@ -406,10 +406,7 @@ public class ConnectionService(
             .Select(group =>
             {
                 var key = group.Key.DataSource ?? group.Key.Device ?? string.Empty;
-                var described = DataSourceService.CreateDataSourceInfo(
-                    group.Key.Device ?? key, group.Key.DataSource, SourceHandle.Unknown);
-                if (group.Key.Device is { } device && androidApsDevices.Contains(device))
-                    DataSourceService.DescribeAsAndroidAps(described);
+                var described = DataSourceService.DescribeStream(group.Key.DataSource, group.Key.Device, androidApsDevices);
                 var stream = new ConnectionStream
                 {
                     Key = key,

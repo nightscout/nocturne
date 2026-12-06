@@ -167,8 +167,10 @@ public class IobCobComputeStageTests
         result.IobSeries.Should().NotBeEmpty();
         result.CobSeries.Should().NotBeEmpty();
         result.BasalSeries.Should().NotBeEmpty();
-        result.MaxIob.Should().BeGreaterThanOrEqualTo(3); // floored at 3
-        result.MaxCob.Should().BeGreaterThanOrEqualTo(30); // floored at 30
+        result.MaxIob.Should().Be(result.IobSeries.Max(p => p.Value!.Value));
+        result.MaxIob.Should().BeLessThan(3);
+        result.MaxCob.Should().Be(result.CobSeries.Max(p => p.Value!.Value));
+        result.MaxCob.Should().BeLessThan(30);
         result.MaxBasalRate.Should().BeGreaterThan(0);
 
         // Verify series timestamps are within expected range
@@ -209,9 +211,8 @@ public class IobCobComputeStageTests
             Times.Never
         );
 
-        // Floors still apply even with empty data
-        result.MaxIob.Should().Be(3);
-        result.MaxCob.Should().Be(30);
+        result.MaxIob.Should().Be(0);
+        result.MaxCob.Should().Be(0);
 
         // Basal series falls back to profile-based (produces at least one point)
         result.BasalSeries.Should().NotBeEmpty();
@@ -898,7 +899,7 @@ public class IobCobComputeStageTests
 
         result.IobSeries.Select(p => Math.Round(p.Value!.Value, 9)).Should().Equal(0.066, -0.022);
         result.MinIob.Should().Be(result.IobSeries[1].Value);
-        result.MaxIob.Should().Be(3);
+        result.MaxIob.Should().BeApproximately(0.066, 1e-9);
     }
 
     [Fact]
@@ -923,12 +924,12 @@ public class IobCobComputeStageTests
     }
 
     [Theory]
-    [InlineData(null, 1.0, 2.5)]
-    [InlineData(2.0, 1.0, 5.0)]
-    [InlineData(null, 4.0, 4.0)]
+    [InlineData(null, 1.0, 1.0)]
+    [InlineData(0.8, 1.0, 1.0)]
+    [InlineData(2.4, 1.0, 2.4)]
     [InlineData(2.0, 6.0, 6.0)]
-    public async Task ExecuteAsync_BasalAxis_IsTwoAndAHalfTimesTheScheduledRate_OrAFloorWithNone_OrTheHighestDrawnRate(
-        double? scheduledRate, double highestDrawnRate, double expected)
+    public async Task ExecuteAsync_BasalAxis_IsTheHighestOfTheDeliveredAndTheScheduledRateDrawn(
+        double? highestScheduledRate, double highestDrawnRate, double expected)
     {
         _mockBasalSeriesBuilder
             .Setup(b => b.BuildAsync(
@@ -936,8 +937,8 @@ public class IobCobComputeStageTests
                 It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(
             [
-                new BasalPoint { Timestamp = TestMills, Rate = 0.5, Origin = BasalDeliveryOrigin.Algorithm },
-                new BasalPoint { Timestamp = TestMills, Rate = highestDrawnRate, Origin = BasalDeliveryOrigin.Algorithm },
+                new BasalPoint { Timestamp = TestMills, Rate = 0.5, ScheduledRate = 0.5, Origin = BasalDeliveryOrigin.Algorithm },
+                new BasalPoint { Timestamp = TestMills, Rate = highestDrawnRate, ScheduledRate = highestScheduledRate, Origin = BasalDeliveryOrigin.Algorithm },
             ]);
 
         var result = await _stage.ExecuteAsync(new ChartDataContext
@@ -945,7 +946,6 @@ public class IobCobComputeStageTests
             StartTime = TestMills,
             EndTime = TestMills,
             IntervalMinutes = 5,
-            DefaultBasalRate = scheduledRate,
         }, CancellationToken.None);
 
         result.MaxBasalRate.Should().Be(expected);

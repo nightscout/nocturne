@@ -326,7 +326,11 @@ public class FoodRepository : IFoodRepository
 
         await db.SaveChangesAsync(cancellationToken);
 
+        // The write-back sink tells a connector's own foods by the source. A row keeps the source it was
+        // stored under; the food answered and announced for a re-pull carries the pull's.
         var written = resultEntities.Select(FoodMapper.ToDomainModel).ToList();
+        foreach (var (food, row) in given.Zip(written))
+            row.DataSource = food.DataSource ?? row.DataSource;
         await PublishAsync(
             origin,
             created: [.. written.Where((_, i) => !replaced.Contains(resultEntities[i]) && !blocked.Contains(resultEntities[i]))],

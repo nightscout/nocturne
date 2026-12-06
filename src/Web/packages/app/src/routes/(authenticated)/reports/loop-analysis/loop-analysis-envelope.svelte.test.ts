@@ -9,6 +9,18 @@ import { ALL_SCOPES, profileResponse } from "#lib/components/reports/loop-analys
 import { loopHealthResponse } from "#lib/components/reports/loop-analysis/loop-health.test-fixtures.js";
 import Harness from "./LoopAnalysisHarness.test.svelte";
 
+vi.mock("#lib/stores/realtime-store.svelte.js", async (importOriginal) =>
+  (await import("#lib/test-stubs/tenant-thresholds.js")).withGlucoseCeiling(
+    await importOriginal()
+  )
+);
+
+// The exercise picker reads its list only when opened; these tests never open it.
+vi.mock("#lib/api/generated/exerciseAdjustments.generated.remote.js", () => ({
+  getExerciseAdjustments: () => ({ current: undefined, error: undefined, loading: true }),
+  saveExerciseAdjustments: async () => ({}),
+}));
+
 /** Every call of each remote function: with the real contextResource below, each is one request. */
 const requests = vi.hoisted(() => ({ envelope: [] as unknown[], page: [] as unknown[] }));
 

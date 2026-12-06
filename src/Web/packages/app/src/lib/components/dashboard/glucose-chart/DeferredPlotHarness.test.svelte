@@ -14,6 +14,7 @@
     narrow?: boolean;
     glucoseUnits?: GlucoseUnits;
     carbMarkers?: { time: number; carbs: number; mealPeriod?: MealPeriod }[];
+    bgCheckMarkers?: { time: number; glucose: number }[];
     /** Hands the test the setter for `deferDrawing`. */
     onready: (setDeferred: (deferred: boolean) => void) => void;
   }
@@ -24,6 +25,7 @@
     narrow = false,
     glucoseUnits,
     carbMarkers = [],
+    bgCheckMarkers = [],
     onready,
   }: Props = $props();
 
@@ -43,11 +45,13 @@
     maxIob: 0,
     minIob: 0,
     maxCob: 0,
+    thresholds: { glucoseYMax: 300 },
     glucoseData: [
       { time: now - 10 * 60 * 1000, sgv: 110 },
       { time: now - 5 * 60 * 1000, sgv: 120 },
     ],
     carbMarkers,
+    bgCheckMarkers,
   });
 
   // svelte-ignore state_referenced_locally

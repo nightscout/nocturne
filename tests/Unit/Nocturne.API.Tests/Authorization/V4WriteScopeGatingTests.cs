@@ -213,8 +213,16 @@ public class V4WriteScopeGatingTests
             ["SessionsController"] = NotDataCategory.IdentityAndDelegation,
             ["ShareLinkController"] = NotDataCategory.IdentityAndDelegation,
 
+            // Public year-in-review links, share state under sharing.manage like the share link, and
+            // only from the person's own sign-in. Making one also needs reports.read and glucose read,
+            // checked in the action.
+            ["WrappedLinksController"] = NotDataCategory.IdentityAndDelegation,
+
             ["GlookoXtConnectController"] = NotDataCategory.TenantSettingsScope,
             ["MyFitnessPalSettingsController"] = NotDataCategory.TenantSettingsScope,
+            // Which temporary targets and overrides Loop Analysis counts as exercise: one definition
+            // for the whole tenant, applied to every member's analysis.
+            ["ExerciseAdjustmentsController"] = NotDataCategory.TenantSettingsScope,
             ["WebhookSettingsController"] = NotDataCategory.TenantSettingsScope,
 
             ["CareLinkConnectController"] = NotDataCategory.ConnectorHandlerGuard,

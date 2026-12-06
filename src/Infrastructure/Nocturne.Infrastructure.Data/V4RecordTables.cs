@@ -546,9 +546,12 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
     public abstract Task<List<SourceBucket>> BucketsAsync(
         NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, CancellationToken ct);
 
-    /// <summary>The buckets connections are listed by, none for a table that is a part of another's record.</summary>
+    /// <summary>
+    /// The buckets connections are listed by, none for a table that is a part of another's record; with
+    /// <paramref name="excludeDuplicates"/>, of the rows <see cref="ReadVisibilityFilter"/> shows.
+    /// </summary>
     public abstract Task<List<WriterBucket>> WriterBucketsAsync(
-        NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, CancellationToken ct);
+        NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, bool excludeDuplicates, CancellationToken ct);
 
     /// <summary>Whether a row's source column equals <paramref name="source"/> exactly.</summary>
     public abstract Task<bool> HoldsDataSourceAsync(NocturneDbContext db, string source, CancellationToken ct);
@@ -657,10 +660,12 @@ internal sealed class V4RecordTable<T> : V4RecordTable
             : _buckets(DataType, Set(db), windowStart, last24HoursDate, ct);
 
     public override Task<List<WriterBucket>> WriterBucketsAsync(
-        NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, CancellationToken ct) =>
+        NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, bool excludeDuplicates, CancellationToken ct) =>
         _writerBuckets is null
             ? Task.FromResult(new List<WriterBucket>())
-            : _writerBuckets(DataType, Set(db), windowStart, last24HoursDate, ct);
+            : _writerBuckets(
+                DataType, excludeDuplicates ? Set(db).ExcludeDuplicatesWhereFlagged() : Set(db),
+                windowStart, last24HoursDate, ct);
 
     public override Task<bool> HoldsDataSourceAsync(NocturneDbContext db, string by, CancellationToken ct)
     {

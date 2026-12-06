@@ -1230,13 +1230,14 @@ jobs:
           fi
 
   # Generates the Java SDK from the filtered spec of the API build and fails when a model rejects
-  # an unknown response field or enum value. Only sdk/** (filter, config, templates) or a generator
-  # bump can bring that back: the filter strips the setting from every schema the API emits.
+  # an unknown response field or enum value, or gets its own type adapter instead of the shared one
+  # (sdk/java/templates/README.md). Only sdk/** (filter, config, templates) or a generator bump can
+  # bring either back: the filter strips the setting from every schema the API emits.
   sdk-tolerant-models:
     needs: [changes, build]
     if: needs.changes.outputs.sdk == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -1259,6 +1260,64 @@ jobs:
             --ignore-file-override sdk/java/.openapi-generator-ignore
       - name: Verify models tolerate unknown fields and enum values
         run: bash sdk/verify-tolerant-java-models.sh sdk/java/out
+      - name: Verify models share one type adapter
+        run: bash sdk/verify-slim-java-models.sh sdk/java/out
+      - name: Fix file permissions
+        run: |
+          sudo chown -R "$USER:$USER" sdk/java/out
+          chmod +x sdk/java/out/gradlew
+      - name: Add the shared model adapter test
+        run: |
+          mkdir -p sdk/java/out/src/test/java/org/nightscoutfoundation/nocturne
+          cp sdk/java/tests/*.java sdk/java/out/src/test/java/org/nightscoutfoundation/nocturne/
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile against the OkHttp 3.12 floor and run the SDK tests
+        working-directory: sdk/java/out
+        run: ./gradlew compileOkhttp3Floor test
+
+  # Generates the Rust SDK from the filtered spec of the API build and type-checks it, as the
+  # publish-rust job of sdk-publish.yml builds it. The stock Rust templates fail to compile some
+  # valid shapes (sdk/rust/templates/README.md), so a new endpoint can break only this SDK. The
+  # spec is generated, not tracked, so any .NET change may alter it.
+  sdk-rust:
+    needs: [changes, build]
+    if: needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@v5
+        with:
+          name: api-client
+          path: src/Web/packages
+      - name: Filter spec to SDK endpoints (V4 + OAuth)
+        run: node sdk/filter-v4-spec.js src/Web/packages/api-client/src/openapi.json sdk/openapi-v4.json
+      - name: Generate Rust SDK
+        uses: docker://openapitools/openapi-generator-cli:v7.21.0
+        with:
+          args: >-
+            generate
+            -i sdk/openapi-v4.json
+            -c sdk/rust/config.yaml
+            -o sdk/rust/out
+      - name: Fix file permissions
+        run: sudo chown -R "$USER:$USER" sdk/rust/out
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: sdk/rust/out -> target
+      - name: Type-check the crate
+        working-directory: sdk/rust/out
+        run: cargo check
 
   # The machine-wide slots scripts/test-gate.sh takes (scripts/lib/slots.sh). Agents run them in
   # Git Bash on Windows, where every fork is far slower.
@@ -1300,6 +1359,7 @@ jobs:
       - migration-upgrade
       - compose-bundle-drift
       - sdk-tolerant-models
+      - sdk-rust
       - slots
       - coverage
     if: always()

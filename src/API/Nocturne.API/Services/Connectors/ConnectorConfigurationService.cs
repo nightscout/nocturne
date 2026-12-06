@@ -18,8 +18,8 @@ namespace Nocturne.API.Services.Connectors;
 
 /// <summary>
 /// Domain service for connector configuration management. Stores and retrieves per-tenant connector
-/// configuration in the database, merging database-stored JSON with environment-variable secrets at
-/// read time so that sensitive credentials never persist in the database.
+/// configuration in the database. Secrets and full addresses are stored encrypted through
+/// <see cref="ISecretEncryptionService"/>, apart from the runtime configuration.
 /// </summary>
 /// <seealso cref="IConnectorConfigurationService"/>
 public class ConnectorConfigurationService : IConnectorConfigurationService
@@ -44,7 +44,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
     /// <param name="configurations">The tenant's stored connector configurations, secrets and health.</param>
     /// <param name="subjects">Tells whether the caller is the demo account, and gives the device subject an adopted secret belongs to.</param>
     /// <param name="grants">The stored grants, which a saved Nightscout secret is adopted into.</param>
-    /// <param name="encryptionService">Encrypts connector secrets on save and decrypts them on read.</param>
+    /// <param name="encryptionService">Encrypts connector secrets and addresses on save and decrypts them on read.</param>
     /// <param name="broadcastService">Broadcasts each configuration change to connected clients.</param>
     /// <param name="auditContext">Gives the calling subject, which a demo account's write and a secret's adoption are decided on.</param>
     /// <param name="configuration">The application configuration a connector's effective configuration is bound from.</param>
@@ -94,7 +94,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
         var response = new ConnectorConfigurationResponse
         {
             ConnectorName = entity.ConnectorName,
-            Configuration = JsonDocument.Parse(entity.ConfigurationJson),
+            Configuration = ConfigurationOf(entity),
             SchemaVersion = entity.SchemaVersion,
             IsActive = ConnectorEnabledKey.IsEnabled(entity.ConfigurationJson),
             LastModified = entity.LastModified,
@@ -107,6 +107,24 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
         };
 
         return response;
+    }
+
+    /// <summary>
+    /// The stored configuration with each address in full (<see cref="ConnectorAddressStore.Reveal"/>):
+    /// what every reader binds, so no reader decrypts an address itself.
+    /// </summary>
+    private JsonDocument ConfigurationOf(ConnectorConfigurationRecord entity) =>
+        ConnectorAddressStore.Reveal(_encryptionService, entity.ConfigurationJson, entity.EncryptedAddressesJson, out _);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> GetUnreadableAddressesAsync(string connectorName, CancellationToken ct = default)
+    {
+        if (await _configurations.FindAsync(connectorName, ct) is not { } entity)
+            return [];
+
+        using var _ = ConnectorAddressStore.Reveal(
+            _encryptionService, entity.ConfigurationJson, entity.EncryptedAddressesJson, out var unreadable);
+        return unreadable;
     }
 
     /// <summary>
@@ -158,9 +176,11 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
         await EnsureNotDemoSubjectAsync(connectorName, ct);
 
         var canonicalName = ConnectorNames.Canonical(connectorName);
-        var configJson = configuration.RootElement.GetRawText();
+        var (configJson, encryptedAddressesJson) =
+            ConnectorAddressStore.Seal(_encryptionService, ConnectorAddresses.Of(canonicalName), configuration);
 
-        var entity = await _configurations.SaveConfigurationAsync(canonicalName, configJson, modifiedBy, ct);
+        var entity = await _configurations.SaveConfigurationAsync(
+            canonicalName, configJson, encryptedAddressesJson, modifiedBy, ct);
         _logger.LogInformation("Saved configuration for connector {ConnectorName}", connectorName);
         InvalidateCaches(entity);
 
@@ -175,7 +195,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
         return new ConnectorConfigurationResponse
         {
             ConnectorName = entity.ConnectorName,
-            Configuration = JsonDocument.Parse(entity.ConfigurationJson),
+            Configuration = ConfigurationOf(entity),
             SchemaVersion = entity.SchemaVersion,
             IsActive = ConnectorEnabledKey.IsEnabled(entity.ConfigurationJson),
             LastModified = entity.LastModified,
@@ -217,7 +237,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
             return null;
 
         var entity = await _configurations.FindAsync(connectorName, ct);
-        var stored = entity is null ? null : JsonDocument.Parse(entity.ConfigurationJson);
+        var stored = entity is null ? null : ConfigurationOf(entity);
         var holdsStoredSecret = entity is not null && !string.IsNullOrEmpty(entity.SecretsJson) && entity.SecretsJson != "{}";
         return (baseline, stored, holdsStoredSecret);
     }
@@ -529,7 +549,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
         if (entity is null || InstanceBaseline(configType, connectorName) is not { } config)
             return null;
 
-        using var stored = JsonDocument.Parse(entity.ConfigurationJson);
+        using var stored = ConfigurationOf(entity);
         ConnectorConfigurationBinder.ApplyJsonToConfig(stored, config);
         return config.HistoryReach();
     }

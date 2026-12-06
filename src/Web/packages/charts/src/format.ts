@@ -1,4 +1,4 @@
-import { formatGlucoseValue, getUnitLabel, type GlucoseUnits } from '@nocturne/ui/glucose';
+import { formatGlucoseEdges, formatGlucoseValue, getUnitLabel, type GlucoseUnits } from '@nocturne/ui/glucose';
 
 export type { GlucoseUnits };
 
@@ -18,6 +18,11 @@ export interface ChartFormat {
 /** A glucose value in the given units, as a number rounded for display. */
 export function glucoseValue(mgdl: number, units: GlucoseUnits): number {
 	return formatGlucoseValue(mgdl, units);
+}
+
+/** The edges of a glucose range, "3.9–10.0" or "70–180", with the decimal mark of `locale`. */
+export function glucoseEdges(lowMgdl: number, highMgdl: number, units: GlucoseUnits, locale: string): string {
+	return formatGlucoseEdges(lowMgdl, highMgdl, units, locale);
 }
 
 /** "mg/dL" or "mmol/L". */

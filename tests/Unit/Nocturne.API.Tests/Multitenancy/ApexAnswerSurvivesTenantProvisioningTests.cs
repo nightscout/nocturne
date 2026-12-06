@@ -41,7 +41,7 @@ public sealed class ApexAnswerSurvivesTenantProvisioningTests : TenantResolution
         Mock.Of<IHttpClientFactory>(),
         Mock.Of<ITenantRoleService>(),
         new GrantRevocationService(
-            new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()))),
+            new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
         TimeProvider.System,
         NullLogger<TenantService>.Instance, AccountLinkRoutes.Off, InertTeamStaff.Announcer());
 

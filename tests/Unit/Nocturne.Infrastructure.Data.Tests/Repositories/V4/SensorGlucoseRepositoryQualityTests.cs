@@ -1,0 +1,162 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Tests.Shared.Infrastructure;
+
+namespace Nocturne.Infrastructure.Data.Tests.Repositories.V4;
+
+/// <summary>
+/// The statistics, legacy and alert reads leave out readings the sensor marked invalid, in SQL before
+/// the limit, so a long sensor-error episode cannot fill a page; the canonical and every-stream reads
+/// still return them, marked.
+/// </summary>
+[Trait("Category", "Unit")]
+[Trait("Category", "Repository")]
+[Trait("Category", "SensorGlucose")]
+public class SensorGlucoseRepositoryQualityTests : IDisposable
+{
+    private static readonly Guid TestTenantId = Guid.Parse("00000000-0000-0000-0000-000000000002");
+    private static readonly DateTime Start = new(2026, 8, 1, 12, 0, 0, DateTimeKind.Utc);
+    private readonly SqliteTestDatabase _db;
+    private readonly NocturneDbContext _context;
+    private readonly SensorGlucoseRepository _repo;
+
+    private readonly Mock<IDataEventSink<Entry>> _entrySink = new();
+
+    public SensorGlucoseRepositoryQualityTests()
+    {
+        _db = TestDbContextFactory.CreateSqliteWithTenant(TestTenantId);
+        _context = _db.CreateContext();
+        _repo = new SensorGlucoseRepository(
+            new TestNocturneDbContextFactory(_context),
+            new Mock<IDuplicateLinker>().Object,
+            new Mock<IAuditContext>().Object,
+            NullLogger<SensorGlucoseRepository>.Instance,
+            entrySink: _entrySink.Object);
+    }
+
+    public void Dispose()
+    {
+        _context.Dispose();
+        _db.Dispose();
+        GC.SuppressFinalize(this);
+    }
+
+    /// <summary>Two trusted readings, then an episode of invalid ones longer than the page.</summary>
+    private async Task SeedEpisodeAsync()
+    {
+        await _repo.CreateAsync(Reading(0, 110, null), WriteOrigin.Live);
+        await _repo.CreateAsync(Reading(5, 112, SensorGlucoseQuality.Uncertain), WriteOrigin.Live);
+        for (var minute = 10; minute <= 60; minute += 5)
+            await _repo.CreateAsync(Reading(minute, 50, SensorGlucoseQuality.Invalid), WriteOrigin.Live);
+    }
+
+    [Theory]
+    [InlineData(GlucoseStreams.Canonical)]
+    [InlineData(GlucoseStreams.All)]
+    public async Task ACanonicalOrEveryStreamRead_ReturnsInvalidReadingsMarked(GlucoseStreams streams)
+    {
+        await SeedEpisodeAsync();
+
+        var newest = (await _repo.GetAsync(null, null, null, null, limit: 1, streams: streams)).Single();
+
+        newest.Quality.Should().Be(SensorGlucoseQuality.Invalid);
+    }
+
+    [Theory]
+    [InlineData(GlucoseStreams.All)]
+    [InlineData(GlucoseStreams.Canonical)]
+    [InlineData(GlucoseStreams.CanonicalExcludingEphemeral)]
+    public async Task AnAnalyticsRead_LeavesOutInvalidReadingsBeforeTheLimit(GlucoseStreams streams)
+    {
+        await SeedEpisodeAsync();
+
+        var read = await _repo.GetForAnalyticsAsync(null, null, null, null, limit: 2, streams: streams);
+
+        read.Select(r => r.Mgdl).Should().Equal(112, 110);
+    }
+
+    [Theory]
+    [InlineData(GlucoseStreams.All)]
+    [InlineData(GlucoseStreams.Canonical)]
+    [InlineData(GlucoseStreams.CanonicalExcludingEphemeral)]
+    public async Task AnEntriesRead_LeavesOutInvalidReadingsBeforeTheLimit(GlucoseStreams streams)
+    {
+        await SeedEpisodeAsync();
+
+        var read = await _repo.GetForEntriesAsync(null, null, null, null, limit: 2, streams: streams);
+        var byValue = await _repo.GetForEntriesByValueAsync(null, null, null, limit: 2, offset: 0, descending: false, streams: streams);
+
+        read.Select(r => r.Mgdl).Should().Equal(112, 110);
+        byValue.Select(r => r.Mgdl).Should().Equal(110, 112);
+    }
+
+    [Fact]
+    public async Task AnEntriesReadOfDeletedRows_ServesAnInvalidReadingAsDeleted()
+    {
+        await _repo.CreateAsync(Reading(0, 110, null), WriteOrigin.Live);
+        await _repo.CreateAsync(Reading(5, 50, SensorGlucoseQuality.Invalid), WriteOrigin.Live);
+
+        var read = await _repo.GetForEntriesIncludingDeletedAsync(
+            null, null, null, limit: 10, offset: 0, descending: true, orderByValue: false, GlucoseStreams.Canonical);
+
+        read.Select(r => (r.Record.Mgdl, r.Deleted)).Should().Equal((50d, true), (110d, false));
+    }
+
+    [Fact]
+    public async Task TheEntriesCount_LeavesOutInvalidReadings()
+    {
+        await SeedEpisodeAsync();
+
+        (await _repo.CountForEntriesAsync(null, null)).Should().Be(2);
+        (await _repo.CountAsync(null, null, null, null, patientDeviceId: null)).Should().Be(13);
+    }
+
+    [Fact]
+    public async Task History_DeliversAnInvalidReadingAsDeleted()
+    {
+        await _repo.CreateAsync(Reading(0, 110, null), WriteOrigin.Live);
+        await _repo.CreateAsync(Reading(5, 50, SensorGlucoseQuality.Invalid), WriteOrigin.Live);
+
+        var page = await _repo.GetCanonicalModifiedSinceAsync(0, 10);
+
+        page.Select(r => (r.Record.Mgdl, r.Deleted)).Should().BeEquivalentTo([(110d, false), (50d, true)]);
+    }
+
+    [Fact]
+    public async Task TheStreamReadsForAlerts_LeaveOutInvalidReadings()
+    {
+        await SeedEpisodeAsync();
+        var newest = (await _repo.GetAsync(null, null, null, null, limit: 1)).Single();
+
+        var predecessor = await _repo.GetStreamPredecessorAsync(newest, Start.AddHours(-1));
+        var series = await _repo.GetStreamSeriesAsync(newest, Start.AddHours(-1));
+
+        predecessor!.Mgdl.Should().Be(112);
+        series.Select(r => r.Reading.Mgdl).Should().Equal(110, 112);
+    }
+
+    [Fact]
+    public async Task ALiveInvalidReading_DoesNotReachTheLegacyFeed()
+    {
+        await _repo.CreateAsync(Reading(0, 110, null), WriteOrigin.Live);
+        await _repo.CreateAsync(Reading(5, 50, SensorGlucoseQuality.Invalid), WriteOrigin.Live);
+
+        _entrySink.Verify(s => s.OnCreatedAsync(
+            It.Is<IReadOnlyList<Entry>>(e => e.Single().Mgdl == 110), It.IsAny<CancellationToken>()), Times.Once);
+        _entrySink.Verify(s => s.OnCreatedAsync(
+            It.Is<IReadOnlyList<Entry>>(e => e.Any(x => x.Mgdl == 50)), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private static SensorGlucose Reading(int minute, double mgdl, SensorGlucoseQuality? quality) => new()
+    {
+        Timestamp = Start.AddMinutes(minute),
+        Mgdl = mgdl,
+        DataSource = "test-source",
+        Quality = quality,
+    };
+}

@@ -9,12 +9,14 @@ namespace Nocturne.Connectors.NocturneRemote;
 ///     it.
 /// </summary>
 /// <remarks>
-///     Every other id a record carries names a row of the remote instance, which the local database
-///     does not hold, so each is cleared rather than written into a foreign key it would violate. A
-///     record without a patient device is attributed to a local one at ingest. A bolus loses its link
-///     to the calculation and the APS snapshot behind it: both arrive under new local ids. Its insulin
-///     context keeps the name, DIA, peak and curve it was given, and an empty patient insulin id,
-///     which the publisher resolves to a local patient insulin by name.
+///     Every other id a record carries but its correlation id names a row of the remote instance,
+///     which the local database does not hold, so each is cleared rather than written into a foreign
+///     key it would violate. A record without a patient device is attributed to a local one at
+///     ingest. A bolus loses its link to the calculation and the APS snapshot behind it: both arrive
+///     under new local ids. Its insulin context keeps the name, DIA, peak and curve it was given, and
+///     an empty patient insulin id, which the publisher resolves to the local patient insulin of that
+///     name or formulation, or creates one. A context whose curve is its formulation's catalogue
+///     default takes the curve of that insulin when it holds one the person set.
 ///     <para>
 ///     <see cref="IV4Record.CorrelationId"/> is kept. It names no row: the records split from one
 ///     treatment share it, and each arrives with the same value.

@@ -6,6 +6,12 @@ import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { ALL_SCOPES, profileResponse } from "#lib/components/reports/loop-analysis/daily-profile.test-fixtures.js";
 import Harness from "./FiltersPanelHarness.test.svelte";
 
+// The exercise picker reads its list only when opened; these tests never open it.
+vi.mock("#lib/api/generated/exerciseAdjustments.generated.remote.js", () => ({
+  getExerciseAdjustments: () => ({ current: undefined, error: undefined, loading: true }),
+  saveExerciseAdjustments: async () => ({}),
+}));
+
 /** The browser history as SvelteKit's goto leaves it: a push adds an entry, a replace swaps the last. */
 const nav = vi.hoisted(() => ({ history: [] as string[], fetched: [] as unknown[] }));
 

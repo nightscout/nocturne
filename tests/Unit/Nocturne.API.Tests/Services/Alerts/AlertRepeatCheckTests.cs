@@ -128,6 +128,23 @@ public class AlertRepeatCheckTests
             alert.ExcursionId, ExcursionTransitionType.ExcursionOpened, Now, It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [NativeTheory]
+    [InlineData(null, 61)]
+    [InlineData(SensorGlucoseQuality.Invalid, null)]
+    public async Task A_repeat_carries_the_reading_only_when_it_has_a_usable_value(
+        SensorGlucoseQuality? quality, int? sent)
+    {
+        _canonical
+            .Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SensorGlucose { Timestamp = Now.AddMinutes(-2), Mgdl = 61, Quality = quality });
+        var alert = Candidate(renotifyFrom: Now.AddMinutes(-15));
+
+        await Check().CheckAsync(CancellationToken.None);
+
+        _delivery.Verify(d => d.RenotifyAsync(alert.InstanceId, It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
+            It.Is<AlertPayload>(p => p.GlucoseValue == sent), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [NativeFact]
     public async Task Each_repeat_counts_and_reaches_the_level_of_its_step()
     {

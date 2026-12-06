@@ -66,9 +66,8 @@ public interface IBwpProfile
     double GetHighBGTarget(long time, string? specProfile = null);
     double GetLowBGTarget(long time, string? specProfile = null);
 
-    /// <summary>The <c>totalbasal</c> of Nightscout's <c>getTempBasal</c>: the scheduled rate with
-    /// any temp basal and combo bolus applied.</summary>
-    double GetTotalBasal(long time, string? specProfile = null);
+    /// <summary>Nightscout's <c>getBasal</c>: the scheduled rate, with no temp basal or combo bolus applied.</summary>
+    double GetScheduledBasal(long time, string? specProfile = null);
 }
 
 /// <summary>
@@ -78,24 +77,7 @@ public interface IBwpProfile
 public interface IBolusWizardService
 {
     BolusWizardResult Calculate(IBwpSandbox sandbox);
-    bool HighSnoozedByIOB(
-        BolusWizardResult result,
-        BwpNotificationSettings settings,
-        IBwpSandbox sandbox
-    );
     List<string> CheckMissingInfo(IBwpSandbox sandbox);
-}
-
-/// <summary>
-/// BWP notification settings with exact legacy property names
-/// Maps to prepareSettings function from boluswizardpreview.js
-/// </summary>
-public class BwpNotificationSettings
-{
-    public double SnoozeBWP { get; set; }
-    public double WarnBWP { get; set; }
-    public double UrgentBWP { get; set; }
-    public long SnoozeLength { get; set; }
 }
 
 /// <summary>
@@ -186,7 +168,7 @@ public class BolusWizardService : IBolusWizardService
         // Calculate temp basal adjustments if needed
         if (result.BolusEstimate != 0)
         {
-            var basal = profile.GetTotalBasal(sandbox.Time);
+            var basal = profile.GetScheduledBasal(sandbox.Time);
             if (basal > 0)
             {
                 var thirtyMinAdjustment = Math.Floor(
@@ -208,22 +190,6 @@ public class BolusWizardService : IBolusWizardService
         result.DisplayLine = $"BWP: {result.BolusEstimateDisplay}U";
 
         return result;
-    }
-
-    /// <summary>
-    /// Check if high BG should be snoozed due to sufficient IOB
-    /// Implements exact logic from boluswizardpreview.js highSnoozedByIOB function
-    /// </summary>
-    public bool HighSnoozedByIOB(
-        BolusWizardResult result,
-        BwpNotificationSettings settings,
-        IBwpSandbox sandbox
-    )
-    {
-        // Check if AR2 indicates high (simplified check since AR2 not implemented yet)
-        var high = result.ScaledSGV >= 180; // Simplified high threshold
-
-        return high && result.BolusEstimate < settings.SnoozeBWP;
     }
 
     /// <summary>

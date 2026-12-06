@@ -38,6 +38,7 @@ import { parseRailPreference } from "../components/status-pills/rail";
 import { weekStartName } from "../components/calendar/calendar-date";
 import { resolveCookieDomain } from "../utils/tenant-host";
 import { isRecord } from "../utils/type-guards";
+import { isWrappedHostDocument } from "../wrapped-host-document";
 import { ENERGY_UNITS, type EnergyUnit } from "@nocturne/ui/energy";
 
 // ==========================================
@@ -1049,14 +1050,17 @@ export function preferenceCookieWrites(
   return [`${name}=;path=/;max-age=0;SameSite=Lax`, `${write};domain=${domain}`];
 }
 
-/** The one writer for every preference cookie; each caller names the cookie's scope. */
+/**
+ * The one writer for every preference cookie; each caller names the cookie's scope. It writes none
+ * on the wrapped host, which sets no cookie.
+ */
 function writePreferenceCookie(
   name: string,
   value: string,
   maxAge: number,
   domain: string | null
 ): void {
-  if (!browser) return;
+  if (!browser || isWrappedHostDocument()) return;
   for (const assignment of preferenceCookieWrites(name, value, maxAge, domain)) {
     document.cookie = assignment;
   }

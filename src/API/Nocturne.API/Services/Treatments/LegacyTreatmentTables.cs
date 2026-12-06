@@ -1,5 +1,4 @@
 using Nocturne.Core.Constants;
-using System.Globalization;
 using System.Linq.Expressions;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -766,22 +765,36 @@ internal static class LegacyTreatmentTables
     internal static readonly IReadOnlyList<LegacyStateSpanTable> StateSpanTables =
     [
         new(StateSpanCategory.Override,
-            s => s.LegacyId != null && EF.Functions.JsonContains(s.MetadataJson!, StateSpanMetadataExtensions.TreatmentsCollectionJson),
+            StateSpanOrigin.WrittenFromTreatment,
+            (s, metadata) =>
+            {
+                var uploadedEventType = metadata.TryReadString(UploadedEventTypeKey);
+                return new Treatment
+                {
+                    EventType = uploadedEventType ?? TreatmentTypes.TemporaryOverride,
+                    RawTimestamp = TreatmentUploadedTimestamp.OfSpan(metadata)
+                        ?? (uploadedEventType is null
+                            ? JsonSerializer.SerializeToElement(NightscoutKitTimestamp(s.StartTimestamp))
+                            : null),
+                    Duration = UploadedDuration(metadata)
+                        ?? (metadata.TryReadString("durationType") == "indefinite" ? null : DurationMinutes(s)),
+                    DurationIsUploaded = UploadedDuration(metadata) is not null,
+                    Reason = metadata.TryReadString("reason"),
+                    ReasonDisplay = metadata.TryReadString("reasonDisplay"),
+                    TargetTop = (double?)metadata.TryReadDecimal("targetTop"),
+                    TargetBottom = (double?)metadata.TryReadDecimal("targetBottom"),
+                    InsulinNeedsScaleFactor = (double?)metadata.TryReadDecimal("insulinNeedsScaleFactor"),
+                    DurationType = metadata.TryReadString("durationType"),
+                    AdditionalProperties = UploadedFields(metadata, UploadedOverrideFields),
+                };
+            }),
+        new(StateSpanCategory.Exercise,
+            StateSpanOrigin.WrittenFromTreatment,
             (s, metadata) => new Treatment
             {
-                EventType = TreatmentTypes.TemporaryOverride,
-                RawTimestamp = TreatmentUploadedTimestamp.OfSpan(metadata)
-                    ?? JsonSerializer.SerializeToElement(NightscoutKitTimestamp(s.StartTimestamp)),
-                Duration = UploadedDuration(metadata)
-                    ?? (metadata.TryReadString("durationType") == "indefinite" ? null : DurationMinutes(s)),
+                EventType = TreatmentTypes.Exercise,
+                Duration = UploadedDuration(metadata) ?? DurationMinutes(s),
                 DurationIsUploaded = UploadedDuration(metadata) is not null,
-                Reason = metadata.TryReadString("reason"),
-                ReasonDisplay = metadata.TryReadString("reasonDisplay"),
-                TargetTop = (double?)metadata.TryReadDecimal("targetTop"),
-                TargetBottom = (double?)metadata.TryReadDecimal("targetBottom"),
-                InsulinNeedsScaleFactor = (double?)metadata.TryReadDecimal("insulinNeedsScaleFactor"),
-                DurationType = metadata.TryReadString("durationType"),
-                AdditionalProperties = UploadedFields(metadata, UploadedOverrideFields),
             }),
         new(StateSpanCategory.TemporaryTarget,
             s => s.LegacyId != null
@@ -1107,8 +1120,7 @@ internal static class LegacyTreatmentTables
     /// and profile switches with no <c>timestamp</c> and reads that field as a number.
     /// </summary>
     private static string NightscoutKitTimestamp(DateTime start) =>
-        DateTime.SpecifyKind(start, DateTimeKind.Utc)
-            .ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+        IsoTimestamp.Format(DateTime.SpecifyKind(start, DateTimeKind.Utc));
 
     /// <summary>Metadata key for a span treatment's <c>notes</c>.</summary>
     internal const string NotesKey = "notes";
@@ -1131,7 +1143,10 @@ internal static class LegacyTreatmentTables
         return fields.Count > 0 ? fields : null;
     }
 
-    /// <summary>Metadata key for a temporary target's <c>eventType</c> when it is not "Temporary Target".</summary>
+    /// <summary>
+    /// Metadata key for the <c>eventType</c> a temporary target or override was uploaded with when it is
+    /// not "Temporary Target" or "Temporary Override": a Trio override's "Exercise".
+    /// </summary>
     internal const string UploadedEventTypeKey = "eventType";
 
     /// <remarks>Spans written before the key was kept fall back to their stored end.</remarks>

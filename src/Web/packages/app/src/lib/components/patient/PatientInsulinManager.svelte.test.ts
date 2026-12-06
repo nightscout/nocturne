@@ -154,6 +154,98 @@ describe("PatientInsulinManager", () => {
     });
   });
 
+  describe("concentration", () => {
+    const humalogU200 = {
+      id: "f3",
+      name: "Humalog U200",
+      category: "RapidActing",
+      defaultDia: 4,
+      defaultPeak: 75,
+      curve: "rapid-acting",
+      concentration: 200,
+    };
+
+    it("starts empty, and an insulin with no formulation sends none", async () => {
+      render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await expect
+        .element(page.getByLabelText("Concentration"))
+        .toHaveValue(null);
+      await page.getByLabelText("Brand / name").fill("Own mix");
+      await page
+        .getByRole("button", { name: "Add Insulin", exact: true })
+        .click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      expect(createInsulin.mock.calls[0][0].concentration).toBeUndefined();
+    });
+
+    it("takes the formulation's own concentration, and sends it", async () => {
+      catalogCurrent = [humalogU200];
+      render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Formulation").click();
+      await page.getByRole("option", { name: /Humalog U200/ }).click();
+      await expect
+        .element(page.getByLabelText("Concentration"))
+        .toHaveValue(200);
+      await page
+        .getByRole("button", { name: "Add Insulin", exact: true })
+        .click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      expect(createInsulin.mock.calls[0][0].concentration).toBe(200);
+    });
+
+    it("empties again when the person clears the field", async () => {
+      catalogCurrent = [humalogU200];
+      render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Formulation").click();
+      await page.getByRole("option", { name: /Humalog U200/ }).click();
+      await page.getByLabelText("Concentration").fill("");
+      await page
+        .getByRole("button", { name: "Add Insulin", exact: true })
+        .click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      expect(createInsulin.mock.calls[0][0].concentration).toBeUndefined();
+    });
+  });
+
+  describe("formulation list", () => {
+    it("adds exactly one Custom item of its own to the named formulations", async () => {
+      catalogCurrent = [
+        {
+          id: "f1",
+          name: "Humalog",
+          category: "RapidActing",
+          concentration: 100,
+        },
+        {
+          id: "f2",
+          name: "NovoRapid",
+          category: "RapidActing",
+          concentration: 100,
+        },
+      ];
+      render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Formulation").click();
+
+      await expect
+        .element(page.getByRole("option", { name: /Humalog/ }))
+        .toBeVisible();
+      expect(
+        page.getByRole("option", { name: /Custom/ }).elements()
+      ).toHaveLength(1);
+    });
+  });
+
   describe("dialog variant", () => {
     it("opens an add dialog with the extended fields", async () => {
       render(PatientInsulinManager, { variant: "dialog" });

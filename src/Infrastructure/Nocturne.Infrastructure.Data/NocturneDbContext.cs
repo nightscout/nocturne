@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -167,6 +168,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<UISettingsEntity> UISettings { get; set; }
 
     public DbSet<MyFitnessPalMatchingSettingsEntity> MyFitnessPalMatchingSettings { get; set; }
+
+    public DbSet<ExerciseAdjustmentSettingsEntity> ExerciseAdjustmentSettings { get; set; }
 
     public DbSet<SampleDataTimelineEntity> SampleDataTimelines { get; set; }
 
@@ -412,6 +415,14 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     /// <summary>The record of each goal: who set, proposed, agreed to, declined or retired it, and when it was reached.</summary>
     public DbSet<GoalEventEntity> GoalEvents { get; set; }
+
+    /// <summary>Public year-in-review links: frozen, stripped snapshots served by token.</summary>
+    public DbSet<WrappedLinkEntity> WrappedLinks { get; set; }
+
+    public DbSet<WrappedLinkImageEntity> WrappedLinkImages { get; set; }
+
+    /// <summary>The platform table a public year-in-review token resolves through, before any tenant is known.</summary>
+    public DbSet<WrappedLinkRouteEntity> WrappedLinkRoutes { get; set; }
 
     public DbSet<DeviceEventEntity> DeviceEvents { get; set; }
 
@@ -1338,7 +1349,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
             if (fit is { } length && stripped.Length > length)
             {
-                stripped = stripped[..(char.IsHighSurrogate(stripped[length - 1]) ? length - 1 : length)];
+                stripped = ColumnText.Fit(stripped, length);
                 onTruncated(entry, name, length);
             }
 

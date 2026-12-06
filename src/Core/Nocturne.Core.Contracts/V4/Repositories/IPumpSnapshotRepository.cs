@@ -40,11 +40,14 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
     Task<IReadOnlyList<PumpIobPoint>> GetIobPointsAsync(DateTime from, DateTime to, CancellationToken ct = default);
 
     /// <summary>
-    /// The snapshots from <paramref name="from"/> through <paramref name="through"/>, with the newest
-    /// before <paramref name="from"/>, in one query: the newest snapshot strictly before any instant
-    /// in the window is among them.
+    /// The snapshots from <paramref name="from"/> through <paramref name="through"/>, with those at the latest
+    /// date before <paramref name="from"/> and at the first date after <paramref name="through"/>, in one query:
+    /// the snapshots at the latest date strictly before any instant in the window, and at the first date after
+    /// any, are among them. Given <paramref name="storedBy"/>, only the snapshots the server stored by then are
+    /// read.
     /// </summary>
-    Task<IReadOnlyList<PumpSnapshot>> GetTimelineAsync(DateTime from, DateTime through, CancellationToken ct = default);
+    Task<IReadOnlyList<PumpSnapshot>> GetTimelineAsync(
+        DateTime from, DateTime through, DateTime? storedBy = null, CancellationToken ct = default);
 
     /// <summary>
     /// The snapshots dated from <paramref name="from"/> on that were stored after <paramref name="storedAfter"/>,

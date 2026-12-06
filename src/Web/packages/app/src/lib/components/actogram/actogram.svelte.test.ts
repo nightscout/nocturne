@@ -33,6 +33,22 @@ describe.each(["steps", "heart-rate"] as const)("%s actogram", (metric) => {
   });
 });
 
+describe("an actogram whose profile has no target", () => {
+  it("draws no target limit and no target key", async () => {
+    render(Harness, { metric: "steps", targetLow: null, targetHigh: null });
+
+    await expect
+      .element(page.getByTestId("actogram-glucose-reading").nth(1))
+      .toBeInTheDocument();
+    expect(page.getByTestId("actogram-target-limit").elements()).toHaveLength(
+      0
+    );
+    await expect
+      .element(page.getByText(/Glucose target range/))
+      .not.toBeInTheDocument();
+  });
+});
+
 describe("keyboard navigation", () => {
   const days = servedDays("2026-09-01", 40);
   const row = createRawSnippet(() => ({ render: () => "<g></g>" }));

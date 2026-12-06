@@ -39,6 +39,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     private WriteOrigin? _glucosePublishOrigin;
     private WriteOrigin? _treatmentPublishOrigin;
     private WriteOrigin? _devicePublishOrigin;
+    private WriteOrigin? _activityPublishOrigin;
 
     // Carried on the instance rather than through PerformSyncInternalAsync's callees so the shared
     // publish path can report without every connector threading it; safe for the same reason the
@@ -678,6 +679,17 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     }
 
     /// <summary>
+    ///     The broadcast origin for this run's activity-family publishes: activity spans, heart rate, steps
+    ///     and body weight. Backfill on the source's first-ever activity sync, else Live. Memoized for the run.
+    /// </summary>
+    protected async Task<WriteOrigin> ActivityPublishOriginAsync()
+    {
+        _activityPublishOrigin ??= await ResolvePublishOriginAsync(
+            () => _publisher!.Metadata.GetLatestActivityTimestampAsync(ConnectorSource, WatermarkCeiling()));
+        return _activityPublishOrigin.Value;
+    }
+
+    /// <summary>
     ///     Resolves a publish origin from a resume watermark: Backfill when no prior data exists (initial
     ///     full-history sync), else Live. When the publisher is unavailable the publish will fail anyway,
     ///     so the origin is irrelevant and defaults to Live.
@@ -703,6 +715,10 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     knows is current however little the source has stored: a first sync's
     ///     <see cref="WriteOrigin.Backfill"/> would keep it from what reacts to live writes.
     /// </param>
+    /// <param name="publish">
+    ///     The publisher member to write with in place of the route's, for a batch that passes one of its
+    ///     optional arguments. The batch is stamped, gated and counted as the route's would be.
+    /// </param>
     /// <returns>
     ///     Whether the batch reached the tenant. An inactive type, an empty batch and a rejected
     ///     publish are alike <c>false</c>: no record was accepted in any of them.
@@ -715,7 +731,9 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         CancellationToken cancellationToken,
         string? context = null,
         SyncDataType? dataType = null,
-        WriteOrigin? origin = null) where T : class
+        WriteOrigin? origin = null,
+        Func<IConnectorPublisher, IEnumerable<T>, string, WriteOrigin, CancellationToken, Task<bool>>? publish = null)
+        where T : class
     {
         var route = PublishRoutes.For<T>();
         var type = dataType ?? route.DefaultDataType;
@@ -735,7 +753,9 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             new() { ["count"] = records.Count.ToString(), ["dataType"] = type.ToString() },
             cancellationToken);
 
-        var success = await PublishByRouteAsync(records, config, cancellationToken, origin);
+        var success = await DispatchAsync(route, records, config, false,
+            (publisher, resolved) => (publish ?? route.Publish)(publisher, records, ConnectorSource, resolved, cancellationToken),
+            origin);
         RecordPublishOutcome(result, type, records.Count, success, context);
         return success;
     }
@@ -821,6 +841,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             PublishOriginFamily.Glucose => await GlucosePublishOriginAsync(),
             PublishOriginFamily.Treatment => await TreatmentPublishOriginAsync(),
             PublishOriginFamily.Device => await DevicePublishOriginAsync(),
+            PublishOriginFamily.Activity => await ActivityPublishOriginAsync(),
             _ => WriteOrigin.Live,
         };
         return await publish(publisher, origin);

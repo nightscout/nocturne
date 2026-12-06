@@ -100,6 +100,49 @@ internal abstract class ConnectorPublisherBase
     }
 
     /// <summary>
+    /// Moves each live row of <paramref name="source"/> that a record of <paramref name="records"/> names
+    /// by legacy id by <paramref name="redate"/> (<see cref="StoredRedate"/>), under the same system
+    /// attribution as <see cref="PublishAsync"/>, and writes it with <see cref="StoredRedate.WriteAsync"/>.
+    /// It never inserts or restores a row. <paramref name="beforeWrite"/> runs on the moved rows before any
+    /// is written.
+    /// </summary>
+    protected async Task<bool> RedateAsync<TRecord>(
+        IEnumerable<TRecord> records,
+        ILegacyKeyedRepository<TRecord> repository,
+        string source,
+        Func<TRecord, TRecord, bool> redate,
+        CancellationToken ct,
+        Func<List<TRecord>, CancellationToken, Task>? beforeWrite = null)
+        where TRecord : class, IV4Record
+    {
+        var wanted = StoredRedate.ByLegacyId(records);
+        var moved = new List<TRecord>();
+        try
+        {
+            using (SystemAuditScope.Push(_auditContext))
+            {
+                moved.AddRange((await StoredRedate.ReadAsync(repository, wanted.Keys, source, ct))
+                    .Where(pair => redate(pair.Value, wanted[pair.Key]))
+                    .Select(pair => pair.Value));
+                if (moved.Count == 0)
+                    return true;
+
+                await StoredRedate.WriteAsync(repository, moved, beforeWrite, CancellationToken.None, ct);
+            }
+
+            Logger.LogInformation(
+                "Moved {Count} stored {RecordType} records of {Source} to the times the source now reads",
+                moved.Count, typeof(TRecord).Name, source);
+            return true;
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            LogPublishFailure(ex, moved, source);
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Publishes the records of <paramref name="records"/> that none of <paramref name="heldBy"/>
     /// holds, under their id or under the <see cref="ProcessableDocumentBase.UpstreamIdentifier"/>
     /// a written-back copy returns with. Records without an id are dropped: nothing could tell them

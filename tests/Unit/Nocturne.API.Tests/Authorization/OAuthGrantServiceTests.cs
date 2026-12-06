@@ -80,7 +80,7 @@ public class OAuthGrantServiceTests : IDisposable
             _db.ContextFactory.AsNocturneFactory(), new OAuthGrantRepository(_db.ContextFactory.AsNocturneFactory()),
             _mockClientService.Object,
             _guestSessionCache,
-            new GrantRevocationService(_guestSessionCache),
+            new GrantRevocationService(_guestSessionCache, new MemoryCache(new MemoryCacheOptions())),
             new GrantConsentService(NullLogger<GrantConsentService>.Instance),
             time ?? TimeProvider.System,
             _mockLogger.Object);

@@ -36,6 +36,7 @@
   import IgnoredFiltersNotice from "./IgnoredFiltersNotice.svelte";
   import { eventOptionLabels } from "./filter-labels.svelte";
   import HistoryClampNote from "./HistoryClampNote.svelte";
+  import RangeDataFacts from "./RangeDataFacts.svelte";
   import { loopAnalysisMark } from "./loop-analysis-tour.svelte";
 
   interface Props {
@@ -131,7 +132,29 @@
   const changeDomain = $derived(
     signedDomain(spread(glucoseChange).map((v) => (v == null ? null : toDisplay(v))), units === "mmol" ? 1 : 20)
   );
-  const glucoseDomain = $derived<[number, number]>([0, toDisplay(thresholds.current.glucoseYMax)]);
+  const glucoseDomain = $derived<[number, number] | null>(
+    thresholds.current.glucoseYMax === null
+      ? null
+      : [0, toDisplay(thresholds.current.glucoseYMax)]
+  );
+
+  const glucosePanels = $derived<Panel[]>(
+    glucoseDomain === null
+      ? []
+      : [
+          {
+            id: "glucose",
+            title: "Glucose",
+            unit: bgLabel(),
+            series: LoopAnalysisSeries.EventGlucose,
+            pick: (s) => s.glucose,
+            format: (v) => String(bg(v)),
+            scale: toDisplay,
+            domain: glucoseDomain,
+            yFormat: axisGlucose(glucoseDomain),
+          },
+        ]
+  );
 
   const panels = $derived<Panel[]>([
     {
@@ -146,17 +169,7 @@
       zero: true,
       yFormat: axisGlucose(changeDomain),
     },
-    {
-      id: "glucose",
-      title: "Glucose",
-      unit: bgLabel(),
-      series: LoopAnalysisSeries.EventGlucose,
-      pick: (s) => s.glucose,
-      format: (v) => String(bg(v)),
-      scale: toDisplay,
-      domain: glucoseDomain,
-      yFormat: axisGlucose(glucoseDomain),
-    },
+    ...glucosePanels,
     {
       id: "correction",
       title: "Net loop correction",
@@ -243,6 +256,13 @@
     <HistoryClampNote {response} />
 
     <IgnoredFiltersNotice ignored={[...new Set([...(response.ignoredFilters ?? []), ...cleanedFilters])]} />
+
+    <RangeDataFacts
+      mealAnnouncement={response.primary?.mealAnnouncement}
+      rules={response.mealAnnouncementRules}
+      corroboratedOnly={response.definition?.requireCorroboration ?? false}
+      cgmActivePercent={response.primary?.cgmActivePercent}
+    />
 
     {#if cohorts.length === 0}
       <div class="rounded-lg border border-dashed p-8 text-center text-muted-foreground">

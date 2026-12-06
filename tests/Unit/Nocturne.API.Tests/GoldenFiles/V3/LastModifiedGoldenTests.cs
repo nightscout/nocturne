@@ -3,11 +3,11 @@ using Nocturne.Infrastructure.Data.Entities.V4;
 
 namespace Nocturne.API.Tests.GoldenFiles.V3;
 
-public class LastModifiedGoldenTests : GoldenFileTestBase
+public class LastModifiedGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGoldenFileWebAppFactory>
 {
     private static readonly Guid TestTenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");
 
-    public LastModifiedGoldenTests(GoldenFileWebAppFactory factory) : base(factory) { }
+    public LastModifiedGoldenTests(FixedClockGoldenFileWebAppFactory factory) : base(factory) { }
 
     #region GET /api/v3/lastModified
 

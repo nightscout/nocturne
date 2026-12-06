@@ -6,7 +6,11 @@
   import Link from "@lucide/svelte/icons/link";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Check from "@lucide/svelte/icons/check";
-  import { formatMediumDate, formatMediumDateTime } from "#lib/utils/formatting.js";
+  import {
+    formatMediumDate,
+    formatMediumDateTime,
+  } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import { accessEndDate } from "#lib/components/members/access-end.js";
   import type { MemberInviteInfo } from "@nocturne/api-client";
 
@@ -59,8 +63,7 @@
             {#if invite.maxUses}
               &middot; {invite.useCount}/{invite.maxUses} uses
             {:else}
-              &middot; {invite.useCount}
-              {invite.useCount === 1 ? "use" : "uses"}
+              &middot; {plural(invite.useCount ?? 0, ["# use", "# uses"])}
             {/if}
             {#if invite.limitTo24Hours}
               &middot; Last 24 hours only

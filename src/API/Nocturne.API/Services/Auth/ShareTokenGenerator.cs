@@ -24,7 +24,8 @@ public interface IShareTokenGenerator
 /// </remarks>
 public sealed class ShareTokenGenerator : IShareTokenGenerator
 {
-    private const string Alphabet = "0123456789abcdefghjkmnpqrstvwxyz";
+    /// <summary>Public so a token taken from a path can be checked for shape before any lookup.</summary>
+    public const string Alphabet = "0123456789abcdefghjkmnpqrstvwxyz";
 
     /// <summary>Public so a redacted rendering of a link is the right length without guessing.</summary>
     public const int TokenLength = 16;

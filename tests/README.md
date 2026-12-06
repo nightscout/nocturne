@@ -311,7 +311,9 @@ pull request does not touch; pushes to main and manual runs test everything. Req
 `build` compiles every test project once and runs the API client codegen; `unit`, `integration-db`,
 `integration-api`, `alert-corpus-check` and `alerts-ffi-parity` run its assemblies with
 `--no-build`, and `web-static` (typechecks, lint, the node suites), `web-app-unit` and
-`web-app-browser` read its generated client. `images` builds the API and web images once and `e2e`
+`web-app-browser` read its generated client. `sdk-tolerant-models` (Java) and `sdk-rust` generate
+an SDK from its OpenAPI document and build it, so a spec a generator cannot build fails the pull
+request instead of `sdk-publish.yml` on a release tag. `images` builds the API and web images once and `e2e`
 and `migration-upgrade` load them from artifacts. It runs beside `build` to keep the e2e path short, so it generates its
 own client for the web image. The repeated setup lives in composite actions under
 `.github/actions/`: .NET and the NuGet cache, Node and pnpm with the store cache, Playwright's

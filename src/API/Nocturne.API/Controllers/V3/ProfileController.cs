@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -339,7 +338,7 @@ public class ProfileController : BaseV3Controller<Profile>
         // Ensure profile has required properties for V3 compatibility
         if (string.IsNullOrEmpty(profile.CreatedAt))
         {
-            profile.CreatedAt = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+            profile.CreatedAt = IsoTimestamp.Format(DateTime.UtcNow);
         }
 
         // Validate profile structure
@@ -364,7 +363,7 @@ public class ProfileController : BaseV3Controller<Profile>
             UploaderTimestamp.TryParse(profile.CreatedAt, out var parsedDate)
         )
         {
-            identifierParts.Add(parsedDate.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture));
+            identifierParts.Add(IsoTimestamp.Format(parsedDate.UtcDateTime));
         }
 
         // Add profile name if available for better identification

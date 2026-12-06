@@ -151,6 +151,30 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AConnectorWhoseStoredAddressDoesNotDecryptIsOneToReEnter()
+    {
+        await using (var db = _database.CreateContext(Affected))
+        {
+            db.ConnectorConfigurations.Add(new ConnectorConfigurationEntity
+            {
+                Id = Guid.NewGuid(),
+                TenantId = Affected,
+                ConnectorName = "nightscout",
+                ConfigurationJson = """{"url":"mine.example/…"}""",
+                EncryptedAddressesJson = JsonSerializer.Serialize(_oldKey.EncryptSecrets(new() { ["url"] = "https://mine.example/s3cr3t" })),
+            });
+            await db.SaveChangesAsync();
+        }
+        await StoreConnectorAsync(Affected, "dexcom", _newKey);
+
+        var affected = _database.ContextFactory.AsNocturneFactory(Affected);
+        var found = await new UndecryptableSecretScanner(
+            affected, new ConnectorConfigurationRepository(affected), new AlertRuleRepository(affected, TimeProvider.System), _newKey).ScanTenantAsync(CancellationToken.None);
+
+        found.Connectors.Select(c => c.ConnectorName).Should().Equal("nightscout");
+    }
+
+    [Fact]
     public async Task AConnectorAloneIsAWarningThatOpensTheConnectors()
     {
         await StoreConnectorAsync(Affected, "dexcom", _oldKey);

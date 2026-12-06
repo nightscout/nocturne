@@ -48,16 +48,28 @@ internal sealed partial class LoopAnalysisService
         var (primary, comparison, names) = await ForRangesAsync(
             filter,
             range => LoadEventsAsync(range, window, EventLookbackMs(window, definition), zone, reads, mealFoods, filter, ct),
-            (loaded, range, isPrimary) => EventResponseCalculator.Calculate(
-                loaded.Inputs, Mask(filter, range, zone, loaded.Sources), range.From, range.To, definition,
-                listEvents: isPrimary));
-        return new EventResponseReport { Primary = primary, Comparison = comparison, ProfileNames = names };
+            (loaded, range, isPrimary) =>
+            {
+                var mask = Mask(filter, range, zone, loaded.Sources);
+                var events = EventResponseCalculator.Calculate(
+                    loaded.Inputs, mask, range.From, range.To, definition, listEvents: isPrimary);
+                events.MealAnnouncement = MealAnnouncementOf(
+                    loaded.Inputs.Series, loaded.Sources, mask, range, filter, definition.RequireCorroboration);
+                events.CgmActivePercent = CgmActivePercentOf(loaded.Common, range);
+                return events;
+            });
+        return new EventResponseReport
+        {
+            Primary = primary,
+            Comparison = comparison,
+            ProfileNames = names,
+        };
     }
 
     /// <summary>The reads beyond the Daily profile's that the cohorts' anchors need.</summary>
     private sealed record EventReads(bool SensorStarts, bool SiteChanges, bool Sleep);
 
-    private sealed record EventsLoaded(EventResponseInputs Inputs) : ILoaded
+    private sealed record EventsLoaded(EventResponseInputs Inputs, Common Common) : ILoaded
     {
         public LoopAnalysisMaskSources Sources => Inputs.Sources;
     }
@@ -97,7 +109,7 @@ internal sealed partial class LoopAnalysisService
             SleepSessions = [.. (await sleepTask).Select(s => new MillsInterval(s.StartTime.ToMills(), s.EndTime.ToMills()))],
             HistoryVisibleFrom = loaded.Inputs.HistoryVisibleFrom,
             Now = filter.Now.ToMills(),
-        });
+        }, loaded.Common);
     }
 
     /// <summary>The food records of each carb entry with carbs in <paramref name="range"/>, by its instant.</summary>

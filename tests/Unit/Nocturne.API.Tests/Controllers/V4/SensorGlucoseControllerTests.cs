@@ -78,6 +78,31 @@ public class SensorGlucoseControllerTests
     }
 
     [Fact]
+    public async Task Create_PassesTheQualityAndSensorStatusToTheRepository()
+    {
+        SensorGlucose? stored = null;
+        _repoMock.As<IV4Repository<SensorGlucose>>()
+            .Setup(r => r.CreateAsync(It.IsAny<SensorGlucose>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<SensorGlucose, WriteOrigin, CancellationToken>((model, _, _) => stored = model)
+            .ReturnsAsync((SensorGlucose model, WriteOrigin _, CancellationToken _) => model);
+        _repoMock
+            .Setup(r => r.CreateAsync(It.IsAny<SensorGlucose>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<SensorGlucose, WriteOrigin, CancellationToken>((model, _, _) => stored = model)
+            .ReturnsAsync((SensorGlucose model, WriteOrigin _, CancellationToken _) => model);
+
+        await CreateController().Create(new UpsertSensorGlucoseRequest
+        {
+            Timestamp = DateTimeOffset.UtcNow,
+            Mgdl = 76,
+            Quality = SensorGlucoseQuality.Invalid,
+            SensorStatus = "G7:Errors/info2",
+        });
+
+        stored!.Quality.Should().Be(SensorGlucoseQuality.Invalid);
+        stored.SensorStatus.Should().Be("G7:Errors/info2");
+    }
+
+    [Fact]
     public async Task CreateBulk_Returns201_WithCreatedReadings()
     {
         // Arrange
@@ -281,6 +306,43 @@ public class SensorGlucoseControllerTests
         persisted.Should().NotBeNull();
         persisted!.PatientDeviceId.Should().BeNull();
         VerifyStamperNeverRan();
+    }
+
+    [Theory]
+    [InlineData(SensorGlucoseQuality.Valid, "G7:ok")]
+    [InlineData(null, null)]
+    public async Task Update_WritesTheQualityAndSensorStatusAsSent_AndDropsAKeptUploadTheyReplace(
+        SensorGlucoseQuality? quality, string? status)
+    {
+        var id = Guid.NewGuid();
+        SensorGlucose? updated = null;
+        _repoMock
+            .Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SensorGlucose
+            {
+                Id = id,
+                Timestamp = DateTime.UtcNow,
+                Mgdl = 76,
+                Quality = SensorGlucoseQuality.Invalid,
+                SensorStatus = "G7:Errors",
+                AdditionalProperties = new() { ["quality"] = "invalid", ["units"] = "mg/dl" },
+            });
+        _repoMock
+            .Setup(r => r.UpdateAsync(id, It.IsAny<SensorGlucose>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<Guid, SensorGlucose, WriteOrigin, CancellationToken>((_, m, _, _) => updated = m)
+            .ReturnsAsync((Guid _, SensorGlucose m, WriteOrigin _, CancellationToken _) => m);
+
+        await CreateController().Update(id, new UpsertSensorGlucoseRequest
+        {
+            Timestamp = DateTimeOffset.UtcNow,
+            Mgdl = 76,
+            Quality = quality,
+            SensorStatus = status,
+        });
+
+        updated!.Quality.Should().Be(quality);
+        updated.SensorStatus.Should().Be(status);
+        updated.AdditionalProperties.Should().BeEquivalentTo(new Dictionary<string, object?> { ["units"] = "mg/dl" });
     }
 
     [Fact]

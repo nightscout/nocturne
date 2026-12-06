@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Extensions;
+using Nocturne.Core.Constants;
 
 namespace Nocturne.API.Middleware;
 
@@ -20,7 +21,8 @@ namespace Nocturne.API.Middleware;
 /// member carries <see cref="Exception.Message"/>, which uploaders surface to the user, for an
 /// authenticated caller only; any other caller gets the fixed text of <c>message</c>, because an
 /// exception message can quote database and query text and a public share link's reader reaches
-/// V1 reads.
+/// V1 reads. A V3 500 answers <see cref="ApplicationConstants.NightscoutApi.StorageError"/>, as every
+/// Nightscout v15.0.9 api3 operation does.
 ///
 /// V1-V3 bodies are written with <see cref="NightscoutJsonOptions"/> because
 /// <see cref="NightscoutJsonFilter"/> serialises every other result on those routes that way, and
@@ -80,13 +82,16 @@ internal sealed class ApiErrorEnvelopeHandler : IExceptionHandler
         );
 
         var phrase = Microsoft.AspNetCore.WebUtilities.ReasonPhrases.GetReasonPhrase(status);
+        var message = refused is not null ? phrase
+            : NightscoutApiPath.Version(httpContext.Request.Path) == 3 ? ApplicationConstants.NightscoutApi.StorageError
+            : Detail;
         var (body, options) = ApiErrorEnvelope.Create(
             httpContext,
             _problemDetailsFactory,
             _mvcOptions,
             status,
             refused is null ? Title : phrase,
-            refused is null ? Detail : phrase,
+            message,
             type: "internal",
             error: httpContext.IsAuthenticated() ? exception.Message : Detail
         );

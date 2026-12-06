@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -56,11 +57,11 @@ public class SettingsRepositoryPublishingTests : IDisposable
     [Fact]
     public async Task APut_PublishesAnInsertAsCreated_AndAReplaceAsUpdated()
     {
-        (await _settings.PutSettingsAsync(Command, new Settings { Value = "1" })).Should().BeTrue();
+        (await _settings.PutSettingsAsync(Command, new Settings { Value = "1" })).Should().Be(SettingsPutOutcome.Inserted);
         _changes.Created.Should().ContainSingle().Which.Key.Should().Be(Command);
         _changes.Clear();
 
-        (await _settings.PutSettingsAsync(Command, new Settings { Value = "2" })).Should().BeFalse();
+        (await _settings.PutSettingsAsync(Command, new Settings { Value = "2" })).Should().Be(SettingsPutOutcome.Replaced);
 
         _changes.Updated.Should().ContainSingle().Which.Key.Should().Be(Command);
         _changes.Created.Should().BeEmpty();

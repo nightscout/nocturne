@@ -79,10 +79,10 @@ public class ClockFaceDataServiceTests
     [Fact]
     public async Task ASummary_ReadsTimeInRangeOverTheHoursItNames()
     {
-        _glucose.Setup(g => g.GetAsync(
+        _glucose.Setup(g => g.GetForAnalyticsAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
-                It.IsAny<CancellationToken>(), It.IsAny<Guid?>()))
+                It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), GlucoseStreams.Canonical))
             .ReturnsAsync([new SensorGlucose(), new SensorGlucose()]);
         _statistics.Setup(s => s.CalculateTimeInRange(It.IsAny<IEnumerable<SensorGlucose>>(), null))
             .Returns(new TimeInRangeMetrics

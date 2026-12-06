@@ -48,15 +48,12 @@
     <ConnectionLogo {connection} />
 
     <span class="min-w-0 flex-1 space-y-0.5">
-      <span class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <span class="truncate font-medium">
-          {#if connection.name}
-            {connection.name}
-          {:else}
-            API token
-          {/if}
-        </span>
-        <ConnectionStatusLabel status={connection.status} {syncing} />
+      <span class="block truncate font-medium">
+        {#if connection.name}
+          {connection.name}
+        {:else}
+          API token
+        {/if}
       </span>
 
       <span class="block text-sm text-muted-foreground">
@@ -101,6 +98,10 @@
           {connection.errorMessage}
         </span>
       {/if}
+    </span>
+
+    <span class="max-w-1/3 shrink-0">
+      <ConnectionStatusLabel status={connection.status} {syncing} />
     </span>
 
     <ChevronRight

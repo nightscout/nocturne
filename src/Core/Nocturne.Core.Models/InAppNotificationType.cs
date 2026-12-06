@@ -11,7 +11,10 @@ public enum InAppNotificationType
     [EnumMember(Value = "alert.firing"), JsonStringEnumMemberName("alert.firing")]
     AlertFiring,
 
-    /// <summary>The notice that a rule cannot be evaluated. It has no actions: there is no excursion to acknowledge.</summary>
+    /// <summary>
+    /// The notice that a rule cannot be evaluated, or that none of its level-0 channels sends. It has no
+    /// actions: there is no excursion to acknowledge.
+    /// </summary>
     [EnumMember(Value = "alert.unevaluable"), JsonStringEnumMemberName("alert.unevaluable")]
     AlertUnevaluable,
 

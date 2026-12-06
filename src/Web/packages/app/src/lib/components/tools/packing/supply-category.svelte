@@ -12,6 +12,7 @@
   import SupplyItem from "./supply-item.svelte";
   import type { SupplyCategoryConfig } from "./packing-config";
   import type { Component } from "svelte";
+  import { plural } from "#lib/utils/plural.js";
 
   interface ItemState {
     enabled: boolean;
@@ -57,7 +58,7 @@
             {config.label}
             {#if categoryTotal > 0}
               <Badge variant="secondary" class="tabular-nums">
-                {categoryTotal} items
+                {plural(categoryTotal, ["# item", "# items"])}
               </Badge>
             {/if}
           </CardTitle>

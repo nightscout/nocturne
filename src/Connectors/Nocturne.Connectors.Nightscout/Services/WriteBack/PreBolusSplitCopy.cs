@@ -32,7 +32,7 @@ internal static class PreBolusSplitCopy
 
         // prepareData times the document by eventTime when it parses, else by created_at.
         var basis = Parse(treatment.EventTime) ?? Parse(treatment.CreatedAt);
-        return basis is { } at ? Iso(at.AddMilliseconds(PreBolusSplit.OffsetMillis(preBolus))) : null;
+        return basis is { } at ? IsoTimestamp.Format(at.AddMilliseconds(PreBolusSplit.OffsetMillis(preBolus))) : null;
     }
 
     public static string Query(string endpoint, Treatment treatment, string createdAt)
@@ -86,7 +86,7 @@ internal static class PreBolusSplitCopy
             && document.TryGetProperty("created_at", out var at)
             && at.ValueKind == JsonValueKind.String
             && Parse(at.GetString()) is { } stamped
-            && Iso(stamped) == createdAt
+            && IsoTimestamp.Format(stamped) == createdAt
             && (!document.TryGetProperty("insulin", out var insulin)
                 || insulin.ValueKind == JsonValueKind.Null
                 || (insulin.ValueKind == JsonValueKind.Number && insulin.GetDouble() == 0));
@@ -96,7 +96,4 @@ internal static class PreBolusSplitCopy
         DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
             ? at
             : null;
-
-    private static string Iso(DateTimeOffset at) =>
-        at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 }

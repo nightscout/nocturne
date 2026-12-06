@@ -340,7 +340,7 @@ public class SubjectRepository : ISubjectRepository
     /// <inheritdoc/>
     public virtual async Task<SubjectChange> UpdateAsync(Guid subjectId, SubjectEdit edit, CancellationToken ct)
     {
-        if (edit.IsActive is not false)
+        if (edit.IsActive is not false && edit.IsPlatformAdmin is not false)
         {
             await using var lease = await OpenAsync(ct);
             var change = await ApplyEditAsync(lease.Context, subjectId, edit, ct);
@@ -366,7 +366,8 @@ public class SubjectRepository : ISubjectRepository
 
     /// <summary>
     /// Stages <paramref name="edit"/> on the subject. Deactivating an active subject takes the owner
-    /// lock of each tenant it belongs to first (<see cref="TenantOwnerLock"/>), so it runs inside a
+    /// lock of each tenant it belongs to first (<see cref="TenantOwnerLock"/>), and deactivating or
+    /// demoting takes the platform-admin lock (<see cref="PlatformAdminFilter"/>), so it runs inside a
     /// transaction.
     /// </summary>
     private async Task<SubjectChange> ApplyEditAsync(
@@ -382,6 +383,10 @@ public class SubjectRepository : ISubjectRepository
             if (lastOwnerOf.Count > 0)
                 return new SubjectChange.LastOwnerOf(lastOwnerOf);
         }
+
+        if ((edit.IsActive is false || edit.IsPlatformAdmin is false)
+            && await db.IsLastActivePlatformAdminAsync(subjectId, ct))
+            return new SubjectChange.LastActivePlatformAdmin();
 
         if (edit.Name is not null)
             entity.Name = edit.Name;
@@ -524,6 +529,10 @@ public class SubjectRepository : ISubjectRepository
     /// belongs to, in ascending team id, until the delete commits.
     /// </para>
     /// <para>
+    /// Deleting the instance's last active platform admin is refused with
+    /// <see cref="SubjectChange.LastActivePlatformAdmin"/>, as <see cref="UpdateAsync"/> refuses it.
+    /// </para>
+    /// <para>
     /// Once nothing refuses it and every lock is held, <paramref name="stopMadeByOn"/> runs for each
     /// tenant the subject belongs to, with the unit pinned to that tenant, before any membership goes. A
     /// refused delete runs it for none, so what it stages commits with the delete or not at all.
@@ -568,6 +577,9 @@ public class SubjectRepository : ISubjectRepository
         var (soleMemberOf, lastManagerOf) = await db.LockTeamsOfSubjectAsync(subjectId, ct);
         if (lastManagerOf.Count > 0)
             return new SubjectDeletionOutcome(new SubjectChange.LastManagerOf(lastManagerOf), []);
+
+        if (await db.IsLastActivePlatformAdminAsync(subjectId, ct))
+            return new SubjectDeletionOutcome(new SubjectChange.LastActivePlatformAdmin(), []);
 
         await TeamRepository.LockAccessOfTeamsAsync(db, soleMemberOf.Select(t => t.Id).ToList(), ct);
         var ofSubject = db.TenantMembers.Where(m => m.SubjectId == subjectId);
@@ -735,10 +747,11 @@ public class SubjectRepository : ISubjectRepository
     public virtual async Task<bool> IsPlatformAdminAsync(Guid subjectId, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
-        return await lease.Context.Subjects.AsNoTracking()
+        var state = await lease.Context.Subjects.AsNoTracking()
             .Where(s => s.Id == subjectId)
-            .Select(s => s.IsPlatformAdmin && s.IsActive && AccountOfThisServer.Is(s.Kind))
+            .Select(s => new SubjectSignInState(s.IsActive, s.IsPlatformAdmin, s.Kind))
             .FirstOrDefaultAsync(ct);
+        return state?.IsActivePlatformAdmin ?? false;
     }
 
     /// <inheritdoc/>
@@ -746,13 +759,6 @@ public class SubjectRepository : ISubjectRepository
     {
         await using var db = await Pinnable.CreatePlatformAsync(ct);
         return await PlatformAdmins(db).AnyAsync(ct);
-    }
-
-    /// <inheritdoc/>
-    public virtual async Task<int> CountPlatformAdminsAsync(CancellationToken ct)
-    {
-        await using var lease = await OpenAsync(ct);
-        return await PlatformAdmins(lease.Context).CountAsync(ct);
     }
 
     /// <inheritdoc/>
@@ -1227,6 +1233,7 @@ public class SubjectRepository : ISubjectRepository
         yield return db.TeamSiteBlocks.Where(b => b.TenantId == tenantId && (b.SubjectId == subjectId || b.CreatedBySubjectId == subjectId)).Select(b => b.Id);
         yield return db.Goals.IgnoreQueryFilters().Where(g => g.TenantId == tenantId && (g.ProposedBy == subjectId || g.AgreedBy == subjectId)).Select(g => g.Id);
         yield return db.GoalEvents.IgnoreQueryFilters().Where(e => e.TenantId == tenantId && e.SubjectId == subjectId).Select(e => e.Id);
+        yield return db.WrappedLinks.IgnoreQueryFilters().Where(l => l.TenantId == tenantId && (l.CreatedBySubjectId == subjectId || l.RevokedBySubjectId == subjectId)).Select(l => l.Id);
     }
 
     /// <inheritdoc/>

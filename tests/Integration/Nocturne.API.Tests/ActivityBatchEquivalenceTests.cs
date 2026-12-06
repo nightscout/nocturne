@@ -71,10 +71,10 @@ public class ActivityBatchEquivalenceTests : ApiIntegrationTestBase
                 var service = services.GetRequiredService<IActivityService>();
                 var stored = new List<string>();
                 foreach (var activity in Generate(seed))
-                    stored.AddRange((await service.CreateActivitiesAsync([activity])).Select(Describe));
+                    stored.AddRange((await service.CreateActivitiesAsync([activity], WriteOrigin.Live)).Select(Describe));
                 return stored;
             },
-            async services => [.. (await services.GetRequiredService<IActivityService>().CreateActivitiesAsync(Generate(seed))).Select(Describe)]);
+            async services => [.. (await services.GetRequiredService<IActivityService>().CreateActivitiesAsync(Generate(seed), WriteOrigin.Live)).Select(Describe)]);
     }
 
     /// <remarks>

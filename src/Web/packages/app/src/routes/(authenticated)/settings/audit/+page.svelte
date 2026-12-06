@@ -25,6 +25,7 @@
   import AuditReadsTable from "#lib/components/audit/AuditReadsTable.svelte";
   import { localDayStart, localDayEnd } from "#lib/utils/timezone.js";
   import { toIsoString } from "#lib/utils/api-date.js";
+  import { plural } from "#lib/utils/plural.js";
 
   // Permissions
   const canManageAudit = $derived(
@@ -302,7 +303,10 @@
         </Card.Content>
         {#if mutationsTotal > mutations.length}
           <Card.Footer variant="muted" class="border-t pt-4">
-            Showing the {mutations.length} most recent of {mutationsTotal} entries in
+            Showing the {mutations.length} most recent of {plural(mutationsTotal, [
+              "# entry",
+              "# entries",
+            ])} in
             this range. Narrow the dates to see the rest.
           </Card.Footer>
         {/if}
@@ -382,7 +386,10 @@
           </Card.Content>
           {#if readsTotal > reads.length}
             <Card.Footer variant="muted" class="border-t pt-4">
-              Showing the {reads.length} most recent of {readsTotal} entries in this
+              Showing the {reads.length} most recent of {plural(readsTotal, [
+                "# entry",
+                "# entries",
+              ])} in this
               range. Narrow the dates to see the rest.
             </Card.Footer>
           {/if}

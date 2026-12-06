@@ -6,6 +6,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
+using Nocturne.Connectors.Glooko.Configurations;
+using Nocturne.Connectors.Glooko.Mappers;
+using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -737,6 +740,29 @@ public class TreatmentPublisherTests
     }
 
     [Fact]
+    public async Task PublishTempBasalsAsync_KeepsTheIdsOfTheOtherBatchesOfTheRead()
+    {
+        IReadOnlySet<string>? keepLegacyIds = null;
+        _mockTempBasalRepository
+            .Setup(r => r.SoftDeleteAbsentBySourceAndDateRangeAsync(
+                It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
+                It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, DateTime _, DateTime _, IReadOnlySet<string> keep, CancellationToken _) =>
+                keepLegacyIds = keep)
+            .ReturnsAsync(0);
+        var ts = new DateTime(2026, 5, 14, 12, 0, 0, DateTimeKind.Utc);
+        var records = new List<TempBasal>
+        {
+            new() { Id = Guid.NewGuid(), LegacyId = "tandem_basal_2", StartTimestamp = ts, Rate = 0.5, Origin = TempBasalOrigin.Algorithm, DataSource = "tandem-connector" },
+        };
+
+        await _publisher.PublishTempBasalsAsync(
+            records, "tandem-connector", WriteOrigin.Live, kept: new HashSet<string> { "tandem_basal_1", "tandem_basal_3" });
+
+        keepLegacyIds.Should().BeEquivalentTo(["tandem_basal_1", "tandem_basal_2", "tandem_basal_3"]);
+    }
+
+    [Fact]
     public async Task PublishTempBasalsAsync_ReconcilesAndReclassifiesOnlyTheBatchsOwnSpan()
     {
         // A scheduled run that fetched a short window publishes only that window's records, so a
@@ -1094,12 +1120,305 @@ public class TreatmentPublisherTests
             Curve = "bilinear",
             Concentration = 200,
         };
-        var records = await PublishSemgleeAsync(semglee, contextDia: 24.0);
+        var records = await PublishSemgleeAsync(semglee, contextDia: 22.0);
 
         records[0].InsulinContext!.PatientInsulinId.Should().Be(semglee.Id);
-        records[0].InsulinContext!.Dia.Should().Be(24.0);
+        records[0].InsulinContext!.Dia.Should().Be(22.0);
         records[0].InsulinContext!.Peak.Should().Be(480);
         records[0].InsulinContext!.Concentration.Should().Be(100);
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_AnInsulinNamedByItsGlookoSpellingIsReusedForTheCatalogueName_AndItsCurveApplies()
+    {
+        var novolog = Insulin("NovoLog®", dia: 4.5, peak: 80);
+
+        var bolus = await PublishGlookoBolusAsync("NovoLog®", novolog);
+
+        VerifyNoInsulinCreated();
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(novolog.Id);
+        bolus.InsulinContext.InsulinName.Should().Be("NovoRapid (Insulin Aspart)");
+        bolus.InsulinContext.Dia.Should().Be(4.5);
+        bolus.InsulinContext.Peak.Should().Be(80);
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_AnInsulinHoldingTheFormulationUnderAFreeTextNameIsReused()
+    {
+        var pen = Insulin("Pink pen", formulationId: "novorapid", dia: 5.0, peak: 90);
+
+        var bolus = await PublishGlookoBolusAsync("NovoRapid®", pen);
+
+        VerifyNoInsulinCreated();
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(pen.Id);
+        bolus.InsulinContext.Dia.Should().Be(5.0);
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_AnInsulinOfAnotherFormulationIsNotReused()
+    {
+        var fiasp = Insulin("Fiasp", formulationId: "fiasp", dia: 3.5, peak: 55);
+
+        var bolus = await PublishGlookoBolusAsync("NovoLog®", fiasp);
+
+        _mockPatientInsulinRepository.Verify(
+            r => r.CreateAsync(It.Is<PatientInsulin>(i => i.FormulationId == "novorapid"),
+                It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        bolus.InsulinContext!.PatientInsulinId.Should().NotBe(fiasp.Id);
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_ABrandNamedRecordWithNoInsulinCreatesOneWithTheFormulationTheNameHolds()
+    {
+        var bolus = await PublishBolusAsync(
+            new TreatmentInsulinContext { PatientInsulinId = Guid.Empty, InsulinName = "NovoLog", Dia = 0, Peak = 0 });
+
+        _mockPatientInsulinRepository.Verify(
+            r => r.CreateAsync(
+                It.Is<PatientInsulin>(i =>
+                    i.Name == "NovoLog" &&
+                    i.FormulationId == "novorapid" &&
+                    i.InsulinCategory == InsulinCategory.RapidActing),
+                It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        bolus.InsulinContext!.PatientInsulinId.Should().NotBe(Guid.Empty);
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_ANameTheCatalogueDoesNotHoldInventsNoFormulationAndReusesNothing()
+    {
+        var novolog = Insulin("NovoLog®", dia: 4.5, peak: 80);
+
+        await PublishBolusAsync(
+            new TreatmentInsulinContext { PatientInsulinId = Guid.Empty, InsulinName = "Mystery insulin", Dia = 0, Peak = 0 },
+            novolog);
+
+        _mockPatientInsulinRepository.Verify(
+            r => r.CreateAsync(
+                It.Is<PatientInsulin>(i => i.Name == "Mystery insulin" && i.FormulationId == null),
+                It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Theory]
+    [InlineData(InsulinRole.Basal, false)]
+    [InlineData(InsulinRole.Both, true)]
+    [InlineData(InsulinRole.Bolus, true)]
+    public async Task PublishBolusesAsync_ANameOnlyMatchesAnInsulinWhoseRoleFits(InsulinRole role, bool reused)
+    {
+        var insulin = Insulin("NovoLog®", role: role);
+
+        await PublishGlookoBolusAsync("NovoRapid®", insulin);
+
+        _mockPatientInsulinRepository.Verify(
+            r => r.CreateAsync(It.IsAny<PatientInsulin>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            reused ? Times.Never() : Times.Once());
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_TheExactNameWinsOverAnInsulinOfTheSameFormulation()
+    {
+        var sameFormulation = Insulin("NovoLog®", current: true, primary: true, dia: 4.5);
+        var exact = Insulin("NovoRapid (Insulin Aspart)", current: false, dia: 3.8);
+
+        var bolus = await PublishGlookoBolusAsync("NovoRapid®", sameFormulation, exact);
+
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(exact.Id);
+        bolus.InsulinContext.Dia.Should().Be(3.8);
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_OfSeveralInsulinsOfOneFormulationTheCurrentOneIsLinked()
+    {
+        var past = Insulin("NovoLog®", current: false, primary: true, created: At(1));
+        var current = Insulin("NovoRapid FlexPen", formulationId: "novorapid", current: true, created: At(2));
+
+        var bolus = await PublishGlookoBolusAsync("NovoRapid®", past, current);
+
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(current.Id);
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_OfSeveralCurrentInsulinsOfOneFormulationThePrimaryIsLinked()
+    {
+        var older = Insulin("NovoLog®", primary: false, created: At(1));
+        var primary = Insulin("NovoRapid FlexPen", formulationId: "novorapid", primary: true, created: At(2));
+
+        var bolus = await PublishGlookoBolusAsync("NovoRapid®", older, primary);
+
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(primary.Id);
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_OfSeveralEqualInsulinsOfOneFormulationTheOldestIsLinked()
+    {
+        var older = Insulin("NovoLog®", created: At(1));
+        var newer = Insulin("NovoRapid FlexPen", formulationId: "novorapid", created: At(2));
+
+        var bolus = await PublishGlookoBolusAsync("NovoRapid®", newer, older);
+
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(older.Id);
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_OfInsulinsEqualInEveryWayTheLowestIdIsLinkedWhateverTheirOrder()
+    {
+        var low = Insulin("NovoLog®", id: Guid.Parse("00000000-0000-7000-8000-000000000001"));
+        var high = Insulin("NovoRapid FlexPen", formulationId: "novorapid", id: Guid.Parse("00000000-0000-7000-8000-000000000002"));
+
+        var bolus = await PublishGlookoBolusAsync("NovoRapid®", high, low);
+
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(low.Id);
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_ACurveASourceReportedItselfIsKeptOnAFormulationMatch()
+    {
+        var novolog = Insulin("NovoLog®", dia: 4.5, peak: 80);
+
+        var bolus = await PublishBolusAsync(
+            new TreatmentInsulinContext
+            {
+                PatientInsulinId = Guid.Empty,
+                InsulinName = "NovoRapid (Insulin Aspart)",
+                Dia = 3.0,
+                Peak = 60,
+                Curve = "rapid-acting",
+            },
+            novolog);
+
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(novolog.Id);
+        bolus.InsulinContext.Dia.Should().Be(3.0);
+        bolus.InsulinContext.Peak.Should().Be(60);
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_AnInventedGlookoCurveOnTheInsulinDoesNotReplaceTheCatalogueDefault()
+    {
+        var fiasp = Insulin("Fiasp®", dia: 4.0, peak: 75);
+
+        var bolus = await PublishGlookoBolusAsync("Fiasp®", fiasp);
+
+        VerifyNoInsulinCreated();
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(fiasp.Id);
+        bolus.InsulinContext.Dia.Should().Be(3.5);
+        bolus.InsulinContext.Peak.Should().Be(55);
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_AnInsulinWithNoActionTimeIsLinkedAndTheRecordKeepsTheCatalogueCurve()
+    {
+        var cleared = Insulin("NovoLog®", dia: 0, peak: 0);
+
+        var bolus = await PublishGlookoBolusAsync("NovoLog®", cleared);
+
+        VerifyNoInsulinCreated();
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(cleared.Id);
+        bolus.InsulinContext.Dia.Should().Be(4.0);
+        bolus.InsulinContext.Peak.Should().Be(75);
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_AnInsulinHoldingAnotherFormulationIsNotReusedForItsName()
+    {
+        var fiasp = Insulin("NovoRapid", formulationId: "fiasp", dia: 3.5, peak: 55);
+
+        var bolus = await PublishGlookoBolusAsync("NovoRapid®", fiasp);
+
+        bolus.InsulinContext!.PatientInsulinId.Should().NotBe(fiasp.Id);
+        _mockPatientInsulinRepository.Verify(
+            r => r.CreateAsync(
+                It.Is<PatientInsulin>(i => i.FormulationId == "novorapid"),
+                It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_ACustomInsulinIsNotReusedForTheFormulationItsNameHolds()
+    {
+        var diluted = Insulin("Fiasp (diluted U10)", formulationId: "custom", dia: 2.0, peak: 40);
+
+        var bolus = await PublishGlookoBolusAsync("Fiasp®", diluted);
+
+        bolus.InsulinContext!.PatientInsulinId.Should().NotBe(diluted.Id);
+        bolus.InsulinContext.Dia.Should().Be(3.5);
+        _mockPatientInsulinRepository.Verify(
+            r => r.CreateAsync(
+                It.Is<PatientInsulin>(i => i.FormulationId == "fiasp"),
+                It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    private static DateTime At(int day) => new(2026, 1, day, 0, 0, 0, DateTimeKind.Utc);
+
+    private static PatientInsulin Insulin(
+        string name,
+        string? formulationId = null,
+        InsulinRole role = InsulinRole.Bolus,
+        bool current = true,
+        bool primary = false,
+        double dia = 4.5,
+        int peak = 80,
+        DateTime? created = null,
+        Guid? id = null) => new()
+        {
+            Id = id ?? Guid.NewGuid(),
+            Name = name,
+            FormulationId = formulationId,
+            Role = role,
+            IsCurrent = current,
+            IsPrimary = primary,
+            Dia = dia,
+            Peak = peak,
+            Curve = "rapid-acting",
+            Concentration = 100,
+            CreatedAt = created ?? At(1),
+        };
+
+    private void VerifyNoInsulinCreated() =>
+        _mockPatientInsulinRepository.Verify(
+            r => r.CreateAsync(It.IsAny<PatientInsulin>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+
+    private Task<Bolus> PublishGlookoBolusAsync(string glookoName, params PatientInsulin[] existing)
+    {
+        var logger = Mock.Of<ILogger>();
+        var mapper = new GlookoV4TreatmentMapper(
+            "glooko-connector", new GlookoTimeMapper(new GlookoConnectorConfiguration(), logger), logger);
+        var (_, boluses) = mapper.MapV3ManualInsulin(new GlookoV3GraphResponse
+        {
+            Series = new GlookoV3Series
+            {
+                GkInsulinBolus = [new GlookoV3InsulinDataPoint { X = 1714300000, Value = 5, Name = glookoName }],
+            },
+        });
+        return PublishBolusAsync(boluses.Single().InsulinContext!, existing);
+    }
+
+    private async Task<Bolus> PublishBolusAsync(TreatmentInsulinContext context, params PatientInsulin[] existing)
+    {
+        _mockPatientInsulinRepository
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(existing);
+        _mockPatientInsulinRepository
+            .Setup(r => r.CreateAsync(It.IsAny<PatientInsulin>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((PatientInsulin m, WriteOrigin _, CancellationToken _) => m);
+        _mockBolusRepository
+            .Setup(r => r.BulkCreateAsync(It.IsAny<IEnumerable<Bolus>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Bolus> records, WriteOrigin _, CancellationToken _) => [.. records]);
+        var bolus = new Bolus
+        {
+            Id = Guid.NewGuid(),
+            Timestamp = DateTime.UtcNow,
+            Insulin = 3,
+            DataSource = "glooko-connector",
+            InsulinContext = context,
+        };
+
+        await _publisher.PublishBolusesAsync([bolus], "glooko-connector", WriteOrigin.Live);
+
+        return bolus;
     }
 
     [Theory]

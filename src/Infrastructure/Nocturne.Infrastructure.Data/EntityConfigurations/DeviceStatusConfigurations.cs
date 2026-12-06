@@ -63,6 +63,8 @@ internal sealed class UploaderSnapshotEntityConfiguration : IEntityTypeConfigura
             .IsDescending(false, false, true)
             .HasFilter("deleted_at IS NULL");
 
+        entity.Property(e => e.HasUploaderBlock).HasDefaultValue(true);
+
         entity
             .HasOne<DeviceEntity>()
             .WithMany()

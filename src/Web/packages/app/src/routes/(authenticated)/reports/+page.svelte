@@ -97,7 +97,7 @@
     return {
       belowPercent: singleEntry ? personalRange.belowRangePercent : undefined,
       abovePercent: singleEntry ? personalRange.aboveRangePercent : undefined,
-      label: `Your range: ${rangeLabel} · ${Math.round(personalRange.inRangePercent ?? 0)}% of time`,
+      label: `Personal range: ${rangeLabel} · ${Math.round(personalRange.inRangePercent ?? 0)}% of time`,
     };
   });
 
@@ -268,7 +268,11 @@
             </CardHeader>
             <CardContent>
               <div class="h-64">
-                <AmbulatoryGlucoseProfile {averagedStats} thresholds={analysis?.timeInRange?.thresholds} />
+                <AmbulatoryGlucoseProfile
+                  {averagedStats}
+                  thresholds={analysis?.timeInRange?.thresholds}
+                  personalTarget={analysisData?.personalTargetSteps}
+                />
               </div>
             </CardContent>
           </Card>

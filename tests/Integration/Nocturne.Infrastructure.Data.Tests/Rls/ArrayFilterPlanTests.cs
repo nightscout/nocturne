@@ -1,10 +1,10 @@
-using System.Data.Common;
-using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Configuration;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 
@@ -98,6 +98,110 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
         statements.FindLastIndex(IsArrayFilter).Should().BeGreaterThan(plan, "the member info read follows the setting");
     }
 
+    [Fact]
+    public async Task ALinkerChunkOfAHashedArrayOfRecords_PlansBeforeItsFirstArrayFilter()
+    {
+        var statements = await LinkerStatementsAsync(ArrayFilterPlans.HashedArrayLength + 3);
+
+        var firstArrayFilter = statements.FindIndex(IsArrayFilter);
+        firstArrayFilter.Should().BeGreaterThan(-1, "the chunk asks which of its records are already linked");
+        var plan = statements.FindIndex(IsPlanSetting);
+        plan.Should().BeGreaterThan(-1).And.BeLessThan(firstArrayFilter);
+    }
+
+    [Fact]
+    public async Task ALinkerChunkOfFewerRecordsThanAHashedArray_SetsNoPlan()
+    {
+        var statements = await LinkerStatementsAsync(ArrayFilterPlans.HashedArrayLength - 1);
+
+        statements.Should().Contain(s => IsArrayFilter(s));
+        statements.Should().NotContain(s => IsPlanSetting(s));
+    }
+
+    [Fact]
+    public async Task AnUploadEndingAHashedArrayOfLinkedSpans_PlansBeforeReadingTheirGroups()
+    {
+        var tenant = Guid.NewGuid();
+        await NpgsqlTestCommands.SeedTenantAsync(db.MigratorConnectionString, tenant);
+        await using var source = RuntimePool();
+        await using var conn = await OpenAsync(source, tenant);
+        var start = DateTime.UtcNow.Date;
+        var ending = new List<StateSpan>();
+        await using (var seed = Context(conn, tenant))
+        {
+            for (var i = 0; i < ArrayFilterPlans.HashedArrayLength; i++)
+            {
+                var shown = Illness($"shown-{i}", "source-a", start.AddHours(-i));
+                var copy = Illness($"copy-{i}", "source-b", start.AddHours(-i));
+                var canonical = Guid.CreateVersion7();
+                seed.StateSpans.AddRange(shown, copy);
+                seed.LinkedRecords.AddRange(SpanLink(canonical, shown, true), SpanLink(canonical, copy, false));
+                var ended = StateSpanMapper.ToDomainModel(shown);
+                ended.EndTimestamp = start.AddHours(-i).AddMinutes(30);
+                ending.Add(ended);
+            }
+
+            await seed.SaveChangesAsync();
+        }
+
+        var recorder = new StatementRecorder();
+        var options = new DbContextOptionsBuilder<NocturneDbContext>().UseNpgsql(conn).AddInterceptors(recorder).Options;
+        await using var ctx = new NocturneDbContext(options) { TenantId = tenant };
+        var repository = new StateSpanRepository(
+            ctx.AsFactory(), DeduplicationModules.Linker(ctx.AsFactory()), SystemAuditContext.ForService("test"),
+            NullLogger<StateSpanRepository>.Instance);
+
+        await repository.UpdateStateSpansAsync(ending);
+
+        var statements = recorder.All.ToList();
+        var plan = statements.FindIndex(IsPlanSetting);
+        plan.Should().BeGreaterThan(-1, "the upload ends a hashed array of spans");
+        statements.FindIndex(s => IsArrayFilter(s) && s.Contains("linked_records", StringComparison.Ordinal))
+            .Should().BeGreaterThan(plan);
+        (await ctx.StateSpans.AsNoTracking().CountAsync(s => s.EndTimestamp == null)).Should().Be(0);
+    }
+
+    private static StateSpanEntity Illness(string originalId, string source, DateTime start) =>
+        StateSpanMapper.ToEntity(new StateSpan
+        {
+            Category = StateSpanCategory.Illness,
+            State = "Active",
+            StartTimestamp = start,
+            Source = source,
+            OriginalId = originalId,
+        });
+
+    private static LinkedRecordEntity SpanLink(Guid canonicalId, StateSpanEntity span, bool isPrimary) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        CanonicalId = canonicalId,
+        RecordType = RecordTypeKeys.Key(RecordType.StateSpan),
+        RecordId = span.Id,
+        SourceTimestamp = span.StartTimestamp.ToMills(),
+        DataSource = span.Source!,
+        IsPrimary = isPrimary,
+    };
+
+    private async Task<List<string>> LinkerStatementsAsync(int records)
+    {
+        var tenant = Guid.NewGuid();
+        await db.SeedAsync(tenant, records);
+        await using var source = RuntimePool();
+        await using var conn = await OpenAsync(source, tenant);
+        var recorder = new StatementRecorder();
+        var options = new DbContextOptionsBuilder<NocturneDbContext>().UseNpgsql(conn).AddInterceptors(recorder).Options;
+        await using var ctx = new NocturneDbContext(options) { TenantId = tenant };
+        var stored = await ctx.SensorGlucose.AsNoTracking().Where(g => g.DataSource == "source-a").ToListAsync();
+        var inputs = stored
+            .Select(g => new DeduplicationInput(g.Id, g.Timestamp.ToMills(), g.DataSource!, MatchCriteriaMapper.From(g)))
+            .ToList();
+        inputs.Should().HaveCount(records);
+        recorder.Clear();
+
+        await DeduplicationModules.Linker(ctx.AsFactory()).DeduplicateBatchAsync(RecordType.SensorGlucose, inputs);
+        return recorder.All.ToList();
+    }
+
     private async Task<List<string>> FullRunStatementsAsync(int groups, RecordType recordType)
     {
         var tenant = Guid.NewGuid();
@@ -111,7 +215,7 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
             .Options) { TenantId = tenant };
 
         await DeduplicationModules.Reconciler(ctx.AsFactory()).MergeAllAsync(recordType, default);
-        return recorder.Statements;
+        return recorder.All.ToList();
     }
 
     private static bool IsPlanSetting(string statement) =>
@@ -119,35 +223,6 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
 
     private static bool IsArrayFilter(string statement) =>
         statement.Contains("= ANY (", StringComparison.Ordinal) || statement.Contains("unnest(", StringComparison.Ordinal);
-
-    private sealed class StatementRecorder : DbCommandInterceptor
-    {
-        public List<string> Statements { get; } = [];
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default)
-        {
-            Statements.Add(command.CommandText);
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
-
-        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
-            CancellationToken cancellationToken = default)
-        {
-            Statements.Add(command.CommandText);
-            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
-        }
-
-        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<object> result,
-            CancellationToken cancellationToken = default)
-        {
-            Statements.Add(command.CommandText);
-            return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
-        }
-    }
 
     [Theory]
     [InlineData(true)]

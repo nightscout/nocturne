@@ -1,7 +1,18 @@
 import { render } from "vitest-browser-svelte";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import type { PunchCardDay } from "#lib/api/index.js";
 import CalendarDayCellHarness from "./CalendarDayCellHarness.test.svelte";
+
+vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
+	const { resolveChartThresholds } = await import("@nocturne/charts/core");
+	return {
+		tenantChartThresholds: () => ({
+			get current() {
+				return resolveChartThresholds({ glucoseYMax: 400 });
+			},
+		}),
+	};
+});
 
 const noop = () => {};
 

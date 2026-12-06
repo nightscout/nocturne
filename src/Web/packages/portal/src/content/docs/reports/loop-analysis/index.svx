@@ -34,9 +34,9 @@ because the share does not get the time zone.
 
 </Callout>
 
-## The five pages
+## The six pages
 
-Loop Analysis has five pages. The page switcher under the report header links
+Loop Analysis has six pages. The page switcher under the report header links
 the pages. When you go to a different page, the range and the filters stay the
 same.
 
@@ -47,6 +47,7 @@ same.
 | [Prediction accuracy](/docs/reports/loop-analysis/prediction-accuracy) | How close are the predictions of the loop to the readings that followed them? |
 | [Loop health](/docs/reports/loop-analysis/loop-health) | How much of the time was the loop closed, and how frequently did it reach its limits? |
 | [Settings evidence](/docs/reports/loop-analysis/settings-evidence) | What does your data show about your basal rates, insulin sensitivity (ISF) and carb ratio? |
+| [Recurring events](/docs/reports/loop-analysis/recurring-events) | Which lows, highs and rises do eight fixed rules find in your data, and when did they occur? |
 
 ## The Filters panel
 
@@ -192,8 +193,8 @@ profile). Filters that you cannot use are gray, and they show the access that
 they need.
 
 If you can see only the **last 24 hours**, the report shows only those 24 hours
-for all ranges. It does not compare ranges. Settings evidence does not show. The
-report tells you this.
+for all ranges. It does not compare ranges. Settings evidence and Recurring
+events do not show. The report tells you this.
 
 ## How it is different from the Nightscout Loopalyzer
 

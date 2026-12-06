@@ -163,20 +163,25 @@ internal static class DuplicateMatching
     }
 
     /// <summary>
-    /// True when a data source can establish cross-source provenance: it is present and is not
-    /// <see cref="DeduplicationInput.UnknownDataSource"/>, which names no connector and so cannot
+    /// True when a data source can establish cross-source provenance: it is present and is neither
+    /// <see cref="DeduplicationInput.UnknownDataSource"/> nor one of
+    /// <see cref="DataSources.NamesNoSingleUploader"/>. Those name no single uploader, so they cannot
     /// distinguish a second connector's copy of a dose from a manually entered second dose.
     /// </summary>
     internal static bool CanEstablishCrossSource([NotNullWhen(true)] string? dataSource) =>
-        !string.IsNullOrEmpty(dataSource)
-        && !string.Equals(dataSource, DeduplicationInput.UnknownDataSource, StringComparison.OrdinalIgnoreCase);
+        !string.IsNullOrEmpty(dataSource) && !NamesNoUploader(dataSource);
+
+    private static bool NamesNoUploader(string dataSource) =>
+        string.Equals(dataSource, DeduplicationInput.UnknownDataSource, StringComparison.OrdinalIgnoreCase)
+        || DataSources.NamesNoSingleUploader.Contains(dataSource);
 
     /// <summary>
     /// True when a canonical group's data sources can establish cross-source provenance: the group
-    /// has at least one source and none of them is the unknown sentinel.
+    /// has at least one source and none of them is the unknown sentinel or a source that
+    /// <see cref="CanEstablishCrossSource(string?)"/> refuses.
     /// </summary>
     internal static bool CanEstablishCrossSource(HashSet<string> sources) =>
-        sources.Count > 0 && !sources.Contains(DeduplicationInput.UnknownDataSource);
+        sources.Count > 0 && sources.All(CanEstablishCrossSource);
 
     /// <summary>
     /// Whether the tight path refuses to put <paramref name="record"/> into a group of

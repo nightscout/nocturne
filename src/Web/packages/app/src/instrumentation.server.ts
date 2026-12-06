@@ -48,13 +48,14 @@ if (!import.meta.env.DEV) {
 			const { OTLPLogExporter } = await import('@opentelemetry/exporter-logs-otlp-grpc');
 			const { BatchLogRecordProcessor } = await import('@opentelemetry/sdk-logs');
 			const { OTEL_SERVICE_NAME } = await import('#lib/config/constants.js');
+			const { tokenRedactingInstrumentations } = await import('#lib/server/telemetry-redaction.js');
 
 			const sdk = new NodeSDK({
 				resource: resourceFromAttributes({
 					[ATTR_SERVICE_NAME]: OTEL_SERVICE_NAME,
 					[ATTR_SERVICE_VERSION]: '1.0.0'
 				}),
-				instrumentations: [getNodeAutoInstrumentations()],
+				instrumentations: [getNodeAutoInstrumentations(tokenRedactingInstrumentations)],
 				// Auto-instrumentation only produces traces. Add an OTLP log exporter so
 				// server logs reach the collector's logs pipeline too (endpoint/protocol
 				// come from OTEL_EXPORTER_OTLP_* exactly as the trace exporter does).

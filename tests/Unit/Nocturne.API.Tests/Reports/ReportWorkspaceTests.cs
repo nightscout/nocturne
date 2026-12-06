@@ -3,8 +3,10 @@ using System.Text.Json.Nodes;
 using FluentAssertions;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Reports;
+using Nocturne.API.Reports.Datasets;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Reports;
@@ -129,6 +131,34 @@ public class ReportWorkspaceTests
         unbuilt.Should().BeEmpty("the guard builds every mark of every cell, so none goes unchecked");
         workspace.Cells.Where(c => c.Lens == "against").Should().OnlyContain(c => specs.Any(s => s.What.Contains($" x {c.Signal}")),
             "every source of the against lens is paired with another");
+    }
+
+    [Fact]
+    public void Every_dataset_with_a_period_fact_is_offered_as_a_source_of_figures()
+    {
+        Workspace().Sources.Figures.Should().Contain(GoalsDataset.FactSources.Select(d => d.Name));
+    }
+
+    [Fact]
+    public void The_web_apps_catalogue_fixture_holds_every_source_the_workspace_offers_with_its_fields()
+    {
+        var fixture = JsonNode.Parse(File.ReadAllText(Path.Combine(
+            RepoTree.Root, "src", "Web", "packages", "app", "src", "lib", "components", "reports", "custom", "workspace", "catalogue.fixture.json")))!;
+        var offered = Workspace().Sources;
+        var fixtureSources = fixture["workspace"]!["sources"]!;
+
+        fixtureSources["figures"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Equal(offered.Figures);
+        fixtureSources["tables"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Equal(offered.Tables);
+        fixtureSources["comparison"]!.GetValue<string>().Should().Be(offered.Comparison);
+
+        var fixtureFields = fixture["datasets"]!.AsArray().ToDictionary(
+            d => d!["name"]!.GetValue<string>(), d => d!["fields"]!.AsArray().Select(f => f!["name"]!.GetValue<string>()).ToList());
+        var catalogue = ReportCatalogueTests.Catalogue(false);
+        foreach (var name in offered.Figures.Concat(offered.Tables).Append(offered.Comparison).Distinct())
+        {
+            fixtureFields.Should().ContainKey(name, "the fixture carries every source the workspace offers");
+            fixtureFields[name].Should().Equal(catalogue.Datasets.Single(d => d.Name == name).Fields.Select(f => f.Name), name);
+        }
     }
 
     [Fact]

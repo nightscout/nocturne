@@ -6,10 +6,12 @@
     formatCarbDisplay,
     formatClockTime,
     formatInsulinDisplay,
+    glucoseEdges,
     glucoseUnitLabel,
     glucoseValue,
   } from "./format.js";
   import { getGlucoseChartContext } from "./context.svelte.js";
+  import { bgCheckTooltipRow } from "./tooltip-rows.js";
   import { isBasalAdjusted } from "./view/basal-presentation.js";
   import type { GlucosePoint } from "./view/chart-data-view.svelte.js";
 
@@ -69,7 +71,7 @@
   const targetValue = (low: number, high: number) => {
     const range =
       high !== low
-        ? `${glucoseValue(low, ctx.glucoseUnits)}–${glucoseValue(high, ctx.glucoseUnits)}`
+        ? glucoseEdges(low, high, ctx.glucoseUnits, ctx.format.locale)
         : glucoseValue(low, ctx.glucoseUnits);
     return `${range} ${glucoseUnitLabel(ctx.glucoseUnits)}`;
   };
@@ -96,6 +98,7 @@
     {@const activeBasalDelivery = findActiveBasalDelivery(data.time)}
     {@const nearbyBolus = findNearbyBolus(data.time)}
     {@const nearbyCarbs = findNearbyCarbs(data.time)}
+    {@const bgCheckRow = bgCheckTooltipRow(ctx, data.time)}
     {@const nearbyDeviceEvent = findNearbyDeviceEvent(data.time)}
     {@const nearbySystemEvent = findNearbySystemEvent(data.time)}
 
@@ -126,6 +129,14 @@
           label={labels.carbs}
           value={labels.carbAmount(formatCarbDisplay(nearbyCarbs.carbs ?? 0))}
           color="var(--carbs)"
+          class="font-medium"
+        />
+      {/if}
+      {#if bgCheckRow}
+        <Tooltip.Item
+          label={bgCheckRow.label}
+          value={bgCheckRow.value}
+          color={bgCheckRow.color}
           class="font-medium"
         />
       {/if}

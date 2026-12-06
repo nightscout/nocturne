@@ -24,7 +24,11 @@ const LONGER_RANGE = { from: new Date(2026, 9, 31), to: new Date(2026, 10, 30, 2
 
 const report = vi.hoisted(() => ({ date: { from: new Date(0), to: new Date(0), dayCount: 14 } }));
 
-vi.mock("#lib/api/reports.remote.js", () => ({ getReadingCount: vi.fn(), getReportsAnalysis: vi.fn() }));
+vi.mock("#lib/api/reports.remote.js", () => ({
+  getReadingCount: vi.fn(),
+  getReportsAnalysis: vi.fn(),
+  getReportSubject: vi.fn(),
+}));
 vi.mock("#lib/api/generated/goals.generated.remote.js", () => ({ getGoals: vi.fn() }));
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   requireDateParamsContext: () => ({ dateRangeInput: {} }),
@@ -49,7 +53,6 @@ vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
 }));
 
 import ExecutiveSummary from "../../../routes/(authenticated)/reports/executive-summary/+page.svelte";
-import Agp from "../../../routes/(authenticated)/reports/agp/+page.svelte";
 import ReportPrintHarness, { printContexts } from "./ReportPrintHarness.test.svelte";
 
 const READER = ["glucose.read", "reports.read"];
@@ -103,7 +106,6 @@ function withPending() {
 
 describe.each([
   { name: "executive summary", report: ExecutiveSummary as Component },
-  { name: "AGP", report: Agp as Component },
 ])("the $name figure strip", ({ report: Report }) => {
   it("reads the goals' terms only, with no progress", async () => {
     render(Report);

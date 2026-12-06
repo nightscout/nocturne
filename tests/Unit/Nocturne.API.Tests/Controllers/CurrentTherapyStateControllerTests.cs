@@ -127,7 +127,7 @@ public class CurrentTherapyStateControllerTests
             .Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
         _targetRangeResolver
-            .Setup(r => r.GetBGTargetRangeAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>()))
+            .Setup(r => r.FindBGTargetRangeAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync((80.0, 160.0));
 
         var result = await _controller.GetCurrentTherapyState();
@@ -141,6 +141,24 @@ public class CurrentTherapyStateControllerTests
         response.Thresholds.GlucoseYMax.Should().Be(400);
         response.Thresholds.TargetLow.Should().Be(80.0);
         response.Thresholds.TargetHigh.Should().Be(160.0);
+    }
+
+    [Fact]
+    public async Task GetCurrentTherapyState_ProfileWithoutTargetSchedule_HasNoTargets()
+    {
+        _therapySettingsResolver
+            .Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _targetRangeResolver
+            .Setup(r => r.FindBGTargetRangeAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(((double Low, double High)?)null);
+
+        var result = await _controller.GetCurrentTherapyState();
+
+        var response = Assert.IsType<CurrentTherapyStateResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        response.Thresholds.TargetLow.Should().BeNull();
+        response.Thresholds.TargetHigh.Should().BeNull();
     }
 
     [Fact]

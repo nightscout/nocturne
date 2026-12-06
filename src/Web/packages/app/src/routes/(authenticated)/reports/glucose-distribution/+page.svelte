@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { a1cLabel, formatA1c } from "#lib/utils/a1c-formatting.js";
+  import { a1cLabel, formatA1c, formatGmi } from "#lib/utils/a1c-formatting.js";
   import { PieChart, Text } from "layerchart";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Table from "#lib/components/ui/table/index.js";
@@ -21,6 +21,7 @@
   import { bg, bgLabel, formatShortDate } from "#lib/utils/formatting.js";
   import { useSearchParams } from "runed/kit";
   import { z } from "zod";
+  import { plural } from "#lib/utils/plural.js";
 
   const reportsParams = requireDateParamsContext(14);
 
@@ -100,7 +101,10 @@
   <div class="@container space-y-6">
     <header class="print:hidden">
       <p class="text-sm text-muted-foreground">
-        {dateRangeDisplay} • {overallStats.totalReadings} readings
+        {dateRangeDisplay} • {plural(overallStats.totalReadings ?? 0, [
+          "# reading",
+          "# readings",
+        ])}
       </p>
     </header>
 
@@ -243,7 +247,7 @@
               </span>
               <span class="text-lg font-semibold tabular-nums whitespace-nowrap">
                 {report.analysis?.gmi?.value != null
-                  ? `${report.analysis.gmi.value.toFixed(1)}%`
+                  ? formatGmi(report.analysis.gmi.value)
                   : formatA1c(
                       report.analysis?.glycemicVariability?.estimatedA1cDisplay
                     )}

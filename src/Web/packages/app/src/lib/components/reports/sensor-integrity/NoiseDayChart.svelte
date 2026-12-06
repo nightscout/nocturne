@@ -44,6 +44,7 @@
     c === ClusterConfidence.High ? 0.26 : c === ClusterConfidence.Medium ? 0.2 : 0.16;
 </script>
 
+{#if yMax !== null}
 <Chart
   data={bucket.points}
   x={(d) => d.x}
@@ -112,3 +113,4 @@
     </Svg>
   {/snippet}
 </Chart>
+{/if}

@@ -6,7 +6,7 @@
 
 import { browser } from "$app/env";
 import { signInAddress } from "#lib/navigation/sign-in-address.js";
-import { isShareHost } from "#lib/share-host.js";
+import { isAnonymousHost } from "#lib/wrapped-host.js";
 
 const REMOTE_CALL_PATH = "/_app/remote/";
 const SELF_ANSWERING_PAGES = ["/auth/login", "/auth/recovery"];
@@ -17,6 +17,7 @@ const SELF_ANSWERING_PAGES = ["/auth/login", "/auth/recovery"];
 class AuthInterceptorState {
   private isRedirecting = false;
   private _isGuestSession = false;
+  private baseDomain: string | null = null;
 
   /**
    * Mark the current session as a guest session.
@@ -25,6 +26,11 @@ class AuthInterceptorState {
    */
   setGuestSession(isGuest: boolean): void {
     this._isGuestSession = isGuest;
+  }
+
+  /** The base domain, which the browser learns only from the root layout's data. */
+  setBaseDomain(baseDomain: string | null | undefined): void {
+    this.baseDomain = baseDomain ?? null;
   }
 
   get isGuestSession(): boolean {
@@ -45,8 +51,9 @@ class AuthInterceptorState {
 
     // Public share-host viewers are anonymous by design: the tenant shares only some data
     // categories, so a 401 on an unshared one is expected and must not bounce the viewer to
-    // login — they have no account to sign into. Mirrors the guest-session exemption above.
-    if (isShareHost(window.location.hostname)) {
+    // login — they have no account to sign into. Mirrors the guest-session exemption above. A
+    // public year-in-review viewer has no account on the instance either.
+    if (isAnonymousHost(window.location.hostname, this.baseDomain)) {
       return;
     }
 
@@ -67,6 +74,7 @@ class AuthInterceptorState {
   reset(): void {
     this.isRedirecting = false;
     this._isGuestSession = false;
+    this.baseDomain = null;
   }
 }
 

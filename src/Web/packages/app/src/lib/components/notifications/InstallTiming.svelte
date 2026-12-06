@@ -1,6 +1,7 @@
 <script lang="ts">
   import { AutoUpdateMode } from "@nocturne/api-client";
   import { formatDayTime } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     mode: AutoUpdateMode | string | undefined;
@@ -21,16 +22,18 @@
 
 {#if mode === AutoUpdateMode.Automatic && upcoming}
   Watchtower installs it automatically at about {formatDayTime(upcoming)}.
-{:else if mode === AutoUpdateMode.Automatic && hours === 1}
-  Watchtower installs it automatically in the next hour.
 {:else if mode === AutoUpdateMode.Automatic && hours}
-  Watchtower installs it automatically in the next {hours} hours.
+  {plural(hours, [
+    "Watchtower installs it automatically in the next hour.",
+    "Watchtower installs it automatically in the next # hours.",
+  ])}
 {:else if mode === AutoUpdateMode.Automatic}
   Watchtower installs it automatically.
-{:else if mode === AutoUpdateMode.Detected && hours === 1}
-  Watchtower is running. If it installs updates, it installs this one in the next hour.
 {:else if mode === AutoUpdateMode.Detected && hours}
-  Watchtower is running. If it installs updates, it installs this one in the next {hours} hours.
+  {plural(hours, [
+    "Watchtower is running. If it installs updates, it installs this one in the next hour.",
+    "Watchtower is running. If it installs updates, it installs this one in the next # hours.",
+  ])}
 {:else if mode === AutoUpdateMode.Detected}
   Watchtower is running. If it installs updates, it installs this one automatically.
 {:else if mode === AutoUpdateMode.MonitorOnly}

@@ -250,6 +250,9 @@ public class EventResponseReport : LoopAnalysisResponse
     /// </summary>
     public double BackToStartMgdl { get; set; }
 
+    /// <summary>The thresholds behind <see cref="EventResponseRange.MealAnnouncement"/>.</summary>
+    public MealAnnouncementRules MealAnnouncementRules { get; set; } = new();
+
     public EventResponseRange Primary { get; set; } = new();
 
     public EventResponseRange? Comparison { get; set; }
@@ -269,6 +272,17 @@ public class EventResponseRange
     /// range only.
     /// </summary>
     public List<EventResponseEvent> Events { get; set; } = [];
+
+    /// <summary>
+    /// The meals logged and the rises with no carbs logged, in the analysed time, whatever the
+    /// cohorts ask for; see <see cref="SettingsEvidenceRange.MealAnnouncement"/>. Its rises are those
+    /// the loop answered when <see cref="EventResponseDefinition.RequireCorroboration"/> is set, as
+    /// the page's own rise cohorts are.
+    /// </summary>
+    public MealAnnouncementProfile? MealAnnouncement { get; set; }
+
+    /// <inheritdoc cref="SettingsEvidenceRange.CgmActivePercent"/>
+    public double? CgmActivePercent { get; set; }
 }
 
 public class EventCohortResult

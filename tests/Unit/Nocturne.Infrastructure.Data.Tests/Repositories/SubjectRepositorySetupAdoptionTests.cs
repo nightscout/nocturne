@@ -60,7 +60,8 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
     public static TheoryData<string> TenantRowsNamingASubject() => new(
         "login code", "member invite it created", "grant it holds", "grant it created", "authorization code",
         "excursion mute", "membership request", "membership request it decided", "client device", "device code",
-        "alert invite it created", "alert invite it used", "excursion receipt", "excursion event it did", "team access it approved");
+        "alert invite it created", "alert invite it used", "excursion receipt", "excursion event it did", "team access it approved",
+        "public link it made", "public link it deleted");
 
     public static TheoryData<string> AdoptedSubjectClauses() => new(
         "inactive", "system", "demo", "platform admin", "member of the setup tenant", "member of another tenant",
@@ -292,6 +293,12 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
                 {
                     Id = Guid.CreateVersion7(), TeamId = other, TenantId = tenant, ApprovedBySubjectId = subject,
                 });
+                break;
+            case "public link it made":
+                db.WrappedLinks.Add(new WrappedLinkEntity { Id = Guid.CreateVersion7(), TenantId = tenant, CreatedBySubjectId = subject, Year = 2026, Payload = "{}", ExpiresAt = expires });
+                break;
+            case "public link it deleted":
+                db.WrappedLinks.Add(new WrappedLinkEntity { Id = Guid.CreateVersion7(), TenantId = tenant, CreatedBySubjectId = other, Year = 2026, ExpiresAt = expires, RevokedAt = DateTime.UtcNow, RevokedBySubjectId = subject });
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(row), row, null);

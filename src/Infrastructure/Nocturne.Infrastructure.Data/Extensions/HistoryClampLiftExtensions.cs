@@ -29,6 +29,8 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// whose rows feed only an internal decision and never reach the caller: the repick's reads
 /// (<see cref="DuplicateGroupPrimaries.LiveIdsAsync"/>, <see cref="DuplicateGroupPrimaries.LiveSpanEndsAsync"/>)
 /// and matching's (<see cref="LinkedRecordTypes.LoadRecordInfoAsync"/>, <see cref="LinkedRecordTypes.UnlinkedAsync"/>),
+/// the copies of a duplicate group a state span written open again is held by
+/// (<see cref="StateSpanSupersessionExtensions.HiddenMembersAsync"/>),
 /// the restore's check of the unique keys a restored row would take
 /// (<see cref="SoftDeleteRestoreExtensions"/>), which the index enforces over the whole tenant, and
 /// the first arrival of each glucose stream, which replay classifies readings by

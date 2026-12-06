@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Widget;
 
 namespace Nocturne.API.Services.Platform;
@@ -343,9 +344,10 @@ public sealed class ClockFaceDataService(
 
     private async Task<ClockSummaryDto> SummarizeAsync(int hours, DateTime nowUtc, CancellationToken ct)
     {
-        var readings = (await glucose.GetAsync(
+        var readings = (await glucose.GetForAnalyticsAsync(
             from: nowUtc.AddHours(-hours), to: nowUtc, device: null, source: null,
-            limit: MaxSummaryReadings, offset: 0, descending: true, ct: ct)).ToList();
+            limit: MaxSummaryReadings, offset: 0, descending: true, ct: ct,
+            streams: GlucoseStreams.Canonical)).ToList();
         var percentages = statistics.CalculateTimeInRange(readings).Percentages;
         return new ClockSummaryDto
         {

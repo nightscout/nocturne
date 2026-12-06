@@ -29,6 +29,9 @@ export function AlertCard(props: {
   if (payload.kind === AlertPayloadKind.RepeatUnevaluable) {
     return UnevaluableCard({ payload, text: CARD_TEXT.repeatUnevaluable });
   }
+  if (payload.kind === AlertPayloadKind.NoLevelZeroChannel) {
+    return UnevaluableCard({ payload, text: CARD_TEXT.noLevelZeroChannel });
+  }
   if (payload.kind === AlertPayloadKind.Held || payload.kind === AlertPayloadKind.HeldClosed) {
     return HeldCard({ payload, closed: payload.kind === AlertPayloadKind.HeldClosed });
   }

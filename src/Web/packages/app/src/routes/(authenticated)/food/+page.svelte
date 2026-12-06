@@ -20,6 +20,7 @@
   import * as InputGroup from '#lib/components/ui/input-group/index.js';
   import { Toggle } from '#lib/components/ui/toggle/index.js';
   import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
+  import { plural } from "#lib/utils/plural.js";
 
   const state = new FoodState();
   setFoodState(state);
@@ -43,7 +44,7 @@
         {#if state.foods.length === 0 && !state.loading}
           No foods yet. Add one to get started.
         {:else}
-          {state.foods.length} foods
+          {plural(state.foods.length, ["# food", "# foods"])}
         {/if}
       </div>
     </div>
@@ -63,7 +64,10 @@
           <Search />
         </InputGroup.Addon>
         <InputGroup.Input
-          placeholder="Search {state.foods.length} foods..."
+          placeholder={plural(state.foods.length, [
+            "Search # food...",
+            "Search # foods...",
+          ])}
           bind:value={state.query}
         />
         {#if state.query}

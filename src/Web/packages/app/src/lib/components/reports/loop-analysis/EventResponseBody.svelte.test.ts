@@ -1,11 +1,17 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DayOfWeek, LoopAnalysisSeries, TimeZoneUnavailableReason } from "#lib/api/index.js";
 import EventResponseBody from "./EventResponseBody.svelte";
 import { eventResponse, TREATMENT_SERIES } from "./event-response.test-fixtures";
 import { time } from "#lib/utils/formatting.js";
 import { atMinute } from "./daily-profile-view";
+
+vi.mock("#lib/stores/realtime-store.svelte.js", async (importOriginal) =>
+  (await import("#lib/test-stubs/tenant-thresholds.js")).withGlucoseCeiling(
+    await importOriginal()
+  )
+);
 
 const PANELS = [
   "Glucose change from the event",
@@ -255,5 +261,46 @@ describe("EventResponseBody", () => {
     render(EventResponseBody, { props: { response } });
 
     expect(Math.min(...(await iobTickValues()))).toBeLessThanOrEqual(-1.5);
+  });
+
+  it("states the meals logged, the rises with no carbs logged and the CGM coverage above the cohorts", async () => {
+    render(EventResponseBody, { props: { response: eventResponse({ facts: true }) } });
+
+    await expect
+      .element(page.getByTestId("loop-analysis-meal-announcement"))
+      .toHaveTextContent(
+        /In the analyzed time \(7 days\):\s+1 logged meal and\s+1 rise with no logged carbs\.\s+The rise has no manual bolus near its start\./,
+      );
+    await expect.element(page.getByTestId("loop-analysis-cgm-coverage")).toHaveTextContent("CGM readings cover 61% of this range.");
+    await expect.element(page.getByTestId("loop-analysis-dia")).not.toBeInTheDocument();
+  });
+
+  it("states that the rises count only those with extra loop insulin when the page asks for that", async () => {
+    const response = eventResponse({ facts: true });
+    response.definition = { ...response.definition, requireCorroboration: true };
+    response.mealAnnouncementRules = {
+      mealMergeMs: 30 * 60_000,
+      minimumMealGrams: 10,
+      bolusBeforeRiseMs: 60 * 60_000,
+      bolusAfterRiseMs: 15 * 60_000,
+      minimumAnalysedMs: 24 * 60 * 60_000,
+      stableMs: 30 * 60_000,
+      riseMgdl: 30,
+      riseWindowMs: 60 * 60_000,
+      carbsBeforeMs: 180 * 60_000,
+      carbsAfterMs: 30 * 60_000,
+    };
+    render(EventResponseBody, { props: { response } });
+
+    await expect
+      .element(page.getByTestId("loop-analysis-meal-announcement"))
+      .toHaveTextContent(/The page counts only rises with extra loop insulin\./);
+  });
+
+  it("states only the CGM coverage when the access does not include treatments", async () => {
+    render(EventResponseBody, { props: { response: eventResponse({ facts: true, withheld: TREATMENT_SERIES }) } });
+
+    await expect.element(page.getByTestId("loop-analysis-cgm-coverage")).toBeVisible();
+    await expect.element(page.getByTestId("loop-analysis-meal-announcement")).not.toBeInTheDocument();
   });
 });

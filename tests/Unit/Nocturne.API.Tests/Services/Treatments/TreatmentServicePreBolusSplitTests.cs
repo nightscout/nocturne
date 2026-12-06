@@ -112,7 +112,7 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
 
         _service = new TreatmentService(
             store, decomposer, Mock.Of<ITreatmentCache>(), _events.Object,
-            Mock.Of<IPatientInsulinRepository>(), NullLogger<TreatmentService>.Instance);
+            NullLogger<TreatmentService>.Instance);
 
         _controller = new TreatmentsController(
             _service,
@@ -452,6 +452,16 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
 
         await OneSplitMealAsync();
         posted.Select(t => (t.Mills, t.Carbs)).Should().Equal((Mills(At), (double?)null));
+    }
+
+    [Fact]
+    public async Task A_v1_post_without_an_id_with_other_notes_replaces_a_meal_stored_whole()
+    {
+        await _service.CreateTreatmentsAsync([Parse(Repro)]);
+
+        await PostToV1Async(Repro.Replace("}", ""","notes":"second"}"""));
+
+        await OneSplitMealAsync();
     }
 
     [Fact]

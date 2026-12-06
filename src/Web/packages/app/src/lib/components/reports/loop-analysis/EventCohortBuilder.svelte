@@ -41,6 +41,7 @@
   import { eventOptionLabels, eventWindowLabels, missingScopeReason } from "./filter-labels.svelte";
   import { loopAnalysisMark } from "./loop-analysis-tour.svelte";
   import { toWeekdays } from "./loop-analysis-filter";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     value: EventResponseState;
@@ -134,9 +135,8 @@
   function foodsText(ids: string[] | null | undefined): string {
     const picked = ids ?? [];
     if (picked.length === 0) return "Any food";
-    // @wc-include
-    if (picked.length === 1) return foodName.get(picked[0]) ?? "1 food";
-    return `${picked.length} foods`;
+    const only = picked.length === 1 ? foodName.get(picked[0]) : undefined;
+    return only ?? plural(picked.length, ["# food", "# foods"]);
   }
 </script>
 

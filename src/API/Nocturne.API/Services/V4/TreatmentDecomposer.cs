@@ -212,6 +212,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         bool IsProfileSwitch,
         bool IsOverride,
         bool IsTemporaryTarget,
+        bool IsExercise,
         bool IsAnnouncement,
         DeviceEventType ParsedDeviceEventType,
         bool KeepsUploadedEventType)
@@ -224,7 +225,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             !ProduceBolus && !ProduceCarbIntake && !ProduceBGCheck
             && !ProduceNote && !ProduceBolusCalc && !ProduceDeviceEvent && !DelegateToStateSpan;
 
-        public bool WritesTempBasal => DelegateToStateSpan && !IsProfileSwitch && !IsOverride && !IsTemporaryTarget;
+        public bool WritesTempBasal => DelegateToStateSpan && !IsProfileSwitch && !WritesSpan;
+
+        /// <summary>True when the treatment is stored as a state span rather than in a table.</summary>
+        public bool WritesSpan => IsOverride || IsTemporaryTarget || IsExercise;
     }
 
     /// <summary>
@@ -250,6 +254,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var isProfileSwitch = false;
         var isOverride = false;
         var isTemporaryTarget = false;
+        var isExercise = false;
         var isAnnouncement = false;
         DeviceEventType parsedDeviceEventType = default;
 
@@ -311,8 +316,17 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             produceNote = true;
             isAnnouncement = true;
         }
-        else if (string.Equals(eventType, TreatmentTypes.Note, StringComparison.OrdinalIgnoreCase)
-              || string.Equals(eventType, TreatmentTypes.Exercise, StringComparison.OrdinalIgnoreCase))
+        else if (IsTrioExercise(treatment))
+        {
+            isOverride = true;
+            delegateToStateSpan = true;
+        }
+        else if (string.Equals(eventType, TreatmentTypes.Exercise, StringComparison.OrdinalIgnoreCase))
+        {
+            isExercise = true;
+            delegateToStateSpan = true;
+        }
+        else if (string.Equals(eventType, TreatmentTypes.Note, StringComparison.OrdinalIgnoreCase))
         {
             produceNote = true;
         }
@@ -359,7 +373,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         // Produce a Note record for any treatment with non-empty Notes, unless we're already
         // producing a Note (avoids duplicate). The served state spans and device events keep their
         // notes themselves.
-        if (!produceNote && !isProfileSwitch && !isOverride && !isTemporaryTarget && !produceDeviceEvent
+        if (!produceNote && !isProfileSwitch && !isOverride && !isTemporaryTarget && !isExercise && !produceDeviceEvent
             && !string.IsNullOrWhiteSpace(treatment.Notes))
         {
             produceNote = true;
@@ -368,7 +382,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var classification = new TreatmentClassification(
             produceBolus, produceCarbIntake, produceBGCheck, produceNote, produceBolusCalc,
             produceDeviceEvent, delegateToStateSpan, isProfileSwitch, isOverride, isTemporaryTarget,
-            isAnnouncement, parsedDeviceEventType, keepsUploadedEventType);
+            isExercise, isAnnouncement, parsedDeviceEventType, keepsUploadedEventType);
 
         return classification;
     }
@@ -496,19 +510,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         || string.Equals(treatment.EventType, TreatmentTypes.Smb, StringComparison.OrdinalIgnoreCase)
         || string.Equals(treatment.EventType, TreatmentTypes.AutomaticBolus, StringComparison.OrdinalIgnoreCase);
 
-    private static V4Models.TreatmentInsulinContext? ToInsulinContext(V4Models.PatientInsulin? insulin)
-        => insulin is null
-            ? null
-            : new V4Models.TreatmentInsulinContext
-            {
-                PatientInsulinId = insulin.Id,
-                InsulinName = insulin.Name,
-                Dia = insulin.Dia,
-                Peak = insulin.Peak,
-                Curve = insulin.Curve,
-                Concentration = insulin.Concentration,
-            };
-
     private static V4Models.ProfileActivation BuildProfileActivation(Treatment treatment, Guid? correlationId)
     {
         var isEffective = EffectiveProfileSwitch.Is(treatment);
@@ -539,6 +540,29 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         OriginalId = treatment.Id,
         Metadata = BuildOverrideMetadata(treatment)
     };
+
+    private static StateSpan BuildExerciseSpan(Treatment treatment) => new()
+    {
+        Category = StateSpanCategory.Exercise,
+        State = ExerciseState,
+        StartTimestamp = treatment.Mills.ToUtcDateTime(),
+        // With no duration it ends where it starts: an open span would run, in every later window, as
+        // exercise that never stopped.
+        EndTimestamp = (treatment.Mills + (long)(Math.Max(treatment.Duration ?? 0, 0) * 60 * 1000)).ToUtcDateTime(),
+        Source = SpanSource(treatment),
+        OriginalId = treatment.Id,
+        Metadata = BuildExerciseMetadata(treatment)
+    };
+
+    private const string ExerciseState = "exercise";
+
+    /// <summary>
+    /// Trio uploads each override it runs as an <c>Exercise</c> treatment named by its <c>notes</c>
+    /// (NightscoutExercise.swift, OverrideStorage.swift), so it is stored as the override it is.
+    /// </summary>
+    private static bool IsTrioExercise(Treatment treatment) =>
+        string.Equals(treatment.EventType?.Trim(), TreatmentTypes.Exercise, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(treatment.EnteredBy, "Trio", StringComparison.OrdinalIgnoreCase);
 
     private static StateSpan BuildTemporaryTargetSpan(Treatment treatment)
     {
@@ -660,8 +684,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             && IsReportedEvidence(echoedEvidence))
             return (origin, reported);
 
-        if (treatment.BolusType is "PUMP_SUSPEND" or "EMULATED_PUMP_SUSPEND")
-            return (V4Models.TempBasalOrigin.Suspended, reported);
+        if (AapsTempBasalType.OriginOf(treatment.BolusType) is { } typed)
+            return (typed, reported);
 
         return (V4Models.TempBasalOriginProvenance.UploaderDefault(treatment.EnteredBy, UploadedAppFields.AppOf(treatment)),
             V4Models.TempBasalOriginEvidence.Uploader);
@@ -1100,7 +1124,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 dropIds.Add(id);
             }
 
-            if (storedSpans.ContainsKey(id) && !c.IsOverride && !c.IsTemporaryTarget)
+            if (storedSpans.ContainsKey(id) && !c.WritesSpan)
                 spanDrops.Add(id);
         }
 
@@ -1198,7 +1222,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (c.ProduceBolusCalc) tables.Add(typeof(V4Models.BolusCalculation));
         if (c.ProduceDeviceEvent) tables.Add(typeof(V4Models.DeviceEvent));
         if (c.IsProfileSwitch) tables.Add(typeof(V4Models.ProfileActivation));
-        if (c.DelegateToStateSpan && !c.IsProfileSwitch && !c.IsOverride && !c.IsTemporaryTarget)
+        if (c.WritesTempBasal)
             tables.Add(typeof(V4Models.TempBasal));
         return tables;
     }
@@ -1296,6 +1320,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (treatment.Duration is { } duration)
             metadata[StateSpanMetadataExtensions.UploadedDurationKey] = duration;
 
+        if (IsTrioExercise(treatment))
+        {
+            metadata[LegacyTreatmentTables.UploadedEventTypeKey] = TreatmentTypes.Exercise;
+            if (!string.IsNullOrWhiteSpace(treatment.Notes))
+                metadata["name"] = treatment.Notes;
+        }
+
         var uploaded = LegacyTreatmentTables.UploadedOverrideFields
             .Select(key => (Key: key, Value: treatment.AdditionalProperties?.GetValueOrDefault(key)))
             .Where(field => field.Value is not (null or JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined }));
@@ -1305,6 +1336,21 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         AddServedTreatmentFields(metadata, treatment);
 
         return metadata.Count > 0 ? metadata : null;
+    }
+
+    private static Dictionary<string, object> BuildExerciseMetadata(Treatment treatment)
+    {
+        var metadata = new Dictionary<string, object>
+        {
+            [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
+        };
+
+        if (treatment.Duration is { } duration)
+            metadata[StateSpanMetadataExtensions.UploadedDurationKey] = duration;
+
+        AddServedTreatmentFields(metadata, treatment);
+
+        return metadata;
     }
 
     private static Dictionary<string, object>? BuildTemporaryTargetMetadata(Treatment treatment)
@@ -2054,6 +2100,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             : null;
         var span = c.IsOverride ? Mapped(() => BuildOverrideSpan(treatment))
             : c.IsTemporaryTarget ? Mapped(() => BuildTemporaryTargetSpan(treatment))
+            : c.IsExercise ? Mapped(() => BuildExerciseSpan(treatment))
             : null;
 
         if (bolus is not null) models.Boluses.Add(bolus);
@@ -2149,7 +2196,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             if (context is null && !primaryRead)
             {
-                primary = ToInsulinContext(await _insulinRepo.GetPrimaryBolusInsulinAsync(ct));
+                primary = await _insulinRepo.GetPrimaryBolusInsulinAsync(ct) is { } insulin
+                    ? V4Models.TreatmentInsulinContext.From(insulin)
+                    : null;
                 primaryRead = true;
             }
 
@@ -2669,7 +2718,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var id = treatment.Id!;
             var stored = held.Contains(id);
             var storedAsSpan = stored && UpstreamEditOf(treatment) is null
-                && ClassifyTreatment(treatment) is { IsOverride: true } or { IsTemporaryTarget: true };
+                && ClassifyTreatment(treatment).WritesSpan;
             if (deletedByUser.Contains(id) || (!storedAsSpan && !CanRepublish(treatment, stored)))
                 continue;
 
@@ -2712,6 +2761,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     spans.Add(Mapped(() => BuildOverrideSpan(treatment)));
                 else if (c.IsTemporaryTarget)
                     spans.Add(Mapped(() => BuildTemporaryTargetSpan(treatment)));
+                else if (c.IsExercise)
+                    spans.Add(Mapped(() => BuildExerciseSpan(treatment)));
             }
             catch (TreatmentMappingException ex)
             {
@@ -2796,7 +2847,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (c.ProducesNothing)
             return false;
 
-        var rewritesLaterState = c.IsOverride || c.IsTemporaryTarget
+        var rewritesLaterState = c.WritesSpan
             || (c.ProduceDeviceEvent
                 && c.ParsedDeviceEventType is DeviceEventType.PumpSuspend or DeviceEventType.PumpResume);
 

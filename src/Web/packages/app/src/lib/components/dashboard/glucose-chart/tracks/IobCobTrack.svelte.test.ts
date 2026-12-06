@@ -34,6 +34,71 @@ describe("IobCobTrack IOB area", () => {
 	});
 });
 
+describe("IobCobTrack with an IOB range the server sent empty", () => {
+	const iobData = [0, 60, 120].map((m) => ({ time: minutes(m), value: 1 }));
+	const cobData = [0, 60, 120].map((m) => ({ time: minutes(m), value: 30 }));
+	const bolus = { time: minutes(60), insulin: 2, treatmentId: "bolus1" };
+
+	it("draws the bolus and carb markers and no IOB or COB path when the COB range is empty too", async () => {
+		const { container } = render(Harness, {
+			minIob: 0,
+			maxIob: 0,
+			maxCob: 0,
+			iobData,
+			cobData,
+			carbMarkers: [meal],
+			bolusMarkers: [bolus],
+		});
+
+		await vi.waitFor(() =>
+			expect(carbGlyphs(container).length).toBeGreaterThanOrEqual(2)
+		);
+		expect(container.textContent).toContain("IOB/COB");
+		expect(container.querySelector("path.fill-iob-basal\\/60")).toBeNull();
+		expect(container.querySelector("path.fill-carbs\\/40")).toBeNull();
+	});
+
+	it("draws the COB path and no IOB path when only the COB range is not empty", async () => {
+		const { container } = render(Harness, {
+			minIob: 0,
+			maxIob: 0,
+			maxCob: 30,
+			iobData,
+			cobData,
+		});
+
+		await vi.waitFor(() =>
+			expect(container.querySelector("path.fill-carbs\\/40")).not.toBeNull()
+		);
+		expect(container.querySelector("path.fill-iob-basal\\/60")).toBeNull();
+	});
+
+	it("draws COB above the IOB maximum inside the lane", async () => {
+		const { container } = render(Harness, {
+			minIob: 0,
+			maxIob: 1,
+			maxCob: 60,
+			iobData,
+			cobData: [0, 60, 120].map((m) => ({ time: minutes(m), value: 60 })),
+		});
+
+		const trackTop = 300 * (1 - 0.18);
+		await vi.waitFor(() => {
+			const area = container.querySelector<SVGPathElement>("path.fill-carbs\\/40");
+			expect(area).not.toBeNull();
+			expect(area!.getBBox().y).toBeGreaterThanOrEqual(trackTop - 0.5);
+		});
+	});
+
+	it("draws no lane when there are no markers and both ranges are empty", async () => {
+		const { container } = render(Harness, { minIob: 0, maxIob: 0, maxCob: 0 });
+
+		await new Promise((r) => setTimeout(r, 50));
+		expect(container.textContent).not.toContain("IOB/COB");
+		expect(container.querySelector("path.fill-iob-basal\\/60")).toBeNull();
+	});
+});
+
 describe("IobCobTrack carb markers", () => {
 	it("renders a meal and its offset marker that share one treatmentId", async () => {
 		const { container } = render(Harness, { carbMarkers: [meal, offset] });

@@ -72,12 +72,16 @@
 
   let chartHeight = $state(0);
 
+  const glucoseYMax = $derived(view.thresholds.glucoseYMax);
+
   const layout = $derived(
-    layoutMode === "nightscout"
-      ? computeNightscoutTrackLayout(chartHeight, view.thresholds.glucoseYMax, view.maxBasalRate)
+    glucoseYMax === null
+      ? null
+      : layoutMode === "nightscout"
+      ? computeNightscoutTrackLayout(chartHeight, glucoseYMax, view.maxBasalRate)
       : computeTrackLayout(
           chartHeight,
-          view.thresholds.glucoseYMax,
+          glucoseYMax,
           view.maxBasalRate,
           view.maxIOB,
           {
@@ -99,7 +103,9 @@
               (legend?.activitySpans ?? false) &&
               view.displayActivitySpans.length > 0,
           },
-          view.minIOB
+          view.minIOB,
+          view.bolusMarkers.length + view.carbMarkers.length > 0,
+          view.maxCob
         )
   );
 
@@ -128,6 +134,7 @@
       return view;
     },
     get layout() {
+      if (layout === null) throw new Error("The chart has no layout until the server sends the glucose ceiling");
       return layout;
     },
     get inspection() {
@@ -157,13 +164,14 @@
 
 <!-- print:break-inside-auto lets a tall multi-day chart flow across pages instead of being clipped by the global break-inside:avoid on svg. -->
 <div class="{heightClass} w-full @container print:break-inside-auto">
+  {#if glucoseYMax !== null}
   <Chart
     data={view.glucoseData}
     x={(d) => d.time}
     y="sgv"
     xScale={scaleTime()}
     xDomain={[chartXDomain.from, chartXDomain.to]}
-    yDomain={[0, view.thresholds.glucoseYMax]}
+      yDomain={[0, glucoseYMax]}
     {padding}
     tooltipContext={{ mode: "quadtree-x" }}
     ssr={size !== undefined}
@@ -219,4 +227,5 @@
       {/if}
     {/snippet}
   </Chart>
+  {/if}
 </div>

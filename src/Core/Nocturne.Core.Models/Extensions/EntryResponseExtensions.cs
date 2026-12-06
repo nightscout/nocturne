@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Serializers;
 
@@ -65,7 +64,7 @@ public static class EntryResponseExtensions
         if (mills <= 0)
             return string.Empty;
 
-        return DateTimeOffset.FromUnixTimeMilliseconds(mills).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+        return IsoTimestamp.Format(DateTimeOffset.FromUnixTimeMilliseconds(mills));
     }
 }
 
@@ -173,6 +172,14 @@ public class EntryV1Response
     [JsonPropertyName("rssi")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Rssi => _entry.Rssi;
+
+    [JsonPropertyName("quality")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Quality => _entry.Quality;
+
+    [JsonPropertyName("sensorStatus")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SensorStatus => _entry.SensorStatus;
 
     [JsonPropertyName("slope")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -329,6 +336,14 @@ public class EntryV3Response
     [JsonPropertyName("rssi")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Rssi => _entry.Rssi;
+
+    [JsonPropertyName("quality")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Quality => _entry.Quality;
+
+    [JsonPropertyName("sensorStatus")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SensorStatus => _entry.SensorStatus;
 
     [JsonPropertyName("slope")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

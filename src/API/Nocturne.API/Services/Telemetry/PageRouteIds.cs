@@ -69,6 +69,7 @@ public static class PageRouteIds
         "/(authenticated)/reports/loop-analysis/loop-health",
         "/(authenticated)/reports/loop-analysis/meals-and-events",
         "/(authenticated)/reports/loop-analysis/prediction-accuracy",
+        "/(authenticated)/reports/loop-analysis/recurring-events",
         "/(authenticated)/reports/loop-analysis/settings-evidence",
         "/(authenticated)/reports/readings",
         "/(authenticated)/reports/site-change-impact",
@@ -111,6 +112,7 @@ public static class PageRouteIds
         "/(authenticated)/tools/packing/list",
         "/(authenticated)/trackers",
         "/(authenticated)/trackers/new",
+        "/(authenticated)/wrapped",
         "/(fullscreen)/connect/prelude",
         "/(fullscreen)/connect/xdrip",
         "/(legal)/privacy",
@@ -141,5 +143,8 @@ public static class PageRouteIds
         "/(unauthenticated)/share/unavailable",
         "/(unauthenticated)/start",
         "/(unauthenticated)/tenant/inactive",
+        // Listed because every page is. Its viewers send no beacon: the root layout reports no view
+        // on the wrapped host, and that host refuses every remote call.
+        "/(wrapped-public)/wrapped-link/[token=wrappedToken]",
     ], StringComparer.Ordinal);
 }

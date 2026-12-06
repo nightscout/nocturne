@@ -150,10 +150,22 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     public Task<bool> PublishTempBasalsAsync(
         IEnumerable<TempBasal> records,
         string source,
-        WriteOrigin origin, CancellationToken cancellationToken = default)
+        WriteOrigin origin, CancellationToken cancellationToken = default,
+        IReadOnlySet<string>? kept = null)
         => PublishAsync(
             records, _tempBasalRepository, source, origin, cancellationToken,
-            beforeWrite: recordList => ReconcileTempBasalWindowAsync(recordList, source, cancellationToken));
+            beforeWrite: recordList => ReconcileTempBasalWindowAsync(recordList, source, kept, cancellationToken));
+
+    public Task<bool> RedateTempBasalsAsync(
+        IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default)
+        => RedateAsync(
+            records, _tempBasalRepository, source, (stored, span) => StoredRedate.Span(stored, span, keepEnd: false),
+            cancellationToken,
+            beforeWrite: (rows, token) => ReportedTempBasals.SettleAsync(_basalRateResolver, rows, token));
+
+    public Task<bool> RedateBolusCalculationsAsync(
+        IEnumerable<BolusCalculation> records, string source, CancellationToken cancellationToken = default)
+        => RedateAsync(records, _bolusCalculationRepository, source, StoredRedate.Record, cancellationToken);
 
     /// <summary>
     /// Attributes the incoming temp basals and reconciles the source's window against them:
@@ -162,7 +174,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// no-op rather than a delete-the-window-then-reinsert sweep.
     /// </summary>
     private async Task ReconcileTempBasalWindowAsync(
-        List<TempBasal> recordList, string source, CancellationToken cancellationToken)
+        List<TempBasal> recordList, string source, IReadOnlySet<string>? kept, CancellationToken cancellationToken)
     {
         await _patientDeviceStamper.StampAsync(
             recordList, DeviceAttributionCategories.TempBasal, source, cancellationToken);
@@ -172,6 +184,8 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             .Where(id => !string.IsNullOrEmpty(id))
             .Select(id => id!)
             .ToHashSet();
+        if (kept is not null)
+            incomingLegacyIds.UnionWith(kept);
 
         await _tempBasalRepository.SoftDeleteAbsentBySourceAndDateRangeAsync(
             source,
@@ -338,7 +352,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
         if (needsResolution.Count == 0) return;
 
-        var cache = await BuildPatientInsulinCacheAsync(ct);
+        var cache = (await _patientInsulinRepository.GetAllAsync(ct)).ToList();
 
         foreach (var bolus in needsResolution)
         {
@@ -364,7 +378,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
         if (needsResolution.Count == 0) return;
 
-        var cache = await BuildPatientInsulinCacheAsync(ct);
+        var cache = (await _patientInsulinRepository.GetAllAsync(ct)).ToList();
 
         foreach (var injection in needsResolution)
         {
@@ -375,21 +389,13 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     }
 
     /// <summary>
-    /// Builds a lookup of existing patient insulins keyed by (name, role).
-    /// A <see cref="InsulinRole.Both"/> entry satisfies either Basal or Bolus lookups.
-    /// </summary>
-    private async Task<List<PatientInsulin>> BuildPatientInsulinCacheAsync(CancellationToken ct)
-    {
-        var existing = await _patientInsulinRepository.GetAllAsync(ct);
-        return existing.ToList();
-    }
-
-    /// <summary>
-    /// Finds an existing <see cref="PatientInsulin"/> by name and compatible role, or creates one
-    /// from the <see cref="TreatmentInsulinContext"/> catalog data. Returns a new context with the
-    /// real <c>PatientInsulinId</c> populated. A context with no curve of its own takes the found
-    /// insulin's, so a record reads the action time the person set for that insulin, unless that
-    /// curve is one an earlier release invented (<see cref="PatientInsulin.HoldsAnInventedGlookoCurve"/>).
+    /// Finds an existing <see cref="PatientInsulin"/> by name or formulation and compatible role
+    /// (<see cref="FindExistingPatientInsulin"/>), or creates one from the
+    /// <see cref="TreatmentInsulinContext"/> catalog data. Returns a new context with the
+    /// real <c>PatientInsulinId</c> populated. A context with no curve of its own
+    /// (<see cref="TreatmentInsulinContext.HoldsNoCurveOfItsOwn"/>) takes the found insulin's, so a
+    /// record reads the action time the person set for that insulin
+    /// (<see cref="PatientInsulin.HoldsACurveThePersonSet"/>); an insulin without one is linked and the record keeps its own.
     /// </summary>
     private async Task<TreatmentInsulinContext> ResolveOrCreatePatientInsulinAsync(
         TreatmentInsulinContext context,
@@ -402,26 +408,20 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         if (string.IsNullOrWhiteSpace(name) || name == "Unknown")
             return context;
 
-        // Match by name AND compatible role (exact match or Role.Both)
-        var existing = cache.FirstOrDefault(i =>
-            i.Name.Equals(name, StringComparison.OrdinalIgnoreCase) &&
-            (i.Role == role || i.Role == InsulinRole.Both));
+        var formulation = InsulinCatalog.MatchName(name);
+        var existing = FindExistingPatientInsulin(cache, name, formulation, role);
 
         if (existing != null)
-            return context.Dia > 0 || existing.HoldsAnInventedGlookoCurve()
-                ? context with { PatientInsulinId = existing.Id }
-                : context with
+            return context.HoldsNoCurveOfItsOwn() && existing.HoldsACurveThePersonSet()
+                ? context with
                 {
                     PatientInsulinId = existing.Id,
                     Dia = existing.Dia,
                     Peak = existing.Peak,
                     Curve = existing.Curve,
                     Concentration = existing.Concentration,
-                };
-
-        // Auto-create a PatientInsulin from the catalog data in the context
-        var formulation = InsulinCatalog.GetAll()
-            .FirstOrDefault(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                }
+                : context with { PatientInsulinId = existing.Id };
 
         var newInsulin = new PatientInsulin
         {
@@ -450,5 +450,30 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             created.Name, role, created.Id);
 
         return context with { PatientInsulinId = created.Id };
+    }
+
+    /// <summary>
+    /// The insulin whose name is <paramref name="name"/>, else one of the same
+    /// <paramref name="formulation"/> (its <see cref="PatientInsulin.FormulationId"/> alone when set, else the
+    /// formulation its name holds), among those whose role is <paramref name="role"/> or <see cref="InsulinRole.Both"/>.
+    /// Of several of one formulation the current one wins, then the primary, then the oldest, so a
+    /// repeated sync always links the same insulin and the one the person has used longest.
+    /// </summary>
+    private static PatientInsulin? FindExistingPatientInsulin(
+        List<PatientInsulin> cache, string name, InsulinFormulation? formulation, InsulinRole role)
+    {
+        var compatible = cache.Where(i => i.Role == role || i.Role == InsulinRole.Both).ToList();
+
+        var byName = compatible.FirstOrDefault(i => i.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (byName != null || formulation is null)
+            return byName;
+
+        return compatible
+            .Where(i => (i.FormulationId ?? InsulinCatalog.MatchName(i.Name)?.Id) == formulation.Id)
+            .OrderByDescending(i => i.IsCurrent)
+            .ThenByDescending(i => i.IsPrimary)
+            .ThenBy(i => i.CreatedAt)
+            .ThenBy(i => i.Id)
+            .FirstOrDefault();
     }
 }

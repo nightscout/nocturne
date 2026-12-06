@@ -85,6 +85,22 @@ public class Profile
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? IsValid { get; set; }
 
+    /// <summary>The application that uploaded the document, served as uploaded; null when it sent none.</summary>
+    [JsonPropertyName("app")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? App { get; set; }
+
+    /// <summary>The document's time in Unix milliseconds, served as uploaded; null when it sent none.</summary>
+    [JsonPropertyName("date")]
+    [JsonConverter(typeof(FlexibleNullableLongConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? Date { get; set; }
+
+    /// <summary>The uploader's UTC offset in minutes, served as uploaded; null when it sent none.</summary>
+    [JsonPropertyName("utcOffset")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? UtcOffset { get; set; }
+
     /// <summary>
     /// Units used for blood glucose values (mg/dL or mmol/L)
     /// </summary>
@@ -100,6 +116,15 @@ public class Profile
     /// </summary>
     [JsonPropertyName("enteredBy")]
     public string? EnteredBy { get; set; }
+
+    /// <summary>
+    /// The connector that published this profile, one of <see cref="Core.Constants.DataSources"/>.
+    /// Not stored: it is set only on a record a connector publishes, for the events that follow its write.
+    /// </summary>
+    [JsonPropertyName("data_source")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [NocturneOnly]
+    public string? DataSource { get; set; }
 
     /// <summary>
     /// Loop-specific settings for this profile.

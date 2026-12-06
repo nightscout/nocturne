@@ -35,6 +35,59 @@ describe("calendar date helpers", () => {
     );
   });
 
+  it.each(["Pacific/Pago_Pago", "Pacific/Kiritimati"])(
+    "writes the date as given even when the caller names %s",
+    (timeZone) => {
+      expect(
+        formatCalendarDate("2027-03-01", "en-US", {
+          year: "numeric",
+          month: "short",
+          day: "numeric",
+          timeZone,
+        })
+      ).toBe("Mar 1, 2027");
+    }
+  );
+
+  it("writes a day the local zone skipped", () => {
+    process.env.TZ = "Pacific/Apia";
+    try {
+      expect(
+        formatCalendarDate("2011-12-30", "en-US", {
+          year: "numeric",
+          month: "short",
+          day: "numeric",
+        })
+      ).toBe("Dec 30, 2011");
+    } finally {
+      process.env.TZ = "America/New_York";
+    }
+  });
+
+  it.each([
+    "Pacific/Pago_Pago",
+    "America/Los_Angeles",
+    "UTC",
+    "Europe/Berlin",
+    "Pacific/Kiritimati",
+  ])("writes the date as given in %s", (zone) => {
+    process.env.TZ = zone;
+    const medium = { year: "numeric", month: "short", day: "numeric" } as const;
+    try {
+      expect(formatCalendarDate("2027-03-01", "en-US", medium)).toBe(
+        "Mar 1, 2027"
+      );
+      expect(formatCalendarDate("2027-01-01", "en-US", medium)).toBe(
+        "Jan 1, 2027"
+      );
+      expect(formatCalendarDate("2026-12-31", "en-US", medium)).toBe(
+        "Dec 31, 2026"
+      );
+    } finally {
+      process.env.TZ = "America/New_York";
+    }
+  });
+
   it("starts the week on Sunday for US formats and Monday for European ones", () => {
     expect(firstDayOfWeek("en-US")).toBe(0);
     expect(firstDayOfWeek("en-GB")).toBe(1);

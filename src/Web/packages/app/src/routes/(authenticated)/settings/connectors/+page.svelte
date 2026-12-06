@@ -65,7 +65,7 @@
   import { resolve } from "$app/paths";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import type { SettingsLink } from "#lib/navigation/settings-navigation.svelte.js";
-  import { formatNumber } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
 
   const GOOGLE_HEALTH_CONNECTOR_ID = "googlehealth";
 
@@ -646,11 +646,7 @@
             <Collapsible.Trigger>
               {#snippet child({ props }: { props: Record<string, unknown> })}
                 <Button {...props} variant="subtle" size="inline" class="group">
-                  {#if otherSources.length === 1}
-                    1 source
-                  {:else}
-                    {otherSources.length} sources
-                  {/if}
+                  {plural(otherSources.length, ["# source", "# sources"])}
                   <ChevronDown
                     class="size-4 transition-transform group-data-[state=open]:rotate-180"
                     aria-hidden="true"
@@ -685,7 +681,10 @@
                           class="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-muted-foreground"
                         >
                           <span>
-                            {formatNumber(stream.totalRecords)} records in the last {windowDays} days
+                            {plural(stream.totalRecords ?? 0, [
+                              "# record",
+                              "# records",
+                            ])} in the last {windowDays} days
                           </span>
                           <ConnectionTime
                             label="Last record"

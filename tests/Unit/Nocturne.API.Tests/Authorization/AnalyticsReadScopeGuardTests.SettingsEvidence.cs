@@ -46,8 +46,9 @@ public partial class AnalyticsReadScopeGuardTests
             [
                 .. new[]
                 {
-                    "HistoryClamped", "RangeOutsideHistory", "NarrowerThanHistoryWindow", "TimeZoneUnavailableReason", "PrimaryRange", "ComparisonRange", "AppliedFilters",
+                    "HistoryClamped", "RangeOutsideHistory", "NarrowerThanHistoryWindow", "TimeZoneUnavailableReason", "PrimaryRange", "ComparisonRange", "AppliedFilters", "AppliedExercise",
                     "IgnoredFilters", "WithheldSeries", "UnavailableFilters", "ProfileNames", "WithheldReason", "Rules",
+                    "MealAnnouncementRules",
                     "HistoryWindowHours",
                 }.Select(p => $"{nameof(SettingsEvidenceReport)}.{p}"),
             ]);
@@ -79,6 +80,7 @@ public partial class AnalyticsReadScopeGuardTests
             missing == Scope.TherapyRead ? [] : ["Default"],
             "the profile picker still lists what the caller may see");
         data.Rules.CarbRatioWindowMs.Should().Be(ObservedCarbRatio.WindowAfterMs);
+        data.MealAnnouncementRules.Should().BeEquivalentTo(MealAnnouncement.Rules());
         data.Primary.Should().BeNull("an empty range would read as no evidence rather than none allowed");
         data.Comparison.Should().BeNull();
         data.PrimaryRange.Should().NotBeNull("the envelope still says what was asked for");
@@ -103,6 +105,7 @@ public partial class AnalyticsReadScopeGuardTests
             .Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<SettingsEvidenceReport>().Subject;
 
         data.TimeZoneUnavailableReason.Should().Be(TimeZoneUnavailableReason.NotConfigured);
+        data.MealAnnouncementRules.Should().BeEquivalentTo(MealAnnouncement.Rules());
         data.WithheldReason.Should().Be(reason, "the tab is withheld for the caller whether or not the dates can be placed");
         data.WithheldSeries.Contains(LoopAnalysisSeries.SettingsEvidence).Should().Be(missing is not null);
         service.Verify(

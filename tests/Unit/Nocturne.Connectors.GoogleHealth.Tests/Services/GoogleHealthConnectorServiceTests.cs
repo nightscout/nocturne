@@ -16,6 +16,7 @@ using Nocturne.Connectors.GoogleHealth.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Health;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.Health;
 using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Connectors;
@@ -188,7 +189,7 @@ public class GoogleHealthConnectorServiceTests
         fixture.Writer.Verify(value => value.WriteAsync(
             It.IsAny<IReadOnlyCollection<GoogleHealthReading>>(),
             It.IsAny<IReadOnlyCollection<Nocturne.Core.Models.SleepSession>>(),
-            It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<int>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -242,6 +243,7 @@ public class GoogleHealthConnectorServiceTests
                 items.Count == 1 && items.Single().Value == 72.5m),
             It.Is<IReadOnlyCollection<Nocturne.Core.Models.SleepSession>>(items => items.Count == 0),
             2,
+            It.IsAny<WriteOrigin>(),
             It.IsAny<CancellationToken>()), Times.Once);
         Assert.Equal("rotated", fixture.Secrets["refreshToken"]);
     }
@@ -430,10 +432,46 @@ public class GoogleHealthConnectorServiceTests
             It.IsAny<IReadOnlyCollection<GoogleHealthReading>>(),
             It.IsAny<IReadOnlyCollection<Nocturne.Core.Models.SleepSession>>(),
             It.IsAny<int>(),
+            It.IsAny<WriteOrigin>(),
             It.IsAny<CancellationToken>()), Times.Exactly(bounded ? 1 : 2));
         Assert.Equal(originalState, fixture.StoredConfiguration);
         Assert.Empty(fixture.State.Resume);
         Assert.Empty(fixture.State.Vendor);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_live_read_is_written_live_and_a_history_month_or_explicit_range_as_a_backfill(bool bounded)
+    {
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"{{GoogleHealthClient.MetricsScope}} {{GoogleHealthClient.ActivityScope}}"}"""),
+            var path when path.Contains("/weight/") => Json("{\"dataPoints\":[]}"),
+            _ => throw new InvalidOperationException($"Unexpected request: {request.RequestUri}")
+        });
+        var origins = new List<WriteOrigin>();
+        fixture.Writer
+            .Setup(value => value.WriteAsync(
+                It.IsAny<IReadOnlyCollection<GoogleHealthReading>>(),
+                It.IsAny<IReadOnlyCollection<Nocturne.Core.Models.SleepSession>>(),
+                It.IsAny<int>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyCollection<GoogleHealthReading> _, IReadOnlyCollection<Nocturne.Core.Models.SleepSession> _, int _, WriteOrigin origin, CancellationToken _) =>
+                origins.Add(origin))
+            .Returns(Task.CompletedTask);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest
+            {
+                DataTypes = [SyncDataType.BodyWeight],
+                From = bounded ? new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc) : null,
+                To = bounded ? new DateTime(2026, 9, 2, 0, 0, 0, DateTimeKind.Utc) : null,
+            },
+            fixture.Configuration(),
+            CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.Equal(bounded ? [WriteOrigin.Backfill] : [WriteOrigin.Live, WriteOrigin.Backfill], origins);
     }
 
     [Theory]
@@ -718,7 +756,7 @@ public class GoogleHealthConnectorServiceTests
             .Setup(value => value.WriteAsync(
                 It.IsAny<IReadOnlyCollection<GoogleHealthReading>>(),
                 It.IsAny<IReadOnlyCollection<Nocturne.Core.Models.SleepSession>>(),
-                It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                It.IsAny<int>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("database unavailable"));
         var abandonStarted = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
         fixture.Writer
@@ -755,7 +793,7 @@ public class GoogleHealthConnectorServiceTests
             .Setup(value => value.WriteAsync(
                 It.IsAny<IReadOnlyCollection<GoogleHealthReading>>(),
                 It.IsAny<IReadOnlyCollection<Nocturne.Core.Models.SleepSession>>(),
-                It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                It.IsAny<int>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(writeFailure ?? new InvalidOperationException("the write failed"));
         if (cleanupFailure is not null)
             fixture.Writer
@@ -883,7 +921,7 @@ public class GoogleHealthConnectorServiceTests
         fixture.Writer.Verify(value => value.WriteAsync(
             It.Is<IReadOnlyCollection<GoogleHealthReading>>(readings => readings.Count == 1),
             It.IsAny<IReadOnlyCollection<Nocturne.Core.Models.SleepSession>>(),
-            It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<int>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
         fixture.Writer.Verify(value => value.CompleteReconciliationAsync(
             It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
         fixture.Writer.Verify(value => value.AbandonReconciliationAsync(
@@ -906,7 +944,7 @@ public class GoogleHealthConnectorServiceTests
             .Setup(value => value.WriteAsync(
                 It.IsAny<IReadOnlyCollection<GoogleHealthReading>>(),
                 It.IsAny<IReadOnlyCollection<Nocturne.Core.Models.SleepSession>>(),
-                It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                It.IsAny<int>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("database unavailable"));
 
         var from = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -1038,7 +1076,7 @@ public class GoogleHealthConnectorServiceTests
         fixture.Writer.Verify(value => value.WriteAsync(
             It.IsAny<IReadOnlyCollection<GoogleHealthReading>>(),
             It.IsAny<IReadOnlyCollection<Nocturne.Core.Models.SleepSession>>(),
-            It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<int>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
         fixture.Writer.Verify(value => value.CompleteReconciliationAsync(
             It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
         fixture.Writer.Verify(value => value.AbandonReconciliationAsync(
@@ -1076,7 +1114,7 @@ public class GoogleHealthConnectorServiceTests
         fixture.Writer.Verify(value => value.WriteAsync(
             It.Is<IReadOnlyCollection<GoogleHealthReading>>(items => items.Count == 1 && items.Single().Value == 65m),
             It.IsAny<IReadOnlyCollection<Nocturne.Core.Models.SleepSession>>(),
-            It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<int>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -1112,7 +1150,7 @@ public class GoogleHealthConnectorServiceTests
                 items.Any(item => item.Mills == firstMinute && item.Value == 65m) &&
                 items.Any(item => item.Mills == secondMinute && item.Value == 80m)),
             It.IsAny<IReadOnlyCollection<Nocturne.Core.Models.SleepSession>>(),
-            2, It.IsAny<CancellationToken>()), Times.Once);
+            2, WriteOrigin.Backfill, It.IsAny<CancellationToken>()), Times.Once);
 
         // Re-importing the same day updates the same two minute buckets rather than accumulating
         // more rows, because their SyncIdentifier is derived from the minute, not the raw sample.
@@ -1159,7 +1197,7 @@ public class GoogleHealthConnectorServiceTests
             It.Is<IReadOnlyCollection<Nocturne.Core.Models.SleepSession>>(items =>
                 items.Count == 1 && items.Single().StartTime == from.AddHours(-2) &&
                 items.Single().EndTime == from.AddHours(6) && items.Single().Stages!.Count == 2),
-            2, It.IsAny<CancellationToken>()), Times.Exactly(2));
+            2, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
         fixture.Writer.Verify(value => value.StageReconciliationIdsAsync(
             It.IsAny<Guid>(), "sleep",
             It.Is<IReadOnlyCollection<string>>(identifiers => identifiers.Count == 1),
@@ -1366,6 +1404,7 @@ public class GoogleHealthConnectorServiceTests
                     It.IsAny<IReadOnlyCollection<GoogleHealthReading>>(),
                     It.IsAny<IReadOnlyCollection<Nocturne.Core.Models.SleepSession>>(),
                     It.IsAny<int>(),
+                    It.IsAny<WriteOrigin>(),
                     It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
             Writer.Setup(value => value.BeginReconciliationAsync(

@@ -17,7 +17,8 @@ public class StatusParityTests : ParityTestBase
     protected override ComparisonOptions GetComparisonOptions()
     {
         // Status responses include server-specific values that will differ
-        return ComparisonOptions.Default.WithIgnoredFields(
+        // Nocturne reports the parity pin (CompatibleVersion) while the container runs NightscoutContainer.PinnedImage.
+        return ComparisonOptions.Default.WithPresenceOnlyFields("version").WithIgnoredFields(
             "apiVersion",        // May differ between implementations
             "serverTime",        // Current server time
             "serverTimeEpoch",   // Same as above in epoch

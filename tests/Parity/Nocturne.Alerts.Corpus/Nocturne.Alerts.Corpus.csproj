@@ -13,6 +13,7 @@
     </PropertyGroup>
     <ItemGroup>
         <ProjectReference Include="..\..\..\src\API\Nocturne.API\Nocturne.API.csproj" />
+        <ProjectReference Include="..\..\Shared\Nocturne.Tests.RepoTree\Nocturne.Tests.RepoTree.csproj" />
         <!-- The native-availability gate (NativeFact/NativeTheory) derives from xunit attributes. -->
         <PackageReference Include="xunit" />
     </ItemGroup>

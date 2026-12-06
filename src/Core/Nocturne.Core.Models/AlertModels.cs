@@ -1070,8 +1070,11 @@ public record AlertPayload
 
     /// <summary>
     /// The escalation level of the send (docs/alerts/engine-semantics.md §6.5.7): 0 for the opening
-    /// and for an alert whose rule has no escalation steps, and up to 9. It reaches only the channels
-    /// whose <see cref="AlertRuleChannelSnapshot.FromLevel"/> is at or below it.
+    /// and for an alert whose rule has no escalation steps, and up to 9. It reaches the channels whose
+    /// <see cref="AlertRuleChannelSnapshot.FromLevel"/> is at or below it, unless none of those
+    /// delivers: then it reaches the channels at or below the lowest level above it with one that
+    /// does, and keeps this level. A receiver must not drop a send whose level is below its channel's
+    /// <see cref="AlertRuleChannelSnapshot.FromLevel"/>.
     /// </summary>
     public int Level { get; init; }
 

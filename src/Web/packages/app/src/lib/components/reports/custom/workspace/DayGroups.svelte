@@ -82,10 +82,20 @@
     const parts = [
       `${days.kept} of ${plural(days.total, ["# day", "# days"])}.`,
     ];
-    if (days.partial === 1) parts.push("One day is only partly in the range and is in neither group.");
-    else if (days.partial > 1) parts.push(`${days.partial} days are only partly in the range and are in neither group.`);
-    if (days.undecided === 1) parts.push("One day is before the history your access reads.");
-    else if (days.undecided > 1) parts.push(`${days.undecided} days are before the history your access reads.`);
+    if (days.partial > 0)
+      parts.push(
+        plural(days.partial, [
+          "One day is only partly in the range and is in neither group.",
+          "# days are only partly in the range and are in neither group.",
+        ])
+      );
+    if (days.undecided > 0)
+      parts.push(
+        plural(days.undecided, [
+          "One day is before the history your access reads.",
+          "# days are before the history your access reads.",
+        ])
+      );
     return parts;
   }
 

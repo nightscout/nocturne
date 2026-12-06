@@ -48,9 +48,9 @@ public class RecentActivityPublishTests : IDisposable
         _context = TestDbContextFactory.CreateInMemoryContext();
         _context.TenantId = TenantId;
         _activities
-            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()))
-            .Callback<IEnumerable<Activity>, CancellationToken>((batch, _) => _created.AddRange(batch))
-            .ReturnsAsync((IEnumerable<Activity> batch, CancellationToken _) => batch);
+            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<Activity>, WriteOrigin, CancellationToken>((batch, _, _) => _created.AddRange(batch))
+            .ReturnsAsync((IEnumerable<Activity> batch, WriteOrigin _, CancellationToken _) => batch);
     }
 
     public void Dispose()
@@ -94,6 +94,19 @@ public class RecentActivityPublishTests : IDisposable
         _created.Select(a => a.Id).Should().BeEquivalentTo(["act-swept", "act-late"],
             "a live row or a user tombstone holds the id; a system sweep does not");
         _created.Should().OnlyContain(a => a.DataSource == Source);
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Backfill)]
+    [InlineData(WriteOrigin.Live)]
+    public async Task The_write_carries_the_origin_it_is_given(WriteOrigin origin)
+    {
+        var written = await Publisher().PublishRecentActivityAsync([Activity("act-late")], Source, origin);
+
+        written.Should().Be(1);
+        _activities.Verify(
+            s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), origin, It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Fact]
@@ -155,8 +168,8 @@ public class RecentActivityPublishTests : IDisposable
     public async Task Reports_what_the_write_stored_not_what_it_was_handed()
     {
         _activities
-            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Activity> batch, CancellationToken _) => batch.Take(1).ToList());
+            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Activity> batch, WriteOrigin _, CancellationToken _) => batch.Take(1).ToList());
 
         var written = await Publisher().PublishRecentActivityAsync(
             [Activity("act-late-1"), Activity("act-late-2"), Activity("act-late-3")], Source, WriteOrigin.Live);
@@ -169,7 +182,7 @@ public class RecentActivityPublishTests : IDisposable
     public async Task A_write_that_hits_a_store_failure_reports_the_failure(Exception failure)
     {
         _activities
-            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(failure);
 
         var written = await Publisher().PublishRecentActivityAsync([Activity("act-late")], Source, WriteOrigin.Live);
@@ -182,7 +195,7 @@ public class RecentActivityPublishTests : IDisposable
     public async Task A_write_that_hits_a_defect_propagates_it(Exception defect)
     {
         _activities
-            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(defect);
 
         var act = () => Publisher().PublishRecentActivityAsync([Activity("act-late")], Source, WriteOrigin.Live);

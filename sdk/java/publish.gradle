@@ -48,6 +48,13 @@ tasks.withType(Jar).configureEach {
     }
 }
 
+// R8 and ProGuard read consumer rules from META-INF/proguard/ in a jar dependency.
+tasks.named('jar') {
+    from(rootProject.file('../nocturne-java.pro')) {
+        into 'META-INF/proguard'
+    }
+}
+
 signing {
     def signingKey = System.getenv('SIGNING_KEY')
     def signingPassword = System.getenv('SIGNING_PASSWORD')

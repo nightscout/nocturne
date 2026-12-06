@@ -49,7 +49,7 @@ public class ModelConventionTests
             .ToList();
 
         audited.Select(e => e.ClrType).Should().Contain(
-            [typeof(UISettingsEntity), typeof(MyFitnessPalMatchingSettingsEntity)]);
+            [typeof(UISettingsEntity), typeof(MyFitnessPalMatchingSettingsEntity), typeof(ExerciseAdjustmentSettingsEntity)]);
 
         audited.Where(e => e.FindProperty("Id")?.ClrType != typeof(Guid))
             .Select(e => e.ShortName())

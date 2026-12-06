@@ -88,6 +88,28 @@ public class ProfileDecomposerTests
     }
 
     [Fact]
+    public void MapToTherapySettings_KeepsTheUploadersAppDateAndUtcOffsetOnEveryStore()
+    {
+        var profile = BuildProfile(stores: ["Default", "Weekday"]);
+        profile.App = "AAPS";
+        profile.Date = 1_700_000_000_000;
+        profile.UtcOffset = -330;
+
+        var rows = profile.Store
+            .Select(s => ProfileDecomposer.MapToTherapySettings(profile, s.Value, s.Key, "profile1:" + s.Key, false, null))
+            .ToList();
+
+        rows.Should().HaveCount(2).And.AllSatisfy(r =>
+        {
+            r.App.Should().Be("AAPS");
+            r.UtcOffset.Should().Be(-330);
+        });
+        var served = new Profile();
+        ProfileUploaderFields.Restore(served, rows[0].AdditionalProperties);
+        served.Date.Should().Be(1_700_000_000_000);
+    }
+
+    [Fact]
     public async Task DecomposeBatchAsync_AStoreUploadedWithoutDia_StoresNoDia()
     {
         var repos = new Repositories();

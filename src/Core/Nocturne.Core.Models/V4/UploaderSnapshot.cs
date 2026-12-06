@@ -56,6 +56,12 @@ public class UploaderSnapshot : V4RecordBase
     public string? Type { get; set; }
 
     /// <summary>
+    /// Whether the legacy status carried an <c>uploader</c> object, as opposed to only the top-level
+    /// <c>uploaderBattery</c>. Nightscout reads the Pebble battery only off a status with the object.
+    /// </summary>
+    public bool HasUploaderBlock { get; set; } = true;
+
+    /// <summary>
     /// Foreign key to the <see cref="V4.Device"/> table.
     /// </summary>
     public Guid? DeviceId { get; set; }

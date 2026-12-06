@@ -5,17 +5,22 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Wrapped;
+using Nocturne.API.Tests.Services.Wrapped;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
+using Nocturne.Core.Models.Wrapped;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Security;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
@@ -27,7 +32,8 @@ namespace Nocturne.API.Tests.Services.Auth;
 /// Deleting a subject on PostgreSQL under the runtime role and Row Level Security stops what they
 /// made in every tenant they belong to, in the commit that removes the row: the guest links and
 /// device credentials they made, the member invites they made, the alert channels they added and the
-/// imports they started. A refused delete stops none of it.
+/// imports they started. The public year-in-review links they made go with them. A refused delete
+/// stops none of it.
 /// </summary>
 [Trait("Category", "Integration")]
 public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database database)
@@ -147,18 +153,18 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
     {
         var contexts = Contexts(site.Tenant);
         return new GuestLinkService(
-            contexts, new OAuthGrantRepository(contexts), _sessions, new GrantRevocationService(_sessions),
+            contexts, new OAuthGrantRepository(contexts), _sessions, new GrantRevocationService(_sessions, new MemoryCache(new MemoryCacheOptions())),
             TimeProvider.System, NullLogger<GuestLinkService>.Instance);
     }
 
-    private SubjectDeletion Deletion()
+    private SubjectDeletion Deletion(IMemoryCache? routes = null)
     {
         var contexts = Contexts(Guid.Empty);
         return new SubjectDeletion(
             contexts,
             new SubjectRepository(contexts, AccountLinkRoutes.Off),
             AccountLinkRoutes.Off,
-            new GrantRevocationService(_sessions),
+            new GrantRevocationService(_sessions, routes ?? new MemoryCache(new MemoryCacheOptions())),
             new AuthAuditService(
                 contexts, new HttpContextAccessor { HttpContext = new DefaultHttpContext() }, new AuditContext(),
                 NullLogger<AuthAuditService>.Instance),
@@ -419,6 +425,91 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
             await using var db = Context(site.Tenant);
             (await db.MemberInvites.AnyAsync(i => i.CreatedBySubjectId == maker)).Should().BeFalse();
         }
+    }
+
+    /// <summary>
+    /// A live public year-in-review link to <paramref name="site"/> made by <paramref name="maker"/>, with its
+    /// images and route; returns its id and token.
+    /// </summary>
+    private async Task<(Guid Link, string Token)> MakeWrappedLinkAsync(Site site, Guid maker, WrappedSlideKind slideKind)
+    {
+        var link = Guid.CreateVersion7();
+        var token = new ShareTokenGenerator().Generate();
+        var expiresAt = UtcNow.AddDays(30);
+        await using var db = Context(site.Tenant);
+        db.WrappedLinks.Add(new WrappedLinkEntity
+        {
+            Id = link,
+            TenantId = site.Tenant,
+            CreatedBySubjectId = maker,
+            Kind = WrappedLinkEntity.CardKind,
+            Year = 2026,
+            SlideKind = WrappedLinkMapper.ToColumn(slideKind),
+            Payload = WrappedLinkPayload.Write(
+                WrappedPublicSnapshot.CardOf(WrappedPublicSnapshot.Strip(WrappedTestStories.Full()), slideKind)!),
+            CreatedAt = UtcNow,
+            ExpiresAt = expiresAt,
+            Images =
+            [
+                new WrappedLinkImageEntity
+                {
+                    LinkId = link, TenantId = site.Tenant, Format = WrappedLinkImageEntity.CardFormat,
+                    Data = [1, 2, 3], ByteSize = 3, Sha256 = new string('a', 64),
+                },
+            ],
+        });
+        db.WrappedLinkRoutes.Add(new WrappedLinkRouteEntity
+        {
+            TokenHash = CredentialHash.ShareToken(token), TenantId = site.Tenant, LinkId = link, ExpiresAt = expiresAt,
+        });
+        await db.SaveChangesAsync();
+        return (link, token);
+    }
+
+    /// <summary>
+    /// The link a deleted person made goes with them: the link, its images and its route, so its token serves
+    /// nothing, even through a route the reader still holds in memory. A link they revoked for another member
+    /// stays, revoked, with no revoker named.
+    /// </summary>
+    [Fact]
+    public async Task DeletingASubjectRemovesThePublicLinksTheyMadeAndTheirTokenServesNothing()
+    {
+        var site = await SeedSiteAsync("del-wrapped");
+        var maker = await SeedMakerAsync("del-wrapped-leaver", site);
+        var stayer = await SeedMakerAsync("del-wrapped-stayer", site);
+        var (made, token) = await MakeWrappedLinkAsync(site, maker, WrappedSlideKind.Cover);
+        var (kept, keptToken) = await MakeWrappedLinkAsync(site, stayer, WrappedSlideKind.Cover);
+        var (revoked, _) = await MakeWrappedLinkAsync(site, stayer, WrappedSlideKind.Readings);
+        await using (var db = Context(site.Tenant))
+        {
+            var row = await db.WrappedLinks.SingleAsync(l => l.Id == revoked);
+            row.RevokedAt = UtcNow;
+            row.RevokedBySubjectId = maker;
+            row.Payload = null;
+            await db.SaveChangesAsync();
+        }
+
+        var platform = Contexts(Guid.Empty);
+        var routes = new MemoryCache(new MemoryCacheOptions());
+        var reader = new WrappedPublicReader(platform, new TenantRepository(platform), routes, TimeProvider.System);
+        (await reader.ReadAsync(token, Ct)).Should().NotBeNull("the link is live, and its route is now held in memory");
+        (await reader.ReadAsync(keptToken, Ct)).Should().NotBeNull();
+        routes.Count.Should().Be(2);
+
+        (await Deletion(routes).DeleteAsync(maker, evenLastOwner: false, Ct)).Change.Should().BeOfType<SubjectChange.Changed>();
+
+        routes.Count.Should().Be(1, "the deleted person's route is evicted after the commit");
+        (await AuditAsync(site, AuthAuditEventType.WrappedLinkRevoked, maker)).Should()
+            .ContainSingle("the revoke is recorded before the deletion scrubs the row's details");
+        (await reader.ReadAsync(token, Ct)).Should().BeNull();
+        (await reader.ReadImageAsync(token, WrappedCardFormat.Card, [], Ct)).Should().BeNull();
+        (await reader.ReadAsync(keptToken, Ct)).Should().NotBeNull("another member's link is left live");
+        await using var after = Context(site.Tenant);
+        (await after.WrappedLinks.AnyAsync(l => l.Id == made)).Should().BeFalse();
+        (await after.WrappedLinkImages.AnyAsync(i => i.LinkId == made)).Should().BeFalse();
+        (await after.WrappedLinkRoutes.AnyAsync(r => r.LinkId == made)).Should().BeFalse();
+        (await after.WrappedLinkRoutes.AnyAsync(r => r.LinkId == kept)).Should().BeTrue();
+        (await after.WrappedLinks.SingleAsync(l => l.Id == revoked)).RevokedBySubjectId.Should().BeNull();
     }
 
     [Fact]

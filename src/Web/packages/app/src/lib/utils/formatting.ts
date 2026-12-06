@@ -53,6 +53,9 @@ export {
 export { toDate } from "@nocturne/ui/relative-time";
 import {
   convertToDisplayUnits,
+  formatGlucoseEdges,
+  formatGlucoseRangeText,
+  formatGlucoseText,
   formatGlucoseValue,
   formatGlucoseDelta,
   getUnitLabel,
@@ -63,17 +66,14 @@ import {
  * @param lowMgdl - Low threshold in mg/dL
  * @param highMgdl - High threshold in mg/dL
  * @param units - Display units
- * @returns Formatted range string (e.g., "70-180 mg/dL" or "3.9-10.0 mmol/L")
+ * @returns Formatted range string (e.g., "70–180 mg/dL" or "3.9–10.0 mmol/L")
  */
 export function formatGlucoseRange(
   lowMgdl: number,
   highMgdl: number,
   units: GlucoseUnits
 ): string {
-  const low = formatGlucoseValue(lowMgdl, units);
-  const high = formatGlucoseValue(highMgdl, units);
-  const label = getUnitLabel(units);
-  return `${low}-${high} ${label}`;
+  return formatGlucoseRangeText(lowMgdl, highMgdl, units, formatLocale());
 }
 
 // =============================================================================
@@ -96,11 +96,7 @@ export function bg(mgdl: number, units: GlucoseUnits = glucoseUnits.current) {
  * is written. {@link bg} gives a number, which drops a trailing zero.
  */
 export function bgText(mgdl: number, units: GlucoseUnits = glucoseUnits.current): string {
-  const digits = units === "mmol" ? 1 : 0;
-  return formatGlucoseValue(mgdl, units).toLocaleString(formatLocale(), {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
+  return formatGlucoseText(mgdl, units, formatLocale());
 }
 
 /**
@@ -135,6 +131,22 @@ export function bgLabel(units: GlucoseUnits = glucoseUnits.current): string {
  */
 export function bgRange(lowMgdl: number, highMgdl: number): string {
   return formatGlucoseRange(lowMgdl, highMgdl, glucoseUnits.current);
+}
+
+/**
+ * The edges of a glucose range in the user's preferred units, with no unit
+ * label ("3.9–10.0")
+ *
+ * @param lowMgdl - Low threshold in mg/dL
+ * @param highMgdl - High threshold in mg/dL
+ */
+export function bgEdges(lowMgdl: number, highMgdl: number): string {
+  return formatGlucoseEdges(
+    lowMgdl,
+    highMgdl,
+    glucoseUnits.current,
+    formatLocale()
+  );
 }
 
 /**
