@@ -451,14 +451,16 @@ public static class WrappedOtherFacts
         info.Category == "connector" && RelayDataSources.Contains(info.SourceType);
 
     /// <summary>
-    /// The records of one kind (a <see cref="SourceDataTypes"/> name) a device or app sent, and what it is. A
-    /// <paramref name="Relay"/> is never in the lineup, but its records count towards their kind's total.
+    /// The records of one kind (a <see cref="SourceDataTypes"/> name) a device or app sent, and what it is, and
+    /// whether it is a relay (<see cref="IsRelay"/>), which <see cref="Lineup"/> reads.
     /// </summary>
     public readonly record struct SourceSeen(string Name, string Category, string DataType, long Records, bool Relay = false);
 
     /// <summary>
-    /// The least share, in percent, of the window's records of one kind that puts a device in the lineup. A phone
-    /// that filled a gap for a day, or a pump tried for a week, sent records but was not part of the year's setup.
+    /// The least share, in percent, of the window's records of its main kind that puts a device in the lineup. A
+    /// phone that filled a gap for a day, or a pump tried for a week, sent records but was not part of the year's
+    /// setup. The share is of its main kind, the one it sent the most records of, since a kind with few records a
+    /// year (BG checks, notes) would let one record pass.
     /// </summary>
     public const int LineupMinSharePercent = 5;
 
@@ -471,7 +473,7 @@ public static class WrappedOtherFacts
     /// catalogue gives it (<c>cgm</c>, <c>pump</c>, <c>aid-system</c>, ...). An <c>unknown</c> source is named by the
     /// raw device string its uploader sent, which may name a person or a phone, so it is left out, as demo data and
     /// relays are. A device is shown once the streams of its name hold <see cref="LineupMinSharePercent"/> of the
-    /// records of any one kind they sent, every source's records of that kind counted.
+    /// records of their main kind, every source's records of that kind counted.
     /// </remarks>
     public static WrappedLineupPayload? Lineup(IEnumerable<SourceSeen> sources, DateOnly? since)
     {
@@ -491,9 +493,15 @@ public static class WrappedOtherFacts
         return devices.Count == 0 && since is null ? null : new WrappedLineupPayload(devices, since);
     }
 
-    private static bool HoldsLineupShare(IEnumerable<SourceSeen> device, IReadOnlyDictionary<string, long> recordsOfKind) =>
-        device.GroupBy(s => s.DataType)
-            .Any(kind => kind.Sum(s => s.Records) * 100 >= recordsOfKind[kind.Key] * LineupMinSharePercent);
+    private static bool HoldsLineupShare(IEnumerable<SourceSeen> device, IReadOnlyDictionary<string, long> recordsOfKind)
+    {
+        var main = device.GroupBy(s => s.DataType)
+            .Select(kind => (Kind: kind.Key, Records: kind.Sum(s => s.Records)))
+            .OrderByDescending(kind => kind.Records)
+            .ThenBy(kind => kind.Kind, StringComparer.Ordinal)
+            .First();
+        return main.Records * 100 >= recordsOfKind[main.Kind] * LineupMinSharePercent;
+    }
 
     private static WrappedDeviceKind KindOf(IEnumerable<string> categories)
     {

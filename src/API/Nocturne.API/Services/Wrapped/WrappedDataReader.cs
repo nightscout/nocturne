@@ -109,9 +109,9 @@ public sealed record WrappedSources(
 /// <summary>
 /// Reads a year of the tenant's data for the story through the request's own reader (tenant, scopes, row level
 /// security), each read on its own context, and none counts a record deduplication marked a copy of another. The
-/// readings, the bulk of it, are read in pieces of
-/// <see cref="WrappedLimits.ReadPieceDays"/> and pages of <see cref="WrappedLimits.ReadPageRows"/>, as the partial
-/// analytics projection, and stop at <see cref="WrappedLimits.MaxReadings"/>.
+/// readings, the bulk of it, are read in pieces of <see cref="WrappedLimits.ReadPieceDays"/> and pages of
+/// <see cref="WrappedLimits.ReadPageRows"/>, as the partial analytics projection, and stop at
+/// <see cref="WrappedLimits.MaxReadings"/>.
 /// </summary>
 /// <remarks>
 /// Glucose and therapy reads fail the story. The other sources are extras: a failed read of one is logged and

@@ -323,7 +323,7 @@ public class WrappedOtherFactsTests
     }
 
     [Fact]
-    public void ASourceIsMeasuredAgainstEachKindOfRecordItSent()
+    public void ASourceIsMeasuredAgainstTheKindOfRecordItSentMost()
     {
         WrappedOtherFacts.SourceSeen[] sources =
         [
@@ -338,7 +338,23 @@ public class WrappedOtherFactsTests
 
         WrappedOtherFacts.Lineup(sources, null)!.Devices.Select(d => d.Name).Should().Equal(
             ["Dexcom", "Omnipod", "Trio"],
-            "a pump needs its share of one kind of record it sent, not of all records; the pump far under 5% of every kind is left out");
+            "a pump needs its share of its main kind of record, not of all records; the pump far under 5% of every kind is left out");
+    }
+
+    [Fact]
+    public void AFewRecordsOfARareKindDoNotPutASourceInTheLineup()
+    {
+        WrappedOtherFacts.SourceSeen[] sources =
+        [
+            new("Dexcom", "cgm", SourceDataTypes.Glucose, 104_712),
+            new("Dexcom", "cgm", SourceDataTypes.BGChecks, 11),
+            new("xDrip+", "cgm", SourceDataTypes.Glucose, 288),
+            new("xDrip+", "cgm", SourceDataTypes.BGChecks, 1),
+        ];
+
+        WrappedOtherFacts.Lineup(sources, null)!.Devices.Select(d => d.Name).Should().Equal(
+            ["Dexcom"],
+            "the phone that filled a day's gap sent 0.3% of the readings, whatever share of the year's BG checks it holds");
     }
 
     [Fact]
