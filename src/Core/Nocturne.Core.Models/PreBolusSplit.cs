@@ -71,18 +71,11 @@ public static class PreBolusSplit
 
     /// <summary>
     /// <paramref name="treatment"/> as <see cref="Split(Treatment, Action{Treatment})"/> stores the record
-    /// it keeps at the treatment's own time: a copy without carbs when the carbs become a treatment of
-    /// their own, else the treatment itself.
+    /// that keeps the treatment's id: a copy without carbs when the carbs become a treatment of their
+    /// own, a copy moved to the carbs' time when the meal has no insulin, else the treatment itself.
     /// </summary>
-    public static Treatment AsBolusStored(Treatment treatment)
-    {
-        if (!Applies(treatment) || !KeepsBolus(treatment))
-            return treatment;
-
-        var bolus = treatment.ShallowCopy();
-        bolus.Carbs = null;
-        return bolus;
-    }
+    public static Treatment AsStored(Treatment treatment) =>
+        Applies(treatment) ? Split(treatment.ShallowCopy(), _ => string.Empty, carbsIdOf: id => id)[0] : treatment;
 
     private static bool KeepsBolus(Treatment treatment) => treatment.Insulin is > 0;
 

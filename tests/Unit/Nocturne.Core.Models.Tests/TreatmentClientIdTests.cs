@@ -211,4 +211,46 @@ public class TreatmentClientIdTests
         JsonSerializer.SerializeToElement(treatment).GetProperty(TreatmentClientId.NsClientIdField).GetString()
             .Should().Be("n1");
     }
+
+    private const string Synthetic = "syn-0001";
+
+    [Fact]
+    public void All_client_ids_are_read_as_text_by_field_from_a_treatment_and_its_stored_json()
+    {
+        var treatment = JsonSerializer.Deserialize<Treatment>(
+            """{"eventType":"Note","id":"t1","NSCLIENT_ID":1764759600123,"uuid":""}""")!;
+
+        TreatmentClientId.AllOf(treatment).Should().Equal("t1", "1764759600123", null);
+        TreatmentClientId.AllOf("""{"enteredBy":"x","uuid":"u1"}""").Should().Equal(null, null, "u1");
+        TreatmentClientId.AllOf((string?)null).Should().Equal(TreatmentClientId.None);
+        TreatmentClientId.AllOf("[]").Should().Equal(null, null, null);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Records_with_another_client_id_at_any_field_are_different(int field)
+    {
+        string?[] incoming = [null, null, null];
+        string?[] stored = [null, null, null];
+        incoming[field] = "a";
+        stored[field] = "b";
+
+        TreatmentClientId.IsDifferentRecord(Synthetic, incoming, stored).Should().BeTrue();
+        stored[field] = "a";
+        TreatmentClientId.IsDifferentRecord(Synthetic, incoming, stored).Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_side_without_a_client_id_at_a_field_is_the_same_record()
+    {
+        TreatmentClientId.IsDifferentRecord(Synthetic, ["a", null, "u1"], [null, "n1", "u1"]).Should().BeFalse();
+        TreatmentClientId.IsDifferentRecord(Synthetic, TreatmentClientId.None, ["a", "n1", "u1"]).Should().BeFalse();
+    }
+
+    [Fact]
+    public void An_id_the_uploader_named_is_never_a_different_record() =>
+        TreatmentClientId.IsDifferentRecord("65a1b2c3d4e5f60718293a4b", ["a", null, null], ["b", null, null])
+            .Should().BeFalse();
 }

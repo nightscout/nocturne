@@ -137,15 +137,17 @@ internal class TreatmentService : ITreatmentService
         if (treatment.Mills <= 0)
             return null;
 
-        var stored = (await _store.GetByRangeAsync(treatment.Mills, treatment.Mills, cancellationToken))
-            .Where(t => !string.IsNullOrEmpty(t.Id))
-            .ToList();
-        var bolus = PreBolusSplit.AsBolusStored(treatment);
-        // NIGHTSCOUT-COMPAT: when no record matches the meal as its bolus is stored, it is matched
-        // with its carbs, as a meal stored whole (by the socket's dbAdd, or before the split) still
-        // holds them. Nightscout keeps the re-send beside it, which counts the carbs twice.
-        return (stored.FirstOrDefault(t => TreatmentFallbackKey.Matches(bolus, t, withAmounts: true))
-                ?? stored.FirstOrDefault(t => TreatmentFallbackKey.Matches(treatment, t, withAmounts: true)))
+        var asStored = PreBolusSplit.AsStored(treatment);
+        var stored = new List<Treatment>();
+        foreach (var at in new[] { asStored.Mills, treatment.Mills }.Distinct())
+            stored.AddRange((await _store.GetByRangeAsync(at, at, cancellationToken)).Where(t => !string.IsNullOrEmpty(t.Id)));
+
+        // NIGHTSCOUT-COMPAT: when no record matches the meal as it is stored, it is matched as sent,
+        // with its carbs at its own time, as a meal stored whole (by the socket's dbAdd, or before the
+        // split) still holds them. Nightscout keeps the re-send beside it, which counts the carbs
+        // twice. The carbs split off another meal are not a meal stored whole.
+        return (stored.FirstOrDefault(t => TreatmentFallbackKey.Matches(asStored, t, withAmounts: true))
+                ?? stored.FirstOrDefault(t => t.PreBolusMealId is null && TreatmentFallbackKey.Matches(treatment, t, withAmounts: true)))
             ?.Id;
     }
 
@@ -318,10 +320,12 @@ internal class TreatmentService : ITreatmentService
     /// <summary>
     /// <see cref="PreBolusSplit"/> over a batch. A meal whose id the user deleted keeps its carbs
     /// deleted too: its bolus is refused under that id, and its carbs would otherwise be written
-    /// fresh under their own.
+    /// fresh under their own. The meals it splits have their ids settled first, as the carbs take an
+    /// id derived from the meal's.
     /// </summary>
     private async Task<List<Treatment>> SplitPreBolusAsync(List<Treatment> treatments, CancellationToken ct)
     {
+        await _decomposer.SettleIdentitiesAsync([.. treatments.Where(PreBolusSplit.Applies)], ct);
         var meals = treatments.Select(t => PreBolusSplit.Split(t, TreatmentDecomposer.NormalizeIdentity)).ToList();
         var split = meals.Where(halves => halves.Count == 2).Select(halves => halves[0].Id!).ToList();
         if (split.Count == 0)

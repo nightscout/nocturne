@@ -116,6 +116,55 @@ public class DecomposedTreatmentKeysTests : IDisposable
     }
 
     [Fact]
+    public async Task TheRowsHoldingAnIdAreReadWithTheClientIdsTheyKeep()
+    {
+        var live = Bolus("live", Uploader);
+        live.AdditionalPropertiesJson = """{"enteredBy":"Trio","id":"a"}""";
+        var span = Override("span", Connector);
+        span.MetadataJson = """{"NSCLIENT_ID":"n"}""";
+        var activation = new ProfileActivationEntity
+        {
+            Id = Guid.CreateVersion7(),
+            Timestamp = Stamp,
+            DataSource = Uploader,
+            LegacyId = "activation",
+            Phase = "Requested",
+            Origin = "Uploader",
+            BaseProfileName = "Day",
+        };
+        await StoreAsync(_tenant, live, span, activation);
+        var userDeleted = Note("user-deleted", Connector);
+        userDeleted.AdditionalPropertiesJson = """{"uuid":"u"}""";
+        await DeleteAsync(_tenant, userDeleted, byUser: true);
+        var swept = Bolus("swept", Connector);
+        swept.AdditionalPropertiesJson = """{"id":"s"}""";
+        await DeleteAsync(_tenant, swept, byUser: false);
+        var theirs = Bolus("theirs", Connector);
+        theirs.AdditionalPropertiesJson = """{"id":"t"}""";
+        await StoreAsync(_otherTenant, theirs);
+        await using (var db = _db.CreateContext(_tenant))
+            await StoreAsync(_tenant, Block(db.Model.FindEntityType(typeof(BolusEntity))!.GetTableName()!, "erased"),
+                Block(db.Model.FindEntityType(typeof(StateSpanEntity))!.GetTableName()!, "erased-span"));
+
+        var held = await Keys(_tenant).GetHeldClientIdsAsync(
+            ["live", "span", "activation", "user-deleted", "swept", "theirs", "erased", "erased-span", "absent"]);
+
+        held.Select(h => (h.LegacyId, string.Join(",", h.ClientIds.Select(id => id ?? "-")))).Should().BeEquivalentTo(
+        [
+            ("live", "a,-,-"), ("span", "-,n,-"), ("activation", "-,-,-"), ("user-deleted", "-,-,u"),
+            ("erased", "-,-,-"), ("erased-span", "-,-,-"),
+        ]);
+    }
+
+    private static RecreationBlockEntity Block(string table, string legacyId) => new()
+    {
+        RecordTable = table,
+        KeyKind = RecreationBlockKind.LegacyId,
+        Key = legacyId,
+        DeletedAt = Stamp,
+    };
+
+    [Fact]
     public async Task ARekeyMovesOnlyTheSourcesLiveRowsInTheTenant()
     {
         await StoreAsync(_tenant, Bolus("client", Connector), Carbs("client", Uploader), Override("client", Connector));
