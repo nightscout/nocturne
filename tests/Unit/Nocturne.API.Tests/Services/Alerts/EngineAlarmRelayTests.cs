@@ -280,6 +280,17 @@ public class EngineAlarmRelayTests
     }
 
     [Fact]
+    public async Task An_invalid_reading_is_left_out_of_the_replayed_alarm()
+    {
+        await _tenant.SeedAsync(AlertRuleSeverity.Critical);
+        _tenant.LatestReading(mgdl: 40, quality: SensorGlucoseQuality.Invalid);
+
+        var alarm = await _tenant.Relay().HighestAlarmingAsync(CancellationToken.None);
+
+        alarm!.Notify.Message.Should().Be("Urgent low");
+    }
+
+    [Fact]
     public async Task A_new_subscriber_hears_nothing_when_nothing_sounds()
     {
         await _tenant.SeedAsync(AlertRuleSeverity.Critical, acknowledged: true);

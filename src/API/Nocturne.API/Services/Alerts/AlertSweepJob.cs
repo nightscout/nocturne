@@ -403,7 +403,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         var lifecycle = sweep.Services.GetRequiredService<ExcursionLifecycle>();
         var readings = (await LoadRecentReadingsAsync(sweep.Services, sweep.TenantId, now, ct))
             .Select(r => new RustTrendReading(
-                r.Timestamp, double.IsFinite(r.Mgdl) && r.Mgdl > 0 ? r.Mgdl.ToDecimal() : null))
+                r.Timestamp, double.IsFinite(r.Mgdl) && AlertReadings.HasValue(r) ? r.Mgdl.ToDecimal() : null))
             .ToList();
         Lazy<Task<SensorContext?>> conditionsContext = new(() => BuildSnoozeContextAsync(sweep, instances, ct));
 

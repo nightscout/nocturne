@@ -9,6 +9,7 @@ using Nocturne.Core.Models.Projections;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities.V4;
 namespace Nocturne.API.Services.Entries;
 
 /// <summary>
@@ -183,10 +184,15 @@ internal class EntryReadService : IEntryStore
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: an untrusted sgv (<see cref="SensorGlucoseQualityRules.IsTrusted"/>) is not
+    /// served, as the list reads leave it out; <see cref="GetTombstonesAsync"/> names it, so v3 answers
+    /// 410 as for a deleted entry.
+    /// </remarks>
     public async Task<Entry?> GetByIdAsync(string id, CancellationToken ct = default)
         => await GetStoredByIdAsync(id, ct) switch
         {
-            SensorGlucose sg => EntryProjection.FromSensorGlucose(sg),
+            SensorGlucose sg when sg.IsTrusted() => EntryProjection.FromSensorGlucose(sg),
             MeterGlucose mg => EntryProjection.FromMeterGlucose(mg),
             Calibration cal => EntryProjection.FromCalibration(cal),
             _ => null,
@@ -217,7 +223,10 @@ internal class EntryReadService : IEntryStore
     /// <inheritdoc />
     /// <remarks>
     /// A uuid-shaped id is also looked up in the ObjectId form an older v1 POST served it as, as
-    /// <see cref="GetStoredByIdAsync"/> looks it up.
+    /// <see cref="GetStoredByIdAsync"/> looks it up. A live untrusted sgv is named as one the system
+    /// deleted, since the legacy reads serve it as deleted (<see cref="GetByIdAsync"/>). A delete never
+    /// reaches that name: it deletes the live reading first, and the tombstone writes act only on rows
+    /// already deleted.
     /// </remarks>
     public async Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default)
     {
@@ -229,6 +238,9 @@ internal class EntryReadService : IEntryStore
             found.AddRange(await _mgRepo.GetTombstonesAsync(key, ct));
             found.AddRange(await _calRepo.GetTombstonesAsync(key, ct));
         }
+
+        if (await GetStoredByIdAsync(id, ct) is SensorGlucose withheld && !withheld.IsTrusted())
+            found.Add(new StoredTombstone(SensorGlucoseEntity.TableName, withheld.Id, withheld.CorrelationId, DeletedByUser: false));
 
         return [.. found.DistinctBy(t => (t.Table, t.Id))];
     }
@@ -353,7 +365,7 @@ internal class EntryReadService : IEntryStore
 
         return effectiveType switch
         {
-            "sgv" => await _sgRepo.CountAsync(from, to, null, null, ct),
+            "sgv" => await _sgRepo.CountForEntriesAsync(from, to, ct),
             "mbg" => await _mgRepo.CountAsync(from, to, null, null, ct),
             "cal" => await _calRepo.CountAsync(from, to, null, null, ct),
             null or "" => await CountAllTypesAsync(from, to, ct),
@@ -363,7 +375,7 @@ internal class EntryReadService : IEntryStore
 
     private async Task<long> CountAllTypesAsync(DateTime? from, DateTime? to, CancellationToken ct)
     {
-        var sgCount = await _sgRepo.CountAsync(from, to, null, null, ct);
+        var sgCount = await _sgRepo.CountForEntriesAsync(from, to, ct);
         var mgCount = await _mgRepo.CountAsync(from, to, null, null, ct);
         var calCount = await _calRepo.CountAsync(from, to, null, null, ct);
         return sgCount + mgCount + calCount;

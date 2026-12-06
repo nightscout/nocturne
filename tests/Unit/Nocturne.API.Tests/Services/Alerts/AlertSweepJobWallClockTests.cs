@@ -136,6 +136,27 @@ public class AlertSweepJobWallClockTests
         fixture.InstancesCreated.Should().Be(1, "error readings are not signal: the last usable one is 20 minutes old");
     }
 
+    [NativeFact]
+    public async Task Measures_signal_loss_from_the_last_trusted_reading_behind_invalid_ones()
+    {
+        var fixture = new Fixture(AlertConditionType.SignalLoss, SignalLoss15);
+        fixture.Readings.Add(new SensorGlucose { Timestamp = T0, Mgdl = 110 });
+        for (var minutes = 5; minutes <= 20; minutes += 5)
+            fixture.Readings.Add(new SensorGlucose
+            {
+                Timestamp = T0.AddMinutes(minutes),
+                Mgdl = 50,
+                Quality = SensorGlucoseQuality.Invalid,
+            });
+        fixture.LastReadingAt = T0.AddMinutes(20);
+
+        await fixture.SweepAt(T0.AddMinutes(14));
+        fixture.InstancesCreated.Should().Be(0);
+
+        await fixture.SweepAt(T0.AddMinutes(20.5));
+        fixture.InstancesCreated.Should().Be(1, "a reading the sensor marked invalid has no usable value");
+    }
+
     /// <summary>
     /// A usable reading dated far ahead, behind a selected reading with no value: the lookback
     /// reads only up to the selected reading, so signal loss counts from the last real usable

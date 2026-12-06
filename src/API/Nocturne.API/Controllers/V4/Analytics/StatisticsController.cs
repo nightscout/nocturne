@@ -135,7 +135,7 @@ public class StatisticsController : ControllerBase
         var clock = await _tenantClock.ResolveAsync(cancellationToken);
         var result = _statisticsService.CalculateGlycemicVariability(
             request.Values,
-            request.Entries,
+            StatisticsReadings.Counted(request.Entries),
             clock.Zone
         );
         if (result == null)
@@ -160,7 +160,7 @@ public class StatisticsController : ControllerBase
     )
     {
         var result = _statisticsService.CalculateTimeInRange(
-            request.Entries,
+            StatisticsReadings.Counted(request.Entries),
             request.Thresholds
         );
         return Ok(result);
@@ -179,7 +179,7 @@ public class StatisticsController : ControllerBase
     )
     {
         var result = _statisticsService.CalculateGlucoseDistribution(
-            request.Entries,
+            StatisticsReadings.Counted(request.Entries),
             request.Bins
         );
         return Ok(result);
@@ -201,7 +201,7 @@ public class StatisticsController : ControllerBase
     )
     {
         var clock = await _tenantClock.ResolveAsync(cancellationToken);
-        return Ok(_statisticsService.CalculateAveragedStats(entries, clock.Zone));
+        return Ok(_statisticsService.CalculateAveragedStats(StatisticsReadings.Counted(entries), clock.Zone));
     }
 
     /// <summary>
@@ -260,7 +260,7 @@ public class StatisticsController : ControllerBase
     {
         var clock = await _tenantClock.ResolveAsync(cancellationToken);
         var result = _statisticsService.AnalyzeGlucoseData(
-            request.Entries,
+            StatisticsReadings.Counted(request.Entries),
             request.Boluses ?? Enumerable.Empty<Bolus>(),
             request.CarbIntakes ?? Enumerable.Empty<CarbIntake>(),
             StatisticsService.ClinicalMinimumDays,
@@ -286,7 +286,7 @@ public class StatisticsController : ControllerBase
     {
         var clock = await _tenantClock.ResolveAsync(cancellationToken);
         var result = _statisticsService.AnalyzeGlucoseDataExtended(
-            request.Entries,
+            StatisticsReadings.Counted(request.Entries),
             request.Boluses ?? Enumerable.Empty<Bolus>(),
             request.CarbIntakes ?? Enumerable.Empty<CarbIntake>(),
             request.StartDate is { } start && request.EndDate is { } end
@@ -518,7 +518,7 @@ public class StatisticsController : ControllerBase
     {
         var clock = await _tenantClock.ResolveAsync(cancellationToken);
         var result = _statisticsService.AssessDataSufficiency(
-            request.Entries,
+            StatisticsReadings.Counted(request.Entries),
             request.Days,
             request.ExpectedReadingsPerDay,
             clock.Zone
@@ -750,7 +750,7 @@ public class StatisticsController : ControllerBase
     )
     {
         var result = _statisticsService.CalculateSiteChangeImpact(
-            request.Entries,
+            StatisticsReadings.Counted(request.Entries),
             request.DeviceEvents,
             request.HoursBeforeChange,
             request.HoursAfterChange,
