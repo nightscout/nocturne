@@ -12,6 +12,7 @@ using Moq;
 using Nocturne.API.Controllers.V1;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
@@ -401,6 +402,142 @@ public class TreatmentClientIdRoundTripTests : IDisposable
 
         var projected = (await _service.GetTreatmentsAsync(count: 10)).Should().ContainSingle().Subject;
         JsonSerializer.SerializeToElement(projected).TryGetProperty("id", out _).Should().BeFalse();
+    }
+
+    /// <summary>The id <see cref="TrioCarb"/> of 30 g was stored under before client ids were hashed.</summary>
+    private const string PreUpgradeCarbsId = "syn-abda182dc104c0307b5dcb22850414106e08ab8d913e4c3da025a69be511";
+
+    private async Task PostToV1Async(string json)
+    {
+        var controller = new TreatmentsController(
+            _service,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            TimeProvider.System,
+            NullLogger<TreatmentsController>.Instance)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
+        (await controller.CreateTreatments(JsonDocument.Parse(json).RootElement)).Result
+            .Should().BeOfType<OkObjectResult>();
+    }
+
+    private async Task StoreAsBeforeClientIdsWereHashedAsync(string json)
+    {
+        await UploadAsync(json);
+        await using var ctx = _db.CreateContext();
+        await ctx.CarbIntakes.ExecuteUpdateAsync(s => s.SetProperty(c => c.LegacyId, PreUpgradeCarbsId));
+    }
+
+    private async Task<List<string?>> CarbLegacyIdsAsync()
+    {
+        await using var ctx = _db.CreateContext();
+        return await ctx.CarbIntakes.IgnoreQueryFilters().Select(c => c.LegacyId).ToListAsync();
+    }
+
+    [Fact]
+    public async Task V1Post_SameContentWithAnotherClientId_IsASecondRecord()
+    {
+        await PostToV1Async(TrioCarb(CarbId, 30));
+        await PostToV1Async(TrioCarb(EditedCarbId, 30));
+        await PostToV1Async(TrioCarb(CarbId, 30));
+        await PostToV1Async(TrioCarb(EditedCarbId, 30));
+
+        (await CarbsAsync()).Select(c => c.Id).Should().BeEquivalentTo([CarbId, EditedCarbId]);
+        (await CarbLegacyIdsAsync()).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task PreUpgradeRecord_ResentWithItsClientId_StaysOneRecord()
+    {
+        await StoreAsBeforeClientIdsWereHashedAsync(TrioCarb(CarbId, 30));
+
+        await UploadAsync(TrioCarb(CarbId, 30));
+
+        (await CarbLegacyIdsAsync()).Should().Equal(PreUpgradeCarbsId);
+        (await CarbsAsync()).Should().ContainSingle().Which.Id.Should().Be(CarbId);
+    }
+
+    [Fact]
+    public async Task PreUpgradeRecord_StoredWithoutAClientIdTheReSendCarries_StaysOneRecord()
+    {
+        await StoreAsBeforeClientIdsWereHashedAsync(TrioCarb(CarbId, 30));
+
+        await UploadAsync(TrioCarb(CarbId, 30).Replace("{", """{"uuid":"xdrip-0001",""", StringComparison.Ordinal));
+
+        (await CarbLegacyIdsAsync()).Should().Equal(PreUpgradeCarbsId);
+    }
+
+    [Fact]
+    public async Task PreUpgradeRecord_IsNotTakenBySameContentWithAnotherClientId()
+    {
+        await StoreAsBeforeClientIdsWereHashedAsync(TrioCarb(CarbId, 30));
+
+        await UploadAsync(TrioCarb(EditedCarbId, 30));
+
+        (await CarbsAsync()).Select(c => c.Id).Should().BeEquivalentTo([CarbId, EditedCarbId]);
+        (await CarbLegacyIdsAsync()).Should().HaveCount(2).And.Contain(PreUpgradeCarbsId);
+    }
+
+    [Fact]
+    public async Task PreUpgradeRecord_DeletedByTheUser_StaysDeletedWhenResent()
+    {
+        await StoreAsBeforeClientIdsWereHashedAsync(TrioCarb(CarbId, 30));
+        (await TrioDeleteAsync(CarbId)).Should().Be(1);
+
+        (await UploadAsync(TrioCarb(CarbId, 30))).SkippedDeleted.Should().Be(1);
+
+        (await CarbsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PreUpgradeRecord_DeletedByTheUser_DoesNotSwallowATrioEdit()
+    {
+        await StoreAsBeforeClientIdsWereHashedAsync(TrioCarb(CarbId, 30));
+        (await TrioDeleteAsync(CarbId)).Should().Be(1);
+
+        (await UploadAsync(TrioCarb(EditedCarbId, 30))).SkippedDeleted.Should().Be(0);
+
+        (await CarbsAsync()).Should().ContainSingle().Which.Id.Should().Be(EditedCarbId);
+    }
+
+    [Theory]
+    [InlineData("_id", "65a1b2c3d4e5f60718293a4b")]
+    [InlineData("syncIdentifier", "uploader-sync-0001")]
+    public async Task NamedIdentity_IsNotMovedOntoAPreUpgradeRecordOfTheSameClient(string field, string identity)
+    {
+        await StoreAsBeforeClientIdsWereHashedAsync(TrioCarb(CarbId, 30));
+
+        await UploadAsync(TrioCarb(CarbId, 30).Replace("{", $$"""{"{{field}}":"{{identity}}",""", StringComparison.Ordinal));
+
+        (await CarbLegacyIdsAsync()).Should().BeEquivalentTo([PreUpgradeCarbsId, identity]);
+    }
+
+    [Fact]
+    public async Task PreUpgradeTrioEdit_BesideTheTombstoneItReplaced_IsUpdatedWhenResent()
+    {
+        await UploadAsync(TrioCarb(CarbId, 30));
+        await UploadAsync(TrioCarb(EditedCarbId, 30));
+        (await TrioDeleteAsync(CarbId)).Should().Be(1);
+        await using (var ctx = _db.CreateContext())
+            await ctx.CarbIntakes.IgnoreQueryFilters().ExecuteUpdateAsync(s => s.SetProperty(c => c.LegacyId, PreUpgradeCarbsId));
+
+        await UploadAsync(TrioCarb(EditedCarbId, 30));
+
+        (await CarbLegacyIdsAsync()).Should().Equal(PreUpgradeCarbsId, PreUpgradeCarbsId);
+        (await CarbsAsync()).Should().ContainSingle().Which.Id.Should().Be(EditedCarbId);
+    }
+
+    [Fact]
+    public async Task PreUpgradeRecord_IsTheIdAConnectorResolvesAndRepublishesUnder()
+    {
+        await StoreAsBeforeClientIdsWereHashedAsync(TrioCarb(CarbId, 30));
+        var resolved = JsonSerializer.Deserialize<Treatment>(TrioCarb(CarbId, 30))!;
+        var republished = JsonSerializer.Deserialize<Treatment>(TrioCarb(CarbId, 30))!;
+
+        await _service.ResolveStoredIdentitiesAsync([resolved]);
+        await _service.SelectForRepublishAsync("connector", [republished]);
+
+        (resolved.Id, republished.Id).Should().Be((PreUpgradeCarbsId, PreUpgradeCarbsId));
     }
 
     [Fact]

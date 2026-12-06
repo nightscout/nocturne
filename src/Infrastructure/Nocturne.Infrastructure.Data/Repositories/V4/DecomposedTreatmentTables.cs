@@ -101,6 +101,13 @@ public abstract class DecomposedTreatmentTable(Type model)
     /// <summary>Stages <paramref name="record"/> as a row already soft-deleted at <paramref name="deletedAt"/>.</summary>
     internal abstract void AddDeleted(NocturneDbContext db, IV4Record record, DateTime deletedAt);
 
+    /// <summary>
+    /// The rows <see cref="BlockingAsync"/> finds under <paramref name="legacyIds"/>, each with the client
+    /// ids it keeps; a block an erased row left holds none.
+    /// </summary>
+    internal abstract Task<List<HeldClientIds>> HeldClientIdsAsync(
+        NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct);
+
     /// <summary>The ids of <paramref name="legacyIds"/> a soft-deleted row is stored under, whoever deleted it.</summary>
     internal abstract Task<List<string>> DeletedAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct);
@@ -181,6 +188,23 @@ internal sealed class DecomposedTreatmentTable<T>(
     internal override async Task<IEnumerable<(string Key, bool Live)>> BlockingAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct)
         => (await db.GetBlockingLegacyIdsAsync<T>(legacyIds, ct)).Rows();
+
+    internal override async Task<List<HeldClientIds>> HeldClientIdsAsync(
+        NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct)
+    {
+        List<HeldClientIds> held = [.. (await BlockingRows(db).AsNoTracking()
+                .Where(e => e.LegacyId != null && legacyIds.Contains(e.LegacyId))
+                .Select(e => new
+                {
+                    Key = e.LegacyId!,
+                    Json = EF.Property<string?>(e, nameof(V4TimeSeriesEntityBase.AdditionalPropertiesJson)),
+                })
+                .ToListAsync(ct))
+            .Select(row => new HeldClientIds(row.Key, TreatmentClientId.AllOf(row.Json)))];
+        held.AddRange((await db.HeldKeysAsync<T>(RecreationBlockKind.LegacyId, legacyIds, ct))
+            .Select(key => new HeldClientIds(key, TreatmentClientId.None)));
+        return held;
+    }
 
     internal override void AddDeleted(NocturneDbContext db, IV4Record record, DateTime deletedAt)
     {

@@ -246,14 +246,14 @@ public static class SoftDeleteDedupExtensions
         CancellationToken ct = default)
         where TEntity : class, IV4Entity
     {
-        var clientIds = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var clientIds = new Dictionary<string, IReadOnlyList<string?>>(StringComparer.Ordinal);
         foreach (var entity in incoming)
         {
             if (!string.IsNullOrEmpty(entity.LegacyId))
-                clientIds.TryAdd(entity.LegacyId, TreatmentClientId.Of((entity as V4TimeSeriesEntityBase)?.AdditionalPropertiesJson));
+                clientIds.TryAdd(entity.LegacyId, TreatmentClientId.AllOf((entity as V4TimeSeriesEntityBase)?.AdditionalPropertiesJson));
         }
 
-        if (!typeof(V4TimeSeriesEntityBase).IsAssignableFrom(typeof(TEntity)) || clientIds.Values.All(id => id is null))
+        if (!typeof(V4TimeSeriesEntityBase).IsAssignableFrom(typeof(TEntity)) || clientIds.Values.All(ids => ids.All(id => id is null)))
             return await ctx.GetBlockingLegacyIdsAsync<TEntity>(clientIds.Keys.ToHashSet(StringComparer.Ordinal), ct);
 
         var legacyIds = clientIds.Keys.ToList();
@@ -273,7 +273,7 @@ public static class SoftDeleteDedupExtensions
             RecreationBlockKind.LegacyId,
             legacyIds,
             blocking
-                .Where(b => b.Live || !TreatmentClientId.IsDifferentRecord(b.Key, clientIds[b.Key], TreatmentClientId.Of(b.Json)))
+                .Where(b => b.Live || !TreatmentClientId.IsDifferentRecord(b.Key, clientIds[b.Key], TreatmentClientId.AllOf(b.Json)))
                 .Select(b => (b.Key, b.Live)),
             ct);
     }

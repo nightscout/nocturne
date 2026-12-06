@@ -34,6 +34,30 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<HeldClientIds>> GetHeldClientIdsAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+    {
+        if (legacyIds.Count == 0)
+            return [];
+
+        await using var db = await contexts.CreateAsync(ct);
+        HashSet<string> ids = [.. legacyIds];
+        var held = new List<HeldClientIds>();
+        foreach (var table in DecomposedTreatmentTables.All)
+            held.AddRange(await table.HeldClientIdsAsync(db, ids, ct));
+
+        held.AddRange((await db.StateSpans.IncludingDeleted().AsNoTracking()
+                .Where(s => s.LegacyId != null && ids.Contains(s.LegacyId))
+                .WhereBlocksSpanRecreation()
+                .Select(s => new { Key = s.LegacyId!, s.MetadataJson })
+                .ToListAsync(ct))
+            .Select(s => new HeldClientIds(s.Key, TreatmentClientId.AllOf(s.MetadataJson))));
+        held.AddRange((await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, ids, ct))
+            .Select(key => new HeldClientIds(key, TreatmentClientId.None)));
+        return held;
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlySet<string>> GetDeletedLegacyIdsAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
     {
