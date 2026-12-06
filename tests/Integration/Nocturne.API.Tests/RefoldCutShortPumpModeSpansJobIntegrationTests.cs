@@ -528,6 +528,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
     [InlineData("still-between-late-resume-and-resume")]
     [InlineData("successor-stored-after-a-later-late-status")]
     [InlineData("late-resume-with-a-later-suspension-open")]
+    [InlineData("late-suspend-before-a-suspension-a-resume-ended-with-a-later-one-open")]
     public async Task A_rebuild_of_statuses_stored_out_of_order_rebuilds_the_spans_their_folds_stored(string sequence)
     {
         var tenant = await NewTenantAsync();
@@ -549,6 +550,9 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
             "late-resume-with-a-later-suspension-open" =>
                 [("before", -60, false), ("suspend", 0, true), ("still", 60, true), ("resume", 90, false),
                     ("suspend-new", 100, true), ("resume-late", 30, false)],
+            "late-suspend-before-a-suspension-a-resume-ended-with-a-later-one-open" =>
+                [("before", -60, false), ("suspend", 50, true), ("resume", 90, false), ("suspend-new", 100, true),
+                    ("suspend-late", 20, true)],
             _ =>
                 [("before", -60, false), ("suspend", 0, true), ("still", 30, true), ("resume-late", 10, false),
                     ("suspend-late", 20, true)],
@@ -557,9 +561,12 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
         {
             "late-resume-and-suspend" => [(t, t.AddMinutes(18)), (t.AddMinutes(20), t.AddMinutes(30))],
             "still-between-late-resume-and-resume" => [(t, t.AddMinutes(18)), (t.AddMinutes(25), t.AddMinutes(30))],
-            "successor-stored-after-a-later-late-status" => [(t, t.AddMinutes(10)), (t.AddMinutes(30), null)],
+            "successor-stored-after-a-later-late-status" =>
+                [(t, t.AddMinutes(10)), (t.AddMinutes(20), t.AddMinutes(30)), (t.AddMinutes(30), null)],
             "late-resume-with-a-later-suspension-open" =>
                 [(t, t.AddMinutes(30)), (t.AddMinutes(60), t.AddMinutes(90)), (t.AddMinutes(100), null)],
+            "late-suspend-before-a-suspension-a-resume-ended-with-a-later-one-open" =>
+                [(t.AddMinutes(20), t.AddMinutes(50)), (t.AddMinutes(50), t.AddMinutes(90)), (t.AddMinutes(100), null)],
             _ => [(t, t.AddMinutes(30)), (t.AddMinutes(45), t.AddMinutes(90))],
         };
         foreach (var (id, minutes, suspended) in arrivals)
@@ -568,7 +575,64 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
         var folded = await SuspensionsAsync(tenant);
         folded.Values.Select(s => (s.Start, s.End)).Should().Equal(expected);
 
-        var startMinute = PumpModeSpanRefold.WholeMinutes(t.AddMinutes(-90));
+        await RebuildFromAsync(tenant, t.AddMinutes(-90));
+
+        (await SuspensionsAsync(tenant)).Values.Select(Content).Should().Equal(folded.Values.Select(Content));
+    }
+
+    /// <summary>
+    /// Suspend and resume treatments stored in uploads, some dated before events stored earlier. The rebuild
+    /// folds each upload again as it arrived, with the stored event after a late one folded again and read as
+    /// stored by then, so it rebuilds the spans the live folds stored.
+    /// </summary>
+    [Theory]
+    [InlineData("late-suspend-before-a-stored-resume")]
+    [InlineData("late-suspend-uploaded-with-a-later-suspension")]
+    [InlineData("late-resume-inside-a-suspension-a-later-resume-ended")]
+    [InlineData("late-suspend-inside-the-cut-of-a-late-resume")]
+    [InlineData("late-suspend-before-a-stored-resume-with-a-suspension-open-after-it")]
+    public async Task A_rebuild_of_pump_events_stored_out_of_order_rebuilds_the_spans_their_folds_stored(string sequence)
+    {
+        var tenant = await NewTenantAsync();
+        var t = _now.AddHours(-4);
+        Treatment Suspend(string id, int minutes) => PumpEvent(id, "Pump Suspend", t.AddMinutes(minutes));
+        Treatment Resume(string id, int minutes) => PumpEvent(id, "Pump Resume", t.AddMinutes(minutes));
+        Treatment[][] uploads = sequence switch
+        {
+            "late-suspend-before-a-stored-resume" => [[Resume("resume", 60)], [Suspend("suspend", 0)]],
+            "late-suspend-uploaded-with-a-later-suspension" =>
+                [[Resume("resume", 60)], [Suspend("suspend", 0), Suspend("later", 120), Resume("later-resume", 180)]],
+            "late-resume-inside-a-suspension-a-later-resume-ended" =>
+                [[Suspend("suspend", 0)], [Resume("resume", 120)], [Resume("resume-late", 60)]],
+            "late-suspend-before-a-stored-resume-with-a-suspension-open-after-it" =>
+                [[Resume("resume", 60)], [Suspend("next", 120)], [Suspend("suspend", 0)]],
+            _ =>
+                [[Suspend("suspend", 0)], [Resume("resume", 120)], [Resume("resume-late", 60)],
+                    [Suspend("suspend-late", 90)]],
+        };
+        List<(DateTime, DateTime?)> expected = sequence switch
+        {
+            "late-suspend-uploaded-with-a-later-suspension" => [(t, t.AddMinutes(60)), (t.AddMinutes(120), t.AddMinutes(180))],
+            "late-suspend-inside-the-cut-of-a-late-resume" => [(t, t.AddMinutes(60)), (t.AddMinutes(90), t.AddMinutes(120))],
+            "late-suspend-before-a-stored-resume-with-a-suspension-open-after-it" =>
+                [(t, t.AddMinutes(60)), (t.AddMinutes(120), null)],
+            _ => [(t, t.AddMinutes(60))],
+        };
+        foreach (var upload in uploads)
+            await StoreTreatmentsAsync(tenant, upload);
+
+        var folded = await SuspensionsAsync(tenant);
+        folded.Values.Select(s => (s.Start, s.End)).Should().Equal(expected);
+
+        await RebuildFromAsync(tenant, t.AddMinutes(-90));
+
+        (await SuspensionsAsync(tenant)).Values.Select(Content).Should().Equal(folded.Values.Select(Content));
+    }
+
+    /// <summary>Runs the rebuild of the suspensions from <paramref name="from"/> until it is done.</summary>
+    private async Task RebuildFromAsync(TenantContext tenant, DateTime from)
+    {
+        var startMinute = PumpModeSpanRefold.WholeMinutes(from);
         DateTimeOffset? at = null;
         while (true)
         {
@@ -581,8 +645,6 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
                 break;
             at = resumed.Cursor!.At;
         }
-
-        (await SuspensionsAsync(tenant)).Values.Select(Content).Should().Equal(folded.Values.Select(Content));
     }
 
     private sealed record SpanRow(

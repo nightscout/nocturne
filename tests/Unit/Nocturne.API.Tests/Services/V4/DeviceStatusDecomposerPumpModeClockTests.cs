@@ -76,6 +76,9 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         await FoldAsync(T.AddMinutes(-30), Suspension("ahead", DayAhead, suspended: true));
 
         await FoldAsync(T, Suspension("real-suspend", T, suspended: true));
+        (await SpansAsync(PumpModeState.Suspended)).Should().BeEquivalentTo(
+            [(DayAhead, (DateTime?)DayAhead), (T, (DateTime?)null)]);
+
         await FoldAsync(T.AddHours(1), Suspension("real-resume", T.AddHours(1), suspended: false));
 
         (await SpansAsync(PumpModeState.Suspended)).Should().BeEquivalentTo(
@@ -1049,14 +1052,15 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     /// <summary>
     /// A pump 6 or 60 minutes fast suspends, and an older suspended status of that pump arrives three hours
     /// late. It was sent before the status that opened the suspension, so it is an older transition, whether
-    /// its pump time is before the suspension arrived or after: it opens no span and leaves the suspension
-    /// open, and the real resume ends it.
+    /// its pump time is before the suspension arrived or after: it opens its own span at its pump time, which
+    /// the store ends where the suspension starts, and leaves the suspension open for the real resume.
     /// </summary>
     [Theory]
     [InlineData(6, 30)]
     [InlineData(60, 90)]
     [InlineData(60, 30)]
-    public async Task AFastPump_AnOlderSuspendArrivingLate_LeavesTheSuspensionForItsOwnResume(int minutesFast, int minutesOld)
+    public async Task AFastPump_AnOlderSuspendArrivingLate_OpensBeforeTheSuspension_AndLeavesItForItsOwnResume(
+        int minutesFast, int minutesOld)
     {
         var fast = TimeSpan.FromMinutes(minutesFast);
         var old = T.AddMinutes(-minutesOld);
@@ -1064,10 +1068,12 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         await FoldAsync(T, Suspension("suspend", T, suspended: true, clock: T + fast));
 
         await FoldAsync(T.AddHours(3), Suspension("suspend-late", old, suspended: true, clock: old + fast));
-        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([(T + fast, (DateTime?)null)]);
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+            [(old + fast, (DateTime?)(T + fast)), (T + fast, (DateTime?)null)]);
 
         await FoldAsync(T.AddHours(4), Suspension("resume", T.AddHours(4), suspended: false, clock: T.AddHours(4) + fast));
-        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([(T + fast, (DateTime?)(T.AddHours(4) + fast))]);
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+            [(old + fast, (DateTime?)(T + fast)), (T + fast, (DateTime?)(T.AddHours(4) + fast))]);
     }
 
     /// <summary>
@@ -1192,7 +1198,9 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     public static TheoryData<string> LateSequences =>
         ["suspend-before-late-resume", "late-resume-and-suspend", "suspend-between-late-resume-and-resume",
             "still-between-late-resume-and-resume", "late-resume-with-a-later-suspension-open",
-            "late-suspend-inside-the-cut-after-a-later-resume", "late-resume-and-suspend-with-a-later-suspension-open"];
+            "late-suspend-inside-the-cut-after-a-later-resume", "late-resume-and-suspend-with-a-later-suspension-open",
+            "late-suspend-before-a-resume-with-a-later-suspension-open",
+            "late-suspend-before-a-suspension-a-resume-ended-with-a-later-one-open"];
 
     /// <summary>Statuses, each with the minute it arrives, of which some are dated before ones stored earlier.</summary>
     private static (int Arrives, DeviceStatus Status)[] LateSequence(string name) => name switch
@@ -1250,6 +1258,21 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
             (70, Suspension("resume-late", T.AddMinutes(18), suspended: false)),
             (71, Suspension("suspend-late", T.AddMinutes(20), suspended: true)),
         ],
+        "late-suspend-before-a-resume-with-a-later-suspension-open" =>
+        [
+            (-60, Suspension("before", T.AddHours(-1), suspended: false)),
+            (30, Suspension("delivering", T.AddMinutes(30), suspended: false)),
+            (100, Suspension("suspend-new", T.AddMinutes(100), suspended: true)),
+            (110, Suspension("suspend-late", T.AddMinutes(20), suspended: true)),
+        ],
+        "late-suspend-before-a-suspension-a-resume-ended-with-a-later-one-open" =>
+        [
+            (-60, Suspension("before", T.AddHours(-1), suspended: false)),
+            (50, Suspension("suspend", T.AddMinutes(50), suspended: true)),
+            (90, Suspension("resume", T.AddMinutes(90), suspended: false)),
+            (100, Suspension("suspend-new", T.AddMinutes(100), suspended: true)),
+            (110, Suspension("suspend-late", T.AddMinutes(20), suspended: true)),
+        ],
         _ =>
         [
             (-60, Suspension("before", T.AddHours(-1), suspended: false)),
@@ -1284,6 +1307,9 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     /// the one from 13:00 starts.</description></item>
     /// <item><description>A late resume dated 12:18 and a late suspend dated 12:20 arrive inside a suspension resumed
     /// at 12:30 while a suspension from 13:00 is open.</description></item>
+    /// <item><description>A late suspend dated 12:20 arrives while a suspension from 13:40 is open: it opens a
+    /// suspension that the delivering status dated 12:30 ends, or that ends where the suspension from 12:50
+    /// starts.</description></item>
     /// </list>
     /// </summary>
     [Theory]
@@ -1312,6 +1338,13 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
             [
                 (T, (DateTime?)T.AddMinutes(18)), (T.AddMinutes(20), (DateTime?)T.AddMinutes(30)),
                 (T.AddMinutes(60), (DateTime?)null),
+            ],
+            "late-suspend-before-a-resume-with-a-later-suspension-open" =>
+                [(T.AddMinutes(20), (DateTime?)T.AddMinutes(30)), (T.AddMinutes(100), (DateTime?)null)],
+            "late-suspend-before-a-suspension-a-resume-ended-with-a-later-one-open" =>
+            [
+                (T.AddMinutes(20), (DateTime?)T.AddMinutes(50)), (T.AddMinutes(50), (DateTime?)T.AddMinutes(90)),
+                (T.AddMinutes(100), (DateTime?)null),
             ],
             _ => [(T, (DateTime?)T.AddMinutes(18)), (T.AddMinutes(25), (DateTime?)T.AddMinutes(30))],
         };

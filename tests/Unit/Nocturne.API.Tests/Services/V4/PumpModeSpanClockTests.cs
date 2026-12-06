@@ -193,6 +193,51 @@ public class PumpModeSpanClockTests
         PumpModeSpanClock.LatestEnded([open], PumpModeLines.IsSuspension, transition, _ => null).Should().BeNull();
     }
 
+    /// <summary>
+    /// A resume dated inside a suspension a later one ended cuts it at its own time. One dated at the start, at
+    /// the end or after it, or a span still open, gives none.
+    /// </summary>
+    [Fact]
+    public void AResumeDatedInsideAnEndedSuspension_CutsItAtItsOwnTime_AndNoneOutsideIt()
+    {
+        var suspension = Ended(PumpModeState.Suspended.ToString());
+        PumpModeSpanClock.Transition Resume(int minutes) => new(Arrived.AddMinutes(minutes), Arrived.AddHours(2));
+
+        PumpModeSpanClock.CutEnd(suspension, Resume(10)).Should().Be(Arrived.AddMinutes(10));
+        PumpModeSpanClock.CutEnd(suspension, Resume(0)).Should().BeNull();
+        PumpModeSpanClock.CutEnd(suspension, Resume(30)).Should().BeNull();
+        PumpModeSpanClock.CutEnd(suspension, Resume(40)).Should().BeNull();
+        PumpModeSpanClock.CutEnd(Span(Arrived, Arrived), Resume(10)).Should().BeNull();
+    }
+
+    /// <summary>
+    /// A resume dated a day ahead, at the end of a suspension, is not inside it, so it does not cut it at its
+    /// arrival.
+    /// </summary>
+    [Fact]
+    public void AResumeDatedAheadAtTheEndOfASuspension_CutsNothing()
+    {
+        var suspension = Span(Arrived, Arrived);
+        suspension.EndTimestamp = Arrived.AddDays(1);
+        var resume = new PumpModeSpanClock.Transition(Arrived.AddDays(1), Arrived.AddHours(1));
+
+        PumpModeSpanClock.CutEnd(suspension, resume).Should().BeNull();
+    }
+
+    /// <summary>
+    /// A resume dated inside an ended suspension that the source sent before the suspension's opener is older,
+    /// so it cuts nothing.
+    /// </summary>
+    [Fact]
+    public void AResumeSentBeforeTheSuspensionsOpener_CutsNothing()
+    {
+        var suspension = Ended(PumpModeState.Suspended.ToString());
+        var opener = new PumpModeSpanClock.Transition(Arrived, Arrived, Arrived);
+        var resume = new PumpModeSpanClock.Transition(Arrived.AddMinutes(10), Arrived.AddHours(2), Arrived.AddMinutes(-5));
+
+        PumpModeSpanClock.CutEnd(suspension, resume, opener).Should().BeNull();
+    }
+
     /// <summary>A transition the pump dated <paramref name="at"/>, sent then too, arriving 45 minutes after <see cref="Arrived"/>.</summary>
     private static PumpModeSpanClock.Transition Next(DateTime at) => new(at, Arrived.AddMinutes(45), at);
 

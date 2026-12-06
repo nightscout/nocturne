@@ -155,6 +155,16 @@ internal static class PumpModeSpanClock
         return NoEarlierThanStart(open, transition.ArrivedAt!.Value);
     }
 
+    /// <summary>
+    /// The end a transition out of <paramref name="span"/>'s mode, dated inside it, gives the span a later
+    /// transition ended: <see cref="EndAt"/>, which is before the span's end, since it is no later than the
+    /// transition's time, or none.
+    /// </summary>
+    public static DateTime? CutEnd(StateSpan span, Transition transition, Transition? opener = null) =>
+        span.StartTimestamp < transition.At && span.EndTimestamp > transition.At
+            ? EndAt(span, transition, opener)
+            : null;
+
     /// <summary>The latest start and the latest end among the spans a transition already ended.</summary>
     public readonly record struct AlreadyEnded(DateTime Start, DateTime End);
 

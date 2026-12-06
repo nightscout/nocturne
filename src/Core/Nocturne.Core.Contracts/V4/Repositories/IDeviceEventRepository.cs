@@ -112,6 +112,16 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
         DateTime from, DateTime? storedAfter, IReadOnlyCollection<DeviceEventType> eventTypes, int count,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// The events <see cref="GetDecomposedArrivalsAsync"/> reads dated from <paramref name="from"/> through
+    /// <paramref name="through"/>, with those at the first date after <paramref name="through"/>, in one query:
+    /// the events at the first date after any instant in the window are among them. Given
+    /// <paramref name="storedBy"/>, only the events the server stored by then are read.
+    /// </summary>
+    Task<IReadOnlyList<DeviceEvent>> GetDecomposedTimelineAsync(
+        DateTime from, DateTime through, IReadOnlyCollection<DeviceEventType> eventTypes, DateTime? storedBy = null,
+        CancellationToken ct = default);
+
     /// <summary>The events with <paramref name="ids"/>, deleted ones included, in no particular order.</summary>
     Task<IReadOnlyList<DeviceEvent>> GetIncludingDeletedAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 
