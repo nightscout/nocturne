@@ -33,6 +33,8 @@ export interface ChartLabels {
 	lastPumpSync: string;
 	notReportedByPump: string;
 	fingerstickBg: string;
+	/** A reading the sensor marked invalid, which no statistic counts. */
+	sensorError: string;
 	inRange: string;
 	veryHigh: string;
 	high: string;

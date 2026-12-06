@@ -166,6 +166,7 @@ export interface DashboardChartDataDto {
 	maxCob: number;
 	noInsulinActionTime?: boolean;
 	glucoseData?: GlucosePointDto[];
+	invalidGlucoseData?: GlucosePointDto[];
 	thresholds?: ChartThresholdsDto;
 	bolusMarkers?: BolusMarkerDto[];
 	carbMarkers?: CarbMarkerDto[];

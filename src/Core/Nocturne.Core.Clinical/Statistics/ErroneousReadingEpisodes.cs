@@ -30,17 +30,21 @@ public static class ErroneousReadingEpisodes
     public const double NoteCapMinutes = 24 * 60;
 
     /// <summary>Prefix of the notes Trio posts with <c>Upload CGM Sensor States</c> on.</summary>
+    /// <remarks>
+    /// Trio's <c>FetchGlucoseManager</c> uploads <c>"CGM: " + state</c> through
+    /// <c>uploadNoteTreatment</c>, as <c>{"eventType": "Note", "enteredBy": "Trio", "notes": "CGM: …"}</c>
+    /// (https://github.com/nightscout/Trio/blob/0b29cd53415e7f0e668677749cad8daf81c68c2f/Trio/Sources/APS/FetchGlucoseManager.swift#L195).
+    /// </remarks>
     public const string TrioNotePrefix = "CGM: ";
 
-    /// <summary>The <see cref="StateSpanCategory.DataExclusion"/> state a reader posts for a sensor error.</summary>
-    public const string SensorErrorState = "SensorError";
+    private const string SensorErrorState = nameof(DataExclusionState.SensorError);
 
     private const long MinuteMs = 60_000;
 
     /// <param name="fromMills">Inclusive start of the window; episodes start inside it.</param>
     /// <param name="toMills">Exclusive end of the window.</param>
     /// <param name="readings">Canonical readings of every quality in the window, in any order.</param>
-    /// <param name="spans"><see cref="StateSpanCategory.DataExclusion"/> spans; only <see cref="SensorErrorState"/> ones are used.</param>
+    /// <param name="spans"><see cref="StateSpanCategory.DataExclusion"/> spans; only <see cref="DataExclusionState.SensorError"/> ones are used.</param>
     /// <param name="notes">Notes in the window; only Trio's sensor-state notes are used.</param>
     /// <param name="meterReadings">Finger sticks in the window, from meter readings and BG checks.</param>
     /// <param name="zone">The patient's zone, which the days are cut in; null cuts them in UTC.</param>
@@ -106,7 +110,7 @@ public static class ErroneousReadingEpisodes
                 InvalidReadings = inWindow.Count(i => sorted[i].Quality == SensorGlucoseQuality.Invalid),
                 IsolatedReadings = isolated.Count,
                 UncertainReadings = inWindow.Count(i => sorted[i].Quality == SensorGlucoseQuality.Uncertain),
-                ExcludedMinutes = Math.Round(inWindow
+                ExcludedMinutes = ScaledRounding.Round(inWindow
                     .Where(i => sorted[i].Quality == SensorGlucoseQuality.Invalid)
                     .Sum(i => minutes[i]), 1),
             },
@@ -190,7 +194,7 @@ public static class ErroneousReadingEpisodes
             Source = sorted[members[0]].DataSource ?? sorted[members[0]].Device,
             InvalidCount = invalid.Count,
             UncertainCount = members.Count - invalid.Count,
-            ExcludedMinutes = Math.Round(invalid.Sum(i => minutes[i]), 1),
+            ExcludedMinutes = ScaledRounding.Round(invalid.Sum(i => minutes[i]), 1),
             MinMgdl = members.Min(i => sorted[i].Mgdl),
             MaxMgdl = members.Max(i => sorted[i].Mgdl),
             SensorStatuses = [.. members.Select(i => sorted[i].SensorStatus).OfType<string>().Distinct()],

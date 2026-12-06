@@ -297,7 +297,7 @@ internal sealed class SampleDataSeeder
                 }
 
                 entryCount += readings.Count + step.ExtraEntries.Count;
-                treatmentCount += step.Treatments.Count;
+                treatmentCount += step.Treatments.Count + DemoCoverageSeeds.FingerstickTreatments(readings).Count();
                 deviceStatusCount += DemoDeviceStatusGenerator.Cycles(step) ? 1 : 0;
                 if (step.Utc >= newestFrom)
                     newest.Add(RecordsOf(step, readings, clock, config, dataSource));

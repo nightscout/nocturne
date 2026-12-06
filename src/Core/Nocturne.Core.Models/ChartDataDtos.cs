@@ -1,6 +1,5 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
-using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models;
 
@@ -58,6 +57,12 @@ public class DashboardChartData
 
     /// <summary>Glucose readings from <see cref="Entry"/> records.</summary>
     public List<GlucosePointDto> GlucoseData { get; set; } = new();
+
+    /// <summary>
+    /// Readings the sensor marked invalid, drawn marked and left out of <see cref="GlucoseData"/> and
+    /// everything computed from it.
+    /// </summary>
+    public List<GlucosePointDto> InvalidGlucoseData { get; set; } = new();
 
     /// <summary>Glucose threshold configuration derived from the active <see cref="Profile"/>.</summary>
     public ChartThresholdsDto Thresholds { get; set; } = new();
@@ -214,9 +219,6 @@ public class GlucosePointDto
     public double Sgv { get; set; }
     public string? Direction { get; set; }
     public string? DataSource { get; set; }
-
-    /// <summary>The sensor's verdict, so the chart can mark a reading statistics leave out.</summary>
-    public SensorGlucoseQuality? Quality { get; set; }
 }
 
 /// <summary>

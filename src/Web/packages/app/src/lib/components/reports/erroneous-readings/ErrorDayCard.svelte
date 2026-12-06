@@ -9,8 +9,7 @@
   import { ErroneousEpisodeKind, type ErroneousReadingEpisode, type ErroneousReadingsDay } from "#lib/api/index.js";
   import { bg, bgLabel, formatLocale, time } from "#lib/utils/formatting.js";
   import ReportGlucoseChart from "#lib/components/reports/ReportGlucoseChart.svelte";
-  import BgCheckMarkers from "#lib/components/dashboard/glucose-chart/markers/BgCheckMarkers.svelte";
-  import SensorErrorSwatch from "#lib/components/dashboard/glucose-chart/SensorErrorSwatch.svelte";
+  import { BgCheckMarkers } from "@nocturne/charts";
   import EpisodeBands from "./EpisodeBands.svelte";
   import { daySummary } from "./days";
   import { minutes } from "./format";
@@ -81,7 +80,6 @@
         from={new Date(day.fromMills ?? 0)}
         to={new Date(day.toMills ?? 0)}
         insulin={false}
-        invalidReadings
         onDataReady={() => onChartReady?.(true)}
       >
         {#snippet under()}
@@ -92,7 +90,12 @@
         {/snippet}
       </ReportGlucoseChart>
       <div class="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-2 text-xs text-muted-foreground">
-        <span class="flex items-center gap-1"><SensorErrorSwatch />Sensor error, not counted</span>
+        <span class="flex items-center gap-1">
+          <svg class="h-3 w-3" viewBox="-5 -5 10 10" aria-hidden="true">
+            <circle r="3.5" class="fill-muted-foreground stroke-foreground [stroke-width:1]" />
+          </svg>
+          Sensor error, not counted
+        </span>
         {#if episodes.length > 0}
           <span class="flex items-center gap-1">
             <svg class="h-3 w-3" viewBox="0 0 12 12" aria-hidden="true">

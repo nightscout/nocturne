@@ -139,7 +139,7 @@ public class ErroneousReadingEpisodesTests
         var span = new StateSpan
         {
             Category = StateSpanCategory.DataExclusion,
-            State = ErroneousReadingEpisodes.SensorErrorState,
+            State = nameof(DataExclusionState.SensorError),
             StartTimestamp = T0.AddMinutes(60),
             EndTimestamp = T0.AddMinutes(90),
             Source = "Trio",

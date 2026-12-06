@@ -85,7 +85,7 @@ public class DataFetchStageTests
     {
         // ISensorGlucoseRepository.GetAsync
         _mockSensorGlucoseRepo
-            .Setup(r => r.GetForAnalyticsAsync(
+            .Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
@@ -289,7 +289,7 @@ public class DataFetchStageTests
         var bolus = new Bolus { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(StartTime + 1000).UtcDateTime };
 
         _mockSensorGlucoseRepo
-            .Setup(r => r.GetForAnalyticsAsync(
+            .Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
@@ -740,26 +740,30 @@ public class DataFetchStageTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_ForAChartThatMarksThem_ReadsTheInvalidReadingsToo()
+    public async Task ExecuteAsync_ReadsTheCanonicalStream_AndSetsInvalidReadingsApart()
     {
-        var invalid = new SensorGlucose
+        SensorGlucose At(int minutes, double mgdl, SensorGlucoseQuality? quality) => new()
         {
-            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(StartTime + 60_000).UtcDateTime,
-            Mgdl = 45,
-            Quality = SensorGlucoseQuality.Invalid,
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(StartTime + minutes * 60_000L).UtcDateTime,
+            Mgdl = mgdl,
+            Quality = quality,
         };
         _mockSensorGlucoseRepo
-            .Setup(r => r.GetCanonicalWithUncountedAsync(
+            .Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
-                It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([invalid]);
+                It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, GlucoseStreams.Canonical))
+            .ReturnsAsync([
+                At(10, 120, null),
+                At(5, 45, SensorGlucoseQuality.Invalid),
+                At(0, 110, SensorGlucoseQuality.Uncertain),
+            ]);
 
-        var marked = await _stage.ExecuteAsync(
-            Window(includeHealthSeries: false) with { IncludeInvalidReadings = true }, CancellationToken.None);
-        var plain = await _stage.ExecuteAsync(Window(includeHealthSeries: false), CancellationToken.None);
+        var result = await _stage.ExecuteAsync(Window(includeHealthSeries: false), CancellationToken.None);
 
-        marked.SensorGlucoseList.Should().ContainSingle().Which.Quality.Should().Be(SensorGlucoseQuality.Invalid);
-        plain.SensorGlucoseList.Should().BeEmpty();
+        result.SensorGlucoseList.Select(r => r.Mgdl).Should().Equal(120, 110);
+        result.InvalidSensorGlucoseList.Should().ContainSingle().Which.Mgdl.Should().Be(45);
     }
 
     private static ChartDataContext Window(bool includeHealthSeries) => new()

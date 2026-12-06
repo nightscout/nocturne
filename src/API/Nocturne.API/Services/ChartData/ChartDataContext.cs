@@ -42,12 +42,6 @@ public sealed record ChartDataContext
     /// </summary>
     public bool IncludeHealthSeries { get; init; } = true;
 
-    /// <summary>
-    /// Whether the glucose series keeps the readings the sensor marked invalid, with their quality,
-    /// for a chart that marks them. They count in nothing else the pipeline computes.
-    /// </summary>
-    public bool IncludeInvalidReadings { get; init; }
-
     // === Zone and profile-derived config (set by ProfileLoadStage) ===
 
     /// <summary>The tenant's local zone, or null when it has no usable one (see <see cref="Analytics.TenantClockResolver"/>).</summary>
@@ -61,7 +55,11 @@ public sealed record ChartDataContext
 
     // === Raw fetched data (set by DataFetchStage) ===
 
+    /// <summary>The canonical readings the pipeline computes from (<see cref="SensorGlucoseQualityRules.IsTrusted"/>).</summary>
     public IReadOnlyList<SensorGlucose> SensorGlucoseList { get; init; } = [];
+
+    /// <summary>The canonical readings the sensor marked invalid: drawn, marked, and used for nothing else.</summary>
+    public IReadOnlyList<SensorGlucose> InvalidSensorGlucoseList { get; init; } = [];
     public IReadOnlyList<Bolus> BolusList { get; init; } = [];
 
     /// <summary>Boluses filtered to the display window (StartTime..EndTime).</summary>
@@ -125,6 +123,7 @@ public sealed record ChartDataContext
     public List<BasalPoint> BasalSeries { get; init; } = [];
     public double MaxBasalRate { get; init; }
     public List<GlucosePointDto> GlucoseData { get; init; } = [];
+    public List<GlucosePointDto> InvalidGlucoseData { get; init; } = [];
     public double GlucoseYMax { get; init; }
 
     // === Markers (set by DtoMappingStage) ===

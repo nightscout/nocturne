@@ -189,6 +189,7 @@ export interface SeriesFinders {
   findNearbyBolus: (time: Date) => BolusMarkerData | undefined;
   findNearbyCarbs: (time: Date) => CarbMarkerData | undefined;
   findNearbyBgCheck: (time: Date) => BgCheckMarkerData | undefined;
+  findNearbyInvalidGlucose: (time: Date) => GlucosePoint | undefined;
   findNearbyDeviceEvent: (time: Date) => DeviceEventMarkerData | undefined;
   findActivePumpMode: (time: Date) => DisplaySpan | undefined;
   findActiveOverride: (time: Date) => DisplaySpan | undefined;
@@ -218,6 +219,11 @@ export interface ChartDataView {
 
   // Glucose (merged with realtime)
   readonly glucoseData: GlucosePoint[];
+  /**
+   * The readings the sensor marked invalid, which the server sends apart from `glucoseData`: drawn
+   * marked, and read by nothing else.
+   */
+  readonly invalidGlucoseData: GlucosePoint[];
 
   // Predictions
   readonly predictionData: PredictionData | null;
@@ -359,6 +365,7 @@ export function createChartDataView(
     }
   });
   const glucoseData = $derived(source.glucoseData);
+  const invalidGlucoseData = $derived(serverChartData?.invalidGlucoseData ?? []);
   const fullDataRange = $derived(source.fullDataRange);
   const displayDateRange = $derived(source.displayDateRange);
 
@@ -599,6 +606,7 @@ export function createChartDataView(
   const findNearbyBolus = (time: Date) => nearestTo(bolusMarkers, time);
   const findNearbyCarbs = (time: Date) => nearestTo(carbMarkers, time);
   const findNearbyBgCheck = (time: Date) => nearestTo(bgCheckMarkers, time);
+  const findNearbyInvalidGlucose = (time: Date) => nearestTo(invalidGlucoseData, time);
   const findNearbyDeviceEvent = (time: Date) =>
     nearestTo(deviceEventMarkers, time);
 
@@ -664,6 +672,7 @@ export function createChartDataView(
     findNearbyBolus,
     findNearbyCarbs,
     findNearbyBgCheck,
+    findNearbyInvalidGlucose,
     findNearbyDeviceEvent,
     findActivePumpMode,
     findActiveOverride,
@@ -683,6 +692,9 @@ export function createChartDataView(
     },
     get glucoseData() {
       return glucoseData;
+    },
+    get invalidGlucoseData() {
+      return invalidGlucoseData;
     },
     get predictionData() {
       return source.predictionData;

@@ -19,6 +19,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.Analytics;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.V4;
@@ -53,6 +54,7 @@ public partial class AnalyticsReadScopeGuardTests
     private static DashboardChartData OneRecordPerCategory() => new()
     {
         GlucoseData = [new GlucosePointDto { Time = 1, Sgv = 120 }],
+        InvalidGlucoseData = [new GlucosePointDto { Time = 2, Sgv = 40 }],
         Thresholds = new ChartThresholdsDto { Low = 70, High = 180, TargetLow = 100, TargetHigh = 120 },
         BgCheckMarkers = [new BgCheckMarkerDto { Time = 1, Glucose = 110 }],
         IobSeries = [new TimeSeriesPoint { Timestamp = 1, Value = 2 }],
@@ -91,6 +93,7 @@ public partial class AnalyticsReadScopeGuardTests
         var data = ChartDataReadScopeGuard.Redact(OneRecordPerCategory(), Granted(Scope.GlucoseRead));
 
         data.GlucoseData.Should().HaveCount(1);
+        data.InvalidGlucoseData.Should().HaveCount(1);
         data.BgCheckMarkers.Should().HaveCount(1);
         data.Thresholds.Low.Should().Be(70);
         data.IobSeries.Should().BeEmpty();
@@ -221,12 +224,56 @@ public partial class AnalyticsReadScopeGuardTests
         var data = ChartDataReadScopeGuard.Redact(OneRecordPerCategory(), Granted());
 
         data.GlucoseData.Should().BeEmpty();
+        data.InvalidGlucoseData.Should().BeEmpty();
         data.IobSeries.Should().BeEmpty();
         data.DeviceEventMarkers.Should().BeEmpty();
         data.ProfileSpans.Should().BeEmpty();
         data.HeartRateSeries.Should().BeEmpty();
         data.StepSeries.Should().BeEmpty();
         data.ActivitySpans.Should().BeEmpty();
+    }
+
+    // ── Erroneous readings ─────────────────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(new[] { Scope.GlucoseRead }, true, false)]
+    [InlineData(new[] { Scope.TreatmentsRead }, false, true)]
+    [InlineData(new[] { Scope.GlucoseRead, Scope.TreatmentsRead }, true, true)]
+    [InlineData(new[] { Scope.ReportsRead }, false, false)]
+    public void ErroneousReadings_BuildsFromTheCategoriesTheCallerHolds(string[] granted, bool glucose, bool notes)
+    {
+        ErroneousReadingsReadScopeGuard.Categories(Granted(granted))
+            .Should().Be(new ErroneousReadingsCategories(glucose, notes));
+    }
+
+    [Fact]
+    public async Task ErroneousReadings_Handler_BuildsTheReportFromTheCategoriesTheCallerHolds()
+    {
+        var service = new Mock<IErroneousReadingsService>();
+        service
+            .Setup(s => s.GetAsync(
+                It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<ErroneousReadingsCategories>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ErroneousReadingsReport());
+        var controller = new ErroneousReadingsController(service.Object)
+        {
+            ControllerContext = ContextWith(Granted(Scope.TreatmentsRead)),
+        };
+        var from = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        await controller.GetErroneousReadings(from, from.AddDays(1));
+
+        service.Verify(s => s.GetAsync(
+            from, from.AddDays(1), new ErroneousReadingsCategories(Glucose: false, Notes: true), It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public void ErroneousReadings_GateMatchesItsGuard()
+    {
+        var gate = typeof(ErroneousReadingsController).GetCustomAttribute<RequireScopeAttribute>();
+
+        gate.Should().NotBeNull();
+        gate!.RequiresAll.Should().BeFalse("holding one category must admit the caller");
+        gate.RequiredScopes.Should().BeEquivalentTo(ErroneousReadingsReadScopeGuard.AdmissionScopes);
     }
 
     [Fact]
@@ -263,7 +310,7 @@ public partial class AnalyticsReadScopeGuardTests
         var service = new Mock<IChartDataService>();
         service
             .Setup(s => s.GetDashboardChartDataAsync(
-                It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(OneRecordPerCategory());
 
         var controller = new ChartDataController(service.Object)

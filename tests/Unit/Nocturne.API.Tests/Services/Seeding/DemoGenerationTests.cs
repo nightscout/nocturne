@@ -193,6 +193,7 @@ public class DemoGenerationTests
             .ToList();
 
         days.Should().HaveCount(2, "two weeks hold one false low and one false high");
+        DateTime Local(Entry entry) => DemoTestClock.Host.ToLocal(entry.Date!.Value);
         foreach (var day in days)
         {
             var error = DemoCoverageSeeds.SensorErrorOn(day)!;
@@ -204,10 +205,11 @@ public class DemoGenerationTests
 
             var high = error.Phases.Any(p => p.OffsetTo > 0);
             steps.SelectMany(step => step.ExtraEntries)
-                .Where(e => e.Type == "mbg" && e.Date!.Value.Date == day)
-                .Should().NotContain(e => DemoCoverageSeeds.IsAnchored(e.Date!.Value),
+                .Where(e => e.Type == "mbg" && Local(e).Date == day)
+                .Select(Local)
+                .Should().NotContain(time => DemoCoverageSeeds.IsAnchored(time),
                     "the routine finger sticks keep out of the planted stretch, whose value they don't read");
-            foreach (var stick in readings.Where(e => e.Type == "mbg" && e.Date!.Value.Date == day))
+            foreach (var stick in readings.Where(e => e.Type == "mbg" && Local(e).Date == day))
             {
                 var gap = readings.Single(e => e.Type != "mbg" && e.Mills == stick.Mills).Sgv!.Value - stick.Mbg!.Value;
                 (high ? gap : -gap).Should().BeGreaterThanOrEqualTo(45, $"the finger stick at {stick.Date} shows the error");

@@ -271,11 +271,11 @@ public static class DemoCoverageSeeds
             Device = source.Device,
             Mills = source.Mills,
             Date = timestamp,
-            DateString = timestamp.ToString("o"),
+            DateString = timestamp.ToString("o", CultureInfo.InvariantCulture),
             Mgdl = Math.Round(mgdl),
             Mbg = Math.Round(mgdl),
             DataSource = source.DataSource,
-            CreatedAt = timestamp.ToString("o"),
+            CreatedAt = timestamp.ToString("o", CultureInfo.InvariantCulture),
             ModifiedAt = timestamp,
         };
     }

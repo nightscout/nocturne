@@ -1,7 +1,7 @@
 <script lang="ts">
   /** A band behind the glucose trace for each episode, so its extent shows on a whole day. */
   import { getChartContext } from "layerchart";
-  import { getGlucoseChartContext } from "#lib/components/dashboard/glucose-chart/chart-context.svelte.js";
+  import { getGlucoseChartContext } from "@nocturne/charts";
 
   let { spans }: { spans: { from: number; to: number }[] } = $props();
 

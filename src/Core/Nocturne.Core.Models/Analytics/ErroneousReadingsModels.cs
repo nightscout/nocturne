@@ -13,7 +13,7 @@ public enum ErroneousEpisodeKind
     Readings,
 
     /// <summary>
-    /// A <see cref="StateSpanCategory.DataExclusion"/> span with state <c>SensorError</c>, from a
+    /// A <see cref="StateSpanCategory.DataExclusion"/> span with state <see cref="DataExclusionState.SensorError"/>, from a
     /// reader that drops flagged readings. There are no readings in it.
     /// </summary>
     Span,
@@ -24,6 +24,13 @@ public enum ErroneousEpisodeKind
     /// </summary>
     Note,
 }
+
+/// <summary>
+/// The categories an Erroneous readings report is built from: <see cref="Glucose"/> for the
+/// readings, the sensor-error spans and the finger sticks, <see cref="Notes"/> for Trio's
+/// sensor-state notes. A caller sees only those it may read.
+/// </summary>
+public readonly record struct ErroneousReadingsCategories(bool Glucose, bool Notes);
 
 /// <summary>A sensor-error episode for the Data Quality page.</summary>
 public class ErroneousReadingEpisode

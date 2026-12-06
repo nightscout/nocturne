@@ -11,7 +11,7 @@
     glucoseValue,
   } from "./format.js";
   import { getGlucoseChartContext } from "./context.svelte.js";
-  import { bgCheckTooltipRow } from "./tooltip-rows.js";
+  import { bgCheckTooltipRow, invalidReadingTooltipRow } from "./tooltip-rows.js";
   import { isBasalAdjusted } from "./view/basal-presentation.js";
   import type { GlucosePoint } from "./view/chart-data-view.svelte.js";
 
@@ -99,6 +99,7 @@
     {@const nearbyBolus = findNearbyBolus(data.time)}
     {@const nearbyCarbs = findNearbyCarbs(data.time)}
     {@const bgCheckRow = bgCheckTooltipRow(ctx, data.time)}
+    {@const invalidRow = invalidReadingTooltipRow(ctx, data.time)}
     {@const nearbyDeviceEvent = findNearbyDeviceEvent(data.time)}
     {@const nearbySystemEvent = findNearbySystemEvent(data.time)}
 
@@ -138,6 +139,14 @@
           value={bgCheckRow.value}
           color={bgCheckRow.color}
           class="font-medium"
+        />
+      {/if}
+      {#if invalidRow}
+        <Tooltip.Item
+          label={invalidRow.label}
+          value={invalidRow.value}
+          color={invalidRow.color}
+          class="text-muted-foreground"
         />
       {/if}
       {#if showDeviceEvents && nearbyDeviceEvent}

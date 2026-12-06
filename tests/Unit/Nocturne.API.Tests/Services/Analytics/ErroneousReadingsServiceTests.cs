@@ -5,6 +5,7 @@ using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Analytics;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -48,9 +49,7 @@ public class ErroneousReadingsServiceTests
     [Fact]
     public async Task AnEpisode_CarriesEachFingerStickOnce_AndNotASensorCheck()
     {
-        _glucose.Setup(g => g.GetCanonicalWithUncountedAsync(
-                From, To, It.IsAny<int>(), false, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Invalid(0, 50), Invalid(5, 48), Invalid(10, 52)]);
+        SetupCanonical(Invalid(0, 50), Invalid(5, 48), Invalid(10, 52));
         _meters.Setup(m => m.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
@@ -63,7 +62,7 @@ public class ErroneousReadingsServiceTests
                 new BGCheck { Timestamp = Onset.AddMinutes(10), Glucose = 52, GlucoseType = GlucoseType.Sensor },
             ]);
 
-        var report = await Service().GetAsync(From, To);
+        var report = await Service().GetAsync(From, To, Everything);
 
         report.Days.Should().ContainSingle().Which.Episodes.Should().ContainSingle()
             .Which.MeterReadings.Should().ContainSingle().Which.Mgdl.Should().Be(110);
@@ -73,9 +72,7 @@ public class ErroneousReadingsServiceTests
     public async Task TheDays_AreCutInThePatientsZone()
     {
         _therapy.Setup(t => t.GetTimezoneAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync("Pacific/Auckland");
-        _glucose.Setup(g => g.GetCanonicalWithUncountedAsync(
-                From, To, It.IsAny<int>(), false, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Invalid(0, 50), Invalid(5, 48)]);
+        SetupCanonical(Invalid(0, 50), Invalid(5, 48));
         _meters.Setup(m => m.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
@@ -85,11 +82,61 @@ public class ErroneousReadingsServiceTests
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
-        var report = await Service().GetAsync(From, To);
+        var report = await Service().GetAsync(From, To, Everything);
 
         // 14:00 UTC on 2 March is 03:00 on 3 March in Auckland (UTC+13).
         report.Days.Should().ContainSingle().Which.Date.Should().Be("2026-03-03");
     }
+
+    [Fact]
+    public async Task ACallerWithoutGlucose_GetsOnlyTheNotes_AndNoGlucoseIsRead()
+    {
+        _notes.Setup(n => n.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Note { Timestamp = Onset, Text = "CGM: Sensor error", Device = "Trio" }]);
+
+        var report = await Service().GetAsync(From, To, new ErroneousReadingsCategories(Glucose: false, Notes: true));
+
+        report.Days.Should().ContainSingle().Which.Episodes.Should().ContainSingle()
+            .Which.Kind.Should().Be(ErroneousEpisodeKind.Note);
+        _glucose.VerifyNoOtherCalls();
+        _meters.VerifyNoOtherCalls();
+        _checks.VerifyNoOtherCalls();
+        _spans.Verify(s => s.GetStateSpansAsync(
+            It.IsAny<StateSpanCategory?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+            It.IsAny<string?>(), It.IsAny<bool?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ACallerWithoutTreatments_GetsNoNoteEpisode()
+    {
+        SetupCanonical();
+        _meters.Setup(m => m.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _checks.Setup(c => c.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var report = await Service().GetAsync(From, To, new ErroneousReadingsCategories(Glucose: true, Notes: false));
+
+        report.Days.Should().BeEmpty();
+        _notes.Verify(n => n.GetAsync(
+            It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+            It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private static readonly ErroneousReadingsCategories Everything = new(Glucose: true, Notes: true);
+
+    private void SetupCanonical(params SensorGlucose[] readings) =>
+        _glucose.Setup(g => g.GetAsync(
+                From, To, null, null, It.IsAny<int>(), It.IsAny<int>(), false,
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, GlucoseStreams.Canonical))
+            .ReturnsAsync(readings);
 
     private static SensorGlucose Invalid(int minute, double mgdl) => new()
     {

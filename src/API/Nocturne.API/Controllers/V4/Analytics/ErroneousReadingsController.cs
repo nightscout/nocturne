@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Models.Analytics;
 using Nocturne.Core.Models.Authorization;
@@ -11,12 +13,16 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 /// <summary>
 /// Readings the sensor itself flagged, grouped into episodes, for Data Quality.
 /// </summary>
+/// <remarks>
+/// Admitted on any category the report merges; <see cref="ErroneousReadingsReadScopeGuard"/> names
+/// the ones it is built from.
+/// </remarks>
 /// <seealso cref="IErroneousReadingsService"/>
 [ApiController]
 [Tags("Analytics")]
 [Route("api/v4/erroneous-readings")]
 [Produces("application/json")]
-[RequireScope(Scope.ReportsRead)]
+[RequireScope(Scope.GlucoseRead, Scope.TreatmentsRead)]
 public class ErroneousReadingsController(IErroneousReadingsService erroneousReadings) : ControllerBase
 {
     /// <summary>
@@ -33,15 +39,10 @@ public class ErroneousReadingsController(IErroneousReadingsService erroneousRead
         [FromQuery] DateTime endDate,
         CancellationToken cancellationToken = default)
     {
-        if (startDate == default || endDate == default)
-            return Problem(detail: "startDate and endDate must be later than 0001-01-01.", statusCode: 400, title: "Bad Request");
+        if ((this.RejectEmptyDateRange(startDate, endDate) ?? this.RejectDateSpan(startDate, endDate)) is { } rejected)
+            return rejected;
 
-        if (endDate <= startDate)
-            return Problem(detail: "endDate must be after startDate.", statusCode: 400, title: "Bad Request");
-
-        if (this.RejectDateSpan(startDate, endDate) is { } overlong)
-            return overlong;
-
-        return Ok(await erroneousReadings.GetAsync(startDate, endDate, cancellationToken));
+        var categories = ErroneousReadingsReadScopeGuard.Categories(HttpContext.GetGrantedScopes());
+        return Ok(await erroneousReadings.GetAsync(startDate, endDate, categories, cancellationToken));
     }
 }

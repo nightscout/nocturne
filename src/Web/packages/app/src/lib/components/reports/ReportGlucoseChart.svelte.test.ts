@@ -12,11 +12,17 @@ vi.mock("#lib/api/predictions.remote.js", () => ({
   getPredictionStatus: vi.fn(async () => ({ available: false })),
 }));
 
-import { transformChartData } from "#lib/utils/chart-data-transform.js";
+import { transformChartData } from "@nocturne/charts/core";
 import Harness from "./ReportGlucoseChartHarness.test.svelte";
 
 function transformed() {
-  return transformChartData({});
+  return transformChartData({
+    maxBasalRate: 1,
+    minIob: 0,
+    maxIob: 2,
+    maxCob: 20,
+    thresholds: { low: 70, high: 180, veryLow: 54, veryHigh: 250, glucoseYMax: 300 },
+  });
 }
 
 const from = new Date(Date.UTC(2026, 9, 19));

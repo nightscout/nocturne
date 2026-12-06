@@ -9,8 +9,8 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.API.Services.Analytics;
 
 /// <summary>
-/// Default <see cref="IErroneousReadingsService"/>: reads the canonical stream with the readings
-/// statistics leave out, the sensor-error spans, the notes and the finger sticks, and hands them to
+/// Default <see cref="IErroneousReadingsService"/>: reads the canonical stream, invalid readings
+/// included, the sensor-error spans, the notes and the finger sticks, and hands them to
 /// <see cref="ErroneousReadingEpisodes"/>, with the patient's zone to cut the days in, the one the
 /// page cuts the report's window in.
 /// </summary>
@@ -22,24 +22,26 @@ public class ErroneousReadingsService(
     IBGCheckRepository bgCheckRepository,
     TenantClockResolver tenantClock) : IErroneousReadingsService
 {
-    public async Task<ErroneousReadingsReport> GetAsync(DateTime from, DateTime to, CancellationToken ct = default)
+    public async Task<ErroneousReadingsReport> GetAsync(
+        DateTime from, DateTime to, ErroneousReadingsCategories categories, CancellationToken ct = default)
     {
         var fromUtc = from.AsUtc();
         var toUtc = to.AsUtc();
         // Finger sticks just outside the window still speak for an episode at its edge.
         var context = TimeSpan.FromMinutes(ErroneousReadingEpisodes.MeterMinutes);
 
-        var glucoseTask = sensorGlucoseRepository.GetCanonicalWithUncountedAsync(
-            fromUtc, toUtc, limit: int.MaxValue, descending: false, ct: ct);
-        var spansTask = stateSpanService.GetStateSpansAsync(
-            StateSpanCategory.DataExclusion, ErroneousReadingEpisodes.SensorErrorState,
-            from: fromUtc, to: toUtc, count: int.MaxValue, descending: false, cancellationToken: ct);
-        var notesTask = noteRepository.GetAsync(
-            fromUtc, toUtc, device: null, source: null, limit: int.MaxValue, descending: false, ct: ct);
-        var metersTask = meterGlucoseRepository.GetAsync(
-            fromUtc - context, toUtc + context, device: null, source: null, limit: int.MaxValue, descending: false, ct: ct);
-        var checksTask = bgCheckRepository.GetAsync(
-            fromUtc - context, toUtc + context, device: null, source: null, limit: int.MaxValue, descending: false, ct: ct);
+        var glucoseTask = ReadIf(categories.Glucose, () => sensorGlucoseRepository.GetAsync(
+            fromUtc, toUtc, device: null, source: null, limit: int.MaxValue, descending: false, ct: ct,
+            streams: GlucoseStreams.Canonical));
+        var spansTask = ReadIf(categories.Glucose, () => stateSpanService.GetStateSpansAsync(
+            StateSpanCategory.DataExclusion, nameof(DataExclusionState.SensorError),
+            from: fromUtc, to: toUtc, count: int.MaxValue, descending: false, cancellationToken: ct));
+        var notesTask = ReadIf(categories.Notes, () => noteRepository.GetAsync(
+            fromUtc, toUtc, device: null, source: null, limit: int.MaxValue, descending: false, ct: ct));
+        var metersTask = ReadIf(categories.Glucose, () => meterGlucoseRepository.GetAsync(
+            fromUtc - context, toUtc + context, device: null, source: null, limit: int.MaxValue, descending: false, ct: ct));
+        var checksTask = ReadIf(categories.Glucose, () => bgCheckRepository.GetAsync(
+            fromUtc - context, toUtc + context, device: null, source: null, limit: int.MaxValue, descending: false, ct: ct));
 
         var clockTask = tenantClock.ResolveAsync(ct);
 
@@ -57,4 +59,7 @@ public class ErroneousReadingsService(
             fromUtc.ToMills(), toUtc.ToMills(), [.. await glucoseTask], await spansTask, await notesTask, fingerSticks,
             (await clockTask).Zone);
     }
+
+    private static async Task<IEnumerable<T>> ReadIf<T>(bool allowed, Func<Task<IEnumerable<T>>> read) =>
+        allowed ? await read() : [];
 }

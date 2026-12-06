@@ -21,3 +21,17 @@ export function bgCheckTooltipRow(
     color: getGlucoseColor(check.glucose, chart.view.thresholds),
   };
 }
+
+/** The reading near `time` the sensor marked invalid, written as the glucose row is. */
+export function invalidReadingTooltipRow(
+  chart: Pick<GlucoseChartContext, "view" | "labels" | "glucoseUnits">,
+  time: Date
+): TooltipRow | undefined {
+  const reading = chart.view.finders.findNearbyInvalidGlucose(time);
+  if (!reading) return undefined;
+  return {
+    label: chart.labels.sensorError,
+    value: `${glucoseValue(reading.sgv, chart.glucoseUnits)} ${glucoseUnitLabel(chart.glucoseUnits)}`,
+    color: "var(--muted-foreground)",
+  };
+}
