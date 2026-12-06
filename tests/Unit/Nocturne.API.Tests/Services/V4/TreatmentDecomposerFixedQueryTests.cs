@@ -199,6 +199,11 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
         var basal = Double<IBasalRateResolver>();
         basal.Setup(r => r.FindBasalRatesAsync(It.IsAny<IReadOnlyList<long>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<long> times, CancellationToken _) => [.. times.Select(_ => (double?)1.0)]);
+        var deviceEvents = Table<IDeviceEventRepository, V4Models.DeviceEvent>();
+        deviceEvents.Setup(r => r.GetDecomposedTimelineAsync(
+                It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<IReadOnlyCollection<DeviceEventType>>(),
+                It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
         var carbs = Table<ICarbIntakeRepository, V4Models.CarbIntake>();
         carbs.Setup(r => r.GetByCorrelationIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
@@ -211,7 +216,7 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
             carbIntake: carbs.Object,
             bgCheck: Table<IBGCheckRepository, V4Models.BGCheck>().Object,
             note: Table<INoteRepository, V4Models.Note>().Object,
-            deviceEvent: Table<IDeviceEventRepository, V4Models.DeviceEvent>().Object,
+            deviceEvent: deviceEvents.Object,
             bolusCalculation: Table<IBolusCalculationRepository, V4Models.BolusCalculation>().Object,
             stateSpans: spans.Object,
             profileActivations: activations.Object,

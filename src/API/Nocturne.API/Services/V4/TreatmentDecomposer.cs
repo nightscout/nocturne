@@ -1464,15 +1464,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
             var sources = new Dictionary<StateSpan, BatchTreatment>(ReferenceEqualityComparer.Instance);
             var arrivals = new Dictionary<int, DateTime>();
+            var storedAs = new Dictionary<int, V4Models.DeviceEvent>();
             foreach (var deviceEvent in deviceEvents)
             {
                 if (TreatmentOf(deviceEvent) is { } index)
-                    arrivals[index] = deviceEvent.CreatedAt;
+                    (arrivals[index], storedAs[index]) = (deviceEvent.CreatedAt, deviceEvent);
             }
             List<(BatchTreatment Treatment, DeviceEventType Type)> suspensions =
                 [.. models.Suspensions.Where(s => !result.Rejected.ContainsKey(s.Treatment.Index))];
-            var spans = await PreloadSpansAsync(suspensions, arrivals, ct);
-            FoldPumpSuspensions(suspensions, arrivals, spans, sources);
+            var spans = await FoldPumpSuspensionsAsync(suspensions, storedAs, arrivals, storedBy: null, sources, ct);
             foreach (var (treatment, span) in models.Spans.Where(s => !result.Rejected.ContainsKey(s.Treatment.Index)))
             {
                 spans.Open(span);
@@ -1895,13 +1895,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// covers each event's <see cref="PumpModeSpanClock.Transition.ReadAt"/>, so the spans are read once the
     /// device events are stored and their arrivals known.
     /// </summary>
+    /// <param name="events">The suspends and resumes the fold reads: the batch's and the stored ones it folds again.</param>
     /// <param name="arrivals">When the server stored each event's device event, by treatment index.</param>
+    /// <param name="ct">Cancels the read.</param>
     private async Task<SpanState> PreloadSpansAsync(
-        List<(BatchTreatment Treatment, DeviceEventType Type)> events,
+        IEnumerable<BatchTreatment> events,
         IReadOnlyDictionary<int, DateTime> arrivals,
         CancellationToken ct)
     {
-        var at = events.SelectMany(e => TransitionOf(e.Treatment, arrivals).ReadAt).ToList();
+        var at = events.SelectMany(e => TransitionOf(e, arrivals).ReadAt).ToList();
         return new SpanState(at.Count == 0
             ? []
             : await _stateSpanService.GetStateSpansAroundAsync(
@@ -1927,23 +1929,100 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         var events = new List<(BatchTreatment Treatment, DeviceEventType Type)>(stored.Count);
         var arrivals = new Dictionary<int, DateTime>(stored.Count);
+        var storedAs = new Dictionary<int, V4Models.DeviceEvent>(stored.Count);
         foreach (var (deviceEvent, index) in stored.Select((e, i) => (e, i)))
         {
-            var treatment = LegacyTreatmentTables.ProjectDeviceEvent(deviceEvent);
-            treatment.Id = deviceEvent.LegacyId;
-            events.Add((new BatchTreatment(index, treatment, ClassifyTreatment(treatment), deviceEvent.CorrelationId!.Value),
-                deviceEvent.EventType));
-            arrivals[index] = deviceEvent.CreatedAt;
+            events.Add((Projected(deviceEvent, index), deviceEvent.EventType));
+            (arrivals[index], storedAs[index]) = (deviceEvent.CreatedAt, deviceEvent);
         }
 
         var result = new TreatmentDecomposition();
         var sources = new Dictionary<StateSpan, BatchTreatment>(ReferenceEqualityComparer.Instance);
-        var spans = await PreloadSpansAsync(events, arrivals, ct);
-        FoldPumpSuspensions(events, arrivals, spans, sources);
+        var spans = await FoldPumpSuspensionsAsync(events, storedAs, arrivals, stored.Max(e => e.CreatedAt), sources, ct);
         foreach (var (span, source) in sources)
             result.SpanOwners[span] = source.CorrelationId;
         await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, ct);
         return spans.OpenedArrivals();
+    }
+
+    /// <summary>The treatment <paramref name="deviceEvent"/> was decomposed from, under the legacy id its span is keyed to.</summary>
+    private BatchTreatment Projected(V4Models.DeviceEvent deviceEvent, int index)
+    {
+        var treatment = LegacyTreatmentTables.ProjectDeviceEvent(deviceEvent);
+        treatment.Id = deviceEvent.LegacyId;
+        return new BatchTreatment(index, treatment, ClassifyTreatment(treatment), deviceEvent.CorrelationId!.Value);
+    }
+
+    /// <summary>
+    /// Folds <paramref name="events"/>, and the stored suspends and resumes each is now the first before
+    /// (<see cref="PumpFoldSuccessors"/>), over the pump-mode spans read once for them all.
+    /// </summary>
+    /// <param name="events">The batch's suspend and resume events.</param>
+    /// <param name="storedAs">The device event each of <paramref name="events"/> is stored as, by treatment index.</param>
+    /// <param name="arrivals">When the server stored each event's device event, by treatment index.</param>
+    /// <param name="storedBy">
+    /// Given, only the events stored by then are folded again: a replay folds each upload against what was
+    /// stored when it arrived.
+    /// </param>
+    /// <param name="sources">The treatment each span opened or changed belongs to.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    private async Task<SpanState> FoldPumpSuspensionsAsync(
+        List<(BatchTreatment Treatment, DeviceEventType Type)> events,
+        IReadOnlyDictionary<int, V4Models.DeviceEvent> storedAs,
+        Dictionary<int, DateTime> arrivals,
+        DateTime? storedBy,
+        Dictionary<StateSpan, BatchTreatment> sources,
+        CancellationToken ct)
+    {
+        var stored = await StoredSuspensionsAsync(events, storedAs, arrivals, storedBy, ct);
+        var spans = await PreloadSpansAsync(
+            events.Select(e => e.Treatment).Concat(stored.Successors.Select(s => s.Treatment)), arrivals, ct);
+        FoldPumpSuspensions(events, stored, arrivals, spans, sources);
+        return spans;
+    }
+
+    /// <summary>
+    /// The stored suspends and resumes around a batch the suspension fold reads: the ones it folds again
+    /// (<see cref="PumpFoldSuccessors"/>), each with the event of the batch it follows, and the stored resumes,
+    /// the ends of whose suspensions a late resume may cut short.
+    /// </summary>
+    private sealed record StoredSuspensions(
+        List<(BatchTreatment Treatment, DeviceEventType Type, BatchTreatment Follows)> Successors,
+        List<PumpModeSpanClock.Transition> Resumes);
+
+    /// <summary>
+    /// Reads the <see cref="StoredSuspensions"/> of <paramref name="events"/> in one query, and adds the arrival of
+    /// each event folded again to <paramref name="arrivals"/>, under an index below zero, which no treatment has.
+    /// </summary>
+    private async Task<StoredSuspensions> StoredSuspensionsAsync(
+        List<(BatchTreatment Treatment, DeviceEventType Type)> events,
+        IReadOnlyDictionary<int, V4Models.DeviceEvent> storedAs,
+        Dictionary<int, DateTime> arrivals,
+        DateTime? storedBy,
+        CancellationToken ct)
+    {
+        var batch = events
+            .Select(e => (e.Treatment, Stored: storedAs.GetValueOrDefault(e.Treatment.Index)))
+            .Where(e => e.Stored is not null)
+            .DistinctBy(e => e.Stored!.Id)
+            .ToDictionary(e => e.Stored!.Id, e => (e.Treatment, Stored: e.Stored!));
+        if (batch.Count == 0)
+            return new([], []);
+
+        var timeline = await _deviceEventRepository.GetDecomposedTimelineAsync(
+            batch.Values.Min(e => e.Stored.Timestamp), batch.Values.Max(e => e.Stored.Timestamp), FoldedEventTypes,
+            storedBy, ct);
+        var successors = new List<(BatchTreatment Treatment, DeviceEventType Type, BatchTreatment Follows)>();
+        foreach (var (successor, follows) in PumpFoldSuccessors.Of(batch.Values.Select(e => e.Stored), timeline).Values)
+        {
+            var index = -1 - successors.Count;
+            arrivals[index] = successor.CreatedAt;
+            successors.Add((Projected(successor, index), successor.EventType, batch[follows.Id].Treatment));
+        }
+
+        return new(successors, [.. timeline
+            .Where(e => e.EventType == DeviceEventType.PumpResume)
+            .Select(e => new PumpModeSpanClock.Transition(e.Timestamp, e.CreatedAt))]);
     }
 
     private static readonly DeviceEventType[] FoldedEventTypes = [DeviceEventType.PumpSuspend, DeviceEventType.PumpResume];
@@ -2251,25 +2330,33 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// Opens or closes a <see cref="StateSpanCategory.PumpMode"/> / <see cref="PumpModeState.Suspended"/>
-    /// span for each treatment PumpSuspend or PumpResume device event, oldest first, over the spans the
-    /// batch read.
+    /// span for each treatment PumpSuspend or PumpResume device event, and each stored one folded again after
+    /// them, oldest first, over the spans the batch read.
     /// </summary>
     /// <remarks>
-    /// A suspend opens a span keyed to it, which the store ends at the next suspension after it and
+    /// <para>A suspend opens a span keyed to it, which the store ends at the next suspension after it and
     /// which ends every open suspension before it; a suspend whose span a resume has already ended does
     /// not open it again. A resume ends every open suspension that started at or before it, newest first, at the
     /// end <see cref="PumpModeSpanClock.EndAt"/> gives. One where a suspension already ends was folded before,
     /// and ends only the open suspensions <see cref="PumpModeSpanClock.ReachedAgain"/> reaches. Either ends an open
     /// suspension that starts after it only as that rule says. The store ends no span at one ended at its own start,
     /// so a suspension the store ended there, or would end there on this batch's insert, ends at the next suspension
-    /// that ends something, or stays open to the resume.
+    /// that ends something, or stays open to the resume.</para>
+    /// <para>An event dated before stored ones is late: the stored event after it is folded again
+    /// (<see cref="StoredSuspensions"/>), so a stored resume ends a late suspend before it. A stored suspend
+    /// whose span is stored is not opened again. A late resume that ends nothing and was not folded before ends a
+    /// suspension it is dated inside at <see cref="PumpModeSpanClock.CutEnd"/>, when a stored record gave that
+    /// suspension its end: the store at a later suspension, or a stored resume. Any other end, as one set by hand,
+    /// is kept. A stored event folded again warns of nothing.</para>
     /// </remarks>
     /// <param name="events">The batch's suspend and resume events.</param>
+    /// <param name="stored">The stored events read around the batch.</param>
     /// <param name="arrivals">When the server stored each event's device event, by treatment index.</param>
     /// <param name="spans">The batch's spans.</param>
     /// <param name="sources">The treatment each span opened or changed belongs to.</param>
     private void FoldPumpSuspensions(
         List<(BatchTreatment Treatment, DeviceEventType Type)> events,
+        StoredSuspensions stored,
         IReadOnlyDictionary<int, DateTime> arrivals,
         SpanState spans,
         Dictionary<StateSpan, BatchTreatment> sources)
@@ -2288,12 +2375,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 category, open.State, open.StartTimestamp, category, s.State, s.StartTimestamp, EndOf(s)))
             .MinBy(s => s.StartTimestamp)?.StartTimestamp;
 
-        void End(StateSpan span, DateTime end, BatchTreatment batched)
+        void End(StateSpan span, DateTime end, BatchTreatment owner)
         {
             span.EndTimestamp = end;
             storeEnds.Remove(span);
             spans.Change(span);
-            sources.TryAdd(span, batched);
+            sources.TryAdd(span, owner);
             if (!StateSpanSuccessionRule.EndsNothing(category, span.StartTimestamp, end))
                 return;
             PumpModeSpanClock.Release(pumpModes, suspended, end);
@@ -2301,18 +2388,24 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 storeEnds[cut] = StoreEnd(cut);
         }
 
-        void EndOvertaken(PumpModeSpanClock.Transition transition, BatchTreatment batched)
+        void EndOvertaken(PumpModeSpanClock.Transition transition, BatchTreatment owner)
         {
             DateTime? Overtaken(StateSpan s) => PumpModeSpanClock.OvertakenEnd(s, transition);
             foreach (var open in PumpModeSpanClock.OpenAfterRelease(pumpModes, PumpModeLines.IsSuspension, Overtaken, EndOf))
             {
                 if (Overtaken(open) is { } end)
-                    End(open, end, batched);
+                    End(open, end, owner);
             }
         }
 
-        foreach (var (batched, type) in events.OrderBy(e => e.Treatment.Treatment.Mills).ThenBy(e => e.Treatment.Index))
+        bool EndedByARecord(StateSpan span) =>
+            span.SupersededById is not null || stored.Resumes.Any(resume => resume.Ended(span));
+
+        var folds = events.Select(e => (e.Treatment, e.Type, Follows: (BatchTreatment?)null))
+            .Concat(stored.Successors.Select(s => (s.Treatment, s.Type, Follows: (BatchTreatment?)s.Follows)));
+        foreach (var (batched, type, follows) in folds.OrderBy(e => e.Treatment.Treatment.Mills).ThenBy(e => e.Treatment.Index))
         {
+            var owner = follows ?? batched;
             var treatment = batched.Treatment;
             var transition = TransitionOf(batched, arrivals);
             var at = transition.At;
@@ -2320,10 +2413,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             {
                 var key = PumpSuspensionSpanKeys.OfTreatment(treatment.Id!);
                 var keyed = pumpModes.FirstOrDefault(s => s.OriginalId == key);
-                if (keyed is not null && EndOf(keyed) is not null)
+                if (keyed is not null && (follows is not null || EndOf(keyed) is not null))
                     continue;
 
-                EndOvertaken(transition, batched);
+                EndOvertaken(transition, owner);
 
                 var span = new StateSpan
                 {
@@ -2344,21 +2437,33 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 }
 
                 spans.Open(span);
-                sources[span] = batched;
+                sources[span] = owner;
                 continue;
             }
 
             var endedHere = PumpModeSpanClock.LatestEnded(pumpModes, PumpModeLines.IsSuspension, transition, _ => null);
             if (endedHere is null)
-                EndOvertaken(transition, batched);
+                EndOvertaken(transition, owner);
+            // A suspension the store is yet to end at a later one is open at a resume before that.
+            bool OpenAt(StateSpan s) => EndOf(s) is not { } end || (storeEnds.ContainsKey(s) && end > at);
             StateSpan? Closable() => pumpModes
-                .Where(s => PumpModeLines.IsSuspension(s.State) && EndOf(s) == null && s.StartTimestamp <= at
+                .Where(s => PumpModeLines.IsSuspension(s.State) && OpenAt(s) && s.StartTimestamp <= at
                     && PumpModeSpanClock.ReachedAgain(s, at, endedHere) && PumpModeSpanClock.EndAt(s, transition) is not null)
                 .MaxBy(s => s.StartTimestamp);
             var closable = Closable();
             if (closable is null)
             {
                 if (endedHere is not null)
+                    continue;
+
+                var cut = pumpModes
+                    .Where(s => PumpModeLines.IsSuspension(s.State) && EndedByARecord(s))
+                    .Select(s => (Span: s, End: PumpModeSpanClock.CutEnd(s, transition)))
+                    .Where(c => c.End is not null)
+                    .ToList();
+                foreach (var (span, end) in cut)
+                    End(span, end!.Value, owner);
+                if (cut.Count > 0 || follows is not null)
                     continue;
 
                 Logger.LogWarning(
@@ -2370,7 +2475,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             // One that ends where it starts ends nothing, so a suspension the store ended at it is open again,
             // and suspensions that start at one instant are all open, since none follows another.
             for (; closable is not null; closable = Closable())
-                End(closable, PumpModeSpanClock.EndAt(closable, transition)!.Value, batched);
+                End(closable, PumpModeSpanClock.EndAt(closable, transition)!.Value, owner);
         }
     }
 
