@@ -58840,3 +58840,11 @@ msgstr "Personal high"
 #: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
 msgid "Personal target range"
 msgstr "Personal target range"
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "This channel does not send, so it does not get the first alert."
+msgstr "This channel does not send, so it does not get the first alert."
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "No level 0 channel sends, so the first alert goes to the next level that has a channel that sends."
+msgstr "No level 0 channel sends, so the first alert goes to the next level that has a channel that sends."
