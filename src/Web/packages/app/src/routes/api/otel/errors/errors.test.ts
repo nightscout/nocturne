@@ -15,9 +15,9 @@ vi.mock("@opentelemetry/api", () => ({
 const { POST } = await import("./+server");
 
 function post(request: Request) {
-  return (POST as unknown as (event: { request: Request }) => Promise<Response>)(
-    { request },
-  );
+  return (
+    POST as unknown as (event: { request: Request }) => Promise<Response>
+  )({ request });
 }
 
 const URL_UNDER_TEST = "https://acme.nocturne.run/api/otel/errors";
@@ -59,7 +59,7 @@ function chunkedRequest(payload: string): Request {
 const REPORT = {
   message: "boom",
   stack: "at foo",
-  url: "https://acme.nocturne.run/dashboard",
+  route: "/(authenticated)/dashboard",
   errorId: "8ba6dd4d-5f0d-4a0d-9a58-6a4e4bd2c111",
 };
 
@@ -111,7 +111,9 @@ describe("POST /api/otel/errors", () => {
   });
 
   it("accepts a report whose Content-Length is unparseable", async () => {
-    const response = await post(request(JSON.stringify(REPORT), "not-a-number"));
+    const response = await post(
+      request(JSON.stringify(REPORT), "not-a-number")
+    );
 
     expect(response.status).toBe(204);
     expect(startSpan).toHaveBeenCalledTimes(1);
@@ -121,16 +123,16 @@ describe("POST /api/otel/errors", () => {
     // Anonymous and internet-reachable: a caller-supplied number where a string is
     // declared must not throw inside the handler.
     const response = await post(
-      request(JSON.stringify({ ...REPORT, message: 1, stack: { a: 1 }, url: [] })),
+      request(
+        JSON.stringify({ ...REPORT, message: 1, stack: { a: 1 }, route: [] })
+      )
     );
 
     expect(response.status).toBe(204);
     expect(startSpan).toHaveBeenCalledTimes(1);
   });
 
-  it("clamps url the same way message and stack are clamped", async () => {
-    // Each field is over the 4096 clamp while the whole body stays under the
-    // 16 KB cap.
+  it("clamps a route id the same way message and stack are clamped", async () => {
     const long = "y".repeat(5000);
     const response = await post(
       request(
@@ -138,16 +140,86 @@ describe("POST /api/otel/errors", () => {
           ...REPORT,
           message: long,
           stack: long,
-          url: `https://acme.nocturne.run/?q=${long}`,
-        }),
-      ),
+          route: `/${long}`,
+        })
+      )
     );
 
     expect(response.status).toBe(204);
     const attributes = startSpan.mock.calls[0][1].attributes;
     expect(attributes["error.message"]).toHaveLength(4096);
     expect(attributes["error.stack"]).toHaveLength(4096);
-    expect(attributes["error.url"]).toHaveLength(4096);
+    expect(attributes["error.route"]).toHaveLength(256);
+  });
+
+  it("records the route id of a report", async () => {
+    await post(
+      request(
+        JSON.stringify({ ...REPORT, route: "/(unauthenticated)/clock/[id]" })
+      )
+    );
+
+    expect(startSpan.mock.calls[0][1].attributes["error.route"]).toBe(
+      "/(unauthenticated)/clock/[id]"
+    );
+  });
+
+  it("stores a route only when it is made of route id characters", async () => {
+    const stored = async (route: string) => {
+      startSpan.mockClear();
+      await post(request(JSON.stringify({ ...REPORT, route })));
+      return startSpan.mock.calls[0][1].attributes["error.route"];
+    };
+
+    expect(await stored("/(authenticated)/settings/[[tab=name]]/a_b-c.d")).toBe(
+      "/(authenticated)/settings/[[tab=name]]/a_b-c.d"
+    );
+    expect(await stored("/clock/8f14e45f-ceea-4a7a-9d6b-7f3b2f0c1a11")).toBe(
+      "/clock/8f14e45f-ceea-4a7a-9d6b-7f3b2f0c1a11"
+    );
+    for (const refused of [
+      "/clock/abc?token=x",
+      "/clock/%66ace",
+      "/clock/a:b",
+      "/clock/a b",
+      "clock/abc",
+      "https://acme.nocturne.run/clock/abc",
+    ]) {
+      expect(await stored(refused), refused).toBe("");
+    }
+  });
+
+  it("stores no URL an old client sends, nor a route that is not a route id", async () => {
+    const { route: _route, ...withoutRoute } = REPORT;
+    await post(
+      request(
+        JSON.stringify({
+          ...withoutRoute,
+          url: "https://acme.nocturne.run/clock/face-secret-1?token=abc&code=def",
+        })
+      )
+    );
+    await post(
+      request(
+        JSON.stringify({
+          ...REPORT,
+          route: "https://acme.nocturne.run/clock/face-secret-1",
+        })
+      )
+    );
+    await post(
+      request(
+        JSON.stringify({ ...REPORT, route: "/clock/face-secret-1?token=abc" })
+      )
+    );
+
+    expect(startSpan).toHaveBeenCalledTimes(3);
+    for (const [, options] of startSpan.mock.calls) {
+      expect(JSON.stringify(options.attributes)).not.toContain("face-secret-1");
+      expect(JSON.stringify(options.attributes)).not.toContain("token=abc");
+      expect(options.attributes["error.route"]).toBe("");
+      expect(options.attributes).not.toHaveProperty("error.url");
+    }
   });
 
   it("rejects invalid JSON", async () => {
@@ -165,7 +237,8 @@ describe("POST /api/otel/errors", () => {
   });
 
   describe("Content-Security-Policy reports", () => {
-    const attributes = (): Record<string, string> => startSpan.mock.calls[0][1].attributes;
+    const attributes = (): Record<string, string> =>
+      startSpan.mock.calls[0][1].attributes;
 
     function cspRequest(report: Record<string, unknown>): Request {
       return new Request(URL_UNDER_TEST, {
@@ -186,7 +259,7 @@ describe("POST /api/otel/errors", () => {
           "violated-directive": "script-src-elem",
           "effective-directive": "script-src-elem",
           "original-policy": "script-src 'self'",
-        }),
+        })
       );
 
       expect(response.status).toBe(204);
@@ -206,7 +279,7 @@ describe("POST /api/otel/errors", () => {
           "blocked-uri": "https://tok3n.share.nocturne.run/assets/x.js",
           "violated-directive": "script-src-elem",
           "effective-directive": "script-src-elem",
-        }),
+        })
       );
 
       expect(JSON.stringify(attributes())).not.toContain("tok3n");
@@ -220,7 +293,7 @@ describe("POST /api/otel/errors", () => {
           "blocked-uri": "https://acme.nocturne.run/guest/ABCD",
           "violated-directive": "script-src-elem",
           "effective-directive": "script-src-elem",
-        }),
+        })
       );
 
       expect(JSON.stringify(attributes())).not.toContain("ABCD");
@@ -232,41 +305,56 @@ describe("POST /api/otel/errors", () => {
         cspRequest({
           "document-uri": "https://acme.nocturne.run/",
           "blocked-uri": "wss://other.share.nocturne.run/hub?token=x",
-        }),
+        })
       );
       await post(
         cspRequest({
           "document-uri": "https://acme.nocturne.run/",
           "blocked-uri": "https://evil.test/x.js?session=secret",
-        }),
+        })
       );
 
-      expect(startSpan.mock.calls[0][1].attributes["csp.blocked_uri"]).toBe("[share-host]");
-      expect(startSpan.mock.calls[1][1].attributes["csp.blocked_uri"]).toBe("https://evil.test");
+      expect(startSpan.mock.calls[0][1].attributes["csp.blocked_uri"]).toBe(
+        "[share-host]"
+      );
+      expect(startSpan.mock.calls[1][1].attributes["csp.blocked_uri"]).toBe(
+        "https://evil.test"
+      );
     });
 
     it("keeps a blocked scheme keyword when the document URI cannot be parsed", async () => {
-      await post(cspRequest({ "document-uri": "not a url with spaces", "blocked-uri": "data" }));
+      await post(
+        cspRequest({
+          "document-uri": "not a url with spaces",
+          "blocked-uri": "data",
+        })
+      );
 
       expect(attributes()["csp.blocked_uri"]).toBe("data");
     });
 
     it("clamps every reported field", async () => {
       const long = "z".repeat(5000);
-      await post(cspRequest({ "violated-directive": long, "effective-directive": long }));
+      await post(
+        cspRequest({ "violated-directive": long, "effective-directive": long })
+      );
 
       expect(attributes()["csp.violated_directive"]).toHaveLength(4096);
       expect(attributes()["csp.effective_directive"]).toHaveLength(4096);
     });
 
     it("does not 500 on a malformed report and records nothing", async () => {
-      for (const body of [{ "csp-report": "nope" }, { "csp-report": null }, { "csp-report": [1] }]) {
+      for (const body of [
+        { "csp-report": "nope" },
+        { "csp-report": null },
+        { "csp-report": [1] },
+      ]) {
         const response = await post(
           new Request(URL_UNDER_TEST, {
             method: "POST",
             headers: { "Content-Type": "application/csp-report" },
             body: JSON.stringify(body),
-          }),
+          })
         );
         expect(response.status).toBe(204);
       }
@@ -279,7 +367,7 @@ describe("POST /api/otel/errors", () => {
           method: "POST",
           headers: { "Content-Type": "application/csp-report" },
           body: "{not json",
-        }),
+        })
       );
       expect(response.status).toBe(400);
     });

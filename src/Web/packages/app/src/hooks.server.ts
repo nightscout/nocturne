@@ -30,7 +30,7 @@ import {
 import { isWrappedHost } from "#lib/wrapped-host.js";
 import { WRAPPED_HOST_ATTRIBUTE } from "#lib/wrapped-host-document.js";
 import { wrappedHostAllows } from "#lib/server/wrapped-host-gate.js";
-import { redactWrappedUrl } from "#lib/server/telemetry-redaction.js";
+import { redactCapabilityUrl } from "#lib/server/telemetry-redaction.js";
 
 import {
   STATIC_ASSET_PREFIXES,
@@ -584,9 +584,10 @@ const resetBitsId: Handle = ({ event, resolve }) =>
  * client each have to stay credential-free there (see authHandle), and three separate readings
  * of the same host are three chances to drift.
  *
- * It also drains the raw Set-Cookie sink on the way out; see propagateAuthCookies. The wrapped host
- * sets no cookie at all, so there every cookie is dropped instead. And it takes the token of a
- * public year-in-review link out of SvelteKit's root trace span (see telemetry-redaction).
+ * It also drains the raw Set-Cookie sink on the way out; see
+ * propagateAuthCookies. The wrapped host sets no cookie at all, so there every
+ * cookie is dropped instead. And it takes the credential of a capability link
+ * out of SvelteKit's root trace span (see telemetry-redaction).
  */
 const requestContextHandle: Handle = async ({ event, resolve }) => {
   const host = getOriginalHost(event.request);
@@ -595,7 +596,7 @@ const requestContextHandle: Handle = async ({ event, resolve }) => {
   event.locals.isAnonymousHost = event.locals.isShareHost || event.locals.isWrappedHost;
   event.locals.rawSetCookies = [];
   event.locals.signInAddress = () => signInAddressForRequest(event);
-  const tracedUrl = redactWrappedUrl(event.url.href);
+  const tracedUrl = redactCapabilityUrl(event.url.href);
   if (tracedUrl !== undefined) event.tracing?.root?.setAttribute("http.url", tracedUrl);
 
   const response = await resolve(event);

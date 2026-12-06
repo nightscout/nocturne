@@ -250,6 +250,40 @@ public partial class CredentialPathRedactionTests : IClassFixture<CredentialPath
         span.AllText.Should().NotContain(text => text.Contains(token));
     }
 
+    [Theory]
+    [InlineData("/api/v4/clockfaces/8f14e45f-ceea-4a7a-9d6b-7f3b2f0c1a11", "/api/v4/clockfaces/{id}")]
+    [InlineData("/api/v4/clockfaces/8f14e45f-ceea-4a7a-9d6b-7f3b2f0c1a11/glucose", "/api/v4/clockfaces/{id}/glucose")]
+    public void ConstrainedRouteParameter_IsRedactedByItsName(string input, string expected)
+    {
+        var redactor = _factory.Services.GetRequiredService<CredentialPathRedactor>();
+
+        redactor.TryRedact(input, out var redacted).Should().BeTrue();
+        redacted.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("/api/v2//authorization/request/sample", "/api/v2//authorization/request/{accessToken}")]
+    [InlineData("/api/v2/authorization/request//sample", "/api/v2/authorization/request//{accessToken}")]
+    [InlineData("//api/v2/authorization/request/sample", "//api/v2/authorization/request/{accessToken}")]
+    [InlineData("/api/v2/authorization/request/sample//", "/api/v2/authorization/request/{accessToken}//")]
+    [InlineData("/api//v4///member-invites//sample//info?token=abc", "/api//v4///member-invites//{token}//info?token={token}")]
+    public void DoubledSlash_KeepsThePathAsWrittenApartFromTheCredential(string input, string expected)
+    {
+        var redactor = _factory.Services.GetRequiredService<CredentialPathRedactor>();
+
+        redactor.TryRedact(input, out var redacted).Should().BeTrue();
+        redacted.Should().Be(expected);
+        redactor.CarriesCredentialRoute(input).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("/api/v2/authorization//other/sample")]
+    [InlineData("/api/v2//authorization/request/sample/extra")]
+    public void DoubledSlash_LeavesAPathOfNoCredentialRouteAlone(string input)
+    {
+        _factory.Services.GetRequiredService<CredentialPathRedactor>().TryRedact(input, out _).Should().BeFalse();
+    }
+
     /// <summary>
     /// Scans every route, not only controller actions: <see cref="CredentialPathRedactor"/> reads
     /// <see cref="CredentialRouteValueAttribute"/> from controller actions alone, so a credential
