@@ -19,7 +19,8 @@ public class MigrationImportSourceTests
         await using var provider = BuildProvider(
             Serving("entries", """
                 [{"type":"sgv","sgv":100,"date":1770000000000,"created_at":"2026-02-02T02:40:00Z"},
-                 {"type":"sgv","sgv":110,"date":1770000060000,"created_at":"2026-02-02T02:41:00Z","data_source":"dexcom-connector"}]
+                 {"type":"sgv","sgv":110,"date":1770000060000,"created_at":"2026-02-02T02:41:00Z","data_source":"dexcom-connector"},
+                 {"type":"sgv","sgv":120,"date":1770000120000,"created_at":"2026-02-02T02:42:00Z","data_source":""}]
                 """),
             entryOutcome: page =>
             {
@@ -30,7 +31,7 @@ public class MigrationImportSourceTests
         await RunAsync(provider, "entries");
 
         pages.Select(e => e.DataSource).Should().BeEquivalentTo(
-            [DataSources.NightscoutApiImport, DataSources.DexcomConnector]);
+            [DataSources.NightscoutApiImport, DataSources.DexcomConnector, DataSources.NightscoutApiImport]);
     }
 
     [Fact]
@@ -40,7 +41,8 @@ public class MigrationImportSourceTests
         await using var provider = BuildProvider(
             Serving("treatments", """
                 [{"eventType":"Correction Bolus","insulin":1.5,"created_at":"2026-02-02T02:40:00Z"},
-                 {"eventType":"Correction Bolus","insulin":2,"created_at":"2026-02-02T02:41:00Z","data_source":"glooko-connector"}]
+                 {"eventType":"Correction Bolus","insulin":2,"created_at":"2026-02-02T02:41:00Z","data_source":"glooko-connector"},
+                 {"eventType":"Correction Bolus","insulin":3,"created_at":"2026-02-02T02:42:00Z","data_source":""}]
                 """),
             treatmentOutcome: page =>
             {
@@ -51,7 +53,7 @@ public class MigrationImportSourceTests
         await RunAsync(provider, "treatments");
 
         pages.Select(t => t.DataSource).Should().BeEquivalentTo(
-            [DataSources.NightscoutApiImport, DataSources.GlookoConnector]);
+            [DataSources.NightscoutApiImport, DataSources.GlookoConnector, DataSources.NightscoutApiImport]);
     }
 
     [Fact]

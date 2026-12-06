@@ -174,6 +174,13 @@ public static class DataSources
     public const string TidepoolImport = "tidepool-import";
 
     /// <summary>
+    /// Sources that name a whole Nightscout site, not one uploader: Careportal entries and every
+    /// uploader's records arrive under one value.
+    /// </summary>
+    public static readonly IReadOnlySet<string> NamesNoSingleUploader =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { MongoDbImport, NightscoutApiImport };
+
+    /// <summary>
     /// Data imported from an unknown or unspecified source.
     /// Used as a fallback when the source cannot be determined.
     /// </summary>
