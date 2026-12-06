@@ -211,6 +211,15 @@ public class PropertiesDDataLoadingTests
             _time,
             NullLogger<Nocturne.API.Services.Legacy.DDataService>.Instance);
 
+    private static IBasalRateResolver ScheduledBasal()
+    {
+        var rates = new Mock<IBasalRateResolver>();
+        rates
+            .Setup(r => r.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1.0);
+        return rates.Object;
+    }
+
     private PropertiesService Properties(IDDataService ddata) =>
         new(
             ddata,
@@ -219,6 +228,7 @@ public class PropertiesDDataLoadingTests
             new Ar2Service(NullLogger<Ar2Service>.Instance),
             _deviceAge.Object,
             _therapySettings.Object,
+            ScheduledBasal(),
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             _time,

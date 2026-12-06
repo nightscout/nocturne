@@ -4,10 +4,10 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.API.Services.BolusWizard;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Glucose;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
@@ -163,13 +163,12 @@ public class PebbleController : ControllerBase
                     // IOB) bwp and bwpo are left out, where v15.0.9 writes "0" for both from the
                     // errored preview; no therapy value is invented. The estimate is computed in mg/dL,
                     // where v15.0.9 computes it in the site's units, so on an mmol site it can differ in
-                    // the last digit. bwpo in mmol uses the core conversion factor, as sgv and bgdelta do, where
-                    // v15.0.9's units.mgdlToMMOL uses 18.01559 and rounds half up.
+                    // the last digit.
                     if (bwp is { Errors: null or { Count: 0 } })
                     {
                         bg.Bwp = bwp.BolusEstimateDisplay;
                         bg.Bwpo = useMmol
-                            ? ScaledRounding.Round(bwp.Outcome / GlucoseConstants.MgdlPerMmol, 1, MidpointRounding.AwayFromZero)
+                            ? LegacyMmol.FromMgdl(bwp.Outcome)
                             : bwp.OutcomeDisplay;
                     }
                 }
@@ -245,11 +244,10 @@ public class PebbleController : ControllerBase
     {
         try
         {
-            var newest = await _uploaderSnapshots.GetAsync(
-                from: _time.GetUtcNow().UtcDateTime - UploaderWindow, to: null, device: null, source: null,
-                limit: 1, offset: 0, descending: true, ct: cancellationToken
+            var newest = await _uploaderSnapshots.GetLatestWithUploaderBlockAsync(
+                _time.GetUtcNow().UtcDateTime - UploaderWindow, cancellationToken
             );
-            return newest.FirstOrDefault()?.Battery is > 0 and var battery
+            return newest?.Battery is > 0 and var battery
                 ? battery.ToString(CultureInfo.InvariantCulture)
                 : null;
         }
@@ -272,7 +270,7 @@ public class PebbleController : ControllerBase
     {
         if (useMmol)
         {
-            return (mgdl / GlucoseConstants.MgdlPerMmol).ToString("F1", CultureInfo.InvariantCulture);
+            return LegacyMmol.FormatMgdl(mgdl);
         }
         return mgdl.ToString("F0", CultureInfo.InvariantCulture);
     }

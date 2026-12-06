@@ -121,8 +121,8 @@ public class DeviceStatus : ProcessableDocumentBase
         {
             if (value.HasValue)
             {
-                Uploader ??= new UploaderStatus();
-                Uploader.Battery = value;
+                _uploader ??= new UploaderStatus();
+                _uploader.Battery = value;
             }
         }
     }
@@ -142,7 +142,24 @@ public class DeviceStatus : ProcessableDocumentBase
     public bool? IsCharging { get; set; }
 
     [JsonPropertyName("uploader")]
-    public UploaderStatus? Uploader { get; set; }
+    public UploaderStatus? Uploader
+    {
+        get => _uploader;
+        set
+        {
+            _uploader = value;
+            HasUploaderKey = true;
+        }
+    }
+
+    private UploaderStatus? _uploader;
+
+    /// <summary>
+    /// Whether the status was given an <c>uploader</c> key, as opposed to only the top-level
+    /// <c>uploaderBattery</c>, which also fills <see cref="Uploader"/>.
+    /// </summary>
+    [JsonIgnore]
+    public bool HasUploaderKey { get; private set; }
 
     [JsonPropertyName("pump")]
     public PumpStatus? Pump { get; set; }
