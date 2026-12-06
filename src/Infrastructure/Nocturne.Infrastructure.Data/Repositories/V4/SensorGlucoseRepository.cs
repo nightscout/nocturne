@@ -278,6 +278,18 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     }
 
     /// <inheritdoc />
+    public async Task<IEnumerable<SensorGlucose>> GetTrustedAsync(
+        DateTime? from, DateTime? to, int limit, int offset, bool descending, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var entities = await BuildReadQuery(ctx, from, to, device: null, source: null, limit, offset,
+                descending, afterTimestamp: null, afterId: null, patientDeviceId: null, GlucoseStreams.All,
+                narrow: query => query.Trusted())
+            .ToListAsync(ct);
+        return entities.Select(SensorGlucoseMapper.ToDomainModel);
+    }
+
+    /// <inheritdoc />
     public async Task<int> CountAsync(
         DateTime? from, DateTime? to, string? device, string? source, Guid? patientDeviceId,
         GlucoseStreams streams = GlucoseStreams.All, CancellationToken ct = default)

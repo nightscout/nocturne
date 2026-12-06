@@ -134,7 +134,13 @@ describe("mergeChartData", () => {
 });
 
 describe("readings the sensor marked invalid", () => {
-  const reading = (iso: string, sgv: number) => ({ time: new Date(iso), sgv, color: "" });
+  const reading = (iso: string, sgv: number) => ({
+    time: new Date(iso),
+    sgv,
+    direction: undefined,
+    dataSource: undefined,
+    color: "",
+  });
 
   it("keeps them from both halves of a merge", () => {
     const merged = mergeChartData(
