@@ -256,6 +256,19 @@ public class Entry : ProcessableDocumentBase
     [JsonPropertyName("rssi")]
     public int? Rssi { get; set; }
 
+    /// <summary>
+    /// The sensor's verdict on the reading, as an uploader that knows <see cref="V4.SensorGlucose.Quality"/> sends it.
+    /// Not a Nightscout field; an <c>sgv</c> carries it like any other key.
+    /// </summary>
+    [JsonPropertyName("quality")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
+    public string? Quality { get; set; }
+
+    /// <summary>The vendor's raw state behind <see cref="Quality"/>.</summary>
+    [JsonPropertyName("sensorStatus")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
+    public string? SensorStatus { get; set; }
+
     [JsonPropertyName("slope")]
     public double? Slope { get; set; }
 

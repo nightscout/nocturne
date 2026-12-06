@@ -30,6 +30,7 @@ public static class EntryProjection
         entry.Unfiltered = sg.Unfiltered;
         entry.Delta = sg.Delta;
         entry.Rssi = sg.Rssi;
+        SensorGlucoseWireFields.Restore(entry, sg);
         return entry;
     }
 

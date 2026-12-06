@@ -575,6 +575,73 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
     }
 
     [Fact]
+    public async Task PostThenRead_FlaggedSgv_ServesQualityAndSensorStatusAsSentOnEveryRead()
+    {
+        var payload = new
+        {
+            date = 1768563315863L,
+            device = "xDrip-DexcomG7",
+            sgv = 100,
+            type = "sgv",
+            quality = "uncertain",
+            sensorStatus = "G7:info14",
+        };
+
+        var posted = await PostJsonAsync("/api/v1/entries", payload);
+        posted.EnsureSuccessStatusCode();
+        using var body = JsonDocument.Parse(await posted.Content.ReadAsStringAsync());
+        var id = body.RootElement[0].GetProperty("_id").GetString();
+
+        var reads = new[]
+        {
+            Single(await Client.GetStringAsync($"/api/v1/entries/{id}")),
+            Single(await Client.GetStringAsync("/api/v1/entries")),
+            Single(await Client.GetStringAsync("/api/v1/entries/current")),
+            JsonNode.Parse(await Client.GetStringAsync("/api/v3/entries"))!["result"]!.AsArray().Single()!,
+            JsonNode.Parse(await Client.GetStringAsync($"/api/v3/entries/{id}"))!["result"]!,
+        };
+
+        reads.Should().AllSatisfy(read =>
+        {
+            read["quality"]!.GetValue<string>().Should().Be("uncertain");
+            read["sensorStatus"]!.GetValue<string>().Should().Be("G7:info14");
+        });
+
+        static JsonNode Single(string json) => JsonNode.Parse(json)!.AsArray().Single()!;
+    }
+
+    [Fact]
+    public async Task PostEntries_QualityAndSensorStatusSentAsNumbers_StoresTheReading()
+    {
+        var posted = await PostJsonAsync("/api/v1/entries", new { date = 1768563315863L, sgv = 100, type = "sgv", quality = 1, sensorStatus = 2 });
+
+        posted.EnsureSuccessStatusCode();
+        var read = JsonNode.Parse(await Client.GetStringAsync("/api/v1/entries"))!.AsArray().Single()!;
+        read["sgv"]!.GetValue<double>().Should().Be(100);
+        read["quality"]!.GetValue<string>().Should().Be("1");
+        read["sensorStatus"]!.GetValue<string>().Should().Be("2");
+    }
+
+    [Fact]
+    public async Task PostEntries_QualityAndSensorStatusSentAsObjectAndArray_StoresTheReading()
+    {
+        var posted = await PostJsonAsync("/api/v1/entries", new
+        {
+            date = 1768563315863L,
+            sgv = 100,
+            type = "sgv",
+            quality = new { code = 2 },
+            sensorStatus = new[] { "warmup" },
+        });
+
+        posted.EnsureSuccessStatusCode();
+        var read = JsonNode.Parse(await Client.GetStringAsync("/api/v1/entries"))!.AsArray().Single()!;
+        read["sgv"]!.GetValue<double>().Should().Be(100);
+        read["quality"].Should().BeNull();
+        read["sensorStatus"].Should().BeNull();
+    }
+
+    [Fact]
     public async Task PostEntries_Batch_ReturnsCreatedResponseShape()
     {
         var payload = new[]

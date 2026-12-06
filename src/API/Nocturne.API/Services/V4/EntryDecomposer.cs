@@ -596,9 +596,11 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             Unfiltered = entry.Unfiltered,
             Delta = entry.Delta,
             Rssi = entry.Rssi,
+            Quality = SensorGlucoseWireFields.ParseQuality(entry.Quality),
+            SensorStatus = SensorGlucoseWireFields.FitSensorStatus(entry.SensorStatus),
             Device = entry.Device,
             App = entry.App,
-            AdditionalProperties = EntryUploadedFields.Keep(entry),
+            AdditionalProperties = SensorGlucoseWireFields.Keep(entry, EntryUploadedFields.Keep(entry)),
             DataSource = entry.DataSource,
             UtcOffset = entry.UtcOffset,
             CorrelationId = correlationId
