@@ -647,8 +647,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             && IsReportedEvidence(echoedEvidence))
             return (origin, reported);
 
-        if (treatment.BolusType is "PUMP_SUSPEND" or "EMULATED_PUMP_SUSPEND")
-            return (V4Models.TempBasalOrigin.Suspended, reported);
+        if (AapsTempBasalType.OriginOf(treatment.BolusType) is { } typed)
+            return (typed, reported);
 
         return (V4Models.TempBasalOriginProvenance.UploaderDefault(treatment.EnteredBy, UploadedAppFields.AppOf(treatment)),
             V4Models.TempBasalOriginEvidence.Uploader);

@@ -60,7 +60,7 @@ public static class WrappedInsulin
 
             var rate = temp.Origin == TempBasalOrigin.Suspended ? 0 : temp.Rate;
             if (rate is { } known)
-                delivered.Add(new DeliveredBasalSegment(temp.StartMills, end, known, OriginOf(temp.Origin)));
+                delivered.Add(new DeliveredBasalSegment(temp.StartMills, end, known, temp.Origin.ToDeliveryOrigin()));
             if (temp.ScheduledRate is { } replaced)
                 scheduled.Add(new RateSegment(temp.StartMills, end, replaced));
             if (previous?.EndMills is not { } last || end > last)
@@ -68,15 +68,6 @@ public static class WrappedInsulin
         }
         return new NetInsulinAboveSchedule(delivered, scheduled, doses);
     }
-
-    internal static BasalDeliveryOrigin OriginOf(TempBasalOrigin origin) => origin switch
-    {
-        TempBasalOrigin.Algorithm => BasalDeliveryOrigin.Algorithm,
-        TempBasalOrigin.Manual => BasalDeliveryOrigin.Manual,
-        TempBasalOrigin.Suspended => BasalDeliveryOrigin.Suspended,
-        TempBasalOrigin.Scheduled => BasalDeliveryOrigin.Scheduled,
-        _ => BasalDeliveryOrigin.Inferred,
-    };
 }
 
 /// <summary>
