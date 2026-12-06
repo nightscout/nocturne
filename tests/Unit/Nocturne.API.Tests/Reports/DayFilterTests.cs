@@ -181,6 +181,22 @@ public class DayFilterTests
         dates.Should().Equal(ActivityDay.ToString("yyyy-MM-dd"));
     }
 
+    [Theory]
+    [InlineData("""{ "kind": "carbs", "minCarbs": 1500 }""", "treatments")]
+    [InlineData("""{ "kind": "low" }""", "glucose")]
+    [InlineData("""{ "kind": "low" }""", "state_spans")]
+    public async Task A_daily_summary_audits_what_decided_its_days_even_when_it_keeps_none(string days, string category)
+    {
+        var harness = new RecordDatasetTests.Harness();
+        var (runner, context, log) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead);
+
+        await runner.RunAsync(Spec($$"""
+            { "version": 1, "range": { "hours": 336 }, "panels": [ { "kind": "table", "dataset": { "name": "daily_summary", "days": {{days}} } } ] }
+            """), context, CancellationToken.None);
+
+        log.Datasets.Should().Contain(category);
+    }
+
     [Fact]
     public async Task The_day_by_day_rows_of_days_with_a_low_and_of_every_other_day_add_up_to_every_day()
     {
@@ -218,6 +234,8 @@ public class DayFilterTests
     [InlineData("""{ "kind": "exercise" }""", "state_spans")]
     [InlineData("""{ "kind": "exercise" }""", "exercise_marks")]
     [InlineData("""{ "kind": "carbs", "minCarbs": 400 }""", "treatments")]
+    [InlineData("""{ "kind": "low" }""", "glucose")]
+    [InlineData("""{ "kind": "low" }""", "state_spans")]
     public async Task A_typical_day_audits_what_decided_its_days_even_when_it_keeps_none(string days, string category)
     {
         var harness = new RecordDatasetTests.Harness();
