@@ -60,7 +60,7 @@ public class MigrationImportSourceIntegrationTests : ApiIntegrationTestBase, ICl
     }
 
     [Fact]
-    public async Task An_api_import_stores_its_source_on_entries_and_doses_and_keeps_two_syncIdentifier_twins_apart_or_together()
+    public async Task An_api_import_stores_its_source_on_entries_and_doses_and_stores_two_documents_sharing_a_syncIdentifier_as_one_dose()
     {
         var entries = new JsonArray(Entry());
         var treatments = new JsonArray(
@@ -83,7 +83,6 @@ public class MigrationImportSourceIntegrationTests : ApiIntegrationTestBase, ICl
         (await db.SensorGlucose.Select(s => s.DataSource).ToListAsync()).Should().Equal(DataSources.NightscoutApiImport);
         var boluses = await db.Boluses.Select(b => b.DataSource).ToListAsync();
         boluses.Should().OnlyContain(s => s == DataSources.NightscoutApiImport);
-        Log($"Two treatments sharing a syncIdentifier under different _ids stored {boluses.Count} bolus row(s)");
         boluses.Should().HaveCount(1, "the sync key now exists, so the second document updates the first");
     }
 

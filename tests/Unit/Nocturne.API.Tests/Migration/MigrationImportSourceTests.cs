@@ -57,6 +57,24 @@ public class MigrationImportSourceTests
     }
 
     [Fact]
+    public async Task Activities_without_a_source_are_stamped_and_one_naming_a_source_keeps_it()
+    {
+        var pages = new List<Activity>();
+        await using var provider = BuildProvider(
+            Serving("activity", """
+                [{"name":"Run","created_at":"2026-02-02T02:40:00Z"},
+                 {"name":"Walk","created_at":"2026-02-02T02:41:00Z","data_source":"glooko-connector"},
+                 {"name":"Ride","created_at":"2026-02-02T02:42:00Z","data_source":""}]
+                """),
+            activityPages: pages);
+
+        await RunAsync(provider, "activity");
+
+        pages.Select(a => a.DataSource).Should().BeEquivalentTo(
+            [DataSources.NightscoutApiImport, DataSources.GlookoConnector, DataSources.NightscoutApiImport]);
+    }
+
+    [Fact]
     public async Task Device_statuses_are_imported_under_the_import_source()
     {
         var sources = new List<string?>();
