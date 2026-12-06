@@ -1,4 +1,3 @@
-using System.Globalization;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models.Projections;
@@ -83,7 +82,7 @@ public static class EntryProjection
         {
             Id = ServedId(id, legacyId),
             Mills = mills,
-            DateString = timestamp.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
+            DateString = IsoTimestamp.Format(timestamp),
             Device = device,
             App = app,
             DataSource = dataSource,

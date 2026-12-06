@@ -77,11 +77,11 @@ internal static class DeviceStatusProperties
         {
             if (status["loop"] is not JsonObject loop || Moment(loop["timestamp"]) is not { } moment)
                 continue;
-            loop["moment"] = Iso(moment);
+            loop["moment"] = IsoTimestamp.FromUnixMilliseconds(moment);
 
             if (loop["enacted"] is JsonObject enacted && Moment(enacted["timestamp"]) is { } enactedMoment)
             {
-                enacted["moment"] = Iso(enactedMoment);
+                enacted["moment"] = IsoTimestamp.FromUnixMilliseconds(enactedMoment);
                 if (lastEnacted is null || enactedMoment > lastEnactedMoment)
                     (lastEnacted, lastEnactedMoment) = (enacted, enactedMoment);
             }
@@ -96,7 +96,7 @@ internal static class DeviceStatusProperties
                 && Truthy(loopOverride["timestamp"])
                 && Moment(loopOverride["timestamp"]) is { } overrideMoment)
             {
-                loopOverride["moment"] = Iso(overrideMoment);
+                loopOverride["moment"] = IsoTimestamp.FromUnixMilliseconds(overrideMoment);
                 if (lastOverride is null || overrideMoment > lastOverrideMoment)
                     (lastOverride, lastOverrideMoment) = (loopOverride, overrideMoment);
             }
@@ -110,7 +110,7 @@ internal static class DeviceStatusProperties
             ["lastLoop"] = lastLoop?.DeepClone(),
             ["lastEnacted"] = lastEnacted?.DeepClone(),
             ["lastPredicted"] = lastPredicted?.DeepClone(),
-            ["lastOkMoment"] = lastOkMoment is { } ok ? Iso(ok) : null,
+            ["lastOkMoment"] = lastOkMoment is { } ok ? IsoTimestamp.FromUnixMilliseconds(ok) : null,
         };
         // A status stored before its override object was kept serves only an active override, so an override
         // seen only on an older status may have ended since; serve it only while the newest Loop status still carries it.
@@ -186,7 +186,7 @@ internal static class DeviceStatusProperties
             if (seen["status"] is null || when > deviceMoments[uri])
             {
                 var loopStatus = OpenApsStatus(enactedMoment, notEnactedMoment, suggestedMoment, recent, noWarning: true);
-                loopStatus["when"] = Iso(when);
+                loopStatus["when"] = IsoTimestamp.FromUnixMilliseconds(when);
                 seen["status"] = loopStatus;
                 deviceMoments[uri] = when;
             }
@@ -194,7 +194,7 @@ internal static class DeviceStatusProperties
             if (enactedNode is not null && enactedMoment is { } enacted
                 && (lastEnacted is null || enacted > lastEnacted.Moment))
             {
-                enactedNode["moment"] = Iso(enacted);
+                enactedNode["moment"] = IsoTimestamp.FromUnixMilliseconds(enacted);
                 lastEnacted = new Stamped(enactedNode, enacted);
                 lastPredBgs = PredBgs(enactedNode, enacted, lastPredBgs);
             }
@@ -202,14 +202,14 @@ internal static class DeviceStatusProperties
             if (enactedNode is not null && notEnactedMoment is { } notEnacted
                 && (lastNotEnacted is null || notEnacted > lastNotEnacted.Moment))
             {
-                enactedNode["moment"] = Iso(notEnacted);
+                enactedNode["moment"] = IsoTimestamp.FromUnixMilliseconds(notEnacted);
                 lastNotEnacted = new Stamped(enactedNode, notEnacted);
             }
 
             if (suggestedNode is not null && suggestedMoment is { } suggested
                 && (lastSuggested is null || suggested > lastSuggested.Moment))
             {
-                suggestedNode["moment"] = Iso(suggested);
+                suggestedNode["moment"] = IsoTimestamp.FromUnixMilliseconds(suggested);
                 lastSuggested = new Stamped(suggestedNode, suggested);
                 lastPredBgs = PredBgs(suggestedNode, suggested, lastPredBgs);
             }
@@ -217,13 +217,13 @@ internal static class DeviceStatusProperties
             if (iobNode is not null && iobMoment is { } iob
                 && (lastIob is null || Moment(iobNode["timestamp"]) > lastIob.Moment))
             {
-                iobNode["moment"] = Iso(iob);
+                iobNode["moment"] = IsoTimestamp.FromUnixMilliseconds(iob);
                 lastIob = new Stamped(iobNode, iob);
             }
 
             if (status["mmtune"] is JsonObject mmtune && Moment(mmtune["timestamp"]) is { } tuned)
             {
-                mmtune["moment"] = Iso(tuned);
+                mmtune["moment"] = IsoTimestamp.FromUnixMilliseconds(tuned);
                 if (seen["mmtune"] is not JsonObject known || when > Moment(known["moment"]))
                     seen["mmtune"] = mmtune.DeepClone();
             }
@@ -245,7 +245,7 @@ internal static class DeviceStatusProperties
             : lastEnacted ?? lastSuggested;
         if (lastLoop is not null)
         {
-            result["lastLoopMoment"] = Iso(lastLoop.Moment);
+            result["lastLoopMoment"] = IsoTimestamp.FromUnixMilliseconds(lastLoop.Moment);
             if (lastLoop.Node["eventualBG"] is { } eventualBg)
                 result["lastEventualBG"] = eventualBg.DeepClone();
         }
@@ -266,7 +266,7 @@ internal static class DeviceStatusProperties
         if (command["predBGs"] is not JsonObject predBgs || (last is not null && moment <= last.Moment))
             return last;
 
-        predBgs["moment"] = Iso(moment);
+        predBgs["moment"] = IsoTimestamp.FromUnixMilliseconds(moment);
         return new Stamped(predBgs, moment);
     }
 
@@ -383,7 +383,7 @@ internal static class DeviceStatusProperties
     {
         var field = new JsonObject
         {
-            ["value"] = Iso(clock),
+            ["value"] = IsoTimestamp.FromUnixMilliseconds(clock),
             ["label"] = "Last Clock",
             ["display"] = TimeAgo(clock, now),
             ["level"] = DeviceAgeLevel.None,
@@ -512,10 +512,6 @@ internal static class DeviceStatusProperties
             ? time.ToUnixTimeMilliseconds()
             : null;
     }
-
-    private static string Iso(long mills) =>
-        mills.ToUtcDateTime()
-            .ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
 
     private static bool Truthy(JsonNode? value) =>
         value switch

@@ -97,6 +97,44 @@ public class TreatmentClientIdTests
         TreatmentClientId.NsClientIdOf(served).Should().Be("1764759600123");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_uuid_is_kept_and_served_back(bool readBack)
+    {
+        var uploaded = new Treatment { AdditionalProperties = new() { [TreatmentClientId.UuidField] = "u1" } };
+        var metadata = Kept(uploaded);
+
+        var served = Served(readBack ? AsStored(metadata) : metadata);
+
+        TreatmentClientId.UuidOf(served).Should().Be("u1");
+        TreatmentClientId.UuidOf(new Treatment { AdditionalProperties = TreatmentClientId.ToTreatment(TreatmentClientId.ToRecord(uploaded)) })
+            .Should().Be("u1");
+    }
+
+    [Fact]
+    public void A_replace_that_names_no_uuid_keeps_the_stored_one()
+    {
+        var stored = new Treatment { AdditionalProperties = new() { [TreatmentClientId.UuidField] = "u1" } };
+        var update = Uploaded(ClientId);
+
+        TreatmentClientId.KeepStored(update, stored);
+
+        TreatmentClientId.UuidOf(update).Should().Be("u1");
+    }
+
+    [Fact]
+    public void A_uuid_sent_as_a_string_is_sanitized_as_the_treatments_strings_are()
+    {
+        var treatment = JsonSerializer.Deserialize<Treatment>("""{"eventType":"Note","uuid":"<b>u1</b>"}""")!;
+
+        treatment.GetSanitizableFields().Should().Contain(new KeyValuePair<string, string?>("uuid", "<b>u1</b>"));
+
+        treatment.SetSanitizedField("uuid", "u1");
+
+        TreatmentClientId.UuidOf(treatment).Should().Be("u1");
+    }
+
     [Fact]
     public void A_replace_that_names_no_NSCLIENT_ID_keeps_the_stored_one()
     {

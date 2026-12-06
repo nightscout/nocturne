@@ -228,9 +228,9 @@ public class GlookoProfileMapper
         {
             Id = LegacyIds.Of(mills),
             DefaultProfile = defaultProfile,
-            StartDate = syncTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
+            StartDate = IsoTimestamp.Format(syncTime),
             Mills = mills,
-            CreatedAt = syncTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
+            CreatedAt = IsoTimestamp.Format(syncTime),
             Units = "mg/dL",
             EnteredBy = "Glooko",
             IsExternallyManaged = true,

@@ -1,6 +1,6 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Nocturne.Core.Models;
 
 namespace Nocturne.API.Services.Legacy.Socket;
 
@@ -182,8 +182,7 @@ public sealed class LegacySocketWriteService(
         if (collection == LegacySocketConditions.Treatments && !document.ContainsKey("eventType"))
             document["eventType"] = "<none>";
         if (!document.ContainsKey("created_at"))
-            document["created_at"] = timeProvider.GetUtcNow().UtcDateTime
-                .ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+            document["created_at"] = IsoTimestamp.Format(timeProvider.GetUtcNow().UtcDateTime);
     }
 
     /// <summary>The fields upstream's insert adds to the document it was sent.</summary>

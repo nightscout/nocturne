@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Attributes;
@@ -226,9 +225,7 @@ public class Treatment : ProcessableDocumentBase
                 var mills = ResolveMills();
                 if (mills > 0)
                 {
-                    return DateTimeOffset
-                        .FromUnixTimeMilliseconds(mills)
-                        .ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+                    return IsoTimestamp.Format(DateTimeOffset.FromUnixTimeMilliseconds(mills));
                 }
             }
             return _created_at;

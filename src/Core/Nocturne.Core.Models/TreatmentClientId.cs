@@ -5,11 +5,12 @@ namespace Nocturne.Core.Models;
 /// <summary>
 /// Carries an uploader's own ids for a record between a <see cref="Treatment"/> and the V4 records it
 /// decomposes into: the lowercase <c>id</c> (Trio's CoreData UUID), so the projected treatment still
-/// answers the <c>DELETE /api/v1/treatments?find[id][$eq]=…</c> Trio edits and deletes with, and
-/// NSClient's <c>NSCLIENT_ID</c>, which Nightscout's socket <c>dbAdd</c> finds a re-sent record by.
+/// answers the <c>DELETE /api/v1/treatments?find[id][$eq]=…</c> Trio edits and deletes with,
+/// NSClient's <c>NSCLIENT_ID</c>, which Nightscout's socket <c>dbAdd</c> finds a re-sent record by,
+/// and xDrip+'s <c>uuid</c>; <see cref="TreatmentFallbackKey"/> matches a re-send by each of them.
 /// </summary>
 /// <remarks>
-/// Legacy Nightscout keeps both as plain, non-unique fields, and so must we: neither is an identity
+/// Legacy Nightscout keeps each as a plain, non-unique field, and so must we: none is an identity
 /// (<see cref="Treatment.Id"/>). Trio stamps every carb equivalent of one fat/protein entry with the
 /// same <c>id</c>, so keying the upsert on it would collapse them into one record. The <c>id</c> does
 /// tell client records apart where the identity cannot: see <see cref="IsDifferentRecord"/>.
@@ -20,7 +21,9 @@ public static class TreatmentClientId
 
     public const string NsClientIdField = "NSCLIENT_ID";
 
-    private static readonly string[] Fields = [Field, NsClientIdField];
+    public const string UuidField = "uuid";
+
+    private static readonly string[] Fields = [Field, NsClientIdField, UuidField];
 
     public static Dictionary<string, object?>? ToRecord(Treatment treatment)
     {
@@ -95,6 +98,10 @@ public static class TreatmentClientId
     /// <summary>The <c>NSCLIENT_ID</c> <paramref name="treatment"/> carries, as text whatever its kind, or null.</summary>
     public static string? NsClientIdOf(Treatment treatment) =>
         KeptField.AnyKindAsText(KeptField.Nullable(treatment.AdditionalProperties), NsClientIdField);
+
+    /// <summary>The <c>uuid</c> <paramref name="treatment"/> carries, as text whatever its kind, or null.</summary>
+    public static string? UuidOf(Treatment treatment) =>
+        KeptField.AnyKindAsText(KeptField.Nullable(treatment.AdditionalProperties), UuidField);
 
     private static void Restore(Treatment treatment, Dictionary<string, object>? kept)
     {
