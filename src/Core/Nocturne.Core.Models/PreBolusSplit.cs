@@ -70,9 +70,9 @@ public static class PreBolusSplit
     public static bool Applies(Treatment treatment) => CarbsAt(treatment) is not null;
 
     /// <summary>
-    /// <paramref name="treatment"/> with the carbs the record <see cref="Split(Treatment, Action{Treatment})"/>
-    /// keeps at its own time holds: a copy without them when they become a treatment of their own, else
-    /// the treatment itself.
+    /// <paramref name="treatment"/> as <see cref="Split(Treatment, Action{Treatment})"/> stores the record
+    /// it keeps at the treatment's own time: a copy without carbs when the carbs become a treatment of
+    /// their own, else the treatment itself.
     /// </summary>
     public static Treatment AsBolusStored(Treatment treatment)
     {

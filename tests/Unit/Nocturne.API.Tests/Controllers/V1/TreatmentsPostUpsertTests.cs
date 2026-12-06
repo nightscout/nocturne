@@ -251,7 +251,9 @@ public class TreatmentsPostUpsertTests : IDisposable
     [InlineData(Route.Put, "id")]
     [InlineData(Route.Put, "NSCLIENT_ID")]
     [InlineData(Route.Post, "uuid")]
-    // Different amounts: a same-content write with another client id collapses below the key through the synthetic legacy id (#5143).
+    [InlineData(Route.PostInBatch, "uuid")]
+    [InlineData(Route.Put, "uuid")]
+    // Different amounts: a same-content write with another client id collapses below the key through the synthetic legacy id.
     public async Task A_treatment_with_another_client_id_is_kept_beside_the_stored_one(Route route, string field)
     {
         await SendAsync(Route.Post, Fields(field, "c1", carbs: 20));
