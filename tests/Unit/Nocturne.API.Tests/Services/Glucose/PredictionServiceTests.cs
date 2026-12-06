@@ -21,6 +21,8 @@ public class PredictionServiceTests
 {
     private readonly Mock<IEntryService> _entries = new();
 
+    private const double SetCarbRatio = 12.5;
+
     [Fact]
     public async Task OrefUnavailable_Throws_AndReadsNoGlucose()
     {
@@ -125,6 +127,36 @@ public class PredictionServiceTests
         Assert.Null(service.Profile);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task NoCarbRatio_ThrowsSoThereIsNoForecast(bool hasSettings)
+    {
+        SeedReading();
+        var service = Build(
+            "test", new OrefModels.GlucoseStatus { Glucose = 150 }, therapySettings: SettingsWithDia(hasSettings).Object,
+            carbRatio: Mock.Of<ICarbRatioResolver>());
+
+        var refusal = await Assert.ThrowsAsync<NoCarbRatioSetException>(() => service.GetPredictionsAsync());
+
+        Assert.Equal("No carb ratio is set, so there is no forecast.", refusal.Message);
+
+        Assert.Null(service.Profile);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheCarbRatioSetAtTheAnchor_ReachesOref(bool hasSettings)
+    {
+        SeedReading();
+        var service = Build("test", new OrefModels.GlucoseStatus { Glucose = 150 }, therapySettings: SettingsWithDia(hasSettings).Object);
+
+        await Assert.ThrowsAsync<StopAtIob>(() => service.GetPredictionsAsync());
+
+        service.Profile!.CarbRatio.Should().Be(SetCarbRatio);
+    }
+
     public static TheoryData<Exception> StoreFailures => new()
     {
         new NpgsqlException("connection refused"),
@@ -150,7 +182,7 @@ public class PredictionServiceTests
         VerifyWarned(logger, failure);
         service.Profile!.Dia.Should().Be(4.0);
         service.Profile.Sens.Should().Be(50.0);
-        service.Profile.CarbRatio.Should().Be(10.0);
+        service.Profile.CarbRatio.Should().Be(SetCarbRatio);
         service.Profile.MinBg.Should().Be(100.0);
         service.Profile.MaxBg.Should().Be(120.0);
     }
@@ -276,7 +308,8 @@ public class PredictionServiceTests
         ITherapySettingsResolver? therapySettings = null,
         ISensitivityResolver? sensitivity = null,
         IPatientInsulinRepository? insulins = null,
-        ILogger<PredictionService>? logger = null) =>
+        ILogger<PredictionService>? logger = null,
+        ICarbRatioResolver? carbRatio = null) =>
         new(
             _entries.Object,
             treatments ?? Mock.Of<ITreatmentService>(t =>
@@ -284,7 +317,9 @@ public class PredictionServiceTests
                 == Task.FromResult<IReadOnlyList<Treatment>>(Array.Empty<Treatment>())),
             basalRate ?? Mock.Of<IBasalRateResolver>(),
             sensitivity ?? Mock.Of<ISensitivityResolver>(),
-            Mock.Of<ICarbRatioResolver>(),
+            carbRatio ?? Mock.Of<ICarbRatioResolver>(c =>
+                c.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())
+                == Task.FromResult<double?>(SetCarbRatio)),
             Mock.Of<ITargetRangeResolver>(),
             therapySettings ?? Mock.Of<ITherapySettingsResolver>(),
             insulins ?? Mock.Of<IPatientInsulinRepository>(),

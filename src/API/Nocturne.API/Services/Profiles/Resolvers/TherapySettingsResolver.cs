@@ -24,8 +24,6 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
 
     private bool? _hasData;
 
-    private const double DefaultCarbsHr = 20.0;
-
     public TherapySettingsResolver(
         ITherapySettingsRepository repo,
         IPatientInsulinRepository insulinRepo,
@@ -104,7 +102,7 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
         : snapshot.Dia is > 0 and var dia ? dia
         : null;
 
-    public async Task<double> GetCarbAbsorptionRateAsync(long timeMills, string? specProfile = null, CancellationToken ct = default)
+    public async Task<double?> GetCarbAbsorptionRateAsync(long timeMills, string? specProfile = null, CancellationToken ct = default)
     {
         if (specProfile is null
             && await _activeProfileResolver.GetActiveSchedulesAsync(timeMills, ct) is { CarbsHr: > 0 } snapshot)
@@ -115,7 +113,7 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
         var timestamp = timeMills.ToUtcDateTime();
         var settings = await GetCachedSettingsAsync(profileName, timestamp, ct);
 
-        return settings?.CarbsHr > 0 ? settings.CarbsHr : DefaultCarbsHr;
+        return settings?.CarbsHr is > 0 and var carbsHr ? carbsHr : null;
     }
 
     public Task<string?> GetTimezoneAsync(string? specProfile = null, CancellationToken ct = default) =>

@@ -589,7 +589,7 @@ public class DataFetchStageTests
     private static IobCobComputeStage IobStage()
     {
         var therapy = new TherapySnapshot(
-            3.0, TherapySnapshot.DefaultCarbsPerHour, null, null, 0, null, null);
+            3.0, 30.0, null, null, 0, null, null);
         var timelines = new Mock<ITherapyTimelineResolver>();
         timelines
             .Setup(r => r.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))

@@ -152,4 +152,44 @@ public sealed class TherapyTimelineResolverTests : IDisposable
 
         timeline.SnapshotAt(From).Dia.Should().Be(6);
     }
+
+    [Fact]
+    public async Task BuildAsync_WithNoTherapySettings_HasNoCarbRatioAndNoAbsorptionRate()
+    {
+        SetupSpans(new ProfileSpan("Rhys", From, To, null));
+
+        var timeline = await _sut.BuildAsync(From, To);
+
+        timeline.SnapshotAt(From).CarbRatioAt(From).Should().BeNull();
+        timeline.SnapshotAt(From).CarbsPerHour.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task BuildAsync_WithTherapySettingsThatSetNoAbsorptionRate_HasNone()
+    {
+        _therapySettings.Setup(t => t.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        SetupSpans(new ProfileSpan("Rhys", From, To, null));
+
+        var timeline = await _sut.BuildAsync(From, To);
+
+        timeline.SnapshotAt(From).CarbsPerHour.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task BuildAsync_ReadsAnActivationsOwnAbsorptionRateAndCarbRatio()
+    {
+        _therapySettings
+            .Setup(t => t.GetCarbAbsorptionRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(20);
+        SetupSpans(new ProfileSpan("Rhys", From, To, null, new ProfileActivationSnapshot
+        {
+            CarbsHr = 35,
+            CarbRatio = [new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = 9 }],
+        }));
+
+        var timeline = await _sut.BuildAsync(From, To);
+
+        timeline.SnapshotAt(From).CarbsPerHour.Should().Be(35);
+        timeline.SnapshotAt(From).CarbRatioAt(From).Should().Be(9);
+    }
 }

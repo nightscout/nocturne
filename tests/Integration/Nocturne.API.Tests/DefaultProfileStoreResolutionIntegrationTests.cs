@@ -100,8 +100,8 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
     }
 
     private sealed record Answers(
-        double Sens, double CarbRatio, double? Basal, double? BatchBasal, (double, double) Targets,
-        double? Dia, double CarbsHr, double TimelineSens, double TimelineCarbRatio,
+        double Sens, double? CarbRatio, double? Basal, double? BatchBasal, (double, double) Targets,
+        double? Dia, double? CarbsHr, double TimelineSens, double? TimelineCarbRatio,
         double? TimelineDia, IReadOnlyList<BasalSegment> Segments);
 
     private Task<Answers> ResolveAtAsync(long at) =>

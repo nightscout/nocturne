@@ -7,7 +7,9 @@ public interface ICobCalculator
 {
     /// <summary>
     /// Carbs on board at <paramref name="time"/>: a device's own value, else the calculation. Null when
-    /// the carb delay needs the activity of insulin whose IOB is unknown (<see cref="IobResult.Iob"/>).
+    /// carbs on board need a value that is unknown: the absorption rate their decay runs at, or, for
+    /// the carb delay, the carb ratio or the activity of insulin whose IOB is unknown
+    /// (<see cref="IobResult.Iob"/>).
     /// </summary>
     /// <param name="suspensions">As for <see cref="IIobCalculator.CalculateTotalAsync"/>.</param>
     /// <param name="live">As for <see cref="IIobCalculator.CalculateTotalAsync"/>.</param>

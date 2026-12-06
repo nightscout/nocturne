@@ -87,4 +87,51 @@ public class TherapySnapshotScheduleTests
         Assert.Distinct(new[] { 3.0, 4.0, (double?)null }.Select(dia =>
             Fingerprint(new TherapySnapshot(dia, 30, null, null, 0, entries, entries))));
     }
+
+    [Fact]
+    public void SnapshotsDifferingOnlyInWhetherAnAbsorptionRateIsSet_FingerprintDifferently()
+    {
+        var entries = TimeOnly(1.0, 0.8, 1.2);
+
+        Assert.NotEqual(
+            Fingerprint(new TherapySnapshot(3, 30, null, null, 0, entries, entries)),
+            Fingerprint(new TherapySnapshot(3, null, null, null, 0, entries, entries)));
+    }
+
+    [Fact]
+    public void NoCarbRatioSchedule_TheCarbRatioIsUnknown()
+    {
+        var snapshot = new TherapySnapshot(3, 30, null, null, 0, TimeOnly(50, 50, 50), null);
+
+        Assert.Null(snapshot.CarbRatioAt(At(12)));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public void ACarbRatioOfZeroOrLess_IsNotSet(double stored)
+    {
+        var snapshot = new TherapySnapshot(3, 30, null, 100, 0, null, TimeOnly(stored, 10, 10));
+
+        Assert.Null(snapshot.CarbRatioAt(At(3)));
+        Assert.Equal(10, snapshot.CarbRatioAt(At(12)));
+    }
+
+    [Fact]
+    public void TheCarbRatio_IsScaledInverselyByTheCcpPercentage()
+    {
+        var snapshot = new TherapySnapshot(3, 30, null, 50, 0, null, TimeOnly(10, 10, 10));
+
+        Assert.Equal(20, snapshot.CarbRatioAt(At(12)));
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(0.0, null)]
+    [InlineData(-10.0, null)]
+    [InlineData(25.0, 25.0)]
+    public void AnAbsorptionRateOfZeroOrLess_IsNotSet(double? given, double? expected)
+    {
+        Assert.Equal(expected, new TherapySnapshot(3, given, null, null, 0, null, null).CarbsPerHour);
+    }
 }

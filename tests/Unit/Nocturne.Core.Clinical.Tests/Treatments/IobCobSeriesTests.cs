@@ -386,4 +386,23 @@ public class IobCobSeriesTests
         Assert.Null(tick.Cob);
         Assert.Equal(IobCobSource.Calculated, tick.CobSource);
     }
+
+    [Fact]
+    public void NoCarbRatio_CarbsOnBoard_AreAnUnknownTick_AndNoCarbsAreAKnownZero()
+    {
+        var cob = new CobCalculator(
+            Mock.Of<Microsoft.Extensions.Logging.ILogger<CobCalculator>>(), Calculator,
+            new Mock<ISensitivityResolver>(MockBehavior.Strict).Object,
+            new Mock<ICarbRatioResolver>(MockBehavior.Strict).Object,
+            new Mock<ITherapySettingsResolver>(MockBehavior.Strict).Object,
+            new Mock<IApsSnapshotRepository>(MockBehavior.Strict).Object);
+        var carbs = new CarbIntake { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now - 30 * Minute).UtcDateTime, Carbs = 40 };
+
+        IobCobTick TickWith(IEnumerable<CarbIntake> intakes) => IobCobSeries.Build(
+            Calculator, cob, [], intakes, [], PumpSuspensions.None, Timeline(), Flat(1.0), null,
+            Now, Now, Now, 5 * Minute).Single();
+
+        Assert.Null(TickWith([carbs]).Cob);
+        Assert.Equal(0, TickWith([]).Cob);
+    }
 }

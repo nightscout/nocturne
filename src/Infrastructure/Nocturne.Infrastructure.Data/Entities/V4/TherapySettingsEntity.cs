@@ -42,7 +42,7 @@ public class TherapySettingsEntity : V4TimeSeriesEntityBase, IProfileScopedEntit
     /// Carb absorption rate in grams per hour
     /// </summary>
     [Column("carbs_hr")]
-    public int CarbsHr { get; set; }
+    public int? CarbsHr { get; set; }
 
     /// <summary>
     /// Delay in minutes before carb absorption starts

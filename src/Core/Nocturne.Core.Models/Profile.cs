@@ -231,11 +231,11 @@ public class ProfileData
     public double? Dia { get; set; }
 
     /// <summary>
-    /// Carbs absorption rate in grams per hour
+    /// Carbs absorption rate in grams per hour; null when the profile does not set one
     /// </summary>
     [JsonPropertyName("carbs_hr")]
-    [JsonConverter(typeof(FlexibleIntConverter))]
-    public int CarbsHr { get; set; } = 20;
+    [JsonConverter(typeof(FlexibleNullableIntConverter))]
+    public int? CarbsHr { get; set; }
 
     /// <summary>
     /// Carb absorption delay in minutes

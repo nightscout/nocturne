@@ -52,7 +52,7 @@ public class IobCobComputeStageTests
 
         var defaultSnapshot = new TherapySnapshot(
             dia: 3.0,
-            carbsPerHour: TherapySnapshot.DefaultCarbsPerHour,
+            carbsPerHour: 30.0,
             timezone: null,
             ccpPercentage: null,
             ccpTimeshiftMs: 0,
@@ -504,7 +504,7 @@ public class IobCobComputeStageTests
         const long minute = 60 * 1000;
         var start = TestMills;
         var timeline = new TherapyTimeline([new TherapySegment(start - 600 * minute, start + 600 * minute,
-            new TherapySnapshot(3.0, TherapySnapshot.DefaultCarbsPerHour,
+            new TherapySnapshot(3.0, 30.0,
                 null, null, 0, null, null))]);
         List<Bolus> boluses = [new Bolus
         {
@@ -539,7 +539,7 @@ public class IobCobComputeStageTests
         const long minute = 60 * 1000;
         var start = TestMills;
         var timeline = new TherapyTimeline([new TherapySegment(start - 600 * minute, start + 600 * minute,
-            new TherapySnapshot(null, TherapySnapshot.DefaultCarbsPerHour, null, null, 0, null, null))]);
+            new TherapySnapshot(null, 30.0, null, null, 0, null, null))]);
         List<Bolus> boluses = [new Bolus
         {
             Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(start + 2 * minute).UtcDateTime,
@@ -562,7 +562,7 @@ public class IobCobComputeStageTests
         // Two windows whose starts share an epoch five-minute slot tick at different instants.
         const long minute = 60 * 1000;
         var timeline = new TherapyTimeline([new TherapySegment(TestMills - 600 * minute, TestMills + 600 * minute,
-            new TherapySnapshot(3.0, TherapySnapshot.DefaultCarbsPerHour,
+            new TherapySnapshot(3.0, 30.0,
                 null, null, 0, null, null))]);
         List<Bolus> boluses = [new Bolus
         {
@@ -662,7 +662,7 @@ public class IobCobComputeStageTests
             .Setup(r => r.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long from, long to, string? _, CancellationToken _) =>
                 new TherapyTimeline([new TherapySegment(from, to, new TherapySnapshot(
-                    dia, TherapySnapshot.DefaultCarbsPerHour,
+                    dia, 30.0,
                     null, null, 0, null, null))]));
         _mockIobCalculator
             .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>()))
@@ -802,7 +802,7 @@ public class IobCobComputeStageTests
     private const long Minute = 60 * 1000;
 
     private static TherapySnapshot Therapy() => new(
-        3.0, TherapySnapshot.DefaultCarbsPerHour, null, null, 0,
+        3.0, 30.0, null, null, 0,
         [new ScheduleEntry { TimeAsSeconds = 0, Value = 95.0 }], null);
 
     private void GivenFlatSchedule(double basalRate)

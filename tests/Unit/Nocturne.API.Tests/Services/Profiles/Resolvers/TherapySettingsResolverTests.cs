@@ -39,7 +39,7 @@ public class TherapySettingsResolverTests : IDisposable
 
     private static TherapySettings MakeSettings(
         double dia = 5.0,
-        int carbsHr = 25,
+        int? carbsHr = 25,
         string? timezone = "America/New_York",
         string? units = "mg/dL",
         bool isExternallyManaged = false) => new()
@@ -307,14 +307,28 @@ public class TherapySettingsResolverTests : IDisposable
     }
 
     [Fact]
-    public async Task GetCarbAbsorptionRate_ReturnsDefault_WhenNoSettings()
+    public async Task GetCarbAbsorptionRate_IsUnknown_WhenNoSettings()
     {
         _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
             .ReturnsAsync(Array.Empty<TherapySettings>());
 
         var result = await _sut.GetCarbAbsorptionRateAsync(NoonMills);
 
-        result.Should().Be(20.0);
+        result.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    [InlineData(-20)]
+    public async Task GetCarbAbsorptionRate_IsUnknown_WhenTheSettingsSetNoneAboveZero(int? carbsHr)
+    {
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
+            .ReturnsAsync(new[] { MakeSettings(carbsHr: carbsHr) });
+
+        var result = await _sut.GetCarbAbsorptionRateAsync(NoonMills);
+
+        result.Should().BeNull();
     }
 
     [Fact]

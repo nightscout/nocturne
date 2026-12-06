@@ -23,9 +23,9 @@ public class CobCalculatorParityTests
     private readonly CobCalculator _calculator;
     private readonly Mock<IApsSnapshotRepository> _apsSnapshotRepo;
 
-    private const double DefaultCarbAbsorptionRate = 30.0;
+    private const double CarbAbsorptionRate = 30.0;
     private const double DefaultSensitivity = 50.0;
-    private const double DefaultCarbRatio = 18.0;
+    private const double CarbRatio = 18.0;
     private const double DefaultDIA = 3.0;
     private const double DefaultBasalRate = 1.0;
 
@@ -41,12 +41,12 @@ public class CobCalculatorParityTests
         var carbRatioResolver = new Mock<ICarbRatioResolver>();
         carbRatioResolver
             .Setup(c => c.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(DefaultCarbRatio);
+            .ReturnsAsync(CarbRatio);
 
         var therapySettings = new Mock<ITherapySettingsResolver>();
         therapySettings
             .Setup(t => t.GetCarbAbsorptionRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(DefaultCarbAbsorptionRate);
+            .ReturnsAsync(CarbAbsorptionRate);
         therapySettings
             .Setup(t => t.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DefaultDIA);

@@ -43,7 +43,7 @@ public class RetrospectiveControllerTests
     }
 
     private static TherapySnapshot Therapy() => new(
-        3.0, TherapySnapshot.DefaultCarbsPerHour, null, null, 0,
+        3.0, 30.0, null, null, 0,
         [new ScheduleEntry { TimeAsSeconds = 0, Value = 95.0 }], null);
 
     private void SetupOverride(DateTime start, DateTime end, double factor) =>

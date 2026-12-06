@@ -155,7 +155,7 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
         {
             return new TherapySnapshot(
                 dia: await _therapySettings.GetDIAAsync(anchorMills, profileName, ct),
-                carbsPerHour: TherapySnapshot.DefaultCarbsPerHour,
+                carbsPerHour: null,
                 timezone: null,
                 ccpPercentage: null,
                 ccpTimeshiftMs: 0,
@@ -173,7 +173,7 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
             ? snapshotDia
             : await _therapySettings.GetDIAAsync(anchorMills, profileName, ct);
         var carbsHr = schedules is { CarbsHr: > 0 }
-            ? schedules.CarbsHr.Value
+            ? schedules.CarbsHr
             : await _therapySettings.GetCarbAbsorptionRateAsync(anchorMills, profileName, ct);
         var timezoneId = schedules is not null
             ? await _therapySettings.GetTimezoneAtAsync(anchorMills, ct: ct)

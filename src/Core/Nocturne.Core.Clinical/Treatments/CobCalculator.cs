@@ -24,9 +24,7 @@ public class CobCalculator(
     private const double LIVER_SENS_RATIO = 8.0;
     private const int DELAY_MINUTES = 20;
 
-    private const double DEFAULT_CARB_ABSORPTION_RATE = 30.0;
     private const double DEFAULT_SENSITIVITY = 95.0;
-    private const double DEFAULT_CARB_RATIO = 18.0;
 
     /// <inheritdoc />
     public async Task<CobResult?> CalculateTotalAsync(
@@ -95,14 +93,18 @@ public class CobCalculator(
         var acc = new Accumulator();
         foreach (var carbIntake in SortedByTime(carbIntakes))
         {
-            var profileRate = await GetCarbAbsorptionRateOrDefaultAsync(carbIntake.Mills, ct);
-            if (!IsOnBoard(carbIntake, time) || Begin(acc, carbIntake, time, profileRate) is not { } step)
+            if (!IsOnBoard(carbIntake, time))
+                continue;
+            if (await therapySettingsResolver.GetCarbAbsorptionRateAsync(carbIntake.Mills, null, ct) is not { } profileRate)
+                return null;
+            if (Begin(acc, carbIntake, time, profileRate) is not { } step)
                 continue;
 
             var (cCalc, decaysInHr) = step;
             if (decaysInHr > -10)
             {
-                if (await ActivityAt(acc.LastDecayedBy) is not { } actStart
+                if (await carbRatioResolver.GetCarbRatioAsync(carbIntake.Mills, null, ct) is not { } carbRatio
+                    || await ActivityAt(acc.LastDecayedBy) is not { } actStart
                     || await ActivityAt(cCalc.DecayedBy.ToUnixTimeMilliseconds()) is not { } actEnd)
                     return null;
                 decaysInHr = ApplyDelay(
@@ -110,7 +112,7 @@ public class CobCalculator(
                     decaysInHr,
                     (actStart + actEnd) / 2.0,
                     await GetSensitivityOrDefaultAsync(carbIntake.Mills, ct),
-                    await GetCarbRatioOrDefaultAsync(carbIntake.Mills, ct),
+                    carbRatio,
                     profileRate,
                     time
                 );
@@ -122,8 +124,8 @@ public class CobCalculator(
         return ToResult(
             acc,
             await GetSensitivityOrDefaultAsync(time, ct),
-            await GetCarbRatioOrDefaultAsync(time, ct),
-            await GetCarbAbsorptionRateOrDefaultAsync(time, ct)
+            await carbRatioResolver.GetCarbRatioAsync(time, null, ct),
+            await therapySettingsResolver.GetCarbAbsorptionRateAsync(time, null, ct)
         );
     }
 
@@ -138,12 +140,8 @@ public class CobCalculator(
     )
     {
         // Every value comes from the in-memory snapshot, so the tick loop makes no DB round trips.
-        double CarbAbsorptionAt(long _) =>
-            snapshot.CarbsPerHour > 0 ? snapshot.CarbsPerHour : DEFAULT_CARB_ABSORPTION_RATE;
         double SensitivityAt(long t) =>
             snapshot.SensitivityAt(t) is var s && s > 0 ? s : DEFAULT_SENSITIVITY;
-        double CarbRatioAt(long t) =>
-            snapshot.CarbRatioAt(t) is var c && c > 0 ? c : DEFAULT_CARB_RATIO;
 
         // The bolus plus net basal activity the async IOB total gives, computed in-memory.
         double? ActivityAt(long t) =>
@@ -153,14 +151,18 @@ public class CobCalculator(
         var acc = new Accumulator();
         foreach (var carbIntake in SortedByTime(carbIntakes))
         {
-            var profileRate = CarbAbsorptionAt(carbIntake.Mills);
-            if (!IsOnBoard(carbIntake, time) || Begin(acc, carbIntake, time, profileRate) is not { } step)
+            if (!IsOnBoard(carbIntake, time))
+                continue;
+            if (snapshot.CarbsPerHour is not { } profileRate)
+                return null;
+            if (Begin(acc, carbIntake, time, profileRate) is not { } step)
                 continue;
 
             var (cCalc, decaysInHr) = step;
             if (decaysInHr > -10)
             {
-                if (ActivityAt(acc.LastDecayedBy) is not { } actStart
+                if (snapshot.CarbRatioAt(carbIntake.Mills) is not { } carbRatio
+                    || ActivityAt(acc.LastDecayedBy) is not { } actStart
                     || ActivityAt(cCalc.DecayedBy.ToUnixTimeMilliseconds()) is not { } actEnd)
                     return null;
                 decaysInHr = ApplyDelay(
@@ -168,7 +170,7 @@ public class CobCalculator(
                     decaysInHr,
                     (actStart + actEnd) / 2.0,
                     SensitivityAt(carbIntake.Mills),
-                    CarbRatioAt(carbIntake.Mills),
+                    carbRatio,
                     profileRate,
                     time
                 );
@@ -177,7 +179,7 @@ public class CobCalculator(
             Finish(acc, carbIntake, cCalc, decaysInHr, profileRate);
         }
 
-        return ToResult(acc, SensitivityAt(time), CarbRatioAt(time), CarbAbsorptionAt(time));
+        return ToResult(acc, SensitivityAt(time), snapshot.CarbRatioAt(time), snapshot.CarbsPerHour);
     }
 
     #region Private Helpers
@@ -264,18 +266,24 @@ public class CobCalculator(
         }
     }
 
+    /// <summary>
+    /// The carb impact is null when the carb ratio or absorption rate at the read time is not set,
+    /// where Nightscout's arithmetic on the missing value gives NaN, which it sends as null.
+    /// </summary>
     private static CobResult ToResult(
         Accumulator acc,
         double sens,
-        double carbRatio,
-        double carbAbsorptionRate
+        double? carbRatio,
+        double? carbAbsorptionRate
     ) =>
         new()
         {
             DecayedBy = acc.LastDecayedBy,
             IsDecaying = acc.IsDecaying,
             CarbsHr = carbAbsorptionRate,
-            RawCarbImpact = (((acc.IsDecaying * sens) / carbRatio) * carbAbsorptionRate) / 60.0,
+            RawCarbImpact = carbRatio is { } ratio && carbAbsorptionRate is { } rate
+                ? (((acc.IsDecaying * sens) / ratio) * rate) / 60.0
+                : null,
             Cob = acc.TotalCob,
             LastCarbs = acc.LastCarbs,
         };
@@ -349,20 +357,6 @@ public class CobCalculator(
         };
     }
 
-    private async Task<double> GetCarbAbsorptionRateOrDefaultAsync(long time, CancellationToken ct)
-    {
-        try
-        {
-            var value = await therapySettingsResolver.GetCarbAbsorptionRateAsync(time, null, ct);
-            return value > 0 ? value : DEFAULT_CARB_ABSORPTION_RATE;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogWarning(ex, "Failed to resolve carb absorption rate at {Time}; using default.", time);
-            return DEFAULT_CARB_ABSORPTION_RATE;
-        }
-    }
-
     private async Task<double> GetSensitivityOrDefaultAsync(long time, CancellationToken ct)
     {
         try
@@ -374,20 +368,6 @@ public class CobCalculator(
         {
             logger.LogWarning(ex, "Failed to resolve sensitivity at {Time}; using default.", time);
             return DEFAULT_SENSITIVITY;
-        }
-    }
-
-    private async Task<double> GetCarbRatioOrDefaultAsync(long time, CancellationToken ct)
-    {
-        try
-        {
-            var value = await carbRatioResolver.GetCarbRatioAsync(time, null, ct);
-            return value > 0 ? value : DEFAULT_CARB_RATIO;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogWarning(ex, "Failed to resolve carb ratio at {Time}; using default.", time);
-            return DEFAULT_CARB_RATIO;
         }
     }
 
