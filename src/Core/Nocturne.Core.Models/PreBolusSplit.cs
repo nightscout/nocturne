@@ -69,6 +69,23 @@ public static class PreBolusSplit
     /// <summary>Whether <see cref="Split"/> changes <paramref name="treatment"/> once it has an id.</summary>
     public static bool Applies(Treatment treatment) => CarbsAt(treatment) is not null;
 
+    /// <summary>
+    /// <paramref name="treatment"/> as <see cref="Split(Treatment, Action{Treatment})"/> stores the record
+    /// it keeps at the treatment's own time: a copy without carbs when the carbs become a treatment of
+    /// their own, else the treatment itself.
+    /// </summary>
+    public static Treatment AsBolusStored(Treatment treatment)
+    {
+        if (!Applies(treatment) || !KeepsBolus(treatment))
+            return treatment;
+
+        var bolus = treatment.ShallowCopy();
+        bolus.Carbs = null;
+        return bolus;
+    }
+
+    private static bool KeepsBolus(Treatment treatment) => treatment.Insulin is > 0;
+
     private static long? CarbsAt(Treatment treatment)
     {
         if (!IsMealEventType(treatment.EventType?.Trim())
@@ -88,7 +105,7 @@ public static class PreBolusSplit
         if (CarbsAt(treatment) is not { } carbsAt || mealIdOf(treatment) is not { } mealId)
             return [treatment];
 
-        if (treatment.Insulin is not > 0)
+        if (!KeepsBolus(treatment))
         {
             treatment.Mills = carbsAt;
             treatment.CreatedAt = null;

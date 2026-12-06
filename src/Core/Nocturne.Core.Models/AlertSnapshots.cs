@@ -36,7 +36,9 @@ public record AlertRuleSnapshot(Guid Id, Guid TenantId, string Name, AlertCondit
 /// </param>
 /// <param name="FromLevel">
 /// The lowest escalation level a send goes to the channel at (<see cref="AlertRenotify"/>): 0 for
-/// every send, the opening included.
+/// every send, the opening included. A send at a lower level also goes to it when no channel at or
+/// below that level delivers and this is the lowest level above it with one that does
+/// (<see cref="AlertPayload.Level"/>).
 /// </param>
 public record AlertRuleChannelSnapshot(
     Guid Id,
@@ -148,7 +150,8 @@ public record HysteresisExcursionSnapshot(Guid Id, Guid TenantId, Guid AlertRule
 /// <summary>
 /// The <see cref="AlertRule"/> an <see cref="AlertExcursion"/> belongs to, and whether the
 /// excursion is the row of a notice rather than of its condition: that the rule cannot be
-/// evaluated, or that its hold reached the engine's bound.
+/// evaluated or has no level-0 channel that sends (<see cref="IsUnevaluableNotice"/>), or that its
+/// hold reached the engine's bound.
 /// </summary>
 public record ExcursionRuleSnapshot(
     Guid AlertRuleId, string Name, bool IsUnevaluableNotice = false, bool IsHeldNotice = false)

@@ -7,13 +7,15 @@ const PRELOAD_RELOAD_KEY = "nocturne:preload-error-reload";
 const PRELOAD_RELOAD_WINDOW_MS = 10_000;
 
 /**
- * Clears what the browser kept for a member who signed out, sends a person whose command is refused
- * with 401 to sign in ({@link createRemoteSignInFetch}), and reloads the tab once after a chunk fails
- * to load.
+ * Clears what the browser kept for a member who signed out, sends a person
+ * whose command is refused with 401 to sign in
+ * ({@link createRemoteSignInFetch}), and reloads the tab once after a chunk
+ * fails to load.
  *
- * A chunk that fails to load after a deploy usually belongs to the build this tab started on, so
- * one reload fetches the current one. A second failure within the window is left to surface, so a
- * chunk that is genuinely missing cannot reload the tab in a loop.
+ * A chunk that fails to load after a deploy usually belongs to the build this
+ * tab started on, so one reload fetches the current one. A second failure
+ * within the window is left to surface, so a chunk that is genuinely missing
+ * cannot reload the tab in a loop.
  */
 export const init: ClientInit = () => {
   clearIfSignedOut();
@@ -30,13 +32,32 @@ export const init: ClientInit = () => {
   });
 };
 
-export const handleError: HandleClientError = ({ kind, error }) => {
+/**
+ * `text` with the page's own address, which a stack frame or a message that
+ * quotes `location` holds, replaced by `page`.
+ */
+function withoutPageAddress(text: string, page: string): string {
+  const { href, origin, pathname, search } = window.location;
+  const addresses = [
+    href,
+    origin && pathname ? `${origin}${pathname}${search ?? ""}` : undefined,
+    origin && pathname ? `${origin}${pathname}` : undefined,
+    pathname,
+  ];
+  let result = text;
+  for (const address of addresses) {
+    if (address && address !== "/") result = result.split(address).join(page);
+  }
+  return result;
+}
+
+export const handleError: HandleClientError = ({ kind, error, event }) => {
   // An `error(...)` throw keeps its own status and message, and is not reported.
   if (kind === "app") return;
 
   const errorId = crypto.randomUUID();
 
-  const message =
+  const reported =
     kind === "framework"
       ? error.message
       : error instanceof Error
@@ -45,12 +66,20 @@ export const handleError: HandleClientError = ({ kind, error }) => {
           ? error
           : "An unexpected error occurred";
 
-  const stack = error instanceof Error ? error.stack : undefined;
+  const reportedStack = error instanceof Error ? error.stack : undefined;
 
   console.error(`Error ID: ${errorId}`, error);
 
   // The wrapped host sends the app no report: its URL is the link's token.
-  if (isWrappedHostDocument()) return { message, errorId };
+  if (isWrappedHostDocument()) return { message: reported, errorId };
+
+  // The route id names the page without the credential a clock face, guest or token URL holds.
+  const route = event.route.id ?? undefined;
+  const message = withoutPageAddress(reported, route ?? "[page]");
+  const stack =
+    reportedStack === undefined
+      ? undefined
+      : withoutPageAddress(reportedStack, route ?? "[page]");
 
   // Fire-and-forget — do not await, do not retry
   fetch("/api/otel/errors", {
@@ -59,7 +88,7 @@ export const handleError: HandleClientError = ({ kind, error }) => {
     body: JSON.stringify({
       message,
       stack,
-      url: window.location.href,
+      route,
       errorId,
     }),
   }).catch(() => {

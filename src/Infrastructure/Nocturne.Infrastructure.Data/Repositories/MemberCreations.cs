@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -9,7 +10,9 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// gives it one, calls <see cref="CapAsync"/> at that end on the unit that commits it; the reason
 /// projection (<see cref="Services.MembershipReasons"/>) reports the end it lowered. A new kind of
 /// thing a member can make is capped here. A lapse never moves an end
-/// (<see cref="Core.Models.Identity.MembershipSum"/>), so nothing caps on one.
+/// (<see cref="Core.Models.Identity.MembershipSum"/>), so nothing caps on one. It also stops the typed
+/// channels anyone made that point at a member's chat links when those links go
+/// (<see cref="StopTypedDestinationsLinkedToAsync"/>).
 /// </summary>
 /// <remarks>
 /// It caps the guest links and device credentials the member made
@@ -99,6 +102,44 @@ public static class MemberCreations
             .Where(c => c.AddedBySubjectId == subjectId && (c.StopsAt == null || c.StopsAt > end))
             .ToListAsync(ct);
         foreach (var channel in channels)
+            StopNoLaterThan(channel, end);
+    }
+
+    /// <summary>
+    /// Stages on <paramref name="db"/>, without saving, the stop at <paramref name="end"/> of every alert channel
+    /// of the pinned tenant whose typed destination is a chat account <paramref name="subjectId"/> linked to it,
+    /// whoever added the channel. Called where those links go. Such a channel is judged by its link while one is
+    /// reachable, and by its own stop once none is (<see cref="ChannelDestinations.IsTypedIn"/>), so without this
+    /// it would go on reaching that account under the stamps of whoever typed it. A stop that is sooner is kept.
+    /// </summary>
+    public static async Task StopTypedDestinationsLinkedToAsync(
+        NocturneDbContext db, Guid subjectId, DateTime end, CancellationToken ct)
+    {
+        var tenantId = db.TenantId;
+        var links = (await db.ChatIdentityDirectory
+                .Where(d => d.TenantId == tenantId && d.NocturneUserId == subjectId)
+                .Select(d => new { d.Platform, d.PlatformUserId })
+                .ToListAsync(ct))
+            .Select(d => (d.Platform, d.PlatformUserId))
+            .ToHashSet();
+        if (links.Count == 0)
+            return;
+
+        var types = ChannelDestinations.Offered
+            .Where(t => ChannelDestinations.ResolvesFromLinkedIdentity(t) && ChannelDestinations.IsTypedIn(t, null))
+            .ToList();
+        var channels = await db.AlertRuleChannels
+            .Where(c => types.Contains(c.ChannelType) && c.RecipientSubjectId == null && (c.StopsAt == null || c.StopsAt > end))
+            .ToListAsync(ct);
+        foreach (var channel in channels.Where(c => links.Contains(
+                     (ChannelDestinations.PlatformOf(c.ChannelType)!, ChannelDestinations.LinkKey(c.ChannelType, c.Destination)))))
+            StopNoLaterThan(channel, end);
+    }
+
+    private static void StopNoLaterThan(Entities.AlertRuleChannelEntity channel, DateTime end)
+    {
+        // The queries filter on the stored stop; a stop staged earlier on the context is only on the tracked entity.
+        if (channel.StopsAt is not { } stops || stops > end)
             channel.StopsAt = end;
     }
 }

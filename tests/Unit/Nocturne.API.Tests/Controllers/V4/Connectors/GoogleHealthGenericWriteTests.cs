@@ -43,6 +43,9 @@ public class GoogleHealthGenericWriteTests
         service
             .Setup(s => s.GetBoundKeysAsync("Dexcom", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, Type> { ["enabled"] = typeof(bool) });
+        service
+            .Setup(s => s.GetUnreadableAddressesAsync("Dexcom", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
 
         var result = await SaveAsync(service, "Dexcom", """{"enabled":false}""");
 

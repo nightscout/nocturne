@@ -9,7 +9,7 @@ namespace Nocturne.Core.Models.Serializers;
 /// </summary>
 /// <remarks>
 /// Useful for Nightscout fields that are typed as strings but may contain numeric or boolean
-/// values in some client implementations. Objects and arrays are returned as <c>null</c>.
+/// values in some client implementations. Objects and arrays are skipped and read as <c>null</c>.
 /// </remarks>
 public class FlexibleStringConverter : JsonConverter<string?>
 {
@@ -41,9 +41,8 @@ public class FlexibleStringConverter : JsonConverter<string?>
                 return null;
 
             default:
-                // For other types (like objects/arrays), just return null or allow default exception?
-                // For robust "stringify", we could use JsonDocument, but typically we only expect primitives in string fields.
-                // Returning null is safer than crashing for unexpected objects.
+                // A converter must consume exactly one value, or the whole document fails to read.
+                reader.Skip();
                 return null;
         }
     }

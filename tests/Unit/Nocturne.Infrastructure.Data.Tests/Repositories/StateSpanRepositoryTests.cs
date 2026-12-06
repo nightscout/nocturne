@@ -990,6 +990,21 @@ public class StateSpanRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task UpdateStateSpanAsync_TakesTheEditedKeyAndSource()
+    {
+        await _repository.UpsertStateSpanAsync(ConnectorSpan());
+        var rowId = (await RowsForAsync("glooko-exercise-1")).Single().Id;
+
+        var edited = ConnectorSpan();
+        edited.OriginalId = "edited-key";
+        edited.Source = "nightscout";
+        var updated = await _repository.UpdateStateSpanAsync(rowId.ToString(), edited);
+
+        updated!.OriginalId.Should().Be("edited-key");
+        updated.Source.Should().Be("nightscout");
+    }
+
+    [Fact]
     public async Task UpdateActivityStateSpanAsync_ByRowId_KeepsTheStoredKeyAndSource()
     {
         await _repository.UpsertStateSpanAsync(ConnectorSpan());
@@ -1049,6 +1064,57 @@ public class StateSpanRepositoryTests : IDisposable
             "a user-deleted activity must not come back on the next sync");
         (await RowsForAsync("glooko-illness-1"))
             .Should().ContainSingle().Which.Id.Should().Be(originalRowId);
+    }
+
+    private static StateSpan TreatmentExercise() => new()
+    {
+        Category = StateSpanCategory.Exercise,
+        State = "exercise",
+        StartTimestamp = new DateTime(2026, 3, 2, 8, 0, 0, DateTimeKind.Utc),
+        EndTimestamp = new DateTime(2026, 3, 2, 8, 45, 0, DateTimeKind.Utc),
+        Source = "nocturne",
+        OriginalId = "treatment-exercise-1",
+        Metadata = new Dictionary<string, object>
+        {
+            [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
+        },
+    };
+
+    [Fact]
+    public async Task AnExerciseSpanWrittenFromATreatmentIsNotAnActivity()
+    {
+        await _repository.UpsertStateSpanAsync(TreatmentExercise());
+        await _repository.UpsertStateSpanAsync(ConnectorSpan());
+
+        (await _repository.GetActivityStateSpansAsync()).Should().ContainSingle()
+            .Which.OriginalId.Should().Be("glooko-exercise-1");
+        (await _repository.GetActivityStateSpanByIdAsync("treatment-exercise-1")).Should().BeNull();
+        (await _repository.GetActivityStateSpanByIdAsync("glooko-exercise-1")).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task AnActivityEditByTheIdOfATreatmentExerciseReachesNothing()
+    {
+        await _repository.UpsertStateSpanAsync(TreatmentExercise());
+        var edited = TreatmentExercise();
+        edited.State = "Cycling";
+        edited.Metadata = new Dictionary<string, object>();
+
+        (await _repository.UpdateActivityStateSpanAsync("treatment-exercise-1", edited)).Should().BeNull();
+
+        var row = (await RowsForAsync("treatment-exercise-1")).Single();
+        row.State.Should().Be("exercise");
+        row.MetadataJson.Should().Contain(StateSpanMetadataExtensions.TreatmentsCollection);
+    }
+
+    [Fact]
+    public async Task AnActivityDeleteByTheIdOfATreatmentExerciseReachesNothing()
+    {
+        await _repository.UpsertStateSpanAsync(TreatmentExercise());
+
+        (await _repository.DeleteActivityStateSpanAsync("treatment-exercise-1")).Should().BeEmpty();
+
+        (await RowsForAsync("treatment-exercise-1")).Single().DeletedAt.Should().BeNull();
     }
 
     [Fact]

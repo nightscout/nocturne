@@ -22,6 +22,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     [
         nameof(StateSpanCategory.Override),
         nameof(StateSpanCategory.TemporaryTarget),
+        nameof(StateSpanCategory.Exercise),
     ];
 
     /// <inheritdoc />

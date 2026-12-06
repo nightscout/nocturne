@@ -16,21 +16,35 @@ public class DeviceStatusUploaderKeyTests
         JsonSerializer.Deserialize<DeviceStatus>(json)!.HasUploaderKey.Should().Be(expected);
 
     [Fact]
-    public void UploaderBattery_FillsTheUploaderWithoutNamingIt()
+    public void UploaderBattery_WithoutAnUploaderKey_LeavesTheUploaderAbsent()
     {
         var status = JsonSerializer.Deserialize<DeviceStatus>("""{"uploaderBattery":65}""")!;
 
-        status.Uploader!.Battery.Should().Be(65);
-        status.UploaderBattery.Should().Be(65);
+        status.Uploader.Should().BeNull();
+        status.HasUploaderKey.Should().BeFalse();
     }
 
     [Fact]
-    public void UploaderBattery_AfterAnUploader_KeepsTheRestOfIt()
-    {
-        var status = JsonSerializer.Deserialize<DeviceStatus>(
-            """{"uploader":{"name":"phone","battery":1},"uploaderBattery":65}""")!;
+    public void UploaderBattery_WithoutAFlattenedValue_ReadsTheNestedBattery() =>
+        JsonSerializer.Deserialize<DeviceStatus>("""{"uploader":{"battery":42}}""")!
+            .UploaderBattery.Should().Be(42);
 
-        status.Uploader!.Name.Should().Be("phone");
+    [Fact]
+    public void UploaderBattery_WithBothValues_ReadsTheFlattenedOne()
+    {
+        var status = new DeviceStatus { Uploader = new UploaderStatus { Battery = 1 }, UploaderBattery = 65 };
+
+        status.UploaderBattery.Should().Be(65);
+        status.Uploader!.Battery.Should().Be(1);
+    }
+
+    [Fact]
+    public void UploaderBattery_SetWithoutAnUploader_LeavesTheUploaderAbsent()
+    {
+        var status = new DeviceStatus { UploaderBattery = 65 };
+
+        status.Uploader.Should().BeNull();
+        status.UploaderBattery.Should().Be(65);
     }
 
     [Fact]

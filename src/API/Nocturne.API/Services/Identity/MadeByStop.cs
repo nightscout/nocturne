@@ -12,7 +12,8 @@ namespace Nocturne.API.Services.Identity;
 /// Stops, on one tenant unit, what a subject made there: every live guest link they made, whoever the
 /// link's data owner is, every live public year-in-review link they made, and every live member invite
 /// they made, each audited, and when asked, the device credentials and alert channels they made
-/// (<see cref="MemberCreations"/>).
+/// (<see cref="MemberCreations"/>). It also stops the typed channels others made that point at the
+/// subject's chat links (<see cref="MemberCreations.StopTypedDestinationsLinkedToAsync"/>).
 /// <see cref="MembershipRemoval"/> and <see cref="SubjectDeletion"/> both stop them through it.
 /// </summary>
 /// <remarks>
@@ -106,8 +107,10 @@ internal sealed class MadeByStop
     /// <summary>
     /// Stages the revocation of <paramref name="alsoRevoke"/> and the guest links with every
     /// consequence, revokes the public links, then, when <paramref name="capAt"/> is set, stages the cap
-    /// of what else the subject made at that instant. Saves nothing but the public links' routes and
-    /// images, which go at once.
+    /// of what else the subject made at that instant. Whatever <paramref name="capAt"/> is, it stops at once
+    /// the channels typed to the subject's chat accounts (<see cref="MemberCreations.StopTypedDestinationsLinkedToAsync"/>),
+    /// since every caller takes away the subject's chat links to the tenant. Saves nothing but the public
+    /// links' routes and images, which go at once.
     /// </summary>
     /// <returns>
     /// The grants it revoked and the grants the cap lowered, for
@@ -122,6 +125,7 @@ internal sealed class MadeByStop
         var revoked = alsoRevoke.Concat(_guestLinks.ExceptBy(alsoRevoke.Select(g => g.Id), g => g.Id)).ToList();
         await grantRevocation.StageAsync(_unit, revoked, _now, ct);
         await RevokeWrappedLinksAsync(grantRevocation, ct);
+        await MemberCreations.StopTypedDestinationsLinkedToAsync(_unit.Context, _subjectId, _now, ct);
         var capped = capAt is { } end
             ? await MemberCreations.CapAsync(_unit, _subjectId, end, _now, ct)
             : MemberCreationsCap.None;

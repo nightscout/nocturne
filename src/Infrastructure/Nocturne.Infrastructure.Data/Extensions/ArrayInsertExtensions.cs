@@ -199,6 +199,10 @@ internal static partial class ArrayInsertExtensions
         /// <summary>
         /// The value a save sends for the column, or the column's default where the save would leave it out.
         /// </summary>
+        /// <remarks>
+        /// A save leaves out a value-generated property that equals its sentinel. EF sets the sentinel of a <c>bool</c> with a
+        /// default to that default, so a <c>false</c> on a column that defaults to <c>true</c> is not the sentinel and is sent.
+        /// </remarks>
         public object? ValueOf(EntityEntry entry)
         {
             var property = entry.Property(Property);

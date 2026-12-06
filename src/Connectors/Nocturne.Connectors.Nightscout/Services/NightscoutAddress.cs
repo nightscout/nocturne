@@ -152,6 +152,16 @@ public sealed class NightscoutAddress
     }
 
     /// <summary>
+    ///     Whether <paramref name="url"/> reads as an address with nothing after its origin: no path,
+    ///     query, fragment or user info, so no part of it can be a credential.
+    /// </summary>
+    public static bool HoldsOnlyOrigin(string? url) =>
+        ConnectorUrl.TryResolveBase(url?.Trim(), out var resolved)
+        && Uri.TryCreate(resolved, UriKind.Absolute, out var uri)
+        && uri.UserInfo.Length == 0
+        && string.Equals(resolved, uri.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     ///     <see cref="Origin"/>, followed by <c>/…</c> when the address has a path: the span URL of a
     ///     request to the base itself, which <see cref="ShownRequest"/> cannot tell from a route
     ///     when the base is shaped like one.

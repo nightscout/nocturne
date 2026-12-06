@@ -1872,7 +1872,9 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([new RustValidationIssue("condition", "threshold", "field_missing", "value")]);
         return new UnevaluableRuleNotice(
-            process.GetRequiredService<IAlertRepository>(), tenant.Rules.Object, process.GetRequiredService<ITenantAccessor>(),
+            process.GetRequiredService<IAlertRepository>(), tenant.Rules.Object,
+            process.GetRequiredService<ITenantMembershipRepository>(), process.GetRequiredService<INocturneDbContextFactory>(),
+            process.GetRequiredService<ITenantAccessor>(),
             process.GetRequiredService<IAlertDeliveryService>(), process.GetRequiredService<ISensorContextEnricher>(),
             process.GetRequiredService<IExcursionResolutionHandler>(), new ConditionVersionLog(), validator.Object,
             tenant.Time, NullLogger<UnevaluableRuleNotice>.Instance);

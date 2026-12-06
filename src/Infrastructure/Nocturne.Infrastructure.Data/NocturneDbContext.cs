@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -1348,7 +1349,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
             if (fit is { } length && stripped.Length > length)
             {
-                stripped = stripped[..(char.IsHighSurrogate(stripped[length - 1]) ? length - 1 : length)];
+                stripped = ColumnText.Fit(stripped, length);
                 onTruncated(entry, name, length);
             }
 

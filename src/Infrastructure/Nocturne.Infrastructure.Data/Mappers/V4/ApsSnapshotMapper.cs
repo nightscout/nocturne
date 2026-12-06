@@ -34,6 +34,7 @@ public static class ApsSnapshotMapper
             RecommendedBolus = model.RecommendedBolus,
             SensitivityRatio = model.SensitivityRatio,
             Enacted = model.Enacted,
+            ClosedLoop = IsStampedClosedLoop(model.AidAlgorithm) ? null : model.ClosedLoop,
             EnactedRate = model.EnactedRate,
             EnactedDuration = model.EnactedDuration,
             EnactedBolusVolume = model.EnactedBolusVolume,
@@ -115,6 +116,8 @@ public static class ApsSnapshotMapper
         entity.RecommendedBolus = model.RecommendedBolus;
         entity.SensitivityRatio = model.SensitivityRatio;
         entity.Enacted = model.Enacted;
+        if (!IsStampedClosedLoop(model.AidAlgorithm) && model.ClosedLoop is not null)
+            entity.ClosedLoop = model.ClosedLoop;
         entity.EnactedRate = model.EnactedRate;
         entity.EnactedDuration = model.EnactedDuration;
         entity.EnactedBolusVolume = model.EnactedBolusVolume;
@@ -130,6 +133,12 @@ public static class ApsSnapshotMapper
         entity.OverrideJson = model.OverrideJson;
         entity.AidVersion = model.AidVersion;
     }
+
+    /// <summary>
+    /// Whether the system's <see cref="ApsSnapshot.ClosedLoop"/> is the repository's stamp, which a write of the
+    /// snapshot leaves alone.
+    /// </summary>
+    private static bool IsStampedClosedLoop(AidAlgorithm algorithm) => algorithm == AidAlgorithm.Loop;
 
     /// <summary>
     /// Whether a snapshot's default curve is its IOB curve: true for every snapshot without a Loop status

@@ -159,6 +159,11 @@ public static class DataSources
     public const string MongoDbImport = "mongodb-import";
 
     /// <summary>
+    /// Data imported from a live Nightscout site over its API during migration.
+    /// </summary>
+    public const string NightscoutApiImport = "nightscout-api-import";
+
+    /// <summary>
     /// Data imported from a CSV file.
     /// </summary>
     public const string CsvImport = "csv-import";
@@ -167,6 +172,13 @@ public static class DataSources
     /// Data imported from Tidepool export.
     /// </summary>
     public const string TidepoolImport = "tidepool-import";
+
+    /// <summary>
+    /// Sources that name a whole Nightscout site, not one uploader: Careportal entries and every
+    /// uploader's records arrive under one value.
+    /// </summary>
+    public static readonly IReadOnlySet<string> NamesNoSingleUploader =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { MongoDbImport, NightscoutApiImport };
 
     /// <summary>
     /// Data imported from an unknown or unspecified source.

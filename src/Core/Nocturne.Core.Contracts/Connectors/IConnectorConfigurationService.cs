@@ -124,14 +124,16 @@ public class ConnectorStatusInfo
 }
 
 /// <summary>
-/// Service for managing connector configurations stored in the database.
-/// Handles merging of environment variables (secrets) with database-stored runtime configuration.
+/// Service for managing connector configurations stored in the database. Secrets and full
+/// addresses are stored encrypted, apart from the runtime configuration.
 /// </summary>
 public interface IConnectorConfigurationService
 {
     /// <summary>
     /// The runtime configuration stored in the database, never including secrets; connectors read
-    /// those through <see cref="GetSecretsAsync"/>.
+    /// those through <see cref="GetSecretsAsync"/>. Each address (a property whose schema marks it
+    /// <c>x-address</c>) is in full, decrypted from where a save stored it, so a reader that shows the
+    /// configuration shows each in its shown form.
     /// </summary>
     /// <param name="connectorName">The connector name (e.g., "Dexcom")</param>
     /// <param name="ct">Cancels the operation</param>
@@ -143,13 +145,25 @@ public interface IConnectorConfigurationService
     /// Only properties marked with [RuntimeConfigurable] are stored. A stored row keeps its enabled
     /// flag whatever the document carries, and a row with none takes the document's
     /// (<see cref="ConnectorEnabledKey"/>); <see cref="SetActiveAsync"/> is the way to change it.
+    /// Each address is stored encrypted, and the configuration holds only its shown form. An address
+    /// left out or blank is not kept from the stored one: the document is the whole configuration.
     /// </summary>
     /// <param name="connectorName">The connector name</param>
     /// <param name="configuration">Runtime configuration values as JSON</param>
     /// <param name="modifiedBy">Who is making the change</param>
     /// <param name="ct">Cancels the operation</param>
-    /// <returns>The saved configuration</returns>
+    /// <returns>The saved configuration, each address in full as <see cref="GetConfigurationAsync"/> gives it</returns>
+    /// <exception cref="SecretEncryptionNotConfiguredException">
+    /// Encryption is not configured and an address holds a path, query, fragment or user info.
+    /// </exception>
     Task<ConnectorConfigurationResponse> SaveConfigurationAsync(string connectorName, JsonDocument configuration, string? modifiedBy = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// The address keys whose stored ciphertext does not decrypt under the current instance key, as
+    /// after a key change. <see cref="GetConfigurationAsync"/> gives each blank; it can only be
+    /// entered again. Empty when the connector has no stored configuration.
+    /// </summary>
+    Task<IReadOnlyList<string>> GetUnreadableAddressesAsync(string connectorName, CancellationToken ct = default);
 
     /// <summary>
     /// The keys of <paramref name="configuration"/> a guarded caller (a delegated credential, or a

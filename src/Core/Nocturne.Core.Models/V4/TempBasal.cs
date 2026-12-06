@@ -156,9 +156,7 @@ public class TempBasal : IV4Record, IDeviceAttributed
     }
 
     /// <summary>
-    /// Origin of this temp basal: <see cref="TempBasalOrigin.Algorithm"/>,
-    /// <see cref="TempBasalOrigin.Scheduled"/>, <see cref="TempBasalOrigin.Manual"/>,
-    /// <see cref="TempBasalOrigin.Suspended"/>, or <see cref="TempBasalOrigin.Inferred"/>.
+    /// What initiated or determined this temp basal; see <see cref="TempBasalOrigin"/>.
     /// </summary>
     public TempBasalOrigin Origin { get; set; }
 

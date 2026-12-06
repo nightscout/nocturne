@@ -151,7 +151,7 @@ internal sealed class DailyProfileDataset : ReportDataset<DailyProfileParameters
         if (readings > 0)
             request.ReadLog.Record(ReportReadCategory.Glucose, readings);
         if (dayFilter is not null && report.Primary.DaySelection is not null)
-            request.ReadLog.Record(DayFilterCategory(dayFilter), 0);
+            RecordDayFilterRead(request.ReadLog, dayFilter, spans: 0, marks: 0);
         if (report.Primary.Days.Count > 0)
         {
             // Categories by the series served; their slot values are aggregates, so no count is given.
@@ -188,15 +188,29 @@ internal sealed class DailyProfileDataset : ReportDataset<DailyProfileParameters
         days is null ? null : fields.Where(f => f.IsNumber && !f.Companion).ToDictionary(f => f.Name, f => $"{f.Label}, {days.Words()}");
 
     /// <summary>
-    /// The read-audit category that decided which days a filter kept, whether or not it kept any: the spans for
-    /// exercise and illness, the carb records for carbs, the readings for lows.
+    /// The read-audit categories that decided which days a filter kept, whether or not it kept any: the
+    /// spans and the marked adjustments for exercise, the spans for illness, the carb records for carbs,
+    /// the readings and the data exclusions for lows.
     /// </summary>
-    internal static string DayFilterCategory(ReportDayFilter days) => days.Kind switch
+    internal static IReadOnlyList<string> DayFilterCategories(ReportDayFilter days) => days.Kind switch
     {
-        ReportDayKind.Exercise or ReportDayKind.Illness => ReportReadCategory.StateSpans,
-        ReportDayKind.Carbs => ReportReadCategory.Treatments,
-        _ => ReportReadCategory.Glucose,
+        ReportDayKind.Exercise => [ReportReadCategory.StateSpans, ReportReadCategory.ExerciseMarks],
+        ReportDayKind.Illness => [ReportReadCategory.StateSpans],
+        ReportDayKind.Carbs => [ReportReadCategory.Treatments],
+        _ => [ReportReadCategory.Glucose, ReportReadCategory.StateSpans],
     };
+
+    /// <summary>Records <see cref="DayFilterCategories"/> with the spans and marks the filter read, which the other categories do not count.</summary>
+    internal static void RecordDayFilterRead(ReportReadLog log, ReportDayFilter days, int spans, int marks)
+    {
+        foreach (var category in DayFilterCategories(days))
+            log.Record(category, category switch
+            {
+                ReportReadCategory.StateSpans => spans,
+                ReportReadCategory.ExerciseMarks => marks,
+                _ => 0,
+            });
+    }
 
     /// <summary>The panel of a day filter the token cannot read: no data, never every day.</summary>
     internal static ReportDatasetOutput DayFilterWithheld(string what, ReportDayFilter days)

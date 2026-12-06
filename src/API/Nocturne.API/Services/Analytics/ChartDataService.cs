@@ -290,7 +290,7 @@ public class ChartDataService : IChartDataService
             .Select(piece =>
             {
                 var (tb, id) = piece;
-                var origin = BasalSeriesBuilder.MapTempBasalOrigin(tb.Origin);
+                var origin = tb.Origin.ToDeliveryOrigin();
                 return new BasalDeliverySpanDto
                 {
                     Id = id,
@@ -339,7 +339,7 @@ public class ChartDataService : IChartDataService
         List<TempBasal> tempBasals
     )
     {
-        return WithPieceIds(tempBasals.Where(tb => tb.Origin == TempBasalOrigin.Manual))
+        return WithPieceIds(tempBasals.Where(tb => tb.Origin.ToDeliveryOrigin() == BasalDeliveryOrigin.Manual))
             .Select(piece => new ChartStateSpanDto
             {
                 Id = piece.Id,

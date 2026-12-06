@@ -49,7 +49,8 @@ internal sealed class AlertRenotifier(
         // Same freshness bar as the sweep's snooze context: a stale value would describe a patient
         // who may have moved on, so the re-notification carries no reading instead.
         var latest = (await AlertReadings.SelectAsync(canonicalGlucose, now, ct)).Selected;
-        var fresh = latest is not null && now - latest.Timestamp <= AlertRuleGlucoseFreshness.Default
+        var fresh = latest is not null && AlertReadings.HasValue(latest)
+                    && now - latest.Timestamp <= AlertRuleGlucoseFreshness.Default
             ? latest
             : null;
         var trend = fresh is null ? default : await ReadingTrend.ForAsync(fresh, canonicalGlucose, ct);

@@ -7,8 +7,10 @@ using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -91,6 +93,14 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         public Mock<IAlertRuleConditionValidator> Validator { get; } = new();
         public Mock<ISensorContextEnricher> Enricher { get; } = new();
         public IReadOnlySet<DndScope> Dnd { get; set; } = new HashSet<DndScope>();
+
+        /// <summary>
+        /// The channels of a rule, by its id; unset, each rule has one webhook at level 0 that sends. A
+        /// rule given none is left out of the read, as the repository leaves out a rule with no channel.
+        /// </summary>
+        public Func<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>? ChannelsOf { get; set; }
+
+        public ListLogger<UnevaluableRuleNotice> Log { get; } = new();
 
         public AlertRepository Repository() => new(new SuppliedContextFactory(Context));
 
@@ -188,20 +198,25 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         public AlertRuleSnapshot AutoResolving(string body, string autoResolve) =>
             Rule(body) with { AutoResolveEnabled = true, AutoResolveParams = autoResolve };
 
-        public UnevaluableRuleNotice Process(ConditionVersionLog? log = null, AlertRepository? repository = null)
+        public UnevaluableRuleNotice Process(
+            ConditionVersionLog? log = null, AlertRepository? repository = null, ITenantMembershipRepository? members = null)
         {
             var tenant = SettableTenantAccessor.Resolved(Tenant);
 
             var rules = new Mock<IAlertRuleRepository>();
             rules
                 .Setup(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
-                    ids.ToDictionary(id => id, IReadOnlyList<AlertRuleChannelSnapshot> (id) =>
-                        [new AlertRuleChannelSnapshot(Guid.CreateVersion7(), id, ChannelType.Webhook, "https://example.test/hook", null, 0)]));
+                .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids
+                    .Select(id => (Id: id, Channels: ChannelsOf?.Invoke(id)
+                        ?? [new AlertRuleChannelSnapshot(Guid.CreateVersion7(), id, ChannelType.Webhook, "https://example.test/hook", null, 0)]))
+                    .Where(r => r.Channels.Count > 0)
+                    .ToDictionary(r => r.Id, r => r.Channels));
 
             return new UnevaluableRuleNotice(
                 repository ?? Counting(),
                 rules.Object,
+                members ?? new TenantMembershipRepository(new SuppliedContextFactory(Context), AccountLinkRoutes.Off),
+                new SuppliedContextFactory(Context),
                 tenant,
                 Delivery.Object,
                 Enricher.Object,
@@ -209,7 +224,7 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
                 log ?? new ConditionVersionLog(),
                 Validator.Object,
                 new FakeTimeProvider(new DateTimeOffset(Now)),
-                new ListLogger<UnevaluableRuleNotice>());
+                Log);
         }
 
         public void VerifySent(Times times, Guid? ruleId = null, string because = "") =>
@@ -553,6 +568,180 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         (await run.StandingAsync()).Should().ContainSingle();
     }
 
+    private static readonly DateTime Ended = Now.AddDays(-1);
+
+    private static AlertRuleChannelSnapshot Webhook(Guid ruleId, int fromLevel, DateTime? stopsAt = null) =>
+        new(Guid.CreateVersion7(), ruleId, ChannelType.Webhook, "https://example.test/hook", null, 0,
+            StopsAt: stopsAt, FromLevel: fromLevel);
+
+    private static void VerifySentNoLevelZeroChannel(Run run, Times times, string because = "") =>
+        run.Delivery.Verify(d => d.DispatchAsync(
+                It.IsAny<Guid>(),
+                It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
+                It.Is<AlertPayload>(p => p.Kind == AlertPayloadKind.NoLevelZeroChannel && p.GlucoseValue == null
+                                         && p.RuleName == "Urgent Low"),
+                It.IsAny<CancellationToken>()),
+            times, because);
+
+    [Fact]
+    public async Task A_rule_whose_only_level_0_channel_stopped_is_told_once_through_its_channels_at_info()
+    {
+        var run = await SeedAsync();
+        run.ChannelsOf = id => [Webhook(id, 0, stopsAt: Ended), Webhook(id, 1)];
+        var urgent = run.Rule(Valid, AlertRuleSeverity.Critical) with { AllowThroughDnd = true };
+        var process = run.Process();
+
+        await process.CheckAsync(Enabled(urgent), CancellationToken.None);
+        await process.CheckAsync(Enabled(urgent), CancellationToken.None);
+        await run.Process().CheckAsync(Enabled(urgent), CancellationToken.None);
+
+        run.Delivery.Verify(d => d.DispatchAsync(It.IsAny<Guid>(),
+            It.Is<IReadOnlyList<AlertRuleChannelSnapshot>>(c => c.Count == 2),
+            It.Is<AlertPayload>(p => p.Kind == AlertPayloadKind.NoLevelZeroChannel && p.Severity == AlertRuleSeverity.Info),
+            It.IsAny<CancellationToken>()), Times.Once);
+        run.Delivery.Verify(d => d.DispatchAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
+            It.Is<AlertPayload>(p => p.Kind != AlertPayloadKind.NoLevelZeroChannel), It.IsAny<CancellationToken>()), Times.Never);
+        var notice = (await run.ExcursionsAsync()).Should().ContainSingle().Subject;
+        notice.UnevaluableConditionVersion.Should().Be(UnevaluableRuleNotice.NoLevelZeroChannelVersion);
+        var instance = (await run.InstancesAsync()).Should().ContainSingle().Subject;
+        run.Log.Messages.Should().Contain(
+            $"Notice {instance.Id} sent that no level 0 channel sends for alert rule {run.RuleId}");
+    }
+
+    [Fact]
+    public async Task Do_not_disturb_silences_the_notice_that_no_level_0_channel_sends_whatever_the_rule_pierces()
+    {
+        var run = await SeedAsync();
+        run.ChannelsOf = id => [Webhook(id, 0, stopsAt: Ended), Webhook(id, 1)];
+        run.Dnd = new HashSet<DndScope> { DndScope.All };
+        var urgent = run.Rule(Valid, AlertRuleSeverity.Critical) with { AllowThroughDnd = true };
+
+        await run.Process().CheckAsync(Enabled(urgent), CancellationToken.None);
+
+        run.Delivery.VerifyNoOtherCalls();
+        (await run.InstancesAsync()).Should().ContainSingle().Which.SuppressionReason.Should().Be("dnd:all");
+    }
+
+    [Fact]
+    public async Task The_notice_that_no_level_0_channel_sends_resolves_once_one_does_and_is_raised_again_after_a_new_loss()
+    {
+        var run = await SeedAsync();
+        var stopsAt = (DateTime?)Ended;
+        run.ChannelsOf = id => [Webhook(id, 0, stopsAt: stopsAt), Webhook(id, 1)];
+        var process = run.Process();
+
+        await process.CheckAsync(Enabled(run.Rule(Valid)), CancellationToken.None);
+        var first = (await run.StandingAsync()).Should().ContainSingle().Subject;
+
+        stopsAt = null;
+        await process.CheckAsync(Enabled(run.Rule(Valid)), CancellationToken.None);
+
+        run.VerifyResolved(first, ExcursionCloseReason.Manual);
+        (await run.StandingAsync()).Should().BeEmpty();
+
+        stopsAt = Ended;
+        await process.CheckAsync(Enabled(run.Rule(Valid)), CancellationToken.None);
+
+        (await run.StandingAsync()).Should().ContainSingle().Which.Should().NotBe(first);
+        VerifySentNoLevelZeroChannel(run, Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task A_rule_with_a_level_0_channel_that_sends_or_with_no_channel_that_sends_is_not_told()
+    {
+        var run = await SeedAsync();
+        run.ChannelsOf = id =>
+            id == run.RuleId ? [Webhook(id, 0, stopsAt: Ended), Webhook(id, 0), Webhook(id, 1)]
+            : id == run.OtherRuleId ? [Webhook(id, 0, stopsAt: Ended), Webhook(id, 1, stopsAt: Ended)]
+            : [];
+
+        await run.Process().CheckAsync(
+            Enabled(run.Rule(Valid), run.Rule(Valid, id: run.OtherRuleId), run.Rule(Valid, id: run.FailsDelivery)),
+            CancellationToken.None);
+
+        run.Delivery.VerifyNoOtherCalls();
+        (await run.StandingAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_device_action_neither_gets_the_notice_nor_is_passed_over_by_the_opening()
+    {
+        var run = await SeedAsync();
+        AlertRuleChannelSnapshot DeviceAction(Guid ruleId, int fromLevel) =>
+            new(Guid.CreateVersion7(), ruleId, ChannelType.DeviceAction, "phone", null, 0, FromLevel: fromLevel);
+        run.ChannelsOf = id => id == run.RuleId
+            ? [Webhook(id, 0, stopsAt: Ended), DeviceAction(id, 1)]
+            : [Webhook(id, 0, stopsAt: Ended), DeviceAction(id, 0), Webhook(id, 1)];
+
+        await run.Process().CheckAsync(
+            Enabled(run.Rule(Valid), run.Rule(Valid, id: run.OtherRuleId)), CancellationToken.None);
+
+        run.Delivery.VerifyNoOtherCalls();
+        (await run.StandingAsync()).Should().BeEmpty(
+            "a notice never goes to a device action, and an opening that reaches one at level 0 does not fall back");
+    }
+
+    [Fact]
+    public async Task The_notice_that_no_level_0_channel_sends_and_the_notice_that_the_rule_cannot_run_stand_side_by_side()
+    {
+        var run = await SeedAsync();
+        run.ChannelsOf = id => [Webhook(id, 0, stopsAt: Ended), Webhook(id, 1)];
+        var process = run.Process();
+
+        await process.CheckAsync(Enabled(run.Rule(Broken)), CancellationToken.None);
+        await process.CheckAsync(Enabled(run.Rule(Broken)), CancellationToken.None);
+
+        (await run.StandingAsync()).Should().HaveCount(2);
+        VerifySentNoLevelZeroChannel(run, Times.Once());
+        run.Delivery.Verify(d => d.DispatchAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
+            It.Is<AlertPayload>(p => p.Kind == AlertPayloadKind.Unevaluable), It.IsAny<CancellationToken>()), Times.Once);
+        run.Resolution.Verify(h => h.HandleClosedAsync(It.IsAny<ExcursionTransition>(), It.IsAny<Guid>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Disabling_a_rule_resolves_its_notice_that_no_level_0_channel_sends()
+    {
+        var run = await SeedAsync();
+        run.ChannelsOf = id => [Webhook(id, 0, stopsAt: Ended), Webhook(id, 1)];
+        var process = run.Process();
+        await process.CheckAsync(Enabled(run.Rule(Valid)), CancellationToken.None);
+        var notice = (await run.StandingAsync()).Should().ContainSingle().Subject;
+
+        await process.CheckAsync(Enabled(), CancellationToken.None);
+
+        run.VerifyResolved(notice, ExcursionCloseReason.RuleDisabled);
+        (await run.StandingAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_failed_read_of_the_members_leaves_the_notice_that_no_level_0_channel_sends_as_it_is()
+    {
+        var run = await SeedAsync();
+        var member = Guid.CreateVersion7();
+        run.ChannelsOf = id =>
+        [
+            new AlertRuleChannelSnapshot(Guid.CreateVersion7(), id, ChannelType.InApp, member.ToString(), null, 0),
+            Webhook(id, 1),
+        ];
+        var members = new Mock<ITenantMembershipRepository>();
+        members.Setup(m => m.ListLivePeopleAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<TenantMemberRecord>());
+        var process = run.Process(members: members.Object);
+        await process.CheckAsync(Enabled(run.Rule(Valid)), CancellationToken.None);
+        var notice = (await run.StandingAsync()).Should().ContainSingle().Subject;
+
+        members.Setup(m => m.ListLivePeopleAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Npgsql.NpgsqlException("The connection pool has been exhausted"));
+        await process.CheckAsync(Enabled(run.Rule(Valid)), CancellationToken.None);
+
+        (await run.StandingAsync()).Should().Equal(notice);
+        run.Resolution.Verify(h => h.HandleClosedAsync(It.IsAny<ExcursionTransition>(), It.IsAny<Guid>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+        run.Log.Errors.Should().Contain(
+            $"Reading the alert channels of tenant {run.Tenant} failed; their level 0 channels are checked again next run");
+    }
+
     [Fact]
     public async Task Retiring_the_rule_by_disabling_or_deleting_it_resolves_it()
     {
@@ -675,6 +864,8 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         var notice = new UnevaluableRuleNotice(
             Mock.Of<IAlertRepository>(MockBehavior.Strict),
             Mock.Of<IAlertRuleRepository>(MockBehavior.Strict),
+            Mock.Of<ITenantMembershipRepository>(MockBehavior.Strict),
+            Mock.Of<INocturneDbContextFactory>(MockBehavior.Strict),
             SettableTenantAccessor.Resolved(run.Tenant),
             Mock.Of<IAlertDeliveryService>(MockBehavior.Strict),
             Mock.Of<ISensorContextEnricher>(MockBehavior.Strict),

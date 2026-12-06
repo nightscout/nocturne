@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Cryptography.KeyDerivation;
@@ -175,8 +176,12 @@ public class SecretEncryptionService : ISecretEncryptionService
     }
 
     /// <inheritdoc />
-    public bool CanDecrypt(string? ciphertext)
+    public bool CanDecrypt(string? ciphertext) => TryDecrypt(ciphertext, out _);
+
+    /// <inheritdoc />
+    public bool TryDecrypt(string? ciphertext, [NotNullWhen(true)] out string? plaintext)
     {
+        plaintext = null;
         if (!IsConfigured)
         {
             return false;
@@ -184,7 +189,7 @@ public class SecretEncryptionService : ISecretEncryptionService
 
         try
         {
-            Decrypt(ciphertext ?? string.Empty);
+            plaintext = Decrypt(ciphertext ?? string.Empty);
             return true;
         }
         catch (Exception ex) when (ex is CryptographicException or FormatException or ArgumentException)

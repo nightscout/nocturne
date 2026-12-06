@@ -84,6 +84,7 @@ public sealed record WrappedReadRequest(
 /// <item><description><paramref name="DeviceEvents"/>: sensor and site events from <see cref="EventAnchors.SensorSessionMergeMs"/> before the window.</description></item>
 /// <item><description><paramref name="Steps"/>: null when the caller may not read steps.</description></item>
 /// <item><description><paramref name="Acknowledgements"/>: null when the caller may not read alerts.</description></item>
+/// <item><description><paramref name="Sources"/>: each stream's records in the window by kind of record, relays included.</description></item>
 /// <item><description><paramref name="FirstReadingUtc"/>: the first canonical glucose reading Nocturne holds.</description></item>
 /// <item><description><paramref name="Members"/>: everyone with access but the viewer.</description></item>
 /// </list>
@@ -107,9 +108,10 @@ public sealed record WrappedSources(
 
 /// <summary>
 /// Reads a year of the tenant's data for the story through the request's own reader (tenant, scopes, row level
-/// security), each read on its own context. The readings, the bulk of it, are read in pieces of
-/// <see cref="WrappedLimits.ReadPieceDays"/> and pages of <see cref="WrappedLimits.ReadPageRows"/>, as the partial
-/// analytics projection, and stop at <see cref="WrappedLimits.MaxReadings"/>.
+/// security), each read on its own context, and none counts a record deduplication marked a copy of another. The
+/// readings, the bulk of it, are read in pieces of <see cref="WrappedLimits.ReadPieceDays"/> and pages of
+/// <see cref="WrappedLimits.ReadPageRows"/>, as the partial analytics projection, and stop at
+/// <see cref="WrappedLimits.MaxReadings"/>.
 /// </summary>
 /// <remarks>
 /// Glucose and therapy reads fail the story. The other sources are extras: a failed read of one is logged and
@@ -323,20 +325,15 @@ public sealed class WrappedDataReader(
         return [.. rows.Select(r => new WrappedAcknowledgement(r.StartedAt, r.AcknowledgedAt!.Value, r.AcknowledgedBy))];
     }
 
-    private async Task<DateTime?> ReadFirstReadingAsync(CancellationToken ct)
-    {
-        await using var db = await contexts.CreateAsync(ct);
-        return await db.SensorGlucose.AsNoTracking()
-            .Where(e => !e.IsSecondaryStream)
-            .OrderBy(e => e.Timestamp)
-            .Select(e => (DateTime?)e.Timestamp)
-            .FirstOrDefaultAsync(ct);
-    }
+    private async Task<DateTime?> ReadFirstReadingAsync(CancellationToken ct) =>
+        (await glucose.GetForAnalyticsAsync(
+            null, null, null, null, 1, 0, descending: false, ct: ct, streams: GlucoseStreams.Canonical))
+        .FirstOrDefault()?.Timestamp;
 
     /// <summary>
     /// Every stream with a record in the window, named and classed as the connections list names its streams
-    /// (<see cref="DataSourceService.DescribeStream"/>), with its records in the window; not one named by a relay
-    /// connector (<see cref="WrappedOtherFacts.IsRelay"/>).
+    /// (<see cref="DataSourceService.DescribeStream"/>), with its records in the window of each kind; one named by a
+    /// relay connector is marked so (<see cref="WrappedOtherFacts.IsRelay"/>).
     /// </summary>
     /// <remarks>
     /// The buckets run from the window's start on; each counts apart the rows from its second bound on, which is
@@ -344,7 +341,7 @@ public sealed class WrappedDataReader(
     /// </remarks>
     private async Task<List<WrappedOtherFacts.SourceSeen>> ReadSourcesAsync(DateTime from, DateTime to, CancellationToken ct)
     {
-        var buckets = await sourceData.WriterBucketsAsync(from, to, ct);
+        var buckets = await sourceData.WriterBucketsAsync(from, to, excludeDuplicates: true, ct);
         var androidAps = (await sourceData.ApsSnapshotDevicesAsync(from, ct))
             .Where(d => DataSourceService.IsAndroidAps(d.AidAlgorithm))
             .Select(d => d.Device)
@@ -352,11 +349,11 @@ public sealed class WrappedDataReader(
         return
         [
             .. buckets
-                .GroupBy(b => (b.DataSource, b.Device))
+                .GroupBy(b => (b.DataSource, b.Device, b.DataType))
                 .Select(g => (Described: DataSourceService.DescribeStream(g.Key.DataSource, g.Key.Device, androidAps), Buckets: g))
-                .Where(s => !WrappedOtherFacts.IsRelay(s.Described))
                 .Select(s => new WrappedOtherFacts.SourceSeen(
-                    s.Described.Name, s.Described.Category, s.Buckets.Sum(b => b.Count - b.CountLast24Hours)))
+                    s.Described.Name, s.Described.Category, s.Buckets.Key.DataType,
+                    s.Buckets.Sum(b => b.Count - b.CountLast24Hours), WrappedOtherFacts.IsRelay(s.Described)))
                 .Where(s => s.Records > 0),
         ];
     }

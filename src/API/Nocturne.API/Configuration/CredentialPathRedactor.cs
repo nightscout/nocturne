@@ -100,35 +100,35 @@ public sealed class CredentialPathRedactor : IRequestPathRedactor
     /// </summary>
     public bool CarriesCredentialRoute(string pathAndQuery) =>
         !Uri.TryCreate(ResolutionBase, pathAndQuery.TrimStart('/'), out var resolved)
-        || MatchingRoute(string.Join('/', resolved.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)))
-            is not null;
+        || MatchingRoute(Segments(resolved.AbsolutePath)) is not null;
+
+    /// <summary>
+    /// The segments a route is matched against: a doubled, leading or trailing slash adds none, as
+    /// the server's own resolution drops empty segments.
+    /// </summary>
+    private static string[] Segments(string path) => path.Split('/', StringSplitOptions.RemoveEmptyEntries);
 
     private string? RedactRoute(string path)
     {
-        if (MatchingRoute(path) is not { } route)
+        if (MatchingRoute(Segments(path)) is not { } route)
         {
             return null;
         }
 
-        return string.Concat(
-            "/",
-            route.Redact(path.AsSpan().Trim('/').ToString().Split('/')),
-            path.Length > 1 && path.EndsWith('/') ? "/" : ""
-        );
+        return route.Redact(path.Split('/'));
     }
 
-    private CredentialRoute? MatchingRoute(ReadOnlySpan<char> path)
+    private CredentialRoute? MatchingRoute(string[] segments)
     {
         var routes = _routes;
-        if (routes.Length == 0 || path.IsEmpty)
+        if (routes.Length == 0 || segments.Length == 0)
         {
             return null;
         }
 
-        var trimmed = path.Trim('/');
         foreach (var route in routes)
         {
-            if (route.Matches(trimmed))
+            if (route.Matches(segments))
             {
                 return route;
             }
@@ -238,41 +238,42 @@ public sealed class CredentialPathRedactor : IRequestPathRedactor
             return new CredentialRoute(segments, names);
         }
 
-        public bool Matches(ReadOnlySpan<char> path)
+        public bool Matches(string[] segments)
         {
-            var i = 0;
-            foreach (var range in path.Split('/'))
+            if (segments.Length != Segments.Length)
             {
-                if (i == Segments.Length)
-                {
-                    return false;
-                }
-
-                var segment = path[range];
-                if (Segments[i] is { } literal
-                    ? !segment.Equals(literal, StringComparison.OrdinalIgnoreCase)
-                    : segment.IsEmpty)
-                {
-                    return false;
-                }
-
-                i++;
+                return false;
             }
 
-            return i == Segments.Length;
+            for (var i = 0; i < segments.Length; i++)
+            {
+                if (Segments[i] is { } literal && !segments[i].Equals(literal, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
-        public string Redact(string[] path)
+        /// <param name="parts">The path split on every slash, empty parts included; they are kept as written.</param>
+        public string Redact(string[] parts)
         {
-            for (var i = 0; i < path.Length; i++)
+            var index = 0;
+            for (var i = 0; i < parts.Length; i++)
             {
-                if (CredentialNames[i] is { } name)
+                if (parts[i].Length == 0)
                 {
-                    path[i] = $"{{{name}}}";
+                    continue;
+                }
+
+                if (CredentialNames[index++] is { } name)
+                {
+                    parts[i] = $"{{{name}}}";
                 }
             }
 
-            return string.Join('/', path);
+            return string.Join('/', parts);
         }
 
         private static HashSet<string> CredentialParameterNames(RouteEndpoint endpoint) =>

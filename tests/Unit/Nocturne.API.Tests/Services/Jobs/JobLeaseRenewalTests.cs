@@ -26,7 +26,7 @@ public class JobLeaseRenewalTests
         for (var beat = 0; beat < beats; beat++)
             await renewal.BeatAsync();
 
-        renewal.Lost.IsCancellationRequested.Should().BeFalse();
+        renewal.Lost.IsCancellationRequested.Should().BeFalse("each granted renewal moved the lease end past the first lease's");
         renewal.Troubles.Should().BeEmpty();
         renewal.Extensions.Should().Equal(
             Enumerable.Range(1, beats).Select(beat => renewal.Start + beat * Beat + LeaseLength));
@@ -181,7 +181,7 @@ public class JobLeaseRenewalTests
     }
 
     [Fact]
-    public async Task A_failed_renewal_that_overran_the_lease_end_loses_the_lease_with_its_error()
+    public async Task A_failed_renewal_that_overran_the_lease_end_loses_the_lease_once()
     {
         Renewal renewal = null!;
         var down = new LedgerDown();
@@ -206,8 +206,84 @@ public class JobLeaseRenewalTests
 
         renewal.Troubles.Should().HaveCount(4);
         renewal.Troubles.Take(3).Should().OnlyContain(t => t.Trouble == HoldTrouble.Retrying);
-        renewal.Troubles[^1].Should().Be((HoldTrouble.RanOut, (Exception?)down));
+        renewal.Troubles[^1].Should().Be((HoldTrouble.RanOut, (Exception?)null));
         await renewal.StopAsync();
+    }
+
+    [Fact]
+    public async Task A_renewal_still_running_at_the_lease_end_loses_the_lease_before_the_call_returns()
+    {
+        var release = new TaskCompletionSource<bool>();
+        var renewal = new Renewal(new Queue<Func<Task<bool>>>([() => release.Task]));
+
+        await renewal.BeatAsync();
+        renewal.Lost.IsCancellationRequested.Should().BeFalse();
+        renewal.Time.Advance(LeaseLength - Beat);
+        await renewal.LostAsync();
+
+        release.Task.IsCompleted.Should().BeFalse();
+        renewal.Troubles.Should().Equal((HoldTrouble.RanOut, (Exception?)null));
+        release.SetResult(true);
+        await Task.Delay(QuietFor);
+        renewal.Extensions.Should().HaveCount(1, "a lease already lost is not renewed, though the call that ran over its end was granted");
+        await renewal.AssertNoMoreBeatsAsync();
+        await renewal.StopAsync();
+        renewal.Troubles.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task A_granted_renewal_moves_the_lease_end_and_a_call_still_running_at_the_new_end_loses_the_lease()
+    {
+        var release = new TaskCompletionSource<bool>();
+        var renewal = new Renewal(new Queue<Func<Task<bool>>>([() => Task.FromResult(true), () => release.Task]));
+
+        await renewal.BeatAsync();
+        await renewal.BeatAsync();
+        renewal.Time.Advance(LeaseLength - 2 * Beat);
+        await Task.Delay(QuietFor);
+        renewal.Lost.IsCancellationRequested.Should().BeFalse("the granted renewal moved the lease end a beat later");
+
+        renewal.Time.Advance(Beat);
+        await renewal.LostAsync();
+
+        release.Task.IsCompleted.Should().BeFalse();
+        renewal.Troubles.Should().Equal((HoldTrouble.RanOut, (Exception?)null));
+        release.SetResult(true);
+        await renewal.StopAsync();
+    }
+
+    [Fact]
+    public async Task A_lease_already_past_its_end_when_the_loop_starts_is_lost_at_once()
+    {
+        var time = new FakeTimeProvider();
+        var lease = Lease(time);
+        var troubles = new List<HoldTrouble>();
+        using var lost = new CancellationTokenSource();
+        using var stop = new CancellationTokenSource();
+        var renewing = JobLeaseRenewal.RunAsync(
+            new Mock<IJobLedger>().Object, lease, time.GetUtcNow() - Beat, Beat, LeaseLength, time,
+            (trouble, _) => troubles.Add(trouble), lost, stop.Token);
+
+        await Task.Delay(QuietFor);
+
+        lost.IsCancellationRequested.Should().BeTrue();
+        troubles.Should().Equal(HoldTrouble.RanOut);
+        await stop.CancelAsync();
+        await renewing.WaitAsync(Patience);
+    }
+
+    [Fact]
+    public async Task The_lease_end_tells_nothing_once_the_loop_has_stopped()
+    {
+        var renewal = new Renewal(new Queue<Func<Task<bool>>>([() => Task.FromResult(true)]));
+
+        await renewal.BeatAsync();
+        await renewal.StopAsync();
+        renewal.Time.Advance(LeaseLength * 2);
+        await Task.Delay(QuietFor);
+
+        renewal.Lost.IsCancellationRequested.Should().BeFalse();
+        renewal.Troubles.Should().BeEmpty();
     }
 
     [Theory]

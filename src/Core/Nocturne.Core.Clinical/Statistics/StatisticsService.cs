@@ -2124,14 +2124,16 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
     /// <summary>
     /// Internal building block: calculates bolus-only stats.
-    /// Called by the public overload which adds basal data on top.
+    /// Called by the public overload which adds basal data on top. <c>extendedBolusInsulin</c> is
+    /// bolus insulin an extended bolus gave as a temp basal: manual bolus insulin, but no bolus event.
     /// </summary>
     private InsulinDeliveryStatistics CalculateBolusDeliveryStatistics(
         IEnumerable<Bolus> boluses,
         IEnumerable<Bolus> algorithmBoluses,
         IEnumerable<CarbIntake> carbIntakes,
         DateTime startDate,
-        DateTime endDate
+        DateTime endDate,
+        double extendedBolusInsulin = 0
     )
     {
         var manualList = CountedBoluses(boluses).ToList();
@@ -2158,7 +2160,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         }
 
         var automaticBolus = automaticList.Sum(b => b.Insulin);
-        var totalBolus = manualBolus + automaticBolus;
+        var totalBolus = manualBolus + automaticBolus + extendedBolusInsulin;
 
         double totalCarbs = carbList.Sum(c => c.Carbs);
         int carbCount = carbList.Count;
@@ -2169,7 +2171,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         return new InsulinDeliveryStatistics
         {
             TotalBolus = ScaledRounding.Round(totalBolus, 2),
-            ManualBolus = ScaledRounding.Round(manualBolus, 2),
+            ManualBolus = ScaledRounding.Round(manualBolus + extendedBolusInsulin, 2),
             AutomaticBolus = ScaledRounding.Round(automaticBolus, 2),
             TotalBasal = 0,
             TotalInsulin = ScaledRounding.Round(totalBolus, 2),
@@ -2182,7 +2184,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             BasalPercent = 0,
             BolusPercent = totalBolus > 0 ? 100 : 0,
             Tdd = ScaledRounding.Round(totalBolus / dayCount, 1),
-            ManualBolusPerDay = ScaledRounding.Round(manualBolus / dayCount, 2),
+            ManualBolusPerDay = ScaledRounding.Round((manualBolus + extendedBolusInsulin) / dayCount, 2),
             TotalBolusPerDay = ScaledRounding.Round(totalBolus / dayCount, 2),
             AutomaticBolusPerDay = ScaledRounding.Round(automaticBolus / dayCount, 2),
             AvgBolus = manualCount > 0 ? ScaledRounding.Round(manualBolus / manualCount, 2) : 0,
@@ -2634,43 +2636,34 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         IEnumerable<BasalInjection>? basalInjections = null
     )
     {
-        var stats = CalculateBolusDeliveryStatistics(
-            boluses, algorithmBoluses, carbIntakes, startDate, endDate);
-
-        // Delivered basal splits into scheduled and additional. A temp below the scheduled rate
-        // reduces the scheduled part only; a temp above it contributes the excess to additional.
-        // Additional never nets a below-schedule temp against a rising one. A temp with no schedule
-        // in force has no split, and then neither has the period: a split of part of it would read
-        // as the whole.
+        // A period with any piece of no known split has none: a split of part of it would read as the whole.
         var tempBasalInsulin = 0.0;
         var scheduledBasalInsulin = 0.0;
         var additionalBasalInsulin = 0.0;
+        var extendedBolusInsulin = 0.0;
+        var extendedBolusCount = 0;
         var splitKnown = true;
         var tempBasalCount = 0;
         foreach (var tb in DeliveredWithin(tempBasals, suspensions, startDate, untilMills))
         {
-            if (GetTempBasalInsulin(tb) is not { } insulin || insulin <= 0)
+            var split = DeliveredPieceSplit.Of(tb);
+            if (split.Insulin <= 0)
                 continue;
-            tempBasalInsulin += insulin;
-            if (tb.Device != ScheduledBasalFillDevice)
-                tempBasalCount++;
 
-            if (tb.ScheduledRate.HasValue)
-            {
-                var durationHours = (tb.EndMills!.Value - tb.StartMills) / (1000.0 * 60 * 60);
-                var scheduled = tb.ScheduledRate.Value * durationHours;
-                scheduledBasalInsulin += Math.Min(insulin, scheduled);
-                additionalBasalInsulin += Math.Max(0, insulin - scheduled);
-            }
-            else if (tb.Origin == TempBasalOrigin.Scheduled)
-            {
-                scheduledBasalInsulin += insulin;
-            }
-            else
-            {
-                splitKnown = false;
-            }
+            tempBasalInsulin += split.Basal;
+            scheduledBasalInsulin += split.Scheduled;
+            additionalBasalInsulin += split.Additional;
+            extendedBolusInsulin += split.Bolus;
+            splitKnown &= split.Known;
+
+            if (tb.Origin == TempBasalOrigin.ExtendedBolus && split.Known)
+                extendedBolusCount++;
+            else if (tb.Device != ScheduledBasalFillDevice)
+                tempBasalCount++;
         }
+
+        var stats = CalculateBolusDeliveryStatistics(
+            boluses, algorithmBoluses, carbIntakes, startDate, endDate, extendedBolusInsulin);
 
         // Sum basal injections (MDI long-acting insulin) — these are scheduled baseline coverage
         var basalInjectionInsulin = 0.0;
@@ -2706,7 +2699,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         stats.BasalInjectionCount = basalInjectionCount;
         stats.BasalCount = tempBasalCount + basalInjectionCount;
         stats.InsulinEventCount =
-            stats.ManualBolusCount + stats.AutomaticBolusCount + stats.BasalCount;
+            stats.ManualBolusCount + stats.AutomaticBolusCount + stats.BasalCount + extendedBolusCount;
 
         return stats;
     }
@@ -2754,7 +2747,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         foreach (var tb in DeliveredWithin(tempBasals, suspensions, startDate, untilMills))
         {
-            if (GetTempBasalInsulin(tb) is not { } basalInsulin || basalInsulin <= 0)
+            var split = DeliveredPieceSplit.Of(tb);
+            if (split.Insulin <= 0)
                 continue;
 
             var (start, end) = (tb.StartMills, tb.EndMills!.Value);
@@ -2762,7 +2756,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             for (var day = 0; day < dayStarts.Length - 1; day++)
             {
                 var (from, to) = (Math.Max(start, dayStarts[day]), Math.Min(end, dayStarts[day + 1]));
-                Accumulate(from, basalInsulin * (to - from) / (end - start), 0, 0);
+                var share = (double)(to - from) / (end - start);
+                Accumulate(from, split.Basal * share, split.Bolus * share, 0);
             }
         }
 
@@ -2907,7 +2902,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             if (tb.Rate is not { } rate)
                 continue;
 
-            if (tb.Origin != TempBasalOrigin.Scheduled && tb.Origin != TempBasalOrigin.Inferred)
+            if (tb.Origin is not (TempBasalOrigin.Scheduled or TempBasalOrigin.Inferred or TempBasalOrigin.ExtendedBolus))
             {
                 tempBasalCount++;
 
@@ -3046,7 +3041,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             .Concat(BasalInjectionsDeliveredWithin(basalInjections ?? [], startDate, untilMills));
         foreach (var tb in basal)
         {
-            if (tb.Rate is not { } rate)
+            if (tb.Rate is null)
                 continue;
 
             // Categorize whole segments by origin: what was delivered while a
@@ -3055,8 +3050,13 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 ? scheduledBasal
                 : tempBasal;
 
+            var split = DeliveredPieceSplit.Of(tb);
+            var spanHours = (tb.EndMills!.Value - tb.StartMills) / (double)LocalSlotBinning.HourMs;
             DistributeInsulinAcrossHourOfDay(
-                tb.StartMills, tb.EndMills!.Value, rate, tz, target, basalDays);
+                tb.StartMills, tb.EndMills!.Value, split.Basal / spanHours, tz, target, basalDays);
+            if (split.Bolus > 0)
+                DistributeInsulinAcrossHourOfDay(
+                    tb.StartMills, tb.EndMills!.Value, split.Bolus / spanHours, tz, manualBolus, bolusDays);
             counts[LocalHourOfDay(tb.StartMills, tz)]++;
         }
 

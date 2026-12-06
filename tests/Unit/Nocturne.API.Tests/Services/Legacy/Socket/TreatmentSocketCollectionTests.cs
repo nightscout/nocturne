@@ -127,6 +127,68 @@ public class TreatmentSocketCollectionTests
         _created.Should().HaveCount(stores ? 1 : 0);
     }
 
+    [Theory]
+    [InlineData("id", "c1", false)]
+    [InlineData("id", "c2", true)]
+    [InlineData("uuid", "c1", false)]
+    [InlineData("uuid", "c2", true)]
+    [InlineData("syncIdentifier", "c1", false)]
+    [InlineData("syncIdentifier", "c2", true)]
+    public async Task A_treatment_matches_the_stored_one_that_holds_each_client_id_it_names(
+        string field, string sent, bool stores)
+    {
+        var stored = Stored("s", T0, "Note", insulin: 5);
+        if (field == "syncIdentifier")
+            stored.SyncIdentifier = "c1";
+        else
+            stored.AdditionalProperties = new() { [field] = "c1" };
+        _window = [stored];
+
+        await Add($$"""{"created_at":"{{At}}","eventType":"Note","insulin":9,"{{field}}":"{{sent}}"}""");
+
+        _created.Should().HaveCount(stores ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task A_resend_with_the_uuid_a_stored_treatment_was_written_with_matches_it()
+    {
+        var written = new Treatment { AdditionalProperties = new() { [TreatmentClientId.UuidField] = "u1" } };
+        var stored = Stored("s", T0, "Note", insulin: 5);
+        stored.AdditionalProperties = TreatmentClientId.ToTreatment(TreatmentClientId.ToRecord(written));
+        _window = [stored];
+
+        var answered = await Add($$"""{"created_at":"{{At}}","eventType":"Note","insulin":9,"uuid":"u1"}""");
+
+        _created.Should().BeEmpty();
+        answered.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("id")]
+    [InlineData("uuid")]
+    [InlineData("syncIdentifier")]
+    public async Task A_treatment_that_names_a_client_id_does_not_match_one_that_names_none(string field)
+    {
+        _window = [Stored("s", T0, "Note", insulin: 5)];
+
+        await Add($$"""{"created_at":"{{At}}","eventType":"Note","insulin":9,"{{field}}":"c1"}""");
+
+        _created.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_treatment_that_names_no_client_id_matches_the_stored_one_whatever_its_amounts()
+    {
+        _window = [Stored("s", T0, "Meal Bolus", carbs: 20, insulin: 2)];
+
+        var answer = await Add($$"""{"created_at":"{{At}}","eventType":"Meal Bolus","carbs":35,"insulin":4}""");
+
+        answer.Should().ContainSingle().Which.Written.Should().BeFalse();
+        _created.Should().BeEmpty();
+        _treatments.Verify(t => t.UpdateTreatmentAsync(
+            It.IsAny<string>(), It.IsAny<Treatment>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [Fact]
     public async Task A_similar_treatment_in_the_window_is_matched_and_takes_the_new_time()
     {

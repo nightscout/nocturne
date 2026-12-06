@@ -44,7 +44,7 @@ public class ConnectionService(
     {
         var now = time.GetUtcNow();
         var windowStart = now.AddDays(-DataSourceService.DiscoveryWindowDays).UtcDateTime;
-        var buckets = await sourceData.WriterBucketsAsync(windowStart, now.AddHours(-24).UtcDateTime, ct);
+        var buckets = await sourceData.WriterBucketsAsync(windowStart, now.AddHours(-24).UtcDateTime, excludeDuplicates: false, ct);
         var androidApsDevices = (await sourceData.ApsSnapshotDevicesAsync(windowStart, ct))
             .Where(d => DataSourceService.IsAndroidAps(d.AidAlgorithm))
             .Select(d => d.Device)

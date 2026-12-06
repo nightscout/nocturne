@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.Health;
 using Nocturne.Infrastructure.Data.Services;
@@ -120,6 +121,24 @@ public class ArrayInsertTests(ArrayInsertTests.Database database) : IClassFixtur
         (await RowsAsync(provider, arrays)).Should().Equal(savedRows);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Inside_the_scope_a_bool_column_with_a_true_default_stores_what_a_save_stores(bool value)
+    {
+        var saved = await SeedTenantAsync();
+        var arrays = await SeedTenantAsync();
+        await using var provider = Provider(actor: null);
+
+        await SaveSnapshotAsync(provider, saved, value);
+        using (ArrayInsertScope.Open())
+            await InsertSnapshotAsync(provider, arrays, value);
+
+        var savedRow = await SnapshotAsync(provider, saved);
+        savedRow.Should().Be(value);
+        (await SnapshotAsync(provider, arrays)).Should().Be(savedRow);
+    }
+
     [Fact]
     public async Task Inside_the_scope_a_health_series_write_whose_update_fails_stores_none_of_its_new_rows()
     {
@@ -173,6 +192,37 @@ public class ArrayInsertTests(ArrayInsertTests.Database database) : IClassFixtur
                 spans, s => s.LegacyId,
                 (_, _) => Task.FromResult(new RecreationBlocks<string>(new HashSet<string>(), new HashSet<string>())),
                 token));
+    }
+
+    private static UploaderSnapshotEntity Snapshot(bool hasUploaderBlock) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        Timestamp = new DateTime(2031, 3, 4, 5, 6, 7, DateTimeKind.Utc),
+        LegacyId = "snapshot",
+        HasUploaderBlock = hasUploaderBlock,
+    };
+
+    private static async Task SaveSnapshotAsync(ServiceProvider provider, Guid tenant, bool hasUploaderBlock)
+    {
+        await using var db = await provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(tenant);
+        db.UploaderSnapshots.Add(Snapshot(hasUploaderBlock));
+        await db.SaveChangesAsync();
+    }
+
+    private static async Task InsertSnapshotAsync(ServiceProvider provider, Guid tenant, bool hasUploaderBlock)
+    {
+        await using var db = await provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(tenant);
+        await db.ExecuteInTransactionAsync(
+            token => db.InsertUnblockedAsync(
+                [Snapshot(hasUploaderBlock)], s => s.LegacyId,
+                (_, _) => Task.FromResult(new RecreationBlocks<string>(new HashSet<string>(), new HashSet<string>())),
+                token));
+    }
+
+    private static async Task<bool> SnapshotAsync(ServiceProvider provider, Guid tenant)
+    {
+        await using var db = await provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(tenant);
+        return await db.UploaderSnapshots.AsNoTracking().Select(s => s.HasUploaderBlock).SingleAsync();
     }
 
     /// <summary>The tenant's spans as stored, without the ids and stamps each write mints.</summary>

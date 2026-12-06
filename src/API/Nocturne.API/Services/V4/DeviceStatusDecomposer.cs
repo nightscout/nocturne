@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
@@ -131,7 +130,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         if (ds.Mills == 0 && ds.Date is > 0)
             ds.Mills = ds.Date.Value;
 
-        ds.CreatedAt ??= _time.GetUtcNow().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+        ds.CreatedAt ??= IsoTimestamp.Format(_time.GetUtcNow());
     }
 
     private Task StampLoopAsync(V4Models.DecompositionResult result, CancellationToken ct) =>
@@ -1508,6 +1507,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             SensitivityRatio = command?.SensitivityRatio,
             Enacted = openAps.Enacted != null
                 && (openAps.Enacted.Received == true || openAps.Enacted.Recieved == true),
+            ClosedLoop = OrefClosedLoopOf(ds, apsSystem),
             EnactedRate = openAps.Enacted?.Rate,
             EnactedDuration = openAps.Enacted?.Duration,
             EnactedBolusVolume = openAps.Enacted?.Smb is > 0
@@ -1521,6 +1521,17 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         snapshot.EnactedJson = ApsSnapshotCurves.SerializeCommand(openAps.Enacted, snapshot, JsonOptions);
         return snapshot;
     }
+
+    private static bool? OrefClosedLoopOf(DeviceStatus ds, V4Models.AidAlgorithm apsSystem) => apsSystem switch
+    {
+        V4Models.AidAlgorithm.Trio => V4Models.OrefClosedLoop.FromTrioDosingMode(
+            ds.OpenAps!.ExtensionData?.GetValueOrDefault("dosingMode") is { ValueKind: JsonValueKind.String } mode
+                ? mode.GetString()
+                : null),
+        V4Models.AidAlgorithm.AndroidAps or V4Models.AidAlgorithm.OpenAps => V4Models.OrefClosedLoop.FromAapsPumpStatus(
+            ds.Pump?.Status?.Status),
+        _ => null,
+    };
 
     private V4Models.ApsSnapshot MapToApsSnapshotFromLoop(
         DeviceStatus ds, string? legacyId, string? source, Guid? correlationId)
@@ -1581,6 +1592,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         };
     }
 
+    /// <remarks>
+    /// The battery is <c>uploader.battery</c> when the status sends one, else the flattened <c>uploaderBattery</c>,
+    /// so a V3 edit of <c>uploader.battery</c> takes effect.
+    /// </remarks>
     private V4Models.UploaderSnapshot MapToUploaderSnapshot(
         DeviceStatus ds, string? legacyId, string? source, Guid? correlationId)
     {
@@ -1599,9 +1614,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             Temperature = ds.Uploader?.Temperature,
             Type = ds.Uploader?.Type,
             HasUploaderBlock = ds.HasUploaderKey,
-            AdditionalProperties = ds.Uploader?.ExtensionData is { Count: > 0 } reported
-                ? reported.ToDictionary(kvp => kvp.Key, kvp => (object?)kvp.Value)
-                : null,
+            AdditionalProperties = UploadedExtras.OfUploader(ds.Uploader),
         };
     }
 

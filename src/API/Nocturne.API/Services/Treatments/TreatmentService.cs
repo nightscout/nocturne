@@ -137,9 +137,15 @@ internal class TreatmentService : ITreatmentService
         if (treatment.Mills <= 0)
             return null;
 
-        return (await _store.GetByRangeAsync(treatment.Mills, treatment.Mills, cancellationToken))
-            .FirstOrDefault(stored => !string.IsNullOrEmpty(stored.Id)
-                && string.Equals(stored.EventType, treatment.EventType, StringComparison.Ordinal))
+        var stored = (await _store.GetByRangeAsync(treatment.Mills, treatment.Mills, cancellationToken))
+            .Where(t => !string.IsNullOrEmpty(t.Id))
+            .ToList();
+        var bolus = PreBolusSplit.AsBolusStored(treatment);
+        // NIGHTSCOUT-COMPAT: when no record matches the meal as its bolus is stored, it is matched
+        // with its carbs, as a meal stored whole (by the socket's dbAdd, or before the split) still
+        // holds them. Nightscout keeps the re-send beside it, which counts the carbs twice.
+        return (stored.FirstOrDefault(t => TreatmentFallbackKey.Matches(bolus, t, withAmounts: true))
+                ?? stored.FirstOrDefault(t => TreatmentFallbackKey.Matches(treatment, t, withAmounts: true)))
             ?.Id;
     }
 

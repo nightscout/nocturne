@@ -11,6 +11,7 @@ using Moq;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Migration;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.DeviceStatuses;
@@ -56,28 +57,6 @@ internal static class MigrationJobHarness
     public static HttpMessageHandler Serving(string path, string body) =>
         Serving(new Dictionary<string, string> { [path] = body });
 
-    /// <summary>Marks what it encrypts, so a test can tell stored ciphertext from plaintext, and reads only that back.</summary>
-    internal sealed class MarkingSecrets : ISecretEncryptionService
-    {
-        private const string Mark = "encrypted:";
-
-        public bool IsConfigured => true;
-
-        public string Encrypt(string plaintext) => Mark + plaintext;
-
-        public string Decrypt(string ciphertext) => CanDecrypt(ciphertext)
-            ? ciphertext[Mark.Length..]
-            : throw new ArgumentException("Invalid ciphertext format");
-
-        public bool CanDecrypt(string? ciphertext) => ciphertext?.StartsWith(Mark, StringComparison.Ordinal) == true;
-
-        public Dictionary<string, string> EncryptSecrets(Dictionary<string, string> secrets) =>
-            secrets.ToDictionary(s => s.Key, s => Encrypt(s.Value));
-
-        public Dictionary<string, string> DecryptSecrets(Dictionary<string, string> encryptedSecrets) =>
-            encryptedSecrets.ToDictionary(s => s.Key, s => Decrypt(s.Value));
-    }
-
     /// <summary>
     /// The service over <paramref name="provider"/>. A provider with no data services gets a factory
     /// that opens nothing, for the tests that never reach the database.
@@ -106,6 +85,8 @@ internal static class MigrationJobHarness
     /// <param name="deviceStatusOutcome">What the device status import reports for each page; empty when omitted.</param>
     /// <param name="interceptor">Attached to every <see cref="NocturneDbContext"/> the provider creates.</param>
     /// <param name="database">Configures the store every context opens; a fresh in-memory one when omitted.</param>
+    /// <param name="deviceStatusSources">Receives the data source each device status import page was given.</param>
+    /// <param name="activityPages">Receives every activity the import hands the decomposer.</param>
     public static ServiceProvider BuildProvider(
         HttpMessageHandler handler,
         Func<IReadOnlyList<Entry>, DecompositionResult>? entryOutcome = null,
@@ -113,7 +94,9 @@ internal static class MigrationJobHarness
         Func<Profile, InvalidatingDecomposition<Profile>>? profileOutcome = null,
         IInterceptor? interceptor = null,
         Func<IReadOnlyList<DeviceStatus>, DecompositionResult>? deviceStatusOutcome = null,
-        Action<DbContextOptionsBuilder>? database = null)
+        Action<DbContextOptionsBuilder>? database = null,
+        List<string?>? deviceStatusSources = null,
+        List<Activity>? activityPages = null)
     {
         var inMemory = $"migration-{Guid.NewGuid():N}";
         database ??= o => o.UseInMemoryDatabase(inMemory);
@@ -133,8 +116,11 @@ internal static class MigrationJobHarness
         var deviceStatuses = new Mock<IDeviceStatusService>();
         deviceStatuses
             .Setup(s => s.ImportDeviceStatusesAsync(It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyList<DeviceStatus> page, string? _, CancellationToken _) =>
-                deviceStatusOutcome?.Invoke(page) ?? new DecompositionResult());
+            .ReturnsAsync((IReadOnlyList<DeviceStatus> page, string? source, CancellationToken _) =>
+            {
+                deviceStatusSources?.Add(source);
+                return deviceStatusOutcome?.Invoke(page) ?? new DecompositionResult();
+            });
 
         var profiles = new Mock<IProfileDecomposer>();
         profiles
@@ -145,7 +131,11 @@ internal static class MigrationJobHarness
         var activities = new Mock<IActivityDecomposer>();
         activities
             .Setup(d => d.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ActivityDecomposition());
+            .ReturnsAsync((IReadOnlyList<Activity> page, WriteOrigin _, CancellationToken _) =>
+            {
+                activityPages?.AddRange(page);
+                return new ActivityDecomposition();
+            });
 
         return new ServiceCollection()
             .AddDbContextFactory<NocturneDbContext>(o =>
