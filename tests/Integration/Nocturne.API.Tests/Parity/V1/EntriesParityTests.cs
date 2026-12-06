@@ -7,7 +7,7 @@ namespace Nocturne.API.Tests.Integration.Parity.V1;
 
 /// <summary>
 /// Parity tests for /api/v1/entries endpoints.
-/// Verifies that Nocturne responses match Nightscout 15.0.3 exactly.
+/// Verifies that Nocturne responses match Nightscout 15.0.9 exactly.
 /// </summary>
 [Collection(ParityShards.One)]
 public class EntriesParityTests : ParityTestBase

@@ -204,13 +204,13 @@ dotnet test tests/Integration/Nocturne.API.Tests --filter "CiRunner=2"
 ```
 
 **Parity shards.** The parity classes are split the same way across `ParityShards.One` and `Two`
-(`Infrastructure/ParityTestFixture.cs`), each with its own `ParityTestFixture`: a Nightscout 15.0.3
+(`Infrastructure/ParityTestFixture.cs`), each with its own `ParityTestFixture`: a Nightscout 15.0.9
 container, its MongoDB, and an API host on its own database. The same rules apply, held by
 `ParityShardTests`, and they are balanced and measured the same way. Nightscout serves summary,
-properties and `ddata` reads from memory that it reloads from Mongo 5 seconds after the last write
-(a constant in its source, with no setting), and that wait is most of a parity shard's time. A test
-that reads that memory waits once, after its last write, for a reload that started after the wait
-began to have finished (`ParityTestBase.WaitForNightscoutBodyAsync`, whose remarks say how it tells);
+properties and `ddata` reads from memory that it reloads from Mongo when a write arrives (at once,
+then a second after the last of a burst, at least every 5 seconds; constants in its source, with no
+setting) and on its once-a-minute heartbeat. A test that reads that memory waits once, after its
+last write, for a reload that started after the wait began to have finished (`ParityTestBase.WaitForNightscoutBodyAsync`, whose remarks say how it tells);
 a test that compares Nightscout's in-memory data without writing calls `WaitForNightscoutEmptyAsync`
 first.
 
@@ -238,11 +238,10 @@ test.
 
 ## Parity divergences
 
-The parity tests compare each request with Nightscout 15.0.3. Where Nocturne answers differently on
+The parity tests compare each request with Nightscout 15.0.9. Where Nocturne answers differently on
 purpose, `Parity/ParityDivergences.cs` lists the test and request with the reason, and
 `ParityTestBase` asserts the status and JSON body kind Nocturne answers with instead of comparing.
-Three kinds are allowed there: Nightscout has no such route (it answers 404), Nightscout fails with
-a 500, and v3 input Nocturne accepts or validates differently (left as it is, a separate decision).
+The kinds of difference allowed there are listed in the remarks of `ParityDivergences`.
 A difference that is a Nocturne bug is quarantined instead.
 
 ## Coverage
