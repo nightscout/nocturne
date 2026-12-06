@@ -507,6 +507,7 @@ public class ComparisonOptions
         new("Body.bwp.effectDisplay", 1m),
         new("Body.bwp.outcomeDisplay", 1m),
         new("Body.bwp.bolusEstimateDisplay", 0.01m),
+        new("Body.bwp.displayLine", 0.01m),
         new("Body.bwp.displayIOB", 0.01m),
         new("Body.bwp.tempBasalAdjustment.thirtymin", 1m),
         new("Body.bwp.tempBasalAdjustment.onehour", 1m),
