@@ -12,14 +12,14 @@ namespace Nocturne.API.Services.Alerts.Webhooks;
 /// answer, a transport failure, or when its attempt (the destination check and the POST together)
 /// outlasts <see cref="AlertDeliveryClient.Timeout"/>; failed URLs are collected and returned so that
 /// partial success is possible. The caller's own cancellation is not a failure and propagates.
-/// A URL that is not a publicly routable http(s) destination is reported as failed without
-/// being requested; see <see cref="OutboundDestination"/>.
+/// The destination policy is applied before the POST and at connection time by the named client.
 /// </remarks>
 public class WebhookRequestSender(
     IHttpClientFactory httpClientFactory,
     ILogger<WebhookRequestSender> logger,
     TimeProvider timeProvider,
-    OutboundDestination.AddressResolver? resolver = null)
+    OutboundDestination.AddressResolver? resolver = null,
+    OutboundAddressPolicy addressPolicy = OutboundAddressPolicy.PubliclyRoutable)
 {
     /// <summary>
     /// Name of the HTTP client used for webhook delivery. Configured not to follow
@@ -74,10 +74,14 @@ public class WebhookRequestSender(
 
         try
         {
-            if (!await OutboundDestination.IsPubliclyRoutableAsync(url, attempt.Token, resolver))
+            if (!await OutboundDestination.IsAllowedAsync(url, addressPolicy, attempt.Token, resolver))
             {
-                logger.LogWarning(
-                    "Refusing to send webhook to {Url}: not a publicly routable http(s) destination", url);
+                if (addressPolicy == OutboundAddressPolicy.PubliclyRoutable)
+                    logger.LogWarning(
+                        "Refusing to send webhook to {Url}: not a publicly routable http(s) destination", url);
+                else
+                    logger.LogWarning(
+                        "Refusing to send webhook to {Url}: destination failed the {Policy} policy", url, addressPolicy);
                 return false;
             }
 
