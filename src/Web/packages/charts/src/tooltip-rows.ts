@@ -1,5 +1,6 @@
 import { getGlucoseColor } from "./colors.js";
 import type { GlucoseChartContext } from "./context.svelte.js";
+import type { GlucosePoint } from "./view/chart-data-view.svelte.js";
 import { glucoseUnitLabel, glucoseValue } from "./format.js";
 
 interface TooltipRow {
@@ -22,12 +23,16 @@ export function bgCheckTooltipRow(
   };
 }
 
-/** The reading near `time` the sensor marked invalid, written as the glucose row is. */
+/**
+ * The reading the sensor marked invalid, written as the glucose row is: `hovered` itself when it is
+ * one, else the one near it.
+ */
 export function invalidReadingTooltipRow(
   chart: Pick<GlucoseChartContext, "view" | "labels" | "glucoseUnits">,
-  time: Date
+  hovered: GlucosePoint
 ): TooltipRow | undefined {
-  const reading = chart.view.finders.findNearbyInvalidGlucose(time);
+  const { finders } = chart.view;
+  const reading = finders.isInvalidReading(hovered) ? hovered : finders.findNearbyInvalidGlucose(hovered.time);
   if (!reading) return undefined;
   return {
     label: chart.labels.sensorError,

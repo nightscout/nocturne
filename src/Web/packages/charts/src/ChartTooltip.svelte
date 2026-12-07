@@ -99,7 +99,8 @@
     {@const nearbyBolus = findNearbyBolus(data.time)}
     {@const nearbyCarbs = findNearbyCarbs(data.time)}
     {@const bgCheckRow = bgCheckTooltipRow(ctx, data.time)}
-    {@const invalidRow = invalidReadingTooltipRow(ctx, data.time)}
+    {@const invalidRow = invalidReadingTooltipRow(ctx, data)}
+    {@const hoveredInvalid = ctx.view.finders.isInvalidReading(data)}
     {@const nearbyDeviceEvent = findNearbyDeviceEvent(data.time)}
     {@const nearbySystemEvent = findNearbySystemEvent(data.time)}
 
@@ -109,7 +110,7 @@
       class="text-popover-foreground border-b border-border pb-1 mb-1 text-sm font-semibold"
     />
     <Tooltip.List>
-      {#if data?.sgv}
+      {#if data?.sgv && !hoveredInvalid}
         <Tooltip.Item
           label={labels.glucose}
           value={`${glucoseValue(data.sgv, ctx.glucoseUnits)} ${glucoseUnitLabel(ctx.glucoseUnits)}`}

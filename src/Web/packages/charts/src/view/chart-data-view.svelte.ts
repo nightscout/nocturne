@@ -190,6 +190,8 @@ export interface SeriesFinders {
   findNearbyCarbs: (time: Date) => CarbMarkerData | undefined;
   findNearbyBgCheck: (time: Date) => BgCheckMarkerData | undefined;
   findNearbyInvalidGlucose: (time: Date) => GlucosePoint | undefined;
+  /** Whether `point` is one of the readings the sensor marked invalid (`invalidGlucoseData`). */
+  isInvalidReading: (point: GlucosePoint) => boolean;
   findNearbyDeviceEvent: (time: Date) => DeviceEventMarkerData | undefined;
   findActivePumpMode: (time: Date) => DisplaySpan | undefined;
   findActiveOverride: (time: Date) => DisplaySpan | undefined;
@@ -224,6 +226,11 @@ export interface ChartDataView {
    * marked, and read by nothing else.
    */
   readonly invalidGlucoseData: GlucosePoint[];
+  /**
+   * Every reading the pointer can land on, oldest first: `glucoseData` and `invalidGlucoseData`
+   * together, so the tooltip reaches each invalid reading of an episode.
+   */
+  readonly hoverGlucoseData: GlucosePoint[];
 
   // Predictions
   readonly predictionData: PredictionData | null;
@@ -366,6 +373,11 @@ export function createChartDataView(
   });
   const glucoseData = $derived(source.glucoseData);
   const invalidGlucoseData = $derived(serverChartData?.invalidGlucoseData ?? []);
+  const hoverGlucoseData = $derived(
+    invalidGlucoseData.length === 0
+      ? glucoseData
+      : [...glucoseData, ...invalidGlucoseData].sort((a, b) => a.time.getTime() - b.time.getTime())
+  );
   const fullDataRange = $derived(source.fullDataRange);
   const displayDateRange = $derived(source.displayDateRange);
 
@@ -607,6 +619,7 @@ export function createChartDataView(
   const findNearbyCarbs = (time: Date) => nearestTo(carbMarkers, time);
   const findNearbyBgCheck = (time: Date) => nearestTo(bgCheckMarkers, time);
   const findNearbyInvalidGlucose = (time: Date) => nearestTo(invalidGlucoseData, time);
+  const isInvalidReading = (point: GlucosePoint) => invalidGlucoseData.includes(point);
   const findNearbyDeviceEvent = (time: Date) =>
     nearestTo(deviceEventMarkers, time);
 
@@ -673,6 +686,7 @@ export function createChartDataView(
     findNearbyCarbs,
     findNearbyBgCheck,
     findNearbyInvalidGlucose,
+    isInvalidReading,
     findNearbyDeviceEvent,
     findActivePumpMode,
     findActiveOverride,
@@ -695,6 +709,9 @@ export function createChartDataView(
     },
     get invalidGlucoseData() {
       return invalidGlucoseData;
+    },
+    get hoverGlucoseData() {
+      return hoverGlucoseData;
     },
     get predictionData() {
       return source.predictionData;

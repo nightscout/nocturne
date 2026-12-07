@@ -1,6 +1,6 @@
 <!--
   GlucoseChart's static mode: the dashboard chart's glucose line and readings in its colour mode,
-  the target band and range limits, the delivered basal along the top, and the bolus and carb
+  the readings the sensor marked invalid off the line, the target band and range limits, the delivered basal along the top, and the bolus and carb
   markers on the line, painted on a canvas. The other tracks (IOB and COB, pump modes, events,
   trackers, forecasts, heart rate, steps, sleep) are not drawn; the summary names what they hold.
 -->
@@ -33,6 +33,7 @@
   const text = $derived(staticText(theme));
   const thresholds = $derived(view.thresholds);
   const glucose = $derived(view.glucoseData);
+  const invalid = $derived(view.invalidGlucoseData);
   const basal = $derived(view.basalData);
   const domain = $derived<[Date, Date]>([view.displayDateRange.from, view.displayDateRange.to]);
 
@@ -46,6 +47,7 @@
     if (hasBasal) items.push({ label: labels.basal, color: paint(theme, basal[0].fillColor) });
     if (view.bolusMarkers.length > 0) items.push({ label: labels.bolus, color: paint(theme, "var(--insulin-bolus)") });
     if (view.carbMarkers.length > 0) items.push({ label: labels.carbs, color: paint(theme, "var(--carbs)") });
+    if (invalid.length > 0) items.push({ label: labels.sensorError, color: paint(theme, "var(--muted-foreground)") });
     return items;
   });
   const padding = $derived(staticPadding({ key: true }));
@@ -55,7 +57,7 @@
   const yMax = $derived(
     thresholds.glucoseYMax === null
       ? null
-      : Math.max(thresholds.glucoseYMax, thresholds.veryHigh, ...glucose.map((g) => g.sgv)) * 1.05
+      : Math.max(thresholds.glucoseYMax, thresholds.veryHigh, ...glucose.map((g) => g.sgv), ...invalid.map((g) => g.sgv)) * 1.05
   );
 
   function pointFill(sgv: number): string {
@@ -165,6 +167,17 @@
           cy={(d: GlucosePoint) => d.sgv}
           r={3}
           fill={(d: GlucosePoint) => pointFill(d.sgv)}
+        />
+      {/if}
+      {#if invalid.length > 0}
+        <Circle
+          data={invalid}
+          cx={(d: GlucosePoint) => d.time}
+          cy={(d: GlucosePoint) => d.sgv}
+          r={3}
+          fill={paint(theme, "var(--muted-foreground)")}
+          stroke={paint(theme, "var(--foreground)")}
+          strokeWidth={1}
         />
       {/if}
       {#each markers(chart.xScale, chart.yScale) as marker (marker.key)}
