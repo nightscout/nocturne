@@ -373,6 +373,42 @@ public class WrappedOtherFactsTests
     }
 
     [Fact]
+    public void ACreditMovesItsCountFromTheRelayToTheDeviceSoAReadingIsCountedOnce()
+    {
+        WriterBucket[] buckets =
+        [
+            new(SourceDataTypes.Glucose, null, "glooko-connector", null, 1_000, 10, default, default),
+            new(SourceDataTypes.Glucose, null, "dexcom-connector", null, 20, 0, default, default),
+        ];
+        DuplicateCredit[] credits = [new(SourceDataTypes.Glucose, "glooko-connector", null, "dexcom-connector", null, 900, 5)];
+
+        var moved = WrappedOtherFacts.WithCredits(buckets, credits).ToList();
+
+        long Held(string dataSource) => moved.Where(b => b.DataSource == dataSource).Sum(b => b.Count - b.CountLast24Hours);
+        Held("glooko-connector").Should().Be(1_000 - 10 - (900 - 5));
+        Held("dexcom-connector").Should().Be(20 + 900 - 5);
+        moved.Sum(b => b.Count).Should().Be(buckets.Sum(b => b.Count), "the credit adds what it takes off");
+    }
+
+    [Fact]
+    public void ADeviceWhoseReadingsAreAllCopiesOfARelaysIsInTheLineupOnceCreditedWithThem()
+    {
+        WrappedOtherFacts.SourceSeen[] counted =
+        [
+            new("Glooko", "connector", SourceDataTypes.Glucose, 10_000, Relay: true),
+            new("Dexcom", "cgm", SourceDataTypes.Glucose, 100),
+        ];
+        WrappedOtherFacts.SourceSeen[] credited =
+        [
+            new("Glooko", "connector", SourceDataTypes.Glucose, 100, Relay: true),
+            new("Dexcom", "cgm", SourceDataTypes.Glucose, 10_000 - 100 + 100),
+        ];
+
+        WrappedOtherFacts.Lineup(counted, null).Should().BeNull("a hundredth of the readings is under the floor");
+        WrappedOtherFacts.Lineup(credited, null)!.Devices.Select(d => d.Name).Should().Equal("Dexcom");
+    }
+
+    [Fact]
     public void StreamsOfOneNameAreMergedBeforeTheirShareIsTaken()
     {
         WrappedOtherFacts.SourceSeen[] sources =

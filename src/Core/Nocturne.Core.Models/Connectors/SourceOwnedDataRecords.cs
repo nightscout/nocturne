@@ -61,6 +61,28 @@ public sealed record WriterBucket(
     DateTime Latest,
     DateTime Oldest);
 
+/// <summary>
+/// <see cref="Count"/> rows of the <see cref="SourceDataTypes"/> kind <see cref="DataType"/> whose duplicate group a
+/// stream the reader was told to treat as a relay leads, moved to the group's first linked copy from a stream that is
+/// not one. <see cref="CountLast24Hours"/> is the part from the reader's second bound on.
+/// </summary>
+public sealed record DuplicateCredit(
+    string DataType,
+    string? FromDataSource,
+    string? FromDevice,
+    string? ToDataSource,
+    string? ToDevice,
+    long Count,
+    int CountLast24Hours);
+
+/// <summary>The key a stream of rows, a pair of origin handles, is named by when a reader is handed a set of them.</summary>
+public static class StreamKey
+{
+    public const string Separator = "";
+
+    public static string Of(string? dataSource, string? device) => $"{dataSource}{Separator}{device}";
+}
+
 /// <summary>Sensor glucose inside a discovery window from one <c>Device</c>.</summary>
 /// <param name="DataSource">The greatest data source among its rows, or null when none carries one.</param>
 public sealed record GlucoseDeviceStats(

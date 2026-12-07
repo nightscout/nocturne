@@ -137,6 +137,20 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     }
 
     /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<DuplicateCredit>> DuplicateCreditsAsync(
+        DateTime windowStart, DateTime last24Hours, IReadOnlyCollection<string> relayStreams, CancellationToken ct)
+    {
+        if (relayStreams.Count == 0)
+            return [];
+
+        await using var db = await _contexts.CreateAsync(ct);
+        var credits = new List<DuplicateCredit>();
+        foreach (var table in V4RecordTables.Deduplicated)
+            credits.AddRange(await table.DuplicateCreditsAsync(db, windowStart, last24Hours, [.. relayStreams], ct));
+        return credits;
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<bool> HoldsRowsByDataSourceAsync(string dataSource, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);

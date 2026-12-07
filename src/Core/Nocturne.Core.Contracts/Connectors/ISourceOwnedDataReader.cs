@@ -34,6 +34,15 @@ public interface ISourceOwnedDataReader
         DateTime windowStart, DateTime last24Hours, bool excludeDuplicates, CancellationToken ct);
 
     /// <summary>
+    /// For every table deduplication links, the live groups with a primary from <paramref name="windowStart"/> on whose
+    /// primary is a stream named in <paramref name="relayStreams"/> (<see cref="StreamKey.Of"/>) and that hold a live copy
+    /// from a stream that is not: one credit per pair of streams, moving the primaries' count to the group's first
+    /// linked such copy. It does not change what <see cref="WriterBucketsAsync"/> counts.
+    /// </summary>
+    Task<IReadOnlyList<DuplicateCredit>> DuplicateCreditsAsync(
+        DateTime windowStart, DateTime last24Hours, IReadOnlyCollection<string> relayStreams, CancellationToken ct);
+
+    /// <summary>
     /// Whether any table holds a row whose <c>DataSource</c> is <paramref name="dataSource"/> exactly.
     /// Unlike the source filters it does not match <c>Device</c>, so an index serves it.
     /// </summary>
