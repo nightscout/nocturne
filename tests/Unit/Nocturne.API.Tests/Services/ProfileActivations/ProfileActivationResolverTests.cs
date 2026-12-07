@@ -28,6 +28,7 @@ public sealed class ProfileActivationResolverTests : IDisposable
     private readonly Mock<ITherapySettingsRepository> _therapy = new();
     private readonly Mock<IBasalScheduleRepository> _basal = new();
     private readonly MemoryCache _cache = new(new MemoryCacheOptions());
+    private readonly ScheduleConvention _convention = new();
 
     public ProfileActivationResolverTests()
     {
@@ -104,10 +105,12 @@ public sealed class ProfileActivationResolverTests : IDisposable
         return activation;
     }
 
-    private ProfileActivationResolver Resolver(Nocturne.API.Services.Caching.ITenantCache? cache = null)
+    private ProfileActivationResolver Resolver(
+        Nocturne.API.Services.Caching.ITenantCache? cache = null, ScheduleConvention? convention = null)
     {
         cache ??= TestTenantCache.Create(_cache);
-        return new ProfileActivationResolver(_repository.Object, new ProfileStoreTimelineSource(_therapy.Object), cache);
+        return new ProfileActivationResolver(
+            _repository.Object, new ProfileStoreTimelineSource(_therapy.Object), cache, convention ?? _convention);
     }
 
     private BasalRateResolver BasalRates(IProfileActivationResolver resolver) => new(
@@ -324,7 +327,7 @@ public sealed class ProfileActivationResolverTests : IDisposable
         foreach (var time in times)
             each.Add(await rates.GetBasalRateAsync(time));
 
-        double?[] expected = [0.5, 0.6, 0.9, 3.0, 3.0, 1.5];
+        double?[] expected = [0.5, 0.6, 0.9, 1.5, 1.5, 3.0];
         many.Should().Equal(expected, (a, b) => a is { } x && b is { } y && Math.Abs(x - y) < 1e-9);
         each.Should().Equal(expected, (a, b) => a is { } x && b is { } y && Math.Abs(x - y) < 1e-9);
     }
@@ -546,4 +549,191 @@ public sealed class ProfileActivationResolverTests : IDisposable
 
         insulin[0]!.InsulinName.Should().Be("Fiasp");
     }
+
+    private const long Midnight = T0 - 12 * Hour;
+    private const long Minute = 60_000;
+
+    private static List<ScheduleEntry> ChangesAtSix() =>
+    [
+        new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = 0.8 },
+        new ScheduleEntry { Time = "06:00", TimeAsSeconds = 6 * 3600, Value = 1.0 },
+    ];
+
+    private void RhysBasalChangesAtSix() =>
+        _basal.Setup(r => r.GetByProfileNameAsync("Rhys", It.IsAny<CancellationToken>())).ReturnsAsync(
+            [new BasalSchedule { ProfileName = "Rhys", Timestamp = At(-24 * Hour), Entries = ChangesAtSix() }]);
+
+    private ProfileActivation Shifted(ProfileActivation activation, long timeshiftMs)
+    {
+        activation.TimeshiftMs = timeshiftMs;
+        return activation;
+    }
+
+    /// <summary>An AAPS 3.x Profile Switch, uploaded with its profile in <c>profileJson</c>.</summary>
+    private ProfileActivation AapsSwitch(int percentage, long timeshiftMs) =>
+        Shifted(Store(-24 * Hour, "Rhys", percentage: percentage, snapshot: Snapshot(9.9), enteredBy: "openaps://AndroidAPS"),
+            timeshiftMs);
+
+    /// <summary>A Profile Switch uploaded without <c>profileJson</c>, as the careportal sends one.</summary>
+    private ProfileActivation PlainSwitch(int percentage, long timeshiftMs) =>
+        Shifted(Store(-24 * Hour, "Rhys", percentage: percentage), timeshiftMs);
+
+    private void ReadAsNightscout() => _convention.Reading = ScheduleReading.Nightscout;
+
+    private Task<double?> RateAt(long mills, string? profile = null) =>
+        BasalRates(Resolver()).GetBasalRateAsync(mills, profile);
+
+    [Fact]
+    public async Task APlusTwoHourShiftStartsTheSixOClockBasalAtEight_InEveryV4BasalRead()
+    {
+        RhysBasalChangesAtSix();
+        AapsSwitch(100, 2 * Hour);
+        long[] times = [Midnight + 8 * Hour - Minute, Midnight + 8 * Hour];
+
+        (await RateAt(times[0])).Should().Be(0.8);
+        (await RateAt(times[1])).Should().Be(1.0);
+        (await BasalRates(Resolver()).FindBasalRatesAsync(times)).Should().Equal(0.8, 1.0);
+        var resolve = await BasalRates(Resolver()).BuildResolverAsync(Midnight, T0);
+        times.Select(resolve).Should().Equal(0.8, 1.0);
+        (await Segments(Resolver()).GetSegmentsAsync(times[0], times[1] + Minute).ToListAsync())
+            .Select(s => (s.EndMills, s.UnitsPerHour))
+            .Should().Equal((Midnight + 8 * Hour - 30_000, 0.8), (times[1] + Minute, 1.0));
+    }
+
+    [Fact]
+    public async Task ABasalLookupIsAtTheNearestMinute()
+    {
+        RhysBasalChangesAtSix();
+        AapsSwitch(100, 2 * Hour);
+
+        (await RateAt(Midnight + 8 * Hour - 30_001)).Should().Be(0.8);
+        (await RateAt(Midnight + 8 * Hour - 30_000)).Should().Be(1.0);
+    }
+
+    [Fact]
+    public async Task AsNightscoutReadsIt_AnAapsSwitchWithItsProfileIsShiftedAndScaled()
+    {
+        ReadAsNightscout();
+        RhysBasalChangesAtSix();
+        AapsSwitch(150, 2 * Hour);
+
+        (await RateAt(Midnight + 8 * Hour - Minute)).Should().BeApproximately(1.2, 1e-9);
+        (await RateAt(Midnight + 8 * Hour)).Should().BeApproximately(1.5, 1e-9);
+    }
+
+    [Fact]
+    public async Task AsNightscoutReadsIt_ACircadianPercentageSwitchIsScaledButNotShifted()
+    {
+        ReadAsNightscout();
+        RhysBasalChangesAtSix();
+        PlainSwitch(150, 2 * Hour).AdditionalProperties = new Dictionary<string, object?>
+        {
+            [Nocturne.Core.Models.ProfileSpanMetadata.CircadianPercentageProfileKey] = true,
+        };
+
+        (await RateAt(Midnight + 6 * Hour - Minute)).Should().BeApproximately(1.2, 1e-9);
+        (await RateAt(Midnight + 6 * Hour)).Should().BeApproximately(1.5, 1e-9);
+    }
+
+    [Fact]
+    public async Task AsAapsReadsIt_ACircadianPercentageSwitchIsShiftedToo()
+    {
+        RhysBasalChangesAtSix();
+        PlainSwitch(150, 2 * Hour).AdditionalProperties = new Dictionary<string, object?>
+        {
+            [Nocturne.Core.Models.ProfileSpanMetadata.CircadianPercentageProfileKey] = true,
+        };
+
+        (await RateAt(Midnight + 6 * Hour)).Should().BeApproximately(1.2, 1e-9);
+        (await RateAt(Midnight + 8 * Hour)).Should().BeApproximately(1.5, 1e-9);
+    }
+
+    [Fact]
+    public async Task AsNightscoutReadsIt_ASwitchWithoutItsProfileKeepsTheScheduleAsStored()
+    {
+        ReadAsNightscout();
+        RhysBasalChangesAtSix();
+        PlainSwitch(150, 2 * Hour);
+
+        (await RateAt(Midnight + 6 * Hour - Minute)).Should().Be(0.8);
+        (await RateAt(Midnight + 6 * Hour)).Should().Be(1.0);
+    }
+
+    [Fact]
+    public async Task AsAapsReadsIt_ASwitchWithoutItsProfileIsShiftedAndScaled()
+    {
+        RhysBasalChangesAtSix();
+        PlainSwitch(150, 2 * Hour);
+
+        (await RateAt(Midnight + 6 * Hour)).Should().BeApproximately(1.2, 1e-9);
+        (await RateAt(Midnight + 8 * Hour)).Should().BeApproximately(1.5, 1e-9);
+    }
+
+    [Fact]
+    public async Task AsNightscoutReadsIt_ASwitchUploadedWithoutAPercentageKeepsTheScheduleAsStored()
+    {
+        ReadAsNightscout();
+        RhysBasalChangesAtSix();
+        AapsSwitch(100, 2 * Hour).AdditionalProperties = new Dictionary<string, object?>
+        {
+            [ProfileActivationLegacyFields.PercentageOmittedKey] = true,
+        };
+
+        (await RateAt(Midnight + 6 * Hour)).Should().Be(1.0);
+    }
+
+    [Fact]
+    public async Task AsNightscoutReadsIt_ASwitchRecordedInNocturneIsShiftedAndScaled()
+    {
+        ReadAsNightscout();
+        var snapshot = Snapshot(9.9);
+        snapshot.Basal = ChangesAtSix();
+        Shifted(Store(-24 * Hour, "Rhys", percentage: 150, enteredBy: null, snapshot: snapshot,
+            origin: ProfileActivationOrigin.User, dataSource: "manual"), 2 * Hour);
+
+        (await RateAt(Midnight + 8 * Hour - Minute)).Should().BeApproximately(1.2, 1e-9);
+        (await RateAt(Midnight + 8 * Hour)).Should().BeApproximately(1.5, 1e-9);
+    }
+
+    [Fact]
+    public async Task ANamedProfileIsReadWithoutTheActivationsAdjustment_TheActiveOneWithIt()
+    {
+        RhysBasalChangesAtSix();
+        AapsSwitch(150, 2 * Hour);
+
+        (await RateAt(Midnight + 7 * Hour, "Rhys")).Should().Be(1.0);
+        (await RateAt(Midnight + 7 * Hour)).Should().BeApproximately(1.2, 1e-9);
+        (await Segments(Resolver()).GetSegmentsAsync(Midnight + 7 * Hour, Midnight + 7 * Hour + Minute, "Rhys").ToListAsync())
+            .Single().UnitsPerHour.Should().Be(1.0);
+    }
+
+    [Fact]
+    public async Task ABasalReadAsNightscoutReadsItIsNeverServedToAReadAsAapsReadsIt()
+    {
+        RhysBasalChangesAtSix();
+        PlainSwitch(150, 2 * Hour);
+        var cache = TestTenantCache.Create(_cache);
+        var v1 = new ScheduleConvention { Reading = ScheduleReading.Nightscout };
+        var v4 = new ScheduleConvention();
+
+        async Task<double> RateAsync(ScheduleConvention convention) =>
+            (await Segments(Resolver(cache, convention), cache, convention)
+                .GetSegmentsAsync(Midnight + 7 * Hour, Midnight + 7 * Hour + Minute).ToListAsync())
+            .Single().UnitsPerHour;
+
+        (await RateAsync(v1)).Should().Be(1.0);
+        (await RateAsync(v4)).Should().BeApproximately(1.2, 1e-9);
+        (await RateAsync(v1)).Should().Be(1.0);
+    }
+
+    private BasalSegmentService Segments(
+        IProfileActivationResolver resolver,
+        Nocturne.API.Services.Caching.ITenantCache? cache = null,
+        ScheduleConvention? convention = null) => new(
+        new ActiveProfileResolver(resolver, _repository.Object, new ProfileStoreTimelineSource(_therapy.Object)),
+        _basal.Object,
+        _therapy.Object,
+        Mock.Of<IPatientRecordRepository>(),
+        cache ?? TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions())),
+        convention ?? _convention);
 }

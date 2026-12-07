@@ -1240,6 +1240,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (treatment.Percentage.HasValue)
             metadata[ProfileSpanMetadata.PercentageKey] = treatment.Percentage.Value;
 
+        if (treatment.CircadianPercentageProfile == true)
+            metadata[ProfileSpanMetadata.CircadianPercentageProfileKey] = true;
+
         if (treatment.Timeshift is { } timeshift)
         {
             var unit = ProfileSpanMetadata.UnitOfUploadedTimeshift(

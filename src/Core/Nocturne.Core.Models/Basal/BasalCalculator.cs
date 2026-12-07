@@ -69,7 +69,7 @@ public static class BasalCalculator
             .ToList();
 
         // Collect boundaries strictly inside (fromMills, toMills), then sort. Sorting matters for
-        // negative timeshifts that project a "day N entry" onto day N-1 in absolute time.
+        // timeshifts that project a "day N entry" onto another day in absolute time.
         var boundaries = CollectBoundaries(fromMills, toMills, entries, tz, assignment.TimeshiftMs, assignment.Percentage);
         boundaries.Sort((a, b) => a.Mills.CompareTo(b.Mills));
 
@@ -112,14 +112,10 @@ public static class BasalCalculator
         {
             foreach (var entry in entries)
             {
-                var localBoundary = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified)
-                    .AddSeconds(entry.Seconds);
-                var boundaryUtc = TimeZoneHelper.LocalToUtc(localBoundary, tz);
-                var boundary = boundaryUtc.ToMills()
-                    - timeshiftMs;
+                var boundary = ScheduleShift.TakesEffectAt(day, entry.Seconds, tz, timeshiftMs);
                 if (boundary <= fromMills) continue;
                 if (boundary >= toMills) continue;
-                result.Add(new Boundary(boundary, entry.Value * (percentage / 100.0), entry.Value));
+                result.Add(new Boundary(boundary, ScheduleShift.Basal(entry.Value, percentage), entry.Value));
             }
         }
         return result;
@@ -132,10 +128,10 @@ public static class BasalCalculator
         long timeshiftMs,
         double percentage)
     {
-        var localTod = ScheduleEntryTime.SecondsOfDay(atMills + timeshiftMs, tz);
-        ScheduleEntryTime.TryEntryAt(sortedEntries, localTod, e => e.Seconds, out var entry);
+        ScheduleEntryTime.TryEntryAt(
+            sortedEntries, ScheduleShift.SecondOfDayAt(atMills, tz, timeshiftMs), e => e.Seconds, out var entry);
         var scheduled = entry.Value;
-        return (scheduled * (percentage / 100.0), scheduled);
+        return (ScheduleShift.Basal(scheduled, percentage), scheduled);
     }
 
     private static TimeZoneInfo ResolveTimeZone(string? timezoneId)

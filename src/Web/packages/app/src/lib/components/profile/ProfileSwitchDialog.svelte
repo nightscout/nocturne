@@ -44,6 +44,12 @@
   const timeshiftValid = $derived(
     Number.isInteger(timeshiftHours) && timeshiftHours >= -23 && timeshiftHours <= 23
   );
+  const signedShift = $derived(
+    `${timeshiftHours > 0 ? "+" : ""}${timeshiftHours}`
+  );
+  const shiftedSixOClock = $derived(
+    `${String((((6 + timeshiftHours) % 24) + 24) % 24).padStart(2, "0")}:00`
+  );
   const durationMinutes = $derived(
     durationUnit === "hours" ? durationValue * 60 : durationValue
   );
@@ -146,9 +152,19 @@
           step={1}
           bind:value={timeshiftHours}
           aria-invalid={!timeshiftValid}
+          aria-describedby={timeshiftValid && timeshiftHours !== 0
+            ? "profile-switch-timeshift-hint"
+            : undefined}
         />
         {#if !timeshiftValid}
           <p class="text-xs text-destructive">Enter a whole number from -23 to 23.</p>
+        {:else if timeshiftHours !== 0}
+          <p
+            id="profile-switch-timeshift-hint"
+            class="text-xs text-muted-foreground"
+          >
+            {signedShift} h: your 06:00 settings start at {shiftedSixOClock}
+          </p>
         {/if}
       </div>
 

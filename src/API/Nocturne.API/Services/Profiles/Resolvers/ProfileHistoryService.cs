@@ -15,7 +15,6 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 /// </summary>
 internal sealed class ProfileHistoryService : IProfileHistoryService
 {
-    private const int SecondsPerDay = 86_400;
     private const int ValueDigits = 4;
 
     private readonly IActiveProfileResolver _activeProfile;
@@ -284,7 +283,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
     private static ProfileVersion ToVersion(Piece piece)
     {
         var percentage = piece.Pending?.Percentage ?? 100;
-        var shiftSeconds = (int)((piece.Pending?.TimeshiftMs ?? 0) / 1000);
+        var timeshiftMs = piece.Pending?.TimeshiftMs ?? 0;
         return new ProfileVersion
         {
             StartMills = piece.StartMills,
@@ -293,10 +292,10 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
             Percentage = piece.Reported?.Percentage,
             TimeshiftHours = piece.Reported?.TimeshiftMs / (double)TimeSpan.MillisecondsPerHour,
             Timezone = piece.Timezone,
-            Basal = AsInForce(piece.Basal, percentage / 100, shiftSeconds),
-            Sensitivity = AsInForce(piece.Sensitivity, 100 / percentage, shiftSeconds),
-            CarbRatio = AsInForce(piece.CarbRatio, 100 / percentage, shiftSeconds),
-            Targets = AsInForce(piece.Targets, 1, shiftSeconds),
+            Basal = AsInForce(piece.Basal, v => ScheduleShift.Basal(v, percentage), percentage, timeshiftMs),
+            Sensitivity = AsInForce(piece.Sensitivity, v => ScheduleShift.Inverse(v, percentage), percentage, timeshiftMs),
+            CarbRatio = AsInForce(piece.CarbRatio, v => ScheduleShift.Inverse(v, percentage), percentage, timeshiftMs),
+            Targets = AsInForce(piece.Targets, v => v, 100, timeshiftMs),
         };
     }
 
@@ -304,8 +303,12 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
     /// <paramref name="entries"/> as a day reads them once scaled and shifted: starting at midnight, each
     /// entry at the local time it takes effect.
     /// </summary>
-    /// <param name="shiftSeconds">A lookup at a local time reads the entry in force that many seconds later.</param>
-    private static List<ProfileHistoryEntry> AsInForce(List<Timed> entries, double factor, int shiftSeconds)
+    /// <param name="entries">The stored schedule, in order.</param>
+    /// <param name="timeshiftMs">The activation's timeshift, read by <see cref="ScheduleShift"/>.</param>
+    /// <param name="scale">Scales a value by the activation's percentage.</param>
+    /// <param name="percentage">The activation's percentage; at 100 the values are kept as stored.</param>
+    private static List<ProfileHistoryEntry> AsInForce(
+        List<Timed> entries, Func<double, double> scale, double percentage, long timeshiftMs)
     {
         if (entries.Count == 0)
             return [];
@@ -313,7 +316,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
         // A time before the first entry reads the first, which is the value midnight holds.
         var fromMidnight = entries[0].Seconds == 0 ? entries : [entries[0] with { Seconds = 0 }, .. entries];
         var shifted = fromMidnight
-            .Select(e => e with { Seconds = ((e.Seconds - shiftSeconds) % SecondsPerDay + SecondsPerDay) % SecondsPerDay })
+            .Select(e => e with { Seconds = ScheduleShift.TakesEffectAtSecond(e.Seconds, timeshiftMs) })
             .OrderBy(e => e.Seconds)
             .ToList();
         if (shifted[0].Seconds != 0)
@@ -324,14 +327,11 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
             .. shifted.Select(e => new ProfileHistoryEntry
             {
                 TimeAsSeconds = e.Seconds,
-                Value = Scaled(e.Value, factor),
+                Value = percentage == 100 ? e.Value : ScaledRounding.Round(scale(e.Value), ValueDigits),
                 High = e.High,
             }),
         ];
     }
-
-    private static double Scaled(double value, double factor) =>
-        factor == 1 ? value : ScaledRounding.Round(value * factor, ValueDigits);
 
     private static string KeyOf(ProfileVersion version)
     {

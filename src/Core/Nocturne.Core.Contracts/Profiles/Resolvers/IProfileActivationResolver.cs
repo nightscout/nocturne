@@ -49,8 +49,8 @@ public enum ProfileScheduleSource
 /// and <see cref="ProfileScheduleSource.BaseSnapshot"/>.
 /// </param>
 /// <param name="Scaling">
-/// The percentage and timeshift to apply to the schedules: none for a customized snapshot, which has
-/// them already.
+/// The percentage and timeshift to apply to the schedules, as the scope's reading convention applies them:
+/// none for a customized snapshot, which has them already.
 /// </param>
 public sealed record ResolvedProfileActivation(
     ProfileActivation Activation,

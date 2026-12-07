@@ -16,6 +16,7 @@ namespace Nocturne.API.Tests.Services.Profiles.Resolvers;
 public sealed class ProfileHistoryServiceTests : IDisposable
 {
     private const long Hour = 3_600_000;
+    private const long HalfMinute = 30_000;
 
     /// <summary>2024-01-15T00:00:00Z, so times of day read in UTC are hours from here.</summary>
     private const long From = 1_705_276_800_000;
@@ -160,7 +161,7 @@ public sealed class ProfileHistoryServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ATimeshift_MovesEachEntryToTheLocalTimeItTakesEffect()
+    public async Task ATimeshift_StartsEachEntryThatManyHoursLater()
     {
         Spans(new ProfileSpan("Default", From, To, new CircadianAdjustment(100, 2 * Hour)));
         BasalVersions("Default", Basal("Default", From - 24 * Hour, (0, 0.8), (6, 1.0)));
@@ -168,7 +169,18 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         var version = (await Service().GetHistoryAsync(From, To)).Versions.Single();
 
         version.TimeshiftHours.Should().Be(2);
-        version.Basal.Select(e => (e.TimeAsSeconds, e.Value)).Should().Equal((0, 0.8), (4 * 3600, 1.0), (22 * 3600, 0.8));
+        version.Basal.Select(e => (e.TimeAsSeconds, e.Value)).Should().Equal((0, 1.0), (2 * 3600, 0.8), (8 * 3600, 1.0));
+    }
+
+    [Fact]
+    public async Task AShiftAlone_KeepsEachValueAsStored()
+    {
+        Spans(new ProfileSpan("Default", From, To, new CircadianAdjustment(100, 2 * Hour)));
+        BasalVersions("Default", Basal("Default", From - 24 * Hour, (0, 0.123456)));
+
+        var version = (await Service().GetHistoryAsync(From, To)).Versions.Single();
+
+        version.Basal.Select(e => e.Value).Should().AllBeEquivalentTo(0.123456);
     }
 
     [Fact]
@@ -193,7 +205,10 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         var lanes = await Service().GetLanesAsync(From, To, loop: true, temporaryTargets: true);
 
         lanes.Basal.Select(s => (s.StartMills, s.EndMills, s.Value))
-            .Should().Equal((From, From + 6 * Hour, 0.8), (From + 6 * Hour, To, 1.0));
+            .Should().Equal(
+                (From, From + 6 * Hour - HalfMinute, 0.8),
+                (From + 6 * Hour - HalfMinute, To - HalfMinute, 1.0),
+                (To - HalfMinute, To, 0.8));
         lanes.Sensitivity.Should().BeEmpty();
     }
 

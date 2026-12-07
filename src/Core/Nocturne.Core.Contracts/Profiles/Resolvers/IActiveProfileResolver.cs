@@ -69,10 +69,10 @@ public interface IActiveProfileResolver
 public sealed record ActiveProfileAt(string ProfileName, ResolvedProfileActivation? Active);
 
 /// <summary>
-/// A percentage and timeshift to apply to a profile's schedules.
+/// A percentage and timeshift to apply to a profile's schedules, as <see cref="ScheduleShift"/> applies them.
 /// </summary>
 /// <param name="Percentage">Basal rate percentage (100 = no change).</param>
-/// <param name="TimeshiftMs">Time shift in milliseconds applied to the schedule.</param>
+/// <param name="TimeshiftMs">Time shift in milliseconds.</param>
 public record CircadianAdjustment(double Percentage, long TimeshiftMs)
 {
     /// <summary>The percentage and timeshift <paramref name="activation"/> names, the shift within one day.</summary>

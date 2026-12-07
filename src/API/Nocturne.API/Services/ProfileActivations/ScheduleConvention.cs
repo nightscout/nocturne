@@ -1,0 +1,48 @@
+using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
+
+namespace Nocturne.API.Services.ProfileActivations;
+
+/// <summary>Whose reading of an activation's percentage and timeshift a scope follows.</summary>
+public enum ScheduleReading
+{
+    /// <summary>AndroidAPS's: every activation applies both.</summary>
+    Aaps,
+
+    /// <summary>Nightscout 15.0.9's, which the v1 and v2 API follow.</summary>
+    Nightscout,
+}
+
+/// <summary>
+/// The <see cref="ScheduleReading"/> of the current scope: AAPS's unless <see cref="Configuration.ScheduleConventionFilter"/>
+/// set Nightscout's for a v1 or v2 request. A cache of anything read through an activation's adjustment
+/// keys by <see cref="Reading"/>.
+/// </summary>
+public sealed class ScheduleConvention
+{
+    public ScheduleReading Reading { get; set; } = ScheduleReading.Aaps;
+
+    /// <summary>The percentage and timeshift the scope applies to <paramref name="activation"/>'s schedules.</summary>
+    /// <remarks>
+    /// Nightscout 15.0.9 (<c>lib/profilefunctions.js</c> <c>getValueByTime</c>) applies a
+    /// <c>CircadianPercentageProfile</c> switch's percentage but reads its schedule unshifted, applies
+    /// both to an AAPS 3.x switch carrying <c>profileJson</c> and a numeric percentage
+    /// (<c>aapsSwitchAdjustment</c>), and neither to any other switch. A switch recorded in Nocturne has
+    /// no Nightscout counterpart and applies both.
+    /// </remarks>
+    public CircadianAdjustment? AdjustmentOf(ProfileActivation activation)
+    {
+        var adjustment = CircadianAdjustment.Of(activation);
+        if (Reading == ScheduleReading.Aaps || ProfileActivationSource.IsNative(activation))
+            return adjustment;
+
+        if (StateSpanMetadataExtensions.IsTrue(
+                activation.AdditionalProperties?.GetValueOrDefault(ProfileSpanMetadata.CircadianPercentageProfileKey)))
+            return adjustment with { TimeshiftMs = 0 };
+
+        var percentageUploaded = activation.AdditionalProperties?.ContainsKey(
+            ProfileActivationLegacyFields.PercentageOmittedKey) != true;
+        return activation.Snapshot is not null && percentageUploaded ? adjustment : null;
+    }
+}

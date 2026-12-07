@@ -7,12 +7,13 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 using Nocturne.API.Services.Caching;
+using Nocturne.API.Services.ProfileActivations;
 
 namespace Nocturne.API.Services.Profiles.Resolvers;
 
 /// <summary>
 /// Builds the per-tenant <see cref="ScheduleAssignment"/> timeline for a query window by combining
-/// the profile activations, schedule-version history, CCP adjustment, and timezone, then delegates the
+/// the profile activations, schedule-version history, percentage and timeshift, and timezone, then delegates the
 /// segment math to the pure <see cref="BasalCalculator"/>.
 /// </summary>
 /// <remarks>
@@ -24,7 +25,9 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 /// <see cref="BasalCalculator"/> renders no entries as nothing.
 ///
 /// Per-window assemble cache (5s TTL) in <see cref="ITenantCache"/> absorbs the multi-period dashboard
-/// pattern where 1d/3d/7d/30d/90d are requested back-to-back.
+/// pattern where 1d/3d/7d/30d/90d are requested back-to-back. It is keyed by the scope's
+/// <see cref="ScheduleConvention.Reading"/>, which the assignments' percentage and timeshift depend on.
+/// A named profile is read with neither, as <see cref="ActiveSchedule"/> reads one.
 /// </remarks>
 internal sealed class BasalSegmentService : IBasalSegmentService
 {
@@ -33,6 +36,7 @@ internal sealed class BasalSegmentService : IBasalSegmentService
     private readonly ITherapySettingsRepository _therapyRepo;
     private readonly IPatientRecordRepository _patientRecordRepo;
     private readonly ITenantCache _cache;
+    private readonly ScheduleConvention _convention;
 
     private const int CacheTtlSeconds = 5;
 
@@ -41,13 +45,15 @@ internal sealed class BasalSegmentService : IBasalSegmentService
         IBasalScheduleRepository scheduleRepo,
         ITherapySettingsRepository therapyRepo,
         IPatientRecordRepository patientRecordRepo,
-        ITenantCache cache)
+        ITenantCache cache,
+        ScheduleConvention convention)
     {
         _activeProfileResolver = activeProfileResolver;
         _scheduleRepo = scheduleRepo;
         _therapyRepo = therapyRepo;
         _patientRecordRepo = patientRecordRepo;
         _cache = cache;
+        _convention = convention;
     }
 
     public IAsyncEnumerable<BasalSegment> GetSegmentsAsync(
@@ -88,7 +94,7 @@ internal sealed class BasalSegmentService : IBasalSegmentService
         CancellationToken ct)
     {
         return await _cache.GetOrCreateLocalAsync(
-            $"basal-assignments:{window.StartMills}:{window.EndMills}:{specProfile}",
+            $"basal-assignments:{_convention.Reading}:{window.StartMills}:{window.EndMills}:{specProfile}",
             () => BuildAssignmentsAsync(window, specProfile, ct),
             TimeSpan.FromSeconds(CacheTtlSeconds),
             ct);
@@ -102,7 +108,7 @@ internal sealed class BasalSegmentService : IBasalSegmentService
         var active = await _activeProfileResolver.GetProfileSpansForRangeAsync(window.StartMills, window.EndMills, ct);
         IReadOnlyList<ProfileSpan> spans = specProfile is null
             ? active
-            : [.. active.Select(s => s with { ProfileName = specProfile, Schedules = null })];
+            : [.. active.Select(s => s with { ProfileName = specProfile, Adjustment = null, Schedules = null })];
 
         // For each profile name, load schedule and settings version history.
         var patientTimezone = (await _patientRecordRepo.GetAsync(ct))?.Timezone;

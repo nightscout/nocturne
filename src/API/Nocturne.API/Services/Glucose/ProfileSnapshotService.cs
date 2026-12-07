@@ -4,7 +4,6 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Basal;
-using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Glucose;
 
@@ -177,7 +176,7 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
         if (snap.CarbRatioAt(t) is not { } carbRatio)
             return null;
 
-        var bucket = ScheduleEntryTime.SecondsOfDay(t + snap.CcpTimeshiftMs, snap.Timezone);
+        var bucket = snap.ScheduleSecondAt(t);
         if (!targetCache.TryGetValue(bucket, out var target))
         {
             target = await _targetRange.FindBGTargetRangeAsync(t, profileId, ct) is { } stored

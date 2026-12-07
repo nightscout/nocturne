@@ -12,8 +12,8 @@ namespace Nocturne.Core.Models;
 /// </summary>
 /// <remarks>
 /// <para>
-/// CCP scales sensitivity and carb ratio inversely (<c>value × 100 ÷ pct</c>), as the per-instant
-/// resolvers do.
+/// The percentage and timeshift apply as <see cref="ScheduleShift"/> rules, as the per-instant
+/// resolvers apply them.
 /// </para>
 /// <para>
 /// Schedule entries are sorted once at construction so each lookup is a forward
@@ -83,7 +83,7 @@ public sealed class TherapySnapshot
     public double SensitivityAt(long timeMills) =>
         _sensitivityEntries is null
             ? DefaultSensitivity
-            : ApplyInverseCcp(LookupAt(_sensitivityEntries, ShiftedSecondsFromMidnight(timeMills)) ?? DefaultSensitivity);
+            : ApplyInverseCcp(LookupAt(_sensitivityEntries, ScheduleSecondAt(timeMills)) ?? DefaultSensitivity);
 
     /// <summary>
     /// Returns the active carb ratio (g/U) at the given time; null when no schedule sets one there.
@@ -91,7 +91,7 @@ public sealed class TherapySnapshot
     /// </summary>
     public double? CarbRatioAt(long timeMills) =>
         _carbRatioEntries is not null
-        && LookupAt(_carbRatioEntries, ShiftedSecondsFromMidnight(timeMills)) is > 0 and var ratio
+        && LookupAt(_carbRatioEntries, ScheduleSecondAt(timeMills)) is > 0 and var ratio
             ? ApplyInverseCcp(ratio)
             : null;
 
@@ -123,8 +123,9 @@ public sealed class TherapySnapshot
             sb.Append(entry.Seconds).Append('=').Append(entry.Value).Append(',');
     }
 
-    private int ShiftedSecondsFromMidnight(long timeMills) =>
-        ScheduleEntryTime.SecondsOfDay(timeMills + CcpTimeshiftMs, Timezone);
+    /// <summary>The schedule second this snapshot's schedules are read at, at <paramref name="timeMills"/>.</summary>
+    public int ScheduleSecondAt(long timeMills) =>
+        ScheduleShift.SecondOfDayAt(timeMills, Timezone, CcpTimeshiftMs);
 
     private static double? LookupAt(IReadOnlyList<TimedValue> sortedEntries, int secondsFromMidnight)
     {
@@ -134,7 +135,7 @@ public sealed class TherapySnapshot
     }
 
     private double ApplyInverseCcp(double value) =>
-        CcpPercentage is { } pct && pct > 0 ? value * 100.0 / pct : value;
+        CcpPercentage is { } pct ? ScheduleShift.Inverse(value, pct) : value;
 }
 
 /// <summary>

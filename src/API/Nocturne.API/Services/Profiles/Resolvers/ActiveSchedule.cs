@@ -9,7 +9,8 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 /// <summary>
 /// The schedule a point resolver reads at a time: the active activation's snapshot when it carries
 /// one (<see cref="IActiveProfileResolver.GetActiveSchedulesAsync"/>), else the stored profile's
-/// version at that time, with the local time of day the entries are looked up at.
+/// version at that time, with the schedule second the entries are looked up at
+/// (<see cref="ScheduleShift.SecondOfDayAt"/>).
 /// </summary>
 internal static class ActiveSchedule
 {
@@ -20,7 +21,10 @@ internal static class ActiveSchedule
         List<TEntry> Entries, int SecondsFromMidnight, CircadianAdjustment? Adjustment);
 
     /// <param name="timeMills">The time to resolve the schedule at, in Unix milliseconds.</param>
-    /// <param name="specProfile">A profile named by the caller, read from the store in place of the active one.</param>
+    /// <param name="specProfile">
+    /// A profile named by the caller, read from the store in place of the active one, with no percentage
+    /// or timeshift, as Nightscout reads a named profile.
+    /// </param>
     /// <param name="active">Resolves the active profile's snapshot, name and adjustment at the time.</param>
     /// <param name="repo">The store the profile's schedule versions are read from.</param>
     /// <param name="versions">The cache the stored schedule and settings versions are read through.</param>
@@ -45,7 +49,7 @@ internal static class ActiveSchedule
     {
         var snapshot = specProfile is null ? await active.GetActiveSchedulesAsync(timeMills, ct) : null;
         var profileName = specProfile ?? await active.GetProfileNameAsync(timeMills, ct);
-        var adjustment = await active.GetCircadianAdjustmentAsync(timeMills, ct);
+        var adjustment = specProfile is null ? await active.GetCircadianAdjustmentAsync(timeMills, ct) : null;
         return await ResolveAsync(
             timeMills, profileName, snapshot, adjustment, repo, versions, storedEntries, snapshotEntries, therapyRepo,
             (await patientRecordRepo.GetAsync(ct))?.Timezone, ct);
@@ -88,13 +92,12 @@ internal static class ActiveSchedule
         if (entries is null)
             return null;
 
-        var shiftedMills = timeMills + (adjustment?.TimeshiftMs ?? 0);
         var timezone = ScheduleTimeHelper.TimezoneOf(
             patientTimezone,
             snapshot?.Timezone,
             (await versions.GetActiveAtAsync(therapyRepo, profileName, timestamp, ct))?.Timezone);
-        var secondsFromMidnight = ScheduleEntryTime.SecondsOfDay(
-            shiftedMills, TimeZoneHelper.GetTimeZoneInfoFromId(timezone));
+        var secondsFromMidnight = ScheduleShift.SecondOfDayAt(
+            timeMills, TimeZoneHelper.GetTimeZoneInfoFromId(timezone), adjustment?.TimeshiftMs ?? 0);
 
         return new At<TEntry>(entries, secondsFromMidnight, adjustment);
     }
