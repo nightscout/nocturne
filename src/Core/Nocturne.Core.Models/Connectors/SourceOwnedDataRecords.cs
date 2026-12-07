@@ -81,7 +81,7 @@ public static class StreamKey
     /// <summary>A control character no handle holds, so two pairs of handles never join to one key.</summary>
     public const string Separator = "\u001F";
 
-    /// <summary>Written before a handle that is null and, before one that is not, <see cref="Present"/>, so null and empty differ.</summary>
+    /// <summary>Stands for a null handle; a handle that is not null is written after <see cref="Present"/>, so null and empty differ.</summary>
     public const string Absent = "N";
 
     public const string Present = "V";

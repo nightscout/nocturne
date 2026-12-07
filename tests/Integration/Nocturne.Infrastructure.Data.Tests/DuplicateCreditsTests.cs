@@ -22,7 +22,7 @@ public class DuplicateCreditsTests(RlsCompletenessFixture fx)
     private const string Dexcom = DataSources.DexcomConnector;
     private const string Xdrip = "xdrip";
 
-    private static readonly string[] Relays = [StreamKey.Of(Glooko, null), StreamKey.Of(Nightscout, null), StreamKey.Of(null, Glooko)];
+    private static readonly string[] Relays = [StreamKey.Of(Glooko, null), StreamKey.Of(Nightscout, null), StreamKey.Of(null, Glooko), StreamKey.Of(Glooko, "")];
 
     private readonly DateTime _now = DateTime.UtcNow;
 
@@ -81,15 +81,25 @@ public class DuplicateCreditsTests(RlsCompletenessFixture fx)
     }
 
     [Fact]
-    public async Task A_deleted_relay_primary_and_a_relay_with_an_empty_device_are_not_credited()
+    public async Task A_deleted_relay_primary_is_not_credited()
+    {
+        var (tenant, contexts) = await TenantAsync();
+        await new Seed(tenant, contexts).GlucoseGroupAsync(_now.AddDays(-1), new M(Glooko, 0, Deleted: true), new M(Dexcom, 1));
+
+        (await ReadAsync(contexts)).Should().BeEmpty("a deleted primary is not a row the lineup counted");
+    }
+
+    [Fact]
+    public async Task A_relay_with_an_empty_device_is_credited_as_its_own_stream()
     {
         var (tenant, contexts) = await TenantAsync();
         var seed = new Seed(tenant, contexts);
-        await seed.GlucoseGroupAsync(_now.AddDays(-1), new M(Glooko, 0, Deleted: true), new M(Dexcom, 1));
-        await seed.GlucoseGroupAsync(_now.AddDays(-2), new M(Glooko, 0, Device: ""), new M(Dexcom, 1));
+        await seed.GlucoseGroupAsync(_now.AddDays(-1), new M(Glooko, 0, Device: ""), new M(Dexcom, 1));
+        await seed.GlucoseGroupAsync(_now.AddDays(-2), new M(Glooko, 0, Device: "pump-1"), new M(Dexcom, 1));
 
-        (await ReadAsync(contexts)).Should().BeEmpty(
-            "a deleted primary is not a row the lineup counted, and an empty device is not a missing one");
+        (await ReadAsync(contexts)).Should().BeEquivalentTo(
+            [new DuplicateCredit(SourceDataTypes.Glucose, Glooko, "", Dexcom, null, 1, 0)],
+            "a key whose device is present and empty matches only that stream, not a missing device or another one");
     }
 
     [Fact]
