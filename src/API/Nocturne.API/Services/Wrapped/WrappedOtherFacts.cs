@@ -451,6 +451,17 @@ public static class WrappedOtherFacts
         info.Category == "connector" && RelayDataSources.Contains(info.SourceType);
 
     /// <summary>
+    /// <paramref name="buckets"/> with each of <paramref name="credits"/> moved: its count taken off the stream it names
+    /// and added to the one it is credited to, so a reading is counted once.
+    /// </summary>
+    public static IEnumerable<WriterBucket> WithCredits(IEnumerable<WriterBucket> buckets, IEnumerable<DuplicateCredit> credits) =>
+        buckets.Concat(credits.SelectMany(c => new[]
+        {
+            new WriterBucket(c.DataType, null, c.FromDataSource, c.FromDevice, -c.Count, -c.CountLast24Hours, default, default),
+            new WriterBucket(c.DataType, null, c.ToDataSource, c.ToDevice, c.Count, c.CountLast24Hours, default, default),
+        }));
+
+    /// <summary>
     /// The records of one kind (a <see cref="SourceDataTypes"/> name) a device or app sent, and what it is, and
     /// whether it is a relay (<see cref="IsRelay"/>), which <see cref="Lineup"/> reads.
     /// </summary>

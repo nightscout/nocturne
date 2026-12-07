@@ -14,6 +14,7 @@ using Nocturne.Core.Contracts.Timezones;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
@@ -333,7 +334,9 @@ public sealed class WrappedDataReader(
     /// <summary>
     /// Every stream with a record in the window, named and classed as the connections list names its streams
     /// (<see cref="DataSourceService.DescribeStream"/>), with its records in the window of each kind; one named by a
-    /// relay connector is marked so (<see cref="WrappedOtherFacts.IsRelay"/>).
+    /// relay connector is marked so (<see cref="WrappedOtherFacts.IsRelay"/>). A reading a relay holds as the primary of its
+    /// duplicate group is counted for the group's first copy from a stream that is not a relay
+    /// (<see cref="WrappedOtherFacts.WithCredits"/>).
     /// </summary>
     /// <remarks>
     /// The buckets run from the window's start on; each counts apart the rows from its second bound on, which is
@@ -341,14 +344,21 @@ public sealed class WrappedDataReader(
     /// </remarks>
     private async Task<List<WrappedOtherFacts.SourceSeen>> ReadSourcesAsync(DateTime from, DateTime to, CancellationToken ct)
     {
-        var buckets = await sourceData.WriterBucketsAsync(from, to, excludeDuplicates: true, ct);
         var androidAps = (await sourceData.ApsSnapshotDevicesAsync(from, ct))
             .Where(d => DataSourceService.IsAndroidAps(d.AidAlgorithm))
             .Select(d => d.Device)
             .ToHashSet();
+        var buckets = await sourceData.WriterBucketsAsync(from, to, excludeDuplicates: true, ct);
+        var relayStreams = (await sourceData.WriterBucketsAsync(from, to, excludeDuplicates: false, ct))
+            .Select(b => (b.DataSource, b.Device))
+            .Distinct()
+            .Where(s => WrappedOtherFacts.IsRelay(DataSourceService.DescribeStream(s.DataSource, s.Device, androidAps)))
+            .Select(s => StreamKey.Of(s.DataSource, s.Device))
+            .ToList();
+        var credits = await sourceData.DuplicateCreditsAsync(from, to, relayStreams, ct);
         return
         [
-            .. buckets
+            .. WrappedOtherFacts.WithCredits(buckets, credits)
                 .GroupBy(b => (b.DataSource, b.Device, b.DataType))
                 .Select(g => (Described: DataSourceService.DescribeStream(g.Key.DataSource, g.Key.Device, androidAps), Buckets: g))
                 .Select(s => new WrappedOtherFacts.SourceSeen(

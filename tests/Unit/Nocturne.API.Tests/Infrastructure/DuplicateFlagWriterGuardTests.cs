@@ -81,6 +81,8 @@ public partial class DuplicateFlagWriterGuardTests
             "serves each recent reading with its group primary, so the copies of one reading are one point of the series",
         [$"{Data}/Repositories/V4/SensorGlucoseRepository.cs: SensorGlucoseRepository.GetHiddenAsync"] =
             "serves the hidden copies with their group primary, which alert replay needs to apply the same predecessor rule",
+        [$"{Data}/V4RecordTables.cs: DeduplicatedTable.DuplicateCreditsAsync"] =
+            "credits a group a relay leads to its first linked copy from a stream that is not a relay, for the Wrapped lineup; it decides no read's visibility",
     };
 
     private static readonly IReadOnlyList<(string Path, SyntaxTree Tree, string Text)> Sources = RepoSources.Src
