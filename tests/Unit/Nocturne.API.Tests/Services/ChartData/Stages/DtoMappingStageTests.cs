@@ -428,6 +428,7 @@ public class DtoMappingStageTests
             Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(StartTime + offsetMs).UtcDateTime,
             Metric = metric,
             Source = source,
+            Type = source == StepCount.PossibleRunningTotalFlag ? StepCount.XDripStepsTotalType : null,
         };
 
         _mockTreatmentFoodService

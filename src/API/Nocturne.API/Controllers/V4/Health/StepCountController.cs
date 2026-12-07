@@ -107,8 +107,12 @@ public class StepCountController(IStepCountService stepCountService)
     ) => GetResponseAsync(id, cancellationToken);
 
     /// <summary>
-    /// Create one or more step count records
+    /// Create one or more step count records.
     /// </summary>
+    /// <remarks>
+    /// <c>source</c> is an opaque device number, stored as sent. Its bits are not flags, so any value counts in
+    /// step reports.
+    /// </remarks>
     [HttpPost]
     [RequireScope(Scope.StepCountReadWrite)]
     [ProducesResponseType(typeof(IEnumerable<StepCount>), 200)]

@@ -625,6 +625,7 @@ public class ActogramReportServiceTests
                     Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(s.Mills).UtcDateTime,
                     Metric = s.Metric,
                     Source = s.Source,
+                    Type = (s.Source & StepCount.PossibleRunningTotalFlag) != 0 ? StepCount.XDripStepsTotalType : null,
                 })
                 .ToArray());
 

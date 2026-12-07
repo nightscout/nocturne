@@ -22,7 +22,8 @@ public class UpsertStepCountRequest
     public int Metric { get; set; }
 
     /// <summary>
-    /// Source identifier for the step data (device-specific).
+    /// An opaque device number, stored as sent. Its bits are not flags: a value such as 585775070 is
+    /// counted in step reports like any other.
     /// </summary>
     public int Source { get; set; }
 

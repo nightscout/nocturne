@@ -349,7 +349,7 @@ public class ActivityDecomposer : IActivityDecomposer
         var props = activity.AdditionalProperties ?? new Dictionary<string, object>();
         var hasMetric = props.ContainsKey("metric");
         var isXDripSteps = !hasMetric
-            && string.Equals(activity.Type, "steps-total", StringComparison.OrdinalIgnoreCase);
+            && string.Equals(activity.Type, StepCount.XDripStepsTotalType, StringComparison.OrdinalIgnoreCase);
 
         var stepCount = new StepCount
         {
@@ -357,7 +357,7 @@ public class ActivityDecomposer : IActivityDecomposer
             Type = activity.Type,
             Mills = activity.Mills,
             Metric = hasMetric ? GetIntValue(props, "metric") : GetIntValue(props, "steps"),
-            // StepCount.Source is the absolute/delta bitmask, not provenance — that is DataSource.
+            // Source is not provenance: that is DataSource.
             Source = GetIntValue(props, "source") | (isXDripSteps ? StepCount.PossibleRunningTotalFlag : 0),
             Device = GetStringValue(props, "device") ?? activity.EnteredBy,
             EnteredBy = activity.EnteredBy,
@@ -369,7 +369,7 @@ public class ActivityDecomposer : IActivityDecomposer
         if (isXDripSteps && activity.Id is null && activity.Mills > 0)
         {
             stepCount.DataSource ??= DataSources.XDrip;
-            stepCount.SyncIdentifier = $"steps-total:{activity.Mills}";
+            stepCount.SyncIdentifier = $"{StepCount.XDripStepsTotalType}:{activity.Mills}";
         }
 
         return stepCount;
