@@ -24,9 +24,14 @@ public interface IAlertDeliveryService
     /// after its start count. A channel is owed when it has no such row, or its row is still
     /// <c>pending</c> (written, and the process died before its provider answered). A row
     /// <c>delivered</c>, <c>failed</c> (the provider answered and refused, which is not retried) or
-    /// <c>expired</c> is done. With nothing owed it sends nothing, not even the broadcast; otherwise
-    /// the broadcast and the alarm go out again with the sends. A chat-bot row stays <c>pending</c>
-    /// until the bot reports it, so such a call can send a chat message twice: the safe way to fail.
+    /// <c>expired</c> is done. Each call picks the level again, so a <c>pending</c> row of a channel
+    /// above the level the call sends at is no longer owed: the call settles it <c>failed</c>, with
+    /// the reason that the level became reachable again, without a provider call, unless a report
+    /// of its send settled it first. With nothing owed it sends nothing, not even the broadcast;
+    /// otherwise the broadcast and the alarm go out again with the sends. A chat-bot row stays
+    /// <c>pending</c> until the bot reports it, so such a call can send a chat message twice: the
+    /// safe way to fail. For the same reason a chat-bot row settled as no longer owed may have been
+    /// sent, so its reason does not say it was not.
     /// An instance already resolved, by a close that ran while its opening was still owed, is not
     /// dispatched.
     /// </remarks>

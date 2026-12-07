@@ -1990,7 +1990,8 @@ An enabled rule none of whose level-0 channels sends, while a channel at a highe
 notice goes to (any but a `device_action`) does, is told so through its channels, on the notice of
 §1.4: a payload of kind `no_level_zero_channel`, at `info` severity and never through Do Not
 Disturb, as `partly_unevaluable` is, since the rule still fires. It is versioned by the rule's level-0 channels that send, which is none, so it is resolved
-once one sends again and sent again at the next loss. It stands beside the rule's other notices.
+once one sends again and sent again at the next loss. It stands beside the rule's other notices. A rule that becomes unreadable has this notice resolved, since its channels can no longer be
+judged.
 
 The backend stores the engine's clock in the excursion's `renotify_from`. Its evaluations send the
 rule's `renotify` only with a tracker that has no active excursion, so the engine starts the clock of
@@ -2014,7 +2015,9 @@ the rows still hold the clock, the count, the send and the snooze the decision r
 one sends, and an acknowledgement that lands after the read leaves nothing recorded or sent. The send comes after the write, and the sweep finishes a run that dies after
 it as an owed opening, delivering at the stored level with the stored cause, even if the rule's steps
 were edited since. The owed delivery rule holds per level: a rerun sends what the latest send left
-without an answer among the channels at its level. A lapse and a release record their level and cause
+without an answer among the channels at its level. A rerun picks the level it sends at again, as delivery does, and settles the
+pending row of each channel above that level as failed, without a provider call, with the reason
+`Level n became reachable again` for the level n it sends at. A lapse and a release record their level and cause
 in their own writes the same way.
 
 Do Not Disturb, a rule disabled or unreadable, and building the payload gate the send. For a repeat

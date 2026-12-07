@@ -454,11 +454,15 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
                 rule, site.Tenant, "Urgent low", AlertConditionType.Threshold, "{}", AlertRuleSeverity.Critical, "{}", 0, false, null)),
         ];
         await new AlertChannelNotice(
-                new AlertRuleRepository(site.Contexts, site.Clock), site.Members,
-                new SubjectRepository(site.Contexts, AccountLinkRoutes.Off), site.Contexts, owners.Object,
+                new SubjectRepository(site.Contexts, AccountLinkRoutes.Off), owners.Object,
                 notifications.Object, tenantAccessor, new AlertChannelNoticeLog(site.Clock),
                 NullLogger<AlertChannelNotice>.Instance)
-            .CheckAsync(enabled, site.UtcNow, CancellationToken.None);
+            .CheckAsync(
+                enabled,
+                await RuleChannelStates.LoadAsync(
+                    [.. ruleIds], new AlertRuleRepository(site.Contexts, site.Clock), site.Tenant, site.UtcNow,
+                    site.Members, site.Contexts, CancellationToken.None),
+                CancellationToken.None);
         return raised;
     }
 
