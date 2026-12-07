@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Reports;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Reports;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -115,7 +116,7 @@ public sealed class ReportSpecRepository(INocturneDbContextFactory contexts) : I
     /// </summary>
     internal static DateTime Stored(DateTime at)
     {
-        var utc = at.Kind == DateTimeKind.Local ? at.ToUniversalTime() : at;
+        var utc = at.AsUtc();
         return new DateTime(utc.Ticks - utc.Ticks % 10, DateTimeKind.Utc);
     }
 

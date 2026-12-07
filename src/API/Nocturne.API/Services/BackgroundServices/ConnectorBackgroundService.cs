@@ -289,14 +289,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         if (latest is not { } reading)
             return null;
 
-        reading = reading.Kind switch
-        {
-            DateTimeKind.Local => reading.ToUniversalTime(),
-            DateTimeKind.Unspecified => DateTime.SpecifyKind(reading, DateTimeKind.Utc),
-            _ => reading,
-        };
-
-        return SensorSyncAlignment.NextSyncAt(reading, cadence, now, Random.Shared.NextDouble());
+        return SensorSyncAlignment.NextSyncAt(reading.AsUtc(), cadence, now, Random.Shared.NextDouble());
     }
 
     /// <summary>
