@@ -39,6 +39,39 @@ function servingTenant(server: SocketIOServer): SocketIOServer {
   return server;
 }
 
+const SOCKET_EVENT_TIMEOUT_MS = 5000;
+
+/** Two handshakes, each given SOCKET_EVENT_TIMEOUT_MS; one takes under a second on a loaded machine. */
+const HANDSHAKE_CASE_TIMEOUT_MS = 20_000;
+
+function socketEvent(client: ClientSocket, ...events: string[]): Promise<{ event: string; args: unknown[] }> {
+  return new Promise((resolve, reject) => {
+    const listeners = new Map<string, (...args: unknown[]) => void>();
+    const stopListening = () => {
+      clearTimeout(timer);
+      for (const [event, listener] of listeners) client.off(event, listener);
+    };
+    const timer = setTimeout(() => {
+      stopListening();
+      reject(new Error(`no ${events.join(' or ')} event within ${SOCKET_EVENT_TIMEOUT_MS} ms`));
+    }, SOCKET_EVENT_TIMEOUT_MS);
+    for (const event of events) {
+      const listener = (...args: unknown[]) => {
+        stopListening();
+        resolve({ event, args });
+      };
+      listeners.set(event, listener);
+      client.on(event, listener);
+    }
+  });
+}
+
+/** Why the server turned `client` away: the handshake error's message, else the event that ended it. */
+async function refusal(client: ClientSocket): Promise<string> {
+  const { event, args } = await socketEvent(client, 'connect_error', 'disconnect', 'connect');
+  return event === 'connect_error' ? (args[0] as Error).message : `${event} ${String(args[0] ?? '')}`.trim();
+}
+
 function grant(tenantRelay: boolean, extra: Partial<RealtimeGrant> = {}): RealtimeGrant {
   return { tenantRelay, categories: [], historyClamped: false, mayAck: false, ...extra };
 }
@@ -582,7 +615,7 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     client.on('dataUpdate', (payload: unknown) => received.push(payload));
     client.onAny((event: string) => events.push(event));
     const disconnected = new Promise<void>((resolve) => client.once('disconnect', () => resolve()));
-    await new Promise<void>((resolve) => client.once('connect_ack', () => resolve()));
+    await socketEvent(client, 'connect_ack');
     const authorized: unknown = await client.emitWithAck('authorize', { client: 'LoopFollow', history: 1, ...authorize });
     events.push('ack');
     received = updates;
@@ -765,7 +798,7 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     const updates: unknown[] = [];
     client.on('dataUpdate', (payload: unknown) => updates.push(payload));
     const disconnected = new Promise<void>((resolve) => client.once('disconnect', () => resolve()));
-    await new Promise<void>((resolve) => client.once('connect_ack', () => resolve()));
+    await socketEvent(client, 'connect_ack');
     const ack = vi.fn();
 
     client.emit('authorize', { client: 'LoopFollow', history: 1 }, ack);
@@ -943,7 +976,7 @@ describe('SocketIOServer loadRetro', () => {
     clients.push(client);
     const retro: unknown[] = [];
     client.on('retroUpdate', (payload: unknown) => retro.push(payload));
-    await new Promise<void>((resolve) => client.once('connect_ack', () => resolve()));
+    await socketEvent(client, 'connect_ack');
     if (authorize) await client.emitWithAck('authorize', authorize);
     return { server, client, retro };
   }
@@ -1123,7 +1156,7 @@ describe('SocketIOServer classic writes', () => {
       extraHeaders: { 'X-Forwarded-Host': 'rhys.nocturne.run' },
     });
     clients.push(client);
-    await new Promise<void>((resolve) => client.once('connect_ack', () => resolve()));
+    await socketEvent(client, 'connect_ack');
     const authorized: unknown = authorize ? await client.emitWithAck('authorize', authorize) : undefined;
     return { server, client, authorized };
   }
@@ -2042,7 +2075,7 @@ describe('SocketIOServer storage category fan-out', () => {
     client.onAny((event: string, payload: unknown) => {
       if (event !== 'connect_ack') received.push({ event, payload });
     });
-    await new Promise<void>((resolve) => client.once('connect_ack', () => resolve()));
+    await socketEvent(client, 'connect_ack');
     return received;
   }
 
@@ -2187,7 +2220,7 @@ describe('SocketIOServer storage category fan-out', () => {
     clients.push(client);
     const received: { event: string; payload: unknown }[] = [];
     client.onAny((event: string, payload: unknown) => received.push({ event, payload }));
-    await new Promise<void>((resolve) => client.once('connect', () => resolve()));
+    await socketEvent(client, 'connect');
     return received;
   }
 
@@ -2774,20 +2807,23 @@ describe('a v3 subscribe whose last argument is not a function', () => {
     const http = createServer();
     const server = servingTenant(new SocketIOServer(http, {}, 'nocturne.run', null, SECRET, 'http://api.internal'));
     await server.start();
-    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
-    const client = connectClient(`http://127.0.0.1:${(http.address() as AddressInfo).port}${namespace}`, {
-      transports: ['websocket'],
-      reconnection: false,
-      extraHeaders: { 'X-Forwarded-Host': 'rhys.nocturne.run' },
-    });
-    clients.push(client);
-    await new Promise<void>((resolve) => client.once('connect', () => resolve()));
-    const disconnected = new Promise<string>((resolve) => client.once('disconnect', resolve));
+    try {
+      await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+      const client = connectClient(`http://127.0.0.1:${(http.address() as AddressInfo).port}${namespace}`, {
+        transports: ['websocket'],
+        reconnection: false,
+        extraHeaders: { 'X-Forwarded-Host': 'rhys.nocturne.run' },
+      });
+      clients.push(client);
+      await socketEvent(client, 'connect');
+      const disconnected = socketEvent(client, 'disconnect');
 
-    client.emit('subscribe', {}, 1);
+      client.emit('subscribe', {}, 1);
 
-    expect(await disconnected).toBe('io server disconnect');
-    await server.stop();
+      expect((await disconnected).args[0]).toBe('io server disconnect');
+    } finally {
+      await server.stop();
+    }
   });
 });
 
@@ -2804,6 +2840,7 @@ describe.each([
 
   it.each(['/', '/storage', '/alarm'])(
     'is refused on %s before any tenant list read or API probe',
+    { timeout: HANDSHAKE_CASE_TIMEOUT_MS },
     async (namespace) => {
       const fetchMock = vi.fn();
       vi.stubGlobal('fetch', fetchMock);
@@ -2818,28 +2855,29 @@ describe.each([
       server.onApexUnresolved = onApexUnresolved;
       server.onTenantAdmitted = onTenantAdmitted;
       await server.start();
-      await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
-      const port = (http.address() as AddressInfo).port;
+      try {
+        await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+        const port = (http.address() as AddressInfo).port;
 
-      for (const auth of [{}, { token: signHandshakeTicket(SECRET, host, TENANT_ID, grant(true)) }]) {
-        const client = connectClient(`http://127.0.0.1:${port}${namespace}`, {
-          transports: ['websocket'],
-          reconnection: false,
-          extraHeaders: { 'X-Forwarded-Host': host },
-          auth,
-        });
-        clients.push(client);
+        for (const auth of [{}, { token: signHandshakeTicket(SECRET, host, TENANT_ID, grant(true)) }]) {
+          const client = connectClient(`http://127.0.0.1:${port}${namespace}`, {
+            transports: ['websocket'],
+            reconnection: false,
+            extraHeaders: { 'X-Forwarded-Host': host },
+            auth,
+          });
+          clients.push(client);
 
-        const error = await new Promise<Error>((resolve) => client.once('connect_error', resolve));
-
-        expect(error.message).toBe(refusalCode);
+          expect(await refusal(client)).toBe(refusalCode);
+        }
+        expect(isCurrentTenant).not.toHaveBeenCalled();
+        expect(holdsTenantNow).not.toHaveBeenCalled();
+        expect(onApexUnresolved).not.toHaveBeenCalled();
+        expect(onTenantAdmitted).not.toHaveBeenCalled();
+        expect(fetchMock).not.toHaveBeenCalled();
+      } finally {
+        await server.stop();
       }
-      expect(isCurrentTenant).not.toHaveBeenCalled();
-      expect(holdsTenantNow).not.toHaveBeenCalled();
-      expect(onApexUnresolved).not.toHaveBeenCalled();
-      expect(onTenantAdmitted).not.toHaveBeenCalled();
-      expect(fetchMock).not.toHaveBeenCalled();
-      await server.stop();
     },
   );
 });
@@ -2875,11 +2913,7 @@ describe('SocketIOServer /overview namespace', () => {
     return client;
   }
 
-  const connected = (client: ClientSocket) =>
-    new Promise<void>((resolve) => client.once('connect', () => resolve()));
-
-  const refusal = (client: ClientSocket) =>
-    new Promise<string>((resolve) => client.once('connect_error', (error: Error) => resolve(error.message)));
+  const connected = (client: ClientSocket) => socketEvent(client, 'connect');
 
   /** The rooms the server holds the one `/overview` socket in, without its own. */
   function overviewRooms(server: SocketIOServer): string[] {
