@@ -376,7 +376,10 @@ internal sealed class ReportCatalogue(
         f.Marker is { } marker ? EnumWireNames<ReportMarkerKind>.Of(marker) : null,
         f.Setting != ReportSetting.None);
 
-    /// <summary>The bindings a new layer of <paramref name="dataset"/> drawn as <paramref name="mark"/> starts with, normalised by the validator.</summary>
+    /// <summary>
+    /// The bindings a new layer of <paramref name="dataset"/> drawn as <paramref name="mark"/> starts with, normalised by the
+    /// validator. A layer the validator refuses only for a parameter it lacks starts with the dataset's own defaults.
+    /// </summary>
     internal CustomReportLayerBindings DefaultBindings(IReportDataset dataset, ReportMark mark, bool useMmol)
     {
         var hours = (int)Math.Max(1, Math.Min(dataset.DefaultRange.TotalHours, dataset.MaxRange.TotalHours));
@@ -397,6 +400,9 @@ internal sealed class ReportCatalogue(
             },
         };
         var validation = validator.Validate(JsonSerializer.SerializeToElement(spec), useMmol);
+        if (validation.Spec is null && validation.Errors.All(e => e.Path.Contains(".dataset.", StringComparison.Ordinal))
+            && dataset.DefaultBindings(mark) is { } parameterless)
+            return Wire(parameterless);
         var normalised = validation.Spec?.Panels[0].Tracks?[0].Layers[0].Bindings
             ?? throw new InvalidOperationException(
                 $"{dataset.Name} as {EnumWireNames<ReportMark>.Of(mark)} has no default bindings: " + string.Join("; ", validation.Errors));
