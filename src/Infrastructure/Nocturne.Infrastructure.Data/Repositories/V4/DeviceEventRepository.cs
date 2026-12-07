@@ -114,13 +114,36 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         DateTime from, DateTime? storedAfter, IReadOnlyCollection<DeviceEventType> eventTypes, int count,
         CancellationToken ct = default)
     {
-        var typeNames = eventTypes.Select(t => t.ToString()).ToList();
         await using var ctx = await ContextFactory.CreateAsync(ct);
         return await StoredArrivals.ReadAsync(
-            ctx.DeviceEvents.AsNoTracking().Where(e => e.Timestamp >= from && typeNames.Contains(e.EventType)
-                && e.CorrelationId != null && e.LegacyId != null && e.LegacyId != ""),
+            Decomposed(ctx, eventTypes).Where(e => e.Timestamp >= from),
             e => new StoredArrival(e.Id, e.SysCreatedAt, e.Timestamp, e.LegacyId),
             storedAfter, count, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DeviceEvent>> GetDecomposedTimelineAsync(
+        DateTime from, DateTime through, IReadOnlyCollection<DeviceEventType> eventTypes, DateTime? storedBy = null,
+        CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var events = Decomposed(ctx, eventTypes);
+        if (storedBy is { } by)
+            events = events.Where(e => e.SysCreatedAt <= by);
+        var entities = await events
+            .Where(e => e.Timestamp >= from && e.Timestamp <= through)
+            .Concat(events
+                .Where(e => e.Timestamp == events.Where(p => p.Timestamp > through).Min(p => (DateTime?)p.Timestamp)))
+            .ToListAsync(ct);
+        return [.. entities.Select(DeviceEventMapper.ToDomainModel)];
+    }
+
+    /// <summary>The live events of <paramref name="eventTypes"/> a treatment was decomposed into, hidden copies included.</summary>
+    private static IQueryable<DeviceEventEntity> Decomposed(NocturneDbContext ctx, IReadOnlyCollection<DeviceEventType> eventTypes)
+    {
+        var typeNames = eventTypes.Select(t => t.ToString()).ToList();
+        return ctx.DeviceEvents.AsNoTracking().Where(e => typeNames.Contains(e.EventType)
+            && e.CorrelationId != null && e.LegacyId != null && e.LegacyId != "");
     }
 
     /// <inheritdoc />
