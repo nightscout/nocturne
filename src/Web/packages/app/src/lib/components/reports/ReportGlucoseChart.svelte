@@ -11,9 +11,11 @@
     ChartTooltip,
     GlucoseTrack,
     IobCobTrack,
+    SensorErrorSwatch,
     ThresholdRules,
     type LegendState,
   } from "@nocturne/charts";
+  import { glucoseChartLabels } from "#lib/components/dashboard/glucose-chart/chart-labels.svelte";
   import { openDayInReview } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
   import { cn } from "#lib/utils/index.js";
 
@@ -31,9 +33,12 @@
     over?: Snippet;
     /** Called once the chart's data has arrived. */
     onDataReady?: () => void;
+    /** More items for the key under the chart, which names the invalid readings itself when there are any. */
+    key?: Snippet;
   }
 
-  let { class: className, from, to, insulin = true, selectionDomain, onSelectionChange, under, over, onDataReady }: Props = $props();
+  let { class: className, from, to, insulin = true, selectionDomain, onSelectionChange, under, over, onDataReady, key }: Props =
+    $props();
 
   // The tracks and the tooltip read their visibility from the legend; with none they show
   // everything. This chart has no legend to toggle, so glucose-only is a fixed one.
@@ -85,4 +90,12 @@
       {/snippet}
     </GlucoseChartShell>
   </div>
+  {#if engine.invalidGlucoseData.length > 0 || key}
+    <div class="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-2 text-xs text-muted-foreground">
+      {#if engine.invalidGlucoseData.length > 0}
+        <span class="flex items-center gap-1"><SensorErrorSwatch />{glucoseChartLabels().sensorError}</span>
+      {/if}
+      {@render key?.()}
+    </div>
+  {/if}
 {/key}

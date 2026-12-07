@@ -6,7 +6,6 @@ using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Models.Analytics;
 using Nocturne.Core.Models.Authorization;
-using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Controllers.V4.Analytics;
 
@@ -32,8 +31,8 @@ public class ErroneousReadingsController(IErroneousReadingsService erroneousRead
     /// <param name="endDate">Exclusive UTC end of the window.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     [HttpGet]
-    [RemoteQuery]
     [ResponseCache(Duration = 60, Location = ResponseCacheLocation.Client)]
+    [ErrorEnvelope]
     public async Task<ActionResult<ErroneousReadingsReport>> GetErroneousReadings(
         [FromQuery] DateTime startDate,
         [FromQuery] DateTime endDate,

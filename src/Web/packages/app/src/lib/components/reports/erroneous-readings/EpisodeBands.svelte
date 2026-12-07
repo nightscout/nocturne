@@ -3,7 +3,7 @@
   import { getChartContext } from "layerchart";
   import { getGlucoseChartContext } from "@nocturne/charts";
 
-  let { spans }: { spans: { from: number; to: number }[] } = $props();
+  let { spans }: { spans: { key: string; from: number; to: number }[] } = $props();
 
   const ctx = getGlucoseChartContext();
   const chartCtx = getChartContext();
@@ -12,7 +12,7 @@
   const PAD_MS = 2.5 * 60_000;
 </script>
 
-{#each spans as span (span.from)}
+{#each spans as span (span.key)}
   {@const x0 = Math.max(0, chartCtx.xScale(span.from - PAD_MS))}
   {@const x1 = Math.min(chartCtx.width, chartCtx.xScale(span.to + PAD_MS))}
   <rect

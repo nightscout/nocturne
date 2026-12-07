@@ -1,6 +1,8 @@
 <script lang="ts">
   import { DeviceEventType, PumpModeState, type SystemEventType } from "./enums.js";
   import TextureSwatch from "./print/TextureSwatch.svelte";
+  import BgCheckSwatch from "./legend/BgCheckSwatch.svelte";
+  import SensorErrorSwatch from "./legend/SensorErrorSwatch.svelte";
   import type { Snippet } from "svelte";
   import { cn } from "@nocturne/ui/utils";
   import { glucoseEdges, glucoseValue, type GlucoseUnits } from "./format.js";
@@ -246,13 +248,8 @@
 {#snippet rangeLimitSwatch()}<TextureSwatch texture="target-range-limit" color="currentColor" shape="line" />{/snippet}
 {#snippet targetSwatch()}<TextureSwatch texture="glucose-target" color="currentColor" shape="line" />{/snippet}
 {#snippet scheduledBasalSwatch()}<TextureSwatch texture="insulin-scheduled-basal" color="currentColor" shape="line" />{/snippet}
-{#snippet bgCheckSwatch()}<svg class="h-3 w-3" viewBox="-8 -8 16 16" aria-hidden="true">
-    <polygon points="0,-7 7,0 0,7 -7,0" fill="currentColor" />
-  </svg>{/snippet}
-<!-- Drawn as GlucoseTrack draws an invalid reading. -->
-{#snippet sensorErrorSwatch()}<svg class="h-3 w-3" viewBox="-5 -5 10 10" aria-hidden="true">
-    <circle r="3.5" class="fill-muted-foreground stroke-foreground [stroke-width:1]" />
-  </svg>{/snippet}
+{#snippet bgCheckSwatch()}<BgCheckSwatch />{/snippet}
+{#snippet sensorErrorSwatch()}<SensorErrorSwatch />{/snippet}
 {#snippet hatchSwatch()}<TextureSwatch texture="basal-unreported" color="transparent" />{/snippet}
 {#snippet overrideIcon()}<div
     class="w-3 h-2 rounded border border-pump-mode-boost bg-pump-mode-boost opacity-30"

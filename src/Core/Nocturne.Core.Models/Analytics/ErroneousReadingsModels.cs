@@ -111,4 +111,14 @@ public class ErroneousReadingsReport
     public List<ErroneousReadingsDay> Days { get; set; } = [];
 
     public ErroneousReadingsSummary Summary { get; set; } = new();
+
+    /// <summary>
+    /// Whether the report read the glucose category: the readings, the sensor-error spans and the
+    /// finger sticks. Without it, a note episode has no end and an empty report says nothing about
+    /// the readings.
+    /// </summary>
+    public bool ReadingsIncluded { get; set; } = true;
+
+    /// <summary>Whether the report read the treatments category: Trio's sensor-state notes.</summary>
+    public bool NotesIncluded { get; set; } = true;
 }

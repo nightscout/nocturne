@@ -9,7 +9,7 @@
   import { ErroneousEpisodeKind, type ErroneousReadingEpisode, type ErroneousReadingsDay } from "#lib/api/index.js";
   import { bg, bgLabel, formatLocale, time } from "#lib/utils/formatting.js";
   import ReportGlucoseChart from "#lib/components/reports/ReportGlucoseChart.svelte";
-  import { BgCheckMarkers } from "@nocturne/charts";
+  import { BgCheckMarkers, BgCheckSwatch } from "@nocturne/charts";
   import EpisodeBands from "./EpisodeBands.svelte";
   import { daySummary } from "./days.svelte";
   import { minutes } from "./format";
@@ -20,9 +20,11 @@
     onExpand: () => void;
     /** True once the chart's data has arrived, false again when the chart closes. */
     onChartReady?: (ready: boolean) => void;
+    /** False when the caller cannot read glucose: then nothing is known of the readings after a note. */
+    readingsIncluded?: boolean;
   }
 
-  let { day, expanded, onExpand, onChartReady }: Props = $props();
+  let { day, expanded, onExpand, onChartReady, readingsIncluded = true }: Props = $props();
 
   $effect(() => {
     if (expanded) return () => onChartReady?.(false);
@@ -39,7 +41,11 @@
     })
   );
   const spans = $derived(
-    episodes.map((e) => ({ from: e.startMills ?? 0, to: e.endMills ?? e.startMills ?? 0 }))
+    episodes.map((e) => ({
+      key: `${e.kind}-${e.startMills}`,
+      from: e.startMills ?? 0,
+      to: e.endMills ?? e.startMills ?? 0,
+    }))
   );
 
   function period(episode: ErroneousReadingEpisode): string {
@@ -55,7 +61,9 @@
   }
 
   function withoutReadings(episode: ErroneousReadingEpisode): string {
-    if (episode.kind === ErroneousEpisodeKind.Span) return `No readings: sensor error from ${episode.source}`;
+    if (episode.kind === ErroneousEpisodeKind.Span)
+      return episode.source ? `No readings: sensor error from ${episode.source}` : "No readings: sensor error";
+    if (!readingsIncluded) return "Trio reported a sensor problem";
     return episode.endMills != null
       ? "No readings: Trio reported a sensor problem until the next reading"
       : "No readings: Trio reported a sensor problem, with no reading after it yet";
@@ -88,29 +96,18 @@
         {#snippet over()}
           <BgCheckMarkers outlined />
         {/snippet}
+        {#snippet key()}
+          {#if episodes.length > 0}
+            <span class="flex items-center gap-1">
+              <svg class="h-3 w-3" viewBox="0 0 12 12" aria-hidden="true">
+                <rect width="12" height="12" class="fill-muted-foreground/15" />
+              </svg>
+              Episode
+            </span>
+          {/if}
+          <span class="flex items-center gap-1"><BgCheckSwatch />Finger stick</span>
+        {/snippet}
       </ReportGlucoseChart>
-      <div class="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-2 text-xs text-muted-foreground">
-        <span class="flex items-center gap-1">
-          <svg class="h-3 w-3" viewBox="-5 -5 10 10" aria-hidden="true">
-            <circle r="3.5" class="fill-muted-foreground stroke-foreground [stroke-width:1]" />
-          </svg>
-          Sensor error, not counted
-        </span>
-        {#if episodes.length > 0}
-          <span class="flex items-center gap-1">
-            <svg class="h-3 w-3" viewBox="0 0 12 12" aria-hidden="true">
-              <rect width="12" height="12" class="fill-muted-foreground/15" />
-            </svg>
-            Episode
-          </span>
-        {/if}
-        <span class="flex items-center gap-1">
-          <svg class="h-3 w-3" viewBox="-8 -8 16 16" aria-hidden="true">
-            <polygon points="0,-7 7,0 0,7 -7,0" fill="currentColor" />
-          </svg>
-          Finger stick
-        </span>
-      </div>
     {/if}
 
     {#if episodes.length > 0}

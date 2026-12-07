@@ -100,6 +100,8 @@ public class ErroneousReadingsServiceTests
 
         report.Days.Should().ContainSingle().Which.Episodes.Should().ContainSingle()
             .Which.Kind.Should().Be(ErroneousEpisodeKind.Note);
+        report.ReadingsIncluded.Should().BeFalse();
+        report.NotesIncluded.Should().BeTrue();
         _glucose.VerifyNoOtherCalls();
         _meters.VerifyNoOtherCalls();
         _checks.VerifyNoOtherCalls();
@@ -125,6 +127,8 @@ public class ErroneousReadingsServiceTests
         var report = await Service().GetAsync(From, To, new ErroneousReadingsCategories(Glucose: true, Notes: false));
 
         report.Days.Should().BeEmpty();
+        report.ReadingsIncluded.Should().BeTrue();
+        report.NotesIncluded.Should().BeFalse();
         _notes.Verify(n => n.GetAsync(
             It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
             It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);

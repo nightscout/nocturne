@@ -55,9 +55,12 @@ public class ErroneousReadingsService(
                 .Select(c => new ErroneousEpisodeMeterReading { Mills = c.Mills, Mgdl = c.Mgdl }))
             .DistinctBy(m => m.Mills);
 
-        return ErroneousReadingEpisodes.Build(
+        var report = ErroneousReadingEpisodes.Build(
             fromUtc.ToMills(), toUtc.ToMills(), [.. await glucoseTask], await spansTask, await notesTask, fingerSticks,
             (await clockTask).Zone);
+        report.ReadingsIncluded = categories.Glucose;
+        report.NotesIncluded = categories.Notes;
+        return report;
     }
 
     private static async Task<IEnumerable<T>> ReadIf<T>(bool allowed, Func<Task<IEnumerable<T>>> read) =>

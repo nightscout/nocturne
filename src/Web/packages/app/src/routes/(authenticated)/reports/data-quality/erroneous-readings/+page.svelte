@@ -9,6 +9,7 @@
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
   import ErrorDayCard from "#lib/components/reports/erroneous-readings/ErrorDayCard.svelte";
   import { minutes } from "#lib/components/reports/erroneous-readings/format.js";
+  import { plural } from "#lib/utils/plural.js";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import {
     getReportPrintContext,
@@ -25,6 +26,7 @@
 
   const summary = $derived(resource.current?.summary);
   const days = $derived(resource.current?.days ?? []);
+  const readingsIncluded = $derived(resource.current?.readingsIncluded ?? true);
 
   /**
    * Each chart loads its day's chart data, so on screen one day at a time shows its chart: the
@@ -78,7 +80,9 @@
         {
           label: "Invalid readings",
           value: String(summary?.invalidReadings ?? 0),
-          note: summary?.isolatedReadings ? `${summary.isolatedReadings} on their own` : undefined,
+          note: summary?.isolatedReadings
+            ? plural(summary.isolatedReadings, ["# on its own", "# on their own"])
+            : undefined,
         },
         { label: "Uncertain readings", value: String(summary?.uncertainReadings ?? 0) },
         { label: "Time not counted", value: minutes(summary?.excludedMinutes ?? 0) },
@@ -87,7 +91,12 @@
 
     {#if days.length === 0}
       <p class="rounded-lg border p-6 text-center text-sm text-muted-foreground">
-        The sensor did not mark a reading as not reliable in this period.
+        {#if readingsIncluded}
+          The sensor did not mark a reading as not reliable in this period.
+        {:else}
+          Trio did not report a sensor problem in this period. Your access does not include glucose
+          readings.
+        {/if}
       </p>
     {:else}
       {#each days as day (day.date)}
@@ -96,6 +105,7 @@
           expanded={allCharts || day.date === expandedKey}
           onExpand={() => (selectedKey = day.date ?? null)}
           onChartReady={(ready) => (ready ? chartsReady.add(day.date ?? "") : chartsReady.delete(day.date ?? ""))}
+          {readingsIncluded}
         />
       {/each}
     {/if}

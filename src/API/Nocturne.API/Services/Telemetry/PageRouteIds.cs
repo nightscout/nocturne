@@ -55,6 +55,7 @@ public static class PageRouteIds
         "/(authenticated)/reports/data-quality",
         "/(authenticated)/reports/data-quality/cgm-comparison",
         "/(authenticated)/reports/data-quality/compression-lows",
+        "/(authenticated)/reports/data-quality/erroneous-readings",
         "/(authenticated)/reports/data-quality/rejected-uploads",
         "/(authenticated)/reports/data-quality/sensor-integrity",
         "/(authenticated)/reports/day-in-review",
