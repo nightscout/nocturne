@@ -579,7 +579,7 @@ public class SensorGlucoseControllerTests
         _repoMock
             .Setup(r => r.GetTrustedAsync(from, null, 50, 0, true, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new SensorGlucose { Mgdl = 120 }]);
-        _repoMock.Setup(r => r.CountForEntriesAsync(from, null, It.IsAny<CancellationToken>())).ReturnsAsync(7);
+        _repoMock.Setup(r => r.CountTrustedAsync(from, null, It.IsAny<CancellationToken>())).ReturnsAsync(7);
 
         var result = await CreateController().GetTrusted(from, to: null, limit: 50, includeTotal: true);
 

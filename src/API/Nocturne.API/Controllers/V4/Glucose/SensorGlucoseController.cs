@@ -88,8 +88,8 @@ public class SensorGlucoseController(
     }
 
     /// <summary>
-    /// Lists the sensor glucose readings that count: every stored reading except the ones the sensor
-    /// or uploader marked invalid. Use it for a current value, a delta or a list of recent readings,
+    /// Lists the sensor glucose readings that count: the canonical stream's readings except the ones
+    /// the sensor or uploader marked invalid. Use it for a current value, a delta or a list of recent readings,
     /// which must not show an invalid reading as the patient's glucose.
     /// </summary>
     /// <remarks>
@@ -110,7 +110,7 @@ public class SensorGlucoseController(
 
         var data = (await Repository.GetTrustedAsync(from, to, limit, offset, descending, ct)).ToList();
         var pagination = await PaginationInfo.ForPageAsync(limit, offset, data.Count, includeTotal,
-            () => Repository.CountForEntriesAsync(from, to, ct));
+            () => Repository.CountTrustedAsync(from, to, ct));
         return Ok(new PaginatedResponse<SensorGlucose> { Data = data, Pagination = pagination });
     }
 
