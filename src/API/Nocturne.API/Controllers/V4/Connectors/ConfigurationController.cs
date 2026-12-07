@@ -215,9 +215,9 @@ public class ConfigurationController : ControllerBase
     /// saved configuration is returned with each address in its shown form. An address with anything
     /// after its origin is refused while secret encryption is not configured
     /// (<see cref="IConnectorConfigurationService.SaveConfigurationAsync"/>), and so is every save of
-    /// a connector whose stored address has one, until a key is configured. A save that would keep a
-    /// required stored address that does not decrypt is refused: that address must be entered
-    /// again. An optional one the save leaves out keeps its ciphertext as stored, so it reads again
+    /// a connector that keeps such an address stored as plaintext, until a key is configured. A save
+    /// that would keep a required stored address that does not decrypt is refused: that address must
+    /// be entered again. An optional one the save leaves out keeps its ciphertext as stored, so it reads again
     /// if the earlier key returns, and a blank clears it.
     /// Refused for Google Health, whose options are saved by the Google Health endpoint. A delegated
     /// credential, and a caller without <c>tenant.settings</c>, is refused the changes
