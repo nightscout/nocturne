@@ -74,7 +74,10 @@ public interface ISensorGlucoseRepository
         DateTime? from, DateTime? to, int limit, int offset, bool descending, CancellationToken ct = default,
         string? source = null, GlucoseStreams streams = GlucoseStreams.Canonical);
 
-    /// <summary>Counts the readings <see cref="GetTrustedAsync"/> pages through.</summary>
+    /// <summary>
+    /// Counts the readings <see cref="GetTrustedAsync"/> pages through with its default source and
+    /// streams: every source, the canonical stream.
+    /// </summary>
     Task<int> CountTrustedAsync(DateTime? from, DateTime? to, CancellationToken ct = default);
 
     Task<int> IV4Repository<SensorGlucose>.CountAsync(

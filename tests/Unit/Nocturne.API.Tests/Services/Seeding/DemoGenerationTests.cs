@@ -211,6 +211,43 @@ public class DemoGenerationTests
         }
     }
 
+    [Fact]
+    public void TheSeeder_DropsARoutineFingerStickFromAPlantedStretch_ForTheHostOnly()
+    {
+        var day = new DateTime(2026, 10, 19);
+        var error = DemoCoverageSeeds.SensorErrorOn(day)!;
+        var time = day.Add(error.Start.ToTimeSpan()).AddMinutes(60);
+        DemoCoverageSeeds.IsAnchored(time).Should().BeTrue("an hour in, the false low is running");
+        var clock = Nocturne.API.Services.Seeding.SeedingClock.Resolve(null, TimeProvider.System);
+        DemoTimeStep Step()
+        {
+            var utc = clock.ToUtc(time);
+            var mills = new DateTimeOffset(utc).ToUnixTimeMilliseconds();
+            return new DemoTimeStep
+            {
+                Time = time,
+                Utc = utc,
+                Entry = new Entry { Type = "sgv", Mills = mills, Date = utc, Mgdl = 120, Sgv = 120 },
+                ExtraEntries = [new Entry { Type = "mbg", Device = "routine-meter", Mills = mills, Date = utc, Mbg = 118, Mgdl = 118 }],
+                Iob = 0,
+                Cob = 0,
+                EffectiveIsf = 50,
+                EffectiveCarbRatio = 10,
+                Scenario = DayScenario.Normal,
+            };
+        }
+
+        var host = Nocturne.API.Services.Seeding.SampleDataSeeder.RecordsOf(
+            Step(), clock, Nocturne.API.Services.Seeding.SampleDataSeeder.ConfigurationFor(5), "demo-service");
+        var archetype = Nocturne.API.Services.Seeding.SampleDataSeeder.RecordsOf(
+            Step(), clock, Nocturne.API.Services.Seeding.SampleDataSeeder.ConfigurationFor(5, DemoArchetypes.All[0]), "demo-service");
+
+        host.Entries.Should().NotContain(entry => entry.Device == "routine-meter",
+            "the routine finger stick reads the generated value, not the planted one");
+        archetype.Entries.Should().Contain(entry => entry.Device == "routine-meter",
+            "an archetype's readings plant nothing, so its finger sticks stay");
+    }
+
     [Theory]
     [InlineData(9)]
     [InlineData(31)]

@@ -80,6 +80,18 @@ describe("erroneous readings page", () => {
     await expect.element(page.getByText(/did not mark a reading as not reliable/)).toBeVisible();
   });
 
+  it("shows no reading figures, and says why, to a caller whose access has no glucose", async () => {
+    show([]);
+    (resource.current as { readingsIncluded?: boolean }).readingsIncluded = false;
+
+    render(ErroneousReadingsPage);
+
+    await expect.element(page.getByText(/Your access does not include glucose readings/)).toBeVisible();
+    await expect.element(page.getByText("Episodes", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Invalid readings", { exact: true })).not.toBeInTheDocument();
+    await expect.element(page.getByText("Time not counted", { exact: true })).not.toBeInTheDocument();
+  });
+
   it("shows a day with only single invalid readings, which make no episode", async () => {
     show([day("2026-10-19", [], [monday, monday + 60 * minute, monday + 120 * minute])]);
 

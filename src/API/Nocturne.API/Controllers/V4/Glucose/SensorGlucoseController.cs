@@ -94,7 +94,9 @@ public class SensorGlucoseController(
     /// </summary>
     /// <remarks>
     /// The invalid readings are left out before <paramref name="limit"/>, so a page is full while
-    /// enough trusted readings exist. Never cached, as <see cref="GetAll"/>.
+    /// enough trusted readings exist. Never cached, as <see cref="GetAll"/>. It reads every source of
+    /// the canonical stream, as the realtime feed delivers it, so demo readings beside real ones are
+    /// listed here though the People overview leaves them out.
     /// </remarks>
     [HttpGet("trusted")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]

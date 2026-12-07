@@ -74,18 +74,23 @@
       </div>
     </div>
 
+    <!-- Without glucose the server read no readings, so their figures are not known rather than zero. -->
     <FigureStrip
       figures={[
         { label: "Episodes", value: String(summary?.episodes ?? 0) },
-        {
-          label: "Invalid readings",
-          value: String(summary?.invalidReadings ?? 0),
-          note: summary?.isolatedReadings
-            ? plural(summary.isolatedReadings, ["# on its own", "# on their own"])
-            : undefined,
-        },
-        { label: "Uncertain readings", value: String(summary?.uncertainReadings ?? 0) },
-        { label: "Time not counted", value: minutes(summary?.excludedMinutes ?? 0) },
+        ...(readingsIncluded
+          ? [
+              {
+                label: "Invalid readings",
+                value: String(summary?.invalidReadings ?? 0),
+                note: summary?.isolatedReadings
+                  ? plural(summary.isolatedReadings, ["# on its own", "# on their own"])
+                  : undefined,
+              },
+              { label: "Uncertain readings", value: String(summary?.uncertainReadings ?? 0) },
+              { label: "Time not counted", value: minutes(summary?.excludedMinutes ?? 0) },
+            ]
+          : []),
       ]}
     />
 
