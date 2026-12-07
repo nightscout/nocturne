@@ -56,7 +56,13 @@ vi.mock("#lib/stores/appearance-store.svelte.js", async (importOriginal) => ({
 import { SetupHubItemKey, SetupHubItemState } from "#lib/api/index.js";
 import SetupHub from "./SetupHub.svelte";
 
-const KEYS = Object.values(SetupHubItemKey);
+/**
+ * The stored items; the lasting therapy-gaps item is listed only while a gap
+ * exists.
+ */
+const KEYS = Object.values(SetupHubItemKey).filter(
+  (key) => key !== SetupHubItemKey.TherapySettingsIncomplete
+);
 
 function hubWith(resolved: number): SetupHubStatus {
   const items = KEYS.map((key, i) => ({

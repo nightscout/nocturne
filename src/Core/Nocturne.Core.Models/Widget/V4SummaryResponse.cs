@@ -57,6 +57,13 @@ public class V4SummaryResponse
     public bool CobKnown { get; set; }
 
     /// <summary>
+    /// When <see cref="CobKnown"/> is false because the calculation lacked settings, every one it
+    /// lacked; null when COB is known, no carbs stood in the window or the calculation failed.
+    /// </summary>
+    [JsonPropertyName("cobMissingSettings")]
+    public IReadOnlyList<MissingTherapySetting>? CobMissingSettings { get; set; }
+
+    /// <summary>
     /// The last long-acting dose, present when the tenant records basal injections and no temp
     /// basals in the last 24 hours. Null otherwise.
     /// </summary>

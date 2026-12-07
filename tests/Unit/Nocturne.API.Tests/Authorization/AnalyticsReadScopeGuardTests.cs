@@ -59,6 +59,7 @@ public partial class AnalyticsReadScopeGuardTests
         BgCheckMarkers = [new BgCheckMarkerDto { Time = 1, Glucose = 110 }],
         IobSeries = [new TimeSeriesPoint { Timestamp = 1, Value = 2 }],
         NoInsulinActionTime = true,
+        CobMissingSettings = [MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate],
         CobSeries = [new TimeSeriesPoint { Timestamp = 1, Value = 3 }],
         BasalSeries = [new BasalPoint { Timestamp = 1, Rate = 0.5 }],
         BolusMarkers = [new BolusMarkerDto { Time = 1, Insulin = 1 }],
@@ -134,6 +135,7 @@ public partial class AnalyticsReadScopeGuardTests
         var data = ChartDataReadScopeGuard.Redact(OneRecordPerCategory(), Granted(Scope.GlucoseRead));
 
         data.NoInsulinActionTime.Should().BeFalse();
+        data.CobMissingSettings.Should().BeNull();
         data.DefaultBasalRate.Should().BeNull();
         data.MaxBasalRate.Should().Be(0);
         data.MinIob.Should().Be(0);
@@ -207,6 +209,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.MinIob.Should().Be(-0.5);
         data.MaxIob.Should().Be(4);
         data.NoInsulinActionTime.Should().BeTrue();
+        data.CobMissingSettings.Should().Equal([MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate]);
     }
 
     [Fact]
@@ -334,6 +337,7 @@ public partial class AnalyticsReadScopeGuardTests
         Time = 1,
         Glucose = new GlucoseData { Value = 120 },
         NoInsulinActionTime = true,
+        CobMissingSettings = [MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate],
         Iob = new IobData { Total = 2 },
         Cob = new CobData { Total = 20 },
         Basal = new BasalData { Rate = 0.8 },
@@ -347,6 +351,7 @@ public partial class AnalyticsReadScopeGuardTests
 
         data.Glucose.Should().NotBeNull();
         data.NoInsulinActionTime.Should().BeFalse();
+        data.CobMissingSettings.Should().BeNull();
         data.Iob.Should().BeNull();
         data.Cob.Should().BeNull();
         data.Basal.Should().BeNull();
@@ -361,6 +366,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.Glucose.Should().BeNull();
         data.Iob.Should().NotBeNull();
         data.NoInsulinActionTime.Should().BeTrue();
+        data.CobMissingSettings.Should().Equal([MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate]);
         data.RecentTreatments.Should().HaveCount(1);
     }
 
@@ -472,7 +478,7 @@ public partial class AnalyticsReadScopeGuardTests
         cob
             .Setup(c => c.CalculateTotalAsync(
                 It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(),
-                It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CobResult());
 
         var timelines = new Mock<ITherapyTimelineResolver>();
@@ -688,10 +694,25 @@ public partial class AnalyticsReadScopeGuardTests
         var summary = Summary();
         summary.IobKnown = false;
         summary.NoInsulinActionTime = true;
+        summary.CobKnown = false;
+        summary.CobMissingSettings = [MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate];
 
         var data = WidgetSummaryReadScopeGuard.Redact(summary, Granted(Scope.GlucoseRead));
 
         data.NoInsulinActionTime.Should().BeFalse();
+        data.CobMissingSettings.Should().BeNull();
+    }
+
+    [Fact]
+    public void WidgetSummary_TreatmentsGrant_KeepsTheCobMissingSettings()
+    {
+        var summary = Summary();
+        summary.CobKnown = false;
+        summary.CobMissingSettings = [MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate];
+
+        var data = WidgetSummaryReadScopeGuard.Redact(summary, Granted(Scope.TreatmentsRead));
+
+        data.CobMissingSettings.Should().Equal([MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate]);
     }
 
     [Fact]

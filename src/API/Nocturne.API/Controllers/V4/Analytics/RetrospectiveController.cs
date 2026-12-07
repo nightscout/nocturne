@@ -155,6 +155,7 @@ public class RetrospectiveController : ControllerBase
             TimeFormatted = DateTimeOffset.FromUnixTimeMilliseconds(time).ToString("HH:mm:ss", CultureInfo.InvariantCulture),
             Glucose = glucoseData,
             NoInsulinActionTime = reading.NoInsulinActionTime,
+            CobMissingSettings = reading.CobMissingSettings,
             Iob = new IobData
             {
                 Total = iobResult.Iob,
@@ -513,6 +514,9 @@ public class RetrospectiveDataResponse
 
     /// <summary>As <see cref="Nocturne.Core.Models.Widget.V4SummaryResponse.NoInsulinActionTime"/>: why <see cref="IobData.Total"/> is null.</summary>
     public bool NoInsulinActionTime { get; set; }
+
+    /// <summary>As <see cref="Nocturne.Core.Models.Widget.V4SummaryResponse.CobMissingSettings"/>: why <see cref="Cob"/> is null.</summary>
+    public IReadOnlyList<MissingTherapySetting>? CobMissingSettings { get; set; }
     public IobData? Iob { get; set; }
     public CobData? Cob { get; set; }
     public BasalData? Basal { get; set; }

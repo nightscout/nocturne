@@ -17,6 +17,7 @@ public interface ICobCalculator
     /// <param name="boluses">Boluses that set the insulin activity behind the carb delay; null for none.</param>
     /// <param name="tempBasals">Temp basals read beside the boluses; null for none.</param>
     /// <param name="time">The instant COB is read at, in Unix milliseconds.</param>
+    /// <param name="onUnknown">Called, when the result is null, with every setting that made it so.</param>
     /// <param name="ct">Cancels the calculation.</param>
     Task<CobResult?> CalculateTotalAsync(
         List<CarbIntake> carbIntakes,
@@ -25,6 +26,7 @@ public interface ICobCalculator
         PumpSuspensions suspensions,
         long time,
         bool live = false,
+        Action<IReadOnlyList<MissingTherapySetting>>? onUnknown = null,
         CancellationToken ct = default);
 
     /// <summary>
@@ -40,11 +42,13 @@ public interface ICobCalculator
     /// <param name="boluses">Boluses that set the insulin activity behind the carb delay; null for none.</param>
     /// <param name="snapshot">The therapy settings in force at <paramref name="time"/>.</param>
     /// <param name="time">The instant COB is read at, in Unix milliseconds.</param>
+    /// <param name="onUnknown">Called, when the result is null, with every setting that made it so.</param>
     CobResult? FromCarbIntakes(
         List<CarbIntake> carbIntakes,
         List<Bolus>? boluses,
         List<TempBasal>? tempBasals,
         TherapySnapshot snapshot,
         Func<TempBasal, long, double?> scheduledUnder,
-        long time);
+        long time,
+        Action<IReadOnlyList<MissingTherapySetting>>? onUnknown = null);
 }

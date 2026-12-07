@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Caching;
@@ -123,6 +124,38 @@ public class PatientRecordController : ControllerBase
             await _tempBasalRates.AfterProfilesChangedAsync(cancellationToken);
         }
         return Ok(updated);
+    }
+
+    /// <summary>
+    /// The carbs absorbed per hour the tenant set outside the therapy profile. COB uses it when the
+    /// active profile sets no rate; a synced profile never carries it.
+    /// </summary>
+    [HttpGet("carb-absorption-rate")]
+    [RequireScope(Scope.TherapyRead)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(CarbAbsorptionRateSetting), StatusCodes.Status200OK)]
+    public async Task<ActionResult<CarbAbsorptionRateSetting>> GetCarbAbsorptionRate(CancellationToken cancellationToken = default) =>
+        Ok(new CarbAbsorptionRateSetting { GramsPerHour = await _recordRepo.GetCarbAbsorptionRateAsync(cancellationToken) });
+
+    /// <summary>Sets the carbs absorbed per hour, or clears it with null.</summary>
+    [HttpPut("carb-absorption-rate")]
+    [RequireScope(Scope.TherapyReadWrite)]
+    [RemoteCommand(Invalidates = ["GetCarbAbsorptionRate", "SetupHub_GetSetupHub"])]
+    [ProducesResponseType(typeof(CarbAbsorptionRateSetting), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<CarbAbsorptionRateSetting>> SetCarbAbsorptionRate(
+        [FromBody] CarbAbsorptionRateSetting request,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await _recordRepo.SetCarbAbsorptionRateAsync(request.GramsPerHour, cancellationToken);
+        }
+        catch (ArgumentException ex)
+        {
+            return this.BadRequestProblem(ex.Message);
+        }
+        return Ok(request);
     }
 
     #endregion

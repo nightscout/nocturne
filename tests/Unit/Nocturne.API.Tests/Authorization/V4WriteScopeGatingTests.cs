@@ -557,6 +557,7 @@ public class V4WriteScopeGatingTests
             // profile and bolus maths read; patient_insulins carries DIA / peak / curve, the inputs
             // to the IOB calculation. Both are therapy settings.
             ["PatientRecordController.UpdatePatientRecord"] = Scope.TherapyReadWrite,
+            ["PatientRecordController.SetCarbAbsorptionRate"] = Scope.TherapyReadWrite,
             ["PatientRecordController.CreateInsulin"] = Scope.TherapyReadWrite,
             ["PatientRecordController.UpdateInsulin"] = Scope.TherapyReadWrite,
             ["PatientRecordController.DeleteInsulin"] = Scope.TherapyReadWrite,

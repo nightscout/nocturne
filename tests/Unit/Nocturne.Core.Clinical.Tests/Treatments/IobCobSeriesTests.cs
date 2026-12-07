@@ -375,8 +375,12 @@ public class IobCobSeriesTests
         var cob = new Mock<ICobCalculator>();
         cob.Setup(c => c.FromCarbIntakes(
                 It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(),
-                It.IsAny<TherapySnapshot>(), It.IsAny<Func<TempBasal, long, double?>>(), It.IsAny<long>()))
-            .Returns((CobResult?)null);
+                It.IsAny<TherapySnapshot>(), It.IsAny<Func<TempBasal, long, double?>>(), It.IsAny<long>(),
+                It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>()))
+            .Returns((CobResult?)null)
+            .Callback((List<CarbIntake> _, List<Bolus>? _, List<TempBasal>? _, TherapySnapshot _,
+                Func<TempBasal, long, double?> _, long _, Action<IReadOnlyList<MissingTherapySetting>>? onUnknown) =>
+                onUnknown!([MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate]));
         var carbs = new CarbIntake { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now - 30 * Minute).UtcDateTime, Carbs = 40 };
 
         var tick = IobCobSeries.Build(
@@ -385,6 +389,7 @@ public class IobCobSeriesTests
 
         Assert.Null(tick.Cob);
         Assert.Equal(IobCobSource.Calculated, tick.CobSource);
+        Assert.Equal([MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate], tick.CobMissingSettings);
     }
 
     [Fact]
@@ -402,7 +407,11 @@ public class IobCobSeriesTests
             Calculator, cob, [], intakes, [], PumpSuspensions.None, Timeline(), Flat(1.0), null,
             Now, Now, Now, 5 * Minute).Single();
 
-        Assert.Null(TickWith([carbs]).Cob);
-        Assert.Equal(0, TickWith([]).Cob);
+        var unknown = TickWith([carbs]);
+        Assert.Null(unknown.Cob);
+        Assert.NotEmpty(unknown.CobMissingSettings!);
+        var noCarbs = TickWith([]);
+        Assert.Equal(0, noCarbs.Cob);
+        Assert.Null(noCarbs.CobMissingSettings);
     }
 }

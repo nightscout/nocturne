@@ -10916,6 +10916,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(2048)")
                         .HasColumnName("avatar_url");
 
+                    b.Property<int?>("CarbAbsorptionRate")
+                        .HasColumnType("integer")
+                        .HasColumnName("carb_absorption_rate");
+
                     b.Property<DateOnly?>("DateOfBirth")
                         .HasColumnType("date")
                         .HasColumnName("date_of_birth");

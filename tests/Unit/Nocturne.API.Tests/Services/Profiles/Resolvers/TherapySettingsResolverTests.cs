@@ -332,6 +332,38 @@ public class TherapySettingsResolverTests : IDisposable
     }
 
     [Fact]
+    public async Task GetCarbAbsorptionRate_ThePatientsOwnRate_StandsWhenTheProfileSetsNone()
+    {
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
+            .ReturnsAsync(new[] { MakeSettings(carbsHr: null) });
+        _patientRecordRepo.Setup(r => r.GetCarbAbsorptionRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(25);
+
+        (await _sut.GetCarbAbsorptionRateAsync(NoonMills)).Should().Be(25.0);
+    }
+
+    [Fact]
+    public async Task GetCarbAbsorptionRate_TheProfilesOwnRate_WinsOverThePatientsOwn()
+    {
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
+            .ReturnsAsync(new[] { MakeSettings(carbsHr: 30) });
+        _patientRecordRepo.Setup(r => r.GetCarbAbsorptionRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(25);
+
+        (await _sut.GetCarbAbsorptionRateAsync(NoonMills)).Should().Be(30.0);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    public async Task GetCarbAbsorptionRate_IsUnknown_WhenNeitherSetsOneAboveZero(int? ownRate)
+    {
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
+            .ReturnsAsync(Array.Empty<TherapySettings>());
+        _patientRecordRepo.Setup(r => r.GetCarbAbsorptionRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ownRate);
+
+        (await _sut.GetCarbAbsorptionRateAsync(NoonMills)).Should().BeNull();
+    }
+
+    [Fact]
     public async Task GetTimezone_PrefersPatientRecord_OverTherapySettings()
     {
         // PatientRecord is the canonical source. When set, the resolver must use it

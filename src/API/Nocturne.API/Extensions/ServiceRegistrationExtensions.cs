@@ -1048,6 +1048,7 @@ public static class ServiceRegistrationExtensions
 
         // Setup hub
         services.AddScoped<ISetupHubService, SetupHubService>();
+        services.AddScoped<ITherapySettingGapReader, TherapySettingGapReader>();
         services.AddScoped<ISetupHubItem, ConnectDataItem>();
         services.AddScoped<ISetupHubItem, DevicesItem>();
         services.AddScoped<DeviceSetupService>();

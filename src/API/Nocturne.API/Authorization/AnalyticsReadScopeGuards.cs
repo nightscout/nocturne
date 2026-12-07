@@ -71,6 +71,7 @@ internal static class ChartDataReadScopeGuard
             data.IobSeries = [];
             data.CobSeries = [];
             data.NoInsulinActionTime = false;
+            data.CobMissingSettings = null;
             data.BasalSeries = [];
             data.BolusMarkers = [];
             data.CarbMarkers = [];
@@ -142,6 +143,7 @@ internal static class RetrospectiveReadScopeGuard
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead))
         {
             data.NoInsulinActionTime = false;
+            data.CobMissingSettings = null;
             data.Iob = null;
             data.Cob = null;
             data.Basal = null;
@@ -277,6 +279,7 @@ internal static class WidgetSummaryReadScopeGuard
             data.NoInsulinActionTime = false;
             data.Cob = 0;
             data.CobKnown = false;
+            data.CobMissingSettings = null;
             data.BasalInjection = null;
         }
 

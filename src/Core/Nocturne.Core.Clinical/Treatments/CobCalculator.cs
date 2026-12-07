@@ -34,6 +34,7 @@ public class CobCalculator(
         PumpSuspensions suspensions,
         long time,
         bool live = false,
+        Action<IReadOnlyList<MissingTherapySetting>>? onUnknown = null,
         CancellationToken ct = default
     )
     {
@@ -45,7 +46,7 @@ public class CobCalculator(
 
         var treatmentCOB =
             carbIntakes?.Any() == true
-                ? await FromCarbIntakesAsync(carbIntakes, boluses, tempBasals, suspensions, time, ct)
+                ? await FromCarbIntakesAsync(carbIntakes, boluses, tempBasals, suspensions, time, onUnknown, ct)
                 : new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0 };
         if (treatmentCOB is null)
             return null;
@@ -72,6 +73,7 @@ public class CobCalculator(
         List<TempBasal>? tempBasals,
         PumpSuspensions suspensions,
         long time,
+        Action<IReadOnlyList<MissingTherapySetting>>? onUnknown = null,
         CancellationToken ct = default
     )
     {
@@ -91,28 +93,39 @@ public class CobCalculator(
             );
 
         var acc = new Accumulator();
+        var missing = new SortedSet<MissingTherapySetting>();
         foreach (var carbIntake in SortedByTime(carbIntakes))
         {
             if (!IsOnBoard(carbIntake, time))
                 continue;
-            if (await therapySettingsResolver.GetCarbAbsorptionRateAsync(carbIntake.Mills, null, ct) is not { } profileRate)
-                return null;
+            var rate = await therapySettingsResolver.GetCarbAbsorptionRateAsync(carbIntake.Mills, null, ct);
+            if (rate is not { } profileRate || missing.Count > 0)
+            {
+                if (rate is null)
+                    missing.Add(MissingTherapySetting.AbsorptionRate);
+                if (await carbRatioResolver.GetCarbRatioAsync(carbIntake.Mills, null, ct) is null)
+                    missing.Add(MissingTherapySetting.CarbRatio);
+                if (await ActivityAt(carbIntake.Mills) is null)
+                    missing.Add(MissingTherapySetting.InsulinActionTime);
+                continue;
+            }
             if (Begin(acc, carbIntake, time, profileRate) is not { } step)
                 continue;
 
             var (cCalc, decaysInHr) = step;
             if (decaysInHr > -10)
             {
-                if (await carbRatioResolver.GetCarbRatioAsync(carbIntake.Mills, null, ct) is not { } carbRatio
-                    || await ActivityAt(acc.LastDecayedBy) is not { } actStart
-                    || await ActivityAt(cCalc.DecayedBy.ToUnixTimeMilliseconds()) is not { } actEnd)
-                    return null;
+                var carbRatio = await carbRatioResolver.GetCarbRatioAsync(carbIntake.Mills, null, ct);
+                var actStart = await ActivityAt(acc.LastDecayedBy);
+                var actEnd = await ActivityAt(cCalc.DecayedBy.ToUnixTimeMilliseconds());
+                if (!Known(missing, carbRatio, actStart, actEnd))
+                    continue;
                 decaysInHr = ApplyDelay(
                     cCalc,
                     decaysInHr,
-                    (actStart + actEnd) / 2.0,
+                    (actStart!.Value + actEnd!.Value) / 2.0,
                     await GetSensitivityOrDefaultAsync(carbIntake.Mills, ct),
-                    carbRatio,
+                    carbRatio!.Value,
                     profileRate,
                     time
                 );
@@ -120,6 +133,9 @@ public class CobCalculator(
 
             Finish(acc, carbIntake, cCalc, decaysInHr, profileRate);
         }
+
+        if (missing.Count > 0)
+            return Unknown(onUnknown, missing);
 
         return ToResult(
             acc,
@@ -136,7 +152,8 @@ public class CobCalculator(
         List<TempBasal>? tempBasals,
         TherapySnapshot snapshot,
         Func<TempBasal, long, double?> scheduledUnder,
-        long time
+        long time,
+        Action<IReadOnlyList<MissingTherapySetting>>? onUnknown = null
     )
     {
         // Every value comes from the in-memory snapshot, so the tick loop makes no DB round trips.
@@ -149,28 +166,38 @@ public class CobCalculator(
             + ActivityOf(iobCalculator.FromTempBasals(tempBasals ?? [], snapshot, scheduledUnder, t, deliveredUntil: time));
 
         var acc = new Accumulator();
+        var missing = new SortedSet<MissingTherapySetting>();
         foreach (var carbIntake in SortedByTime(carbIntakes))
         {
             if (!IsOnBoard(carbIntake, time))
                 continue;
-            if (snapshot.CarbsPerHour is not { } profileRate)
-                return null;
+            if (snapshot.CarbsPerHour is not { } profileRate || missing.Count > 0)
+            {
+                if (snapshot.CarbsPerHour is null)
+                    missing.Add(MissingTherapySetting.AbsorptionRate);
+                if (snapshot.CarbRatioAt(carbIntake.Mills) is null)
+                    missing.Add(MissingTherapySetting.CarbRatio);
+                if (ActivityAt(carbIntake.Mills) is null)
+                    missing.Add(MissingTherapySetting.InsulinActionTime);
+                continue;
+            }
             if (Begin(acc, carbIntake, time, profileRate) is not { } step)
                 continue;
 
             var (cCalc, decaysInHr) = step;
             if (decaysInHr > -10)
             {
-                if (snapshot.CarbRatioAt(carbIntake.Mills) is not { } carbRatio
-                    || ActivityAt(acc.LastDecayedBy) is not { } actStart
-                    || ActivityAt(cCalc.DecayedBy.ToUnixTimeMilliseconds()) is not { } actEnd)
-                    return null;
+                var carbRatio = snapshot.CarbRatioAt(carbIntake.Mills);
+                var actStart = ActivityAt(acc.LastDecayedBy);
+                var actEnd = ActivityAt(cCalc.DecayedBy.ToUnixTimeMilliseconds());
+                if (!Known(missing, carbRatio, actStart, actEnd))
+                    continue;
                 decaysInHr = ApplyDelay(
                     cCalc,
                     decaysInHr,
-                    (actStart + actEnd) / 2.0,
+                    (actStart!.Value + actEnd!.Value) / 2.0,
                     SensitivityAt(carbIntake.Mills),
-                    carbRatio,
+                    carbRatio!.Value,
                     profileRate,
                     time
                 );
@@ -179,10 +206,34 @@ public class CobCalculator(
             Finish(acc, carbIntake, cCalc, decaysInHr, profileRate);
         }
 
+        if (missing.Count > 0)
+            return Unknown(onUnknown, missing);
+
         return ToResult(acc, SensitivityAt(time), snapshot.CarbRatioAt(time), snapshot.CarbsPerHour);
     }
 
     #region Private Helpers
+
+    private static CobResult? Unknown(
+        Action<IReadOnlyList<MissingTherapySetting>>? onUnknown, SortedSet<MissingTherapySetting> missing)
+    {
+        onUnknown?.Invoke([.. missing]);
+        return null;
+    }
+
+    /// <summary>
+    /// Whether the carb delay has what it needs; adds what it lacks to <paramref name="missing"/>. An
+    /// unknown insulin activity means no insulin action time is set.
+    /// </summary>
+    private static bool Known(
+        SortedSet<MissingTherapySetting> missing, double? carbRatio, double? actStart, double? actEnd)
+    {
+        if (carbRatio is null)
+            missing.Add(MissingTherapySetting.CarbRatio);
+        if (actStart is null || actEnd is null)
+            missing.Add(MissingTherapySetting.InsulinActionTime);
+        return carbRatio is not null && actStart is not null && actEnd is not null;
+    }
 
     /// <summary>
     /// The insulin activity behind the carb delay; null while the IOB is unknown. A device total

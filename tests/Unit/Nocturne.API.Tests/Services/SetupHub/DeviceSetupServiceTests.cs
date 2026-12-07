@@ -53,6 +53,7 @@ public class DeviceSetupServiceTests
             new ConnectorConfigurationRepository(factory),
             new PatientDeviceRepository(factory, NullLogger<PatientDeviceRepository>.Instance),
             new PatientInsulinRepository(factory, NullLogger<PatientInsulinRepository>.Instance),
+            new PatientRecordRepository(factory, NullLogger<PatientRecordRepository>.Instance),
             _reattribution.Object,
             new TrackerRepository(factory),
             new TrackerRepository(factory),

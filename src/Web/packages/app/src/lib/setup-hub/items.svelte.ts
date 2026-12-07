@@ -4,6 +4,7 @@ import Smartphone from "@lucide/svelte/icons/smartphone";
 import Syringe from "@lucide/svelte/icons/syringe";
 import Users from "@lucide/svelte/icons/users";
 import HeartPulse from "@lucide/svelte/icons/heart-pulse";
+import SlidersHorizontal from "@lucide/svelte/icons/sliders-horizontal";
 import type { Component } from "svelte";
 import { resolve } from "$app/paths";
 import type { PaletteId } from "water-ui";
@@ -114,6 +115,19 @@ export function setupHubItems(): Record<SetupHubItemKey, SetupHubItemView> {
           : voice.kind === "named"
             ? `Add ${voice.name}'s diabetes type and diagnosis date for their reports.`
             : "Add the diabetes type and diagnosis date for reports.",
+    },
+    [SetupHubItemKey.TherapySettingsIncomplete]: {
+      slug: "therapy-settings-incomplete",
+      icon: SlidersHorizontal,
+      palette: "moonlight",
+      settingsHref: resolve("/(authenticated)/settings/profile"),
+      title: "Therapy settings incomplete",
+      description: (voice) =>
+        voice.kind === "self"
+          ? "Some of your therapy settings are not set, so Nocturne cannot calculate some values."
+          : voice.kind === "named"
+            ? `Some of ${voice.name}'s therapy settings are not set, so Nocturne cannot calculate some values.`
+            : "Some therapy settings are not set, so Nocturne cannot calculate some values.",
     },
   };
 }
