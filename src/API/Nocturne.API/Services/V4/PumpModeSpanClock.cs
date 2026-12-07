@@ -155,6 +155,33 @@ internal static class PumpModeSpanClock
         return NoEarlierThanStart(open, transition.ArrivedAt!.Value);
     }
 
+    /// <summary>
+    /// The end a transition out of <paramref name="span"/>'s mode, dated inside it, gives the span a later
+    /// transition ended: <see cref="EndAt"/>, which is before the span's end, since it is no later than the
+    /// transition's time, or none.
+    /// </summary>
+    public static DateTime? CutEnd(StateSpan span, Transition transition, Transition? opener = null) =>
+        span.StartTimestamp < transition.At && span.EndTimestamp > transition.At
+            ? EndAt(span, transition, opener)
+            : null;
+
+    /// <summary>
+    /// Whether the span a transition opens at <paramref name="opensAt"/> would start inside <paramref name="span"/>,
+    /// or at its start, when a transition its source dated after this one opened that span: an older transition
+    /// opens nothing inside a newer span of its line, open or ended. One that opens before the newer span starts
+    /// is not inside it.
+    /// </summary>
+    public static bool Inside(StateSpan span, DateTime opensAt, Transition transition, Transition? opener) =>
+        SentBefore(transition, opener) && span.StartTimestamp <= opensAt
+        && (span.EndTimestamp is null || span.EndTimestamp > opensAt);
+
+    /// <summary>
+    /// Whether the source dated <paramref name="transition"/> and <paramref name="opener"/> alike, as it dates the
+    /// paired snapshots of one transition.
+    /// </summary>
+    public static bool SentTogether(Transition transition, Transition? opener) =>
+        transition.SentAt is { } sent && opener?.SentAt == sent;
+
     /// <summary>The latest start and the latest end among the spans a transition already ended.</summary>
     public readonly record struct AlreadyEnded(DateTime Start, DateTime End);
 
