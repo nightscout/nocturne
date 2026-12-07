@@ -58969,3 +58969,33 @@ msgstr "The uploader sends the state of the sensor with each reading. Only some 
 #: src/lib/components/reports/custom/workspace/GivenChartAdvanced.svelte
 msgid "Choose a fact to show its goals."
 msgstr "Choose a fact to show its goals."
+
+#. 0: (gap.turnsOff ?? []) .map(therapyCalculationLabel) .join(", ")
+#: src/lib/setup-hub/TherapySettingGapList.svelte
+msgid "<0/> Not known without it: {0}."
+msgstr "<0/> Not known without it: {0}."
+
+#: src/lib/setup-hub/items.svelte.ts
+msgid "Therapy settings incomplete"
+msgstr "Therapy settings incomplete"
+
+#: src/lib/setup-hub/items.svelte.ts
+msgid "Some of your therapy settings are not set, so Nocturne cannot calculate some values."
+msgstr "Some of your therapy settings are not set, so Nocturne cannot calculate some values."
+
+#. 0: voice.name
+#: src/lib/setup-hub/items.svelte.ts
+msgid "Some of {0}'s therapy settings are not set, so Nocturne cannot calculate some values."
+msgstr "Some of {0}'s therapy settings are not set, so Nocturne cannot calculate some values."
+
+#: src/lib/setup-hub/items.svelte.ts
+msgid "Some therapy settings are not set, so Nocturne cannot calculate some values."
+msgstr "Some therapy settings are not set, so Nocturne cannot calculate some values."
+
+#: src/routes/(unauthenticated)/setup/(guided)/[item]/+page.svelte
+msgid "Nocturne cannot calculate some values because these settings are missing. Set each one on the page it links to. This item goes away when no setting is missing."
+msgstr "Nocturne cannot calculate some values because these settings are missing. Set each one on the page it links to. This item goes away when no setting is missing."
+
+#: src/routes/(unauthenticated)/setup/(guided)/[item]/+page.svelte
+msgid "No therapy setting is missing."
+msgstr "No therapy setting is missing."
