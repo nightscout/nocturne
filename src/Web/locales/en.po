@@ -26690,7 +26690,7 @@ msgstr "Delivered basal ratio"
 msgid "Delivered basal divided by scheduled basal"
 msgstr "Delivered basal divided by scheduled basal"
 
-#. 0: summary.netLoopCorrectionTddPercent.toFixed(0); 1: plural(correctionDays, ["over # day", "over # days"])
+#. 0: tddPercent.toFixed(0); 1: plural(correctionDays, ["over # day", "over # days"])
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 msgid "{0}% of total insulin, {1}"
 msgstr "{0}% of total insulin, {1}"
@@ -27717,7 +27717,7 @@ msgstr "<0>Italic</0> and faded: too few days to show a pattern"
 #~ msgid "Predictions analysed"
 #~ msgstr "Predictions analysed"
 
-#. 0: (comparison?.predictions ?? 0).toLocaleString()
+#. 0: comparison.predictions.toLocaleString()
 #: src/lib/components/reports/loop-analysis/PredictionAccuracyBody.svelte
 msgid "{0} in the compared range"
 msgstr "{0} in the compared range"
@@ -58999,3 +58999,8 @@ msgstr "Nocturne cannot calculate some values because these settings are missing
 #: src/routes/(unauthenticated)/setup/(guided)/[item]/+page.svelte
 msgid "No therapy setting is missing."
 msgstr "No therapy setting is missing."
+
+#. 0: tddPercent.toFixed(0)
+#: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
+msgid "{0}% of total insulin"
+msgstr "{0}% of total insulin"

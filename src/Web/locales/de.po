@@ -26690,7 +26690,7 @@ msgstr "Verhältnis der Basalabgabe"
 msgid "Delivered basal divided by scheduled basal"
 msgstr "Abgegebene Basalrate geteilt durch geplante Basalrate"
 
-#. 0: summary.netLoopCorrectionTddPercent.toFixed(0); 1: plural(correctionDays, ["over # day", "over # days"])
+#. 0: tddPercent.toFixed(0); 1: plural(correctionDays, ["over # day", "over # days"])
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 msgid "{0}% of total insulin, {1}"
 msgstr "{0}% des Gesamtinsulins, {1}"
@@ -27717,7 +27717,7 @@ msgstr "<0>Kursiv</0> und verblasst: zu wenige Tage, um ein Muster zu erkennen"
 #~ msgid "Predictions analysed"
 #~ msgstr ""
 
-#. 0: (comparison?.predictions ?? 0).toLocaleString()
+#. 0: comparison.predictions.toLocaleString()
 #: src/lib/components/reports/loop-analysis/PredictionAccuracyBody.svelte
 msgid "{0} in the compared range"
 msgstr "{0} im Vergleichszeitraum"
@@ -58998,4 +58998,9 @@ msgstr ""
 
 #: src/routes/(unauthenticated)/setup/(guided)/[item]/+page.svelte
 msgid "No therapy setting is missing."
+msgstr ""
+
+#. 0: tddPercent.toFixed(0)
+#: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
+msgid "{0}% of total insulin"
 msgstr ""
