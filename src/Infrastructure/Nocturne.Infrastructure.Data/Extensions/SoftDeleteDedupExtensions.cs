@@ -238,7 +238,8 @@ public static class SoftDeleteDedupExtensions
     /// The legacy ids among <paramref name="incoming"/> that must not be inserted: as the id-set
     /// overload, except that a user tombstone does not hold a legacy id against a row that
     /// <see cref="TreatmentClientId.IsDifferentRecord"/> says is another client record. The unique
-    /// legacy-id index counts live rows only, so the new row inserts beside the tombstone.
+    /// legacy-id index counts live rows only, so the new row inserts beside the tombstone. A live row of
+    /// another client record does not hold the id against a tombstone of this one: the user deleted it.
     /// </summary>
     public static async Task<RecreationBlocks<string>> GetBlockingLegacyIdsAsync<TEntity>(
         this NocturneDbContext ctx,
@@ -246,20 +247,55 @@ public static class SoftDeleteDedupExtensions
         CancellationToken ct = default)
         where TEntity : class, IV4Entity
     {
-        var clientIds = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var clientIds = new Dictionary<string, IReadOnlyList<string?>>(StringComparer.Ordinal);
         foreach (var entity in incoming)
         {
             if (!string.IsNullOrEmpty(entity.LegacyId))
-                clientIds.TryAdd(entity.LegacyId, TreatmentClientId.Of((entity as V4TimeSeriesEntityBase)?.AdditionalPropertiesJson));
+                clientIds.TryAdd(entity.LegacyId, TreatmentClientId.AllOf((entity as V4TimeSeriesEntityBase)?.AdditionalPropertiesJson));
         }
 
-        if (!typeof(V4TimeSeriesEntityBase).IsAssignableFrom(typeof(TEntity)) || clientIds.Values.All(id => id is null))
+        if (!typeof(V4TimeSeriesEntityBase).IsAssignableFrom(typeof(TEntity)) || clientIds.Values.All(ids => ids.All(id => id is null)))
             return await ctx.GetBlockingLegacyIdsAsync<TEntity>(clientIds.Keys.ToHashSet(StringComparer.Ordinal), ct);
 
-        var legacyIds = clientIds.Keys.ToList();
-        var blocking = await ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
+        var rows = await ctx.GetBlockingClientIdsAsync<TEntity>(clientIds.Keys, ct);
+        bool SameRecord((string Key, bool Live, IReadOnlyList<string?> ClientIds) row) =>
+            !TreatmentClientId.IsDifferentRecord(row.Key, clientIds[row.Key], row.ClientIds);
+        var deletedByUser = rows.Where(r => !r.Live && SameRecord(r)).Select(r => r.Key).ToHashSet(StringComparer.Ordinal);
+        return RecreationBlocks<string>.From(rows
+            .Where(r => SameRecord(r) || (r.Live && !deletedByUser.Contains(r.Key)))
+            .Select(r => (r.Key, r.Live)));
+    }
+
+    /// <summary>
+    /// The client ids a block an erased row left is read with: none, so it is the same record as every
+    /// write under its id, and holds the id as a user delete of that record does, beside a live row of
+    /// another client record too.
+    /// </summary>
+    /// <remarks>
+    /// The erased record cannot be told apart from another client record with its content. Holding the
+    /// id may drop a write of a different record; letting it pass would re-create the erased one.
+    /// </remarks>
+    public static IReadOnlyList<string?> ErasedRecordClientIds => TreatmentClientId.None;
+
+    /// <summary>
+    /// The rows that hold each of <paramref name="legacyIds"/> against a re-creation, per
+    /// <see cref="WhereBlocksRecreation{TEntity}"/>, each with whether it is live and its client ids
+    /// (<see cref="TreatmentClientId.AllOf(string)"/>). A block an erased row left is a tombstone with
+    /// <see cref="ErasedRecordClientIds"/>.
+    /// </summary>
+    public static async Task<List<(string Key, bool Live, IReadOnlyList<string?> ClientIds)>> GetBlockingClientIdsAsync<TEntity>(
+        this NocturneDbContext ctx,
+        IReadOnlyCollection<string> legacyIds,
+        CancellationToken ct = default)
+        where TEntity : class, ILegacyIdentified
+    {
+        if (legacyIds.Count == 0)
+            return [];
+
+        var ids = legacyIds.ToList();
+        var rows = await ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
             .Where(e => e.LegacyId != null
-                     && legacyIds.Contains(e.LegacyId))
+                     && ids.Contains(e.LegacyId))
             .WhereBlocksRecreation()
             .Select(e => new
             {
@@ -268,14 +304,13 @@ public static class SoftDeleteDedupExtensions
                 Json = EF.Property<string?>(e, nameof(V4TimeSeriesEntityBase.AdditionalPropertiesJson)),
             })
             .ToListAsync(ct);
+        var blocks = await ctx.HeldKeysAsync<TEntity>(RecreationBlockKind.LegacyId, ids, ct);
 
-        return await ctx.WithStoredBlocksAsync<TEntity, string>(
-            RecreationBlockKind.LegacyId,
-            legacyIds,
-            blocking
-                .Where(b => b.Live || !TreatmentClientId.IsDifferentRecord(b.Key, clientIds[b.Key], TreatmentClientId.Of(b.Json)))
-                .Select(b => (b.Key, b.Live)),
-            ct);
+        return
+        [
+            .. rows.Select(r => (r.Key, r.Live, TreatmentClientId.AllOf(r.Json))),
+            .. blocks.Select(key => (key, false, ErasedRecordClientIds)),
+        ];
     }
 
     /// <summary>

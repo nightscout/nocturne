@@ -47,7 +47,7 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
     public static TheoryData<string> Kinds() =>
     [
         "Bolus Wizard", "Meal Bolus", "Carb Correction", "BG Check", "Note", "Temp Basal", "Percent Temp Basal",
-        "Profile Switch", "Temporary Override", "Temporary Target", "Pump Suspend", "Site Change", "Mixed",
+        "Profile Switch", "Temporary Override", "Temporary Target", "Pump Suspend", "Site Change", "Client Id", "Mixed",
     ];
 
     [Theory]
@@ -118,6 +118,10 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
             case "Site Change":
                 treatment.EventType = "Site Change";
                 break;
+            case "Client Id":
+                (treatment.Id, treatment.EventType, treatment.Carbs) = (null, "Carb Correction", 20);
+                treatment.AdditionalProperties = new() { [TreatmentClientId.Field] = $"client-{i}" };
+                break;
         }
 
         return treatment;
@@ -158,6 +162,14 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
         if (record.Id == Guid.Empty && record is V4Models.V4RecordBase v4)
             v4.Id = Guid.CreateVersion7();
         return record;
+    }
+
+    private Mock<IDecomposedTreatmentKeys> Keys()
+    {
+        var keys = Double<IDecomposedTreatmentKeys>();
+        keys.Setup(k => k.GetHeldClientIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        return keys;
     }
 
     private TreatmentDecomposer Decomposer()
@@ -210,7 +222,7 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
 
         return TreatmentDecomposerDoubles.Build(
             new CountingContexts(new TestNocturneDbContextFactory(_context), () => _contextOpens++),
-            keys: Double<IDecomposedTreatmentKeys>().Object,
+            keys: Keys().Object,
             bolus: Table<IBolusRepository, V4Models.Bolus>().Object,
             tempBasal: Table<ITempBasalRepository, V4Models.TempBasal>().Object,
             carbIntake: carbs.Object,

@@ -16,6 +16,13 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
     /// </summary>
     Task<HeldLegacyIds> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
 
+    /// <summary>
+    /// The rows that hold each of <paramref name="legacyIds"/> against a re-upload, as
+    /// <see cref="GetHeldLegacyIdsAsync"/> finds them, each with the client ids it keeps.
+    /// </summary>
+    Task<IReadOnlyList<HeldClientIds>> GetHeldClientIdsAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
+
     /// <summary>The ids among <paramref name="legacyIds"/> a deleted row is stored under, whoever deleted it.</summary>
     Task<IReadOnlySet<string>> GetDeletedLegacyIdsAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
@@ -72,6 +79,12 @@ public readonly record struct StoredFingerprint(string? Fingerprint, bool OnSpan
 /// <param name="Held">Every id a re-upload would find stored.</param>
 /// <param name="DeletedByUser">The ids in <paramref name="Held"/> held only by a record the user deleted.</param>
 public sealed record HeldLegacyIds(IReadOnlySet<string> Held, IReadOnlySet<string> DeletedByUser);
+
+/// <summary>
+/// A row holding <paramref name="LegacyId"/>, whether it is <paramref name="Live"/> or a tombstone, and its
+/// client ids by <see cref="TreatmentClientId.Fields"/>, null at each field it keeps none of.
+/// </summary>
+public sealed record HeldClientIds(string LegacyId, bool Live, IReadOnlyList<string?> ClientIds);
 
 /// <summary>A treatment delivered under <paramref name="ClientId"/> with its own <paramref name="Id"/>.</summary>
 public sealed record ClientIdEquivalent(string ClientId, string Id, long Mills);

@@ -1094,6 +1094,9 @@ public class TreatmentDecomposerBatchTests : IDisposable
         public Task<HeldLegacyIds> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
             => keys.GetHeldLegacyIdsAsync(legacyIds, ct);
 
+        public Task<IReadOnlyList<HeldClientIds>> GetHeldClientIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+            => keys.GetHeldClientIdsAsync(legacyIds, ct);
+
         public Task<IReadOnlySet<string>> GetDeletedLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
             => keys.GetDeletedLegacyIdsAsync(legacyIds, ct);
 

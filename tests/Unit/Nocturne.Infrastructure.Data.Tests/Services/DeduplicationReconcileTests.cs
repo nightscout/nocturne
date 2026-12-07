@@ -1539,6 +1539,24 @@ public class DeduplicationReconcileTests : IDisposable
         (await CursorAsync()).Should().Be(new ReconcileCursor(t, Guid.Empty));
     }
 
+    private const long CursorUtcTicks = 639_186_483_060_000_000;
+
+    public static TheoryData<DateTime> TheCursorInstant =>
+    [
+        new DateTime(CursorUtcTicks, DateTimeKind.Utc),
+        new DateTime(CursorUtcTicks, DateTimeKind.Utc).ToLocalTime(),
+        new DateTime(CursorUtcTicks, DateTimeKind.Unspecified),
+    ];
+
+    [Theory]
+    [MemberData(nameof(TheCursorInstant))]
+    public async Task Cursor_OfAnyKind_IsStoredAtItsUtcInstant(DateTime at)
+    {
+        await SetCursorAsync(new ReconcileCursor(at, Guid.Empty));
+
+        (await CursorAsync())!.Value.CreatedAt.Ticks.Should().Be(CursorUtcTicks);
+    }
+
     [Fact]
     public async Task Cursor_SetTwice_Updates()
     {

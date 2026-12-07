@@ -1194,15 +1194,8 @@ public sealed class DuplicateReconciler(
     internal static async Task SetCursorAsync(NocturneDbContext db, ReconcileCursor cursor, CancellationToken ct)
     {
         // Npgsql requires Kind=Utc to persist a timestamptz; SQLite tests won't catch a bad caller.
-        var createdAt = cursor.CreatedAt.Kind switch
-        {
-            DateTimeKind.Utc => cursor.CreatedAt,
-            DateTimeKind.Local => cursor.CreatedAt.ToUniversalTime(),
-            _ => DateTime.SpecifyKind(cursor.CreatedAt, DateTimeKind.Utc)
-        };
-
         var state = await TrackedStateAsync(db, ct);
-        state.LastReconciledLinkCreatedAt = createdAt;
+        state.LastReconciledLinkCreatedAt = cursor.CreatedAt.AsUtc();
         state.LastReconciledLinkId = cursor.Id;
         state.FailedBatchCursorCreatedAt = null;
         state.FailedBatchCursorId = null;

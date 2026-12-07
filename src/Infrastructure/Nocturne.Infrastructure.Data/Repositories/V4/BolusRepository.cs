@@ -38,6 +38,10 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
     /// <inheritdoc />
     protected override BolusEntity ToEntity(Bolus model) => BolusMapper.ToEntity(model);
 
+    /// <inheritdoc cref="DecomposedTreatmentTables.IsStoredRecord"/>
+    protected override bool UpdatesStored(BolusEntity stored, Bolus record) =>
+        DecomposedTreatmentTables.IsStoredRecord(stored, () => ToEntity(record));
+
     /// <inheritdoc />
     protected override Bolus ToDomain(BolusEntity entity) => BolusMapper.ToDomainModel(entity);
 

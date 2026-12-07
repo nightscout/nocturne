@@ -86,9 +86,12 @@ public interface ITreatmentService
     /// <summary>
     /// The id of the stored treatment <see cref="TreatmentFallbackKey"/> (with amounts) matches
     /// <paramref name="treatment"/> to, or <see langword="null"/> when none is stored: Nightscout's
-    /// v1 upsert key for a document with neither <c>identifier</c> nor <c>_id</c>. A meal whose bolus
-    /// <see cref="PreBolusSplit"/> stores without its carbs is matched without them, as Nightscout
-    /// drops a preBolus meal's carbs before it matches, and also with them, for a meal stored whole.
+    /// v1 upsert key for a document with neither <c>identifier</c> nor <c>_id</c>. A meal
+    /// <see cref="PreBolusSplit"/> changes is read and matched as it is stored
+    /// (<see cref="PreBolusSplit.AsStored"/>): a bolus without its carbs, as Nightscout drops a preBolus
+    /// meal's carbs before it matches, or a meal with no insulin at its carbs' time. It is also matched
+    /// as sent, at its own time, for a meal stored whole; carbs split off another meal are not matched
+    /// as a meal stored whole.
     /// </summary>
     Task<string?> FindSameEventIdAsync(Treatment treatment, CancellationToken cancellationToken = default);
 

@@ -696,6 +696,47 @@ public class TreatmentDecomposerTests : IDisposable
         TreatmentDecomposer.UpstreamFingerprint(upload).Should().Be(TreatmentDecomposer.UpstreamFingerprint(asBefore));
     }
 
+    private static Treatment TrioCarbs(Dictionary<string, object>? clientIds = null) => new()
+    {
+        EventType = "Carb Correction",
+        Mills = 1767268800000,
+        EnteredBy = "Trio",
+        Carbs = 30,
+        AdditionalProperties = clientIds,
+    };
+
+    /// <summary>The id a treatment with no client id was stored under before client ids were hashed.</summary>
+    private const string StoredCarbsId = "syn-abda182dc104c0307b5dcb22850414106e08ab8d913e4c3da025a69be511";
+
+    [Fact]
+    public void SyntheticId_OfATreatmentWithNoClientId_IsTheIdItIsStoredUnder()
+    {
+        TreatmentDecomposer.ComputeSyntheticId(TrioCarbs()).Should().Be(StoredCarbsId);
+        TreatmentDecomposer.ContentId(TrioCarbs()).Should().Be(StoredCarbsId);
+    }
+
+    [Theory]
+    [InlineData(TreatmentClientId.Field, "syn-f21fd90ababb0b7c5216f230125764508692c6b7a19006ddafc4cf5c6870")]
+    [InlineData(TreatmentClientId.NsClientIdField, "syn-79380881eb4dabf1e2717f6b8d3208bfe22fa3ef5b486cdd430a3fd16060")]
+    [InlineData(TreatmentClientId.UuidField, "syn-7344f849eba3436c7b84d0318c1b0687b158534e5777bcc927b6626551f9")]
+    public void SyntheticId_HashesEachClientIdAfterTheContent(string field, string expected) =>
+        TreatmentDecomposer.ComputeSyntheticId(TrioCarbs(new() { [field] = "a" })).Should().Be(expected);
+
+    [Theory]
+    [InlineData(TreatmentClientId.Field)]
+    [InlineData(TreatmentClientId.NsClientIdField)]
+    [InlineData(TreatmentClientId.UuidField)]
+    public void SyntheticId_TellsSameContentWithAnotherClientIdApart(string field)
+    {
+        Treatment With(string id) => TrioCarbs(new() { [field] = id });
+
+        var first = TreatmentDecomposer.ComputeSyntheticId(With("a"));
+
+        first.Should().NotBe(StoredCarbsId).And.NotBe(TreatmentDecomposer.ComputeSyntheticId(With("b")));
+        first.Should().Be(TreatmentDecomposer.ComputeSyntheticId(With("a")));
+        TreatmentDecomposer.ContentId(With("a")).Should().Be(StoredCarbsId);
+    }
+
     #endregion
 
     #region Profile Switch → Delegates to IStateSpanService
