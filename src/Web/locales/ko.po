@@ -1447,6 +1447,7 @@ msgstr ""
 #: src/lib/components/meals/MealsTable.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 #: src/lib/components/schedule/ScheduleView.svelte
 #: src/lib/components/trackers/TrackerThresholdRow.svelte
 #: src/lib/components/treatments/TreatmentsDataTable.svelte
@@ -27921,6 +27922,7 @@ msgstr ""
 msgid "Candidates not used"
 msgstr ""
 
+#: src/lib/components/reports/erroneous-readings/days.svelte.ts
 #: src/lib/components/reports/loop-analysis/SettingsEvidenceBlock.svelte
 msgid "# episode"
 msgid_plural "# episodes"
@@ -28181,6 +28183,7 @@ msgid "{0}, n {1}, {2}"
 msgstr ""
 
 #: src/lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte
+#: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "Episodes"
 msgstr ""
 
@@ -34857,6 +34860,7 @@ msgid "<0/> Glucose statistics"
 msgstr ""
 
 #: src/routes/(authenticated)/reports/data-quality/cgm-comparison/+page.svelte
+#: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 #: src/routes/(authenticated)/reports/data-quality/rejected-uploads/+page.svelte
 #: src/routes/(authenticated)/reports/data-quality/sensor-integrity/+page.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
@@ -47711,6 +47715,7 @@ msgstr ""
 
 #: src/lib/components/alerts/factText.svelte.ts
 #: src/lib/components/alerts/holdText.svelte.ts
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "Sensor state"
 msgstr ""
 
@@ -58847,4 +58852,116 @@ msgstr ""
 
 #: src/lib/components/alerts/RepeatSection.svelte
 msgid "No level 0 channel sends, so the first alert goes to the next level that has a channel that sends."
+msgstr ""
+
+#: src/lib/navigation/report-navigation.svelte.ts
+#: src/routes/(authenticated)/reports/data-quality/+page.svelte
+msgid "Erroneous readings"
+msgstr ""
+
+#: src/lib/navigation/report-navigation.svelte.ts
+msgid "Readings that the sensor marked as not reliable. Only some uploaders can send them."
+msgstr ""
+
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+#: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
+msgid "Sensor error"
+msgstr ""
+
+#. 0: episode.source
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "No readings: sensor error from {0}"
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "No readings: sensor error"
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "Trio reported a sensor problem"
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "No readings: Trio reported a sensor problem until the next reading"
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "No readings: Trio reported a sensor problem, with no reading after it yet"
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "Show chart"
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "<0/> Episode"
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "<0/>Finger stick"
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+#: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
+msgid "Invalid readings"
+msgstr ""
+
+#. 0: bgLabel()
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "Values ({0})"
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "Not counted"
+msgstr ""
+
+#. 0: episode.uncertainCount
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "· {0} uncertain"
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/days.svelte.ts
+msgid "# invalid reading"
+msgid_plural "# invalid readings"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/erroneous-readings/days.svelte.ts
+#: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
+msgid "# on its own"
+msgid_plural "# on their own"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: reading
+#: src/lib/components/dashboard/glucose-chart/engine/point-inspection.svelte.ts
+msgid "Sensor error, {0}"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
+msgid "Error loading erroneous readings"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
+msgid "Readings that the sensor marked as not reliable. Nocturne keeps these readings. It does not use them for time in range, averages, GMI, or alerts."
+msgstr ""
+
+#: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
+msgid "Uncertain readings"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
+msgid "Time not counted"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
+msgid "The sensor did not mark a reading as not reliable in this period."
+msgstr ""
+
+#: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
+msgid "Trio did not report a sensor problem in this period. Your access does not include glucose readings."
+msgstr ""
+
+#: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
+msgid "The uploader sends the state of the sensor with each reading. Only some uploaders can send this state. The sensor manufacturer's apps and the cloud connectors do not send it. An episode has at least two invalid readings close together. An uncertain reading still counts in your statistics."
 msgstr ""
