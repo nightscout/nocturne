@@ -1,42 +1,6 @@
 import { getRequestEvent, query } from "$app/server";
 import { z } from "zod";
 
-const entriesSchema = z.object({
-  dateRange: z.object({
-    from: z.date().optional(),
-    to: z.date().optional(),
-  }),
-});
-
-export const getEntries = query(entriesSchema, async (props) => {
-  const { locals } = getRequestEvent();
-  const { apiClient } = locals;
-
-  const { from = new Date(), to = new Date() } = props.dateRange;
-  if (!from || !to) throw new Error("Invalid date range");
-
-  const response = await apiClient.sensorGlucose.getAll(from.toISOString(), to.toISOString(), 10000);
-  return response.data ?? [];
-});
-
-export const getBolusesAndCarbs = query(entriesSchema, async (props) => {
-  const { locals } = getRequestEvent();
-  const { apiClient } = locals;
-
-  const { from = new Date(), to = new Date() } = props.dateRange;
-  if (!from || !to) throw new Error("Invalid date range");
-
-  const [bolusResponse, carbResponse] = await Promise.all([
-    apiClient.bolus.getAll(from.toISOString(), to.toISOString(), 10000),
-    apiClient.carbIntake.getAll(from.toISOString(), to.toISOString(), 10000),
-  ]);
-
-  return {
-    boluses: bolusResponse.data ?? [],
-    carbIntakes: carbResponse.data ?? [],
-  };
-});
-
 const treatmentIdSchema = z.object({
   treatmentId: z.string(),
 });
