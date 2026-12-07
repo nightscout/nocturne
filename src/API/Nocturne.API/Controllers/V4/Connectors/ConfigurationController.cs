@@ -67,7 +67,8 @@ public class ConfigurationController : ControllerBase
     /// <summary>
     /// Gets the configuration for a specific connector.
     /// Returns runtime configuration only (secrets are not included), with each address in its shown form
-    /// (<see cref="ConnectorAddresses"/>).
+    /// (<see cref="ConnectorAddresses"/>). An address that does not decrypt is blank and named in
+    /// <see cref="ConnectorConfigurationResponse.UnreadableAddresses"/>.
     /// </summary>
     /// <param name="connectorName">The connector name (e.g., "Dexcom", "Glooko")</param>
     /// <param name="ct">Cancellation token</param>

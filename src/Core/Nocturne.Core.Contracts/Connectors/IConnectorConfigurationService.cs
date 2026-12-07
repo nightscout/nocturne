@@ -103,6 +103,13 @@ public class ConnectorConfigurationResponse
     /// change the site's settings at their own sign-in.
     /// </summary>
     public IReadOnlyList<string> LockedKeys { get; set; } = [];
+
+    /// <summary>
+    /// The address keys whose stored ciphertext does not decrypt under the current instance key
+    /// (<see cref="IConnectorConfigurationService.GetUnreadableAddressesAsync"/>). Each reads blank in
+    /// <see cref="Configuration"/>.
+    /// </summary>
+    public IReadOnlyList<string> UnreadableAddresses { get; set; } = [];
 }
 
 public class ConnectorStatusInfo
@@ -133,7 +140,8 @@ public interface IConnectorConfigurationService
     /// The runtime configuration stored in the database, never including secrets; connectors read
     /// those through <see cref="GetSecretsAsync"/>. Each address (a property whose schema marks it
     /// <c>x-address</c>) is in full, decrypted from where a save stored it, so a reader that shows the
-    /// configuration shows each in its shown form.
+    /// configuration shows each in its shown form. An address that does not decrypt is blank and named
+    /// in <see cref="ConnectorConfigurationResponse.UnreadableAddresses"/>.
     /// </summary>
     /// <param name="connectorName">The connector name (e.g., "Dexcom")</param>
     /// <param name="ct">Cancels the operation</param>

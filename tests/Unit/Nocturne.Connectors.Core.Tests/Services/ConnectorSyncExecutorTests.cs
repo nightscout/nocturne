@@ -81,6 +81,26 @@ public class ConnectorSyncExecutorTests
         service.Call.ConnectorId.Should().Be("acmepump");
     }
 
+    [Fact]
+    public async Task ExecuteSyncAsync_AnUnreadableAddress_FailsWithoutRunningTheConnector()
+    {
+        var config = new AcmeConfiguration();
+        config.HoldUnreadableAddresses(["url"]);
+        var service = new CallRecordingService();
+        using var provider = new ServiceCollection()
+            .AddSingleton<IConnectorConfigurationLoader<AcmeConfiguration>>(new AcmeLoader(config))
+            .AddSingleton(service)
+            .BuildServiceProvider();
+
+        var result = await new ConnectorSyncExecutor<CallRecordingService, AcmeConfiguration>()
+            .ExecuteSyncAsync(provider, new SyncRequest(), CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Message.Should().Be(BaseConnectorConfiguration.UnreadableAddressMessage);
+        result.Errors.Should().Equal(BaseConnectorConfiguration.UnreadableAddressMessage);
+        service.Call.Should().BeNull();
+    }
+
     private static ConnectorSyncExecutor<StubService<TConfig>, TConfig> Executor<TConfig>()
         where TConfig : BaseConnectorConfiguration => new();
 
@@ -97,9 +117,10 @@ public class ConnectorSyncExecutorTests
     /// <summary>A second service type over the same config, so two executors answer one id.</summary>
     private sealed class OtherStubService : StubService<AcmeConfiguration>;
 
-    private sealed class AcmeLoader : IConnectorConfigurationLoader<AcmeConfiguration>
+    private sealed class AcmeLoader(AcmeConfiguration? config = null) : IConnectorConfigurationLoader<AcmeConfiguration>
     {
-        public Task<AcmeConfiguration> LoadForTenantAsync(CancellationToken ct) => Task.FromResult(new AcmeConfiguration());
+        public Task<AcmeConfiguration> LoadForTenantAsync(CancellationToken ct) =>
+            Task.FromResult(config ?? new AcmeConfiguration());
     }
 
     /// <summary>Records the call its sync ran in.</summary>

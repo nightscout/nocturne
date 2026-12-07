@@ -326,6 +326,156 @@ describe("ConnectorConfigForm", () => {
 		});
 	});
 
+	describe("with an address Nocturne cannot read", () => {
+		const addressSchema = {
+			type: "object",
+			properties: {
+				url: { type: "string", format: "uri", "x-address": true },
+				backupUrl: { type: "string", format: "uri", "x-address": true },
+				pollingInterval: { type: "integer", default: 300 },
+			},
+			required: ["url"],
+			secrets: [],
+		};
+		const unreadableMessage =
+			"Nocturne cannot read the stored address. Enter it again or clear it.";
+
+		function renderUnreadable(
+			unreadableAddresses: string[],
+			onSave = vi.fn().mockResolvedValue(undefined)
+		) {
+			const stored = {
+				url: unreadableAddresses.includes("url") ? "" : "mine.example/…",
+				backupUrl: unreadableAddresses.includes("backupUrl")
+					? ""
+					: "backup.example/…",
+				pollingInterval: 300,
+			};
+			render(ConnectorConfigForm, {
+				props: {
+					storedConfiguration: stored,
+					schema: addressSchema,
+					configuration: { ...stored },
+					unreadableAddresses,
+					onSave,
+				},
+			});
+			return onSave;
+		}
+
+		it("starts the field blank and says what to do", async () => {
+			renderUnreadable(["backupUrl"]);
+
+			const input = page.getByLabelText("Backup Url");
+			await expect.element(input).toHaveValue("");
+			await expect
+				.element(input)
+				.toHaveAccessibleDescription(unreadableMessage);
+			await expect
+				.element(page.getByTestId("unreadable-backupUrl"))
+				.toHaveTextContent(unreadableMessage);
+			expect(page.getByTestId("unreadable-url").elements()).toHaveLength(0);
+		});
+
+		it("leaves an unread optional address out of a save of another field", async () => {
+			const onSave = renderUnreadable(["backupUrl"]);
+
+			await page.getByRole("spinbutton").fill("500");
+			await page.getByRole("button", { name: "Save" }).click();
+
+			await vi.waitFor(() => expect(onSave).toHaveBeenCalled());
+			expect(onSave.mock.calls[0][0]).toEqual({ pollingInterval: 500 });
+		});
+
+		it("sends the address the viewer types", async () => {
+			const onSave = renderUnreadable(["backupUrl"]);
+
+			await page
+				.getByLabelText("Backup Url")
+				.fill("https://backup.example/new");
+			await expect
+				.element(page.getByTestId("unreadable-backupUrl"))
+				.not.toBeInTheDocument();
+			await page.getByRole("button", { name: "Save" }).click();
+
+			await vi.waitFor(() => expect(onSave).toHaveBeenCalled());
+			expect(onSave.mock.calls[0][0]).toEqual({
+				backupUrl: "https://backup.example/new",
+				pollingInterval: 300,
+			});
+		});
+
+		it("sends a blank once the viewer clears it, and counts that as a change", async () => {
+			const onSave = renderUnreadable(["backupUrl"]);
+
+			await expect
+				.element(page.getByText("You have unsaved changes"))
+				.not.toBeInTheDocument();
+			await page.getByRole("button", { name: "Clear address" }).click();
+
+			await expect
+				.element(page.getByText("You have unsaved changes"))
+				.toBeVisible();
+			await expect
+				.element(page.getByTestId("unreadable-backupUrl"))
+				.not.toBeInTheDocument();
+			await expect
+				.element(page.getByRole("button", { name: "Clear address" }))
+				.not.toBeInTheDocument();
+			await page.getByRole("button", { name: "Save" }).click();
+
+			await vi.waitFor(() => expect(onSave).toHaveBeenCalled());
+			expect(onSave.mock.calls[0][0]).toEqual({
+				backupUrl: "",
+				pollingInterval: 300,
+			});
+		});
+
+		it("leaves the address out again when the viewer cancels a clear", async () => {
+			const onSave = renderUnreadable(["backupUrl"]);
+
+			await page.getByRole("button", { name: "Clear address" }).click();
+			await page.getByRole("button", { name: "Cancel" }).click();
+			await expect
+				.element(page.getByTestId("unreadable-backupUrl"))
+				.toHaveTextContent(unreadableMessage);
+			await page.getByRole("spinbutton").fill("500");
+			await page.getByRole("button", { name: "Save" }).click();
+
+			await vi.waitFor(() => expect(onSave).toHaveBeenCalled());
+			expect(onSave.mock.calls[0][0]).toEqual({ pollingInterval: 500 });
+		});
+
+		it("shows the message on a required address and offers no clear", async () => {
+			renderUnreadable(["url"]);
+
+			await expect
+				.element(page.getByLabelText("URL", { exact: true }))
+				.toHaveValue("");
+			await expect
+				.element(page.getByTestId("unreadable-url"))
+				.toHaveTextContent(unreadableMessage);
+			expect(
+				page.getByRole("button", { name: "Clear address" }).elements()
+			).toHaveLength(0);
+		});
+
+		it("still leaves out a readable address the viewer did not change", async () => {
+			const onSave = renderUnreadable(["backupUrl"]);
+
+			await expect
+				.element(page.getByTestId("address-url"))
+				.toHaveTextContent("mine.example/…");
+			await page
+				.getByLabelText("Backup Url")
+				.fill("https://backup.example/new");
+			await page.getByRole("button", { name: "Save" }).click();
+
+			await vi.waitFor(() => expect(onSave).toHaveBeenCalled());
+			expect(onSave.mock.calls[0][0]).not.toHaveProperty("url");
+		});
+	});
+
 	describe("in setup", () => {
 		const setupSchema = {
 			type: "object",

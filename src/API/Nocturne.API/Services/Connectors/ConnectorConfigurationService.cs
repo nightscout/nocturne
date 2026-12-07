@@ -94,7 +94,9 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
         var response = new ConnectorConfigurationResponse
         {
             ConnectorName = entity.ConnectorName,
-            Configuration = ConfigurationOf(entity),
+            Configuration = ConnectorAddressStore.Reveal(
+                _encryptionService, entity.ConfigurationJson, entity.EncryptedAddressesJson, out var unreadable),
+            UnreadableAddresses = unreadable,
             SchemaVersion = entity.SchemaVersion,
             IsActive = ConnectorEnabledKey.IsEnabled(entity.ConfigurationJson),
             LastModified = entity.LastModified,

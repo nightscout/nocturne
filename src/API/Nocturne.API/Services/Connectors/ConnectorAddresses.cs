@@ -83,7 +83,15 @@ public sealed class ConnectorAddresses
         string.IsNullOrWhiteSpace(address) ? address : NightscoutAddress.Shown(address);
 
     /// <summary><paramref name="configuration"/> with each address it holds in its shown form.</summary>
-    public JsonDocument Shown(JsonDocument configuration)
+    public JsonDocument Shown(JsonDocument configuration) => WithEachAddress(configuration, ShownForm);
+
+    /// <summary>
+    /// <paramref name="configuration"/> with each address it names in its
+    /// <see cref="NightscoutAddress.StoredForm"/>.
+    /// </summary>
+    public JsonDocument Stored(JsonDocument configuration) => WithEachAddress(configuration, NightscoutAddress.StoredForm);
+
+    private JsonDocument WithEachAddress(JsonDocument configuration, Func<string?, string?> form)
     {
         if (_addresses.Count == 0 || JsonNode.Parse(configuration.RootElement.GetRawText()) is not JsonObject document)
             return configuration;
@@ -91,7 +99,7 @@ public sealed class ConnectorAddresses
         foreach (var (key, _) in _addresses)
         {
             if (document[key] is JsonValue value && value.TryGetValue<string>(out var address))
-                document[key] = ShownForm(address);
+                document[key] = form(address);
         }
 
         return JsonDocument.Parse(document.ToJsonString());

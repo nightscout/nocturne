@@ -44,7 +44,9 @@ internal sealed class ConnectorConfigurationReader<TConfig>(
 
     /// <summary>
     ///     The tenant's stored configuration bound over <paramref name="source"/>, or null when the
-    ///     tenant has no configuration row. A row without configuration is returned disabled.
+    ///     tenant has no configuration row. A row without configuration is returned disabled. The
+    ///     row's unreadable addresses the connector cannot read as blank are held in
+    ///     <see cref="BaseConnectorConfiguration.UnreadableAddresses"/>.
     /// </summary>
     public async Task<TConfig?> ReadConfigurationAsync(TConfig source, CancellationToken ct)
     {
@@ -55,8 +57,14 @@ internal sealed class ConnectorConfigurationReader<TConfig>(
         var config = Seed(source, row.Configuration);
         if (row.Configuration is null)
             config.Enabled = false;
+        config.HoldUnreadableAddresses(row.UnreadableAddresses.Where(key => !BlankFallsBack(key)).ToList());
         return config;
     }
+
+    private static bool BlankFallsBack(string key) =>
+        typeof(TConfig).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Any(property => ConnectorConfigurationBinder.GetBoundKeyName(property) == key
+                && property.GetCustomAttribute<ConnectorPropertyAttribute>() is { BlankFallsBackToTenantAddress: true });
 
     /// <summary>
     ///     Binds the tenant's stored secrets over <paramref name="config"/>, only those keyed in

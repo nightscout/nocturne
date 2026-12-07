@@ -124,6 +124,14 @@ public class ConnectorPropertyAttribute : Attribute
     /// </summary>
     public bool TrimmedWhenBound { get; set; }
 
+    /// <summary>
+    ///     Whether the connector, given a blank address here, uses another address the tenant named. A
+    ///     stored address Nocturne cannot read is then read as blank. Without it the connector stops
+    ///     (<see cref="Models.BaseConnectorConfiguration.UnreadableAddresses"/>), because a blank can
+    ///     send it to a host the tenant did not name.
+    /// </summary>
+    public bool BlankFallsBackToTenantAddress { get; set; }
+
     public string GetKeyName() => Key.ToString();
 
     /// <summary>

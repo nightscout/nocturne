@@ -518,6 +518,7 @@
             {showEnvVarHints}
             {saveLabel}
             lockedKeys={existingConfig?.lockedKeys ?? []}
+            unreadableAddresses={existingConfig?.unreadableAddresses ?? []}
             {storedConfiguration}
             {fieldErrors}
             {variant}

@@ -29,6 +29,15 @@ public class ConnectorSyncExecutor<TService, TConfig> : IConnectorSyncExecutor
         var loader = scopeProvider.GetRequiredService<IConnectorConfigurationLoader<TConfig>>();
 
         var config = await loader.LoadForTenantAsync(ct);
+        if (config.UnreadableAddresses.Count > 0)
+        {
+            return new SyncResult
+            {
+                Success = false,
+                Message = BaseConnectorConfiguration.UnreadableAddressMessage,
+                Errors = { BaseConnectorConfiguration.UnreadableAddressMessage },
+            };
+        }
 
         var tenantId = scopeProvider.GetService<ITenantAccessor>()?.TenantId ?? Guid.Empty;
         using var call = ConnectorCall.Enter(tenantId, config);

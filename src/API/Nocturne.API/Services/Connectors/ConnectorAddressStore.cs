@@ -15,10 +15,10 @@ namespace Nocturne.API.Services.Connectors;
 public static class ConnectorAddressStore
 {
     /// <summary>
-    /// The configuration and encrypted addresses that store <paramref name="configuration"/>. With
-    /// encryption not configured, an address with nothing after its origin
-    /// (<see cref="NightscoutAddress.HoldsOnlyOrigin"/>) is stored as it is, since its shown form
-    /// drops the scheme and it hides nothing.
+    /// The configuration and encrypted addresses that store <paramref name="configuration"/>, each
+    /// address in its <see cref="NightscoutAddress.StoredForm"/>. With encryption not configured, an
+    /// address with nothing after its origin (<see cref="NightscoutAddress.HoldsOnlyOrigin"/>) is
+    /// stored as it is, since its shown form drops the scheme and it hides nothing.
     /// </summary>
     /// <exception cref="SecretEncryptionNotConfiguredException">
     /// Encryption is not configured and an address holds more than its origin.
@@ -26,6 +26,7 @@ public static class ConnectorAddressStore
     public static (string ConfigurationJson, string? EncryptedAddressesJson) Seal(
         ISecretEncryptionService encryption, ConnectorAddresses addresses, JsonDocument configuration)
     {
+        configuration = addresses.Stored(configuration);
         var named = addresses.Named(configuration);
         var configurationJson = configuration.RootElement.GetRawText();
         if (named.Count == 0)
