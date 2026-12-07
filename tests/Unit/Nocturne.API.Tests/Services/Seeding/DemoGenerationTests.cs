@@ -176,7 +176,7 @@ public class DemoGenerationTests
     [Theory]
     [InlineData(9)]
     [InlineData(47)]
-    public void CoverageSeeds_FailingSensorDaysFollowAPinnedLunch(int seed)
+    public void CoverageSeeds_FailingSensorDaysShowTheErrorOnlyThroughTheirOwnFingerSticks(int seed)
     {
         var end = new DateTime(2026, 10, 25, 23, 0, 0);
         var generator = new DemoDataGenerator(
@@ -197,14 +197,8 @@ public class DemoGenerationTests
         foreach (var day in days)
         {
             var error = DemoCoverageSeeds.SensorErrorOn(day)!;
-            var lunchAt = day.Add(error.Lunch.ToTimeSpan());
-            steps.SelectMany(step => step.Treatments)
-                .Where(t => t.EventType == "Carbs" && t.FoodType == "Lunch"
-                         && DateTimeOffset.FromUnixTimeMilliseconds(t.Mills).LocalDateTime.Date == day)
-                .Should().ContainSingle().Which.Mills.Should().Be(new DateTimeOffset(lunchAt).ToUnixTimeMilliseconds());
-
             var high = error.Phases.Any(p => p.OffsetTo > 0);
-            steps.SelectMany(step => step.ExtraEntries)
+            steps.SelectMany(DemoCoverageSeeds.ExtraEntries)
                 .Where(e => e.Type == "mbg" && Local(e).Date == day)
                 .Select(Local)
                 .Should().NotContain(time => DemoCoverageSeeds.IsAnchored(time),

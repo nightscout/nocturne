@@ -296,7 +296,7 @@ internal sealed class SampleDataSeeder
                         mealCarbLinks.Add((treatment.Mills.ToUtcDateTime(), treatment.FoodType));
                 }
 
-                entryCount += readings.Count + step.ExtraEntries.Count;
+                entryCount += readings.Count + ExtraEntriesOf(step, config).Count;
                 treatmentCount += step.Treatments.Count + DemoCoverageSeeds.FingerstickTreatments(readings).Count();
                 deviceStatusCount += DemoDeviceStatusGenerator.Cycles(step) ? 1 : 0;
                 if (step.Utc >= newestFrom)
@@ -464,11 +464,15 @@ internal sealed class SampleDataSeeder
             ? DemoCoverageSeeds.CgmReadings(step)
             : DemoCoverageSeeds.PrimaryReadings(step);
 
+    /// <summary>The finger sticks and calibrations <paramref name="step"/> stores.</summary>
+    private static IReadOnlyList<Entry> ExtraEntriesOf(DemoTimeStep step, DemoModeConfiguration config) =>
+        config.Archetype is null ? DemoCoverageSeeds.ExtraEntries(step) : step.ExtraEntries;
+
     private static StepRecords RecordsOf(
         DemoTimeStep step, IReadOnlyList<Entry> readings, SeedingClock clock, DemoModeConfiguration config,
         string dataSource)
     {
-        List<Entry> entries = [.. readings, .. step.ExtraEntries];
+        List<Entry> entries = [.. readings, .. ExtraEntriesOf(step, config)];
         foreach (var entry in entries)
         {
             entry.DataSource = dataSource;

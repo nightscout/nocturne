@@ -31,23 +31,21 @@ public static class DemoCoverageSeeds
         night.AddDays(1).ToDateTime(new TimeOnly(4, 10));
 
     /// <summary>
-    /// A failing-sensor day for <em>Erroneous readings</em>. Lunch is at <see cref="Lunch"/>, with
-    /// the bolus on time, and <see cref="OnsetMinutes"/> later the primary sensor goes through
-    /// <see cref="Phases"/>. Finger sticks at <see cref="FingerstickMinutes"/> from the onset show the
+    /// A failing-sensor day for <em>Erroneous readings</em>. At <see cref="Start"/> the primary
+    /// sensor goes through <see cref="Phases"/>. Finger sticks at <see cref="FingerstickMinutes"/> from the onset show the
     /// real value. It falls on <see cref="Day"/> every other week, in the weeks whose parity is
     /// <see cref="WeekParity"/>.
     /// </summary>
     /// <remarks>
     /// The real value is pulled to <see cref="RealLevel"/> through the false stretches (see
     /// <see cref="AnchoredReal"/>), so the readings and the finger sticks land where the day intends
-    /// whatever the generated trace does there.
+    /// whatever the generated trace does there. The day is planted on the stored readings only: the
+    /// simulation runs as on any other day, and <see cref="ExtraEntries"/> drops its own finger sticks
+    /// from the stretch.
     /// </remarks>
     public sealed record PlantedSensorError(
-        DayOfWeek Day, int WeekParity, TimeOnly Lunch, int OnsetMinutes, double RealLevel,
-        IReadOnlyList<SensorErrorPhase> Phases, int[] FingerstickMinutes)
-    {
-        public TimeOnly Start => Lunch.AddMinutes(OnsetMinutes);
-    }
+        DayOfWeek Day, int WeekParity, TimeOnly Start, double RealLevel,
+        IReadOnlyList<SensorErrorPhase> Phases, int[] FingerstickMinutes);
 
     /// <summary>
     /// One stretch of a failing-sensor day. The sensor reads the real value plus an offset that moves
@@ -63,7 +61,7 @@ public static class DemoCoverageSeeds
 
     /// <summary>
     /// A false low with the shape of a real G7 failure, the most common kind: a finger stick reads
-    /// well above the sensor, about 60 mg/dL. About an hour after lunch, over a real 125, the
+    /// well above the sensor, about 60 mg/dL. In the afternoon, over a real 125, the
     /// reading plunges in two steps, then jumps about some 60 below it for two hours, with seven
     /// readings in ten flagged and a quiet gap that splits it into two episodes. It recovers over an
     /// hour, reads true for two hours, and in the evening drifts low again with a single flag: a
@@ -79,7 +77,7 @@ public static class DemoCoverageSeeds
     ];
 
     /// <summary>
-    /// A false high, rarer than a false low: two hours after lunch the sensor drifts up and then
+    /// A false high, rarer than a false low: in the afternoon the sensor drifts up and then
     /// holds a hyper of about 210 that doesn't come down, peaking near 230, some 60 mg/dL above the
     /// finger sticks. It flags part of it, then drops back to the real value.
     /// </summary>
@@ -97,8 +95,8 @@ public static class DemoCoverageSeeds
     /// </summary>
     public static readonly IReadOnlyList<PlantedSensorError> PlantedSensorErrors =
     [
-        new(DayOfWeek.Monday, 1, new TimeOnly(14, 0), 55, 125, FalseLowPhases, [30, 70, 120, 330]),
-        new(DayOfWeek.Thursday, 0, new TimeOnly(12, 30), 100, 150, FalseHighPhases, [50, 120]),
+        new(DayOfWeek.Monday, 1, new TimeOnly(14, 55), 125, FalseLowPhases, [30, 70, 120, 330]),
+        new(DayOfWeek.Thursday, 0, new TimeOnly(14, 10), 150, FalseHighPhases, [50, 120]),
     ];
 
     /// <summary>The failing-sensor day that falls on <paramref name="day"/>, if one does.</summary>
@@ -235,12 +233,18 @@ public static class DemoCoverageSeeds
             ? Math.Round(real + (error.RealLevel - real) * weight)
             : null;
 
-    /// <summary>
-    /// Whether <see cref="AnchoredReal"/> moves the real value at <paramref name="time"/>. The
-    /// generator's own finger sticks skip that time, since they read the value it generated.
-    /// </summary>
+    /// <summary>Whether <see cref="AnchoredReal"/> moves the real value at <paramref name="time"/>.</summary>
     public static bool IsAnchored(DateTime time) =>
         SensorErrorOn(time) is { } error && RealLevelWeight(error, time) > 0;
+
+    /// <summary>
+    /// The extra entries <paramref name="step"/> stores beside <see cref="CgmReadings"/>: its own, less
+    /// the routine finger sticks where <see cref="IsAnchored"/>, which read the value the simulation
+    /// generated rather than the anchored one.
+    /// </summary>
+    public static IReadOnlyList<Entry> ExtraEntries(DemoTimeStep step) =>
+        [.. step.ExtraEntries.Where(entry =>
+            entry.Type != "mbg" || !IsAnchored(step.Time.AddMilliseconds(entry.Mills - step.Utc.ToMills())))];
 
     private static double RealLevelWeight(PlantedSensorError error, DateTime time)
     {
