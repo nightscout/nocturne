@@ -40,6 +40,10 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
     /// <inheritdoc />
     protected override CarbIntakeEntity ToEntity(CarbIntake model) => CarbIntakeMapper.ToEntity(model);
 
+    /// <inheritdoc cref="DecomposedTreatmentTables.IsStoredRecord"/>
+    protected override bool UpdatesStored(CarbIntakeEntity stored, CarbIntake record) =>
+        DecomposedTreatmentTables.IsStoredRecord(stored, () => ToEntity(record));
+
     /// <inheritdoc />
     protected override CarbIntake ToDomain(CarbIntakeEntity entity) => CarbIntakeMapper.ToDomainModel(entity);
 

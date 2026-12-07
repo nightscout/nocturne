@@ -134,13 +134,16 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     ///   <item><description>the <c>syncIdentifier</c> sent by LoopKit/NightscoutKit uploaders
     ///   (xDrip4iOS, Trio, Loop) that omit <c>_id</c>;</description></item>
     ///   <item><description>a deterministic synthetic id derived from the event's defining fields
-    ///   for fully identifier-less treatments (e.g. xDrip4iOS BG checks).</description></item>
+    ///   and its client ids for fully identifier-less treatments (e.g. xDrip4iOS BG checks;
+    ///   <see cref="ComputeSyntheticId"/>).</description></item>
     /// </list>
     /// The synthetic id keys on the exact event time, so re-uploads of one logical event collapse
-    /// while genuinely distinct events (e.g. two boluses seconds apart) keep separate ids and are
-    /// never merged. Requires a resolved <see cref="Treatment.Mills"/> (see the Treatment timestamp
-    /// fallback); without one the treatment is left unidentified rather than risk a wrong key.
-    /// A lowercase <c>id</c> is deliberately not an identity; see <see cref="TreatmentClientId"/>.
+    /// while genuinely distinct events (e.g. two boluses seconds apart, or one entry from two client
+    /// records) keep separate ids and are never merged. Requires a resolved <see cref="Treatment.Mills"/>
+    /// (see the Treatment timestamp fallback); without one the treatment is left unidentified rather
+    /// than risk a wrong key. A lowercase <c>id</c> is deliberately not an identity; see
+    /// <see cref="TreatmentClientId"/>. A row stored before client ids were hashed keeps the id of its
+    /// content alone, which <see cref="SettleIdentitiesAsync"/> may give a re-send instead.
     /// </summary>
     internal static void NormalizeIdentity(Treatment treatment)
     {
@@ -159,6 +162,72 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// <see cref="NormalizeIdentity"/>, then a read window for the rows stored before client ids were
+    /// hashed, which stay under their <see cref="ContentId"/>: a treatment whose synthetic id no row
+    /// holds takes its content id when a row holding that is not another client record
+    /// (<see cref="TreatmentClientId.IsDifferentRecord"/>), so a re-send updates the row, or meets its
+    /// user tombstone, rather than storing the event again. A write of the batch that takes a content
+    /// id from a live row updates it, so for the writes after it that row holds the taker's client ids,
+    /// as it would had they been sent one after the other; a tombstone keeps its own, and a write that
+    /// matched only a tombstone is skipped as a user delete and changes nothing, before the batch is
+    /// written as the last version per legacy id (<see cref="Writing"/>), so it is neither an earlier nor
+    /// a later version of a write that updates the live row. A treatment with no client id hashes to its
+    /// content id already and costs no read; the rest cost one per batch.
+    /// </remarks>
+    public async Task SettleIdentitiesAsync(IReadOnlyList<Treatment> treatments, CancellationToken ct = default)
+    {
+        var hashedClientIds = new List<(Treatment Treatment, string ContentId)>();
+        foreach (var treatment in treatments)
+        {
+            var named = !string.IsNullOrEmpty(treatment.Id) || !string.IsNullOrEmpty(treatment.SyncIdentifier);
+            NormalizeIdentity(treatment);
+            if (!named && treatment.Id is { } id && ContentId(treatment) is var contentId && contentId != id)
+                hashedClientIds.Add((treatment, contentId));
+        }
+
+        if (hashedClientIds.Count == 0)
+            return;
+
+        var held = (await _keys.GetHeldClientIdsAsync(
+                [.. hashedClientIds.SelectMany(t => new[] { t.Treatment.Id!, t.ContentId }).Distinct(StringComparer.Ordinal)], ct))
+            .GroupBy(row => row.LegacyId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        foreach (var (treatment, contentId) in hashedClientIds)
+        {
+            if (held.ContainsKey(treatment.Id!) || !held.TryGetValue(contentId, out var rows))
+                continue;
+
+            var clientIds = TreatmentClientId.AllOf(treatment);
+            bool SameRecord(HeldClientIds row) => !TreatmentClientId.IsDifferentRecord(contentId, clientIds, row.ClientIds);
+            if (!rows.Exists(SameRecord))
+                continue;
+
+            treatment.Id = contentId;
+            var tookLive = false;
+            for (var i = 0; i < rows.Count; i++)
+            {
+                if (rows[i].Live && SameRecord(rows[i]))
+                {
+                    rows[i] = rows[i] with { ClientIds = clientIds };
+                    tookLive = true;
+                }
+            }
+
+            if (!tookLive)
+                _deletedByUser.AddOrUpdate(treatment, new DeletedByUser(contentId, rows.Count(SameRecord)));
+        }
+    }
+
+    /// <summary>
+    /// The treatments <see cref="SettleIdentitiesAsync"/> settled onto a content id that only user
+    /// tombstones of their own record hold, with the number of those tombstones.
+    /// </summary>
+    private readonly ConditionalWeakTable<Treatment, DeletedByUser> _deletedByUser = new();
+
+    private sealed record DeletedByUser(string Id, int Tombstones);
+
     /// <summary>
     /// <see cref="Treatment.Absolute"/> as it read before it stopped reading through
     /// <see cref="Treatment.Rate"/> beside a percent, so ids and fingerprints already stored still match.
@@ -167,13 +236,30 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// Computes a deterministic identifier for an identifier-less treatment by hashing its
-    /// defining fields. Every field that distinguishes one real event from another is included
-    /// (event type, exact time, source, and all dose/value fields), so only byte-identical
-    /// re-uploads of the same event collapse — distinct events never share an id.
+    /// defining fields: event type, exact time, source, every dose and value field, and the client
+    /// ids (<see cref="TreatmentClientId"/>) it carries. Only re-uploads of the same event from the
+    /// same client record collapse: two client records with the same content keep two ids, as
+    /// Nightscout keeps both. A treatment with no client id hashes as <see cref="ContentId"/> alone,
+    /// so its id is the one it was always stored under.
     /// </summary>
     internal static string ComputeSyntheticId(Treatment t)
     {
-        var canonical = string.Join(
+        var content = ContentCanonical(t);
+        var clientIds = TreatmentClientId.AllOf(t);
+        return SyntheticIdOf(clientIds.Any(id => id is not null)
+            ? string.Join("|", [content, .. clientIds])
+            : content);
+    }
+
+    /// <summary>
+    /// The synthetic id <paramref name="t"/> was given before client ids were hashed, which rows
+    /// stored then still carry (<see cref="SettleIdentitiesAsync"/>).
+    /// </summary>
+    internal static string ContentId(Treatment t) => SyntheticIdOf(ContentCanonical(t));
+
+    private static string ContentCanonical(Treatment t)
+    {
+        return string.Join(
             "|",
             t.EventType,
             t.Mills.ToString(CultureInfo.InvariantCulture),
@@ -188,13 +274,16 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Fmt(t.Percent),
             t.Notes);
 
+        static string Fmt(double? value) =>
+            value?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+    }
+
+    private static string SyntheticIdOf(string canonical)
+    {
         var hash = System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes(canonical));
         // Marker + 60 hex chars keeps the synthetic id compact (64 chars).
         return TreatmentClientId.SyntheticIdPrefix + Convert.ToHexStringLower(hash)[..60];
-
-        static string Fmt(double? value) =>
-            value?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
     }
 
     /// <summary>
@@ -490,8 +579,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     public async Task<IReadOnlySet<Treatment>> ResolveStoredIdentitiesAsync(
         IReadOnlyList<Treatment> treatments, CancellationToken ct = default)
     {
-        foreach (var treatment in treatments)
-            NormalizeIdentity(treatment);
+        await SettleIdentitiesAsync(treatments, ct);
         return await PointAtStoredTreatmentsAsync(treatments, ct);
     }
 
@@ -1432,8 +1520,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (treatments.Count == 0)
             return result;
 
-        foreach (var treatment in treatments)
-            NormalizeIdentity(treatment);
+        await SettleIdentitiesAsync(treatments, ct);
         var echoes = await PointAtStoredTreatmentsAsync(treatments, ct);
         using var restated = OpenRestatedScope(treatments.Select(t => (t.DataSource, t.Id)));
 
@@ -1731,11 +1818,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary>
     /// The treatments of the batch that write: per legacy id the last version that writes anything,
     /// and every treatment with no legacy id. One that Nocturne does not store writes nothing and keeps
-    /// nothing from being written. A bolus or carbs under a temp basal's legacy id writes nothing,
-    /// whether the temp basal is stored or an earlier version in the batch: an AAPS that read a temp
-    /// basal served with insulin holds it as a bolus under the temp basal's identifier (see
-    /// <see cref="Treatment.Insulin"/>) and edits it as one, and writing that edit would put a bolus
-    /// beside every temp basal it touches. Under a synthetic id an upload with <c>isValid: false</c> and
+    /// nothing from being written, and so does one settled onto the content id of a record the user
+    /// deleted (<see cref="SettleIdentitiesAsync"/>), which is skipped as a user delete. A bolus or carbs
+    /// under a temp basal's legacy id writes nothing, whether the temp basal is stored or an earlier
+    /// version in the batch: an AAPS that read a temp basal served with insulin holds it as a bolus under
+    /// the temp basal's identifier (see <see cref="Treatment.Insulin"/>) and edits it as one, and writing
+    /// that edit would put a bolus beside every temp basal it touches. Under a synthetic id an upload with <c>isValid: false</c> and
     /// a valid one are different records with the same content, so neither replaces the other: an
     /// invalid one after a valid one writes nothing, and one before it is sorted on its own, under a
     /// correlation of its own, as if sent alone first (<see cref="SortInvalidAsync"/>).
@@ -1768,6 +1856,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             if (treatment.Treatment.Id is not { } id)
             {
                 writing.Add(treatment);
+                continue;
+            }
+
+            if (_deletedByUser.TryGetValue(treatment.Treatment, out var deleted) && deleted.Id == id)
+            {
+                result.SkippedDeleted += deleted.Tombstones;
+                result.WritesNothing(treatment.Index);
                 continue;
             }
 
@@ -2911,8 +3006,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <returns>The treatments that are not write-back echoes.</returns>
     private async Task<IReadOnlyList<Treatment>> PlanForRepublishAsync(IReadOnlyList<Treatment> treatments, CancellationToken ct)
     {
-        foreach (var treatment in treatments)
-            NormalizeIdentity(treatment);
+        await SettleIdentitiesAsync(treatments, ct);
 
         var unplanned = treatments.Where(t => !_identities.TryGetValue(t, out _)).ToList();
         foreach (var (treatment, planned) in await PlanAsync(unplanned, ct))

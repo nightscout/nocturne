@@ -43,6 +43,27 @@ public static class DecomposedTreatmentTables
         where TEntity : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent
         => new(typeof(TModel), rowsOf, inWindow, record => toEntity((TModel)record));
 
+    /// <summary>
+    /// Whether a write under <paramref name="stored"/>'s legacy id is the record the row holds: what a
+    /// decomposed treatment's repository answers for <see cref="V4RepositoryBase{TModel, TEntity}.UpdatesStored"/>.
+    /// </summary>
+    /// <remarks>
+    /// A synthetic id stored before client ids were hashed is shared by every client record with its
+    /// content (<see cref="TreatmentClientId.IsDifferentRecord"/>). A write of another client record there
+    /// is not an edit of the live row, so it goes to the insert path, where a user tombstone of its own
+    /// record blocks it (<see cref="SoftDeleteDedupExtensions.GetBlockingLegacyIdsAsync{TEntity}(NocturneDbContext, IEnumerable{TEntity}, CancellationToken)"/>).
+    /// A write that names the stored record (<see cref="NamedRecordScope"/>) is its edit whatever client
+    /// ids it carries.
+    /// </remarks>
+    internal static bool IsStoredRecord(V4TimeSeriesEntityBase stored, Func<V4TimeSeriesEntityBase> incoming) =>
+        stored.LegacyId is not { } legacyId
+        || !TreatmentClientId.IsSynthetic(legacyId)
+        || NamedRecordScope.Names(legacyId)
+        || !TreatmentClientId.IsDifferentRecord(
+            legacyId,
+            TreatmentClientId.AllOf(incoming().AdditionalPropertiesJson),
+            TreatmentClientId.AllOf(stored.AdditionalPropertiesJson));
+
     /// <summary>The table whose rows <paramref name="record"/> is stored as.</summary>
     internal static DecomposedTreatmentTable Of(IV4Record record) =>
         All.FirstOrDefault(t => t.Model.IsInstanceOfType(record))
@@ -100,6 +121,13 @@ public abstract class DecomposedTreatmentTable(Type model)
 
     /// <summary>Stages <paramref name="record"/> as a row already soft-deleted at <paramref name="deletedAt"/>.</summary>
     internal abstract void AddDeleted(NocturneDbContext db, IV4Record record, DateTime deletedAt);
+
+    /// <summary>
+    /// The rows <see cref="BlockingAsync"/> finds under <paramref name="legacyIds"/>, each with the client
+    /// ids it keeps; a block an erased row left holds <see cref="SoftDeleteDedupExtensions.ErasedRecordClientIds"/>.
+    /// </summary>
+    internal abstract Task<List<HeldClientIds>> HeldClientIdsAsync(
+        NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct);
 
     /// <summary>The ids of <paramref name="legacyIds"/> a soft-deleted row is stored under, whoever deleted it.</summary>
     internal abstract Task<List<string>> DeletedAsync(
@@ -181,6 +209,10 @@ internal sealed class DecomposedTreatmentTable<T>(
     internal override async Task<IEnumerable<(string Key, bool Live)>> BlockingAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct)
         => (await db.GetBlockingLegacyIdsAsync<T>(legacyIds, ct)).Rows();
+
+    internal override async Task<List<HeldClientIds>> HeldClientIdsAsync(
+        NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct)
+        => [.. (await db.GetBlockingClientIdsAsync<T>(legacyIds, ct)).Select(row => new HeldClientIds(row.Key, row.Live, row.ClientIds))];
 
     internal override void AddDeleted(NocturneDbContext db, IV4Record record, DateTime deletedAt)
     {

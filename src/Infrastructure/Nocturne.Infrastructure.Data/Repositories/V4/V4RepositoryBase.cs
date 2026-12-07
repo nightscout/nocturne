@@ -290,6 +290,14 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <summary>Maps an EF entity to its domain model (delegates to the type's static mapper).</summary>
     protected abstract TModel ToDomain(TEntity entity);
 
+    /// <summary>
+    /// Whether <see cref="BulkUpsertAsync"/> writes <paramref name="record"/> onto <paramref name="stored"/>,
+    /// the live row that carries its legacy id: always, unless a table whose legacy ids two records can
+    /// share says otherwise. A record it refuses goes to the insert path, where the recreation guard
+    /// decides whether it is stored.
+    /// </summary>
+    protected virtual bool UpdatesStored(TEntity stored, TModel record) => true;
+
     /// <summary>Applies a domain model's values onto an existing tracked entity (in-place update).</summary>
     protected abstract void ApplyUpdate(TEntity target, TModel source);
 
@@ -1620,7 +1628,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             if (!ReferenceEquals(lastByLegacyId[record.LegacyId], record))
                 continue;
 
-            if (!storedByLegacyId.TryGetValue(record.LegacyId, out var entity))
+            if (!storedByLegacyId.TryGetValue(record.LegacyId, out var entity) || !UpdatesStored(entity, record))
             {
                 toInsert.Add(ToEntity(record));
                 continue;
