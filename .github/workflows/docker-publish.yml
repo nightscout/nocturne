@@ -190,8 +190,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
-        with:
-          submodules: true
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
@@ -279,7 +277,7 @@ jobs:
             exit 1
           fi
 
-      # The web image bundles water-ui, whose wasm is built from the src/Web/vendor/water-ui submodule.
+      # The web image bundles water-ui, whose wasm is built from its Rust crates in src/Web/vendor/water-ui.
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:

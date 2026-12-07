@@ -21,10 +21,9 @@ aspire describe
 aspire logs nocturne-api
 aspire resource nocturne-api restart
 
-# The watercolour library is the ryceg/water-ui submodule (src/Web/vendor/water-ui); pnpm
-# install fails without it. Its wasm is not committed: build it for live paint, otherwise the
+# The watercolour library is ryceg/water-ui, vendored as a git subtree in src/Web/vendor/water-ui
+# (see "Vendored water-ui"). Its wasm is not committed: build it for live paint, otherwise the
 # artwork falls back to baked stills.
-git submodule update --init
 cd src/Web && pnpm --filter water-ui build:wasm
 
 # Build solution
@@ -112,6 +111,24 @@ The install scripts under `deploy/install/` and `deploy/oracle-cloud/` are gener
 To stage translation changes after editing `.po` files or adding new strings, use `pnpm run translations:stage` (it unhides the locales files, then stages them).
 
 The `--skip-worktree` bits may be cleared by git during branch switches that touch those files. Re-run `hide-generated` if any of the above reappear in `git status`.
+
+### Vendored water-ui
+
+`src/Web/vendor/water-ui` is ryceg/water-ui, vendored as a squashed git subtree. It is not a
+submodule: git refuses to remove a worktree whose submodule was ever initialized without
+`--force`, so with one no finished worktree could be removed cleanly. Change water-ui upstream,
+then take the update into nocturne:
+
+```bash
+git subtree pull --prefix=src/Web/vendor/water-ui https://github.com/ryceg/water-ui.git main --squash
+```
+
+`git subtree pull` finds the previous import by the `git-subtree-dir`/`git-subtree-split` commit
+it left in history, so a pull request that adds or updates the subtree must merge with a merge
+commit, not a squash merge. A squash merge drops that commit from `main`, and the next pull then
+fails or merges against the wrong base. Edits made in place under `vendor/water-ui` do not reach
+upstream; `git subtree push --prefix=src/Web/vendor/water-ui https://github.com/ryceg/water-ui.git <branch>`
+sends them to a branch there.
 
 ### Worktrees
 
