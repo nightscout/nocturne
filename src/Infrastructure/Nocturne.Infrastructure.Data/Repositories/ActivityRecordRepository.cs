@@ -265,7 +265,7 @@ public sealed class ActivityRecordRepository(INocturneDbContextFactory contexts,
             stored.DeletedAt = null;
             var entry = db.Entry(stored);
             V4RecordTables.CutRecordTimes(entry);
-            (entry.State == EntityState.Unchanged && !resolved.Hidden.Contains(stored) ? plan.Unchanged : plan.Updated)
+            (NocturneDbContext.WritesNothing(entry) && !resolved.Hidden.Contains(stored) ? plan.Unchanged : plan.Updated)
                 .Add((index, stored));
         }
 

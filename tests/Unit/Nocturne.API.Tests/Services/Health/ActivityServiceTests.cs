@@ -1171,6 +1171,21 @@ public class ActivityServiceTests
             x => x.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task AnnounceDeletedAsync_BroadcastsEachIdOnceAndTellsTheSinksOnce()
+    {
+        var events = new Mock<IDataEventSink<Activity>>();
+
+        await ServiceWithEvents(events.Object).AnnounceDeletedAsync(["act-1", "act-2", "act-1"]);
+
+        foreach (var id in new[] { "act-1", "act-2" })
+            _mockSignalRBroadcastService.Verify(
+                x => x.BroadcastStorageDeleteAsync("activity", It.Is<StorageDeleteEvent>(e => e.Identifier == id)), Times.Once);
+        _mockSignalRBroadcastService.Verify(x => x.BroadcastStorageDeleteAsync("activity", It.IsAny<object>()), Times.Exactly(2));
+        events.Verify(e => e.OnDeletedAsync(null, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Theory]
     [Trait("Category", "Unit")]
     [InlineData("sleep")]

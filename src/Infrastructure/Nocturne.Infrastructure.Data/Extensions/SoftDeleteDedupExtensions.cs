@@ -195,23 +195,22 @@ public static class SoftDeleteDedupExtensions
     }
 
     /// <summary>
-    /// The ids among <paramref name="originalIds"/> a re-upload would find held, per
-    /// <see cref="WhereBlocksRecreation{TEntity}"/>, on a table keyed by <c>OriginalId</c> rather than
-    /// <c>LegacyId</c>.
+    /// <see cref="GetBlockingLegacyIdsAsync{TEntity}(NocturneDbContext, HashSet{string}, CancellationToken)"/>
+    /// for a table keyed by <c>OriginalId</c> rather than <c>LegacyId</c>.
     /// </summary>
-    public static Task<IReadOnlySet<string>> GetHeldOriginalIdsAsync<TEntity>(
+    public static Task<RecreationBlocks<string>> GetBlockingOriginalIdsAsync<TEntity>(
         this NocturneDbContext ctx,
         IReadOnlyCollection<string> originalIds,
         CancellationToken ct = default)
         where TEntity : class, ITenantScoped, ISoftDeletable, IOriginalIdentified
-        => ctx.GetHeldOriginalIdsAsync<TEntity>(originalIds, _ => true, ct);
+        => ctx.GetBlockingOriginalIdsAsync<TEntity>(originalIds, _ => true, ct);
 
     /// <summary>
-    /// As <see cref="GetHeldOriginalIdsAsync{TEntity}(NocturneDbContext, IReadOnlyCollection{string}, CancellationToken)"/>,
+    /// As <see cref="GetBlockingOriginalIdsAsync{TEntity}(NocturneDbContext, IReadOnlyCollection{string}, CancellationToken)"/>,
     /// counting only the rows <paramref name="within"/> keeps: on a table whose dedup key pairs
     /// <c>OriginalId</c> with another column, the rows sharing the rest of the write's key.
     /// </summary>
-    public static async Task<IReadOnlySet<string>> GetHeldOriginalIdsAsync<TEntity>(
+    public static async Task<RecreationBlocks<string>> GetBlockingOriginalIdsAsync<TEntity>(
         this NocturneDbContext ctx,
         IReadOnlyCollection<string> originalIds,
         Expression<Func<TEntity, bool>> within,
@@ -219,19 +218,19 @@ public static class SoftDeleteDedupExtensions
         where TEntity : class, ITenantScoped, ISoftDeletable, IOriginalIdentified
     {
         if (originalIds.Count == 0)
-            return RecreationBlocks<string>.None.Held;
+            return RecreationBlocks<string>.None;
 
         var ids = originalIds.ToList();
-        var held = await ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
+        var blocking = await ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
             .Where(e => e.OriginalId != null
                      && ids.Contains(e.OriginalId))
             .Where(within)
             .WhereBlocksRecreation()
-            .Select(e => e.OriginalId!)
+            .Select(e => new { Key = e.OriginalId!, Live = e.DeletedAt == null })
             .ToListAsync(ct);
 
-        held.AddRange(await ctx.HeldKeysAsync<TEntity>(RecreationBlockKind.OriginalId, ids, ct));
-        return held.ToHashSet(StringComparer.Ordinal);
+        return await ctx.WithStoredBlocksAsync<TEntity, string>(
+            RecreationBlockKind.OriginalId, ids, blocking.Select(b => (b.Key, b.Live)), ct);
     }
 
     /// <summary>

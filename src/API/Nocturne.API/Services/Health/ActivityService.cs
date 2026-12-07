@@ -527,7 +527,7 @@ public class ActivityService : IActivityService
                 // replace the storage failure that is rethrown.
                 try
                 {
-                    await BroadcastDeletedAsync(deletedIds);
+                    await AnnounceDeletedAsync(deletedIds);
                 }
                 catch (Exception broadcastFailure) when (broadcastFailure is not OperationCanceledException)
                 {
@@ -538,7 +538,7 @@ public class ActivityService : IActivityService
             }
 
             if (deletedIds.Count > 0)
-                await BroadcastDeletedAsync(deletedIds);
+                await AnnounceDeletedAsync(deletedIds);
 
             _logger.LogDebug("Deleted {Count} activity records for ID: {Id}", deletedIds.Count, id);
             return deletedIds.Count > 0;
@@ -550,7 +550,8 @@ public class ActivityService : IActivityService
         }
     }
 
-    private async Task BroadcastDeletedAsync(IEnumerable<string> deletedIds)
+    /// <inheritdoc />
+    public async Task AnnounceDeletedAsync(IEnumerable<string> deletedIds)
     {
         foreach (var deletedId in deletedIds.Distinct())
         {

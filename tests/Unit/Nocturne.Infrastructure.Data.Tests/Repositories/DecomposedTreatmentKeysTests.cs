@@ -272,4 +272,33 @@ public class DecomposedTreatmentKeysTests : IDisposable
         await using var other = _db.CreateContext(_otherTenant);
         (await other.Boluses.Select(b => b.UpstreamFingerprint).ToListAsync()).Should().Equal([(string?)null]);
     }
+
+    [Fact]
+    public async Task FingerprintsAreNeitherReadNorStampedOnAnActivitysExerciseSpanUnderTheSameId()
+    {
+        var treatmentExercise = Exercise("treatment-exercise", "treatment-fp");
+        treatmentExercise.MetadataJson = StateSpanMetadataExtensions.TreatmentsCollectionJson;
+        await StoreAsync(_tenant, Bolus("shared", Connector, "bolus-fp"), Exercise("shared", null), treatmentExercise);
+        var keys = Keys(_tenant);
+
+        var read = await keys.GetFingerprintsFromSourceAsync(Connector, ["shared", "treatment-exercise"]);
+        await keys.StampUnfingerprintedAsync(Connector, new Dictionary<string, string> { ["shared"] = "new" });
+
+        read["shared"].Should().Equal(new StoredFingerprint("bolus-fp", OnSpan: false));
+        read["treatment-exercise"].Should().Equal(new StoredFingerprint("treatment-fp", OnSpan: true));
+        await using var db = _db.CreateContext(_tenant);
+        (await db.StateSpans.Where(s => s.LegacyId == "shared").Select(s => s.UpstreamFingerprint).SingleAsync())
+            .Should().BeNull("an exercise span an activity wrote is the activity's to fingerprint");
+    }
+
+    private static StateSpanEntity Exercise(string legacyId, string? fingerprint) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        Category = nameof(StateSpanCategory.Exercise),
+        State = "exercise",
+        StartTimestamp = Stamp,
+        Source = Connector,
+        LegacyId = legacyId,
+        UpstreamFingerprint = fingerprint,
+    };
 }

@@ -1185,8 +1185,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     private static void ApplyUpstreamFingerprint(EntityEntry entry)
     {
         if (entry.State is EntityState.Deleted or EntityState.Detached
-            || entry.Entity is not IUpstreamFingerprinted { LegacyId: { } legacyId } row
-            || !UpstreamFingerprintScope.TryGet(row.UpstreamSource, legacyId, out var fingerprint)
+            || entry.Entity is not IUpstreamFingerprinted row
+            || row.UpstreamKey is not { } key
+            || !UpstreamFingerprintScope.TryGet(row.UpstreamSource, key, out var fingerprint)
             || row.UpstreamFingerprint == fingerprint)
             return;
 

@@ -202,28 +202,11 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             try
             {
                 var glucoseFrom = await GlucoseFromAsync(request, "Glucose", cancellationToken);
-                var now = Clock.GetUtcNow().UtcDateTime;
-                var recent = openEnded && glucoseFrom is { } crawlFrom
-                    ? await RecentRecordsForAsync<Entry>(
-                        EntriesFullReconcileKey, EntriesFullReconcileWindow, crawlFrom, now, EntryTime, EntryKeys, cancellationToken)
-                    : null;
-
-                var outcome = await CrawlAndPublishAsync(
-                    "Glucose", glucoseFrom, request.To,
-                    (from, to) => FetchGlucosePagesAsync(Floored(from), to, recent, cancellationToken),
-                    timeOf: EntryTime,
-                    publishAsync: p => PublishInBatchesAsync(p, config, cancellationToken),
-                    config.MaxCount,
-                    cancellationToken);
-
-                if (recent is not null && outcome.Success)
-                {
-                    var reconciled = await ReconcileRecentAsync(
-                        recent, glucoseFrom!.Value, config, EntriesGoneUpstream, cancellationToken);
-                    outcome = outcome.Plus(reconciled);
-                    if (reconciled.Success && recent.Full)
-                        await SetResumeStampAsync(EntriesFullReconcileKey, now, cancellationToken);
-                }
+                var (outcome, _) = await CrawlAndReconcileAsync(
+                    Entries, glucoseFrom, request.To, openEnded,
+                    (from, to, window) => FetchGlucosePagesAsync(Floored(from), to, window, cancellationToken),
+                    p => PublishInBatchesAsync(p, config, cancellationToken),
+                    config, cancellationToken);
 
                 RecordPublishOutcome(result, SyncDataType.Glucose, outcome.Count, outcome.Success);
             }
@@ -244,29 +227,11 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 var treatmentFrom = await ResumeFromAsync(request, () =>
                     ResumePointAsync("Treatments", request.Resume.Point(ResumeFamily.Treatments), cancellationToken));
 
-                var now = Clock.GetUtcNow().UtcDateTime;
-                var recent = openEnded && treatmentFrom is { } crawlFrom
-                    ? await RecentRecordsForAsync<Treatment>(
-                        TreatmentsFullReconcileKey, TreatmentsFullReconcileWindow, crawlFrom, now, TreatmentTime, TreatmentKeys,
-                        cancellationToken)
-                    : null;
-
-                var outcome = await CrawlAndPublishAsync(
-                    "Treatments", treatmentFrom, request.To,
-                    (from, to) => FetchTreatmentPagesAsync(Floored(from), to, recent, cancellationToken),
-                    timeOf: t => ParseCreatedAt(t.CreatedAt)?.UtcDateTime,
-                    publishAsync: p => PublishInBatchesAsync(p, config, cancellationToken),
-                    config.MaxCount,
-                    cancellationToken);
-
-                if (recent is not null && outcome.Success)
-                {
-                    var reconciled = await ReconcileRecentAsync(
-                        recent, treatmentFrom!.Value, config, TreatmentsGoneUpstream, cancellationToken);
-                    outcome = outcome.Plus(reconciled);
-                    if (reconciled.Success && recent.Full)
-                        await SetResumeStampAsync(TreatmentsFullReconcileKey, now, cancellationToken);
-                }
+                var (outcome, recent) = await CrawlAndReconcileAsync(
+                    Treatments, treatmentFrom, request.To, openEnded,
+                    (from, to, window) => FetchTreatmentPagesAsync(Floored(from), to, window, cancellationToken),
+                    p => PublishInBatchesAsync(p, config, cancellationToken),
+                    config, cancellationToken);
 
                 if (openEnded && outcome.Success)
                     outcome = outcome.Plus(await RecheckOpenSpansAsync(recent, config, cancellationToken));
@@ -348,23 +313,13 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 var activityFrom = await ResumeFromAsync(request, () =>
                     ResumePointAsync("Activity", request.Resume.Point(ResumeFamily.Activity), cancellationToken));
 
-                var recent = openEnded && activityFrom is { } crawlFrom
-                    ? new RecentRecords<Activity>(crawlFrom - RecentReconcileWindow, Full: false,
-                        a => ParseCreatedAt(a.CreatedAt)?.UtcDateTime)
-                    : null;
-
-                var outcome = await CrawlAndPublishAsync(
-                    "Activity", activityFrom, request.To,
-                    (from, to) => FetchCreatedAtPagesAsync<Activity>(
-                        Floored(from), to, "activity", a => a.CreatedAt, "FetchActivity", cancellationToken,
-                        observe: page => recent?.Collect(page)),
-                    timeOf: a => ParseCreatedAt(a.CreatedAt)?.UtcDateTime,
-                    publishAsync: p => PublishByRouteAsync(p, config, cancellationToken),
-                    config.MaxCount,
-                    cancellationToken);
-
-                if (recent is not null && outcome.Success)
-                    outcome = outcome.Plus(await PublishUncrawledAsync(recent, activityFrom!.Value, config, cancellationToken));
+                var (outcome, _) = await CrawlAndReconcileAsync(
+                    Activities, activityFrom, request.To, openEnded,
+                    (from, to, window) => FetchReconciledPagesAsync(
+                        Floored(from), to, window, "activity", a => a.CreatedAt, "FetchActivity",
+                        a => a.DataSource = ConnectorSource, cancellationToken),
+                    p => PublishByRouteAsync(p, config, cancellationToken),
+                    config, cancellationToken);
 
                 RecordPublishOutcome(result, SyncDataType.Activity, outcome.Count, outcome.Success);
             }
@@ -510,28 +465,37 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             });
     }
 
-    /// <param name="recent">
-    ///     Collects every page the read returns as it arrives, before the crawl's window is applied.
-    ///     A full reconcile reaches back to <see cref="RecentRecords{T}.ReadFrom"/> when that lies
-    ///     below <paramref name="from"/>; only records from <paramref name="from"/> on are yielded to
-    ///     publish.
-    /// </param>
-    private async IAsyncEnumerable<Treatment[]> FetchTreatmentPagesAsync(
-        DateTime? from, DateTime? to, RecentRecords<Treatment>? recent,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
+    /// <summary>The treatments' pages, as <see cref="FetchReconciledPagesAsync{T}"/> reads them.</summary>
+    private IAsyncEnumerable<Treatment[]> FetchTreatmentPagesAsync(
+        DateTime? from, DateTime? to, RecentRecords<Treatment>? recent, CancellationToken cancellationToken) =>
+        FetchReconciledPagesAsync(
+            from, to, recent, "treatments", t => t.CreatedAt, "FetchTreatments",
+            t => t.DataSource = ConnectorSource, cancellationToken);
+
+    /// <summary>
+    ///     A created_at collection's pages for <see cref="CrawlAndReconcileAsync{T}"/>, each record passed to
+    ///     <paramref name="stamp"/> as it arrives. <paramref name="recent"/> collects every page the read
+    ///     returns, before the crawl's window is applied. A full reconcile reaches back to
+    ///     <see cref="RecentRecords{T}.ReadFrom"/> when that lies below <paramref name="from"/>; only records
+    ///     from <paramref name="from"/> on are yielded to publish.
+    /// </summary>
+    private async IAsyncEnumerable<T[]> FetchReconciledPagesAsync<T>(
+        DateTime? from, DateTime? to, RecentRecords<T>? recent, string collection, Func<T, string?> createdAtOf,
+        string operationName, Action<T> stamp, [EnumeratorCancellation] CancellationToken cancellationToken)
+        where T : ProcessableDocumentBase
     {
         var readFrom = recent is { Full: true } && from > recent.ReadFrom ? recent.ReadFrom : from;
 
-        await foreach (var page in FetchCreatedAtPagesAsync<Treatment>(
-            readFrom, to, "treatments", t => t.CreatedAt, "FetchTreatments", cancellationToken,
+        await foreach (var page in FetchCreatedAtPagesAsync<T>(
+            readFrom, to, collection, createdAtOf, operationName, cancellationToken,
             observe: raw =>
             {
-                foreach (var treatment in raw)
-                    treatment.DataSource = ConnectorSource;
+                foreach (var record in raw)
+                    stamp(record);
                 recent?.Collect(raw);
             }))
         {
-            var kept = readFrom == from ? page : page.Where(t => BackwardTimePager.CreatedAtWithin(t.CreatedAt, from, to)).ToArray();
+            var kept = readFrom == from ? page : page.Where(r => BackwardTimePager.CreatedAtWithin(createdAtOf(r), from, to)).ToArray();
             if (kept.Length > 0)
                 yield return kept;
         }
@@ -569,12 +533,16 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     /// <inheritdoc cref="TreatmentsFullReconcileKey"/>
     private const string EntriesFullReconcileKey = "EntriesFullReconcile";
 
+    /// <inheritdoc cref="TreatmentsFullReconcileKey"/>
+    private const string ActivityFullReconcileKey = "ActivityFullReconcile";
+
     /// <remarks>The treatment stamp schedules the treatment batch, which every treatment type shares.</remarks>
     protected override IReadOnlyDictionary<string, IReadOnlyCollection<SyncDataType>> ResumeStamps { get; } =
         new Dictionary<string, IReadOnlyCollection<SyncDataType>>
         {
             [TreatmentsFullReconcileKey] = TreatmentTypes,
             [EntriesFullReconcileKey] = [SyncDataType.Glucose],
+            [ActivityFullReconcileKey] = [SyncDataType.Activity],
         };
 
     /// <summary>
@@ -686,6 +654,75 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             : new RecentRecords<T>(now - fullWindow, Full: true, timeOf, keysOf);
     }
 
+    /// <summary>A collection a catch-up reconciles below its crawl, as <see cref="CrawlAndReconcileAsync{T}"/> does.</summary>
+    /// <param name="Name">The crawled collection, as <see cref="BaseConnectorService{TConfig}.CrawlAndPublishAsync{T}"/> names it.</param>
+    /// <param name="StampKey">The resume-state key its last full reconcile time is kept under.</param>
+    /// <param name="FullWindow">The window a full reconcile covers.</param>
+    /// <param name="TimeOf">The time the collection is read and crawled on.</param>
+    /// <param name="KeysOf">The keys a stored row can be matched to a served record by.</param>
+    /// <param name="GoneUpstream">How rows the source no longer holds are found and deleted.</param>
+    private sealed record ReconciledFamily<T>(
+        string Name,
+        string StampKey,
+        TimeSpan FullWindow,
+        Func<T, DateTime?> TimeOf,
+        Func<T, IEnumerable<string?>> KeysOf,
+        Func<IConnectorPublisher, GoneUpstream> GoneUpstream)
+        where T : ProcessableDocumentBase;
+
+    private ReconciledFamily<Entry> Entries => new(
+        "Glucose", EntriesFullReconcileKey, EntriesFullReconcileWindow, EntryTime, EntryKeys, EntriesGoneUpstream);
+
+    private ReconciledFamily<Treatment> Treatments => new(
+        "Treatments", TreatmentsFullReconcileKey, TreatmentsFullReconcileWindow, TreatmentTime, TreatmentKeys,
+        TreatmentsGoneUpstream);
+
+    /// <summary>Activity reconciles over the window entries do (<see cref="EntriesFullReconcileWindow"/>).</summary>
+    private ReconciledFamily<Activity> Activities => new(
+        "Activity", ActivityFullReconcileKey, EntriesFullReconcileWindow,
+        a => ParseCreatedAt(a.CreatedAt)?.UtcDateTime, a => [a.Id], ActivityGoneUpstream);
+
+    /// <summary>
+    ///     Crawls one family from <paramref name="crawlFrom"/> and, on an open-ended run, reconciles the
+    ///     window <see cref="RecentRecordsForAsync{T}"/> gives below it (<see cref="ReconcileRecentAsync{T}"/>),
+    ///     recording a full reconcile that succeeded under the family's stamp. <c>fetchPages</c> reads between
+    ///     two bounds, collecting every page into the window's records.
+    /// </summary>
+    /// <returns>The outcome, and the window's records when one was reconciled.</returns>
+    private async Task<(PagedCrawlOutcome Outcome, RecentRecords<T>? Recent)> CrawlAndReconcileAsync<T>(
+        ReconciledFamily<T> family,
+        DateTime? crawlFrom,
+        DateTime? to,
+        bool openEnded,
+        Func<DateTime?, DateTime?, RecentRecords<T>?, IAsyncEnumerable<T[]>> fetchPages,
+        Func<T[], Task<bool>> publishAsync,
+        TConfig config,
+        CancellationToken cancellationToken)
+        where T : ProcessableDocumentBase
+    {
+        var now = Clock.GetUtcNow().UtcDateTime;
+        var recent = openEnded && crawlFrom is { } from
+            ? await RecentRecordsForAsync(
+                family.StampKey, family.FullWindow, from, now, family.TimeOf, family.KeysOf, cancellationToken)
+            : null;
+
+        var outcome = await CrawlAndPublishAsync(
+            family.Name, crawlFrom, to,
+            (pageFrom, pageTo) => fetchPages(pageFrom, pageTo, recent),
+            family.TimeOf,
+            publishAsync,
+            config.MaxCount,
+            cancellationToken);
+
+        if (recent is null || !outcome.Success)
+            return (outcome, recent);
+
+        var reconciled = await ReconcileRecentAsync(recent, crawlFrom!.Value, config, family.GoneUpstream, cancellationToken);
+        if (reconciled.Success && recent.Full)
+            await SetResumeStampAsync(family.StampKey, now, cancellationToken);
+        return (outcome.Plus(reconciled), recent);
+    }
+
     /// <summary>The key a stored reading is matched to its served entry by: its <c>_id</c>.</summary>
     private static IEnumerable<string?> EntryKeys(Entry entry) => [entry.Id];
 
@@ -707,7 +744,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     ///     misses an edit made in place under the same id (Loop, AAPS, Careportal), and an entry an
     ///     uploader marks <c>isValid: false</c>. Those are published again, under the recent publish's
     ///     rule (<see cref="ITreatmentPublisher.PublishRecentTreatmentsAsync"/>,
-    ///     <see cref="IGlucosePublisher.PublishRecentEntriesAsync"/>). Nightscout's v1 API hard-deletes and
+    ///     <see cref="IGlucosePublisher.PublishRecentEntriesAsync"/>,
+    ///     <see cref="IMetadataPublisher.PublishRecentActivityAsync"/>). Nightscout's v1 API hard-deletes and
     ///     leaves no tombstone to page for. Stored rows the read did not return are therefore deleted
     ///     once the source confirms them gone (<see cref="DeleteGoneUpstreamAsync"/>).
     /// </summary>
@@ -767,6 +805,55 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         EntryExistsUpstreamAsync,
         (ids, ct) => publisher.Glucose.DeleteEntriesAsync(ConnectorSource, ids, ct),
         EntryFoundAroundAsync);
+
+    /// <remarks>Only an ObjectId can be asked for, as for <see cref="EntriesGoneUpstream"/>.</remarks>
+    private GoneUpstream ActivityGoneUpstream(IConnectorPublisher publisher) => new(
+        "activity",
+        (from, to, ct) => publisher.Metadata.GetStoredActivityIdsAsync(ConnectorSource, from, to, ct),
+        IsObjectId,
+        ActivityExistsUpstreamAsync,
+        (ids, ct) => publisher.Metadata.DeleteActivityAsync(ConnectorSource, ids, ct),
+        ActivityFoundAroundAsync);
+
+    /// <summary>
+    ///     Looks an activity up by its <c>_id</c> alone. A stored activity's time can come from its
+    ///     <c>timestamp</c> rather than its <c>created_at</c>, so no created_at range around it is
+    ///     sure to hold it; a find by <c>_id</c> is indexed and skips Nightscout's default date window.
+    /// </summary>
+    private async Task<bool> ActivityExistsUpstreamAsync(string id, DateTime at, CancellationToken cancellationToken)
+    {
+        const string operation = "LookUpActivity";
+        var url = $"/api/v1/activity.json?count=1&find[_id]={Uri.EscapeDataString(id)}";
+
+        return (await FetchDataAsync<Activity[]>(url, operation, cancellationToken) ?? throw FetchFailed(operation)).Length > 0;
+    }
+
+    /// <summary>
+    ///     Whether the activities with a <c>created_at</c> from <see cref="ReconcileReadMargin"/> before
+    ///     <paramref name="at"/> on include <paramref name="id"/> in either case. Releases before
+    ///     15.0.9 cast a 24-hex <c>find[_id]</c> to an ObjectId, and keep a posted string <c>_id</c>, so no
+    ///     find reaches it. The stored time can be the activity's <c>timestamp</c>, which no query can
+    ///     search, so the read is bounded by the <c>created_at</c> an upload gets at or after that time.
+    ///     No release before 15.0.9 sets <c>created_at</c> on a POST that sends one: 15.0.3 to 15.0.6 set
+    ///     it only on a PUT, and 15.0.7 and 15.0.8 only when the client sends none.
+    /// </summary>
+    /// <remarks>
+    ///     An activity sent to 15.0.3 to 15.0.8 with a 24-hex string <c>_id</c> and its own
+    ///     <c>created_at</c> more than <see cref="ReconcileReadMargin"/> before its <c>timestamp</c> is
+    ///     outside the read, so it is deleted while the source still has it.
+    /// </remarks>
+    private async Task<bool> ActivityFoundAroundAsync(string id, DateTime at, CancellationToken cancellationToken)
+    {
+        await foreach (var page in FetchCreatedAtPagesAsync<Activity>(
+            at - ReconcileReadMargin, null, "activity", a => a.CreatedAt,
+            "ConfirmActivityGone", cancellationToken))
+        {
+            if (page.Any(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase)))
+                return true;
+        }
+
+        return false;
+    }
 
     /// <summary>
     ///     Deletes this connector's stored rows from <paramref name="windowStart"/> on that
