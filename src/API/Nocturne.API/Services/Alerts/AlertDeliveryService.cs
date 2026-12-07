@@ -140,7 +140,18 @@ internal sealed class AlertDeliveryService(
                 level = payload.Level;
             }
             sentAt = AlertSendLevel.SentAt(channels, level, states);
+            var leftOut = channels.Where(c => c.FromLevel > sentAt).Select(c => c.Id).ToHashSet();
             channels = [.. channels.Where(c => c.FromLevel <= sentAt)];
+            var stranded = earlier
+                .Where(d => d.Status == "pending" && d.AlertRuleChannelId is { } id && leftOut.Contains(id))
+                .Select(d => d.Id)
+                .ToList();
+            if (stranded.Count > 0)
+                await db.AlertDeliveries
+                    .Where(d => stranded.Contains(d.Id) && d.Status == "pending")
+                    .ExecuteUpdateAsync(u => u
+                        .SetProperty(d => d.Status, "failed")
+                        .SetProperty(d => d.LastError, NoLongerOwed(sentAt)), ct);
         }
 
         var muted = channels.Count == 0
@@ -221,6 +232,9 @@ internal sealed class AlertDeliveryService(
             await DispatchIsolatedAsync(delivery, channel, states, payload, DispatchKind.Send, ct);
     }
 
+    /// <summary>The reason a resend settles a pending row it no longer owes (<see cref="IAlertDeliveryService.DispatchAsync"/>).</summary>
+    internal static string NoLongerOwed(int level) => $"Level {level} became reachable again";
+
     private enum DispatchKind { Send, TestFire, DryRun }
 
     /// <summary>
@@ -253,7 +267,10 @@ internal sealed class AlertDeliveryService(
 
             logger.LogError(ex, "Failed to dispatch {Kind} delivery {DeliveryId} via {ChannelType}",
                 kind, delivery.Id, delivery.ChannelType);
-            await MarkFailedAsync(delivery.Id, ex.Message, ct);
+            await MarkFailedAsync(
+                delivery.Id,
+                delivery.ChannelType == ChannelType.HomeAssistant ? Providers.HomeAssistantProvider.SendFailed(ex) : ex.Message,
+                ct);
         }
     }
 
@@ -583,7 +600,7 @@ internal sealed class AlertDeliveryService(
                     if (delivered)
                         await MarkDeliveredAsync(delivery.Id, null, null, ct);
                     else
-                        await MarkFailedAsync(delivery.Id, "No Home Assistant instance connected", ct);
+                        await MarkFailedAsync(delivery.Id, Providers.HomeAssistantProvider.NotConnected, ct);
                 }
                 break;
 

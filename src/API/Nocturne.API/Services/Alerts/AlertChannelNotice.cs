@@ -1,13 +1,11 @@
 using System.Collections.Concurrent;
 using System.Globalization;
-using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
-using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Alerts;
 
@@ -41,8 +39,8 @@ namespace Nocturne.API.Services.Alerts;
 /// </remarks>
 public interface IAlertChannelNotice
 {
-    /// <summary>Reconciles the owners' notifications with the channels of <paramref name="enabled"/>, every enabled rule of the tenant, at <paramref name="now"/>.</summary>
-    Task CheckAsync(IReadOnlyList<AlertRuleSnapshot> enabled, DateTime now, CancellationToken ct);
+    /// <summary>Reconciles the owners' notifications with the channels of <paramref name="enabled"/>, every enabled rule of the tenant, as <paramref name="read"/> judged them.</summary>
+    Task CheckAsync(IReadOnlyList<AlertRuleSnapshot> enabled, RuleChannelStates read, CancellationToken ct);
 }
 
 /// <summary>Per tenant, the channels <see cref="AlertChannelNotice"/> last found not sending.</summary>
@@ -63,10 +61,7 @@ public sealed class AlertChannelNoticeLog(TimeProvider timeProvider)
 }
 
 internal sealed class AlertChannelNotice(
-    IAlertRuleRepository rules,
-    ITenantMembershipRepository members,
     ISubjectRepository subjects,
-    INocturneDbContextFactory contexts,
     ITenantOwnerResolver ownerResolver,
     IInAppNotificationService notifications,
     ITenantAccessor tenantAccessor,
@@ -76,16 +71,12 @@ internal sealed class AlertChannelNotice(
 {
     internal const string NotificationSource = "alert-channel";
 
-    public async Task CheckAsync(IReadOnlyList<AlertRuleSnapshot> enabled, DateTime now, CancellationToken ct)
+    public async Task CheckAsync(IReadOnlyList<AlertRuleSnapshot> enabled, RuleChannelStates read, CancellationToken ct)
     {
         var tenantId = tenantAccessor.TenantId;
         if (tenantId == Guid.Empty) return;
 
-        var channels = enabled.Count == 0
-            ? new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>()
-            : await rules.GetChannelsAsync(enabled.Select(r => r.Id).ToList(), ct);
-        var states = await AlertChannelStates.LoadAsync(
-            channels.Values.SelectMany(c => c), tenantId, now, members, contexts, ct);
+        var (channels, states) = read;
         var names = enabled.ToDictionary(r => r.Id, r => r.Name);
         var notSending = channels.Values
             .SelectMany(c => c)

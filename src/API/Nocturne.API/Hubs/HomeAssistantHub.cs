@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models;
@@ -126,9 +127,10 @@ public class HomeAssistantHub(HomeAssistantConnections connections) : TenantAwar
         await using var db = await contextFactory.CreateForTenantAsync(tenantId, ct);
         var now = DateTime.UtcNow;
 
-        // Find failed HA deliveries for this instance that belong to open excursions, or to a
-        // notice that a rule cannot be evaluated while it stands, and are neither under an AlertSnooze
-        // nor silent (the resume dispatch or the release re-sends those once it ends)
+        // Find HA deliveries for this instance that failed in transport (not connected, or the send
+        // threw), that belong to open excursions, or to a notice that a rule cannot be evaluated while
+        // it stands, and are neither under an AlertSnooze nor silent (the resume dispatch or the
+        // release re-sends those once it ends)
         var ofOpenExcursions = db.AlertInstances.OfCondition(includeTest: true)
             .Where(i => i.AlertExcursion!.EndedAt == null)
             .Select(i => i.Id);
@@ -140,6 +142,8 @@ public class HomeAssistantHub(HomeAssistantConnections connections) : TenantAwar
                         && d.ChannelType == ChannelType.HomeAssistant
                         && d.Destination == instanceId
                         && d.Status == "failed"
+                        && (d.LastError == HomeAssistantProvider.NotConnected
+                            || d.LastError!.StartsWith(HomeAssistantProvider.SendFailedPrefix))
                         && d.AlertInstance != null
                         && (ofOpenExcursions.Contains(d.AlertInstanceId) || ofStandingNotices.Contains(d.AlertInstanceId))
                         && (d.AlertInstance.SnoozedUntil == null || d.AlertInstance.SnoozedUntil <= now)
