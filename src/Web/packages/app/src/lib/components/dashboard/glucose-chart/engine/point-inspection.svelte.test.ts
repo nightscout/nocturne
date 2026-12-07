@@ -73,6 +73,30 @@ describe("createPointInspection glucose preview", () => {
   });
 });
 
+describe("createPointInspection invalid reading", () => {
+  it("previews an invalid reading as a sensor error, with no delta from the reading before it", () => {
+    glucoseUnits.current = "mg/dl";
+    let inspection!: PointInspection;
+    cleanups.push(
+      $effect.root(() => {
+        inspection = createPointInspection(
+          { ...no_context_finders, findPreviousGlucose: () => ({ time: new Date(), sgv: 118, color: "" }) },
+          () => [],
+          series_data,
+          undefined,
+          () => true
+        );
+      })
+    );
+
+    inspection.inspect(new Date("2026-01-01T12:00:00Z"), { sgv: 40, color: "red", invalid: true });
+
+    const glucose_option = untrack(() => inspection.pickerOptions).find((o) => o.type === "glucose");
+    expect(glucose_option?.preview).toBe("Sensor error, 40 mg/dL");
+    expect(untrack(() => inspection.context)?.previousGlucoseValue).toBeUndefined();
+  });
+});
+
 describe("createPointInspection dialog choice", () => {
   function inspect_glucose_only(alwaysPick?: () => boolean): PointInspection {
     let inspection!: PointInspection;

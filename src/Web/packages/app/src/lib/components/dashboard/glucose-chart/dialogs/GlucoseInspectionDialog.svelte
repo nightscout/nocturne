@@ -15,6 +15,8 @@
     timestamp: Date;
     glucoseValue: number;
     glucoseColor: string;
+    /** The sensor marked the reading invalid: it has no range and no delta. */
+    invalid?: boolean;
     direction?: string;
     previousGlucoseValue?: number;
     dataSource?: string;
@@ -43,6 +45,7 @@
     timestamp,
     glucoseValue,
     glucoseColor,
+    invalid = false,
     direction,
     previousGlucoseValue,
     dataSource,
@@ -90,7 +93,7 @@
 
   // Delta from previous reading
   const delta = $derived(
-    previousGlucoseValue != null ? glucoseValue - previousGlucoseValue : null,
+    previousGlucoseValue != null && !invalid ? glucoseValue - previousGlucoseValue : null,
   );
 
   // Format basal rate with origin context
@@ -108,13 +111,19 @@
   <Dialog.Content class="max-w-lg max-h-[85vh] overflow-y-auto print:hidden">
     <Dialog.Header>
       <Dialog.Title class="flex items-center gap-3">
-        <span class="text-3xl font-bold text-(--glucose-color)" style:--glucose-color={glucoseColor}>
-          {bg(glucoseValue, glucoseUnits)}
-        </span>
-        <span class="text-sm text-muted-foreground">{bgLabel(glucoseUnits)}</span>
-        <Badge variant="outline" class={rangeBadgeClass}>
-          {rangeStatus}
-        </Badge>
+        {#if invalid}
+          <span class="text-3xl font-bold text-muted-foreground">{bg(glucoseValue, glucoseUnits)}</span>
+          <span class="text-sm text-muted-foreground">{bgLabel(glucoseUnits)}</span>
+          <Badge variant="outline">Sensor error</Badge>
+        {:else}
+          <span class="text-3xl font-bold text-(--glucose-color)" style:--glucose-color={glucoseColor}>
+            {bg(glucoseValue, glucoseUnits)}
+          </span>
+          <span class="text-sm text-muted-foreground">{bgLabel(glucoseUnits)}</span>
+          <Badge variant="outline" class={rangeBadgeClass}>
+            {rangeStatus}
+          </Badge>
+        {/if}
         {#if direction}
           <span class="text-muted-foreground text-sm">{direction}</span>
         {/if}

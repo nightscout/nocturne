@@ -424,6 +424,7 @@
       timestamp={inspection.timestamp}
       glucoseValue={inspection.glucosePoint.sgv}
       glucoseColor={inspection.glucosePoint.color}
+      invalid={inspection.glucosePoint.invalid}
       previousGlucoseValue={inspection.context.previousGlucoseValue}
       dataSource={inspection.context.dataSource}
       glucoseData={engine.glucoseData}
@@ -491,7 +492,7 @@
       iob={inspection.context.iob}
       noInsulinActionTime={inspection.context.noInsulinActionTime}
       cob={inspection.context.cob}
-      glucoseValue={inspection.glucosePoint.sgv}
+      glucoseValue={inspection.glucosePoint.invalid ? undefined : inspection.glucosePoint.sgv}
       glucoseData={engine.glucoseData}
       highThreshold={engine.thresholds.high}
       lowThreshold={engine.thresholds.low}
