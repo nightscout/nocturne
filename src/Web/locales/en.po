@@ -58965,3 +58965,7 @@ msgstr "Trio did not report a sensor problem in this period. Your access does no
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "The uploader sends the state of the sensor with each reading. Only some uploaders can send this state. The sensor manufacturer's apps and the cloud connectors do not send it. An episode has at least two invalid readings close together. An uncertain reading still counts in your statistics."
 msgstr "The uploader sends the state of the sensor with each reading. Only some uploaders can send this state. The sensor manufacturer's apps and the cloud connectors do not send it. An episode has at least two invalid readings close together. An uncertain reading still counts in your statistics."
+
+#: src/lib/components/reports/custom/workspace/GivenChartAdvanced.svelte
+msgid "Choose a fact to show its goals."
+msgstr "Choose a fact to show its goals."
