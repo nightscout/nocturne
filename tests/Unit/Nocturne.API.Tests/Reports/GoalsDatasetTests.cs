@@ -61,13 +61,15 @@ public class GoalsDatasetTests
     private static IReadOnlyList<(string Path, string Message)> Errors(string json) =>
         [.. RecordDatasetTests.Validator.Validate(JsonDocument.Parse(json).RootElement).Errors.Select(e => (e.Path, e.Message))];
 
-    private static string StepsSpec(string dataset = """{ "name": "goals" }""", string bindings = "null", int hours = 2160, string? range = null) => $$"""
+    private const string TimeInRangeGoals = """{ "name": "goals", "fact": { "dataset": "glucose_statistics", "field": "timeInRangePercent" } }""";
+
+    private static string StepsSpec(string dataset = TimeInRangeGoals, string bindings = "null", int hours = 2160, string? range = null) => $$"""
         { "version": 1, "range": {{range ?? "{ \"hours\": " + hours + " }"}}, "panels": [
           { "kind": "chart", "tracks": [ { "layers": [ { "dataset": {{dataset}}, "mark": "steps", "bindings": {{bindings}} } ] } ] } ] }
         """;
 
     private static async Task<ReportLayerResult> StepsAsync(
-        RecordDatasetTests.Harness harness, string dataset = """{ "name": "goals" }""", bool clamped = false, bool useMmol = false,
+        RecordDatasetTests.Harness harness, string dataset = TimeInRangeGoals, bool clamped = false, bool useMmol = false,
         params string[] scopes)
     {
         var (runner, context, _) = clamped ? harness.ArrangeClamped(scopes.Length == 0 ? Full : scopes) : harness.Arrange(scopes.Length == 0 ? Full : scopes);
@@ -96,11 +98,12 @@ public class GoalsDatasetTests
         var steps = goals.Marks[0];
         steps.DefaultBindings.Start.Should().Be("start");
         steps.DefaultBindings.End.Should().Be("end");
-        steps.DefaultBindings.Y.Should().Equal("timeInRangePercent");
+        steps.DefaultBindings.Y.Should().BeNull("no fact is chosen, so no fact's values are the goals' values");
         steps.DefaultBindings.Reached.Should().Be("reached");
         steps.Bindings.Select(b => (b.Key, b.Required)).Should().Equal(("start", true), ("end", true), ("y", true), ("reached", false));
         steps.Bindings.Single(b => b.Key == "y").Fields.Should().Contain(["timeInRangePercent", "mean", "cv"]).And.NotContain(["start", "comparison"]);
         goals.Marks[1].DefaultBindings.X.Should().Be("due");
+        goals.Marks[1].DefaultBindings.Y.Should().BeNull();
         goals.Fields.Single(f => f.Name == "mean").Unit.Should().Be("mg/dL");
         goals.Fields.Single(f => f.Name == "timeInRangePercent").Permitted.Should().BeTrue();
         goals.Permitted.Should().BeTrue();
@@ -125,7 +128,10 @@ public class GoalsDatasetTests
 
         dataset.DefaultBindings(ReportMark.Steps, new GoalsParameters { Fact = new GoalFactParameter { Dataset = "glucose_statistics", Field = "cv" } })!
             .Y.Should().Equal("cv");
-        dataset.DefaultBindings(ReportMark.Points)!.Y.Should().Equal("timeInRangePercent");
+        dataset.DefaultBindings(ReportMark.Points, new GoalsParameters { Fact = new GoalFactParameter { Dataset = "glucose_statistics", Field = "mean" } })!
+            .Y.Should().Equal("mean");
+        dataset.DefaultBindings(ReportMark.Steps)!.Y.Should().BeNull();
+        dataset.DefaultBindings(ReportMark.Points)!.Y.Should().BeNull();
         dataset.DefaultBindings(ReportMark.Line).Should().BeNull();
     }
 
@@ -141,6 +147,28 @@ public class GoalsDatasetTests
     public void A_goal_selection_that_names_no_goal_is_refused_at_the_parameter(string dataset, string path, string message)
     {
         Errors(StepsSpec(dataset)).Should().Contain(e => e.Path.EndsWith(path, StringComparison.Ordinal) && e.Message.Contains(message));
+    }
+
+    [Theory]
+    [InlineData("steps")]
+    [InlineData("points")]
+    public void A_goals_layer_with_neither_a_fact_nor_a_y_is_refused(string mark)
+    {
+        var spec = $$"""
+            { "version": 1, "range": { "hours": 2160 }, "panels": [
+              { "kind": "chart", "tracks": [ { "layers": [ { "dataset": { "name": "goals" }, "mark": "{{mark}}" } ] } ] } ] }
+            """;
+
+        Errors(spec).Should().Contain(e => e.Path.EndsWith("dataset.fact", StringComparison.Ordinal)
+            && e.Message == "Send the fact whose goals the layer draws, or send the field to draw in 'y'.");
+    }
+
+    [Theory]
+    [InlineData("""{ "name": "goals", "fact": { "dataset": "glucose_statistics", "field": "cv" } }""", "null")]
+    [InlineData("""{ "name": "goals" }""", """{ "y": ["cv"] }""")]
+    public void A_goals_layer_with_a_fact_or_a_y_is_accepted(string dataset, string bindings)
+    {
+        Errors(StepsSpec(dataset, bindings)).Should().BeEmpty();
     }
 
     [Theory]
@@ -184,7 +212,7 @@ public class GoalsDatasetTests
     }
 
     [Fact]
-    public void A_steps_layer_draws_the_first_fact_by_default_on_its_unit()
+    public void A_steps_layer_draws_its_fact_by_default_on_its_unit()
     {
         var layer = Spec(StepsSpec()).Panels[0].Tracks![0].Layers[0];
 
@@ -420,7 +448,7 @@ public class GoalsDatasetTests
         async Task<ReportLayerResult> Read(bool clamped)
         {
             var (runner, context, _) = clamped ? harness.ArrangeClamped(Full) : harness.Arrange(Full);
-            var result = await runner.RunAsync(Spec(StepsSpec(bindings: Both, hours: 24)), context, CancellationToken.None);
+            var result = await runner.RunAsync(Spec(StepsSpec("""{ "name": "goals" }""", Both, hours: 24)), context, CancellationToken.None);
             return result.Panels.Single().Tracks!.Single().Layers.Single();
         }
 
@@ -577,9 +605,9 @@ public class GoalsDatasetTests
             GoalOf(value: 80, agreed: Now.AddDays(-4), due: new DateOnly(2026, 10, 30)));
         var (runner, context, _) = harness.Arrange(Full);
 
-        var layer = (await runner.RunAsync(Spec("""
+        var layer = (await runner.RunAsync(Spec($$"""
             { "version": 1, "range": { "hours": 240 }, "panels": [ { "kind": "chart", "tracks": [ { "layers": [
-              { "dataset": { "name": "goals" }, "mark": "points" } ] } ] } ] }
+              { "dataset": {{TimeInRangeGoals}}, "mark": "points" } ] } ] } ] }
             """), context, CancellationToken.None)).Panels[0].Tracks![0].Layers[0];
 
         layer.Bindings.X.Should().Be("due");

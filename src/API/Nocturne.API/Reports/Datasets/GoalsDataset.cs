@@ -110,35 +110,35 @@ internal sealed class GoalsDataset : ReportDataset<GoalsParameters>
 
     public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Steps, ReportMark.Points];
 
-    private static readonly string DefaultFact = FactFields.Values.First().Name;
-
     public override ReportLayerBindings? DefaultBindings(ReportMark mark) => DefaultBindings(mark, new GoalsParameters());
 
     /// <summary>
     /// Steps of the goals' values, reached steps marked; or the due dates as points. A layer that reads one fact draws
-    /// that fact's field, else the first fact's.
+    /// that fact's field. A layer with no fact has no y: no fact's values are the goals' values.
     /// </summary>
     public override ReportLayerBindings? DefaultBindings(ReportMark mark, GoalsParameters parameters)
     {
-        var y = parameters.Fact is { } fact && FactFields.TryGetValue((fact.Dataset, fact.Field), out var field)
-            ? field.Name
-            : DefaultFact;
+        string[]? y = parameters.Fact is { } fact && FactFields.TryGetValue((fact.Dataset, fact.Field), out var field)
+            ? [field.Name]
+            : null;
         return mark switch
         {
-            ReportMark.Steps => new ReportLayerBindings { Start = StartField, End = EndField, Y = [y], Reached = ReachedField },
-            ReportMark.Points => new ReportLayerBindings { X = DueField, Y = [y] },
+            ReportMark.Steps => new ReportLayerBindings { Start = StartField, End = EndField, Y = y, Reached = ReachedField },
+            ReportMark.Points => new ReportLayerBindings { X = DueField, Y = y },
             _ => null,
         };
     }
 
     /// <summary>
-    /// A layer of one goal draws the value of that goal's fact, which only <c>fact</c> or the layer's own <c>y</c> can name:
-    /// the spec is checked without reading the goals.
+    /// A layer draws the value of its goals' fact, which only <c>fact</c> or the layer's own <c>y</c> can name: the spec is
+    /// checked without reading the goals.
     /// </summary>
     public override IEnumerable<(string Field, string Message)> ValidateLayer(GoalsParameters parameters, ReportMark mark, IReadOnlySet<string> sentBindings)
     {
-        if (parameters.Goal is not null && parameters.Fact is null && !sentBindings.Contains("y"))
-            yield return ("fact", "Send the fact of the goal with its id, or send the field to draw in 'y'.");
+        if (parameters.Fact is null && !sentBindings.Contains("y"))
+            yield return ("fact", parameters.Goal is not null
+                ? "Send the fact of the goal with its id, or send the field to draw in 'y'."
+                : "Send the fact whose goals the layer draws, or send the field to draw in 'y'.");
     }
 
     /// <summary>A layer that reads one fact's goals holds the goals' values only under that fact's field.</summary>

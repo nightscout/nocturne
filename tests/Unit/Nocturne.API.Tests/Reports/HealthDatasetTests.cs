@@ -79,7 +79,7 @@ public class HealthDatasetTests
             .ReturnsAsync([
                 new StepCount { Timestamp = To.AddHours(-2).UtcDateTime, Metric = 300 },
                 new StepCount { Timestamp = To.AddHours(-2).AddMinutes(5).UtcDateTime, Metric = 200 },
-                new StepCount { Timestamp = To.AddHours(-1).UtcDateTime, Metric = 9000, Source = StepCount.PossibleRunningTotalFlag },
+                new StepCount { Timestamp = To.AddHours(-1).UtcDateTime, Metric = 9000, Source = StepCount.PossibleRunningTotalFlag, Type = StepCount.XDripStepsTotalType },
             ]);
 
         var output = await new StepsDataset().RunAsync(
@@ -131,7 +131,7 @@ public class HealthDatasetTests
                 new StepCount { Timestamp = To.AddDays(-3).AddHours(9).UtcDateTime, Metric = 1000 },
                 new StepCount { Timestamp = To.AddDays(-3).AddHours(18).UtcDateTime, Metric = 500 },
                 new StepCount { Timestamp = To.AddDays(-1).AddHours(12).UtcDateTime, Metric = 3000 },
-                new StepCount { Timestamp = To.AddDays(-1).AddHours(13).UtcDateTime, Metric = 9000, Source = StepCount.PossibleRunningTotalFlag },
+                new StepCount { Timestamp = To.AddDays(-1).AddHours(13).UtcDateTime, Metric = 9000, Source = StepCount.PossibleRunningTotalFlag, Type = StepCount.XDripStepsTotalType },
             ]);
 
         var output = await new StepsDataset().RunAsync(
