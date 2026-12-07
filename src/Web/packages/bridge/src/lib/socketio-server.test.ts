@@ -15,6 +15,7 @@ import SocketIOServer, {
 import { signHandshakeTicket, signOverviewTicket, type RealtimeGrant } from './handshake-ticket.js';
 import MessageTranslator from './message-translator.js';
 import { LEGACY_DELTA_WINDOW_MS } from './legacy-delta.js';
+import { socketDisconnected, socketEvent } from '../test-stubs/socket-events.js';
 
 const SECRET = 'test-instance-key-0123456789';
 const TENANT_ID = '0198a3c4-7e21-7b10-9d2f-5c6e7f809a1b';
@@ -39,32 +40,8 @@ function servingTenant(server: SocketIOServer): SocketIOServer {
   return server;
 }
 
-const SOCKET_EVENT_TIMEOUT_MS = 5000;
-
-/** Two handshakes, each given SOCKET_EVENT_TIMEOUT_MS; one takes under a second on a loaded machine. */
+/** Two handshakes, each given SOCKET_EVENT_TIMEOUT_MS, with room for a machine under load. */
 const HANDSHAKE_CASE_TIMEOUT_MS = 20_000;
-
-function socketEvent(client: ClientSocket, ...events: string[]): Promise<{ event: string; args: unknown[] }> {
-  return new Promise((resolve, reject) => {
-    const listeners = new Map<string, (...args: unknown[]) => void>();
-    const stopListening = () => {
-      clearTimeout(timer);
-      for (const [event, listener] of listeners) client.off(event, listener);
-    };
-    const timer = setTimeout(() => {
-      stopListening();
-      reject(new Error(`no ${events.join(' or ')} event within ${SOCKET_EVENT_TIMEOUT_MS} ms`));
-    }, SOCKET_EVENT_TIMEOUT_MS);
-    for (const event of events) {
-      const listener = (...args: unknown[]) => {
-        stopListening();
-        resolve({ event, args });
-      };
-      listeners.set(event, listener);
-      client.on(event, listener);
-    }
-  });
-}
 
 /** Why the server turned `client` away: the handshake error's message, else the event that ended it. */
 async function refusal(client: ClientSocket): Promise<string> {
@@ -797,7 +774,7 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     clients.push(client);
     const updates: unknown[] = [];
     client.on('dataUpdate', (payload: unknown) => updates.push(payload));
-    const disconnected = new Promise<void>((resolve) => client.once('disconnect', () => resolve()));
+    const disconnected = socketDisconnected(client);
     await socketEvent(client, 'connect_ack');
     const ack = vi.fn();
 
@@ -3059,7 +3036,7 @@ describe('SocketIOServer /overview namespace', () => {
       const client = open(port, '/overview', overviewTicket([TENANT_ID]));
       await connected(client);
       client.on('realtime_ticket', (ack: (reply: unknown) => void) => ack({ token: null, denied: true }));
-      const closed = new Promise<void>((resolve) => client.once('disconnect', () => resolve()));
+      const closed = socketDisconnected(client);
 
       const [socket] = server.getIO()!.of('/overview').sockets.values();
       await server.readmit(socket);
@@ -3077,7 +3054,7 @@ describe('SocketIOServer /overview namespace', () => {
       await connected(client);
       client.on('realtime_ticket', (ack: (reply: unknown) => void) =>
         ack({ token: signHandshakeTicket(SECRET, 'nocturne.run', TENANT_ID, grant(true)) }));
-      const closed = new Promise<void>((resolve) => client.once('disconnect', () => resolve()));
+      const closed = socketDisconnected(client);
 
       const [socket] = server.getIO()!.of('/overview').sockets.values();
       await server.readmit(socket);
@@ -3129,7 +3106,7 @@ describe('SocketIOServer /overview namespace', () => {
         tenantIds: [TENANT_ID],
       });
       client.on('realtime_ticket', (ack: (reply: unknown) => void) => ack({ token: otherSubject }));
-      const closed = new Promise<void>((resolve) => client.once('disconnect', () => resolve()));
+      const closed = socketDisconnected(client);
 
       const [socket] = server.getIO()!.of('/overview').sockets.values();
       await server.readmit(socket);

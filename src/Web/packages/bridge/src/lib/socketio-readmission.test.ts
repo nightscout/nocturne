@@ -7,6 +7,7 @@ import SocketIOServer, {
   UNANSWERED_COLLECTION_RETRY_MS,
 } from './socketio-server.js';
 import { signHandshakeTicket, type RealtimeGrant } from './handshake-ticket.js';
+import { socketDisconnected, socketEvent } from '../test-stubs/socket-events.js';
 
 const SECRET = 'test-instance-key-0123456789';
 const TENANT_ID = '0198a3c4-7e21-7b10-9d2f-5c6e7f809a1b';
@@ -348,7 +349,7 @@ describe('SocketIOServer re-admission of a browser socket admitted on a ticket',
     });
     clients.push(client);
     client.on('realtime_ticket', (ack: (reply: TicketReply) => void) => ack(answer()));
-    await new Promise<void>((resolve) => client.once('connect_ack', () => resolve()));
+    await socketEvent(client, 'connect_ack');
     return client;
   }
 
@@ -416,7 +417,7 @@ describe('SocketIOServer re-admission of a browser socket admitted on a ticket',
     const { server, port } = await listening();
     const client = await browser(port, grant({ categories: ['entries'] }), answer);
     const socket = serverSocket(server, client);
-    const disconnected = new Promise<string>((resolve) => client.once('disconnect', resolve));
+    const disconnected = socketDisconnected(client);
 
     await server.readmit(socket);
 
@@ -432,7 +433,7 @@ describe('SocketIOServer re-admission of a browser socket admitted on a ticket',
       denied: false,
     }));
     const socket = serverSocket(server, client);
-    const disconnected = new Promise<string>((resolve) => client.once('disconnect', resolve));
+    const disconnected = socketDisconnected(client);
     let current = TENANT_ID;
     server.holdsTenantNow = (_slug, id) => id === current;
     server.isCurrentTenant = async (_slug, id) => {
@@ -459,7 +460,7 @@ describe('SocketIOServer re-admission of a browser socket admitted on a ticket',
     expect(socket.connected).toBe(true);
     expect([...socket.rooms].sort()).toEqual(rooms);
 
-    const disconnected = new Promise<string>((resolve) => client.once('disconnect', resolve));
+    const disconnected = socketDisconnected(client);
     socket.data.ticketGraceUntil = Date.now() - 1;
     await server.readmit(socket);
 
