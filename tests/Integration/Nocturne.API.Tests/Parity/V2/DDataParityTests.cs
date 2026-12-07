@@ -1,4 +1,3 @@
-using System.Net.Http.Json;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Models;
 using Xunit;
@@ -27,26 +26,6 @@ public class DDataParityTests : ParityTestBase
             .WithIgnoredFields("lastUpdated", "serverTime", "serverTimeEpoch", "now")
             .WithPresenceOnlyFields("dataSize", "indexSize");
     }
-
-    #region Helper Methods
-
-    private async Task SeedProfileForTestAsync()
-    {
-        var profile = TestDataFactory.CreateProfile();
-        var nsProfile = new
-        {
-            defaultProfile = profile.DefaultProfile,
-            startDate = profile.StartDate,
-            mills = profile.Mills,
-            units = profile.Units,
-            store = profile.Store
-        };
-
-        await NightscoutClient.PostAsJsonAsync("/api/v1/profile", nsProfile);
-        await NocturneClient.PostAsJsonAsync("/api/v1/profile", profile);
-    }
-
-    #endregion
 
     #region GET /api/v2/ddata
 
