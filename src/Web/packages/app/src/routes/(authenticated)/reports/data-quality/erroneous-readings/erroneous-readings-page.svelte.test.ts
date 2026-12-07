@@ -17,9 +17,10 @@ vi.mock("#lib/hooks/date-params.svelte.js", () => ({
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
   contextResource: () => resource,
 }));
-// The dashboard chart needs the realtime store and the chart-data endpoint; it has its own tests.
+// The dashboard chart needs the realtime store and the chart-data endpoint; it has its own tests. The stub
+// draws the card's key, so a drawn chart shows its "Finger stick" item.
 vi.mock("#lib/components/reports/ReportGlucoseChart.svelte", async () => ({
-  default: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
+  default: (await import("#lib/test-stubs/ChartKey.test-stub.svelte")).default,
 }));
 
 import ErroneousReadingsPage from "./+page.svelte";
@@ -104,7 +105,7 @@ describe("erroneous readings page", () => {
     await expect.element(page.getByText("1 episode · 18 invalid readings · 1 on its own")).toBeVisible();
     await expect.element(page.getByText("200–260", { exact: true })).toBeVisible();
     await expect.element(page.getByText("45–88", { exact: true })).toBeVisible();
-    await expect.element(page.getByText("Sensor error, not counted").first()).toBeVisible();
+    await expect.element(page.getByText("Finger stick", { exact: true }).first()).toBeVisible();
   });
 
   it("draws one day's chart at a time, the newest first", async () => {
@@ -112,7 +113,7 @@ describe("erroneous readings page", () => {
 
     render(ErroneousReadingsPage);
 
-    const legend = page.getByText("Sensor error, not counted");
+    const legend = page.getByText("Finger stick", { exact: true });
     const showChart = page.getByRole("button", { name: "Show chart" });
     await expect.element(legend.first()).toBeVisible();
     await expect.element(legend.nth(1)).not.toBeInTheDocument();
@@ -131,7 +132,7 @@ describe("erroneous readings page", () => {
     try {
       render(ErroneousReadingsPage);
 
-      const legend = page.getByText("Sensor error, not counted");
+      const legend = page.getByText("Finger stick", { exact: true });
       await expect.element(legend.nth(1)).toBeVisible();
       await expect.element(page.getByRole("button", { name: "Show chart" })).not.toBeInTheDocument();
     } finally {

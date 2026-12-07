@@ -619,7 +619,7 @@ export function createChartDataView(
   const findNearbyCarbs = (time: Date) => nearestTo(carbMarkers, time);
   const findNearbyBgCheck = (time: Date) => nearestTo(bgCheckMarkers, time);
   const findNearbyInvalidGlucose = (time: Date) => nearestTo(invalidGlucoseData, time);
-  const isInvalidReading = (point: GlucosePoint) => invalidGlucoseData.includes(point);
+  const isInvalidReading = (point: GlucosePoint) => invalidGlucoseData.some((reading) => reading === point);
   const findNearbyDeviceEvent = (time: Date) =>
     nearestTo(deviceEventMarkers, time);
 

@@ -15,7 +15,7 @@
     ThresholdRules,
     type LegendState,
   } from "@nocturne/charts";
-  import { glucoseChartLabels } from "#lib/components/dashboard/glucose-chart/chart-labels.svelte";
+  import { glucoseChartLabels } from "#lib/components/dashboard/glucose-chart/chart-labels.svelte.js";
   import { openDayInReview } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
   import { cn } from "#lib/utils/index.js";
 
