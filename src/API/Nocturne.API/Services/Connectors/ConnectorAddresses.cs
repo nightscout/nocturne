@@ -144,6 +144,9 @@ public sealed class ConnectorAddresses
             .ToList();
     }
 
+    /// <summary>Whether <paramref name="key"/> is an address the schema lists as required.</summary>
+    public bool IsRequired(string key) => _addresses.Any(address => address.Key == key && address.Required);
+
     private static bool Keeps(JsonObject proposed, string key, bool required) =>
         !proposed.TryGetPropertyValue(key, out var sent) || (required && IsBlank(sent));
 

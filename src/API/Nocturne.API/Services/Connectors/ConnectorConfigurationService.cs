@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using Nocturne.API.Hubs;
+using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -119,14 +120,15 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
         ConnectorAddressStore.Reveal(_encryptionService, entity.ConfigurationJson, entity.EncryptedAddressesJson, out _);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<string>> GetUnreadableAddressesAsync(string connectorName, CancellationToken ct = default)
+    public async Task<IReadOnlyList<UnreadableAddress>> GetUnreadableAddressesAsync(string connectorName, CancellationToken ct = default)
     {
         if (await _configurations.FindAsync(connectorName, ct) is not { } entity)
             return [];
 
         using var _ = ConnectorAddressStore.Reveal(
             _encryptionService, entity.ConfigurationJson, entity.EncryptedAddressesJson, out var unreadable);
-        return unreadable;
+        var ciphertexts = SecretMap.Parse(entity.EncryptedAddressesJson);
+        return unreadable.Select(key => new UnreadableAddress(key, ciphertexts[key])).ToList();
     }
 
     /// <summary>
@@ -173,13 +175,14 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
         string connectorName,
         JsonDocument configuration,
         string? modifiedBy = null,
+        IReadOnlyCollection<UnreadableAddress>? carried = null,
         CancellationToken ct = default)
     {
         await EnsureNotDemoSubjectAsync(connectorName, ct);
 
         var canonicalName = ConnectorNames.Canonical(connectorName);
         var (configJson, encryptedAddressesJson) =
-            ConnectorAddressStore.Seal(_encryptionService, ConnectorAddresses.Of(canonicalName), configuration);
+            ConnectorAddressStore.Seal(_encryptionService, ConnectorAddresses.Of(canonicalName), configuration, carried);
 
         var entity = await _configurations.SaveConfigurationAsync(
             canonicalName, configJson, encryptedAddressesJson, modifiedBy, ct);

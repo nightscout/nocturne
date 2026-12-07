@@ -83,7 +83,7 @@ public sealed class GoogleHealthService(
         configuration["syncSleep"] = options.DataTypes.Contains("sleep", StringComparer.Ordinal);
         using var document = JsonDocument.Parse(configuration.ToJsonString(Json));
         await connectorConfigurations.SaveConfigurationAsync(
-            GoogleHealthConnectorService.ConnectorName, document, subject.ToString(), ct);
+            GoogleHealthConnectorService.ConnectorName, document, subject.ToString(), ct: ct);
         await connectorConfigurations.SetActiveAsync(
             GoogleHealthConnectorService.ConnectorName, true, subject.ToString(), ct);
     }
