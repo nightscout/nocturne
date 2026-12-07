@@ -18,9 +18,9 @@ export function tempBasalRateText(value: number): string {
   return `${value.toFixed(2)} U/h`;
 }
 
-export function daysText(value: number): string {
+export function daysText(value: number, digits = 1): string {
   // @wc-include
-  return `${value.toFixed(1)}d`;
+  return `${value.toFixed(digits)}d`;
 }
 
 export function hoursText(value: number): string {

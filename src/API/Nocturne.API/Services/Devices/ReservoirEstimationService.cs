@@ -1,5 +1,6 @@
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -61,8 +62,8 @@ public interface IReservoirEstimationService
 /// </para>
 /// <para>
 /// The most basal that could have run in the uncounted time bounds the level from below
-/// (<see cref="ReservoirEstimate.Floor"/>): the maximum basal rate in the newest Loop settings, else the highest temp basal
-/// rate of the last <see cref="HighestRateWindow"/>.
+/// (<see cref="ReservoirEstimate.Floor"/>): the maximum basal rate in Loop's settings in force at the estimate's time
+/// (<see cref="LoopMaximumBasalRate.AtAsync"/>), else the highest temp basal rate of the last <see cref="HighestRateWindow"/>.
 /// </para>
 /// </remarks>
 internal sealed class ReservoirEstimationService(
@@ -71,6 +72,7 @@ internal sealed class ReservoirEstimationService(
     ITempBasalRepository tempBasals,
     InsulinDeliveryReader insulinDelivery,
     TimeProvider timeProvider,
+    IActiveProfileResolver activeProfiles,
     ITherapySettingsRepository therapySettings,
     ILogger<ReservoirEstimationService> logger) : IReservoirEstimationService
 {
@@ -156,11 +158,11 @@ internal sealed class ReservoirEstimationService(
 
     private static decimal RoundToTenth(decimal value, Func<decimal, decimal> toWhole) => toWhole(value * 10m) / 10m;
 
-    /// <summary>The most a pump can run in an hour: Loop's maximum basal rate setting where the newest settings record one,
-    /// else the highest temp basal rate over <see cref="HighestRateWindow"/>. Null when neither is known.</summary>
+    /// <summary>The most a pump can run in an hour: Loop's maximum basal rate setting in force at <paramref name="now"/> where
+    /// it records one, else the highest temp basal rate over <see cref="HighestRateWindow"/>. Null when neither is known.</summary>
     private async Task<decimal?> MostBasalPerHourAsync(DateTime now, CancellationToken ct)
     {
-        var setting = (await therapySettings.GetNewestDocumentRowAsync(ct))?.LoopSettings?.MaximumBasalRatePerHour;
+        var setting = await LoopMaximumBasalRate.AtAsync(activeProfiles, therapySettings, now, ct);
         if (setting is > 0)
             return setting.Value.ToDecimal();
 

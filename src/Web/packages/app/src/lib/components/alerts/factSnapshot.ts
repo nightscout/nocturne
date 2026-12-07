@@ -124,7 +124,7 @@ export function leafFactBinding(node: ConditionNode): LeafFactBinding | null {
       if (!metric) return null;
       return {
         factKey: `transmitter_${metric}`,
-        format: (v) => (metric === "days" ? daysText(v) : `${Math.round(v)}`),
+        format: (v) => (metric === "days" ? daysText(v, 0) : `${Math.round(v)}`),
       };
     }
     case "temp_basal":

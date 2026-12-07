@@ -27,12 +27,16 @@ public class ReservoirEstimationServiceTests
     private readonly Mock<IBasalSegmentService> _basalSegments = new();
     private readonly Mock<IStateSpanRepository> _stateSpans = MockStateSpans.Empty();
     private readonly Mock<ITherapySettingsRepository> _therapySettings = new();
+    private readonly Mock<IActiveProfileResolver> _activeProfiles = new();
     // Moq cannot proxy ILogger<ReservoirEstimationService>: the generic argument is internal.
     private readonly ListLogger<ReservoirEstimationService> _logger = new();
     private readonly ReservoirEstimationService _sut;
 
     public ReservoirEstimationServiceTests()
     {
+        _activeProfiles
+            .Setup(p => p.GetProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("Default");
         SetupSnapshots();
         SetupBoluses();
         SetupTempBasals();
@@ -43,7 +47,7 @@ public class ReservoirEstimationServiceTests
             Mock.Of<IStatisticsService>(), TimeProvider.System);
         _sut = new ReservoirEstimationService(
             _pumpSnapshots.Object, _boluses.Object, _tempBasals.Object, insulinDelivery,
-            new FakeTimeProvider(new DateTimeOffset(Now)), _therapySettings.Object, _logger);
+            new FakeTimeProvider(new DateTimeOffset(Now)), _activeProfiles.Object, _therapySettings.Object, _logger);
     }
 
     [Fact]
@@ -455,6 +459,44 @@ public class ReservoirEstimationServiceTests
     }
 
     [Fact]
+    public async Task UpperBound_FloorUsesTheMaxBasalSettingInForceAtTheAsOfTime()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
+        SetupMaxBasalSettings(at => at >= Now.AddHours(-1) ? 2.0 : 1.0);
+
+        var now = await _sut.GetEstimateAsync(null);
+        var fiveHoursAgo = await _sut.GetEstimateAsync(Now.AddHours(-5));
+
+        // 10 h uncounted at 2 U/hr, and 5 h at 1 U/hr
+        now!.Floor.Should().Be(80m);
+        fiveHoursAgo!.Floor.Should().Be(95m);
+    }
+
+    [Fact]
+    public async Task UpperBound_AMaxBasalSettingOfZeroGivesNoFloor()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
+        SetupMaxBasalSetting(0);
+
+        var estimate = await _sut.GetEstimateAsync(null);
+
+        estimate!.IsUpperBound.Should().BeTrue();
+        estimate.Floor.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task UpperBound_AWeekOfZeroTempBasalsGivesNoFloor()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
+        SetupTempBasals(MakeTempBasal(rate: 0, start: Now.AddHours(-10), end: Now.AddHours(-1)));
+
+        var estimate = await _sut.GetEstimateAsync(null);
+
+        estimate!.IsUpperBound.Should().BeTrue();
+        estimate.Floor.Should().BeNull();
+    }
+
+    [Fact]
     public async Task AnExactEstimate_HasNoFloor()
     {
         SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
@@ -466,12 +508,14 @@ public class ReservoirEstimationServiceTests
         estimate.Should().Be(new ReservoirEstimate(90m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false, Floor: null));
     }
 
-    private void SetupMaxBasalSetting(double unitsPerHour) =>
+    private void SetupMaxBasalSetting(double unitsPerHour) => SetupMaxBasalSettings(_ => unitsPerHour);
+
+    private void SetupMaxBasalSettings(Func<DateTime, double> inForceAt) =>
         _therapySettings
-            .Setup(r => r.GetNewestDocumentRowAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TherapySettings
+            .Setup(r => r.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, DateTime at, CancellationToken _) => new TherapySettings
             {
-                LoopSettings = new LoopProfileSettings { MaximumBasalRatePerHour = unitsPerHour },
+                LoopSettings = new LoopProfileSettings { MaximumBasalRatePerHour = inForceAt(at) },
             });
 
     private static long Mills(DateTime at) => new DateTimeOffset(at, TimeSpan.Zero).ToUnixTimeMilliseconds();

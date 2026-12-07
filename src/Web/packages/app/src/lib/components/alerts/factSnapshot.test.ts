@@ -73,4 +73,15 @@ describe("leafFactBinding unit suffixes", () => {
   it("shows hours of a day or more as days", () => {
     expect(format("site_age")(36)).toBe("1.5d");
   });
+
+  it("shows transmitter days as whole days", () => {
+    const transmitter = (metric: string) =>
+      leafFactBinding({
+        type: "transmitter_battery",
+        transmitter_battery: { metric, operator: "<", value: 10 },
+      } as ConditionNode)!;
+    expect(transmitter("days").format(45.4)).toBe("45d");
+    expect(transmitter("days").factKey).toBe("transmitter_days");
+    expect(transmitter("voltage_a").format(45.4)).toBe("45");
+  });
 });

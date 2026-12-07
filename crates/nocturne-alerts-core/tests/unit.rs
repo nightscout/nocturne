@@ -3076,7 +3076,9 @@ fn every_amount_agrees(operator: &str, limit: i32, from: i32, to: i32) -> Option
         _ => amount == limit,
     };
     let first = answer(from);
-    (from..=to).all(|amount| answer(amount) == first).then_some(first)
+    (from..=to)
+        .all(|amount| answer(amount) == first)
+        .then_some(first)
 }
 
 fn truth_of(decided: Option<bool>) -> Truth {
@@ -3122,9 +3124,8 @@ fn an_upper_bound_reservoir_is_decided_only_where_every_amount_in_its_range_agre
 /// leaves the rule unknown.
 #[test]
 fn a_floor_at_the_line_decides_a_low_reservoir_rule_false() {
-    let truth = |floor: &str| {
-        reservoir_truth("<", 20, &reservoir_ctx("25", Some(floor), false, true)).0
-    };
+    let truth =
+        |floor: &str| reservoir_truth("<", 20, &reservoir_ctx("25", Some(floor), false, true)).0;
     assert_eq!(truth("20"), False);
     assert_eq!(truth("19.9"), Unknown);
     assert_eq!(
@@ -3143,7 +3144,8 @@ fn an_exact_reservoir_compares_and_a_lower_bound_outranks_an_upper_bound() {
     assert_eq!(truth("20", None, false, false), False);
     assert_eq!(truth("19", None, false, false), True);
     assert_eq!(truth("19", None, true, true), Unknown);
-    assert_eq!(truth("25", Some("21"), true, true), False);
-    assert_eq!(truth("25", Some("21"), false, false), False);
+    assert_eq!(truth("25", Some("15"), true, true), False);
+    assert_eq!(truth("25", Some("15"), false, false), False);
     assert_eq!(truth("19", Some("5"), false, false), True);
+    assert_eq!(truth("19", Some("15"), false, false), True);
 }
