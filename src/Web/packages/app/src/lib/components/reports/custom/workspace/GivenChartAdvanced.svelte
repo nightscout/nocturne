@@ -95,7 +95,9 @@
         <li class="space-y-2 py-3" data-given-layer={layer.id}>
           <p class="truncate text-sm font-medium">{layer.name}</p>
           {#if layer.needsFact}
-            <p class="text-xs text-muted-foreground">Choose a fact to show its goals.</p>
+            <p class="text-xs text-muted-foreground">
+              Choose a fact to show its goals.
+            </p>
           {/if}
           <div class="space-y-1">
             <Label for="{id}-name-{i}" variant="option">Name in the legend</Label>

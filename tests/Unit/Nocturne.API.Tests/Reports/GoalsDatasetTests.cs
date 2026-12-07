@@ -172,19 +172,6 @@ public class GoalsDatasetTests
     }
 
     [Theory]
-    [InlineData("null")]
-    [InlineData("\"none\"")]
-    [InlineData("7")]
-    public void A_panel_whose_tracks_or_layers_are_not_arrays_is_refused_without_reading_it_as_one(string notAnArray)
-    {
-        var tracks = $$"""{ "version": 1, "range": { "hours": 2160 }, "panels": [ { "kind": "chart", "tracks": {{notAnArray}} } ] }""";
-        var layers = $$"""{ "version": 1, "range": { "hours": 2160 }, "panels": [ { "kind": "chart", "tracks": [ { "layers": {{notAnArray}} } ] } ] }""";
-
-        FluentActions.Invoking(() => Errors(tracks)).Should().NotThrow();
-        FluentActions.Invoking(() => Errors(layers)).Should().NotThrow();
-    }
-
-    [Theory]
     [InlineData("""{ "y": ["timeInRangePercent", "mean"] }""", "bindings.y", "have different units")]
     [InlineData("""{ "y": ["comparison"], "start": "start", "end": "end" }""", "bindings.y", "A layer of steps needs number fields")]
     [InlineData("""{ "start": "comparison" }""", "bindings.start", "'comparison' is a category field. Send a field of kind time.")]

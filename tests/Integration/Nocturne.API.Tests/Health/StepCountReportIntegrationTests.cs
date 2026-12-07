@@ -1,4 +1,3 @@
-using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
 using Nocturne.API.Tests.Integration.Infrastructure;
@@ -16,7 +15,7 @@ namespace Nocturne.API.Tests.Integration.Health;
 public class StepCountReportIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
 {
-    private const int AppleHealthDevice = 585775070;
+    private const int DeviceNumberWithBit2 = 585775070;
 
     [Fact]
     public async Task A_v4_step_count_with_a_device_number_for_source_is_counted_in_the_actogram()
@@ -28,7 +27,7 @@ public class StepCountReportIntegrationTests(ApiIntegrationTestFixture fixture, 
             {
                 timestamp = day.AddHours(9),
                 metric = 4200,
-                source = AppleHealthDevice,
+                source = DeviceNumberWithBit2,
                 device = "Apple Health",
                 dataSource = "HealthAutoExport",
             },

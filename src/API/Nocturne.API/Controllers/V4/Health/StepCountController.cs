@@ -110,8 +110,8 @@ public class StepCountController(IStepCountService stepCountService)
     /// Create one or more step count records.
     /// </summary>
     /// <remarks>
-    /// <c>source</c> is an opaque device number, stored as sent. Its bits are not flags, so any value counts in
-    /// step reports.
+    /// <c>source</c> is an opaque device number, stored as sent. Its bits are not read as flags except on an
+    /// xDrip <c>steps-total</c> record.
     /// </remarks>
     [HttpPost]
     [RequireScope(Scope.StepCountReadWrite)]

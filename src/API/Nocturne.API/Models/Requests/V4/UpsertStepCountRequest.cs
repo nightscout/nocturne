@@ -22,8 +22,8 @@ public class UpsertStepCountRequest
     public int Metric { get; set; }
 
     /// <summary>
-    /// An opaque device number, stored as sent. Its bits are not flags: a value such as 585775070 is
-    /// counted in step reports like any other.
+    /// An opaque device number, stored as sent, such as 585775070. Its bits are not read as flags except on
+    /// an xDrip <c>steps-total</c> record.
     /// </summary>
     public int Source { get; set; }
 

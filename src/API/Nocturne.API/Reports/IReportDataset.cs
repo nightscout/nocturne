@@ -358,6 +358,12 @@ internal interface IReportDataset
     /// </summary>
     IEnumerable<(string Field, string Message)> ValidateLayer(ReportDatasetParameters parameters, ReportMark mark, IReadOnlySet<string> sentBindings) => [];
 
+    /// <summary>
+    /// Whether <see cref="ValidateLayer"/> refuses a layer drawn as <paramref name="mark"/> that names no parameter and sends
+    /// no bindings.
+    /// </summary>
+    bool RefusesLayerWithoutParameters(ReportMark mark) => false;
+
     /// <summary>Errors in a chart layer's bindings that only the dataset knows of, by the binding they name.</summary>
     IEnumerable<(string Field, string Message)> ValidateBindings(ReportLayerBindings bindings) => [];
 

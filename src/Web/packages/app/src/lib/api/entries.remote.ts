@@ -44,7 +44,7 @@ export const getEntryByTreatmentId = query(
         const data = await fetch();
         if (data?.id) return { kind, data };
       } catch {
-        // 404 or other error — try the next type
+        // A 404 or other error means this type did not match, so try the next one.
       }
     }
 

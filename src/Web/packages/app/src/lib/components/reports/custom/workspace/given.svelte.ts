@@ -40,7 +40,10 @@ export interface GivenLayer {
   axis: string | null;
   /** Its own range in hours, or null for the chart's; undefined when its axis takes none. */
   rangeHours: number | null | undefined;
-  /** Whether it is a goals layer with no fact and no field of its own to draw, so it draws nothing. */
+  /**
+   * Whether it is a goals layer with no fact and no field of its own to draw,
+   * so it draws nothing.
+   */
   needsFact: boolean;
 }
 

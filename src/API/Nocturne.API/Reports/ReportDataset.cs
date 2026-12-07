@@ -80,6 +80,9 @@ internal abstract class ReportDataset<TParameters> : IReportDataset
     public virtual IEnumerable<(string Field, string Message)> ValidateLayer(
         TParameters parameters, ReportMark mark, IReadOnlySet<string> sentBindings) => [];
 
+    public bool RefusesLayerWithoutParameters(ReportMark mark) =>
+        ValidateLayer((TParameters)Activator.CreateInstance(typeof(TParameters))!, mark, new HashSet<string>()).Any();
+
     public virtual IEnumerable<(string Field, string Message)> ValidateBindings(ReportLayerBindings bindings) => [];
 
     public IEnumerable<(string Field, string Message)> ValidateBindings(ReportLayerBindings bindings, ReportDatasetParameters parameters) =>

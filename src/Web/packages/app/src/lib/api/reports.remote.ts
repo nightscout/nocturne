@@ -84,69 +84,6 @@ export const getDailyBasalBolusReport = query(DateRangeSchema, async (input) => 
   return getDailyBasalBolusRatios({ startDate, endDate });
 });
 
-/** Get sensor glucose readings for a date range */
-export const getEntries = query(DateRangeSchema.optional(), async (input) => {
-  const { locals } = getRequestEvent();
-  const { apiClient } = locals;
-  const { startDate, endDate } = await resolveReportRange(input);
-
-  const entries = await fetchAllGlucose(apiClient, startDate, endDate);
-
-  return {
-    entries,
-    dateRange: {
-      from: startDate,
-      to: endDate,
-    },
-  };
-});
-
-const PAGE_SIZE = 1000;
-const MAX_RECORDS = 50000;
-
-/** Every record a paged endpoint holds, stopping at {@link MAX_RECORDS}. */
-async function fetchAllPages<T>(
-  label: string,
-  fetchPage: (limit: number, offset: number) => Promise<{ data?: T[] }>
-): Promise<T[]> {
-  const all: T[] = [];
-  for (let offset = 0; offset < MAX_RECORDS; offset += PAGE_SIZE) {
-    const page = (await fetchPage(PAGE_SIZE, offset)).data ?? [];
-    all.push(...page);
-    if (page.length < PAGE_SIZE) return all;
-  }
-  console.warn(`${label} fetch reached safety limit of ${MAX_RECORDS} records`);
-  return all;
-}
-
-/** Get boluses and carb intakes for a date range with pagination support */
-export const getBolusesAndCarbs = query(
-  DateRangeSchema.optional(),
-  async (input) => {
-    const { locals } = getRequestEvent();
-    const { apiClient } = locals;
-    const { startDate, endDate } = await resolveReportRange(input);
-
-    const [boluses, carbIntakes] = await Promise.all([
-      fetchAllPages("Bolus", (limit, offset) =>
-        apiClient.bolus.getAll(startDate, endDate, limit, offset)
-      ),
-      fetchAllPages("CarbIntake", (limit, offset) =>
-        apiClient.carbIntake.getAll(startDate, endDate, limit, offset)
-      ),
-    ]);
-
-    return {
-      boluses,
-      carbIntakes,
-      dateRange: {
-        from: startDate,
-        to: endDate,
-      },
-    };
-  }
-);
-
 /**
  * How many sensor readings a date range holds. The pages show the count, not the readings: one
  * row and the total rather than every reading of the window.

@@ -55,7 +55,7 @@ public class StepCount : ProcessableDocumentBase
 
     /// <summary>
     /// An opaque device number on v4, stored as sent: a writer's value has no flag meaning here, so
-    /// Apple Health's <c>585775070</c> is one device, not a set of bits. The bits mean something only
+    /// a value such as <c>585775070</c> is one device, not a set of bits. The bits mean something only
     /// on an xDrip <c>steps-total</c> upload, where <see cref="PossibleRunningTotalFlag"/> marks a
     /// running counter that step totals and chart bubbles leave out.
     /// </summary>

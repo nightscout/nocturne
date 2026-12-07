@@ -5,7 +5,7 @@ namespace Nocturne.Core.Models.Tests;
 
 public class StepCountRunningTotalTests
 {
-    private const int AppleHealthDevice = 585775070;
+    private const int DeviceNumberWithBit2 = 585775070;
 
     private static StepCount Record(int source, string? type = null, string? syncIdentifier = null) => new()
     {
@@ -39,7 +39,7 @@ public class StepCountRunningTotalTests
     public void Bit_2_on_any_other_record_is_a_device_number_and_the_record_counts(string? type, string? syncIdentifier)
     {
         Record(StepCount.PossibleRunningTotalFlag, type, syncIdentifier).IsPossibleRunningTotal().Should().BeFalse();
-        Record(AppleHealthDevice, type, syncIdentifier).IsPossibleRunningTotal().Should().BeFalse();
+        Record(DeviceNumberWithBit2, type, syncIdentifier).IsPossibleRunningTotal().Should().BeFalse();
     }
 
     [Theory]
