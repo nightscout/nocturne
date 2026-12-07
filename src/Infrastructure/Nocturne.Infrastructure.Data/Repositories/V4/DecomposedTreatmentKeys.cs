@@ -218,10 +218,8 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                 .Select(row => (row.LegacyId, new StoredFingerprint(row.Fingerprint, OnSpan: false))));
         }
 
-        stored.AddRange((await TreatmentSpansFromSource(db, source, ids).AsNoTracking()
-                .Select(s => new { LegacyId = s.LegacyId!, s.UpstreamFingerprint })
-                .ToListAsync(ct))
-            .Select(span => (span.LegacyId, new StoredFingerprint(span.UpstreamFingerprint, OnSpan: true))));
+        stored.AddRange((await TreatmentSpans(db).FingerprintsFromSourceAsync(SourcedLegacyRows.Spans, source, ids, ct))
+            .Select(span => (span.LegacyId, new StoredFingerprint(span.Fingerprint, OnSpan: true))));
 
         return stored.GroupBy(r => r.LegacyId, StringComparer.Ordinal).ToDictionary(
             g => g.Key, IReadOnlyList<StoredFingerprint> (g) => [.. g.Select(r => r.Fingerprint)], StringComparer.Ordinal);
@@ -243,10 +241,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             await db.PlanForEachArrayAsync(ids.Length, ct);
             foreach (var table in DecomposedTreatmentTables.All)
                 await table.StampUnfingerprintedAsync(db, source, ids, values, ct);
-            await TreatmentSpansFromSource(db, source, ids)
-                .Where(s => s.UpstreamFingerprint == null)
-                .ExecuteUpdateAsync(u => u.SetProperty(
-                    s => s.UpstreamFingerprint, s => values[Array.IndexOf(ids, s.LegacyId!)]), ct);
+            await TreatmentSpans(db).StampUnfingerprintedAsync(SourcedLegacyRows.Spans, source, ids, values, ct);
             await transaction.CommitAsync(ct);
         });
     }
@@ -405,13 +400,14 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         return new HeldLegacyIds(blocks.Held, blocks.DeletedByUser);
     }
 
-    /// <summary>The live spans of <see cref="TreatmentSpanCategories"/> <paramref name="source"/> stored under <paramref name="legacyIds"/>.</summary>
-    private static IQueryable<StateSpanEntity> TreatmentSpansFromSource(
-        NocturneDbContext db, string source, string[] legacyIds)
+    /// <summary>
+    /// The live spans of <see cref="TreatmentSpanCategories"/> that no activity wrote
+    /// (<see cref="StateSpanOrigin.NotWrittenFromActivity"/>).
+    /// </summary>
+    private static IQueryable<StateSpanEntity> TreatmentSpans(NocturneDbContext db)
     {
         string[] categories = [.. TreatmentSpanCategories];
-        return db.StateSpans.Where(s => s.Source == source
-            && s.LegacyId != null && legacyIds.Contains(s.LegacyId) && categories.Contains(s.Category));
+        return db.StateSpans.Where(s => categories.Contains(s.Category)).Where(StateSpanOrigin.NotWrittenFromActivity);
     }
 
     private static IQueryable<StateSpanEntity> StateSpansFromSource(

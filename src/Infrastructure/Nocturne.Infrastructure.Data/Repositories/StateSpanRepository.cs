@@ -30,17 +30,10 @@ public class StateSpanRepository : IStateSpanRepository
     private readonly ILegacyReadCacheInvalidation? _legacyReads;
 
     /// <summary>
-    /// The stored <c>Category</c> values that represent v1 Activity records, as strings for
-    /// translation into SQL.
-    /// </summary>
-    private static readonly List<string> ActivityCategories =
-        ActivityStateSpanMapper.ActivityCategories.Select(c => c.ToString()).ToList();
-
-    /// <summary>
-    /// Every <see cref="StateSpanCategory"/> name outside <see cref="ActivityCategories"/>.
+    /// Every <see cref="StateSpanCategory"/> name outside <see cref="StateSpanOrigin.ActivityCategories"/>.
     /// </summary>
     private static readonly List<string> NonActivityCategories =
-        StateSpanMapper.CategoryNames.Except(ActivityCategories).ToList();
+        StateSpanMapper.CategoryNames.Except(StateSpanOrigin.ActivityCategories).ToList();
 
     /// <summary>
     /// Open spans per non-exclusive category that <see cref="GetByCategories"/> returns from
@@ -1338,8 +1331,8 @@ public class StateSpanRepository : IStateSpanRepository
     #region Activity Compatibility Methods
 
     /// <summary>The spans of an activity category that are activities, not an exercise written from a treatment.</summary>
-    private static IQueryable<StateSpanEntity> Activities(IQueryable<StateSpanEntity> spans) =>
-        spans.Where(s => ActivityCategories.Contains(s.Category)).Where(StateSpanOrigin.NotWrittenFromTreatment);
+    internal static IQueryable<StateSpanEntity> Activities(IQueryable<StateSpanEntity> spans) =>
+        spans.Where(StateSpanOrigin.WrittenFromActivity);
 
     /// <summary>
     /// Get state spans that represent Activity records (Exercise, Sleep, Illness, Travel categories)
@@ -1377,7 +1370,7 @@ public class StateSpanRepository : IStateSpanRepository
         string source,
         DateTime notAfter,
         CancellationToken cancellationToken = default
-    ) => GetLatestStartAsync(source, ActivityCategories, activities: true, notAfter, cancellationToken);
+    ) => GetLatestStartAsync(source, StateSpanOrigin.ActivityCategories, activities: true, notAfter, cancellationToken);
 
     /// <inheritdoc />
     public Task<DateTime?> GetLatestNonActivityTimestampAsync(

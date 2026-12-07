@@ -10,8 +10,16 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// </summary>
 [Table("heart_rates")]
 public class HeartRateEntity
-    : ITenantScoped, ISoftDeletable, ISyncDedupable, ISystemTimestamped, IOriginalIdentified, IObservationTimestamped, IWriterStamped
+    : ITenantScoped, ISoftDeletable, ISyncDedupable, ISystemTimestamped, IOriginalIdentified, IObservationTimestamped, IWriterStamped,
+        IUpstreamFingerprinted
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("upstream_fingerprint")]
+    public string? UpstreamFingerprint { get; set; }
+
+    string? IUpstreamFingerprinted.UpstreamKey => OriginalId;
+
     /// <summary>
     /// Identifier of the tenant this heart rate record belongs to
     /// </summary>

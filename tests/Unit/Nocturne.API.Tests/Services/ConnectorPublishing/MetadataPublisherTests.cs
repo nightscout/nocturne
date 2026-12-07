@@ -83,7 +83,7 @@ public class MetadataPublisherTests
             _mockSleepService.Object,
             _mockTenantOwnerResolver.Object,
             _tenantAccessor,
-            new ActivityDedupRepository(contexts),
+            new DecomposedActivityKeys(contexts),
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
             Mock.Of<IAuditContext>(),

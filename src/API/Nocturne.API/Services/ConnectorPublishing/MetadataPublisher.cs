@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.ProfileActivations;
+using Nocturne.API.Services.V4;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
@@ -17,6 +18,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.ConnectorPublishing;
 
@@ -39,7 +41,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     private readonly IHeartRateService _heartRateService;
     private readonly ISleepService _sleepService;
     private readonly ITenantOwnerResolver _tenantOwnerResolver;
-    private readonly IActivityDedupRepository _activityDedup;
+    private readonly IDecomposedActivityKeys _activityKeys;
     private readonly IProfileActivationRepository _profileActivations;
     private readonly ProfileActivationWriter _profileActivationWriter;
 
@@ -57,7 +59,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         ISleepService sleepService,
         ITenantOwnerResolver tenantOwnerResolver,
         ITenantAccessor tenantAccessor,
-        IActivityDedupRepository activityDedup,
+        IDecomposedActivityKeys activityKeys,
         IProfileActivationRepository profileActivations,
         ProfileActivationWriter profileActivationWriter,
         IAuditContext auditContext,
@@ -79,7 +81,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         _heartRateService = heartRateService ?? throw new ArgumentNullException(nameof(heartRateService));
         _sleepService = sleepService ?? throw new ArgumentNullException(nameof(sleepService));
         _tenantOwnerResolver = tenantOwnerResolver ?? throw new ArgumentNullException(nameof(tenantOwnerResolver));
-        _activityDedup = activityDedup ?? throw new ArgumentNullException(nameof(activityDedup));
+        _activityKeys = activityKeys ?? throw new ArgumentNullException(nameof(activityKeys));
     }
 
     /// <summary>
@@ -198,6 +200,11 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         WriteOrigin origin, CancellationToken cancellationToken = default)
         => await WriteActivityAsync(activities, source, origin, cancellationToken) is not null;
 
+    /// <summary>
+    /// Writes <paramref name="activities"/> as <paramref name="source"/>'s, each row carrying the
+    /// fingerprint of the activity it came from (<see cref="UpstreamFingerprintScope"/>), which
+    /// <see cref="PublishRecentActivityAsync"/> compares against.
+    /// </summary>
     /// <returns>How many activities were written, or null when the write failed.</returns>
     private async Task<int?> WriteActivityAsync(
         IEnumerable<Activity> activities,
@@ -213,6 +220,8 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
             foreach (var activity in activityList)
                 activity.DataSource = source;
 
+            using var scope = UpstreamFingerprintScope.Open(
+                FingerprintsOf(activityList, source, a => a.DataSource, ActivityDecomposer.UpstreamFingerprint));
             var written = await _activityService.CreateActivitiesAsync(activityList, origin, cancellationToken);
             return written.Count();
         }
@@ -224,16 +233,95 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     }
 
     /// <inheritdoc />
-    /// <remarks>Held ids are read as <see cref="IActivityDedupRepository"/> describes.</remarks>
-    public Task<int?> PublishRecentActivityAsync(
+    /// <remarks>Held ids and fingerprints are read as <see cref="IDecomposedActivityKeys"/> describes.</remarks>
+    public async Task<int?> PublishRecentActivityAsync(
         IEnumerable<Activity> activities,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
-        => PublishUnheldAsync(
-            activities,
-            unheld => WriteActivityAsync(unheld, source, origin, cancellationToken),
-            source,
-            ids => _activityDedup.GetHeldIdsAsync(ids, cancellationToken));
+    {
+        List<Activity> selected;
+        try
+        {
+            using (PushSystemAudit())
+                selected = await SelectForRepublishAsync(
+                    [.. activities.Where(a => a.Id is { Length: > 0 })], source, cancellationToken);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            Logger.LogError(ex, "Failed to compare recent activities with what is stored for {Source}", source);
+            return null;
+        }
+
+        if (selected.Count == 0)
+            return 0;
+
+        return await WriteActivityAsync(selected, source, origin, cancellationToken);
+    }
+
+    /// <summary>
+    /// The activities of <paramref name="activities"/> to write. One nothing holds is written, unless it
+    /// is a write-back copy returning under the <see cref="ProcessableDocumentBase.UpstreamIdentifier"/>
+    /// of a held record. One <paramref name="source"/> holds is written when its fingerprint differs
+    /// from the one its rows carry, so an edit made in Nocturne survives until the source changes the
+    /// activity. Rows that carry none take the activity as it stands: they are stamped here, not
+    /// written. An activity only another source holds, or one the user deleted, is not written.
+    /// </summary>
+    private async Task<List<Activity>> SelectForRepublishAsync(
+        List<Activity> activities, string source, CancellationToken cancellationToken)
+    {
+        if (activities.Count == 0)
+            return [];
+
+        var keys = activities.SelectMany(a => new[] { a.Id!, a.UpstreamIdentifier })
+            .OfType<string>().Where(k => k.Length > 0).ToHashSet(StringComparer.Ordinal);
+        var (held, deletedByUser) = await _activityKeys.GetHeldLegacyIdsAsync(keys, cancellationToken);
+        var stamped = await _activityKeys.GetFingerprintsFromSourceAsync(
+            source, [.. activities.Select(a => a.Id!).Where(held.Contains)], cancellationToken);
+
+        var selected = new List<Activity>();
+        var baselines = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var activity in activities)
+        {
+            var id = activity.Id!;
+            if (!held.Contains(id))
+            {
+                if (activity.UpstreamIdentifier is not { Length: > 0 } identifier || !held.Contains(identifier))
+                    selected.Add(activity);
+                continue;
+            }
+
+            if (deletedByUser.Contains(id) || !stamped.TryGetValue(id, out var prior))
+                continue;
+
+            var fingerprint = ActivityDecomposer.UpstreamFingerprint(activity);
+            if (prior.All(f => f is null))
+                baselines[id] = fingerprint;
+            else if (!prior.All(f => f == fingerprint))
+                selected.Add(activity);
+        }
+
+        await _activityKeys.StampUnfingerprintedAsync(source, baselines, cancellationToken);
+        return selected;
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, DateTime>> GetStoredActivityIdsAsync(
+        string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
+        => _activityKeys.GetStoredFromSourceAsync(source, from, to, cancellationToken);
+
+    /// <inheritdoc />
+    /// <remarks>Announced as the v1 delete announces its own (<see cref="IActivityService.AnnounceDeletedAsync"/>).</remarks>
+    public async Task<int> DeleteActivityAsync(
+        string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default)
+    {
+        IReadOnlySet<string> deleted;
+        using (PushSystemAudit())
+            deleted = await _activityKeys.DeleteFromSourceAsync(source, ids, cancellationToken);
+
+        if (deleted.Count > 0)
+            await _activityService.AnnounceDeletedAsync(deleted);
+        return deleted.Count;
+    }
 
     /// <remarks>
     /// A Profile span, as an instance before profile activations replays it, is published as the
