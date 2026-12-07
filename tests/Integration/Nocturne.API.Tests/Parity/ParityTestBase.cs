@@ -184,7 +184,8 @@ public abstract class ParityTestBase : IAsyncLifetime
 
     /// <summary>
     /// Waits until the summary Nightscout serves at <paramref name="path"/> lists the seeded
-    /// <paramref name="sgvs"/> and <paramref name="treatments"/>, after the reload
+    /// <paramref name="sgvs"/> and <paramref name="treatments"/>, and a profile when
+    /// <paramref name="withProfile"/> is set, after the reload
     /// <see cref="WaitForNightscoutBodyAsync"/> waits for. Returns on timeout and leaves the
     /// assertion to report the difference.
     /// </summary>
@@ -192,12 +193,14 @@ public abstract class ParityTestBase : IAsyncLifetime
         string path,
         int sgvs,
         int treatments = 0,
+        bool withProfile = false,
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default) =>
         WaitForNightscoutBodyAsync(
             path,
             body => body?["sgvs"]?.AsArray().Count == sgvs
-                && body?["treatments"]?["treatments"]?.AsArray().Count == treatments,
+                && body?["treatments"]?["treatments"]?.AsArray().Count == treatments
+                && (!withProfile || body?["profile"] is JsonObject { Count: > 0 }),
             timeout,
             cancellationToken);
 
@@ -224,10 +227,14 @@ public abstract class ParityTestBase : IAsyncLifetime
     /// <remarks>
     /// <para>
     /// Nightscout serves summary, properties and <c>ddata</c> reads from memory it reloads from
-    /// Mongo 5 seconds after the last write (a fixed debounce, <c>UPDATE_THROTTLE</c> in its
-    /// <c>lib/server/bootevent.js</c>), so until then the previous test's data is still served and
-    /// can satisfy <paramref name="ready"/>. A reload that started after this call reads every write
-    /// before it, the cleanup's included, so one wait after the writes covers both.
+    /// Mongo when a write arrives: at once for the first write, again a second after the last of
+    /// any later writes, and at least every 5 seconds while they keep arriving
+    /// (<c>UPDATE_DEBOUNCE_WAIT</c> and <c>UPDATE_MAX_WAIT</c> in its <c>lib/server/bootevent.js</c>),
+    /// and also on its heartbeat, once a minute. Until the reload that reads the last write, the
+    /// previous test's data can still be served and satisfy <paramref name="ready"/>. A reload that
+    /// started after this call reads every write before it, the cleanup's included, so one wait after
+    /// the writes covers both. With no write after the previous wait, only the heartbeat starts such
+    /// a reload, so a test waits once, for every condition it needs.
     /// </para>
     /// <para>
     /// The reload stamps <c>lastUpdated</c> (on <c>/api/v2/ddata/at</c>) when it starts, clears

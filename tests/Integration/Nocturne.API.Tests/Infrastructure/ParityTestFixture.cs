@@ -16,7 +16,7 @@ using Xunit;
 namespace Nocturne.API.Tests.Integration.Infrastructure;
 
 /// <summary>
-/// The fixture of one parity shard (<see cref="ParityShards"/>): a Nightscout 15.0.3 with its own
+/// The fixture of one parity shard (<see cref="ParityShards"/>): a Nightscout 15.0.9 with its own
 /// MongoDB, and a Nocturne host on its own database.
 /// </summary>
 public class ParityTestFixture : IAsyncLifetime

@@ -3,61 +3,60 @@ using System.Text.Json;
 namespace Nocturne.API.Tests.Integration.Parity;
 
 /// <summary>
-/// The requests on which Nocturne deliberately answers differently from Nightscout 15.0.3, each
+/// The requests on which Nocturne deliberately answers differently from Nightscout 15.0.9, each
 /// with its reason. <see cref="ParityTestBase"/> does not compare these with Nightscout; it asserts
 /// the status and body kind Nocturne answers with instead, so they stay tested.
 /// </summary>
 /// <remarks>
-/// Six kinds: Nightscout has no such route (A), Nightscout fails with a 500 (B), Nocturne
+/// Five kinds: Nightscout has no such route (A), Nightscout fails with a 500 (B), Nocturne
 /// accepts or validates input Nightscout treats otherwise, which is out of scope for #1746 (C),
-/// Nightscout answers a bug's output Nocturne does not reproduce (D), the pinned Nightscout
-/// version answers differently from the current one Nocturne follows (E), and Nightscout
+/// Nightscout answers a bug's output Nocturne does not reproduce (D), and Nightscout
 /// calculates with a default Nocturne does not have (F).
 /// A difference that is a Nocturne bug belongs in <c>tests/quarantine.txt</c>, not here.
 /// </remarks>
 public static class ParityDivergences
 {
     private const string NoNightscoutRoute =
-        "(A) Nightscout 15.0.3 has no such route (404); Nocturne serves it.";
+        "(A) Nightscout 15.0.9 has no such route (404); Nocturne serves it.";
 
     private const string NoV3Bulk =
-        "(A) Nightscout 15.0.3's v3 has no bulk create (404).";
+        "(A) Nightscout 15.0.9's v3 has no bulk create (404).";
 
     private const string ReadableByWorld =
-        "(A) Nightscout's AUTH_DEFAULT_ROLES=readable raises a 'readable by world' admin notice; a Nocturne tenant host serves no anonymous reads, so it has none.";
+        "(A) Nightscout 15.0.9's AUTH_DEFAULT_ROLES=readable raises a 'readable by world' admin notice; a Nocturne tenant host serves no anonymous reads, so it has none.";
 
-    private const string CountCrashes =
-        "(B) Nightscout 15.0.3 answers 500 (Converting circular structure to JSON) for every count query.";
+    private const string InternalServerError =
+        "(B) Nightscout 15.0.9 answers 500 (Internal Server Error) here.";
 
-    private const string DateStringCrash =
-        "(B) Nightscout 15.0.3 answers 500 (dateString.replace is not a function) here.";
+    private const string AlexaNoRequest =
+        "(B) Nightscout 15.0.9 answers 500 here: it reads req.body.request.type of a body with no request (lib/api/alexa/index.js).";
 
     private const string SliceMongoError =
-        "(B) Nightscout 15.0.3 answers 500 (Mongo BadValue) for this slice.";
+        "(B) Nightscout 15.0.9 answers 500 (Mongo Error) here.";
 
-    private const string UndefinedPropertyCrash =
-        "(B) Nightscout 15.0.3 answers 500 (Cannot read properties of undefined) here.";
+    private const string SliceEmptyList =
+        "(C) Nightscout 15.0.9 answers [] for this slice; Nocturne answers the entries it holds.";
 
-    private const string ZeroCountPage =
-        "(E) Nightscout 15.0.3 answers [] for count=0; Nightscout 16 serves the route default page, as Nocturne does.";
+    private const string CountUnknownStorage =
+        "(C) Nocturne rejects an unknown storage (400) where Nightscout 15.0.9 counts entries instead (prep_storage in lib/api/entries/index.js).";
 
     private const string BasalNaN =
-        "(D) Nightscout 15.0.3 speaks \"Your current basal is NaN units per hour and you have 0 units of insulin on board\" in the full status; Nocturne omits the basal sentence and says \"no insulin on board\" for zero.";
+        "(D) Nightscout 15.0.9 speaks \"Your current basal is NaN units per hour and you have 0 units of insulin on board\" in the full status; Nocturne omits the basal sentence and says \"no insulin on board\" for zero.";
 
     private const string V3Tolerant =
-        "(C) Nightscout rejects the payload (missing app/date/body); Nocturne accepts it. Out of scope for #1746, behaviour unchanged; strict v3 validation to be decided separately.";
+        "(C) Nightscout 15.0.9 rejects the payload (missing app/date/body); Nocturne accepts it. Out of scope for #1746, behaviour unchanged; strict v3 validation to be decided separately.";
 
     private const string V3TolerantSkip =
-        "(C) Nightscout rejects an out-of-tolerance skip (400); Nocturne tolerates it. Out of scope for #1746, behaviour unchanged.";
+        "(C) Nightscout 15.0.9 rejects an out-of-tolerance skip (400); Nocturne tolerates it. Out of scope for #1746, behaviour unchanged.";
 
     private const string V3ProfileOrder =
-        "(C) Nightscout orders a v3 profile search by its uuid identifier after any requested field; Nocturne orders documents by start time and ignores the sort field. Tracked in #1938.";
+        "(C) Nightscout 15.0.9 orders a v3 profile search by its uuid identifier after any requested field; Nocturne orders documents by start time and ignores the sort field. Tracked in #1938.";
 
     private const string SummaryHoursValidated =
-        "(C) Nocturne rejects an invalid hours value (400) where Nightscout answers an empty summary. Out of scope for #1746, behaviour unchanged.";
+        "(C) Nocturne rejects an invalid hours value (400) where Nightscout 15.0.9 answers an empty summary. Out of scope for #1746, behaviour unchanged.";
 
     private const string NoInsulinActionTime =
-        "(F) Nightscout reads insulin on board at a 3 hour DIA when no profile sets one; with no insulin action time, Nocturne leaves iob out and the bolus wizard reports the missing IOB, as Nightscout does with its iob plugin off.";
+        "(F) Nightscout 15.0.9 reads insulin on board at a 3 hour DIA when no profile sets one; with no insulin action time, Nocturne leaves iob out and the bolus wizard reports the missing IOB, as Nightscout does with its iob plugin off.";
 
     /// <summary>A divergence: the test and request it applies to, and what Nocturne answers.</summary>
     /// <param name="Test">The test, as <c>{version}.{class}.{method}</c>.</param>
@@ -72,28 +71,9 @@ public static class ParityDivergences
 
     public static readonly IReadOnlyList<Divergence> All =
     [
-        new("V1.AlexaParityTests.PostAlexa_InvalidRequest_ReturnsSameShape", "POST /api/v1/alexa", 200, JsonValueKind.Object, UndefinedPropertyCrash),
+        new("V1.AlexaParityTests.PostAlexa_InvalidRequest_ReturnsSameShape", "POST /api/v1/alexa", 200, JsonValueKind.Object, AlexaNoRequest),
         new("V1.AlexaParityTests.PostAlexa_IntentRequest_NSStatus_ReturnsSameShape", "POST /api/v1/alexa", 200, JsonValueKind.Object, BasalNaN),
-        new("V1.CountParityTests.CountActivity_Empty_ReturnsSameShape", "GET /api/v1/count/activity/where", 200, JsonValueKind.Array, CountCrashes),
-        new("V1.CountParityTests.CountDeviceStatus_Empty_ReturnsSameShape", "GET /api/v1/count/devicestatus/where", 200, JsonValueKind.Array, CountCrashes),
-        new("V1.CountParityTests.CountDeviceStatus_WithData_ReturnsSameShape", "GET /api/v1/count/devicestatus/where", 200, JsonValueKind.Array, CountCrashes),
-        new("V1.CountParityTests.CountDeviceStatus_WithDeviceFilter_ReturnsSameShape", "GET /api/v1/count/devicestatus/where", 200, JsonValueKind.Array, CountCrashes),
-        new("V1.CountParityTests.CountEntries_Empty_ReturnsSameShape", "GET /api/v1/count/entries/where", 200, JsonValueKind.Array, CountCrashes),
-        new("V1.CountParityTests.CountEntries_InvalidFilter_ReturnsSameShape", "GET /api/v1/count/entries/where", 200, JsonValueKind.Array, CountCrashes),
-        new("V1.CountParityTests.CountEntries_WithData_ReturnsSameShape", "GET /api/v1/count/entries/where", 200, JsonValueKind.Array, CountCrashes),
-        new("V1.CountParityTests.CountEntries_WithDateFilter_ReturnsSameShape", "GET /api/v1/count/entries/where", 200, JsonValueKind.Array, CountCrashes),
-        new("V1.CountParityTests.CountEntries_WithSgvFilter_ReturnsSameShape", "GET /api/v1/count/entries/where", 200, JsonValueKind.Array, CountCrashes),
-        new("V1.CountParityTests.CountEntries_WithTypeFilter_ReturnsSameShape", "GET /api/v1/count/entries/where", 200, JsonValueKind.Array, CountCrashes),
-        new("V1.CountParityTests.CountGeneric_Empty_ReturnsSameShape", "GET /api/v1/count/devicestatus/where", 200, JsonValueKind.Array, CountCrashes),
-        new("V1.CountParityTests.CountGeneric_Empty_ReturnsSameShape", "GET /api/v1/count/entries/where", 200, JsonValueKind.Array, CountCrashes),
-        new("V1.CountParityTests.CountGeneric_Empty_ReturnsSameShape", "GET /api/v1/count/food/where", 200, JsonValueKind.Array, CountCrashes),
-        new("V1.CountParityTests.CountGeneric_Empty_ReturnsSameShape", "GET /api/v1/count/profile/where", 200, JsonValueKind.Array, CountCrashes),
-        new("V1.CountParityTests.CountGeneric_Empty_ReturnsSameShape", "GET /api/v1/count/treatments/where", 200, JsonValueKind.Array, CountCrashes),
-        new("V1.CountParityTests.CountGeneric_InvalidStorage_ReturnsSameShape", "GET /api/v1/count/nonexistent/where", 400, JsonValueKind.Object, CountCrashes),
-        new("V1.CountParityTests.CountTreatments_Empty_ReturnsSameShape", "GET /api/v1/count/treatments/where", 200, JsonValueKind.Array, CountCrashes),
-        new("V1.CountParityTests.CountTreatments_WithData_ReturnsSameShape", "GET /api/v1/count/treatments/where", 200, JsonValueKind.Array, CountCrashes),
-        new("V1.CountParityTests.CountTreatments_WithEventTypeFilter_ReturnsSameShape", "GET /api/v1/count/treatments/where", 200, JsonValueKind.Array, CountCrashes),
-        new("V1.EntriesParityTests.GetEntries_ZeroCount_ReturnsSameShape", "GET /api/v1/entries", 200, JsonValueKind.Array, ZeroCountPage),
+        new("V1.CountParityTests.CountGeneric_InvalidStorage_ReturnsSameShape", "GET /api/v1/count/nonexistent/where", 400, JsonValueKind.Object, CountUnknownStorage),
         new("V1.FoodParityTests.DeleteFood_ByCategory_ReturnsSameShape", "DELETE /api/v1/food", 200, JsonValueKind.Object, NoNightscoutRoute),
         new("V1.IobParityTests.GetIobHourly_Empty_ReturnsSameShape", "GET /api/v1/iob/hourly", 200, JsonValueKind.Object, NoNightscoutRoute),
         new("V1.IobParityTests.GetIobHourly_With24Hours_ReturnsSameShape", "GET /api/v1/iob/hourly", 200, JsonValueKind.Object, NoNightscoutRoute),
@@ -116,19 +96,18 @@ public static class ParityDivergences
         new("V1.NotificationsParityTests.PostAdminNotify_Simple_ReturnsSameShape", "POST /api/v1/adminnotifies", 200, JsonValueKind.Object, NoNightscoutRoute),
         new("V1.NotificationsParityTests.PostAdminNotify_WithGroup_ReturnsSameShape", "POST /api/v1/adminnotifies", 200, JsonValueKind.Object, NoNightscoutRoute),
         new("V1.ProfileParityTests.GetProfile_NonExistentId_ReturnsSameShape", "GET /api/v1/profile/nonexistent123", 200, JsonValueKind.Array, NoNightscoutRoute),
-        new("V1.TimeQueryParityTests.GetSliceWithPrefix_ReturnsSameShape", "GET /api/v1/slice/entries/date/sgv/*", 200, JsonValueKind.Array, DateStringCrash),
-        new("V1.TimeQueryParityTests.GetSliceWithRegex_ReturnsSameShape", "GET /api/v1/slice/entries/date/sgv/*", 200, JsonValueKind.Array, DateStringCrash),
-        new("V1.TimeQueryParityTests.GetSliceWithType_EntriesDateMbg_ReturnsSameShape", "GET /api/v1/slice/entries/date/mbg", 200, JsonValueKind.Array, DateStringCrash),
-        new("V1.TimeQueryParityTests.GetSliceWithType_EntriesDateSgv_ReturnsSameShape", "GET /api/v1/slice/entries/date/sgv", 200, JsonValueKind.Array, DateStringCrash),
-        new("V1.TimeQueryParityTests.GetSlice_EntriesDate_ReturnsSameShape", "GET /api/v1/slice/entries/date", 200, JsonValueKind.Array, DateStringCrash),
-        new("V1.TimeQueryParityTests.GetSlice_EntriesSgv_ReturnsSameShape", "GET /api/v1/slice/entries/sgv", 200, JsonValueKind.Array, SliceMongoError),
-        new("V1.TimeQueryParityTests.GetSlice_InvalidStorage_ReturnsSameShape", "GET /api/v1/slice/nonexistent/date", 400, JsonValueKind.String, DateStringCrash),
-        new("V1.TimeQueryParityTests.GetSlice_TreatmentsCreatedAt_ReturnsSameShape", "GET /api/v1/slice/treatments/created_at", 200, JsonValueKind.Array, DateStringCrash),
-        new("V1.TimeQueryParityTests.GetSlice_WithCount_ReturnsSameShape", "GET /api/v1/slice/entries/date", 200, JsonValueKind.Array, DateStringCrash),
-        new("V1.TreatmentsParityTests.GetTreatments_ZeroCount_ReturnsSameShape", "GET /api/v1/treatments", 200, JsonValueKind.Array, ZeroCountPage),
-        new("V2.DDataParityTests.GetDDataAt_FutureTimestamp_ReturnsSameShape", "GET /api/v2/ddata/at/*", 400, JsonValueKind.Object, DateStringCrash),
-        new("V2.DDataParityTests.GetDDataAt_InvalidTimestamp_ReturnsSameShape", "GET /api/v2/ddata/at/invalid", 400, JsonValueKind.Object, DateStringCrash),
-        new("V2.DDataParityTests.GetDDataAt_UnixTimestamp_ReturnsSameShape", "GET /api/v2/ddata/at/*", 200, JsonValueKind.Object, DateStringCrash),
+        new("V1.TimeQueryParityTests.GetSliceWithPrefix_ReturnsSameShape", "GET /api/v1/slice/entries/date/sgv/*", 200, JsonValueKind.Array, SliceMongoError),
+        new("V1.TimeQueryParityTests.GetSliceWithRegex_ReturnsSameShape", "GET /api/v1/slice/entries/date/sgv/*", 200, JsonValueKind.Array, SliceMongoError),
+        new("V1.TimeQueryParityTests.GetSliceWithType_EntriesDateMbg_ReturnsSameShape", "GET /api/v1/slice/entries/date/mbg", 200, JsonValueKind.Array, SliceMongoError),
+        new("V1.TimeQueryParityTests.GetSliceWithType_EntriesDateSgv_ReturnsSameShape", "GET /api/v1/slice/entries/date/sgv", 200, JsonValueKind.Array, SliceMongoError),
+        new("V1.TimeQueryParityTests.GetSlice_EntriesDate_ReturnsSameShape", "GET /api/v1/slice/entries/date", 200, JsonValueKind.Array, SliceMongoError),
+        new("V1.TimeQueryParityTests.GetSlice_EntriesSgv_ReturnsSameShape", "GET /api/v1/slice/entries/sgv", 200, JsonValueKind.Array, SliceEmptyList),
+        new("V1.TimeQueryParityTests.GetSlice_InvalidStorage_ReturnsSameShape", "GET /api/v1/slice/nonexistent/date", 400, JsonValueKind.String, SliceMongoError),
+        new("V1.TimeQueryParityTests.GetSlice_TreatmentsCreatedAt_ReturnsSameShape", "GET /api/v1/slice/treatments/created_at", 200, JsonValueKind.Array, SliceMongoError),
+        new("V1.TimeQueryParityTests.GetSlice_WithCount_ReturnsSameShape", "GET /api/v1/slice/entries/date", 200, JsonValueKind.Array, SliceMongoError),
+        new("V2.DDataParityTests.GetDDataAt_FutureTimestamp_ReturnsSameShape", "GET /api/v2/ddata/at/*", 400, JsonValueKind.Object, InternalServerError),
+        new("V2.DDataParityTests.GetDDataAt_InvalidTimestamp_ReturnsSameShape", "GET /api/v2/ddata/at/invalid", 400, JsonValueKind.Object, InternalServerError),
+        new("V2.DDataParityTests.GetDDataAt_UnixTimestamp_ReturnsSameShape", "GET /api/v2/ddata/at/*", 200, JsonValueKind.Object, InternalServerError),
         new("V2.DDataParityTests.GetDData_Empty_ReturnsSameShape", "GET /api/v2/ddata", 200, JsonValueKind.Object, NoNightscoutRoute),
         new("V2.DDataParityTests.GetDData_WithAllDataTypes_ReturnsSameShape", "GET /api/v2/ddata", 200, JsonValueKind.Object, NoNightscoutRoute),
         new("V2.DDataParityTests.GetDData_WithDeviceStatus_ReturnsSameShape", "GET /api/v2/ddata", 200, JsonValueKind.Object, NoNightscoutRoute),

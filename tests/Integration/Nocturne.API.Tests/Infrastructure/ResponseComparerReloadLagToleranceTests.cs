@@ -22,6 +22,7 @@ public class ResponseComparerReloadLagToleranceTests
     [InlineData("""{"state":{"bwp":-3.7}}""", """{"state":{"bwp":-3.69}}""")]
     [InlineData("""{"iob":{"display":"3.89"}}""", """{"iob":{"display":"3.88"}}""")]
     [InlineData("""{"iob":{"displayLine":"IOB: 3.89U"}}""", """{"iob":{"displayLine":"IOB: 3.88U"}}""")]
+    [InlineData("""{"bwp":{"displayLine":"BWP: -3.28U"}}""", """{"bwp":{"displayLine":"BWP: -3.27U"}}""")]
     public async Task A_difference_of_one_hundredth_on_an_IOB_path_matches(string expected, string actual)
     {
         (await MatchesAsync(Tolerant, expected, actual)).Should().BeTrue();
@@ -33,6 +34,7 @@ public class ResponseComparerReloadLagToleranceTests
     [InlineData("""{"state":{"bwp":-3.7}}""", """{"state":{"bwp":-3.68}}""")]
     [InlineData("""{"iob":{"display":"3.89"}}""", """{"iob":{"display":"3.87"}}""")]
     [InlineData("""{"iob":{"displayLine":"IOB: 3.89U"}}""", """{"iob":{"displayLine":"IOB: 3.87U"}}""")]
+    [InlineData("""{"bwp":{"displayLine":"BWP: -3.28U"}}""", """{"bwp":{"displayLine":"BWP: -3.26U"}}""")]
     public async Task A_difference_above_one_hundredth_on_an_IOB_path_does_not_match(string expected, string actual)
     {
         (await MatchesAsync(Tolerant, expected, actual)).Should().BeFalse();

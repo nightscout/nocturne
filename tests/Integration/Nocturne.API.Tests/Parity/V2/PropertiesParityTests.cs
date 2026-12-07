@@ -315,7 +315,7 @@ public class PropertiesParityTests : ParityTestBase
         await SeedEntrySequenceAsync(count: 5);
         await SeedProfileForTestAsync();
 
-        await WaitForNightscoutReloadAsync("/api/v2/summary", sgvs: 5);
+        await WaitForNightscoutReloadAsync("/api/v2/summary", sgvs: 5, withProfile: true);
         await AssertGetParityAsync("/api/v2/properties/bwp");
     }
 
@@ -336,7 +336,7 @@ public class PropertiesParityTests : ParityTestBase
                 timestamp: TestTimeProvider.GetTestTime().AddHours(-1))
         ]);
 
-        await WaitForNightscoutReloadAsync("/api/v2/summary", sgvs: 5, treatments: 1);
+        await WaitForNightscoutReloadAsync("/api/v2/summary", sgvs: 5, treatments: 1, withProfile: true);
         await AssertGetParityAsync("/api/v2/properties/bwp");
     }
 
