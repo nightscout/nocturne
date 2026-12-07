@@ -20,11 +20,21 @@ public class PreBolusSplitTests
     {
         var meal = Meal(insulin: 2, preBolus: 15);
 
-        var bolus = PreBolusSplit.AsBolusStored(meal);
+        var bolus = PreBolusSplit.AsStored(meal);
 
-        bolus.Carbs.Should().BeNull();
-        bolus.Insulin.Should().Be(2);
+        (bolus.Mills, bolus.Carbs, bolus.Insulin, bolus.PreBolus).Should().Be((meal.Mills, (double?)null, 2d, 15d));
         meal.Carbs.Should().Be(30);
+    }
+
+    [Fact]
+    public void A_meal_with_no_insulin_is_stored_at_its_carbs_time_without_its_preBolus()
+    {
+        var meal = Meal(insulin: null, preBolus: 15);
+
+        var stored = PreBolusSplit.AsStored(meal);
+
+        (stored.Mills, stored.Carbs, stored.PreBolus).Should().Be((meal.Mills + 15 * 60_000, 30d, (double?)null));
+        (meal.Mills, meal.PreBolus).Should().Be((1_790_000_000_000, 15d));
     }
 
     [Theory]
@@ -34,13 +44,12 @@ public class PreBolusSplitTests
         PreBolusSplit.Split(Meal(insulin, preBolus: 15), meal => meal.Id = "m1").Should().HaveCount(records);
 
     [Theory]
-    [InlineData(null, 15d)]
-    [InlineData(0d, 15d)]
     [InlineData(2d, null)]
-    public void A_meal_whose_bolus_keeps_its_carbs_is_compared_as_sent(double? insulin, double? preBolus)
+    [InlineData(2d, 0d)]
+    public void A_meal_split_does_not_change_is_compared_as_sent(double? insulin, double? preBolus)
     {
         var meal = Meal(insulin, preBolus);
 
-        PreBolusSplit.AsBolusStored(meal).Should().BeSameAs(meal);
+        PreBolusSplit.AsStored(meal).Should().BeSameAs(meal);
     }
 }
