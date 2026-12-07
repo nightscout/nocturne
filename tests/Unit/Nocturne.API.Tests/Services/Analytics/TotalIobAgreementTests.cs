@@ -111,7 +111,7 @@ public class TotalIobAgreementTests
             .Setup(c => c.CalculateTotalAsync(
                 It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(),
                 It.IsAny<PumpSuspensions>(),
-                It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CobResult());
         _carbs
             .Setup(r => r.GetAsync(
@@ -502,7 +502,7 @@ public class TotalIobAgreementTests
             It.Is<List<Bolus>?>(b => b!.Single().Insulin == 0.5),
             It.Is<List<TempBasal>?>(t => t!.Single().Origin == TempBasalOrigin.Suspended),
             It.IsAny<PumpSuspensions>(),
-            It.IsAny<long>(), true, It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<long>(), true, It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

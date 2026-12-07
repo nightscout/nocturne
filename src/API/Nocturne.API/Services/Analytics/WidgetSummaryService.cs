@@ -216,6 +216,7 @@ public class WidgetSummaryService : IWidgetSummaryService
             response.Iob = onBoard.Insulin ?? 0;
             response.CobKnown = onBoard.Carbs is not null;
             response.Cob = onBoard.Carbs ?? 0;
+            response.CobMissingSettings = reading.CobMissingSettings;
         }
         catch (Exception ex)
         {

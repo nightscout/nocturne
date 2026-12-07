@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Core.Contracts.V4;
@@ -60,6 +61,53 @@ public class PatientRecordRepository : IPatientRecordRepository
             record?.DateOfBirth, record?.TakesNoInsulin == true, [.. devices.Select(PatientDeviceMapper.ToDomainModel)], insulin);
     }
 
+    /// <inheritdoc/>
+    public async Task<int?> GetCarbAbsorptionRateAsync(CancellationToken ct = default)
+    {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        return await ctx.PatientRecords.AsNoTracking()
+            .Select(r => r.CarbAbsorptionRate)
+            .FirstOrDefaultAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    public async Task SetCarbAbsorptionRateAsync(int? gramsPerHour, CancellationToken ct = default)
+    {
+        if (gramsPerHour is <= 0)
+            throw new ArgumentException("Carbs absorbed per hour needs a value above zero.");
+
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        if (await FindOrAddAsync(ctx, add: gramsPerHour is not null, ct) is not { } entity)
+            return;
+        entity.CarbAbsorptionRate = gramsPerHour;
+        await ctx.SaveChangesAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    public async Task SetTakesNoInsulinAsync(bool takesNoInsulin, CancellationToken ct = default)
+    {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        if (await FindOrAddAsync(ctx, add: takesNoInsulin, ct) is not { } entity)
+            return;
+        entity.TakesNoInsulin = takesNoInsulin;
+        await ctx.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// The tenant's record row, tracked by <paramref name="ctx"/>; when there is none, a new row added to
+    /// <paramref name="ctx"/> if <paramref name="add"/>, else null. The caller saves.
+    /// </summary>
+    private static async Task<PatientRecordEntity?> FindOrAddAsync(NocturneDbContext ctx, bool add, CancellationToken ct)
+    {
+        var entity = await ctx.PatientRecords.FirstOrDefaultAsync(ct);
+        if (entity is null && add)
+        {
+            entity = new PatientRecordEntity { Id = Guid.CreateVersion7() };
+            ctx.PatientRecords.Add(entity);
+        }
+        return entity;
+    }
+
     /// <summary>
     /// Gets the existing patient record or creates a new one if it doesn't exist.
     /// </summary>
@@ -68,25 +116,14 @@ public class PatientRecordRepository : IPatientRecordRepository
     public async Task<PatientRecord> GetOrCreateAsync(CancellationToken ct = default)
     {
         await using var ctx = await _contextFactory.CreateAsync(ct);
-        var entity = await ctx.PatientRecords.FirstOrDefaultAsync(ct);
-
-        if (entity is not null)
-            return PatientRecordMapper.ToDomainModel(entity);
-
-        _logger.LogInformation("No patient record found, creating empty record");
-
-        var model = new PatientRecord
+        var entity = (await FindOrAddAsync(ctx, add: true, ct))!;
+        if (ctx.Entry(entity).State == EntityState.Added)
         {
-            Id = Guid.CreateVersion7(),
-            CreatedAt = DateTime.UtcNow,
-            ModifiedAt = DateTime.UtcNow,
-        };
+            _logger.LogInformation("No patient record found, creating empty record");
+            await ctx.SaveChangesAsync(ct);
+        }
 
-        var newEntity = PatientRecordMapper.ToEntity(model);
-        ctx.PatientRecords.Add(newEntity);
-        await ctx.SaveChangesAsync(ct);
-
-        return PatientRecordMapper.ToDomainModel(newEntity);
+        return PatientRecordMapper.ToDomainModel(entity);
     }
 
     /// <summary>

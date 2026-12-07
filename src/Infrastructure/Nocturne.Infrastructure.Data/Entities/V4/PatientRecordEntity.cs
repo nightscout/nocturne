@@ -99,6 +99,13 @@ public class PatientRecordEntity : ITenantScoped, ISoftDeletable, ISystemTimesta
     public bool TakesNoInsulin { get; set; }
 
     /// <summary>
+    /// Carbs absorbed per hour, in grams, for when the active therapy profile sets none; the
+    /// profile's own rate wins. Kept out of the profile so a synced profile never carries it.
+    /// </summary>
+    [Column("carb_absorption_rate")]
+    public int? CarbAbsorptionRate { get; set; }
+
+    /// <summary>
     /// System tracking: when record was inserted
     /// </summary>
     [AuditIgnored]

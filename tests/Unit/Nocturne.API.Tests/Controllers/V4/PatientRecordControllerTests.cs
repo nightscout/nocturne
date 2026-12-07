@@ -85,6 +85,37 @@ public class PatientRecordControllerTests
     };
 
     [Fact]
+    public async Task GetCarbAbsorptionRate_ReadsTheTenantsOwnRate()
+    {
+        _recordRepo.Setup(r => r.GetCarbAbsorptionRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(25);
+
+        var result = await _controller.GetCarbAbsorptionRate(CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should()
+            .Be(new CarbAbsorptionRateSetting { GramsPerHour = 25 });
+    }
+
+    [Fact]
+    public async Task SetCarbAbsorptionRate_StoresIt()
+    {
+        var result = await _controller.SetCarbAbsorptionRate(new CarbAbsorptionRateSetting { GramsPerHour = 25 }, CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>();
+        _recordRepo.Verify(r => r.SetCarbAbsorptionRateAsync(25, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task SetCarbAbsorptionRate_ARefusedValue_IsA400()
+    {
+        _recordRepo.Setup(r => r.SetCarbAbsorptionRateAsync(0, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ArgumentException("Carbs absorbed per hour needs a value above zero."));
+
+        var result = await _controller.SetCarbAbsorptionRate(new CarbAbsorptionRateSetting { GramsPerHour = 0 }, CancellationToken.None);
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+    }
+
+    [Fact]
     public async Task CreateDevice_ForACgm_InfersItsSensorSessionHistoryForTheTenant()
     {
         GivenCreateEchoes();

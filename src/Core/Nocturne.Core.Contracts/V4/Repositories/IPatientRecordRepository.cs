@@ -28,6 +28,25 @@ public interface IPatientRecordRepository
     /// <summary>Returns the patient record for the current tenant, creating a default one if none exists.</summary>
     Task<PatientRecord> GetOrCreateAsync(CancellationToken ct = default);
 
+    /// <summary>
+    /// Carbs absorbed per hour, in grams, set outside the therapy profile; null when unset. Read only
+    /// when the active profile sets no rate of its own.
+    /// </summary>
+    Task<int?> GetCarbAbsorptionRateAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Sets <see cref="GetCarbAbsorptionRateAsync"/>, or clears it with null, creating the record when
+    /// none exists.
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="gramsPerHour"/> is zero or less.</exception>
+    Task SetCarbAbsorptionRateAsync(int? gramsPerHour, CancellationToken ct = default);
+
+    /// <summary>
+    /// Records whether the patient takes no insulin, adding the record when it is missing and the answer is
+    /// yes.
+    /// </summary>
+    Task SetTakesNoInsulinAsync(bool takesNoInsulin, CancellationToken ct = default);
+
     /// <summary>Updates the patient record and returns the saved result.</summary>
     Task<PatientRecord> UpdateAsync(PatientRecord model, WriteOrigin origin, CancellationToken ct = default);
 }

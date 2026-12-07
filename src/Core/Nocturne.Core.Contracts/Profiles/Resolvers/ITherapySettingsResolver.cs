@@ -19,8 +19,9 @@ public interface ITherapySettingsResolver
     Task<Core.Models.V4.InsulinActionTime> GetActionTimeAsync(long timeMills, string? specProfile = null, CancellationToken ct = default);
 
     /// <summary>
-    /// Returns the carb absorption rate in grams per hour; null when none is set. A value of 0 or
-    /// less is not set.
+    /// Returns the carb absorption rate in grams per hour: the profile's, else the tenant's own
+    /// (<see cref="V4.Repositories.IPatientRecordRepository.GetCarbAbsorptionRateAsync"/>); null when
+    /// neither is set. A value of 0 or less is not set.
     /// </summary>
     Task<double?> GetCarbAbsorptionRateAsync(long timeMills, string? specProfile = null, CancellationToken ct = default);
 

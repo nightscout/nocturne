@@ -488,7 +488,11 @@ public class CobCalculatorTests
 
     private static CobCalculator CalculatorWithDia(double? dia) => CalculatorWith(dia, CarbRatio, CarbAbsorptionRate);
 
-    private static CobCalculator CalculatorWith(double? dia, double? carbRatio, double? carbAbsorptionRate)
+    private static CobCalculator CalculatorWith(double? dia, double? carbRatio, double? carbAbsorptionRate) =>
+        CalculatorAcrossTime(dia, _ => carbRatio, _ => carbAbsorptionRate);
+
+    private static CobCalculator CalculatorAcrossTime(
+        double? dia, Func<long, double?> carbRatioAt, Func<long, double?> carbAbsorptionRateAt)
     {
         var sensitivity = new Mock<ISensitivityResolver>();
         sensitivity
@@ -497,11 +501,11 @@ public class CobCalculatorTests
         var carbRatios = new Mock<ICarbRatioResolver>();
         carbRatios
             .Setup(c => c.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(carbRatio);
+            .ReturnsAsync((long t, string? _, CancellationToken _) => carbRatioAt(t));
         var therapySettings = new Mock<ITherapySettingsResolver>();
         therapySettings
             .Setup(t => t.GetCarbAbsorptionRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(carbAbsorptionRate);
+            .ReturnsAsync((long t, string? _, CancellationToken _) => carbAbsorptionRateAt(t));
         therapySettings
             .Setup(t => t.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(dia);
@@ -696,6 +700,139 @@ public class CobCalculatorTests
 
         Assert.NotNull(result);
         Assert.Equal(0, result!.Cob);
+    }
+
+    #endregion
+
+    #region Why COB is unknown
+
+    private static readonly List<Bolus> UncurvedBolus = [BolusAt(Now - 30 * Minute, 3.0)];
+
+    private const MissingTherapySetting Iat = MissingTherapySetting.InsulinActionTime;
+    private const MissingTherapySetting Ratio = MissingTherapySetting.CarbRatio;
+    private const MissingTherapySetting Rate = MissingTherapySetting.AbsorptionRate;
+
+    private static TherapySnapshot SnapshotOf(double? dia, double? carbsPerHour, double? carbRatio) => new(
+        dia: dia,
+        carbsPerHour: carbsPerHour,
+        timezone: null,
+        ccpPercentage: null,
+        ccpTimeshiftMs: 0,
+        sensitivityEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = DefaultSensitivity }],
+        carbRatioEntries: carbRatio is { } ratio ? [new ScheduleEntry { TimeAsSeconds = 0, Value = ratio }] : null);
+
+    [Theory]
+    [InlineData(3.0, 18.0, null, false, new[] { Rate })]
+    [InlineData(3.0, null, 30.0, false, new[] { Ratio })]
+    [InlineData(null, 18.0, 30.0, true, new[] { Iat })]
+    [InlineData(3.0, null, null, false, new[] { Ratio, Rate })]
+    [InlineData(null, null, 30.0, true, new[] { Iat, Ratio })]
+    [InlineData(null, 18.0, null, true, new[] { Iat, Rate })]
+    [InlineData(null, null, null, true, new[] { Iat, Ratio, Rate })]
+    public async Task AnUnknownCob_ListsEverySettingItLacked_AsyncPath(
+        double? dia, double? carbRatio, double? carbsHr, bool withUncurvedBolus, MissingTherapySetting[] expected)
+    {
+        var reported = new List<IReadOnlyList<MissingTherapySetting>>();
+        var boluses = withUncurvedBolus ? UncurvedBolus : [];
+
+        var result = await CalculatorWith(dia, carbRatio, carbsHr).CalculateTotalAsync(
+            CarbsAt(Now - 30 * Minute, 40), boluses, null, PumpSuspensions.None, Now, onUnknown: reported.Add);
+
+        Assert.Null(result);
+        Assert.Equal(expected, Assert.Single(reported));
+    }
+
+    /// <summary>
+    /// The first carb is read under the profile in force before the switch, the second under the one
+    /// after it, so a setting the new profile lacks is reported even though the first carb had it, and
+    /// a setting each carb lacks in turn is reported with the other.
+    /// </summary>
+    [Theory]
+    [InlineData(18.0, 30.0, 18.0, null, new[] { Rate })]
+    [InlineData(18.0, 30.0, null, 30.0, new[] { Ratio })]
+    [InlineData(null, 30.0, 18.0, null, new[] { Ratio, Rate })]
+    public async Task TwoCarbsAcrossAProfileSwitch_ListEveryGapEitherMet(
+        double? ratioBefore, double? rateBefore, double? ratioAfter, double? rateAfter, MissingTherapySetting[] expected)
+    {
+        var reported = new List<IReadOnlyList<MissingTherapySetting>>();
+        var switchAt = Now - 40 * Minute;
+        List<CarbIntake> carbs = [.. CarbsAt(Now - 60 * Minute, 40), .. CarbsAt(Now - 20 * Minute, 40)];
+
+        var result = await CalculatorAcrossTime(
+                DefaultDIA, t => t < switchAt ? ratioBefore : ratioAfter, t => t < switchAt ? rateBefore : rateAfter)
+            .CalculateTotalAsync(carbs, [], null, PumpSuspensions.None, Now, onUnknown: reported.Add);
+
+        Assert.Null(result);
+        Assert.Equal(expected, Assert.Single(reported));
+    }
+
+    [Fact]
+    public async Task ACarbsOwnAbsorptionTime_WithNoRateSet_LeavesCobUnknown()
+    {
+        var reported = new List<IReadOnlyList<MissingTherapySetting>>();
+        List<CarbIntake> carbs =
+        [
+            new()
+            {
+                Carbs = 40,
+                AbsorptionTime = 180,
+                Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now - 30 * Minute).UtcDateTime,
+            },
+        ];
+
+        var live = await CalculatorWith(DefaultDIA, CarbRatio, null).CalculateTotalAsync(
+            carbs, [], null, PumpSuspensions.None, Now, onUnknown: reported.Add);
+        var chart = _calculator.FromCarbIntakes(
+            carbs, [], null, SnapshotOf(DefaultDIA, null, CarbRatio), (_, _) => DefaultBasalRate, Now, reported.Add);
+
+        Assert.Null(live);
+        Assert.Null(chart);
+        Assert.All(reported, missing => Assert.Equal([Rate], missing));
+        Assert.Equal(2, reported.Count);
+    }
+
+    [Fact]
+    public async Task AKnownCob_ReportsNothing_AsyncPath()
+    {
+        var reported = new List<IReadOnlyList<MissingTherapySetting>>();
+
+        var result = await CalculatorWithDia(3.0).CalculateTotalAsync(
+            CarbsAt(Now - 30 * Minute, 40), [], null, PumpSuspensions.None, Now, onUnknown: reported.Add);
+
+        Assert.NotNull(result);
+        Assert.Empty(reported);
+    }
+
+    [Theory]
+    [InlineData(3.0, null, 18.0, false, new[] { Rate })]
+    [InlineData(3.0, 30.0, null, false, new[] { Ratio })]
+    [InlineData(null, 30.0, 18.0, true, new[] { Iat })]
+    [InlineData(3.0, null, null, false, new[] { Ratio, Rate })]
+    [InlineData(null, null, null, true, new[] { Iat, Ratio, Rate })]
+    public void AnUnknownCob_ListsEverySettingItLacked_SnapshotPath(
+        double? dia, double? carbsHr, double? carbRatio, bool withUncurvedBolus, MissingTherapySetting[] expected)
+    {
+        var reported = new List<IReadOnlyList<MissingTherapySetting>>();
+
+        var result = _calculator.FromCarbIntakes(
+            CarbsAt(Now - 30 * Minute, 40), withUncurvedBolus ? UncurvedBolus : [], null,
+            SnapshotOf(dia, carbsHr, carbRatio), (_, _) => DefaultBasalRate, Now, reported.Add);
+
+        Assert.Null(result);
+        Assert.Equal(expected, Assert.Single(reported));
+    }
+
+    [Fact]
+    public void AKnownCob_ReportsNothing_SnapshotPath()
+    {
+        var reported = new List<IReadOnlyList<MissingTherapySetting>>();
+
+        var result = _calculator.FromCarbIntakes(
+            CarbsAt(Now - 30 * Minute, 40), [], null, SnapshotWith(CarbAbsorptionRate, CarbRatio),
+            (_, _) => DefaultBasalRate, Now, reported.Add);
+
+        Assert.NotNull(result);
+        Assert.Empty(reported);
     }
 
     #endregion

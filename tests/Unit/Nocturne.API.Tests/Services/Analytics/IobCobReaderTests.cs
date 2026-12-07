@@ -341,13 +341,37 @@ public class IobCobReaderTests
         Snapshot(AidAlgorithm.AndroidAps, 5, iob: 1.5, cob: 10);
         var failing = new Mock<ICobCalculator>();
         failing
-            .Setup(c => c.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(c => c.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("cob"));
 
         var current = await Live(NewReader(cobCalculator: failing.Object));
 
         current.Iob.Iob.Should().Be(1.5);
         current.Cob.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AnUnknownCob_CarriesTheReasonTheCalculatorGave_AndAKnownOrFailedOneCarriesNone()
+    {
+        var unknown = new Mock<ICobCalculator>();
+        unknown
+            .Setup(c => c.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((CobResult?)null)
+            .Callback((List<CarbIntake> _, List<Bolus>? _, List<TempBasal>? _, PumpSuspensions _, long _, bool _, Action<IReadOnlyList<MissingTherapySetting>>? onUnknown, CancellationToken _) =>
+                onUnknown!([MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate]));
+        var failing = new Mock<ICobCalculator>();
+        failing
+            .Setup(c => c.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("cob"));
+
+        var withReason = await Live(NewReader(cobCalculator: unknown.Object));
+        var failed = await Live(NewReader(cobCalculator: failing.Object));
+        var known = await Live(NewReader());
+
+        withReason.Cob.Should().BeNull();
+        withReason.CobMissingSettings.Should().Equal([MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate]);
+        failed.CobMissingSettings.Should().BeNull();
+        known.CobMissingSettings.Should().BeNull();
     }
 
     private const long Minute = 60 * 1000;

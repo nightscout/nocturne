@@ -53,6 +53,12 @@ public class DashboardChartData
     /// </summary>
     public bool NoInsulinActionTime { get; set; }
 
+    /// <summary>
+    /// Every setting whose absence made a <see cref="CobSeries"/> value null in the window, as
+    /// <see cref="Nocturne.Core.Models.Widget.V4SummaryResponse.CobMissingSettings"/>; null when none is.
+    /// </summary>
+    public IReadOnlyList<MissingTherapySetting>? CobMissingSettings { get; set; }
+
     // === Glucose data ===
 
     /// <summary>Glucose readings from <see cref="Entry"/> records.</summary>

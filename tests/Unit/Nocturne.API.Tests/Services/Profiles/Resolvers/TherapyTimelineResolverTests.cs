@@ -165,6 +165,19 @@ public sealed class TherapyTimelineResolverTests : IDisposable
     }
 
     [Fact]
+    public async Task BuildAsync_WithNoTherapySettings_UsesTheTenantsOwnAbsorptionRate()
+    {
+        _therapySettings
+            .Setup(t => t.GetCarbAbsorptionRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(25);
+        SetupSpans(new ProfileSpan("Rhys", From, To, null));
+
+        var timeline = await _sut.BuildAsync(From, To);
+
+        timeline.SnapshotAt(From).CarbsPerHour.Should().Be(25);
+    }
+
+    [Fact]
     public async Task BuildAsync_WithTherapySettingsThatSetNoAbsorptionRate_HasNone()
     {
         _therapySettings.Setup(t => t.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);

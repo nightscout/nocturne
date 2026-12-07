@@ -39,6 +39,7 @@ public class SetupDevicesControllerTests
             new ConnectorConfigurationRepository(factory),
             new PatientDeviceRepository(factory, NullLogger<PatientDeviceRepository>.Instance),
             new PatientInsulinRepository(factory, NullLogger<PatientInsulinRepository>.Instance),
+            new PatientRecordRepository(factory, NullLogger<PatientRecordRepository>.Instance),
             Mock.Of<IDeviceReattributionService>(),
             new TrackerRepository(factory),
             new TrackerRepository(factory),

@@ -64,7 +64,7 @@ internal sealed class IobCobComputeStage(
         var schedule = await basalSegments.GetSegmentsAsync(window.TherapyStart, window.TimelineEnd, cancellationToken)
             .ToListAsync(cancellationToken);
 
-        var (iobSeries, cobSeries, minIob, maxIob, maxCob) = BuildIobCobSeries(
+        var (iobSeries, cobSeries, minIob, maxIob, maxCob, cobMissingSettings) = BuildIobCobSeries(
             bolusList, carbIntakeList, startTime, endTime, context.NowMills, intervalMinutes,
             tempBasalList, context.Suspensions, timeline, schedule, context.Overrides, context.ApsSnapshotList, context.PumpIobPointList, cancellationToken
         );
@@ -84,6 +84,7 @@ internal sealed class IobCobComputeStage(
             MinIob = minIob,
             MaxIob = maxIob,
             MaxCob = maxCob,
+            CobMissingSettings = cobMissingSettings,
             BasalSeries = basalSeries,
             MaxBasalRate = BasalAxis.MaxRate(basalSeries),
         };
@@ -94,7 +95,8 @@ internal sealed class IobCobComputeStage(
         List<TimeSeriesPoint> cobSeries,
         double minIob,
         double maxIob,
-        double maxCob
+        double maxCob,
+        IReadOnlyList<MissingTherapySetting>? cobMissingSettings
     ) BuildIobCobSeries(
         List<Bolus> boluses,
         List<CarbIntake> carbIntakes,
@@ -123,7 +125,8 @@ internal sealed class IobCobComputeStage(
                     List<TimeSeriesPoint> cob,
                     double minIob,
                     double maxIob,
-                    double maxCob
+                    double maxCob,
+                    IReadOnlyList<MissingTherapySetting>? cobMissingSettings
                 ) cached
             )
         )
@@ -149,10 +152,12 @@ internal sealed class IobCobComputeStage(
         double minIob = 0,
             maxIob = 0,
             maxCob = 0;
+        var missing = new SortedSet<MissingTherapySetting>();
         foreach (var tick in ticks)
         {
             iobSeries.Add(new TimeSeriesPoint { Timestamp = tick.Mills, Value = tick.Iob });
             cobSeries.Add(new TimeSeriesPoint { Timestamp = tick.Mills, Value = tick.Cob });
+            missing.UnionWith(tick.CobMissingSettings ?? []);
             if (tick.Iob > maxIob)
                 maxIob = tick.Iob.Value;
             if (tick.Iob < minIob)
@@ -161,7 +166,8 @@ internal sealed class IobCobComputeStage(
                 maxCob = tick.Cob.Value;
         }
 
-        var result = (iobSeries, cobSeries, minIob, maxIob, maxCob);
+        IReadOnlyList<MissingTherapySetting>? cobMissingSettings = missing.Count > 0 ? [.. missing] : null;
+        var result = (iobSeries, cobSeries, minIob, maxIob, maxCob, cobMissingSettings);
         cache.SetLocal(cacheKey, result, IobCobCacheExpiration);
 
         return result;
