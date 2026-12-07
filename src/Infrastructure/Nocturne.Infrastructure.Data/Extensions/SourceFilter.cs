@@ -24,7 +24,7 @@ public static class SourceFilter
         => e => e.DataSource == source || e.Device == source;
 
     /// <summary>
-    /// The rows of <see cref="For{TEntity}"/> as disjoint parts, each one range of an index: the rows
+    /// The rows of <see cref="For{TEntity}(string)"/> as disjoint parts, each one range of an index: the rows
     /// whose <c>DataSource</c> is <paramref name="source"/>, then those only their <c>Device</c> names,
     /// split by where their <c>DataSource</c> sorts.
     /// </summary>

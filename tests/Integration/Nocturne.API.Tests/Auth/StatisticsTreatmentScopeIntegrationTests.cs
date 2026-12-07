@@ -36,7 +36,7 @@ public class StatisticsTreatmentScopeIntegrationTests(ApiIntegrationTestFixture 
 
         Absent(lastDay, "treatmentSummary").Should().BeTrue();
         Absent(lastDay, "insulinDelivery").Should().BeTrue();
-        lastDay.GetProperty("treatmentCount").GetInt32().Should().Be(0);
+        lastDay.GetProperty("treatmentCount").ValueKind.Should().Be(JsonValueKind.Null);
         lastDay.GetProperty("entryCount").GetInt32().Should().BeGreaterThan(0);
     }
 

@@ -102,7 +102,7 @@ export function predictionsWithheldFor(scopes: readonly string[]): LoopAnalysisS
 /** Empties exactly what `LoopAnalysisReadScopeGuard.Narrow` empties for these series. */
 function narrow(range: PredictionAccuracyRange, withheld: Set<LoopAnalysisSeries>): PredictionAccuracyRange {
   if (withheld.has(S.PredictionCount)) {
-    range.predictions = 0;
+    range.predictions = undefined;
     range.algorithms = [];
   }
   if (withheld.has(S.PredictionCurves)) range.curves = [];
