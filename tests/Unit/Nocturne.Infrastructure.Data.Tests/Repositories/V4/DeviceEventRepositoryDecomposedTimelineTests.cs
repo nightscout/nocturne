@@ -1,0 +1,117 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Tests.Shared.Infrastructure;
+
+namespace Nocturne.Infrastructure.Data.Tests.Repositories.V4;
+
+/// <summary>
+/// The suspends and resumes a treatment was decomposed into, as the suspension fold reads them around a batch:
+/// those dated in the window and every one at the first date after it, of those stored by a time when one is given.
+/// </summary>
+[Trait("Category", "Unit")]
+[Trait("Category", "Repository")]
+[Trait("Category", "DeviceEvent")]
+public class DeviceEventRepositoryDecomposedTimelineTests : IDisposable
+{
+    private static readonly Guid TenantId = Guid.Parse("00000000-0000-0000-0000-000000000005");
+    private static readonly DateTime T0 = new(2026, 8, 1, 6, 0, 0, DateTimeKind.Utc);
+    private static readonly DeviceEventType[] Folded = [DeviceEventType.PumpSuspend, DeviceEventType.PumpResume];
+
+    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(T0));
+    private readonly SqliteTestDatabase _db;
+    private readonly NocturneDbContext _context;
+    private readonly DeviceEventRepository _repo;
+
+    public DeviceEventRepositoryDecomposedTimelineTests()
+    {
+        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId).WithClock(_clock);
+        _context = _db.CreateContext();
+        _repo = new DeviceEventRepository(
+            new TestNocturneDbContextFactory(_context),
+            new Mock<IDuplicateLinker>().Object,
+            new Mock<IAuditContext>().Object,
+            NullLogger<DeviceEventRepository>.Instance);
+    }
+
+    public void Dispose()
+    {
+        _context.Dispose();
+        _db.Dispose();
+        GC.SuppressFinalize(this);
+    }
+
+    [Fact]
+    public async Task ReadsTheWindow_AndEveryEventAtTheFirstDateAfterIt()
+    {
+        Seed("before", -10);
+        Seed("from", 0);
+        Seed("inside", 30, DeviceEventType.PumpResume);
+        Seed("through", 60);
+        Seed("next", 90, DeviceEventType.PumpResume);
+        Seed("next-too", 90);
+        Seed("later", 120);
+
+        var read = await _repo.GetDecomposedTimelineAsync(T0, T0.AddMinutes(60), Folded);
+
+        read.Select(e => e.LegacyId).Should().BeEquivalentTo(["from", "inside", "through", "next", "next-too"]);
+    }
+
+    [Fact]
+    public async Task GivenAStoredByTime_ReadsOnlyTheEventsStoredByThen()
+    {
+        Seed("stored-then", 0, storedAfter: TimeSpan.Zero);
+        Seed("stored-after", 30, storedAfter: TimeSpan.FromHours(1));
+
+        var read = await _repo.GetDecomposedTimelineAsync(T0, T0.AddMinutes(60), Folded, storedBy: T0);
+
+        read.Select(e => e.LegacyId).Should().Equal("stored-then");
+    }
+
+    [Fact]
+    public async Task ReadsOnlyTheSuspendsAndResumesATreatmentWasDecomposedInto()
+    {
+        Seed("folded", 0);
+        Seed("site-change", 10, DeviceEventType.SiteChange);
+        Seed("no-correlation", 20, correlated: false);
+        Seed(null, 30);
+        Seed("", 40);
+
+        var timeline = await _repo.GetDecomposedTimelineAsync(T0, T0.AddMinutes(60), Folded);
+        var arrivals = await _repo.GetDecomposedArrivalsAsync(T0, null, Folded, 10);
+
+        timeline.Select(e => e.LegacyId).Should().Equal("folded");
+        arrivals.Select(a => a.LegacyId).Should().Equal("folded");
+    }
+
+    [Fact]
+    public async Task TheArrivalsRead_StartsAtItsFrom()
+    {
+        Seed("before", -10);
+        Seed("from", 0);
+
+        var arrivals = await _repo.GetDecomposedArrivalsAsync(T0, null, Folded, 10);
+
+        arrivals.Select(a => a.LegacyId).Should().Equal("from");
+    }
+
+    private void Seed(
+        string? legacyId, int minutes, DeviceEventType type = DeviceEventType.PumpSuspend, bool correlated = true,
+        TimeSpan? storedAfter = null)
+    {
+        _clock.SetUtcNow(new DateTimeOffset(T0 + (storedAfter ?? TimeSpan.Zero)));
+        _context.DeviceEvents.Add(new DeviceEventEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            Timestamp = T0.AddMinutes(minutes),
+            EventType = type.ToString(),
+            LegacyId = legacyId,
+            CorrelationId = correlated ? Guid.NewGuid() : null,
+        });
+        _context.SaveChanges();
+    }
+}

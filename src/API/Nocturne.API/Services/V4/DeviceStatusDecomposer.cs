@@ -1088,7 +1088,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     }
 
     /// <summary>
-    /// Folds each of <paramref name="stored"/>, and the snapshot it is now the prior of (<see cref="Successors"/>),
+    /// Folds each of <paramref name="stored"/>, and the snapshot it is now the prior of (<see cref="PumpFoldSuccessors"/>),
     /// oldest first, into the <see cref="StateSpanCategory.PumpMode"/> spans, each against the newest snapshot
     /// dated strictly before it (of those dated alike, the one with the lowest id). A span a successor's fold
     /// opens or changes belongs to the snapshot of <paramref name="stored"/> that made it a successor.
@@ -1116,7 +1116,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         var timeline = await _pumpRepo.GetTimelineAsync(
             batch.Min(p => p.Timestamp), batch.Max(p => p.Timestamp), storedBy, ct);
         var priors = timeline.OrderBy(p => p.Timestamp).ThenBy(p => p.Id).ToList();
-        var successors = Successors(batch, priors);
+        var successors = PumpFoldSuccessors.Of(batch, priors);
         var pumps = batch.Concat(successors.Values.Select(s => s.Successor)).OrderBy(p => p.Timestamp).ToList();
         var folds = new List<(V4Models.PumpSnapshot Pump, V4Models.PumpSnapshot? Prior)>(pumps.Count);
         var next = 0;
@@ -1142,28 +1142,6 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             foreach (var span in folded)
                 owners[span] = owner.CorrelationId ?? Guid.Empty;
         }
-    }
-
-    /// <summary>
-    /// The first of <paramref name="priors"/> dated after each of <paramref name="batch"/>, where that is not
-    /// in the batch, with the snapshot of the batch it follows: that one is its prior now, and its transition was
-    /// judged against the one before.
-    /// </summary>
-    private static Dictionary<Guid, (V4Models.PumpSnapshot Successor, V4Models.PumpSnapshot Follows)> Successors(
-        List<V4Models.PumpSnapshot> batch, List<V4Models.PumpSnapshot> priors)
-    {
-        var ids = batch.Select(p => p.Id).ToHashSet();
-        var successors = new Dictionary<Guid, (V4Models.PumpSnapshot Successor, V4Models.PumpSnapshot Follows)>();
-        var next = 0;
-        foreach (var pump in batch.OrderBy(p => p.Timestamp))
-        {
-            while (next < priors.Count && priors[next].Timestamp <= pump.Timestamp)
-                next++;
-            if (next < priors.Count && !ids.Contains(priors[next].Id))
-                successors[priors[next].Id] = (priors[next], pump);
-        }
-
-        return successors;
     }
 
     /// <summary>
@@ -1286,15 +1264,19 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             // that end said the pump was delivering, or the cut suspension would have ended there.
             var carriedEnd = cuts.Where(c => c.From <= opensAt && opensAt < c.Until).Min(c => (DateTime?)c.Until);
 
-            // Guard against duplicate open spans. An uploader can emit two device statuses for the
-            // same suspend event sharing the SAME ingest Timestamp but different pump clocks (e.g.
-            // Trio uploads paired snapshots). Because the prior snapshot is read strictly before the
-            // Timestamp, the second such snapshot cannot see its sibling as prior and reads
-            // prior=not-suspended — a spurious false→true transition. Opening a second span here
-            // leaves an orphan the single resume can't fully close, latching the pump "suspended"
-            // indefinitely. If a Suspended span is still open, this observation is already covered.
-            // A span with a carried end is closed, so it cannot latch the pump.
-            if (carriedEnd is null && reading.Count > overtaken.Count)
+            // Paired snapshots of one suspend share an ingest Timestamp with different pump clocks (Trio), so
+            // the second reads the pump as delivering before it. A second span would latch the pump suspended
+            // past the one resume, so an open suspension covers this transition, and so does an ended one its
+            // pair opened, whichever of the pair is folded again. An open suspension it was sent before is a
+            // newer one: when this one is dated before it, this one opens its own span, which the stored status
+            // after it ends, or the store at that suspension. A span with a carried end is closed, so it cannot
+            // latch the pump.
+            bool Covers(StateSpan s) =>
+                !PumpModeSpanClock.SentBefore(transition, openerOf(s))
+                || PumpModeSpanClock.Inside(s, opensAt, transition, openerOf(s));
+            if ((carriedEnd is null && reading.Except(overtaken).Any(Covers))
+                || pumpModes.Any(s => PumpModeLines.IsSuspension(s.State) && s.EndTimestamp > s.StartTimestamp
+                    && PumpModeSpanClock.SentTogether(transition, openerOf(s))))
                 return overtaken;
 
             var span = PumpModeSpan(suspended, opensAt, snapshot.Device, key, snapshot.CreatedAt);
@@ -1336,10 +1318,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         // A resume dated inside a suspension a later status ended says the pump was delivering from then.
         DateTime? CutAt(StateSpan s)
         {
-            if (!(s.StartTimestamp < transitionAt && s.EndTimestamp is { } until && until > transitionAt)
-                || PumpModeSpanClock.EndAt(s, transition, openerOf(s)) is not { } end || end >= until)
+            if (PumpModeSpanClock.CutEnd(s, transition, openerOf(s)) is not { } end)
                 return null;
-            cuts.Add(new CutEnd(end, until));
+            cuts.Add(new CutEnd(end, s.EndTimestamp!.Value));
             return end;
         }
 
@@ -1412,9 +1393,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         // The store ends a span where the next of its line starts, so this span would end a newer mode. One a
         // later transition ended after this span would start still overlaps it, so a fold run again skips too.
         var opensAt = PumpModeSpanClock.OpensAt(transition, state, pumpModes, openerOf);
-        if (pumpModes.Any(s => LineMate(s.State) && s.StartTimestamp < opensAt
-                && (s.EndTimestamp is null || s.EndTimestamp > opensAt)
-                && PumpModeSpanClock.SentBefore(transition, openerOf(s))))
+        if (pumpModes.Any(s => LineMate(s.State) && PumpModeSpanClock.Inside(s, opensAt, transition, openerOf(s))))
             return touched;
 
         var opened = PumpModeSpan(state, opensAt, snapshot.Device, key, snapshot.CreatedAt);
