@@ -161,17 +161,12 @@ async function openEditor(button = "Add goal", title = "Add a goal") {
   return sheet;
 }
 
-/** Picks a measure by its preset, clicking again while the sheet shows no form, so a click the sheet did not take is not a failure. */
+/** Picks a measure by its preset once the preset is enabled; one click opens the form. */
 async function pickPreset(sheet: ReturnType<typeof editor>, index = 0) {
   const preset = sheet.getByTestId("goal-preset").nth(index);
   await expect.element(preset).toBeEnabled();
-  await vi.waitFor(
-    async () => {
-      if (page.getByTestId("goal-form").elements().length === 0) await preset.click({ timeout: 1000 });
-      expect(page.getByTestId("goal-form").elements()).toHaveLength(1);
-    },
-    { timeout: 10_000, interval: 250 }
-  );
+  await preset.click();
+  await expect.element(page.getByTestId("goal-form")).toBeVisible();
 }
 
 beforeEach(async () => {
