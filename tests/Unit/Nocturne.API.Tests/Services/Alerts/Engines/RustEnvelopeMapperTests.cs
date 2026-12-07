@@ -136,17 +136,18 @@ public class RustEnvelopeMapperTests
     }
 
     [Fact]
-    public void BuildContext_sends_the_reservoir_bounds_only_when_set()
+    public void BuildContext_sends_the_reservoir_bounds_and_floor_only_when_set()
     {
-        var upper = RustEnvelopeMapper.BuildContext(BuildContext() with { ReservoirUnits = 50, ReservoirIsUpperBound = true });
+        var upper = RustEnvelopeMapper.BuildContext(
+            BuildContext() with { ReservoirUnits = 50, ReservoirIsUpperBound = true, ReservoirFloor = 36.5m });
         upper.GetProperty("reservoir_is_upper_bound").GetBoolean().Should().BeTrue();
-        upper.TryGetProperty("reservoir_is_lower_bound", out var lowerOfUpper).Should().BeTrue();
-        lowerOfUpper.ValueKind.Should().Be(JsonValueKind.Null);
+        upper.GetProperty("reservoir_floor").GetDecimal().Should().Be(36.5m);
+        upper.TryGetProperty("reservoir_is_lower_bound", out _).Should().BeFalse();
 
         var lower = RustEnvelopeMapper.BuildContext(BuildContext() with { ReservoirUnits = 50, ReservoirIsLowerBound = true });
         lower.GetProperty("reservoir_is_lower_bound").GetBoolean().Should().BeTrue();
-        lower.TryGetProperty("reservoir_is_upper_bound", out var upperOfLower).Should().BeTrue();
-        upperOfLower.ValueKind.Should().Be(JsonValueKind.Null);
+        lower.TryGetProperty("reservoir_is_upper_bound", out _).Should().BeFalse();
+        lower.TryGetProperty("reservoir_floor", out _).Should().BeFalse();
     }
 
     [Fact]

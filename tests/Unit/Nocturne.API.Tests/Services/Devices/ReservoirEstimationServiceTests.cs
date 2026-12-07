@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Logging;
@@ -25,6 +26,7 @@ public class ReservoirEstimationServiceTests
     private readonly Mock<ITempBasalRepository> _tempBasals = new();
     private readonly Mock<IBasalSegmentService> _basalSegments = new();
     private readonly Mock<IStateSpanRepository> _stateSpans = MockStateSpans.Empty();
+    private readonly Mock<ITherapySettingsRepository> _therapySettings = new();
     // Moq cannot proxy ILogger<ReservoirEstimationService>: the generic argument is internal.
     private readonly ListLogger<ReservoirEstimationService> _logger = new();
     private readonly ReservoirEstimationService _sut;
@@ -41,7 +43,7 @@ public class ReservoirEstimationServiceTests
             Mock.Of<IStatisticsService>(), TimeProvider.System);
         _sut = new ReservoirEstimationService(
             _pumpSnapshots.Object, _boluses.Object, _tempBasals.Object, insulinDelivery,
-            new FakeTimeProvider(new DateTimeOffset(Now)), _logger);
+            new FakeTimeProvider(new DateTimeOffset(Now)), _therapySettings.Object, _logger);
     }
 
     [Fact]
@@ -58,7 +60,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(42.5m, IsLowerBound: false, IsEstimated: false, IsUpperBound: false));
+        estimate.Should().Be(new ReservoirEstimate(42.5m, IsLowerBound: false, IsEstimated: false, IsUpperBound: false, Floor: null));
     }
 
     [Fact]
@@ -71,7 +73,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(42m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false));
+        estimate.Should().Be(new ReservoirEstimate(42m, IsLowerBound: false, IsEstimated: true, IsUpperBound: true, Floor: 36m));
     }
 
     [Fact]
@@ -81,7 +83,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(50m, IsLowerBound: true, IsEstimated: false, IsUpperBound: false));
+        estimate.Should().Be(new ReservoirEstimate(50m, IsLowerBound: true, IsEstimated: false, IsUpperBound: false, Floor: null));
     }
 
     [Fact]
@@ -94,7 +96,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(50m, IsLowerBound: true, IsEstimated: false, IsUpperBound: false));
+        estimate.Should().Be(new ReservoirEstimate(50m, IsLowerBound: true, IsEstimated: false, IsUpperBound: false, Floor: null));
     }
 
     [Fact]
@@ -107,7 +109,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(70m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false));
+        estimate.Should().Be(new ReservoirEstimate(70m, IsLowerBound: false, IsEstimated: true, IsUpperBound: true, Floor: null));
     }
 
     [Fact]
@@ -120,7 +122,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(88m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false));
+        estimate.Should().Be(new ReservoirEstimate(88m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false, Floor: null));
     }
 
     [Fact]
@@ -175,7 +177,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(100m, IsLowerBound: false, IsEstimated: true, IsUpperBound: true));
+        estimate.Should().Be(new ReservoirEstimate(100m, IsLowerBound: false, IsEstimated: true, IsUpperBound: true, Floor: null));
     }
 
     [Fact]
@@ -214,7 +216,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(100m, IsLowerBound: false, IsEstimated: true, IsUpperBound: true));
+        estimate.Should().Be(new ReservoirEstimate(100m, IsLowerBound: false, IsEstimated: true, IsUpperBound: true, Floor: null));
     }
 
     [Fact]
@@ -225,7 +227,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(100m, IsLowerBound: false, IsEstimated: false, IsUpperBound: false));
+        estimate.Should().Be(new ReservoirEstimate(100m, IsLowerBound: false, IsEstimated: false, IsUpperBound: false, Floor: null));
     }
 
     [Fact]
@@ -241,7 +243,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(95.5m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false));
+        estimate.Should().Be(new ReservoirEstimate(95.5m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false, Floor: null));
     }
 
     [Fact]
@@ -290,7 +292,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(50m, IsLowerBound: false, IsEstimated: true, IsUpperBound: true));
+        estimate.Should().Be(new ReservoirEstimate(50m, IsLowerBound: false, IsEstimated: true, IsUpperBound: true, Floor: 49.9m));
     }
 
     [Fact]
@@ -301,7 +303,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(50m, IsLowerBound: false, IsEstimated: false, IsUpperBound: false));
+        estimate.Should().Be(new ReservoirEstimate(50m, IsLowerBound: false, IsEstimated: false, IsUpperBound: false, Floor: null));
     }
 
     [Fact]
@@ -313,7 +315,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(48m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false));
+        estimate.Should().Be(new ReservoirEstimate(48m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false, Floor: null));
     }
 
     [Fact]
@@ -327,7 +329,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(44m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false));
+        estimate.Should().Be(new ReservoirEstimate(44m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false, Floor: null));
     }
 
     [Fact]
@@ -338,7 +340,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(0m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false));
+        estimate.Should().Be(new ReservoirEstimate(0m, IsLowerBound: false, IsEstimated: true, IsUpperBound: true, Floor: null));
     }
 
     [Fact]
@@ -390,6 +392,87 @@ public class ReservoirEstimationServiceTests
 
         _logger.Warnings.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task UpperBound_FloorIsTheEstimateLessTheMaxBasalSettingOverTheUncountedTime()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
+        // 3 U/hr from the anchor until an hour ago: 27 U counted, the last hour uncounted
+        SetupTempBasals(MakeTempBasal(rate: 3.0, start: Now.AddHours(-10), end: Now.AddHours(-1)));
+        SetupMaxBasalSetting(2.0);
+
+        var estimate = await _sut.GetEstimateAsync(null);
+
+        estimate.Should().Be(new ReservoirEstimate(73m, IsLowerBound: false, IsEstimated: true, IsUpperBound: true, Floor: 71m));
+    }
+
+    [Fact]
+    public async Task UpperBound_WithNoMaxBasalSetting_FloorUsesTheHighestTempBasalRateOfTheLastWeek()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
+        SetupTempBasals(MakeTempBasal(rate: 3.0, start: Now.AddHours(-10), end: Now.AddHours(-1)));
+
+        var estimate = await _sut.GetEstimateAsync(null);
+
+        estimate!.Floor.Should().Be(70m);
+        _tempBasals.Verify(r => r.GetAsync(
+            Now.AddDays(-7), Now, null, null, It.IsAny<int>(), 0, false, It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public async Task UpperBound_WithNoBasalRateKnown_HasNoFloor()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
+
+        var estimate = await _sut.GetEstimateAsync(null);
+
+        estimate!.IsUpperBound.Should().BeTrue();
+        estimate.Floor.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task UpperBound_FloorIsNotBelowZero()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 5, Timestamp = Now.AddHours(-10) });
+        SetupMaxBasalSetting(1.0);
+
+        var estimate = await _sut.GetEstimateAsync(null);
+
+        estimate.Should().Be(new ReservoirEstimate(5m, IsLowerBound: false, IsEstimated: true, IsUpperBound: true, Floor: 0m));
+    }
+
+    [Fact]
+    public async Task UpperBound_RoundsTheBoundUpAndTheFloorDown()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
+        SetupBoluses(MakeBolus(0.06));
+        SetupMaxBasalSetting(0.206);
+
+        var estimate = await _sut.GetEstimateAsync(null);
+
+        // 99.94 U less 0.206 U/hr over 10 h is 97.88 U
+        estimate.Should().Be(new ReservoirEstimate(100m, IsLowerBound: false, IsEstimated: true, IsUpperBound: true, Floor: 97.8m));
+    }
+
+    [Fact]
+    public async Task AnExactEstimate_HasNoFloor()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
+        SetupSegments(new BasalSegment(Mills(Now.AddHours(-10)), Mills(Now), 1.0, 1.0, "Default"));
+        SetupMaxBasalSetting(2.0);
+
+        var estimate = await _sut.GetEstimateAsync(null);
+
+        estimate.Should().Be(new ReservoirEstimate(90m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false, Floor: null));
+    }
+
+    private void SetupMaxBasalSetting(double unitsPerHour) =>
+        _therapySettings
+            .Setup(r => r.GetNewestDocumentRowAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TherapySettings
+            {
+                LoopSettings = new LoopProfileSettings { MaximumBasalRatePerHour = unitsPerHour },
+            });
 
     private static long Mills(DateTime at) => new DateTimeOffset(at, TimeSpan.Zero).ToUnixTimeMilliseconds();
 

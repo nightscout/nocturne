@@ -18,8 +18,12 @@ namespace Nocturne.API.Services.Devices;
 /// no temp basal, suspension or basal schedule, so basal delivered then is not counted.</param>
 /// <param name="IsUpperBound">True when part of the time since the reading has no temp basal, suspension or
 /// basal schedule, so the basal delivered then is not counted and the reservoir holds at most this much.
-/// Never set with <paramref name="IsLowerBound"/>.</param>
-public sealed record ReservoirEstimate(decimal Units, bool IsLowerBound, bool IsEstimated, bool IsUpperBound);
+/// Never set with <paramref name="IsLowerBound"/>. <paramref name="Units"/> is then rounded up to 0.1 U, so it never sits
+/// below the true bound.</param>
+/// <param name="Floor">With <paramref name="IsUpperBound"/>, the least the reservoir can hold: <paramref name="Units"/> less
+/// the most basal that could have run in the uncounted time (the most basal rate known, times that time), rounded down to
+/// 0.1 U and not below zero. Null when no basal rate is known, or when the estimate is not an upper bound.</param>
+public sealed record ReservoirEstimate(decimal Units, bool IsLowerBound, bool IsEstimated, bool IsUpperBound, decimal? Floor);
 
 /// <summary>
 /// Resolves the current reservoir level from pump snapshots, estimating between
@@ -55,6 +59,11 @@ public interface IReservoirEstimationService
 /// The alert engine reads it as <see cref="ReservoirEstimate.IsUpperBound"/>, as it reads
 /// <see cref="ReservoirEstimate.IsLowerBound"/>, so a reservoir rule is unknown where the bound cannot decide it.
 /// </para>
+/// <para>
+/// The most basal that could have run in the uncounted time bounds the level from below
+/// (<see cref="ReservoirEstimate.Floor"/>): the maximum basal rate in the newest Loop settings, else the highest temp basal
+/// rate of the last <see cref="HighestRateWindow"/>.
+/// </para>
 /// </remarks>
 internal sealed class ReservoirEstimationService(
     IPumpSnapshotRepository pumpSnapshots,
@@ -62,8 +71,11 @@ internal sealed class ReservoirEstimationService(
     ITempBasalRepository tempBasals,
     InsulinDeliveryReader insulinDelivery,
     TimeProvider timeProvider,
+    ITherapySettingsRepository therapySettings,
     ILogger<ReservoirEstimationService> logger) : IReservoirEstimationService
 {
+    private static readonly TimeSpan HighestRateWindow = TimeSpan.FromDays(7);
+
     private static readonly TimeSpan MaxAnchorAge = TimeSpan.FromDays(14);
 
     /// <summary>Snapshots scanned for an exact anchor; Ypso-style pumps never carry a
@@ -109,29 +121,61 @@ internal sealed class ReservoirEstimationService(
         {
             return newestBound is null
                 ? null
-                : new ReservoirEstimate(newestBound.Reservoir!.Value.ToDecimal(), IsLowerBound: true, IsEstimated: false, IsUpperBound: false);
+                : new ReservoirEstimate(newestBound.Reservoir!.Value.ToDecimal(), IsLowerBound: true, IsEstimated: false, IsUpperBound: false, Floor: null);
         }
 
-        var (delivered, basalUncounted) = await GetInsulinDeliveredAsync(anchor.Timestamp, now, ct);
+        var (delivered, uncounted) = await GetInsulinDeliveredAsync(anchor.Timestamp, now, ct);
         var estimate = Math.Max(anchor.Reservoir!.Value - delivered, 0);
 
         // A capped reading newer than the anchor proves the level is still at least
         // the bound; an estimate below it is stale bolus/basal accounting, not signal.
         if (newestBound is { } bound && bound.Timestamp > anchor.Timestamp && bound.Reservoir!.Value > estimate)
-            return new ReservoirEstimate(bound.Reservoir.Value.ToDecimal(), IsLowerBound: true, IsEstimated: false, IsUpperBound: false);
+            return new ReservoirEstimate(bound.Reservoir.Value.ToDecimal(), IsLowerBound: true, IsEstimated: false, IsUpperBound: false, Floor: null);
 
+        if (uncounted <= TimeSpan.Zero)
+        {
+            return new ReservoirEstimate(
+                Math.Round(estimate.ToDecimal(), 1),
+                IsLowerBound: false,
+                IsEstimated: delivered >= EstimationEpsilon,
+                IsUpperBound: false,
+                Floor: null);
+        }
+
+        var exact = estimate.ToDecimal();
+        var mostBasal = await MostBasalPerHourAsync(now, ct);
         return new ReservoirEstimate(
-            Math.Round(estimate.ToDecimal(), 1),
+            RoundToTenth(exact, Math.Ceiling),
             IsLowerBound: false,
-            IsEstimated: delivered >= EstimationEpsilon || basalUncounted,
-            IsUpperBound: basalUncounted);
+            IsEstimated: true,
+            IsUpperBound: true,
+            Floor: mostBasal is { } rate
+                ? Math.Max(0m, RoundToTenth(exact - rate * uncounted.TotalHours.ToDecimal(), Math.Floor))
+                : null);
+    }
+
+    private static decimal RoundToTenth(decimal value, Func<decimal, decimal> toWhole) => toWhole(value * 10m) / 10m;
+
+    /// <summary>The most a pump can run in an hour: Loop's maximum basal rate setting where the newest settings record one,
+    /// else the highest temp basal rate over <see cref="HighestRateWindow"/>. Null when neither is known.</summary>
+    private async Task<decimal?> MostBasalPerHourAsync(DateTime now, CancellationToken ct)
+    {
+        var setting = (await therapySettings.GetNewestDocumentRowAsync(ct))?.LoopSettings?.MaximumBasalRatePerHour;
+        if (setting is > 0)
+            return setting.Value.ToDecimal();
+
+        var recent = await tempBasals.GetAsync(
+            from: now - HighestRateWindow, to: now, device: null, source: null,
+            limit: RecordFetchLimit, offset: 0, descending: false, ct: ct);
+        var highest = recent.Max(t => t.Rate);
+        return highest is > 0 ? highest.Value.ToDecimal() : null;
     }
 
     /// <returns>
-    /// The insulin delivered over the window, and whether time with no schedule was left uncounted
-    /// (<see cref="ScheduledBasalFill.Uncounted"/>).
+    /// The insulin delivered over the window, and how much time with no schedule was left uncounted
+    /// (<see cref="ScheduledBasalFill.UncountedTime"/>).
     /// </returns>
-    private async Task<(double Delivered, bool BasalUncounted)> GetInsulinDeliveredAsync(
+    private async Task<(double Delivered, TimeSpan Uncounted)> GetInsulinDeliveredAsync(
         DateTime from, DateTime to, CancellationToken ct)
     {
         // The anchor reading already reflects a bolus stamped at the same instant
@@ -166,6 +210,6 @@ internal sealed class ReservoirEstimationService(
         var basal = StatisticsService.DeliveredWithin(tempBasalRecords, suspensions, from, toMs)
             .Concat(schedule.Pieces)
             .Sum(tb => StatisticsService.GetTempBasalInsulin(tb) ?? 0);
-        return (bolusRecords.Sum(b => b.Insulin) + basal, schedule.Uncounted);
+        return (bolusRecords.Sum(b => b.Insulin) + basal, schedule.UncountedTime);
     }
 }

@@ -58,3 +58,19 @@ describe("leafFactText reservoir", () => {
     expect(leafFactText(leaf, log(1), -1)).toBeNull();
   });
 });
+
+describe("leafFactBinding unit suffixes", () => {
+  const format = (type: ConditionNode["type"]) =>
+    leafFactBinding({ type } as ConditionNode)!.format;
+
+  it("writes each unit after the value", () => {
+    expect(format("iob")(1.234)).toBe("1.23 U");
+    expect(format("cob")(12.34)).toBe("12.3 g");
+    expect(format("sensor_age")(2.26)).toBe("2.3d");
+    expect(format("site_age")(5)).toBe("5.0h");
+  });
+
+  it("shows hours of a day or more as days", () => {
+    expect(format("site_age")(36)).toBe("1.5d");
+  });
+});

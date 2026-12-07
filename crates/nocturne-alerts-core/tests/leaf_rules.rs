@@ -918,7 +918,9 @@ family!(
 );
 
 /// A lower-bound reading `b` decides a comparison only where every amount from `b` up gives the
-/// same answer, and an upper-bound reading only where every amount from 0 up to `b` does.
+/// same answer, and an upper-bound reading only where every amount from its floor (zero when the
+/// host sends none, never above `b`) up to `b` does. The amounts are enumerated in halves, which
+/// is as fine as the generated values, and past every generated limit for a lower bound.
 fn reservoir_model(c: &Case) -> Verdict {
     let Some(bound) = decimal(&c.ctx, "reservoir_units") else {
         return unknown("absent");
@@ -927,19 +929,24 @@ fn reservoir_model(c: &Case) -> Verdict {
     if !flag(&c.ctx, "reservoir_is_lower_bound") && !flag(&c.ctx, "reservoir_is_upper_bound") {
         return verdict(compared(c, bound), "exact");
     }
-    let lower = flag(&c.ctx, "reservoir_is_lower_bound");
-    let decided = match (lower, operator(c)) {
-        (true, ">") => (bound > value).then_some(true),
-        (true, ">=") => (bound >= value).then_some(true),
-        (true, "<") => (bound >= value).then_some(false),
-        (true, "<=" | "==") => (bound > value).then_some(false),
-        (false, "<") => (bound < value).then_some(true),
-        (false, "<=") => (bound <= value).then_some(true),
-        (false, ">") => (bound <= value).then_some(false),
-        (false, ">=" | "==") => (bound < value).then_some(false),
-        (_, other) => panic!("the generators produce no operator {other}"),
+    let (from, to) = if flag(&c.ctx, "reservoir_is_lower_bound") {
+        (bound, bound + Decimal::from(6))
+    } else {
+        let floor = decimal(&c.ctx, "reservoir_floor").unwrap_or(Decimal::ZERO);
+        (floor.max(Decimal::ZERO).min(bound), bound)
     };
-    decided.map_or_else(|| unknown("undecided"), |t| verdict(t, "decided"))
+    let half = Decimal::new(5, 1);
+    let mut answers = Vec::new();
+    let mut amount = from;
+    while amount <= to {
+        answers.push(compare(operator(c), amount, value));
+        amount += half;
+    }
+    if answers.iter().all(|&a| a == answers[0]) {
+        verdict(answers[0], "decided")
+    } else {
+        unknown("undecided")
+    }
 }
 
 family!(
@@ -2029,6 +2036,7 @@ fn presence(ctx: &SensorContext) -> Vec<(&'static str, bool)> {
         reservoir_units,
         reservoir_is_lower_bound,
         reservoir_is_upper_bound,
+        reservoir_floor,
         last_site_change_at,
         last_sensor_start_at,
         predictions,
@@ -2077,6 +2085,7 @@ fn presence(ctx: &SensorContext) -> Vec<(&'static str, bool)> {
         ("reservoir_units", reservoir_units.is_some()),
         ("reservoir_is_lower_bound", *reservoir_is_lower_bound),
         ("reservoir_is_upper_bound", *reservoir_is_upper_bound),
+        ("reservoir_floor", reservoir_floor.is_some()),
         ("last_site_change_at", last_site_change_at.is_some()),
         ("last_sensor_start_at", last_sensor_start_at.is_some()),
         ("predictions", !predictions.is_empty()),

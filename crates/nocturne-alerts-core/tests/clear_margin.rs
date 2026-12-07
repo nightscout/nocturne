@@ -1362,6 +1362,7 @@ struct Facts {
     reservoir: i64,
     reservoir_lower_bound: bool,
     reservoir_upper_bound: bool,
+    reservoir_floor: Option<i64>,
 }
 
 impl Facts {
@@ -1372,6 +1373,7 @@ impl Facts {
             reservoir_units: Some(Decimal::from(self.reservoir)),
             reservoir_is_lower_bound: self.reservoir_lower_bound,
             reservoir_is_upper_bound: self.reservoir_upper_bound,
+            reservoir_floor: self.reservoir_floor.map(Decimal::from),
             ..glucose(&self.glucose.to_string(), base())
         }
     }
@@ -1468,7 +1470,9 @@ impl Tree {
                 let allowed: Vec<bool> = if f.reservoir_lower_bound {
                     (b..=b + 200).map(|x| compare(op, x, limit)).collect()
                 } else if f.reservoir_upper_bound {
-                    (0..=b).map(|x| compare(op, x, limit)).collect()
+                    (f.reservoir_floor.unwrap_or(0)..=b)
+                        .map(|x| compare(op, x, limit))
+                        .collect()
                 } else {
                     return Some(compare(op, b, limit));
                 };
@@ -1553,7 +1557,7 @@ fn tree() -> impl Strategy<Value = Tree> {
         (60..=80i64, 0..=10i64).prop_map(|(value, margin)| Tree::Below { value, margin }),
         (60..=80i64, 0..=10i64).prop_map(|(value, margin)| Tree::Above { value, margin }),
         (op(), 0..=4i64, 0..=3i64).prop_map(|(op, value, margin)| Tree::Iob { op, value, margin }),
-        (op(), 10..=30i64, 0..=5i64).prop_map(|(op, value, margin)| Tree::Reservoir {
+        (op(), -3..=30i64, 0..=5i64).prop_map(|(op, value, margin)| Tree::Reservoir {
             op,
             value,
             margin
@@ -1573,16 +1577,23 @@ fn tree() -> impl Strategy<Value = Tree> {
 }
 
 fn facts() -> impl Strategy<Value = Facts> {
-    (50..=95i64, -2..=8i64, -6..=6i64, 0..=40i64, 0..3u8).prop_map(
-        |(glucose, iob, trend, reservoir, bound)| Facts {
+    (
+        50..=95i64,
+        -2..=8i64,
+        -6..=6i64,
+        0..=40i64,
+        0..3u8,
+        proptest::option::of(0..=40i64),
+    )
+        .prop_map(|(glucose, iob, trend, reservoir, bound, floor)| Facts {
             glucose,
             iob,
             trend,
             reservoir,
             reservoir_lower_bound: bound == 1,
             reservoir_upper_bound: bound == 2,
-        },
-    )
+            reservoir_floor: floor.map(|f| f.min(reservoir)),
+        })
 }
 
 fn tree_rule(t: &Tree) -> Rule {

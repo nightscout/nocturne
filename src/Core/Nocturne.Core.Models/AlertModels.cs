@@ -81,6 +81,13 @@ public record SensorContext
     public bool ReservoirIsUpperBound { get; init; }
 
     /// <summary>
+    /// With <see cref="ReservoirIsUpperBound"/>, the least the reservoir can hold: the estimate less the most basal the
+    /// uncounted time could have run. Null when no basal rate is known, and the reservoir may hold any amount down to zero.
+    /// </summary>
+    [ReplayFact("reservoir_floor", Scope.DevicesRead, decimals: 1)]
+    public decimal? ReservoirFloor { get; init; }
+
+    /// <summary>
     /// Timestamp of the most recent infusion site change. Used by the site-age condition.
     /// </summary>
     [ReplayFact("site_age_hours", Scope.DevicesRead, decimals: 1, conversion: ReplayFactConversion.HoursSinceNow)]
