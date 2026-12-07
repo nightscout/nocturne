@@ -7,6 +7,7 @@
     calculatedCob,
     calculatedIob,
     noInsulinActionTime,
+    cobMissingSettings,
     displayedGlucose,
     refreshSummaryOnNewReading,
   } from "#lib/stores/current-glucose-status.svelte.js";
@@ -100,6 +101,9 @@
     realtimeStore.calculatedIob = canViewTreatments ? calculatedIob() : undefined;
     realtimeStore.noInsulinActionTime =
       canViewTreatments && noInsulinActionTime();
+    realtimeStore.cobMissingSettings = canViewTreatments
+      ? cobMissingSettings()
+      : [];
     realtimeStore.calculatedCob = canViewTreatments ? calculatedCob() : undefined;
     realtimeStore.calculatedBasalInjection = canViewTreatments
       ? calculatedBasalInjection()

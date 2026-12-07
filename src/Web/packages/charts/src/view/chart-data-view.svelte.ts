@@ -1,6 +1,7 @@
 import {
   PumpModeState,
   type BasalDeliveryOrigin,
+  type MissingTherapySetting,
   type DeviceEventType,
   type SystemEventType,
   type StateSpanCategory,
@@ -267,6 +268,8 @@ export interface ChartDataView {
   readonly maxBasalRate: number | undefined;
   /** Whether an unknown IOB in `iobData` is unknown because no insulin action time is set. */
   readonly noInsulinActionTime: boolean;
+  /** The settings whose absence left a COB in `cobData` null; empty when the server gave none. */
+  readonly cobMissingSettings: readonly MissingTherapySetting[];
 
   // Thresholds
   readonly thresholds: ChartThresholds;
@@ -399,6 +402,7 @@ export function createChartDataView(
   const maxCob = $derived(serverChartData?.maxCob);
   const maxBasalRate = $derived(serverChartData?.maxBasalRate);
   const noInsulinActionTime = $derived(serverChartData?.noInsulinActionTime === true);
+  const cobMissingSettings = $derived(serverChartData?.cobMissingSettings ?? []);
 
   // A run that ends where no schedule covers the next point gets a closing point at
   // that time, as BasalTrack does for its delivery runs: curveStepAfter draws a step
@@ -793,6 +797,9 @@ export function createChartDataView(
     },
     get noInsulinActionTime() {
       return noInsulinActionTime;
+    },
+    get cobMissingSettings() {
+      return cobMissingSettings;
     },
     get thresholds() {
       return resolvedThresholds;

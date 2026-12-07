@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { untrack } from "svelte";
 import { glucoseUnits, type GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-import type { SeriesFinders } from "@nocturne/charts";
+import { MissingTherapySetting, type SeriesFinders } from "@nocturne/charts";
 import { createPointInspection, type PointInspection } from "./point-inspection.svelte";
 
 const no_context_finders: SeriesFinders = {
@@ -28,6 +28,7 @@ const no_context_finders: SeriesFinders = {
 const series_data = {
   iobData: () => [],
   noInsulinActionTime: () => false,
+  cobMissingSettings: () => [],
   cobData: () => [],
   basalData: () => [],
 };
@@ -166,5 +167,62 @@ describe("createPointInspection IOB reason", () => {
 
     expect(context?.iob).toBe(1.5);
     expect(context?.noInsulinActionTime).toBe(false);
+  });
+});
+
+describe("createPointInspection COB reason", () => {
+  function inspect_cob(
+    cob: number | null | undefined,
+    missing: MissingTherapySetting[]
+  ): PointInspection {
+    const at = { time: new Date("2026-01-01T12:00:00Z"), value: cob ?? null };
+    const finders: SeriesFinders = {
+      ...no_context_finders,
+      findSeriesValue: (<T>(data: T[]) =>
+        cob === undefined || data.length === 0
+          ? undefined
+          : at) as SeriesFinders["findSeriesValue"],
+    };
+    let inspection!: PointInspection;
+    cleanups.push(
+      $effect.root(() => {
+        inspection = createPointInspection(finders, () => [], {
+          ...series_data,
+          cobData: () => [at],
+          cobMissingSettings: () => missing,
+        });
+      })
+    );
+    inspection.inspect(new Date("2026-01-01T12:00:00Z"), {
+      sgv: 120,
+      color: "green",
+    });
+    return inspection;
+  }
+
+  it("says why an unknown COB is unknown, when the server does", () => {
+    const context = untrack(
+      () => inspect_cob(null, [MissingTherapySetting.CarbRatio]).context
+    );
+
+    expect(context?.cob).toBeUndefined();
+    expect(context?.cobMissingSettings).toEqual([
+      MissingTherapySetting.CarbRatio,
+    ]);
+  });
+
+  it("gives no reason for an unknown COB the server gave none for", () => {
+    expect(
+      untrack(() => inspect_cob(null, []).context?.cobMissingSettings)
+    ).toEqual([]);
+  });
+
+  it("gives no reason beside a COB that is known, even when another point's is not", () => {
+    const context = untrack(
+      () => inspect_cob(12, [MissingTherapySetting.CarbRatio]).context
+    );
+
+    expect(context?.cob).toBe(12);
+    expect(context?.cobMissingSettings).toBeUndefined();
   });
 });

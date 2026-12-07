@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
-import { Direction } from "@nocturne/api-client";
+import { Direction, MissingTherapySetting } from "@nocturne/api-client";
 
 let reportedDirection: string | undefined;
 let reportedError: unknown;
@@ -10,6 +10,8 @@ let reportedIob:
   | { total?: number | null; bolus?: number | null; basal?: number | null }
   | undefined;
 let reportedNoInsulinActionTime: boolean | undefined;
+let reportedCob: { total?: number | null } | undefined = { total: 12 };
+let reportedCobMissingSettings: MissingTherapySetting[] | undefined;
 
 vi.mock("#lib/api/generated/retrospectives.generated.remote.js", () => ({
   getRetrospectiveData: () => ({
@@ -20,7 +22,8 @@ vi.mock("#lib/api/generated/retrospectives.generated.remote.js", () => ({
           glucose: { value: 120, direction: reportedDirection, delta: reportedDelta },
           iob: reportedIob,
           noInsulinActionTime: reportedNoInsulinActionTime,
-          cob: { total: 12 },
+          cob: reportedCob,
+          cobMissingSettings: reportedCobMissingSettings,
         },
     error: reportedError,
     refresh: () => {},
@@ -91,6 +94,44 @@ describe("RetrospectiveStats", () => {
     expect(iobTile?.textContent).toContain("No insulin action time");
     expect(iobTile?.textContent).not.toContain("No data");
     expect(iobTile?.textContent).not.toMatch(/\d/);
+  });
+
+  async function cobTileOfUnknownCob(
+    missing: MissingTherapySetting[] | undefined
+  ) {
+    reportedCob = undefined;
+    reportedCobMissingSettings = missing;
+    reportedDirection = Direction.Flat;
+    reportedError = undefined;
+    const { container } = render(RetrospectiveStats, { props: { time: 0 } });
+    reportedCob = { total: 12 };
+    reportedCobMissingSettings = undefined;
+
+    await expect.element(page.getByText("COB", { exact: true })).toBeVisible();
+    return [...container.querySelectorAll("span")]
+      .find((span) => span.textContent === "COB")
+      ?.closest("div.flex-col");
+  }
+
+  it("shows no number for an unknown COB, never 0", async () => {
+    const cobTile = await cobTileOfUnknownCob(undefined);
+
+    expect(cobTile?.textContent).toContain("No data");
+    expect(cobTile?.textContent).not.toMatch(/\d/);
+  });
+
+  it("names every setting an unknown COB lacked", async () => {
+    const cobTile = await cobTileOfUnknownCob([
+      MissingTherapySetting.InsulinActionTime,
+      MissingTherapySetting.CarbRatio,
+      MissingTherapySetting.AbsorptionRate,
+    ]);
+
+    expect(cobTile?.textContent).toContain(
+      "No insulin action time; No carb ratio; No carbs absorbed per hour"
+    );
+    expect(cobTile?.textContent).not.toContain("No data");
+    expect(cobTile?.textContent).not.toMatch(/\d/);
   });
 
   it("labels a reported trend", async () => {

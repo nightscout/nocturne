@@ -6,6 +6,7 @@ import {
   type InspectedGlucose,
   type SeriesPoint,
   type MealPeriod,
+  type MissingTherapySetting,
 } from "@nocturne/charts";
 import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import {
@@ -29,6 +30,8 @@ export interface InspectionContext {
   /** The server's reason `iob` is unknown. */
   noInsulinActionTime: boolean;
   cob?: number;
+  /** The settings whose absence left `cob` unknown, as the server gave them. */
+  cobMissingSettings?: readonly MissingTherapySetting[];
   basalRate?: number;
   scheduledBasalRate?: number;
   basalOrigin?: BasalDeliveryOrigin;
@@ -82,6 +85,7 @@ export interface InspectionSeriesData {
   iobData: () => SeriesPoint[];
   noInsulinActionTime: () => boolean;
   cobData: () => SeriesPoint[];
+  cobMissingSettings: () => readonly MissingTherapySetting[];
   basalData: () => ChartBasalPoint[];
 }
 
@@ -169,6 +173,8 @@ export function createPointInspection(
       noInsulinActionTime:
         iobVal?.value == null && seriesData.noInsulinActionTime(),
       cob: cobVal?.value ?? undefined,
+      cobMissingSettings:
+        cobVal?.value == null ? seriesData.cobMissingSettings() : undefined,
       basalRate: basal?.rate ?? basalDelivery?.rate,
       scheduledBasalRate: basal?.scheduledRate,
       basalOrigin: basal?.origin ?? basalDelivery?.origin,

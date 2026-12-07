@@ -210,7 +210,10 @@
         </div>
         <div class="ns-minor-pills">
           {#if railItems.includes(RailItemId.Cob)}
-            <COBPill data={realtimeStore.pillsData.cob} />
+            <COBPill
+              data={realtimeStore.pillsData.cob}
+              cobMissingSettings={realtimeStore.cobMissingSettings}
+            />
           {/if}
           {#if railItems.includes(RailItemId.Trackers)}
             <TrackerPillBar

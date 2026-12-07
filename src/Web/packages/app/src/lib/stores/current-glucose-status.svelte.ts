@@ -1,4 +1,5 @@
 import { untrack } from "svelte";
+import type { MissingTherapySetting } from "@nocturne/charts";
 import { getSummary } from "#lib/api/generated/summaries.generated.remote.js";
 import type {
   GlucoseStatus,
@@ -79,6 +80,14 @@ export function calculatedIob(): number | undefined {
  */
 export function noInsulinActionTime(): boolean {
   return getSummary().current?.noInsulinActionTime === true;
+}
+
+/**
+ * The settings whose absence leaves the server with no COB, as of the summary's
+ * last refresh. Callers still check the treatments scope before showing them.
+ */
+export function cobMissingSettings(): readonly MissingTherapySetting[] {
+  return getSummary().current?.cobMissingSettings ?? [];
 }
 
 /**

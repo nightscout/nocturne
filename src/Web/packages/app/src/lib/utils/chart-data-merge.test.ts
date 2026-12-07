@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { mergeChartData, replaceWindow } from "./chart-data-merge";
 import type { TransformedChartData } from "@nocturne/charts/core";
-import { resolveChartThresholds } from "@nocturne/charts/core";
+import {
+  MissingTherapySetting,
+  resolveChartThresholds,
+} from "@nocturne/charts/core";
 
 function thresholds(
   overrides: Partial<TransformedChartData["thresholds"]> = {}
@@ -43,6 +46,7 @@ function chartData(
     maxCob: 0,
     maxBasalRate: 0,
     noInsulinActionTime: false,
+    cobMissingSettings: [],
     ...overrides,
   };
 }
@@ -225,6 +229,69 @@ describe("replaceWindow", () => {
       expect(replaceWindow(current, recent, start).noInsulinActionTime).toBe(
         true
       );
+    });
+  });
+
+  describe("the reason a COB is unknown", () => {
+    const point = (iso: string, value: number | null) => ({
+      time: T(iso),
+      value,
+    });
+
+    it("clears when the refreshed window has no unknown COB", () => {
+      const current = chartData({
+        cobSeries: [
+          point("2026-08-29T09:00:00Z", 10),
+          point("2026-08-29T10:30:00Z", null),
+        ],
+        cobMissingSettings: [MissingTherapySetting.CarbRatio],
+      });
+      const recent = chartData({
+        cobSeries: [point("2026-08-29T10:30:00Z", 12)],
+      });
+
+      expect(replaceWindow(current, recent, start).cobMissingSettings).toEqual(
+        []
+      );
+    });
+
+    it("holds while an older point outside the window is still unknown", () => {
+      const current = chartData({
+        cobSeries: [
+          point("2026-08-29T09:00:00Z", null),
+          point("2026-08-29T10:30:00Z", 10),
+        ],
+        cobMissingSettings: [MissingTherapySetting.AbsorptionRate],
+      });
+      const recent = chartData({
+        cobSeries: [point("2026-08-29T10:30:00Z", 12)],
+      });
+
+      expect(replaceWindow(current, recent, start).cobMissingSettings).toEqual([
+        MissingTherapySetting.AbsorptionRate,
+      ]);
+    });
+
+    it("lists what either window lacked, in the server's order", () => {
+      const current = chartData({
+        cobSeries: [
+          point("2026-08-29T09:00:00Z", null),
+          point("2026-08-29T10:30:00Z", 10),
+        ],
+        cobMissingSettings: [MissingTherapySetting.AbsorptionRate],
+      });
+      const recent = chartData({
+        cobSeries: [point("2026-08-29T10:30:00Z", null)],
+        cobMissingSettings: [
+          MissingTherapySetting.AbsorptionRate,
+          MissingTherapySetting.InsulinActionTime,
+        ],
+      });
+
+      expect(replaceWindow(current, recent, start).cobMissingSettings).toEqual([
+        MissingTherapySetting.InsulinActionTime,
+        MissingTherapySetting.AbsorptionRate,
+      ]);
     });
   });
 

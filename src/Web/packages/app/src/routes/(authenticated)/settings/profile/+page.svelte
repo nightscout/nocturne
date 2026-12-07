@@ -40,6 +40,8 @@
   import RawMmolSchedulesAlert from "#lib/components/profile/RawMmolSchedulesAlert.svelte";
   import { plural } from "#lib/utils/plural.js";
 
+  const carbAbsorptionRateHref = `${resolve("/(authenticated)/settings/patient")}#carb-absorption-rate`;
+
   type Summary = Awaited<ReturnType<typeof getProfileSummary>>;
 
   let confirmingDelete = $state(false);
@@ -152,6 +154,20 @@
   }
 
 </script>
+
+{#snippet carbsHr(value: number | null | undefined)}
+  {#if value == null}
+    <p class="font-medium">Not set</p>
+    <a
+      class="text-xs underline underline-offset-2"
+      href={carbAbsorptionRateHref}
+    >
+      Set the carbs absorbed per hour
+    </a>
+  {:else}
+    <p class="font-medium">{value} g/hr</p>
+  {/if}
+{/snippet}
 
 <svelte:head>
   <title>Profile - Nocturne</title>
@@ -427,9 +443,7 @@
               </div>
               <div class="space-y-1">
                 <span class="text-xs text-muted-foreground">Carbs/hr</span>
-                <p class="font-medium">
-                  {therapy.carbsHr ?? "-"} g/hr
-                </p>
+                {@render carbsHr(therapy.carbsHr)}
               </div>
             </div>
           </CardContent>
@@ -507,7 +521,7 @@
               </div>
               <div>
                 <span class="text-muted-foreground">Carbs/hr</span>
-                <p class="font-medium">{therapy.carbsHr ?? "-"} g/hr</p>
+                {@render carbsHr(therapy.carbsHr)}
               </div>
               <div>
                 <span class="text-muted-foreground">Delay</span>

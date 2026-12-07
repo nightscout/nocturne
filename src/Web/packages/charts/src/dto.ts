@@ -2,6 +2,7 @@ import type {
 	BasalDeliveryOrigin,
 	BolusType2,
 	ChartColor,
+	MissingTherapySetting,
 	ChartSpanKind,
 	DeviceEventType,
 	MealPeriod,
@@ -165,6 +166,7 @@ export interface DashboardChartDataDto {
 	maxIob: number;
 	maxCob: number;
 	noInsulinActionTime?: boolean;
+	cobMissingSettings?: MissingTherapySetting[];
 	glucoseData?: GlucosePointDto[];
 	invalidGlucoseData?: GlucosePointDto[];
 	thresholds?: ChartThresholdsDto;

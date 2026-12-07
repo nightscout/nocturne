@@ -12,6 +12,7 @@ import {
 } from "./initial-reads";
 import { relativeAge, toDate } from "#lib/utils/formatting.js";
 import { afterNextPaint } from "#lib/utils/after-next-paint.js";
+import type { MissingTherapySetting } from "@nocturne/charts";
 import type {
   Entry,
   WebSocketConfig,
@@ -307,6 +308,11 @@ export class RealtimeStore {
    * the authenticated layout.
    */
   noInsulinActionTime = $state(false);
+  /**
+   * The settings whose absence leaves the server with no COB, set by the
+   * authenticated layout.
+   */
+  cobMissingSettings = $state<readonly MissingTherapySetting[]>([]);
   /** Server-calculated COB for the COB pill's fallback, set by the authenticated layout. */
   calculatedCob = $state<number | undefined>();
   /** Server-read last long-acting dose for the Basal pill, set by the authenticated layout. */
