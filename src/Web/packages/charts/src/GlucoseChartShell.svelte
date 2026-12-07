@@ -166,7 +166,7 @@
 <div class="{heightClass} w-full @container print:break-inside-auto">
   {#if glucoseYMax !== null}
   <Chart
-    data={view.glucoseData}
+    data={view.hoverGlucoseData}
     x={(d) => d.time}
     y="sgv"
     xScale={scaleTime()}

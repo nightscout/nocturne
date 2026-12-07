@@ -85,7 +85,7 @@ public class DataFetchStageTests
     {
         // ISensorGlucoseRepository.GetAsync
         _mockSensorGlucoseRepo
-            .Setup(r => r.GetForAnalyticsAsync(
+            .Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
@@ -289,7 +289,7 @@ public class DataFetchStageTests
         var bolus = new Bolus { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(StartTime + 1000).UtcDateTime };
 
         _mockSensorGlucoseRepo
-            .Setup(r => r.GetForAnalyticsAsync(
+            .Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
@@ -737,6 +737,33 @@ public class DataFetchStageTests
                 It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int?>(), It.IsAny<int>(),
                 It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ReadsTheCanonicalStream_AndSetsInvalidReadingsApart()
+    {
+        SensorGlucose At(int minutes, double mgdl, SensorGlucoseQuality? quality) => new()
+        {
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(StartTime + minutes * 60_000L).UtcDateTime,
+            Mgdl = mgdl,
+            Quality = quality,
+        };
+        _mockSensorGlucoseRepo
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, GlucoseStreams.Canonical))
+            .ReturnsAsync([
+                At(10, 120, null),
+                At(5, 45, SensorGlucoseQuality.Invalid),
+                At(0, 110, SensorGlucoseQuality.Uncertain),
+            ]);
+
+        var result = await _stage.ExecuteAsync(Window(includeHealthSeries: false), CancellationToken.None);
+
+        result.SensorGlucoseList.Select(r => r.Mgdl).Should().Equal(120, 110);
+        result.InvalidSensorGlucoseList.Should().ContainSingle().Which.Mgdl.Should().Be(45);
     }
 
     private static ChartDataContext Window(bool includeHealthSeries) => new()

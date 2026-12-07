@@ -84,6 +84,7 @@ export function mergeChartData(
 		cobSeries: mergeByTime(initial.cobSeries, historical.cobSeries, (p) => p.time),
 		basalSeries: mergeByTime(initial.basalSeries, historical.basalSeries, (p) => p.timestamp),
 		glucoseData: mergeByTime(initial.glucoseData, historical.glucoseData, (p) => p.time),
+		invalidGlucoseData: mergeByTime(initial.invalidGlucoseData, historical.invalidGlucoseData, (p) => p.time),
 
 		// Markers drop a repeat by id, or by time when they have no id
 		bolusMarkers: mergeByTime(initial.bolusMarkers, historical.bolusMarkers, (p) => p.time, (p) => p.treatmentId),
@@ -215,8 +216,9 @@ export function replaceWindow(
 		Array.from(values, (v) => v ?? 0).reduce((low, v) => Math.min(low, v), ceiling);
 
 	const glucoseData = swap(current.glucoseData, recent.glucoseData, (p) => p.time);
-	// Mirrors the server's sizing: 20 over the highest reading, between 300 and 400.
-	const olderPeak = peak(0, glucoseData.map((p) => p.sgv));
+	const invalidGlucoseData = swap(current.invalidGlucoseData, recent.invalidGlucoseData, (p) => p.time);
+	// Mirrors the server's sizing: 20 over the highest reading, invalid ones included, between 300 and 400.
+	const olderPeak = peak(0, [...glucoseData, ...invalidGlucoseData].map((p) => p.sgv));
 	const glucoseYMax =
 		recent.thresholds.glucoseYMax === null
 			? null
@@ -233,6 +235,7 @@ export function replaceWindow(
 		cobSeries,
 		basalSeries,
 		glucoseData,
+		invalidGlucoseData,
 		bolusMarkers: swap(current.bolusMarkers, recent.bolusMarkers, (p) => p.time, (p) => p.treatmentId),
 		carbMarkers: swapCarbMarkers(current.carbMarkers, recent.carbMarkers),
 		deviceEventMarkers: swap(

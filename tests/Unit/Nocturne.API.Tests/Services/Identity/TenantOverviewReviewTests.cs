@@ -529,7 +529,7 @@ public partial class TenantOverviewReviewTests
             services.AddScoped(_ =>
             {
                 var canonical = new Mock<ICanonicalGlucoseService>();
-                canonical.Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>()))
+                canonical.Setup(c => c.GetLatestTrustedAsync(It.IsAny<CancellationToken>()))
                     .ReturnsAsync(new SensorGlucose { Mgdl = 120, Timestamp = Now.AddMinutes(-1) });
                 canonical.Setup(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
                 return canonical.Object;

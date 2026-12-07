@@ -26,6 +26,13 @@ export function transformChartData(data: DashboardChartDataDto) {
     }));
 
   const thresholds = resolveChartThresholds(data.thresholds);
+  const toGlucosePoint = (p: NonNullable<typeof data.glucoseData>[number]) => ({
+    time: new Date(p.time ?? 0),
+    sgv: p.sgv ?? 0,
+    direction: p.direction,
+    dataSource: p.dataSource,
+    color: getGlucoseColor(p.sgv ?? 0, thresholds),
+  });
 
   return {
     iobSeries: (data.iobSeries ?? []).map((p) => ({
@@ -50,13 +57,8 @@ export function transformChartData(data: DashboardChartDataDto) {
     maxCob: data.maxCob,
     noInsulinActionTime: data.noInsulinActionTime === true,
 
-    glucoseData: (data.glucoseData ?? []).map((p) => ({
-      time: new Date(p.time ?? 0),
-      sgv: p.sgv ?? 0,
-      direction: p.direction,
-      dataSource: p.dataSource,
-      color: getGlucoseColor(p.sgv ?? 0, thresholds),
-    })),
+    glucoseData: (data.glucoseData ?? []).map(toGlucosePoint),
+    invalidGlucoseData: (data.invalidGlucoseData ?? []).map(toGlucosePoint),
     thresholds,
 
     bolusMarkers: (data.bolusMarkers ?? []).map((m) => ({

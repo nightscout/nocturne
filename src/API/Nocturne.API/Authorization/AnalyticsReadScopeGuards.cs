@@ -2,6 +2,7 @@ using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Analytics;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.Widget;
@@ -60,6 +61,7 @@ internal static class ChartDataReadScopeGuard
         {
             // Thresholds are the band edges of the glucose series, so they leave with it.
             data.GlucoseData = [];
+            data.InvalidGlucoseData = [];
             data.Thresholds = new ChartThresholdsDto();
             data.BgCheckMarkers = [];
         }
@@ -283,6 +285,27 @@ internal static class WidgetSummaryReadScopeGuard
 
         return data;
     }
+}
+
+/// <summary>
+/// Per-category read scopes for the Erroneous readings report: the readings, their values, the
+/// sensor-error spans (a <c>DataExclusion</c> span marks glucose readings) and the finger sticks are
+/// the glucose category, and Trio's sensor-state notes are treatments, the scope the notes endpoint
+/// requires. The report is built only from what the caller may read, so its summary counts nothing
+/// the caller could not see.
+/// </summary>
+/// <seealso cref="AnalyticsReadScopes"/>
+internal static class ErroneousReadingsReadScopeGuard
+{
+    public static readonly IReadOnlyList<string> AdmissionScopes =
+    [
+        Scope.GlucoseRead,
+        Scope.TreatmentsRead,
+    ];
+
+    public static ErroneousReadingsCategories Categories(IReadOnlySet<string> grantedScopes) => new(
+        Glucose: AnalyticsReadScopes.Allows(grantedScopes, Scope.GlucoseRead),
+        Notes: AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead));
 }
 
 /// <summary>

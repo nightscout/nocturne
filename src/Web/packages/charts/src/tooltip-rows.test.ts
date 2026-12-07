@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ChartLabels } from "./labels.js";
 import type { GlucoseUnits } from "./format.js";
 import { transformChartData } from "./transform.js";
-import { bgCheckTooltipRow } from "./tooltip-rows.js";
+import { bgCheckTooltipRow, invalidReadingTooltipRow } from "./tooltip-rows.js";
 import { createStaticChartView } from "./view/chart-data-view.svelte.js";
 import { TREATMENT_PROXIMITY_MS } from "./view/proximity.js";
 
@@ -67,5 +67,48 @@ describe("bgCheckTooltipRow", () => {
     const check = at(30).getTime();
     expect(bgCheckTooltipRow(chart, new Date(check + TREATMENT_PROXIMITY_MS - 1))).toBeDefined();
     expect(bgCheckTooltipRow(chart, new Date(check + TREATMENT_PROXIMITY_MS))).toBeUndefined();
+  });
+});
+
+describe("invalidReadingTooltipRow", () => {
+  function chartWithInvalidReading(glucoseUnits: GlucoseUnits) {
+    const view = createStaticChartView({
+      data: transformChartData({
+        maxBasalRate: 0,
+        maxIob: 0,
+        minIob: 0,
+        maxCob: 0,
+        glucoseData: [{ time: at(25).getTime(), sgv: 120 }],
+        invalidGlucoseData: [{ time: at(30).getTime(), sgv: 40 }],
+      }),
+      range: { from: at(0), to: at(60) },
+    });
+    return { view, glucoseUnits, labels: { sensorError: "Sensor error" } as ChartLabels };
+  }
+
+  it("names a reading the sensor marked invalid apart from the glucose series", () => {
+    const chart = chartWithInvalidReading("mg/dl");
+
+    expect(chart.view.glucoseData.map((p) => p.sgv)).toEqual([120]);
+    expect(invalidReadingTooltipRow(chart, { time: at(27), sgv: 120, color: "" })).toMatchObject({
+      label: "Sensor error",
+      value: "40 mg/dL",
+      color: "var(--muted-foreground)",
+    });
+  });
+
+  it("names the hovered reading when the sensor marked it invalid, which the pointer can land on", () => {
+    const chart = chartWithInvalidReading("mg/dl");
+    const [trusted, invalid] = chart.view.hoverGlucoseData;
+
+    expect([trusted.sgv, invalid.sgv]).toEqual([120, 40]);
+    expect(chart.view.finders.isInvalidReading(invalid)).toBe(true);
+    expect(chart.view.finders.isInvalidReading(trusted)).toBe(false);
+    expect(invalidReadingTooltipRow(chart, invalid)?.value).toBe("40 mg/dL");
+  });
+
+  it("has no row when no invalid reading is near", () => {
+    const outOfReach = new Date(at(30).getTime() + TREATMENT_PROXIMITY_MS);
+    expect(invalidReadingTooltipRow(chartWithInvalidReading("mg/dl"), { time: outOfReach, sgv: 100, color: "" })).toBeUndefined();
   });
 });

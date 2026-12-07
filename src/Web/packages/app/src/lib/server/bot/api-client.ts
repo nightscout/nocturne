@@ -55,18 +55,8 @@ function toOutcome(outcome: AlertAcknowledgementOutcome | undefined): Acknowledg
 export function buildBotApiClient(api: ApiClient): BotApiClient {
   return {
     sensorGlucose: {
-      async getAll(from, to, limit, offset, sort, device, source, signal) {
-        return await api.sensorGlucose.getAll(
-          from,
-          to,
-          limit,
-          offset,
-          sort,
-          device,
-          source,
-          undefined,
-          signal,
-        );
+      async getTrusted(from, to, limit, offset, sort, signal) {
+        return await api.sensorGlucose.getTrusted(from, to, limit, offset, sort, undefined, signal);
       },
     },
     alerts: {

@@ -241,6 +241,7 @@
   uniquePumpModes={view.uniquePumpModes}
   expandedPumpModes={legend.expandedPumpModes}
   hasBgChecks={view.bgCheckMarkers.length > 0}
+  hasInvalidReadings={view.invalidGlucoseData.length > 0}
   {hasUnreportedBasal}
   hasScheduledBasal={legend.basal && view.hasScheduledBasal}
   targetLow={view.thresholds.targetLow}

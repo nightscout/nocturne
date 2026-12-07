@@ -8,6 +8,8 @@ export { default as GlucoseChart } from "./GlucoseChart.svelte";
 export { default as GlucoseChartView } from "./GlucoseChartView.svelte";
 export { default as GlucoseChartShell } from "./GlucoseChartShell.svelte";
 export { default as ChartLegend } from "./ChartLegend.svelte";
+export { default as BgCheckSwatch } from "./legend/BgCheckSwatch.svelte";
+export { default as SensorErrorSwatch } from "./legend/SensorErrorSwatch.svelte";
 export { default as ChartTooltip } from "./ChartTooltip.svelte";
 
 export { default as GlucoseTrack } from "./tracks/GlucoseTrack.svelte";

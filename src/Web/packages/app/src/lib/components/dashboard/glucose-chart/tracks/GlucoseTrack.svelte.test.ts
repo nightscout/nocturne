@@ -128,6 +128,22 @@ describe("GlucoseTrack rendering contract", () => {
 		expect(circles.length).toBe(0);
 	});
 
+	it("outlines the readings the sensor marked invalid even with points off", async () => {
+		const { container } = render(Harness, {
+			lineColorMode: "single",
+			areaMode: "off",
+			showPoints: false,
+			invalidGlucoseData: [
+				{ time: new Date("2026-01-01T12:02:00Z"), sgv: 40, color: "" },
+				{ time: new Date("2026-01-01T12:07:00Z"), sgv: 42, color: "" },
+			],
+		});
+
+		await expect
+			.poll(() => container.querySelectorAll("circle.stroke-foreground").length)
+			.toBe(2);
+	});
+
 	it("uses pointColor as a single-colour override when pointColorMode is omitted", async () => {
 		// Locks DWIM behaviour in `effectivePointMode`: passing `pointColor`
 		// without `pointColorMode` flips points to "single" mode so the

@@ -121,7 +121,7 @@ public class CompressionLowService : ICompressionLowService
         var stateSpan = new StateSpan
         {
             Category = StateSpanCategory.DataExclusion,
-            State = "CompressionLow",
+            State = nameof(DataExclusionState.CompressionLow),
             StartTimestamp = startMills.ToUtcDateTime(),
             EndTimestamp = endMills.ToUtcDateTime(),
             Source = "compression-low-detection",

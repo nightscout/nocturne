@@ -134,11 +134,11 @@ export async function loadInitialGlucose(
   from: string
 ): Promise<Entry[]> {
   try {
-    const recent = ((await sensorGlucose.getAll(from, undefined, 1000)).data ?? []).map(
+    const recent = ((await sensorGlucose.getTrusted(from, undefined, 1000)).data ?? []).map(
       sensorGlucoseToEntry
     );
     if (recent.length >= RECENT_READINGS) return recent;
-    const latest = ((await sensorGlucose.getAll(undefined, undefined, RECENT_READINGS)).data ?? []).map(
+    const latest = ((await sensorGlucose.getTrusted(undefined, undefined, RECENT_READINGS)).data ?? []).map(
       sensorGlucoseToEntry
     );
     return [...recent, ...unseenEntries(recent, latest)];
@@ -1404,7 +1404,7 @@ export class RealtimeStore {
       // Fetch all data types since last received using existing API methods
       const reservoirRefresh = this.refreshCurrentTherapyState();
       const [entries, deviceStatuses, boluses, carbIntakes, bgChecks, notes, devEvents, newApsSnapshots] = await Promise.all([
-        sensorGlucoseClient().getAll(backfillFromDate, nowDate, 1000).then((r) => (r.data ?? []).map(sensorGlucoseToEntry)).catch((): Entry[] => []),
+        sensorGlucoseClient().getTrusted(backfillFromDate, nowDate, 1000).then((r) => (r.data ?? []).map(sensorGlucoseToEntry)).catch((): Entry[] => []),
         Promise.resolve<DeviceStatus[]>([]),
         bolusClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP).then((r) => r.data ?? []).catch(() => []),
         carbIntakeClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP).then((r) => r.data ?? []).catch(() => []),

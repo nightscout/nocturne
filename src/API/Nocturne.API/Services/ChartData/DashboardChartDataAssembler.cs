@@ -23,6 +23,7 @@ internal sealed class DashboardChartDataAssembler : IChartDataAssembler
             MaxIob = context.MaxIob,
             MaxCob = context.MaxCob,
             GlucoseData = context.GlucoseData,
+            InvalidGlucoseData = context.InvalidGlucoseData,
             Thresholds = context.Thresholds with { GlucoseYMax = context.GlucoseYMax },
             BolusMarkers = context.BolusMarkers,
             CarbMarkers = context.CarbMarkers,

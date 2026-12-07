@@ -350,7 +350,7 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
         private ICanonicalGlucoseService Latest(Guid tenant)
         {
             var canonical = new Mock<ICanonicalGlucoseService>();
-            canonical.Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
+            canonical.Setup(c => c.GetLatestTrustedAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
             {
                 Interlocked.Increment(ref _latestReads);
                 Interlocked.Increment(ref _roundTrips);
@@ -441,7 +441,7 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
                     credentialLimitTo24Hours, person.MembershipLimitTo24Hours, person.EffectivePermissions);
                 await using var scope = TenantOverviewService.OpenTenantScope(TheRequest(evaluator), person.Tenant, clamped, "test");
                 var latest = live && !clamped
-                    ? await scope.ServiceProvider.GetRequiredService<ICanonicalGlucoseService>().GetLatestAsync(cancellationToken)
+                    ? await scope.ServiceProvider.GetRequiredService<ICanonicalGlucoseService>().GetLatestTrustedAsync(cancellationToken)
                     : null;
                 var pump = devices ? await NewestPumpAsync(person, scope.ServiceProvider, cancellationToken) : null;
                 var onBoard = Scope.Satisfies(person.AllowedScopes, Scope.TreatmentsRead)

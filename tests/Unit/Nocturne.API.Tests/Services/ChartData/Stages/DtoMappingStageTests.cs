@@ -456,6 +456,30 @@ public class DtoMappingStageTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_MapsInvalidReadingsApart_AndScalesTheAxisToShowThem()
+    {
+        _mockTreatmentFoodService
+            .Setup(s => s.GetByCarbIntakeIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
+        var context = new ChartDataContext
+        {
+            StartTime = StartTime,
+            EndTime = EndTime,
+            StateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>(),
+            SensorGlucoseList = [new SensorGlucose { Timestamp = at, Mgdl = 120 }],
+            InvalidSensorGlucoseList =
+                [new SensorGlucose { Timestamp = at.AddMinutes(5), Mgdl = 350, Quality = SensorGlucoseQuality.Invalid }],
+        };
+
+        var result = await _stage.ExecuteAsync(context, CancellationToken.None);
+
+        result.GlucoseData.Select(g => g.Sgv).Should().Equal(120);
+        result.InvalidGlucoseData.Select(g => g.Sgv).Should().Equal(350);
+        result.GlucoseYMax.Should().Be(370);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_WithEmptyData_ReturnsEmptyCollections()
     {
         // Arrange

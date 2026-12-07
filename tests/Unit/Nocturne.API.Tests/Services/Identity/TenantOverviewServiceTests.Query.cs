@@ -180,7 +180,7 @@ public partial class TenantOverviewServiceTests
         lean.Count.Should().Be(full.Count).And.Be(new FactFilterCount(2, 1));
         full.Fakes.Canonical.Verify(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Exactly(3));
         lean.Fakes.Canonical.Verify(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never());
-        lean.Fakes.Canonical.Verify(c => c.GetLatestAsync(It.IsAny<CancellationToken>()), Times.Never());
+        lean.Fakes.Canonical.Verify(c => c.GetLatestTrustedAsync(It.IsAny<CancellationToken>()), Times.Never());
         lean.Rules.Judged.Should().HaveCount(3)
             .And.OnlyContain(j => j.Latest == null && j.Trackers == null && j.Pump == null && j.OnBoard == null);
         lean.Rules.FinishedAfter.Should().Be(3, "the background reads start once every person is judged");

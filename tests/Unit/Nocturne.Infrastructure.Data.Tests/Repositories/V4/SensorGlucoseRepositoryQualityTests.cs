@@ -96,6 +96,20 @@ public class SensorGlucoseRepositoryQualityTests : IDisposable
     }
 
     [Fact]
+    public async Task ATrustedRead_LeavesOutInvalidReadingsBeforeTheLimit_AndKeepsTheWholeRecord()
+    {
+        await SeedEpisodeAsync();
+
+        var read = (await _repo.GetTrustedAsync(null, null, limit: 2, offset: 0, descending: true)).ToList();
+
+        read.Select(r => r.Mgdl).Should().Equal(112, 110);
+        read[0].Quality.Should().Be(SensorGlucoseQuality.Uncertain);
+        (await _repo.CountTrustedAsync(null, null)).Should().Be(2);
+        (await _repo.GetTrustedAsync(null, null, limit: 1, offset: 0, descending: true))
+            .Single().Mgdl.Should().Be(112, "eleven invalid readings after it do not hide the last trusted one");
+    }
+
+    [Fact]
     public async Task AnEntriesReadOfDeletedRows_ServesAnInvalidReadingAsDeleted()
     {
         await _repo.CreateAsync(Reading(0, 110, null), WriteOrigin.Live);

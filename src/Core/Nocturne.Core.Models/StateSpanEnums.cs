@@ -40,7 +40,7 @@ public enum StateSpanCategory
     Travel,
 
     /// <summary>
-    /// Data exclusion period (compression lows, sensor errors)
+    /// Data exclusion period, one of the <see cref="DataExclusionState"/> states
     /// </summary>
     DataExclusion,
 
@@ -53,6 +53,24 @@ public enum StateSpanCategory
     /// Detected motion class from xDrip (walking, still, in vehicle), held until the next one
     /// </summary>
     Motion
+}
+
+/// <summary>
+/// The states a <see cref="StateSpanCategory.DataExclusion"/> span is written with, stored by name in
+/// <see cref="StateSpan.State"/>. Each marks time whose glucose readings are wrong.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<DataExclusionState>))]
+public enum DataExclusionState
+{
+    /// <summary>
+    /// A compression low the patient accepted on the Compression lows page
+    /// </summary>
+    CompressionLow,
+
+    /// <summary>
+    /// A sensor error a reader posted for time it dropped the sensor's flagged readings from
+    /// </summary>
+    SensorError,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<PumpModeState>))]

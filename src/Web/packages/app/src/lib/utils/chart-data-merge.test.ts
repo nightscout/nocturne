@@ -21,6 +21,7 @@ function chartData(
     cobSeries: [],
     basalSeries: [],
     glucoseData: [],
+    invalidGlucoseData: [],
     bolusMarkers: [],
     carbMarkers: [],
     deviceEventMarkers: [],
@@ -129,6 +130,42 @@ describe("mergeChartData", () => {
     const merged = mergeChartData(chartData({ minIob: -0.4 }), chartData({ minIob: -1.2 }));
 
     expect(merged.minIob).toBe(-1.2);
+  });
+});
+
+describe("readings the sensor marked invalid", () => {
+  const reading = (iso: string, sgv: number) => ({
+    time: new Date(iso),
+    sgv,
+    direction: undefined,
+    dataSource: undefined,
+    color: "",
+  });
+
+  it("keeps them from both halves of a merge", () => {
+    const merged = mergeChartData(
+      chartData({ invalidGlucoseData: [reading("2026-08-29T21:00:00Z", 40)] }),
+      chartData({ invalidGlucoseData: [reading("2026-08-29T03:00:00Z", 45)] })
+    );
+
+    expect(merged.invalidGlucoseData.map((p) => p.sgv)).toEqual([45, 40]);
+  });
+
+  it("refreshes the window and sizes the axis to show them", () => {
+    const start = new Date("2026-08-29T10:00:00Z").getTime();
+    const current = chartData({
+      invalidGlucoseData: [reading("2026-08-29T09:00:00Z", 390), reading("2026-08-29T10:30:00Z", 41)],
+      thresholds: thresholds({ glucoseYMax: 300 }),
+    });
+    const recent = chartData({
+      invalidGlucoseData: [reading("2026-08-29T10:35:00Z", 42)],
+      thresholds: thresholds({ glucoseYMax: 300 }),
+    });
+
+    const replaced = replaceWindow(current, recent, start);
+
+    expect(replaced.invalidGlucoseData.map((p) => p.sgv)).toEqual([390, 42]);
+    expect(replaced.thresholds.glucoseYMax).toBe(400);
   });
 });
 

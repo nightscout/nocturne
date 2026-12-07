@@ -21,14 +21,13 @@ import type {
  */
 export interface BotApiClient {
   sensorGlucose: {
-    getAll(
+    /** The readings that count, newest first: never one the sensor or uploader marked invalid. */
+    getTrusted(
       from?: string | null,
       to?: string | null,
       limit?: number,
       offset?: number,
       sort?: string,
-      device?: string | null,
-      source?: string | null,
       signal?: AbortSignal,
     ): Promise<PaginatedResponseOfSensorGlucose>;
   };

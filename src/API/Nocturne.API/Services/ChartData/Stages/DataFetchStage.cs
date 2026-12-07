@@ -78,21 +78,18 @@ internal sealed class DataFetchStage(
         var treatmentLimit = (int)Math.Max(500, Math.Ceiling(treatmentRangeHours * 10));
         var displayRangeLimit = (int)Math.Max(500, Math.Ceiling(rangeHours * 10));
 
-        // Fetch glucose data from v4 SensorGlucose table; the dashboard renders the canonical
-        // stream, not blended concurrent CGMs.
-        var sensorGlucoseTask = FetchCanonicalGlucoseAsync();
-        async Task<List<SensorGlucose>> FetchCanonicalGlucoseAsync() =>
-            (await sensorGlucoseRepository.GetForAnalyticsAsync(
-                from: startTime.ToUtcDateTime(),
-                to: endTime.ToUtcDateTime(),
-                device: null,
-                source: null,
-                limit: entryLimit,
-                offset: 0,
-                descending: true,
-                ct: cancellationToken,
-                streams: GlucoseStreams.Canonical
-            )).ToList();
+        // The dashboard renders the canonical stream, not blended concurrent CGMs. It keeps the
+        // readings the sensor marked invalid, which the chart draws marked and nothing computes from.
+        var sensorGlucoseTask = sensorGlucoseRepository.GetAsync(
+            from: startTime.ToUtcDateTime(),
+            to: endTime.ToUtcDateTime(),
+            device: null,
+            source: null,
+            limit: entryLimit,
+            offset: 0,
+            descending: true,
+            ct: cancellationToken,
+            streams: GlucoseStreams.Canonical);
 
         var bolusTask = bolusRepository.GetAsync(
             from: window.InsulinReadStart.ToUtcDateTime(),
@@ -271,7 +268,8 @@ internal sealed class DataFetchStage(
             sensorGlucoseTask, bolusTask, carbIntakeTask, bgCheckTask, deviceEventTask,
             basalInjectionTask, tempBasalTask, apsSnapshotTask, pumpIobTask, latestPumpSnapshotTask, sleepSessionTask, scopedTask);
 
-        var sensorGlucoseList = await sensorGlucoseTask;
+        var canonicalGlucose = (await sensorGlucoseTask).ToLookup(r => r.IsTrusted());
+        var sensorGlucoseList = canonicalGlucose[true].ToList();
         var bolusList = (await bolusTask).ToList();
         var carbIntakeList = (await carbIntakeTask).ToList();
         var bgCheckList = (await bgCheckTask).ToList();
@@ -311,6 +309,7 @@ internal sealed class DataFetchStage(
         return scopedReads with
         {
             SensorGlucoseList = sensorGlucoseList,
+            InvalidSensorGlucoseList = [.. canonicalGlucose[false]],
             BolusList = bolusList,
             DisplayBoluses = displayBoluses,
             CarbIntakeList = carbIntakeList,

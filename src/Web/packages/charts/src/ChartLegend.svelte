@@ -1,6 +1,8 @@
 <script lang="ts">
   import { DeviceEventType, PumpModeState, type SystemEventType } from "./enums.js";
   import TextureSwatch from "./print/TextureSwatch.svelte";
+  import BgCheckSwatch from "./legend/BgCheckSwatch.svelte";
+  import SensorErrorSwatch from "./legend/SensorErrorSwatch.svelte";
   import type { Snippet } from "svelte";
   import { cn } from "@nocturne/ui/utils";
   import { glucoseEdges, glucoseValue, type GlucoseUnits } from "./format.js";
@@ -95,6 +97,8 @@
 
     // Marks keyed only on paper, where there is no tooltip to name them
     hasBgChecks?: boolean;
+    /** A reading in view was marked invalid by the sensor, so the glucose track outlines it. */
+    hasInvalidReadings?: boolean;
     /** Hatched basal: inferred from the schedule, or past the pump's last sync. */
     hasUnreportedBasal?: boolean;
     hasScheduledBasal?: boolean;
@@ -142,6 +146,7 @@
     expandedPumpModes,
     onToggleExpandedPumpModes,
     hasBgChecks = false,
+    hasInvalidReadings = false,
     hasUnreportedBasal = false,
     hasScheduledBasal = false,
     targetLow = null,
@@ -243,9 +248,8 @@
 {#snippet rangeLimitSwatch()}<TextureSwatch texture="target-range-limit" color="currentColor" shape="line" />{/snippet}
 {#snippet targetSwatch()}<TextureSwatch texture="glucose-target" color="currentColor" shape="line" />{/snippet}
 {#snippet scheduledBasalSwatch()}<TextureSwatch texture="insulin-scheduled-basal" color="currentColor" shape="line" />{/snippet}
-{#snippet bgCheckSwatch()}<svg class="h-3 w-3" viewBox="-8 -8 16 16" aria-hidden="true">
-    <polygon points="0,-7 7,0 0,7 -7,0" fill="currentColor" />
-  </svg>{/snippet}
+{#snippet bgCheckSwatch()}<BgCheckSwatch />{/snippet}
+{#snippet sensorErrorSwatch()}<SensorErrorSwatch />{/snippet}
 {#snippet hatchSwatch()}<TextureSwatch texture="basal-unreported" color="transparent" />{/snippet}
 {#snippet overrideIcon()}<div
     class="w-3 h-2 rounded border border-pump-mode-boost bg-pump-mode-boost opacity-30"
@@ -287,6 +291,9 @@
   {/if}
   {#if hasBgChecks}
     {@render printKey(bgCheckSwatch, labels.fingerstickBg)}
+  {/if}
+  {#if hasInvalidReadings}
+    {@render legendIndicator(sensorErrorSwatch, labels.sensorError)}
   {/if}
 
   <!-- Data toggles -->

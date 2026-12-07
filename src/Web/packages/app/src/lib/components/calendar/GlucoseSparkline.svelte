@@ -83,11 +83,13 @@
 
   let chartHeight = $state(0);
 
-  // GlucoseTrack reads only `glucoseData` and `thresholds`.
+  // GlucoseTrack reads only the glucose series and `thresholds`. The entries carry no quality,
+  // so none is drawn as invalid.
   const engineStub = partialView({
     get glucoseData() {
       return glucoseData;
     },
+    invalidGlucoseData: [],
     get thresholds() {
       return thresholds;
     },

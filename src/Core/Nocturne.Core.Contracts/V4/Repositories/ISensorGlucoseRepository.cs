@@ -65,6 +65,21 @@ public interface ISensorGlucoseRepository
         CancellationToken ct = default
     );
 
+    /// <summary>
+    /// <see cref="GetAsync"/> over the canonical stream (by default), with the untrusted readings
+    /// (<see cref="SensorGlucoseQualityRules.IsTrusted"/>) left out before the limit: the readings a
+    /// current value, a delta or a recent-readings list may show, as the live feed delivers them.
+    /// </summary>
+    Task<IEnumerable<SensorGlucose>> GetTrustedAsync(
+        DateTime? from, DateTime? to, int limit, int offset, bool descending, CancellationToken ct = default,
+        string? source = null, GlucoseStreams streams = GlucoseStreams.Canonical);
+
+    /// <summary>
+    /// Counts the readings <see cref="GetTrustedAsync"/> pages through with its default source and
+    /// streams: every source, the canonical stream.
+    /// </summary>
+    Task<int> CountTrustedAsync(DateTime? from, DateTime? to, CancellationToken ct = default);
+
     Task<int> IV4Repository<SensorGlucose>.CountAsync(
         DateTime? from, DateTime? to, string? device, string? source, CancellationToken ct)
         => CountAsync(from, to, device, source, patientDeviceId: null, ct: ct);
