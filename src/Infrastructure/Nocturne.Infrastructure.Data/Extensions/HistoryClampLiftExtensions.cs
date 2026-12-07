@@ -98,9 +98,9 @@ internal static class HistoryClampLiftExtensions
         var found = await ctx.Database
             .SqlQueryRaw<string?>("SELECT current_setting({0}, true) AS \"Value\"", HistoryClampedSetting)
             .SingleAsync(ct);
-        await SetHistoryClampedAsync(ctx, Lifted, ct);
         try
         {
+            await SetHistoryClampedAsync(ctx, Lifted, ct);
             return await write(ct);
         }
         finally
