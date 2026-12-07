@@ -299,6 +299,19 @@ public class ConnectorConfigurationLoaderTests
             Times.Never);
     }
 
+    [Theory]
+    [InlineData("legacyUrl")]
+    [InlineData("syncIntervalMinutes")]
+    public async Task LoadForTenantAsync_KeepsConnectorEnabled_WhenTheUnreadableKeyIsNotAnAddressOfTheConnector(string key)
+    {
+        var configService = AddressStore([key]);
+
+        var config = await CreateAddressLoader(configService).LoadForTenantAsync(CancellationToken.None);
+
+        config.Enabled.Should().BeTrue("the connector has no field the person could enter again");
+        config.UnreadableAddresses.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task LoadForTenantAsync_DisablesConnector_WhenAnAddressThatCannotFallBackIsUnreadable()
     {

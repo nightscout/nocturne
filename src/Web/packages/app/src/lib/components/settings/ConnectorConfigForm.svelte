@@ -142,8 +142,16 @@
     );
   }
 
+  /**
+   * An unreadable address emptied again is left out of the save: only "Clear
+   * address" clears it.
+   */
   function typeAddress(propName: string, value: string) {
-    changingAddresses.add(propName);
+    if (isUnreadable(propName) && value.trim() === "") {
+      changingAddresses.delete(propName);
+    } else {
+      changingAddresses.add(propName);
+    }
     setPropertyValue(propName, value);
   }
 
@@ -495,7 +503,8 @@
   {@const meta = getPropertyMeta(propName)}
   {@const shown = shownAddress(propName)}
   {@const locked = lockedKeys.includes(propName)}
-  {@const unread = isUnreadable(propName) && !changingAddresses.has(propName)}
+  {@const unread =
+    isUnreadable(propName) && !changingAddresses.has(propName) && !locked}
   <div class="flex flex-wrap items-center gap-2">
     <Label for={isAddressInput(propName) ? `address-${propName}` : undefined}>
       {meta.label}
@@ -524,7 +533,7 @@
         <Button
           variant="ghost"
           size="sm"
-          onclick={() => typeAddress(propName, "")}
+          onclick={() => changeAddress(propName)}
         >
           Clear address
         </Button>
@@ -533,7 +542,13 @@
   {:else}
     <div class="flex flex-wrap items-center justify-between gap-2">
       <span class="min-w-0 break-all text-sm" data-testid="address-{propName}">
-        {shown || "No address"}
+        {#if shown}
+          {shown}
+        {:else if isUnreadable(propName)}
+          Nocturne cannot read the stored address.
+        {:else}
+          No address
+        {/if}
       </span>
       {#if !locked}
         <Button variant="outline" size="sm" onclick={() => changeAddress(propName)}>

@@ -84,7 +84,7 @@ public class ConnectorConfigurationLoader<TConfig>(
 
     /// <summary>
     ///     Records why the connector is not syncing as its health state, so the tenant sees it. Written
-    ///     only when it differs from what is already stored — this runs on every poll cycle, and
+    ///     only when it differs from what is already stored. This runs on every poll cycle, and
     ///     rewriting an unchanged message would be a needless write each time.
     /// </summary>
     private async Task ReportNotSyncingAsync(string message, CancellationToken ct)
