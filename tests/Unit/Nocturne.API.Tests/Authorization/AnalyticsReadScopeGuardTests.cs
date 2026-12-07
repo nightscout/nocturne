@@ -518,6 +518,7 @@ public partial class AnalyticsReadScopeGuardTests
         EventualBg = 140,
         Iob = 2,
         Cob = 20,
+        CarbsNotCounted = true,
         SensitivityRatio = 1.1,
         Predictions = new PredictionCurves { Default = [120, 125] },
     };
@@ -533,6 +534,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.Predictions.Default.Should().HaveCount(2);
         data.Iob.Should().BeNull();
         data.Cob.Should().BeNull();
+        data.CarbsNotCounted.Should().BeFalse();
         data.SensitivityRatio.Should().BeNull();
     }
 
@@ -546,6 +548,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.EventualBg.Should().BeNull();
         data.Predictions.Default.Should().BeNull();
         data.Iob.Should().Be(2);
+        data.CarbsNotCounted.Should().BeTrue();
         data.Cob.Should().Be(20);
         data.SensitivityRatio.Should().Be(1.1);
     }

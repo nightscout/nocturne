@@ -4,7 +4,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Services.Glucose;
+using Nocturne.API.Tests.Services.Glucose;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Tests.Controllers.V4.Analytics;
 
@@ -27,40 +29,61 @@ public class PredictionControllerProfileSnapshotTests
     {
         _snapshots
             .Setup(s => s.BuildAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ProfileSnapshotBuild.Refused(ProfileSnapshotRefusal.NoInsulinSet));
+            .ReturnsAsync(ProfileSnapshotBuild.Refused(MissingTherapySetting.InsulinActionTime));
 
         var response = await Controller().GetProfileSnapshot();
 
         var problem = response.Result.ShouldBeProblem(StatusCodes.Status409Conflict, code: "no_insulin_set");
-        problem.Detail.Should().Contain("insulin");
+        problem.Detail.Should().Contain("insulin action time");
     }
 
     [Fact]
-    public async Task NoCarbRatioSet_AnswersConflictWithItsOwnCodeAndNoSnapshot()
+    public async Task NoSensitivitySet_AnswersConflictWithItsOwnCodeAndNoSnapshot()
     {
         _snapshots
             .Setup(s => s.BuildAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ProfileSnapshotBuild.Refused(ProfileSnapshotRefusal.NoCarbRatioSet));
+            .ReturnsAsync(ProfileSnapshotBuild.Refused(MissingTherapySetting.Sensitivity));
 
         var response = await Controller().GetProfileSnapshot();
 
-        var problem = response.Result.ShouldBeProblem(StatusCodes.Status409Conflict, code: "no_carb_ratio_set");
-        problem.Detail.Should().Contain("carb ratio");
+        var problem = response.Result.ShouldBeProblem(StatusCodes.Status409Conflict, code: "no_sensitivity_set");
+        problem.Detail.Should().Contain("sensitivity");
     }
 
-    [Fact]
-    public async Task AForecastWithNoCarbRatio_IsRefusedWithItsOwnCode()
+    [Theory]
+    [InlineData(MissingTherapySetting.InsulinActionTime, "no_insulin_set", "insulin action time")]
+    [InlineData(MissingTherapySetting.Sensitivity, "no_sensitivity_set", "sensitivity")]
+    public async Task AForecastRefusedForAMissingSetting_AnswersNotFoundWithThatSettingsCode(
+        MissingTherapySetting missing, string code, string named)
     {
         var predictions = new Mock<IPredictionService>();
         predictions
             .Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new NoCarbRatioSetException());
+            .ThrowsAsync(new NoForecastException(missing, "no forecast"));
 
         var response = await Controller(predictions.Object).GetPredictions();
 
-        var problem = response.Result.ShouldBeProblem(StatusCodes.Status404NotFound, code: "no_carb_ratio_set");
+        var problem = response.Result.ShouldBeProblem(StatusCodes.Status404NotFound, code: code);
         problem.Title.Should().Be("Not Found");
-        problem.Detail.Should().Contain("carb ratio");
+        problem.Detail.Should().Contain(named);
+    }
+
+    [Fact]
+    public async Task AForecastWithNoCarbRatio_IsSentWithNoCobCurveOrFigure()
+    {
+        var context = new DefaultHttpContext();
+        context.Items["GrantedScopes"] = new HashSet<string> { Scope.GlucoseRead, Scope.TreatmentsRead };
+        var controller = Controller(PredictionServiceTests.Forecasting(carbRatio: null));
+        controller.ControllerContext = new ControllerContext { HttpContext = context };
+
+        var response = await controller.GetPredictions();
+
+        var forecast = response.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<GlucosePredictionResponse>().Subject;
+        forecast.Predictions.IobOnly.Should().NotBeEmpty();
+        forecast.Predictions.ZeroTemp.Should().NotBeEmpty();
+        forecast.Predictions.Cob.Should().BeNull();
+        forecast.Cob.Should().BeNull();
     }
 
     [Fact]
