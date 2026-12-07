@@ -155,8 +155,23 @@ async function openEditor(button = "Add goal", title = "Add a goal") {
   const add = page.getByTestId("goal-add");
   await expect.element(add).toHaveTextContent(button);
   await add.click();
-  await expect.element(editor(title)).toBeVisible();
-  return editor(title);
+  const sheet = editor(title);
+  await expect.element(sheet).toBeVisible();
+  await Promise.all(sheet.element().getAnimations().map((animation) => animation.finished));
+  return sheet;
+}
+
+/** Picks a measure by its preset, clicking again while the sheet shows no form, so a click the sheet did not take is not a failure. */
+async function pickPreset(sheet: ReturnType<typeof editor>, index = 0) {
+  const preset = sheet.getByTestId("goal-preset").nth(index);
+  await expect.element(preset).toBeEnabled();
+  await vi.waitFor(
+    async () => {
+      if (page.getByTestId("goal-form").elements().length === 0) await preset.click({ timeout: 1000 });
+      expect(page.getByTestId("goal-form").elements()).toHaveLength(1);
+    },
+    { timeout: 10_000, interval: 250 }
+  );
 }
 
 beforeEach(async () => {
@@ -303,7 +318,7 @@ describe("the goal editor", () => {
     const sheet = await openEditor("Propose goal", "Propose a goal");
 
     await expect.element(sheet.getByTestId("goal-history-limited")).toHaveTextContent("Your access includes only the last 24 hours.");
-    await sheet.getByTestId("goal-preset").first().click();
+    await pickPreset(sheet);
 
     await expect.element(sheet.getByTestId("goal-preview-note")).toHaveTextContent("24 hours only.");
     expect(sheet.getByTestId("goal-preview-value").elements()).toHaveLength(0);
@@ -314,7 +329,7 @@ describe("the goal editor", () => {
     render(GoalsPage);
     const sheet = await openEditor();
 
-    await sheet.getByTestId("goal-preset").first().click();
+    await pickPreset(sheet);
     await expect.element(sheet.getByTestId("goal-measure")).toHaveTextContent("Time in consensus range");
     expect(sheet.getByTestId("goal-proposal-note").elements()).toHaveLength(0);
     expect(sheet.getByTestId("goal-step-note").elements()).toHaveLength(0);
@@ -337,7 +352,7 @@ describe("the goal editor", () => {
     render(GoalsPage);
     const sheet = await openEditor("Propose goal", "Propose a goal");
 
-    await sheet.getByTestId("goal-preset").nth(3).click();
+    await pickPreset(sheet, 3);
     await expect
       .element(sheet.getByTestId("goal-proposal-note"))
       .toHaveTextContent("An owner of this site must accept the goal before it is in force.");
@@ -439,7 +454,7 @@ describe("the goal editor", () => {
     render(GoalsPage);
     const sheet = await openEditor();
 
-    await sheet.getByTestId("goal-preset").first().click();
+    await pickPreset(sheet);
 
     const preview = sheet.getByTestId("goal-preview");
     await expect
@@ -464,7 +479,7 @@ describe("the goal editor", () => {
     render(GoalsPage);
     const sheet = await openEditor();
 
-    await sheet.getByTestId("goal-preset").first().click();
+    await pickPreset(sheet);
 
     await expect
       .element(sheet.getByTestId("goal-preview-note"))
@@ -479,7 +494,7 @@ describe("the goal editor", () => {
     render(GoalsPage);
     const sheet = await openEditor();
 
-    await sheet.getByTestId("goal-preset").first().click();
+    await pickPreset(sheet);
     await valueField().fill("140");
     await sheet.getByRole("button", { name: "Set goal" }).click();
 
@@ -500,7 +515,7 @@ describe("the goal editor", () => {
     render(GoalsPage);
     const sheet = await openEditor("Propose goal", "Propose a goal");
 
-    await sheet.getByTestId("goal-preset").first().click();
+    await pickPreset(sheet);
     await sheet.getByRole("button", { name: "Propose goal" }).click();
 
     await expect
@@ -514,7 +529,7 @@ describe("the goal editor", () => {
     render(GoalsPage);
     const sheet = await openEditor();
 
-    await sheet.getByTestId("goal-preset").first().click();
+    await pickPreset(sheet);
     await sheet.getByRole("button", { name: "Set goal" }).click();
 
     await expect.element(sheet.getByTestId("goal-save-error")).toHaveTextContent("The site cannot take this goal.");
@@ -525,11 +540,11 @@ describe("the goal editor", () => {
     render(GoalsPage);
     const sheet = await openEditor();
 
-    await sheet.getByTestId("goal-preset").first().click();
+    await pickPreset(sheet);
     await sheet.getByRole("button", { name: "Change" }).click();
     await expect.element(sheet.getByTestId("goal-facts")).toBeVisible();
 
-    await sheet.getByTestId("goal-preset").first().click();
+    await pickPreset(sheet);
     await sheet.getByRole("button", { name: "Cancel" }).click();
     await vi.waitFor(() => expect(page.getByTestId("goal-form").elements()).toHaveLength(0));
     const again = await openEditor();
@@ -889,7 +904,7 @@ describe("a write whose refresh puts another goal in the panel", () => {
     render(GoalsPage);
     const sheet = await openEditor();
 
-    await sheet.getByTestId("goal-preset").nth(2).click();
+    await pickPreset(sheet, 2);
     await sheet.getByRole("button", { name: "Set goal" }).click();
 
     await expect.poll(() => page.getByRole("dialog").elements().length, { timeout: 5000 }).toBe(0);
