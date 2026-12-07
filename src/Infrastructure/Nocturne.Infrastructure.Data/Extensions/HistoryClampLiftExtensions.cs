@@ -12,9 +12,11 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// last month's lab result, or completing a tracker two days back, is refused with 42501.
 /// </summary>
 /// <remarks>
-/// The lift is <c>set_config</c> local to the write's transaction, opened when none is, and is put
-/// back once the write returns, so a statement the transaction runs afterwards is clamped again. A
-/// lifted statement filters and returns rows as an unclamped reader would, so a write lifted here
+/// The lift is <c>set_config</c> local to the write's transaction, opened when none is. In a
+/// transaction already open, the setting it found is put back once the write returns, so a statement
+/// the transaction runs afterwards reads as it did before the lift, and a lift made inside another
+/// leaves the outer one lifted.
+/// A lifted statement filters and returns rows as an unclamped reader would, so a write lifted here
 /// inserts, or targets rows the clamp already shows its caller, and reads back only the rows it
 /// wrote. The exceptions are writes that must reach hidden rows and return only a count: the supersession
 /// a removed or arrived span leaves (<see cref="StateSpanSupersessionExtensions"/>), which sets the end and
@@ -74,6 +76,7 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 internal static class HistoryClampLiftExtensions
 {
     private const string HistoryClampedSetting = "app.history_clamped";
+    private const string Lifted = "false";
 
     public static async Task<T> WriteWithHistoryClampLiftedAsync<T>(
         this NocturneDbContext ctx, Func<CancellationToken, Task<T>> write, CancellationToken ct)
@@ -86,20 +89,23 @@ internal static class HistoryClampLiftExtensions
             return await ctx.ExecuteInTransactionAsync(
                 async token =>
                 {
-                    await SetHistoryClampedAsync(ctx, false, token);
+                    await SetHistoryClampedAsync(ctx, Lifted, token);
                     return await write(token);
                 },
                 ct: ct);
         }
 
-        await SetHistoryClampedAsync(ctx, false, ct);
+        var found = await ctx.Database
+            .SqlQueryRaw<string?>("SELECT current_setting({0}, true) AS \"Value\"", HistoryClampedSetting)
+            .SingleAsync(ct);
+        await SetHistoryClampedAsync(ctx, Lifted, ct);
         try
         {
             return await write(ct);
         }
         finally
         {
-            await RestoreAsync(ctx);
+            await RestoreAsync(ctx, found);
         }
     }
 
@@ -107,11 +113,11 @@ internal static class HistoryClampLiftExtensions
     /// Runs after a failed write too: EF rolls a failed save back to its savepoint, and the
     /// transaction then goes on reading.
     /// </remarks>
-    private static async Task RestoreAsync(NocturneDbContext ctx)
+    private static async Task RestoreAsync(NocturneDbContext ctx, string? found)
     {
         try
         {
-            await SetHistoryClampedAsync(ctx, true, CancellationToken.None);
+            await SetHistoryClampedAsync(ctx, found, CancellationToken.None);
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.InFailedSqlTransaction)
         {
@@ -119,7 +125,6 @@ internal static class HistoryClampLiftExtensions
         }
     }
 
-    private static Task SetHistoryClampedAsync(NocturneDbContext ctx, bool clamped, CancellationToken ct) =>
-        ctx.Database.ExecuteSqlRawAsync(
-            "SELECT set_config({0}, {1}, true)", [HistoryClampedSetting, clamped ? "true" : "false"], ct);
+    private static Task SetHistoryClampedAsync(NocturneDbContext ctx, string? value, CancellationToken ct) =>
+        ctx.Database.ExecuteSqlRawAsync("SELECT set_config({0}, {1}, true)", [HistoryClampedSetting, value], ct);
 }
