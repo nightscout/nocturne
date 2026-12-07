@@ -121,7 +121,7 @@ public class CurrentStatusOnBoardTests
         reader.Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(reading);
         var canonical = new Mock<ICanonicalGlucoseService>();
-        canonical.Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>())).ReturnsAsync((SensorGlucose?)null);
+        canonical.Setup(c => c.GetLatestTrustedAsync(It.IsAny<CancellationToken>())).ReturnsAsync((SensorGlucose?)null);
         var services = new ServiceCollection()
             .AddSingleton(reader.Object)
             .AddSingleton(canonical.Object)

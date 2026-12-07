@@ -277,7 +277,7 @@ describe("a command typed on WhatsApp", () => {
     ]);
     const getAll = vi.fn().mockResolvedValue({ data: [] });
 
-    await typed(["/BG"], { directory: { resolve } }, { sensorGlucose: { getAll } });
+    await typed(["/BG"], { directory: { resolve } }, { sensorGlucose: { getTrusted: getAll } });
 
     expect(getAll).toHaveBeenCalledOnce();
     expect(textsSent()).toEqual(["No recent glucose readings found for Home."]);
