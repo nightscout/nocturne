@@ -91,7 +91,7 @@ public class DemoRegenerationEndpointsTests
         var api = new Api();
         await using var run = await StartAsync(api);
         await run.AdvanceUntilAsync("the loop to run", () => run.Service.WhyNoLoop is null);
-        run.Service.Stop();
+        await run.StopAndAwaitParkedAsync();
 
         var result = run.Call(endpoint);
 
@@ -108,10 +108,8 @@ public class DemoRegenerationEndpointsTests
         var clock = new CountingClock(new DateTimeOffset(Now));
         await using var run = await StartAsync(new Api(), clock: clock);
         await run.AdvanceUntilAsync("the loop to run", () => run.Service.WhyNoLoop is null);
-        run.Service.Stop();
+        await run.StopAndAwaitParkedAsync();
 
-        run.Advance(TimeSpan.FromHours(1));
-        await Task.Delay(SettleTime);
         var readsOnceSettled = clock.Reads;
         run.Advance(TimeSpan.FromHours(1));
         await Task.Delay(SettleTime);
@@ -178,6 +176,23 @@ public class DemoRegenerationEndpointsTests
                 condition,
                 step: TimeSpan.FromMilliseconds(5),
                 eachStep: () => clock.Advance(TimeSpan.FromSeconds(30)));
+
+        /// <summary>
+        /// Stops the service and advances the clock until its loop is waiting in the stopped state. Every clock read of
+        /// the iteration that saw the stop has happened by then.
+        /// </summary>
+        public async Task StopAndAwaitParkedAsync()
+        {
+            var parked = new ManualResetEventSlim();
+            service.BeforeWait = () =>
+            {
+                if (service.State == DemoServiceState.Stopped)
+                    parked.Set();
+            };
+            service.Stop();
+            await AdvanceUntilAsync("the stopped loop to wait", () => parked.IsSet);
+            service.BeforeWait = null;
+        }
 
         public async ValueTask DisposeAsync() => await service.StopAsync(CancellationToken.None);
     }
