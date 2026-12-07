@@ -822,6 +822,8 @@ internal sealed class StreamRow
     public string? Device { get; init; }
 
     public DateTime At { get; init; }
+
+    public string Key { get; init; } = "";
 }
 
 /// <inheritdoc cref="DeduplicatedTable"/>
@@ -872,32 +874,44 @@ internal sealed class DeduplicatedTable<T>(
     public override Task<HashSet<Guid>> LiveIdsAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct) =>
         DuplicateGroupPrimaries.Live(Table.Set(ctx), ids, ct);
 
+    private static IQueryable<StreamRow> Keyed(IQueryable<StreamRow> rows) =>
+        rows.Select(r => new StreamRow
+        {
+            Id = r.Id,
+            DataSource = r.DataSource,
+            Device = r.Device,
+            At = r.At,
+            Key = (r.DataSource == null ? StreamKey.Absent : StreamKey.Present + r.DataSource)
+                + StreamKey.Separator
+                + (r.Device == null ? StreamKey.Absent : StreamKey.Present + r.Device),
+        });
+
     /// <remarks>
     /// A group's primary is read as the live row its primary link names, and its copies as the live rows
     /// its other links name, in the order they were linked (<c>sys_created_at</c>, then the link's id). A
-    /// stream is compared by <see cref="StreamKey"/>, null handles as empty.
+    /// stream is compared by <see cref="StreamKey"/>, which tells a null handle from an empty one.
     /// </remarks>
     public override async Task<List<DuplicateCredit>> DuplicateCreditsAsync(
         NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, string[] relayStreams, CancellationToken ct)
     {
         var key = RecordTypeKeys.Key(RecordType);
-        var primaries = Table.Set(db).ExcludeDuplicates().Select(stream).Where(r => r.At >= windowStart);
-        var copies = Table.Set(db).Where(e => e.IsDuplicate).Select(stream);
+        var primaries = Keyed(Table.Set(db).ExcludeDuplicates().Select(stream)).Where(r => r.At >= windowStart);
+        var copies = Keyed(Table.Set(db).Where(e => e.IsDuplicate).Select(stream));
         var links = db.LinkedRecords.Where(lr => lr.RecordType == key);
 
         var credited =
             from primary in primaries
-            where relayStreams.Contains((primary.DataSource ?? "") + StreamKey.Separator + (primary.Device ?? ""))
+            where relayStreams.Contains(primary.Key)
             join lead in links.Where(lr => lr.IsPrimary) on primary.Id equals lead.RecordId
             join link in links.Where(lr => !lr.IsPrimary) on lead.CanonicalId equals link.CanonicalId
             join copy in copies on link.RecordId equals copy.Id
-            where !relayStreams.Contains((copy.DataSource ?? "") + StreamKey.Separator + (copy.Device ?? ""))
+            where !relayStreams.Contains(copy.Key)
             where !links.Any(earlier => !earlier.IsPrimary
                 && earlier.CanonicalId == lead.CanonicalId
                 && (earlier.SysCreatedAt < link.SysCreatedAt
                     || (earlier.SysCreatedAt == link.SysCreatedAt && earlier.Id.CompareTo(link.Id) < 0))
                 && copies.Any(other => other.Id == earlier.RecordId
-                    && !relayStreams.Contains((other.DataSource ?? "") + StreamKey.Separator + (other.Device ?? ""))))
+                    && !relayStreams.Contains(other.Key)))
             select new
             {
                 FromDataSource = primary.DataSource,

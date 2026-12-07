@@ -13,5 +13,12 @@ public class SourceOwnedDataRecordsTests
 
     [Fact]
     public void AStreamKeyNamesBothHandles() =>
-        StreamKey.Of("a", "b").Should().Be($"a{StreamKey.Separator}b");
+        StreamKey.Of("a", "b").Should().Be($"{StreamKey.Present}a{StreamKey.Separator}{StreamKey.Present}b");
+
+    [Fact]
+    public void AStreamKeyTellsANullHandleFromAnEmptyOne()
+    {
+        StreamKey.Of(null, "x").Should().NotBe(StreamKey.Of("", "x"));
+        StreamKey.Of("x", null).Should().NotBe(StreamKey.Of("x", ""));
+    }
 }

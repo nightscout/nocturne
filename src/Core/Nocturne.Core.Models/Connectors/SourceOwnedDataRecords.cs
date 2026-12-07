@@ -78,9 +78,16 @@ public sealed record DuplicateCredit(
 /// <summary>The key a stream of rows, a pair of origin handles, is named by when a reader is handed a set of them.</summary>
 public static class StreamKey
 {
-    public const string Separator = "";
+    /// <summary>A control character no handle holds, so two pairs of handles never join to one key.</summary>
+    public const string Separator = "\u001F";
 
-    public static string Of(string? dataSource, string? device) => $"{dataSource}{Separator}{device}";
+    /// <summary>Written before a handle that is null and, before one that is not, <see cref="Present"/>, so null and empty differ.</summary>
+    public const string Absent = "N";
+
+    public const string Present = "V";
+
+    public static string Of(string? dataSource, string? device) =>
+        $"{(dataSource is null ? Absent : Present + dataSource)}{Separator}{(device is null ? Absent : Present + device)}";
 }
 
 /// <summary>Sensor glucose inside a discovery window from one <c>Device</c>.</summary>

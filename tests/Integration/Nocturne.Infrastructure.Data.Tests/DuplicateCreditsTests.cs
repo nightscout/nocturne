@@ -81,6 +81,18 @@ public class DuplicateCreditsTests(RlsCompletenessFixture fx)
     }
 
     [Fact]
+    public async Task A_deleted_relay_primary_and_a_relay_with_an_empty_device_are_not_credited()
+    {
+        var (tenant, contexts) = await TenantAsync();
+        var seed = new Seed(tenant, contexts);
+        await seed.GlucoseGroupAsync(_now.AddDays(-1), new M(Glooko, 0, Deleted: true), new M(Dexcom, 1));
+        await seed.GlucoseGroupAsync(_now.AddDays(-2), new M(Glooko, 0, Device: ""), new M(Dexcom, 1));
+
+        (await ReadAsync(contexts)).Should().BeEmpty(
+            "a deleted primary is not a row the lineup counted, and an empty device is not a missing one");
+    }
+
+    [Fact]
     public async Task A_group_of_relays_alone_is_not_credited()
     {
         var (tenant, contexts) = await TenantAsync();
@@ -160,25 +172,26 @@ public class DuplicateCreditsTests(RlsCompletenessFixture fx)
         return (tenant, scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>());
     }
 
-    private sealed record M(string Source, int Order, bool Deleted = false, Guid? LinkId = null);
+    private sealed record M(string Source, int Order, bool Deleted = false, Guid? LinkId = null, string? Device = null);
 
     private sealed class Seed(Guid tenant, INocturneDbContextFactory contexts)
     {
         private int _linkOrder;
 
         public Task GlucoseGroupAsync(DateTime at, params M[] members) =>
-            GroupAsync(at, RecordType.SensorGlucose, members, (db, source, id, when, deleted) =>
+            GroupAsync(at, RecordType.SensorGlucose, members, (db, source, device, id, when, deleted) =>
                 db.SensorGlucose.Add(new SensorGlucoseEntity
                 {
                     Id = id,
                     Timestamp = when,
                     Mgdl = 100,
                     DataSource = source,
+                    Device = device,
                     DeletedAt = deleted ? DateTime.UtcNow : null,
                 }));
 
         public Task BolusGroupAsync(DateTime at, params M[] members) =>
-            GroupAsync(at, RecordType.Bolus, members, (db, source, id, when, deleted) =>
+            GroupAsync(at, RecordType.Bolus, members, (db, source, device, id, when, deleted) =>
                 db.Boluses.Add(new BolusEntity
                 {
                     Id = id,
@@ -189,7 +202,7 @@ public class DuplicateCreditsTests(RlsCompletenessFixture fx)
                 }));
 
         public Task StateSpanGroupAsync(DateTime at, params M[] members) =>
-            GroupAsync(at, RecordType.StateSpan, members, (db, source, id, when, deleted) =>
+            GroupAsync(at, RecordType.StateSpan, members, (db, source, device, id, when, deleted) =>
                 db.StateSpans.Add(new StateSpanEntity
                 {
                     Id = id,
@@ -202,17 +215,17 @@ public class DuplicateCreditsTests(RlsCompletenessFixture fx)
 
         private async Task GroupAsync(
             DateTime at, RecordType type, M[] members,
-            Action<NocturneDbContext, string, Guid, DateTime, bool> add)
+            Action<NocturneDbContext, string, string?, Guid, DateTime, bool> add)
         {
             var canonical = Guid.CreateVersion7();
             var copies = new List<Guid>();
             var links = new List<(Guid Id, DateTime LinkedAt)>();
             var linkedAt = DateTime.UtcNow.AddMinutes(_linkOrder++);
             await using var db = await contexts.CreateAsync();
-            foreach (var (source, order, deleted, linkId) in members)
+            foreach (var (source, order, deleted, linkId, device) in members)
             {
                 var id = Guid.CreateVersion7();
-                add(db, source, id, at, deleted);
+                add(db, source, device, id, at, deleted);
                 if (order != 0)
                     copies.Add(id);
                 var link = linkId ?? Guid.CreateVersion7();

@@ -391,21 +391,23 @@ public class WrappedOtherFactsTests
     }
 
     [Fact]
-    public void ADeviceWhoseReadingsAreAllCopiesOfARelaysIsInTheLineupOnceCreditedWithThem()
+    public void ADeviceWhoseReadingsAreAllCopiesOfRelayReadingsIsInTheLineupOnceCredited()
     {
-        WrappedOtherFacts.SourceSeen[] counted =
+        WriterBucket[] buckets =
         [
-            new("Glooko", "connector", SourceDataTypes.Glucose, 10_000, Relay: true),
-            new("Dexcom", "cgm", SourceDataTypes.Glucose, 100),
+            new(SourceDataTypes.Glucose, null, "glooko-connector", null, 10_000, 0, default, default),
+            new(SourceDataTypes.Glucose, null, "dexcom-connector", null, 100, 0, default, default),
         ];
-        WrappedOtherFacts.SourceSeen[] credited =
-        [
-            new("Glooko", "connector", SourceDataTypes.Glucose, 100, Relay: true),
-            new("Dexcom", "cgm", SourceDataTypes.Glucose, 10_000 - 100 + 100),
-        ];
+        DuplicateCredit[] credits = [new(SourceDataTypes.Glucose, "glooko-connector", null, "dexcom-connector", null, 9_900, 0)];
 
-        WrappedOtherFacts.Lineup(counted, null).Should().BeNull("a hundredth of the readings is under the floor");
-        WrappedOtherFacts.Lineup(credited, null)!.Devices.Select(d => d.Name).Should().Equal("Dexcom");
+        static IEnumerable<WrappedOtherFacts.SourceSeen> Seen(IEnumerable<WriterBucket> counted) =>
+            counted.GroupBy(b => b.DataSource).Select(g => g.Key == "glooko-connector"
+                ? new WrappedOtherFacts.SourceSeen("Glooko", "connector", SourceDataTypes.Glucose, g.Sum(b => b.Count), Relay: true)
+                : new WrappedOtherFacts.SourceSeen("Dexcom", "cgm", SourceDataTypes.Glucose, g.Sum(b => b.Count)));
+
+        WrappedOtherFacts.Lineup(Seen(buckets), null).Should().BeNull("a hundredth of the readings is under the floor");
+        WrappedOtherFacts.Lineup(Seen(WrappedOtherFacts.WithCredits(buckets, credits)), null)!
+            .Devices.Select(d => d.Name).Should().Equal("Dexcom");
     }
 
     [Fact]
