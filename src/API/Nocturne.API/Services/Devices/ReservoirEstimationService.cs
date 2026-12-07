@@ -19,7 +19,7 @@ namespace Nocturne.API.Services.Devices;
 /// <param name="IsUpperBound">True when part of the time since the reading has no temp basal, suspension or
 /// basal schedule, so the basal delivered then is not counted and the reservoir holds at most this much.
 /// Never set with <paramref name="IsLowerBound"/>.</param>
-public sealed record ReservoirEstimate(decimal Units, bool IsLowerBound, bool IsEstimated, bool IsUpperBound = false);
+public sealed record ReservoirEstimate(decimal Units, bool IsLowerBound, bool IsEstimated, bool IsUpperBound);
 
 /// <summary>
 /// Resolves the current reservoir level from pump snapshots, estimating between
@@ -109,7 +109,7 @@ internal sealed class ReservoirEstimationService(
         {
             return newestBound is null
                 ? null
-                : new ReservoirEstimate(newestBound.Reservoir!.Value.ToDecimal(), IsLowerBound: true, IsEstimated: false);
+                : new ReservoirEstimate(newestBound.Reservoir!.Value.ToDecimal(), IsLowerBound: true, IsEstimated: false, IsUpperBound: false);
         }
 
         var (delivered, basalUncounted) = await GetInsulinDeliveredAsync(anchor.Timestamp, now, ct);
@@ -118,7 +118,7 @@ internal sealed class ReservoirEstimationService(
         // A capped reading newer than the anchor proves the level is still at least
         // the bound; an estimate below it is stale bolus/basal accounting, not signal.
         if (newestBound is { } bound && bound.Timestamp > anchor.Timestamp && bound.Reservoir!.Value > estimate)
-            return new ReservoirEstimate(bound.Reservoir.Value.ToDecimal(), IsLowerBound: true, IsEstimated: false);
+            return new ReservoirEstimate(bound.Reservoir.Value.ToDecimal(), IsLowerBound: true, IsEstimated: false, IsUpperBound: false);
 
         return new ReservoirEstimate(
             Math.Round(estimate.ToDecimal(), 1),

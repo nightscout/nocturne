@@ -58,7 +58,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(42.5m, IsLowerBound: false, IsEstimated: false));
+        estimate.Should().Be(new ReservoirEstimate(42.5m, IsLowerBound: false, IsEstimated: false, IsUpperBound: false));
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(42m, IsLowerBound: false, IsEstimated: true));
+        estimate.Should().Be(new ReservoirEstimate(42m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false));
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(50m, IsLowerBound: true, IsEstimated: false));
+        estimate.Should().Be(new ReservoirEstimate(50m, IsLowerBound: true, IsEstimated: false, IsUpperBound: false));
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(50m, IsLowerBound: true, IsEstimated: false));
+        estimate.Should().Be(new ReservoirEstimate(50m, IsLowerBound: true, IsEstimated: false, IsUpperBound: false));
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(70m, IsLowerBound: false, IsEstimated: true));
+        estimate.Should().Be(new ReservoirEstimate(70m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false));
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(88m, IsLowerBound: false, IsEstimated: true));
+        estimate.Should().Be(new ReservoirEstimate(88m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false));
     }
 
     [Fact]
@@ -225,7 +225,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(100m, IsLowerBound: false, IsEstimated: false));
+        estimate.Should().Be(new ReservoirEstimate(100m, IsLowerBound: false, IsEstimated: false, IsUpperBound: false));
     }
 
     [Fact]
@@ -241,7 +241,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(95.5m, IsLowerBound: false, IsEstimated: true));
+        estimate.Should().Be(new ReservoirEstimate(95.5m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false));
     }
 
     [Fact]
@@ -301,7 +301,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(50m, IsLowerBound: false, IsEstimated: false));
+        estimate.Should().Be(new ReservoirEstimate(50m, IsLowerBound: false, IsEstimated: false, IsUpperBound: false));
     }
 
     [Fact]
@@ -313,7 +313,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(48m, IsLowerBound: false, IsEstimated: true));
+        estimate.Should().Be(new ReservoirEstimate(48m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false));
     }
 
     [Fact]
@@ -327,7 +327,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(44m, IsLowerBound: false, IsEstimated: true));
+        estimate.Should().Be(new ReservoirEstimate(44m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false));
     }
 
     [Fact]
@@ -338,7 +338,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(0m, IsLowerBound: false, IsEstimated: true));
+        estimate.Should().Be(new ReservoirEstimate(0m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false));
     }
 
     [Fact]

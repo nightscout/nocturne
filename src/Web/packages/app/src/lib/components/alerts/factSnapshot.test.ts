@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-import { leafFactBinding } from "./factSnapshot";
+import { FactSnapshotLog, leafFactBinding, leafFactText } from "./factSnapshot";
 import { summarizeCondition } from "./summarizeCondition.svelte";
 import type { ConditionNode } from "./types";
 
@@ -31,5 +31,30 @@ describe("leafFactBinding rate_of_change", () => {
     expect(format(1.5)).toBe("1.5 mg/dL per minute");
     glucoseUnits.current = "mmol";
     expect(format(1.5)).toBe("0.08 mmol/L per minute");
+  });
+});
+
+describe("leafFactText reservoir", () => {
+  const leaf: ConditionNode = {
+    type: "reservoir",
+    reservoir: { operator: "<=", value: 20 },
+  };
+  const log = (bound: number | undefined) =>
+    new FactSnapshotLog({
+      reservoir: [{ atMs: 0, value: 18 }],
+      reservoir_is_upper_bound:
+        bound === undefined ? [] : [{ atMs: 0, value: bound }],
+    });
+
+  it("shows an upper bound as at most the estimate", () => {
+    expect(leafFactText(leaf, log(1), 10)).toBe("≤ 18 U (estimate)");
+  });
+
+  it.each([0, undefined])("shows an exact reservoir plainly when the bound is %s", (bound) => {
+    expect(leafFactText(leaf, log(bound), 10)).toBe("18.0 U");
+  });
+
+  it("shows nothing before the first reading", () => {
+    expect(leafFactText(leaf, log(1), -1)).toBeNull();
   });
 });

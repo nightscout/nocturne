@@ -61,9 +61,14 @@ export class FactSnapshotLog {
  * the backend's <c>[ReplayFact]</c> attributes — keep both sides in sync if you
  * add a new comparison leaf.
  */
-export function leafFactBinding(
-  node: ConditionNode
-): { factKey: string; format: (value: number) => string } | null {
+export type LeafFactBinding = {
+  factKey: string;
+  format: (value: number) => string;
+  boundFactKey?: string;
+  formatBound?: (value: number) => string;
+};
+
+export function leafFactBinding(node: ConditionNode): LeafFactBinding | null {
   switch (node.type) {
     case "threshold":
       return {
@@ -82,7 +87,12 @@ export function leafFactBinding(
     case "cob":
       return { factKey: "cob", format: (v) => `${v.toFixed(1)} g` };
     case "reservoir":
-      return { factKey: "reservoir", format: (v) => `${v.toFixed(1)} U` };
+      return {
+        factKey: "reservoir",
+        format: (v) => `${v.toFixed(1)} U`,
+        boundFactKey: "reservoir_is_upper_bound",
+        formatBound: (v) => `≤ ${Number(v.toFixed(1))} U (estimate)`,
+      };
     case "site_age":
       return { factKey: "site_age_hours", format: formatHours };
     case "sensor_age":
@@ -129,6 +139,20 @@ export function leafFactBinding(
     default:
       return null;
   }
+}
+
+export function leafFactText(
+  node: ConditionNode,
+  log: FactSnapshotLog,
+  atMs: number
+): string | null {
+  const binding = leafFactBinding(node);
+  if (!binding) return null;
+  const v = log.valueAt(binding.factKey, atMs);
+  if (v === undefined) return null;
+  const bounded =
+    binding.boundFactKey && log.valueAt(binding.boundFactKey, atMs) === 1;
+  return bounded && binding.formatBound ? binding.formatBound(v) : binding.format(v);
 }
 
 function formatHours(v: number): string {
