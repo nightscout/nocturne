@@ -57,9 +57,10 @@ const day = (date: string, episodes: ErroneousReadingEpisode[], isolated: number
 };
 
 /** Newest day first, as the API sends them. */
-const show = (days: ErroneousReadingsDay[]) => {
+const show = (days: ErroneousReadingsDay[], readingsIncluded = true) => {
   const invalid = days.reduce((n, d) => n + (d.invalidReadings ?? 0), 0);
   resource.current = {
+    readingsIncluded,
     days,
     summary: {
       episodes: days.reduce((n, d) => n + (d.episodes?.length ?? 0), 0),
@@ -81,12 +82,11 @@ describe("erroneous readings page", () => {
   });
 
   it("shows no reading figures, and says why, to a caller whose access has no glucose", async () => {
-    show([]);
-    (resource.current as { readingsIncluded?: boolean }).readingsIncluded = false;
+    show([], false);
 
     render(ErroneousReadingsPage);
 
-    await expect.element(page.getByText(/Your access does not include glucose readings/)).toBeVisible();
+    await expect.element(page.getByText(/Trio did not report a sensor problem/)).toBeVisible();
     await expect.element(page.getByText("Episodes", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Invalid readings", { exact: true })).not.toBeInTheDocument();
     await expect.element(page.getByText("Time not counted", { exact: true })).not.toBeInTheDocument();
