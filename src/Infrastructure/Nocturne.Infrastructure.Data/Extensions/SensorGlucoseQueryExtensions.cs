@@ -17,6 +17,14 @@ public static class SensorGlucoseQueryExtensions
     public static IQueryable<SensorGlucoseEntity> CountedInStatistics(this IQueryable<SensorGlucoseEntity> query) =>
         query.Trusted();
 
+    /// <summary>
+    /// The canonical stream's readings plus the untrusted ones of any stream, and every deleted one: the
+    /// rows a history feed delivers as deleted, so a sync client drops a value it holds from before the
+    /// reading turned untrusted, although another stream now owns its bucket.
+    /// </summary>
+    public static IQueryable<SensorGlucoseEntity> CanonicalOrDeliveredAsDeleted(this IQueryable<SensorGlucoseEntity> query) =>
+        query.Where(e => e.DeletedAt != null || !e.IsSecondaryStream || e.Quality == SensorGlucoseQualityRules.InvalidStored);
+
     /// <summary>Query form of <see cref="SensorGlucoseQualityRules.HasUsableValue"/>.</summary>
     public static IQueryable<SensorGlucoseEntity> WithUsableValue(this IQueryable<SensorGlucoseEntity> query) =>
         query.Where(e => e.Mgdl > 0).Trusted();

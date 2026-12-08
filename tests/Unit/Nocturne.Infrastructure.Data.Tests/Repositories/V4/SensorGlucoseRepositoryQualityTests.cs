@@ -142,6 +142,37 @@ public class SensorGlucoseRepositoryQualityTests : IDisposable
     }
 
     [Fact]
+    public async Task History_DeliversAReadingInvalidatedAfterItWonItsBucket_AsDeleted_BesideTheOtherStreamsReading()
+    {
+        var winner = await _repo.CreateAsync(Reading(0, 110, null, source: "a-cgm"), WriteOrigin.Live);
+        var other = await _repo.CreateAsync(Reading(1, 112, null, source: "b-cgm"), WriteOrigin.Live);
+        (await _repo.GetCanonicalModifiedSinceAsync(0, 10)).Select(r => r.Record.Id).Should().Equal(winner.Id);
+
+        winner.Quality = SensorGlucoseQuality.Invalid;
+        await _repo.UpdateAsync(winner.Id, winner, WriteOrigin.Live);
+
+        var page = await _repo.GetCanonicalModifiedSinceAsync(0, 10);
+        page.Select(r => (r.Record.Id, r.Deleted)).Should().BeEquivalentTo([(winner.Id, true), (other.Id, false)]);
+
+        var entries = await _repo.GetForEntriesIncludingDeletedAsync(
+            null, null, null, limit: 10, offset: 0, descending: true, orderByValue: false, GlucoseStreams.Canonical);
+        entries.Select(r => (r.Record.Id, r.Deleted)).Should().BeEquivalentTo([(winner.Id, true), (other.Id, false)]);
+    }
+
+    [Fact]
+    public async Task History_LeavesOutALiveDuplicate()
+    {
+        var kept = await _repo.CreateAsync(Reading(0, 110, null), WriteOrigin.Live);
+        var copy = await _repo.CreateAsync(Reading(1, 111, null, source: "z-cgm"), WriteOrigin.Live);
+        await _context.SensorGlucose.Where(e => e.Id == copy.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.IsDuplicate, true).SetProperty(e => e.IsSecondaryStream, false));
+
+        var page = await _repo.GetCanonicalModifiedSinceAsync(0, 10);
+
+        page.Select(r => r.Record.Id).Should().Equal(kept.Id);
+    }
+
+    [Fact]
     public async Task TheStreamReadsForAlerts_LeaveOutInvalidReadings()
     {
         await SeedEpisodeAsync();
@@ -166,11 +197,11 @@ public class SensorGlucoseRepositoryQualityTests : IDisposable
             It.Is<IReadOnlyList<Entry>>(e => e.Any(x => x.Mgdl == 50)), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    private static SensorGlucose Reading(int minute, double mgdl, SensorGlucoseQuality? quality) => new()
+    private static SensorGlucose Reading(int minute, double mgdl, SensorGlucoseQuality? quality, string source = "test-source") => new()
     {
         Timestamp = Start.AddMinutes(minute),
         Mgdl = mgdl,
-        DataSource = "test-source",
+        DataSource = source,
         Quality = quality,
     };
 }

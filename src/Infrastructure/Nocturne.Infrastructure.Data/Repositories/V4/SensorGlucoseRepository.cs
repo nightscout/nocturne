@@ -372,7 +372,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     }
 
     /// <remarks>
-    /// With <paramref name="includeDeleted"/>, a deleted reading is kept whichever stream it was, as
+    /// With <paramref name="includeDeleted"/>, a deleted or untrusted reading is kept whichever stream it was, as
     /// <see cref="GetCanonicalModifiedSinceAsync"/> keeps it.
     /// </remarks>
     private static IQueryable<SensorGlucoseEntity> WithAttribution(
@@ -382,7 +382,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             query = query.Where(e => e.PatientDeviceId == patientDeviceId.Value);
         if (streams != GlucoseStreams.All)
             query = includeDeleted
-                ? query.Where(e => e.DeletedAt != null || !e.IsSecondaryStream)
+                ? query.CanonicalOrDeliveredAsDeleted()
                 : query.Where(e => !e.IsSecondaryStream);
         if (streams == GlucoseStreams.CanonicalExcludingEphemeral)
             query = query.Where(e => e.DataSource == null
@@ -737,7 +737,8 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         var entities = await HistoryPage.GetAsync(
             ctx,
             ctx.SensorGlucose.IncludingDeleted().AsNoTracking()
-                .Where(e => e.DeletedAt != null || (!e.IsDuplicate && !e.IsSecondaryStream)),
+                .Where(e => e.DeletedAt != null || !e.IsDuplicate)
+                .CanonicalOrDeliveredAsDeleted(),
             e => e.SysUpdatedAt,
             e => e.Id,
             cursorMills,

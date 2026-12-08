@@ -73,7 +73,7 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         }
 
         run.Exercised.Should().Contain(
-            ["written", "moved", "deleted", "deleted by range", "re-sent in bulk", "re-sent singly", "restored",
+            ["written", "moved", "requalified", "deleted", "deleted by range", "re-sent in bulk", "re-sent singly", "restored",
              "linked", "repicked", "reranked", "back-stamped", "deduplicated"],
             "the run must reach every write that moves a bucket's winner");
     }
@@ -665,14 +665,15 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
             var repository = Repository(scope);
             var stored = (await repository.GetByIdAsync(id))!;
             var moved = NewReading();
-            if (_random.Next(3) == 0)
+            var requalified = _random.Next(3) == 0;
+            if (requalified)
                 (stored.Quality, stored.Mgdl) = (moved.Quality, moved.Mgdl);
             else if (_random.Next(2) == 0)
                 stored.Timestamp = moved.Timestamp;
             else
                 (stored.DataSource, stored.Device, stored.PatientDeviceId) = (moved.DataSource, moved.Device, moved.PatientDeviceId);
             await repository.UpdateAsync(id, stored, WriteOrigin.Live);
-            return Done("moved");
+            return Done(requalified ? "requalified" : "moved");
         }
 
         private async Task<string> DeleteAsync()
