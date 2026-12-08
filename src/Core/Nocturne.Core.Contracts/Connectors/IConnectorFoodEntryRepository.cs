@@ -57,8 +57,8 @@ public interface IConnectorFoodEntryRepository
     /// <remarks>
     /// A food is matched on connector source and external id. A food the user deleted stays deleted
     /// and its entries are not linked to it; one a system sweep deleted is restored on its own row.
-    /// Foods are reported to <c>ILegacyReadCacheInvalidation</c> after the commit when an existing
-    /// one changed, since a legacy treatment is served with the name of its food.
+    /// Foods are published as written (<see cref="Events.IRecordChangePublisher"/>) after the commit
+    /// when an existing one changed, since a legacy treatment is served with the name of its food.
     /// Imports of one connector source and trimmed external entry id are one entry, written from the
     /// first of them; the others, and the food they carry, are ignored.
     /// </remarks>

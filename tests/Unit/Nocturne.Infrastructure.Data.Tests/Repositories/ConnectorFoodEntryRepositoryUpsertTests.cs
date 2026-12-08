@@ -2,12 +2,12 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
@@ -25,7 +25,7 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
 
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
-    private readonly List<Type> _written = [];
+    private readonly RecordingRecordChanges _changes = new();
     private readonly FailingSaveInterceptor _failingSave = new();
     private readonly ConnectorFoodEntryRepository _repository;
 
@@ -33,14 +33,11 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
     {
         _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, "test", _failingSave);
         _context = _db.CreateContext();
-        var legacyReads = new Mock<ILegacyReadCacheInvalidation>();
-        legacyReads
-            .Setup(r => r.WrittenAsync(It.IsAny<IReadOnlyCollection<Type>>()))
-            .Callback((IReadOnlyCollection<Type> models) => _written.AddRange(models))
-            .Returns(Task.CompletedTask);
         _repository = new ConnectorFoodEntryRepository(
-            _context.AsFactory(), NullLogger<ConnectorFoodEntryRepository>.Instance, legacyReads.Object);
+            _context.AsFactory(), NullLogger<ConnectorFoodEntryRepository>.Instance, _changes);
     }
+
+    private IEnumerable<Type> WrittenTypes => _changes.Changes.Select(change => change.RecordType);
 
     public void Dispose()
     {
@@ -100,7 +97,7 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
         _failingSave.Armed = false;
         (await _context.Foods.IgnoreQueryFilters().CountAsync()).Should().Be(0);
         (await _context.ConnectorFoodEntries.IgnoreQueryFilters().CountAsync()).Should().Be(0);
-        _written.Should().BeEmpty();
+        WrittenTypes.Should().BeEmpty();
     }
 
     [Fact]
@@ -114,7 +111,7 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
         await import.Should().ThrowAsync<InvalidOperationException>();
         _failingSave.Armed = false;
         (await _context.Foods.AsNoTracking().SingleAsync()).Name.Should().Be("apple");
-        _written.Should().BeEmpty("the rename never committed");
+        WrittenTypes.Should().BeEmpty("the rename never committed");
     }
 
     [Fact]
@@ -122,7 +119,7 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
     {
         await _repository.UpsertAsync([Import()]);
 
-        _written.Should().BeEmpty("no treatment points at a food that did not exist");
+        WrittenTypes.Should().BeEmpty("no treatment points at a food that did not exist");
     }
 
     [Fact]
@@ -133,7 +130,7 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
         await _repository.UpsertAsync([Import("pear")]);
 
         (await _context.Foods.AsNoTracking().SingleAsync()).Name.Should().Be("pear");
-        _written.Should().Equal(typeof(Food));
+        WrittenTypes.Should().Equal(typeof(Food));
     }
 
     [Fact]
@@ -148,7 +145,7 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
         var food = await _context.Foods.IgnoreQueryFilters().AsNoTracking().SingleAsync();
         food.Id.Should().Be(id);
         food.DeletedAt.Should().BeNull();
-        _written.Should().Equal(typeof(Food));
+        WrittenTypes.Should().Equal(typeof(Food));
     }
 
     private async Task BlockFoodAsync(string externalKey)
@@ -202,7 +199,7 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
         food.DeletedAt.Should().NotBeNull();
         food.Name.Should().Be("apple");
         (await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync()).FoodId.Should().BeNull();
-        _written.Should().BeEmpty();
+        WrittenTypes.Should().BeEmpty();
     }
 
     [Fact]
@@ -212,7 +209,7 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
 
         var upsert = await _repository.UpsertAsync([Import()]);
 
-        _written.Should().BeEmpty();
+        WrittenTypes.Should().BeEmpty();
         upsert.EntriesToMatch.Should().BeEmpty("the entry is already pending and its time did not move");
     }
 

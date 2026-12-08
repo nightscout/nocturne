@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
@@ -27,7 +28,7 @@ public class StateSpanRepository : IStateSpanRepository
     private readonly IDuplicateLinker _linker;
     private readonly IAuditContext _auditContext;
     private readonly ILogger<StateSpanRepository> _logger;
-    private readonly ILegacyReadCacheInvalidation? _legacyReads;
+    private readonly IRecordChangePublisher? _changes;
 
     /// <summary>
     /// Every <see cref="StateSpanCategory"/> name outside <see cref="StateSpanOrigin.ActivityCategories"/>.
@@ -58,25 +59,24 @@ public class StateSpanRepository : IStateSpanRepository
     /// <param name="linker">Links committed inserts into their duplicate groups</param>
     /// <param name="auditContext">The audit context for tracking mutations</param>
     /// <param name="logger">Logger instance</param>
-    /// <param name="legacyReads">Optional; null clears no legacy read cache.</param>
+    /// <param name="changes">Told of each committed state span write, when registered</param>
     public StateSpanRepository(
         INocturneDbContextFactory contexts,
         IDuplicateLinker linker,
         IAuditContext auditContext,
         ILogger<StateSpanRepository> logger,
-        ILegacyReadCacheInvalidation? legacyReads = null
+        IRecordChangePublisher? changes = null
     )
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _linker = linker;
         _auditContext = auditContext;
         _logger = logger;
-        _legacyReads = legacyReads;
+        _changes = changes;
     }
 
-    /// <summary>Tells <see cref="ILegacyReadCacheInvalidation"/> state spans were written, after every committed write.</summary>
-    private Task ReportWrittenAsync() =>
-        _legacyReads?.WrittenAsync([typeof(StateSpan)]) ?? Task.CompletedTask;
+    /// <summary>Publishes that state spans were written, after every committed write, with no span to announce.</summary>
+    private Task ReportWrittenAsync() => _changes.PublishWrittenAsync([typeof(StateSpan)]);
 
     /// <summary>
     /// Get state spans with optional filtering
