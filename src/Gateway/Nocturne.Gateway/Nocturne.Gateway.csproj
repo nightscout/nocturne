@@ -15,7 +15,7 @@
          publishes the same image. -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <EnableSourceLink>false</EnableSourceLink>
-    <DebugType>none</DebugType>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
     <EnableSdkContainerSupport>true</EnableSdkContainerSupport>
     <RuntimeIdentifiers>linux-x64;linux-arm64</RuntimeIdentifiers>
     <ContainerRepository>nocturne-gateway</ContainerRepository>
