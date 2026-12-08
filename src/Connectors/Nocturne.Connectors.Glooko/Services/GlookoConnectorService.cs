@@ -120,7 +120,16 @@ public class GlookoConnectorService
         var request = new HttpRequestMessage(HttpMethod.Get, absoluteUrl);
         GlookoHttpHelper.ApplyStandardHeaders(request, webOrigin, context.SessionCookie);
 
-        var response = await _httpClient.SendAsync(request, context.CancellationToken);
+        HttpResponseMessage response;
+        try
+        {
+            response = await _httpClient.SendAsync(request, context.CancellationToken);
+        }
+        catch (OutboundRefusedException ex) when (ex.IsFinal)
+        {
+            TrackRefusedRequest(ex, "A Glooko request");
+            throw;
+        }
 
         if (response.IsSuccessStatusCode)
         {
@@ -209,7 +218,8 @@ public class GlookoConnectorService
                 }
                 catch (OutboundRefusedException ex) when (ex.IsFinal)
                 {
-                    TrackRefusedRequest(ex, "A Glooko request");
+                    // A request that was never sent fails the same way again, and
+                    // FetchFromGlookoEndpoint has already recorded it.
                     throw;
                 }
                 catch (HttpRequestException ex) when (ex.Message.Contains("422"))

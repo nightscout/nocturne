@@ -264,6 +264,21 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     }
 
     /// <summary>
+    ///     Records <paramref name="ex"/> as a refused request when it is a final refusal
+    ///     (<see cref="ConnectorFaults.IsFinalRefusal"/>). For a catch that takes more than refusals
+    ///     and goes on, or reports its own failure, so the run still names the refusal.
+    /// </summary>
+    /// <returns>Whether <paramref name="ex"/> was a final refusal.</returns>
+    protected bool TrackIfRefused(Exception ex, string operation)
+    {
+        if (ex is not OutboundRefusedException { IsFinal: true } refusal)
+            return false;
+
+        TrackRefusedRequest(refusal, operation);
+        return true;
+    }
+
+    /// <summary>
     ///     A failed result that names the refusal of the run (<see cref="TrackRefusedRequest"/>), or
     ///     null when no request was refused. For a connector whose later requests would all meet it.
     /// </summary>
@@ -955,6 +970,9 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     protected void RecordTypeSyncError(SyncResult result, string dataType, Exception ex)
     {
         result.Success = false;
+        if (TrackIfRefused(ex, $"The {dataType} sync"))
+            return;
+
         result.Errors.Add($"Failed to sync {dataType}: {ex.Message}");
         _logger.LogError(ex, "Failed to sync {DataType} for {Connector}", dataType, ConnectorSource);
     }
@@ -966,8 +984,11 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     /// </summary>
     protected void RecordSyncError(SyncResult result, Exception ex)
     {
-        _logger.LogError(ex, "[{ConnectorSource}] Sync failed", ConnectorSource);
         result.Success = false;
+        if (TrackIfRefused(ex, "The sync"))
+            return;
+
+        _logger.LogError(ex, "[{ConnectorSource}] Sync failed", ConnectorSource);
         result.Errors.Add($"Sync error: {ex.Message}");
     }
 
@@ -1112,7 +1133,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
             return result;
         }
-        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+        // A final refusal that got here was not recorded by its request: EndedByRefusalAsync does.
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken) && !ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogError(
                 ex,
