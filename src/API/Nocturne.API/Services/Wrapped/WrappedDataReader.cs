@@ -333,7 +333,8 @@ public sealed class WrappedDataReader(
 
     /// <summary>
     /// Every stream with a record in the window, named and classed as the connections list names its streams
-    /// (<see cref="DataSourceService.DescribeStream"/>), with its records in the window of each kind; one named by a
+    /// (<see cref="DataSourceService.DescribeStream"/>), with its records in the window of each kind, counting only the
+    /// rows a read shows: no duplicate copy, and no reading of a CGM stream another stream won its minutes from; one named by a
     /// relay connector is marked so (<see cref="WrappedOtherFacts.IsRelay"/>). A reading a relay holds as the primary of its
     /// duplicate group is counted for the group's first copy from a stream that is not a relay
     /// (<see cref="WrappedOtherFacts.WithCredits"/>).
@@ -348,8 +349,8 @@ public sealed class WrappedDataReader(
             .Where(d => DataSourceService.IsAndroidAps(d.AidAlgorithm))
             .Select(d => d.Device)
             .ToHashSet();
-        var buckets = await sourceData.WriterBucketsAsync(from, to, excludeDuplicates: true, ct);
-        var relayStreams = (await sourceData.WriterBucketsAsync(from, to, excludeDuplicates: false, ct))
+        var buckets = await sourceData.WriterBucketsAsync(from, to, shownOnly: true, ct);
+        var relayStreams = (await sourceData.WriterBucketsAsync(from, to, shownOnly: false, ct))
             .Select(b => (b.DataSource, b.Device))
             .Distinct()
             .Where(s => WrappedOtherFacts.IsRelay(DataSourceService.DescribeStream(s.DataSource, s.Device, androidAps)))

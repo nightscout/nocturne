@@ -56,6 +56,7 @@ internal static class V4RecordTables
     internal static readonly IReadOnlyList<V4RecordTable> All =
     [
         TimeSeries<SensorGlucoseEntity>(SourceDataTypes.Glucose, typeof(SensorGlucose), V4RecordKind.Glucose, db => db.SensorGlucose, discovered: false, byWriter: true)
+            .ShowingOnly(e => !e.IsSecondaryStream)
             .LinkedAs(RecordType.SensorGlucose, MatchCriteriaMapper.From),
         TimeSeries<MeterGlucoseEntity>(SourceDataTypes.ManualBG, typeof(MeterGlucose), V4RecordKind.Glucose, db => db.MeterGlucose),
         TimeSeries<CalibrationEntity>(SourceDataTypes.Calibrations, typeof(Calibration), V4RecordKind.Glucose, db => db.Calibrations, discovered: false),
@@ -551,10 +552,10 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
 
     /// <summary>
     /// The buckets connections are listed by, none for a table that is a part of another's record; with
-    /// <paramref name="excludeDuplicates"/>, of the rows <see cref="ReadVisibilityFilter"/> shows.
+    /// <paramref name="shownOnly"/>, of the rows a read shows (<see cref="V4RecordTable{T}.Shown"/>).
     /// </summary>
     public abstract Task<List<WriterBucket>> WriterBucketsAsync(
-        NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, bool excludeDuplicates, CancellationToken ct);
+        NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, bool shownOnly, CancellationToken ct);
 
     /// <summary>Whether a row's source column equals <paramref name="source"/> exactly.</summary>
     public abstract Task<bool> HoldsDataSourceAsync(NocturneDbContext db, string source, CancellationToken ct);
@@ -589,6 +590,7 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     private readonly Func<string, IReadOnlyList<Expression<Func<T, bool>>>> _ownedParts;
     private readonly Func<string, IQueryable<T>, DateTime, DateTime, CancellationToken, Task<List<SourceBucket>>>? _buckets;
     private readonly Func<string, IQueryable<T>, DateTime, DateTime, CancellationToken, Task<List<WriterBucket>>>? _writerBuckets;
+    private Expression<Func<T, bool>>? _shownOnly;
 
     public V4RecordTable(
         string dataType,
@@ -635,6 +637,27 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         return this;
     }
 
+    /// <summary>
+    /// Narrows <see cref="Shown"/> to the rows <paramref name="shown"/> keeps, for a table whose reads drop more than
+    /// duplicate copies.
+    /// </summary>
+    public V4RecordTable<T> ShowingOnly(Expression<Func<T, bool>> shown)
+    {
+        _shownOnly = shown;
+        return this;
+    }
+
+    /// <summary>
+    /// The rows a read shows: none deduplication marked a copy of another
+    /// (<see cref="ReadVisibilityFilter.ExcludeDuplicatesWhereFlagged{TEntity}"/>), and only those
+    /// <see cref="ShowingOnly"/> keeps.
+    /// </summary>
+    public IQueryable<T> Shown(NocturneDbContext db)
+    {
+        var rows = Set(db).ExcludeDuplicatesWhereFlagged();
+        return _shownOnly is null ? rows : rows.Where(_shownOnly);
+    }
+
     public IQueryable<T> Owned(NocturneDbContext db, string by) => Set(db).Where(_ownedBy(by));
 
     /// <summary>The rows of <see cref="Owned"/> as disjoint parts, each read off its own index.</summary>
@@ -663,12 +686,10 @@ internal sealed class V4RecordTable<T> : V4RecordTable
             : _buckets(DataType, Set(db), windowStart, last24HoursDate, ct);
 
     public override Task<List<WriterBucket>> WriterBucketsAsync(
-        NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, bool excludeDuplicates, CancellationToken ct) =>
+        NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, bool shownOnly, CancellationToken ct) =>
         _writerBuckets is null
             ? Task.FromResult(new List<WriterBucket>())
-            : _writerBuckets(
-                DataType, excludeDuplicates ? Set(db).ExcludeDuplicatesWhereFlagged() : Set(db),
-                windowStart, last24HoursDate, ct);
+            : _writerBuckets(DataType, shownOnly ? Shown(db) : Set(db), windowStart, last24HoursDate, ct);
 
     public override Task<bool> HoldsDataSourceAsync(NocturneDbContext db, string by, CancellationToken ct)
     {
@@ -895,7 +916,7 @@ internal sealed class DeduplicatedTable<T>(
         NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, string[] relayStreams, CancellationToken ct)
     {
         var key = RecordTypeKeys.Key(RecordType);
-        var primaries = Keyed(Table.Set(db).ExcludeDuplicates().Select(stream)).Where(r => r.At >= windowStart);
+        var primaries = Keyed(Table.Shown(db).Select(stream)).Where(r => r.At >= windowStart);
         var copies = Keyed(Table.Set(db).Where(e => e.IsDuplicate).Select(stream));
         var links = db.LinkedRecords.Where(lr => lr.RecordType == key);
 

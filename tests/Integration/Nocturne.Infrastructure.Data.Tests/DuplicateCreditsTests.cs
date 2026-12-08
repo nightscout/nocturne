@@ -73,7 +73,7 @@ public class DuplicateCreditsTests(RlsCompletenessFixture fx)
         await seed.GlucoseGroupAsync(_now.AddDays(-3), new M(Glooko, 0));
         var repository = new SourceOwnedDataRepository(contexts, SystemAuditContext.ForService("test"));
 
-        var counted = await repository.WriterBucketsAsync(From, Last24Hours, excludeDuplicates: true, default);
+        var counted = await repository.WriterBucketsAsync(From, Last24Hours, shownOnly: true, default);
         var credits = await ReadAsync(contexts);
 
         counted.Should().ContainSingle().Which.Should().BeEquivalentTo(new { DataSource = Glooko, Count = 3L });
@@ -87,6 +87,19 @@ public class DuplicateCreditsTests(RlsCompletenessFixture fx)
         await new Seed(tenant, contexts).GlucoseGroupAsync(_now.AddDays(-1), new M(Glooko, 0, Deleted: true), new M(Dexcom, 1));
 
         (await ReadAsync(contexts)).Should().BeEmpty("a deleted primary is not a row the lineup counted");
+    }
+
+    [Fact]
+    public async Task A_relay_primary_of_a_secondary_stream_is_not_credited()
+    {
+        var (tenant, contexts) = await TenantAsync();
+        var seed = new Seed(tenant, contexts);
+        await seed.GlucoseGroupAsync(_now.AddDays(-1), new M(Glooko, 0, Secondary: true), new M(Xdrip, 1));
+        await seed.GlucoseGroupAsync(_now.AddDays(-2), new M(Glooko, 0), new M(Dexcom, 1));
+
+        (await ReadAsync(contexts)).Should().BeEquivalentTo(
+            [Credit(SourceDataTypes.Glucose, Glooko, Dexcom, 1, 0)],
+            "a primary the canonical read drops is not a row the lineup counted, so it has no count to move");
     }
 
     [Fact]
@@ -182,7 +195,7 @@ public class DuplicateCreditsTests(RlsCompletenessFixture fx)
         return (tenant, scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>());
     }
 
-    private sealed record M(string Source, int Order, bool Deleted = false, Guid? LinkId = null, string? Device = null);
+    private sealed record M(string Source, int Order, bool Deleted = false, Guid? LinkId = null, string? Device = null, bool Secondary = false);
 
     private sealed class Seed(Guid tenant, INocturneDbContextFactory contexts)
     {
@@ -229,13 +242,16 @@ public class DuplicateCreditsTests(RlsCompletenessFixture fx)
         {
             var canonical = Guid.CreateVersion7();
             var copies = new List<Guid>();
+            var secondary = new List<Guid>();
             var links = new List<(Guid Id, DateTime LinkedAt)>();
             var linkedAt = DateTime.UtcNow.AddMinutes(_linkOrder++);
             await using var db = await contexts.CreateAsync();
-            foreach (var (source, order, deleted, linkId, device) in members)
+            foreach (var (source, order, deleted, linkId, device, isSecondary) in members)
             {
                 var id = Guid.CreateVersion7();
                 add(db, source, device, id, at, deleted);
+                if (isSecondary)
+                    secondary.Add(id);
                 if (order != 0)
                     copies.Add(id);
                 var link = linkId ?? Guid.CreateVersion7();
@@ -256,6 +272,8 @@ public class DuplicateCreditsTests(RlsCompletenessFixture fx)
             await db.SaveChangesAsync();
             foreach (var (link, linkedTime) in links)
                 await db.Database.ExecuteSqlAsync($"UPDATE linked_records SET sys_created_at = {linkedTime} WHERE id = {link}");
+            foreach (var id in secondary)
+                await db.Database.ExecuteSqlAsync($"UPDATE sensor_glucose SET is_secondary_stream = true WHERE id = {id}");
             foreach (var id in copies)
             {
                 _ = type switch
