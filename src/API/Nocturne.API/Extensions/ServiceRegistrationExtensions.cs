@@ -1318,6 +1318,7 @@ public static class ServiceRegistrationExtensions
         // the static native engine, so a singleton. Backfilled once per tenant.
         services.AddSingleton<IRuleScopeClassifier, RuleScopeClassifier>();
         services.AddScheduledJob<RuleScopeClassBackfillJob>();
+        services.AddScheduledJob<AlarmReraiseMoveJob>();
         services.AddSingleton<IAlertRuleConditionValidator, AlertRuleConditionValidator>();
         services.AddHostedService<AlertRuleConditionAuditService>();
 

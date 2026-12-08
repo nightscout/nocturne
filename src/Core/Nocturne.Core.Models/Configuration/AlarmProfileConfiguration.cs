@@ -74,12 +74,6 @@ public class AlarmProfileConfiguration
     public AlarmSnoozeSettings Snooze { get; set; } = new();
 
     /// <summary>
-    /// Re-raise/repeat configuration for unacknowledged alarms
-    /// </summary>
-    [JsonPropertyName("reraise")]
-    public AlarmReraiseSettings Reraise { get; set; } = new();
-
-    /// <summary>
     /// Time-of-day schedule - when this alarm is active
     /// </summary>
     [JsonPropertyName("schedule")]
@@ -295,36 +289,6 @@ public class AlarmSnoozeSettings
     /// </summary>
     [JsonPropertyName("maxSnoozeCount")]
     public int? MaxSnoozeCount { get; set; }
-}
-
-/// <summary>
-/// Settings for re-raising unacknowledged alarms
-/// </summary>
-public class AlarmReraiseSettings
-{
-    /// <summary>
-    /// Whether to automatically re-raise if not acknowledged
-    /// </summary>
-    [JsonPropertyName("enabled")]
-    public bool Enabled { get; set; } = true;
-
-    /// <summary>
-    /// Re-raise interval in minutes
-    /// </summary>
-    [JsonPropertyName("intervalMinutes")]
-    public int IntervalMinutes { get; set; } = 5;
-
-    /// <summary>
-    /// Whether to escalate (get louder) on each re-raise
-    /// </summary>
-    [JsonPropertyName("escalate")]
-    public bool Escalate { get; set; }
-
-    /// <summary>
-    /// Volume increase per escalation (percentage points)
-    /// </summary>
-    [JsonPropertyName("escalationVolumeStep")]
-    public int EscalationVolumeStep { get; set; } = 20;
 }
 
 /// <summary>

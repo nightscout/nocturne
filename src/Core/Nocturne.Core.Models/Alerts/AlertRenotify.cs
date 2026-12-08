@@ -11,6 +11,9 @@ namespace Nocturne.Core.Models.Alerts;
 /// <param name="IntervalMinutes">Minutes from the last notification to the next repeat.</param>
 public sealed record AlertRenotify(int IntervalMinutes)
 {
+    /// <summary>The longest repeat interval the engine accepts; the shortest is 1.</summary>
+    public const int MaxIntervalMinutes = 1440;
+
     private readonly IReadOnlyList<AlertEscalationStep> _steps = [];
 
     /// <summary>
