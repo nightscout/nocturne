@@ -587,13 +587,21 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// the uploaders use: the <c>isBasalInsulin</c> flag (legacy AAPS), <c>Correction Bolus</c> from
     /// AAPS (BolusExtension.kt:28), <c>SMB</c> from Trio / iAPS, <c>Automatic Bolus</c>, and any
     /// treatment the uploader flags <c>automatic</c> (Loop's automatic <c>Correction Bolus</c>).
+    /// AAPS also marks an SMB <c>type: "SMB"</c>, and over the v1 API <c>isSMB: true</c>; only its v3
+    /// client names its <c>app</c>, so those two are what mark a v1 upload's SMB. OpenAPS (oref0)
+    /// marks none, and its SMBs cannot be told from the user's corrections.
     /// </summary>
     private static bool IsAlgorithmBolus(Treatment treatment) =>
         treatment.Automatic == true
         || (treatment.IsBasalInsulin == true && treatment.Insulin > 0)
         || (string.Equals(treatment.EventType, TreatmentTypes.CorrectionBolus, StringComparison.OrdinalIgnoreCase) && IsAapsUpload(treatment))
         || string.Equals(treatment.EventType, TreatmentTypes.Smb, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(treatment.EventType, TreatmentTypes.AutomaticBolus, StringComparison.OrdinalIgnoreCase);
+        || string.Equals(treatment.EventType, TreatmentTypes.AutomaticBolus, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(treatment.BolusType, TreatmentTypes.Smb, StringComparison.OrdinalIgnoreCase)
+        || KeptField.Bool(KeptField.Nullable(treatment.AdditionalProperties), IsSmbKey) == true;
+
+    /// <summary>The flag AAPS's v1 client sets on an SMB.</summary>
+    private const string IsSmbKey = "isSMB";
 
     private static V4Models.ProfileActivation BuildProfileActivation(Treatment treatment, Guid? correlationId)
     {

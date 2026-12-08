@@ -26,7 +26,7 @@ public class BolusControllerTests
     [InlineData(true, BolusKind.Algorithm, BolusKind.Algorithm)]
     [InlineData(false, BolusKind.Manual, BolusKind.Manual)]
     [InlineData(false, BolusKind.Algorithm, BolusKind.Algorithm)]
-    public void Create_StoresAnAutomaticBolusAsAlgorithm(bool automatic, BolusKind requested, BolusKind stored)
+    public void Create_StoresABolusEitherFieldCallsAutomaticAsAnAutomaticAlgorithmBolus(bool automatic, BolusKind requested, BolusKind stored)
     {
         var request = new CreateBolusRequest
         {
@@ -39,6 +39,6 @@ public class BolusControllerTests
         var bolus = new Exposed().Map(request);
 
         bolus.Kind.Should().Be(stored);
-        bolus.Automatic.Should().Be(automatic);
+        bolus.Automatic.Should().Be(stored == BolusKind.Algorithm);
     }
 }
