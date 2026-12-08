@@ -215,30 +215,32 @@ public class JobLeaseRenewalTests
     {
         var time = new AdvancingAfterARead();
         var lease = Lease(time);
+        var beatDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var ledger = new Mock<IJobLedger>();
         ledger.Setup(l => l.ExtendLeaseAsync(lease, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .Returns<JobLease, DateTimeOffset, CancellationToken>((_, _, _) =>
+            .Returns<JobLease, DateTimeOffset, CancellationToken>(async (_, _, _) =>
             {
+                await beatDone.Task;
                 time.AfterNextRead = () => time.Advance(LeaseLength);
-                return Task.FromException<bool>(new LedgerDown());
+                throw new LedgerDown();
             });
         var troubles = new List<HoldTrouble>();
-        using var lost = new CancellationTokenSource();
+        var lost = new TaskCompletionSource();
+        using var lostSource = new CancellationTokenSource();
+        await using var _ = lostSource.Token.Register(lost.SetResult);
         using var stop = new CancellationTokenSource();
         var renewing = JobLeaseRenewal.RunAsync(
             ledger.Object, lease, time.GetUtcNow() + LeaseLength, Beat, LeaseLength, time,
-            (trouble, _) => troubles.Add(trouble), lost, stop.Token);
+            (trouble, _) => troubles.Add(trouble), lostSource, stop.Token);
 
         time.Advance(Beat);
-        await Task.Delay(QuietFor);
-
-        lost.IsCancellationRequested.Should().BeTrue();
-        troubles.Should().Equal(HoldTrouble.RanOut);
+        beatDone.SetResult();
+        await lost.Task.WaitAsync(Patience);
         time.Advance(Beat);
-        await Task.Delay(QuietFor);
-        ledger.Verify(l => l.ExtendLeaseAsync(lease, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Once);
-        await stop.CancelAsync();
         await renewing.WaitAsync(Patience);
+
+        troubles.Should().Equal(HoldTrouble.RanOut);
+        ledger.Verify(l => l.ExtendLeaseAsync(lease, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -290,14 +292,15 @@ public class JobLeaseRenewalTests
         var lease = Lease(time);
         var troubles = new List<HoldTrouble>();
         using var lost = new CancellationTokenSource();
+        var isLost = new TaskCompletionSource();
+        await using var _ = lost.Token.Register(isLost.SetResult);
         using var stop = new CancellationTokenSource();
         var renewing = JobLeaseRenewal.RunAsync(
             new Mock<IJobLedger>().Object, lease, time.GetUtcNow() - Beat, Beat, LeaseLength, time,
             (trouble, _) => troubles.Add(trouble), lost, stop.Token);
 
-        await Task.Delay(QuietFor);
+        await isLost.Task.WaitAsync(Patience);
 
-        lost.IsCancellationRequested.Should().BeTrue();
         troubles.Should().Equal(HoldTrouble.RanOut);
         await stop.CancelAsync();
         await renewing.WaitAsync(Patience);
@@ -367,6 +370,10 @@ public class JobLeaseRenewalTests
     private sealed class Renewal
     {
         private readonly SemaphoreSlim _extended = new(0);
+        private readonly SemaphoreSlim _told = new(0);
+        private bool _lastAnswerFailed;
+        private int _troublesAwaited;
+        private int _troublesExpected;
         private readonly CancellationTokenSource _stop = new();
         private readonly TimeSpan _beat;
         private readonly Task _renewing;
@@ -380,14 +387,19 @@ public class JobLeaseRenewalTests
                 .Returns<JobLease, DateTimeOffset, CancellationToken>((_, until, _) =>
                 {
                     Extensions.Add(until);
-                    var answer = answers.Dequeue();
+                    var answered = answers.Dequeue()();
+                    _lastAnswerFailed = answered is { IsCompleted: true } and ({ IsFaulted: true } or { IsCanceled: true } or { Result: false });
                     _extended.Release();
-                    return answer();
+                    return answered;
                 });
             Start = Time.GetUtcNow();
             _renewing = JobLeaseRenewal.RunAsync(
                 ledger.Object, lease, Start + (leaseLength ?? LeaseLength), _beat, leaseLength ?? LeaseLength, Time,
-                (trouble, error) => Troubles.Add((trouble, error)), LostSource, _stop.Token);
+                (trouble, error) =>
+                {
+                    Troubles.Add((trouble, error));
+                    _told.Release();
+                }, LostSource, _stop.Token);
         }
 
         public FakeTimeProvider Time { get; } = new();
@@ -408,6 +420,10 @@ public class JobLeaseRenewalTests
         {
             Time.Advance(step);
             (await _extended.WaitAsync(Patience)).Should().BeTrue("each beat asks the ledger once");
+            if (_lastAnswerFailed)
+                _troublesExpected++;
+            for (; _troublesAwaited < _troublesExpected; _troublesAwaited++)
+                (await _told.WaitAsync(Patience)).Should().BeTrue("a beat the ledger failed is handled before the clock moves again");
             await Task.Yield();
         }
 
