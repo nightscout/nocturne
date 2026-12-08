@@ -377,16 +377,27 @@ public static class ServiceCollectionExtensions
     /// <summary>
     /// Persists Data Protection keys to <see cref="NocturneDbContext"/> so the key ring
     /// survives container restarts (<see cref="NocturneDbXmlRepository"/>). Call this on the builder
-    /// returned by <c>services.AddDataProtection()</c>.
+    /// returned by <c>services.AddDataProtection()</c>. New keys are encrypted with
+    /// <see cref="KeyRingSecret"/> when it is set; <see cref="KeyRingProtection"/> brings the keys
+    /// already stored under it.
     /// </summary>
     public static IDataProtectionBuilder PersistKeysToNocturneDb(
         this IDataProtectionBuilder builder)
     {
+        builder.Services.AddSingleton<KeyRingSecret>();
         builder.Services.AddSingleton<IConfigureOptions<KeyManagementOptions>>(services =>
             new ConfigureOptions<KeyManagementOptions>(options =>
+            {
                 options.XmlRepository = new NocturneDbXmlRepository(
                     services.GetRequiredService<IDbContextFactory<NocturneDbContext>>(),
-                    services.GetRequiredService<ILogger<NocturneDbXmlRepository>>())));
+                    services.GetRequiredService<ILogger<NocturneDbXmlRepository>>());
+
+                var secret = services.GetRequiredService<KeyRingSecret>();
+                if (secret.IsConfigured)
+                {
+                    options.XmlEncryptor = new KeyRingXmlEncryption(secret);
+                }
+            }));
         return builder;
     }
 }

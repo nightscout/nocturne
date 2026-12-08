@@ -380,6 +380,19 @@
             If you installed before this setting was added, download the new bundle first.
         </p>
         <p class="text-muted-foreground mb-4">
+            If your <code class={CODE}>.env</code> file does not have
+            <code class={CODE}>DATA_PROTECTION_KEY</code>, Nocturne does not encrypt some keys in
+            the database. These keys protect authenticator app secrets and the server signing key.
+            Nocturne then
+            writes a warning to the log, and each platform administrator gets a notification. To
+            encrypt them, download the new bundle. Then add
+            <code class={CODE}>DATA_PROTECTION_KEY</code> to <code class={CODE}>.env</code>. Use a
+            value from <code class={CODE}>openssl rand -hex 32</code>. Then run
+            <code class={CODE}>{compose} up -d</code>. When Nocturne starts, it encrypts the stored
+            keys. Data that these keys protect stays readable. Keep a copy of the value in a
+            different location from your database backups.
+        </p>
+        <p class="text-muted-foreground mb-4">
             Watchtower updates images, not the compose file. If you installed before the
             restart policy and log rotation below were added, download the new bundle and
             run <code class={CODE}>{compose} up -d</code>
@@ -422,8 +435,9 @@
     <details class="mb-3">
         <summary class={SUMMARY}>If you lose the .env file</summary>
         <p class="text-muted-foreground mt-2 mb-4">
-            Keep a copy of <code class={CODE}>.env</code> with your database backups. A database backup does not
-            contain these values.
+            Keep a copy of <code class={CODE}>.env</code> in a different location from your database
+            backups. A database backup does not contain these values. A person who has the two
+            together can read authenticator app secrets and the server signing key.
         </p>
         <p class="text-muted-foreground mb-2">
             <code class={CODE}>INSTANCE_KEY</code>: you cannot recover it. With a new key:
@@ -432,6 +446,15 @@
             <li>Alerts stop at Discord, webhooks and the other channels that use a secret, until you enter each secret again.</li>
             <li>Connectors stop until you enter their passwords again.</li>
             <li>Existing share links still work, but Nocturne cannot show them again. To see a link, make a new one.</li>
+        </ul>
+        <p class="text-muted-foreground mb-2">
+            <code class={CODE}>DATA_PROTECTION_KEY</code>: you cannot recover it. Without it,
+            Nocturne does not start, because it cannot read the keys that it encrypted with it. These
+            keys protect:
+        </p>
+        <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-4">
+            <li>Authenticator app secrets. Each person who uses an authenticator app must set it up again.</li>
+            <li>The server signing key. Other servers that link to this server see a changed identity.</li>
         </ul>
         <p class="text-muted-foreground mb-4">
             Your glucose data, treatments and settings stay in the database.
@@ -541,8 +564,8 @@
                 <ul class="list-disc list-inside space-y-1 mt-2">
                     <li><code class={CODE}>{ARCHIVE_FILE}</code></li>
                     <li>
-                        <code class={CODE}>.env</code>. It holds <code class={CODE}>INSTANCE_KEY</code>
-                        and the database passwords. The database does not hold them. For what you lose
+                        <code class={CODE}>.env</code>. It holds <code class={CODE}>INSTANCE_KEY</code>,
+                        <code class={CODE}>DATA_PROTECTION_KEY</code> and the database passwords. The database does not hold them. For what you lose
                         without it, see "If you lose the .env file" above.
                     </li>
                     <li>

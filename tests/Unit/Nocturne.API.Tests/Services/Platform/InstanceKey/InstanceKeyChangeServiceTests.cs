@@ -44,6 +44,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
     private readonly List<(string UserId, string Type, string SourceId, NotificationArchiveReason Reason)> _archived = [];
     private readonly Dictionary<Guid, string[]> _owners = [];
     private readonly ListLogger<InstanceKeyChangeService> _log = new();
+    private readonly ListLogger<OwnerNotices> _noticeLog = new();
     private ISecretEncryptionService _key;
     private string? _failFor;
     private readonly ServiceProvider _provider;
@@ -214,11 +215,11 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
         await SeedPlatformAdminAsync();
         await SeedPlatformAdminAsync(inactive);
 
-        var admins = await CreateService().PlatformAdminsAsync(CancellationToken.None);
+        var admins = await Notices().PlatformAdminsAsync(CancellationToken.None);
 
-        admins.Should().ContainSingle().Which.Should().Match<InstanceKeyChangeService.PlatformAdmin>(a =>
+        admins.Should().ContainSingle().Which.Should().Match<OwnerNotices.PlatformAdmin>(a =>
             a.SubjectId == reachable && a.TenantId == Affected && a.Slug == "affected");
-        _log.Entries.Should().ContainSingle(e => e.Level == LogLevel.Warning)
+        _noticeLog.Entries.Should().ContainSingle(e => e.Level == LogLevel.Warning)
             .Which.Message.Should().StartWith("2 platform admins");
     }
 
@@ -393,11 +394,17 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
         return new InstanceKeyChangeService(
             _provider,
             new InstanceKeyCheck(root, _key),
-            new OwnerNoticeLedger(root),
+            Notices(),
             new ActiveTenantSnapshot(new TenantRepository(snapshotContexts ?? root), _snapshotClock, NullLogger<ActiveTenantSnapshot>.Instance),
-            new TenantMembershipRepository(root, AccountLinkRoutes.Off),
             _clock,
             _log);
+    }
+
+    private OwnerNotices Notices()
+    {
+        var root = _database.ContextFactory.AsNocturneFactory();
+        return new OwnerNotices(
+            _provider, new OwnerNoticeLedger(root), new TenantMembershipRepository(root, AccountLinkRoutes.Off), _noticeLog);
     }
 
     private static async Task RunAsync(InstanceKeyChangeService service)

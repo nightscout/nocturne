@@ -48,6 +48,7 @@
     const TEMPLATE_FIELDS = [
         { label: "Base domain", name: "BASE_DOMAIN" },
         { label: "Instance key", name: "INSTANCE_KEY" },
+        { label: "Data protection key", name: "DATA_PROTECTION_KEY" },
         { label: "PostgreSQL bootstrap password", name: "POSTGRES_PASSWORD" },
         { label: "Migrator role password", name: "POSTGRES_MIGRATOR_PASSWORD" },
         { label: "App role password", name: "POSTGRES_APP_PASSWORD" },
@@ -197,6 +198,36 @@
             <li>Check <strong class="text-foreground">Re-pull image and redeploy</strong></li>
             <li>Select <strong class="text-foreground">Update</strong></li>
         </ol>
+    </details>
+    <details class="mb-3">
+        <summary class={SUMMARY}>Add DATA_PROTECTION_KEY to an existing installation</summary>
+        <p class="text-muted-foreground mt-2 mb-4">
+            Nocturne encrypts the keys that protect authenticator app secrets and its server signing
+            key with <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">DATA_PROTECTION_KEY</code>.
+            If your stack does not have this variable, these keys are not encrypted in the database.
+            Nocturne then writes a warning to the log, and each platform administrator gets a notification.
+        </p>
+        <ol class="list-decimal list-inside space-y-2 text-muted-foreground mb-4">
+            <li>
+                Copy the <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">DATA_PROTECTION_KEY</code>
+                value from the file in Step 1. Do not change the other variables of your stack.
+            </li>
+            <li>
+                In your <strong class="text-foreground">nocturne</strong> stack, add the variable
+                <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">DATA_PROTECTION_KEY</code> with that value.
+            </li>
+            <li>
+                If you used the stack editor, paste the <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">docker-compose.yaml</code>
+                of this release into the editor.
+            </li>
+            <li>Update the stack.</li>
+        </ol>
+        <p class="text-muted-foreground mb-4">
+            When Nocturne starts, it encrypts the stored keys. Data that these keys protect stays
+            readable. Keep a copy of the value in a different location from your database backups.
+            If you lose it, Nocturne does not start. Authenticator app secrets and the server signing
+            key then stay unreadable, and other servers that link to this server see a changed identity.
+        </p>
     </details>
     <details class="mb-3">
         <summary class={SUMMARY}>Restarts and logs</summary>

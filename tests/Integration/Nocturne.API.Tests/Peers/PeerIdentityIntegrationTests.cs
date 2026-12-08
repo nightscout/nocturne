@@ -435,6 +435,7 @@ public class PeerIdentityIntegrationTests : ApiIntegrationTestBase
         var configuration = new ConfigurationBuilder().Build();
         return TestContexts.BuildProvider(database.AppConnectionString, configure: services =>
         {
+            services.AddSingleton<IConfiguration>(configuration);
             services.AddDataProtection().SetApplicationName("Nocturne").PersistKeysToNocturneDb();
             services.AddTransient<IPlatformPolicyRepository, PlatformPolicyRepository>();
             services.AddScoped<ITenantAccessor>(_ => new SettableTenantAccessor());

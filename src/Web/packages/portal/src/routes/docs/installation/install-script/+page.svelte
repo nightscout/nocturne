@@ -213,13 +213,24 @@
             Watchtower updates images, not the compose file. To get the compose file of the
             latest release, run <code class={CODE}>{repairCommand}</code>.
         </p>
+        <p class="text-muted-foreground mb-4">
+            If you installed before <code class={CODE}>DATA_PROTECTION_KEY</code> was added, run
+            <code class={CODE}>{repairCommand}</code> one time. It adds the key to
+            <code class={CODE}>.env</code>. When Nocturne starts, it uses the key to encrypt the
+            keys that protect authenticator app secrets and the server signing key. Data that these
+            keys protect stays readable. Until you run it, Nocturne writes a warning to the log, and
+            each platform administrator gets a notification.
+        </p>
     </details>
     <details class="mb-3">
         <summary class={SUMMARY}>Files, logs and restarts</summary>
         <p class="text-muted-foreground mt-2 mb-4">
             Everything is in <code class={CODE}>/opt/nocturne</code>. The keys and passwords are
             in <code class={CODE}>.env</code> there. Keep a copy of that file in a location that
-            is not this server. Nocturne starts again by itself when the server restarts.
+            is not this server, and not with your database backups. A person who has a database
+            backup and the <code class={CODE}>DATA_PROTECTION_KEY</code> value from that file can
+            read authenticator app secrets and the server signing key. If you lose the value,
+            Nocturne does not start. Nocturne starts again by itself when the server restarts.
             To see the logs:
         </p>
         <CodeBlock code={logsCommand} class="mb-4" />

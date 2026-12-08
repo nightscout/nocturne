@@ -27,10 +27,10 @@ public sealed record PeerPublishedKeys(IReadOnlyList<PeerJwk> Keys, IReadOnlyLis
 /// Other servers pin these keys, so one that is lost breaks every link until each owner approves
 /// again. The private key is therefore not encrypted with the instance key, which an operator can
 /// change or lose (<see cref="Platform.InstanceKey.InstanceKeyChangeService"/> can only ask for such
-/// secrets to be entered again). It is a Data Protection payload: the key ring is in the database
-/// beside it and does not derive from the instance key. That keeps the key out of a read of this
-/// table alone, as TOTP secrets are kept; it does not keep it from someone who holds the whole
-/// database.
+/// secrets to be entered again). It is a Data Protection payload, as TOTP secrets are, and the key
+/// ring is encrypted with <see cref="Infrastructure.Data.Security.KeyRingSecret"/>, which is kept
+/// outside the database. Someone who holds the database or a backup of it without that secret
+/// cannot read the key.
 /// <para>
 /// The server signs with its oldest key in use. A new key is published first, announced by the
 /// signing key, and signs only once the older one is retired, so a peer has the time between the

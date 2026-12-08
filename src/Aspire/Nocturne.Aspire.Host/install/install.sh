@@ -531,6 +531,8 @@ summary() {
   log "Done"
   info "Open https://$BASE_DOMAIN to create your first site and passkey."
   info "Files: $INSTALL_DIR. Database passwords are in .env; Nocturne generated them and only it needs them."
+  info "Back up .env apart from your database backups. Without DATA_PROTECTION_KEY from it, Nocturne"
+  info "cannot read authenticator app secrets or its server signing key."
   info "Logs:  sudo journalctl -u nocturne   and   cd $INSTALL_DIR && sudo docker compose logs"
   info "Fix:   sudo $SELF_PATH   It is this script, kept on the server."
   printf '\n'

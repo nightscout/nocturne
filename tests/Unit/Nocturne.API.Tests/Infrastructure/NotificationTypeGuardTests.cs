@@ -35,8 +35,12 @@ public class NotificationTypeGuardTests
     {
         ["src/API/Nocturne.API/Services/Platform/Releases/ReleaseNoticeJob.cs: ReleaseNoticeJob.NotifyOwnerAsync"] =
             ["InAppNotificationType.SystemUpdateAvailable", "InAppNotificationType.SystemReleaseInstalled"],
-        ["src/API/Nocturne.API/Services/Platform/InstanceKey/InstanceKeyChangeService.cs: InstanceKeyChangeService.NotifyAsync"] =
-            ["InAppNotificationType.SystemInstanceKeyChanged", "InAppNotificationType.SystemInstanceKeyChangedPlatform"],
+        ["src/API/Nocturne.API/Services/Notifications/OwnerNotices.cs: OwnerNotices.ReconcileAsync"] =
+        [
+            "InAppNotificationType.SystemInstanceKeyChanged",
+            "InAppNotificationType.SystemInstanceKeyChangedPlatform",
+            "InAppNotificationType.SystemKeyRingUnencrypted",
+        ],
         ["src/API/Nocturne.API/Services/Notifications/External/ExternalNotificationService.cs: ExternalNotificationService.CreateAsync"] =
             ["InAppNotificationType.ExternalOperator", "InAppNotificationType.ExternalApp"],
     };
@@ -77,6 +81,7 @@ public class NotificationTypeGuardTests
         "system.help_response",
         "system.instance_key_changed",
         "system.instance_key_changed_platform",
+        "system.key_ring_unencrypted",
         "system.release_installed",
         "system.statistics_summary",
         "system.update_available",

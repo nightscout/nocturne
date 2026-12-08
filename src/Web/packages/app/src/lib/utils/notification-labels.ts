@@ -14,6 +14,10 @@ const LABEL_MAP: Record<NotificationLabel, string> = {
   [NotificationLabel.UpdateAvailable]: "A Nocturne update is available",
   [NotificationLabel.InstanceKeyChanged]: "Enter some secrets again",
   [NotificationLabel.InstanceKeyChangedPlatform]: "Enter the platform credentials again",
+  [NotificationLabel.KeyRingUnencrypted]:
+    "Set DATA_PROTECTION_KEY on the server",
+  [NotificationLabel.KeyRingUnencryptedSubtitle]:
+    "The keys that protect authenticator app secrets and the server signing key are not encrypted in the database. A person with a copy of the database can read them. Set DATA_PROTECTION_KEY on the server. Then start Nocturne again.",
   [NotificationLabel.OpenConnectors]: "Open connectors",
   [NotificationLabel.OpenAlerts]: "Open alerts",
   [NotificationLabel.AlertUnevaluableSubtitle]:

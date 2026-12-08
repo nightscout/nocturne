@@ -258,6 +258,15 @@ class Program
                 "Instance key",
                 "Minimum 32 characters: used for JWT signing and service authentication");
 
+        var dataProtectionKey = builder
+            .AddParameter(
+                ServiceNames.Parameters.DataProtectionKey,
+                new GenerateParameterDefault { MinLength = 64, Special = false },
+                secret: true)
+            .WithPublishMetadata(
+                "Data protection key",
+                "Encrypts the keys that protect authenticator app secrets and the server signing key. Keep a copy apart from database backups: without it, Nocturne cannot read them");
+
         // Discord bot credentials. Optional — only required if Discord bot
         // features are enabled for a deployment. Empty-string defaults let
         // AppHost start without requiring users to invent values they won't
@@ -416,6 +425,7 @@ class Program
 
         var apiEnvironment = (IResourceBuilder<IResourceWithEnvironment>)api;
         apiEnvironment.WithEnvironment(ServiceNames.ConfigKeys.InstanceKey, instanceKey);
+        apiEnvironment.WithEnvironment(ServiceNames.ConfigKeys.DataProtectionKey, dataProtectionKey);
         apiEnvironment.WithEnvironment("Telemetry__PageCounts__Enabled", pageCountsEnabled);
 
         // Operator-supplied OTLP export (publish mode only — run mode uses

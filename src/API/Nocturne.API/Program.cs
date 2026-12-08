@@ -689,6 +689,8 @@ if (!isNSwagGeneration && !app.Environment.IsEnvironment("Testing"))
             migratorConnectionString, Nocturne.API.Services.BackgroundJobLiveStates.ByTable, logger);
     }
 
+    await Nocturne.Infrastructure.Data.Security.KeyRingProtection.RunAsync(app.Services);
+
     // Validate RLS, ownership, default privileges, and the context pool's isolation under the app role.
     await app.Services.ValidateDatabaseConfigurationAsync();
 

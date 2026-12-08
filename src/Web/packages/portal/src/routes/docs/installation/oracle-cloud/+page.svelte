@@ -304,6 +304,20 @@
             Nothing backs up your data automatically. In the Oracle console, under Block Storage, you can take a backup of the server's boot volume at any time. The free tier includes five volume backups. Take them by hand and delete old ones. Do not attach a scheduled policy, because it would keep more than five and be charged.
         </li>
         <li>
+            The script writes <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">DATA_PROTECTION_KEY</code>
+            to <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">/opt/nocturne/.env</code>.
+            Nocturne uses it to encrypt the keys that protect authenticator app secrets and the
+            server signing key. Keep a copy of that file in a different location from your database
+            backups. If you lose the value, Nocturne does not start. A boot volume backup holds the
+            database and the file together, so keep each boot volume backup as safe as the server.
+        </li>
+        <li>
+            If you installed before <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">DATA_PROTECTION_KEY</code>
+            was added, run <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">sudo /usr/local/sbin/nocturne-up</code>
+            on the server one time. It adds the key, and Nocturne then encrypts the stored keys.
+            Data that these keys protect stays readable.
+        </li>
+        <li>
             To remove everything, terminate the instance in the Oracle console, then delete the
             reserved public IP and the <strong>nocturne</strong> virtual cloud network.
         </li>

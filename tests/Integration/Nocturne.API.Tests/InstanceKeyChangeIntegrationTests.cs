@@ -4,9 +4,9 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Controllers.V4.DevOnly;
+using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Constants;
@@ -131,16 +131,16 @@ public class InstanceKeyChangeIntegrationTests : ApiIntegrationTestBase
     public async Task APlatformAdminIsFoundInTheTenantTheyJoined()
     {
         var contexts = Fixture.Services.GetRequiredService<INocturneDbContextFactory>();
-        var service = Fixture.Services.GetServices<IHostedService>().OfType<InstanceKeyChangeService>().Single();
+        var notices = Fixture.Services.GetRequiredService<OwnerNotices>();
         var (tenantId, slug, ownerId) = await SeedTenantWithOwnerAsync();
 
         await using (var db = await contexts.CreatePlatformAsync())
             await db.Subjects.Where(s => s.Id == ownerId).ExecuteUpdateAsync(u => u.SetProperty(s => s.IsPlatformAdmin, true));
         try
         {
-            (await service.PlatformAdminsAsync(CancellationToken.None))
+            (await notices.PlatformAdminsAsync(CancellationToken.None))
                 .Should().ContainSingle(a => a.SubjectId == ownerId)
-                .Which.Should().Be(new InstanceKeyChangeService.PlatformAdmin(ownerId, tenantId, slug, "Key check"));
+                .Which.Should().Be(new OwnerNotices.PlatformAdmin(ownerId, tenantId, slug, "Key check"));
         }
         finally
         {

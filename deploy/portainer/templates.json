@@ -48,6 +48,11 @@
           "description": "Minimum 32 characters: used for JWT signing and service authentication"
         },
         {
+          "name": "DATA_PROTECTION_KEY",
+          "label": "Data protection key",
+          "description": "Encrypts the keys that protect authenticator app secrets and the server signing key. Keep a copy apart from database backups: without it, Nocturne cannot read them"
+        },
+        {
           "name": "BASE_DOMAIN",
           "label": "Base domain",
           "description": "The hostname tenant subdomains hang off, e.g. example.com or nocturne.example.com. At least two labels; not an IP address."

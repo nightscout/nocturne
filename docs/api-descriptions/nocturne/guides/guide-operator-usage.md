@@ -94,3 +94,11 @@ A successful sync clears the error, so `errorCategory` is `none` again after the
 ## How it reads the database
 
 Each tenant's data is in tables that row level security keeps to that tenant. The endpoint reads a page of tenants in a small, fixed number of database round trips, however many tenants are on the page. For the tables that belong to one tenant, it sets the tenant for each tenant's statements in one transaction, and each statement also names its tenant. It never reads two tenants in one statement.
+
+## Keep the data protection key apart from database backups
+
+Nocturne encrypts the keys that protect authenticator app secrets and the server signing key with `DATA_PROTECTION_KEY`. The installers write it to `.env` with the other secrets. The database does not hold it.
+
+- Keep a copy of `.env` in a different location from your database backups. A person who has a database backup and `DATA_PROTECTION_KEY` can read authenticator app secrets and the server signing key.
+- If you lose `DATA_PROTECTION_KEY`, Nocturne does not start. You cannot recover it. Without it, each person who uses an authenticator app must set it up again, and other servers that link to this server see a changed identity.
+- If `DATA_PROTECTION_KEY` is not set, these keys are not encrypted in the database. Nocturne writes a warning to the log at each start, and each platform administrator gets a notification. To encrypt them, set `DATA_PROTECTION_KEY` in `.env` and start Nocturne again, or run the install script again. When Nocturne starts, it encrypts the stored keys. Data that these keys protect stays readable.
