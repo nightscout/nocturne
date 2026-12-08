@@ -59073,3 +59073,19 @@ msgstr "No insulin sensitivity was set"
 #: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
 msgid "Anything left out stays unset. Insulin on board and carbs on board show as not known until the settings they need are set. With no insulin sensitivity, there is no forecast, and Nocturne does not look for compression lows at times with insulin on board."
 msgstr "Anything left out stays unset. Insulin on board and carbs on board show as not known until the settings they need are set. With no insulin sensitivity, there is no forecast, and Nocturne does not look for compression lows at times with insulin on board."
+
+#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+msgid "The sync works, but the source sends no glucose readings. Make sure that sharing is on in the app for your sensor."
+msgstr "The sync works, but the source sends no glucose readings. Make sure that sharing is on in the app for your sensor."
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "<0/> No new readings"
+msgstr "<0/> No new readings"
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "No new readings"
+msgstr "No new readings"
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "The sync works, but the source sends no glucose readings. Make sure that sharing is on in the app for your sensor, then sync again. Nocturne gets the readings that the source still keeps."
+msgstr "The sync works, but the source sends no glucose readings. Make sure that sharing is on in the app for your sensor, then sync again. Nocturne gets the readings that the source still keeps."
