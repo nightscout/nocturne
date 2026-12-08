@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Core.Contracts.V4;
@@ -76,36 +77,51 @@ public class PatientRecordRepository : IPatientRecordRepository
         if (gramsPerHour is <= 0)
             throw new ArgumentException("Carbs absorbed per hour needs a value above zero.");
 
-        await using var ctx = await _contextFactory.CreateAsync(ct);
-        if (await FindOrAddAsync(ctx, add: gramsPerHour is not null, ct) is not { } entity)
-            return;
-        entity.CarbAbsorptionRate = gramsPerHour;
-        await ctx.SaveChangesAsync(ct);
+        await ChangeAsync(add: gramsPerHour is not null, e => e.CarbAbsorptionRate = gramsPerHour, ct);
     }
 
     /// <inheritdoc/>
     public async Task SetTakesNoInsulinAsync(bool takesNoInsulin, CancellationToken ct = default)
     {
-        await using var ctx = await _contextFactory.CreateAsync(ct);
-        if (await FindOrAddAsync(ctx, add: takesNoInsulin, ct) is not { } entity)
-            return;
-        entity.TakesNoInsulin = takesNoInsulin;
-        await ctx.SaveChangesAsync(ct);
+        await ChangeAsync(add: takesNoInsulin, e => e.TakesNoInsulin = takesNoInsulin, ct);
     }
 
     /// <summary>
-    /// The tenant's record row, tracked by <paramref name="ctx"/>; when there is none, a new row added to
-    /// <paramref name="ctx"/> if <paramref name="add"/>, else null. The caller saves.
+    /// Applies <paramref name="change"/> to the tenant's record row and saves it. When there is no row, one is
+    /// added if <paramref name="add"/>, else nothing is written and the result is null. A writer that loses
+    /// the one-live-row index to a concurrent first writer applies its change once to the row that writer added.
     /// </summary>
-    private static async Task<PatientRecordEntity?> FindOrAddAsync(NocturneDbContext ctx, bool add, CancellationToken ct)
+    private async Task<PatientRecord?> ChangeAsync(bool add, Action<PatientRecordEntity> change, CancellationToken ct)
     {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
         var entity = await ctx.PatientRecords.FirstOrDefaultAsync(ct);
-        if (entity is null && add)
+        var created = entity is null;
+        if (entity is null)
         {
+            if (!add)
+                return null;
             entity = new PatientRecordEntity { Id = Guid.CreateVersion7() };
             ctx.PatientRecords.Add(entity);
         }
-        return entity;
+
+        change(entity);
+        try
+        {
+            await ctx.SaveChangesAsync(ct);
+            if (created)
+                _logger.LogInformation("No patient record found, created one");
+            return PatientRecordMapper.ToDomainModel(entity);
+        }
+        catch (DbUpdateException ex) when (created && ex.IsUniqueViolation())
+        {
+            // A concurrent first writer added the row; the change is applied to it below.
+        }
+
+        await using var winner = await _contextFactory.CreateAsync(ct);
+        var stored = await winner.PatientRecords.FirstAsync(ct);
+        change(stored);
+        await winner.SaveChangesAsync(ct);
+        return PatientRecordMapper.ToDomainModel(stored);
     }
 
     /// <summary>
@@ -113,18 +129,8 @@ public class PatientRecordRepository : IPatientRecordRepository
     /// </summary>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The patient record.</returns>
-    public async Task<PatientRecord> GetOrCreateAsync(CancellationToken ct = default)
-    {
-        await using var ctx = await _contextFactory.CreateAsync(ct);
-        var entity = (await FindOrAddAsync(ctx, add: true, ct))!;
-        if (ctx.Entry(entity).State == EntityState.Added)
-        {
-            _logger.LogInformation("No patient record found, creating empty record");
-            await ctx.SaveChangesAsync(ct);
-        }
-
-        return PatientRecordMapper.ToDomainModel(entity);
-    }
+    public async Task<PatientRecord> GetOrCreateAsync(CancellationToken ct = default) =>
+        (await ChangeAsync(add: true, _ => { }, ct))!;
 
     /// <summary>
     /// Updates the patient record.
