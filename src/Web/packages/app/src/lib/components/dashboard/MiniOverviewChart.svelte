@@ -25,6 +25,7 @@
     distinctRangeStops,
     getGlucoseColor,
     isDrawn,
+    loneRunPoints,
     withRunBreaks,
     type GlucoseThresholds,
   } from "@nocturne/charts/core";
@@ -109,6 +110,7 @@
   }: Props = $props();
 
   const lineData = $derived(withRunBreaks(data));
+  const loneRuns = $derived(loneRunPoints(data));
 
   const nightscout = $derived(variant === "nightscout");
   const yScale = $derived<ScaleContinuousNumeric<number, number>>(
@@ -313,6 +315,17 @@
                   curve={curveMonotoneX}
                   stroke={lineColor}
                   class="stroke-1 fill-none"
+                />
+              {/if}
+
+              {#if loneRuns.length > 0}
+                <Circle
+                  data={loneRuns}
+                  key={(d) => d.time.getTime()}
+                  cx={(d) => d.time}
+                  cy={(d) => d.sgv}
+                  r={1.5}
+                  fill={(d) => getGlucoseColor(d.sgv, thresholds)}
                 />
               {/if}
 

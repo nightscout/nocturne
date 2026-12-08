@@ -65,8 +65,8 @@ public class DashboardChartData
     public List<GlucosePointDto> GlucoseData { get; set; } = new();
 
     /// <summary>
-    /// The minutes between two readings of <see cref="GlucoseData"/> beyond which the line breaks:
-    /// three cadences of the stream it draws. A reading added after this payload is marked against it.
+    /// Three local cadences of the stream at the end of <see cref="GlucoseData"/>. A reading added
+    /// after this payload is marked against it.
     /// </summary>
     public double GlucoseGapLimitMinutes { get; set; }
 
@@ -233,9 +233,9 @@ public class GlucosePointDto
     public string? DataSource { get; set; }
 
     /// <summary>
-    /// Whether the reading before this one in its stream is further back than the payload's gap
-    /// limit, so the line starts here instead of joining it. False for a reading with no earlier
-    /// reading to judge it by.
+    /// Whether the reading before this one in its stream is more than three of the stream's local
+    /// cadences back, so the line starts here instead of joining it. False for a reading with no
+    /// earlier reading to judge it by.
     /// </summary>
     public bool StartsRun { get; set; }
 }

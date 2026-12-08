@@ -17,6 +17,7 @@
   import { lineStopsFor, type LineColorMode } from "../view/glucose-gradient-stops.js";
   import StaticFrame, { staticPadding, type StaticKeyItem } from "../report/static/StaticFrame.svelte";
   import { glucoseLinePath, markerPath } from "../report/static/static-marks.js";
+  import { loneRunPoints } from "../view/glucose-runs.js";
 
   interface Props {
     still: StaticRender;
@@ -160,9 +161,10 @@
         strokeWidth={2}
         fill="none"
       />
-      {#if glucose.length / Math.max(chart.width, 1) < 0.5}
+      {@const points = glucose.length / Math.max(chart.width, 1) < 0.5 ? glucose : loneRunPoints(glucose)}
+      {#if points.length > 0}
         <Circle
-          data={glucose}
+          data={points}
           cx={(d: GlucosePoint) => d.time}
           cy={(d: GlucosePoint) => d.sgv}
           r={3}

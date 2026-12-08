@@ -89,10 +89,4 @@ public class GlucoseGapsTests
         GlucoseGaps.Mark(readings, Reading(28)).Starts[0].Should().BeFalse();
         GlucoseGaps.Mark(readings).Starts[0].Should().BeFalse();
     }
-
-    [Fact]
-    public void TheLookBackIsThreeTimesTheSlowestCadence()
-    {
-        GlucoseGaps.LookBackMinutes.Should().Be(45);
-    }
 }
