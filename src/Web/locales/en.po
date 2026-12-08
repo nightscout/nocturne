@@ -59063,6 +59063,13 @@ msgstr "g/hr"
 msgid "Set the carbs absorbed per hour"
 msgstr "Set the carbs absorbed per hour"
 
+#~ msgid "Anything left out stays unset. Insulin on board, carbs on board and the forecast show as not known until it is set."
+#~ msgstr "Anything left out stays unset. Insulin on board, carbs on board and the forecast show as not known until it is set."
+
+#: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
+msgid "No insulin sensitivity was set"
+msgstr "No insulin sensitivity was set"
+
 #: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
-msgid "Anything left out stays unset. Insulin on board, carbs on board and the forecast show as not known until it is set."
-msgstr "Anything left out stays unset. Insulin on board, carbs on board and the forecast show as not known until it is set."
+msgid "Anything left out stays unset. Insulin on board and carbs on board show as not known until the settings they need are set. With no insulin sensitivity, there is no forecast, and Nocturne does not look for compression lows at times with insulin on board."
+msgstr "Anything left out stays unset. Insulin on board and carbs on board show as not known until the settings they need are set. With no insulin sensitivity, there is no forecast, and Nocturne does not look for compression lows at times with insulin on board."
