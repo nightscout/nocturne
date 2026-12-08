@@ -464,7 +464,7 @@ internal class EntryReadService : IEntryStore
     /// Projects the page rows a regular entries read would return, in page order: demo filtering as
     /// <see cref="ResolveDemoFilter"/> sets it. The sgv page holds only the canonical stream's live
     /// readings (<see cref="ISensorGlucoseRepository.GetCanonicalModifiedSinceAsync"/>), and every
-    /// deleted one, delivered with <c>isValid: false</c>: the reading it was may have been delivered
+    /// deleted or untrusted one, delivered with <c>isValid: false</c>: the reading it was may have been delivered
     /// while it won, and a client that never saw it ignores the delete. Each bucket a deleted reading
     /// leaves also sends its canonical reading again (<see cref="CanonicalSuccessorsAsync"/>).
     /// </summary>
