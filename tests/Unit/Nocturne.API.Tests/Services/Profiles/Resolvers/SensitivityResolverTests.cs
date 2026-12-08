@@ -117,6 +117,18 @@ public class SensitivityResolverTests : IDisposable
         (await _sut.FindSensitivityAsync(NoonMills)).Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(-5.0)]
+    public async Task FindReturnsNullWhereTheSensitivityIsZeroOrLess(double stored)
+    {
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
+            .ReturnsAsync(new[] { MakeSchedule((0, stored), (13 * 3600, 40.0)) });
+
+        (await _sut.FindSensitivityAsync(NoonMills)).Should().BeNull();
+        (await _sut.FindSensitivityAsync(NoonMills + 2 * 3_600_000)).Should().Be(40.0);
+    }
+
     [Fact]
     public async Task FindAppliesInverseCcpPercentageScaling()
     {

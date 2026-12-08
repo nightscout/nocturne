@@ -58,7 +58,7 @@ internal sealed class SensitivityResolver : ISensitivityResolver
     {
         var schedule = await ResolveScheduleAsync(timeMills, specProfile, ct);
         return schedule is not null
-            && ScheduleResolution.FindValueAtTime(schedule.Entries, schedule.SecondsFromMidnight) is { } value
+            && ScheduleResolution.FindValueAtTime(schedule.Entries, schedule.SecondsFromMidnight) is > 0 and var value
                 ? Scaled(value, schedule)
                 : null;
     }

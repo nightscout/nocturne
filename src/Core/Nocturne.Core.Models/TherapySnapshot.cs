@@ -86,6 +86,16 @@ public sealed class TherapySnapshot
             : ApplyInverseCcp(LookupAt(_sensitivityEntries, ShiftedSecondsFromMidnight(timeMills)) ?? DefaultSensitivity);
 
     /// <summary>
+    /// Returns the active sensitivity (mg/dL per U) at the given time; null when no schedule sets one
+    /// there. A value of 0 or less is not set.
+    /// </summary>
+    public double? FindSensitivityAt(long timeMills) =>
+        _sensitivityEntries is not null
+        && LookupAt(_sensitivityEntries, ShiftedSecondsFromMidnight(timeMills)) is > 0 and var sensitivity
+            ? ApplyInverseCcp(sensitivity)
+            : null;
+
+    /// <summary>
     /// Returns the active carb ratio (g/U) at the given time; null when no schedule sets one there.
     /// A value of 0 or less is not set.
     /// </summary>

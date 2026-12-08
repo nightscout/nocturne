@@ -214,6 +214,7 @@ internal static class PredictionReadScopeGuard
         {
             data.Iob = null;
             data.Cob = null;
+            data.CarbsNotCounted = false;
             data.SensitivityRatio = null;
         }
 

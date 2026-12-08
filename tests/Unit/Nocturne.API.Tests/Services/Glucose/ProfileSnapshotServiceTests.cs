@@ -164,42 +164,67 @@ public class ProfileSnapshotServiceTests
         result.Segments[1].StartMills.Should().Be(split);
     }
 
-    /// <summary>The snapshot the timeline gives a tenant with no therapy settings: no carb ratio schedule.</summary>
+    /// <summary>The snapshot the timeline gives a tenant with no therapy settings: no schedules.</summary>
     private static TherapySnapshot NoSettingsSnapshot(double? dia) => new(dia, null, null, null, 0, null, null);
 
     [Fact]
-    public async Task NoTherapySettings_RefusesWithNoCarbRatioSet()
+    public async Task NoTherapySettings_RefusesWithNoSensitivitySet()
     {
         GivenTimeline(new TherapySegment(_now, _now + Day, NoSettingsSnapshot(dia: 4.0)));
 
         var result = await _sut.BuildAsync(null);
 
-        result.Refusal.Should().Be(ProfileSnapshotRefusal.NoCarbRatioSet);
+        result.Refusal.Should().Be(MissingTherapySetting.Sensitivity);
         result.Snapshot.Should().BeNull();
     }
 
     [Fact]
-    public async Task AProfileSwitchToOneWithNoCarbRatio_RefusesWithNoCarbRatioSet()
+    public async Task AProfileSwitchToOneWithNoSensitivity_RefusesWithNoSensitivitySet()
     {
         var split = _now + 8 * Hour;
         GivenTimeline(
             new TherapySegment(_now, split, Snapshot()),
-            new TherapySegment(split, _now + Day, new TherapySnapshot(5.0, 30.0, null, null, 0, [Entry(0, 50.0)], null)));
+            new TherapySegment(split, _now + Day, new TherapySnapshot(5.0, 30.0, null, null, 0, null, [Entry(0, 10.0)])));
 
         var result = await _sut.BuildAsync(null);
 
-        result.Refusal.Should().Be(ProfileSnapshotRefusal.NoCarbRatioSet);
+        result.Refusal.Should().Be(MissingTherapySetting.Sensitivity);
         result.Snapshot.Should().BeNull();
     }
 
     [Fact]
-    public async Task ACarbRatioScheduleThatChangesToZero_RefusesWithNoCarbRatioSet()
+    public async Task ASensitivityScheduleThatChangesToZero_RefusesWithNoSensitivitySet()
     {
-        GivenTimeline(new TherapySegment(_now, _now + Day, Snapshot(carb: [Entry(0, 10.0), Entry(12 * 3600, 0)])));
+        GivenTimeline(new TherapySegment(_now, _now + Day, Snapshot(sens: [Entry(0, 50.0), Entry(12 * 3600, 0)])));
 
         var result = await _sut.BuildAsync(null);
 
-        result.Refusal.Should().Be(ProfileSnapshotRefusal.NoCarbRatioSet);
+        result.Refusal.Should().Be(MissingTherapySetting.Sensitivity);
+    }
+
+    [Fact]
+    public async Task AProfileSwitchToOneWithNoCarbRatio_SendsThatStretchWithNoCarbRatio()
+    {
+        var split = _now + 8 * Hour;
+        GivenTimeline(
+            new TherapySegment(_now, split, Snapshot()),
+            new TherapySegment(split, _now + Day, new TherapySnapshot(5.0, null, null, null, 0, [Entry(0, 50.0)], null)));
+
+        var result = (await _sut.BuildAsync(null)).Snapshot!;
+
+        result.Segments.Select(s => (s.StartMills, s.CarbRatio)).Should().Equal((_now, 10.0), (split, (double?)null));
+        result.Segments[1].Sens.Should().Be(50.0);
+    }
+
+    [Fact]
+    public async Task ACarbRatioScheduleThatChangesToZero_SendsNoCarbRatioFromThen()
+    {
+        GivenTimeline(new TherapySegment(_now, _now + Day, Snapshot(carb: [Entry(0, 10.0), Entry(12 * 3600, 0)])));
+
+        var result = (await _sut.BuildAsync(null)).Snapshot!;
+
+        result.Segments.Select(s => (s.StartMills, s.CarbRatio))
+            .Should().Equal((_now, 10.0), (_now + 12 * Hour, (double?)null));
     }
 
     [Fact]
@@ -265,7 +290,7 @@ public class ProfileSnapshotServiceTests
 
         var result = await _sut.BuildAsync(null);
 
-        result.Refusal.Should().Be(ProfileSnapshotRefusal.NoInsulinSet);
+        result.Refusal.Should().Be(MissingTherapySetting.InsulinActionTime);
         result.Snapshot.Should().BeNull();
     }
 
@@ -277,7 +302,7 @@ public class ProfileSnapshotServiceTests
 
         var result = await _sut.BuildAsync(null);
 
-        result.Refusal.Should().Be(ProfileSnapshotRefusal.NoInsulinSet);
+        result.Refusal.Should().Be(MissingTherapySetting.InsulinActionTime);
     }
 
     [Fact]
@@ -294,7 +319,7 @@ public class ProfileSnapshotServiceTests
 
         var result = await _sut.BuildAsync(null);
 
-        result.Refusal.Should().Be(ProfileSnapshotRefusal.NoInsulinSet);
+        result.Refusal.Should().Be(MissingTherapySetting.InsulinActionTime);
     }
 
     [Fact]

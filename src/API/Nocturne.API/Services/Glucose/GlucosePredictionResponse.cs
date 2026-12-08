@@ -22,8 +22,14 @@ public class GlucosePredictionResponse
     /// <summary>Current insulin on board (U); null when the caller cannot read treatments or the loop did not report it</summary>
     public double? Iob { get; set; }
 
-    /// <summary>Current carbs on board (g); null when the caller cannot read treatments or the loop did not report it</summary>
+    /// <summary>Current carbs on board (g); null when no carb ratio is set, the caller cannot read treatments or the loop did not report it</summary>
     public double? Cob { get; set; }
+
+    /// <summary>
+    /// True when no carb ratio is set and a carb entry falls in the treatments the forecast reads, so
+    /// the curves do not count those carbs.
+    /// </summary>
+    public bool CarbsNotCounted { get; set; }
 
     /// <summary>Sensitivity ratio used (1.0 = normal)</summary>
     public double? SensitivityRatio { get; set; }

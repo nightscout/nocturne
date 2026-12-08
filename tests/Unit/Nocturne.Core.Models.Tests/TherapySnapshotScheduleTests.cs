@@ -125,6 +125,33 @@ public class TherapySnapshotScheduleTests
         Assert.Equal(20, snapshot.CarbRatioAt(At(12)));
     }
 
+    [Fact]
+    public void NoSensitivitySchedule_FindsNoSensitivity()
+    {
+        var snapshot = new TherapySnapshot(3, 30, null, null, 0, null, TimeOnly(10, 10, 10));
+
+        Assert.Null(snapshot.FindSensitivityAt(At(12)));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public void ASensitivityOfZeroOrLess_IsNotFound(double stored)
+    {
+        var snapshot = new TherapySnapshot(3, 30, null, 100, 0, TimeOnly(stored, 40, 40), null);
+
+        Assert.Null(snapshot.FindSensitivityAt(At(3)));
+        Assert.Equal(40, snapshot.FindSensitivityAt(At(12)));
+    }
+
+    [Fact]
+    public void TheFoundSensitivity_IsScaledInverselyByTheCcpPercentage()
+    {
+        var snapshot = new TherapySnapshot(3, 30, null, 50, 0, TimeOnly(40, 40, 40), null);
+
+        Assert.Equal(80, snapshot.FindSensitivityAt(At(12)));
+    }
+
     [Theory]
     [InlineData(null, null)]
     [InlineData(0.0, null)]

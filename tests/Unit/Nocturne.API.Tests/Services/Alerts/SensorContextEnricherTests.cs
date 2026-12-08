@@ -15,6 +15,7 @@ using Nocturne.API.Tests.Services.Profiles.Resolvers;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Tests.Services.Alerts.Engines;
+using Nocturne.API.Tests.Services.Glucose;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
@@ -520,6 +521,18 @@ public class SensorContextEnricherTests
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
         enriched.Predictions.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Predictions_with_no_carb_ratio_are_the_forecast_without_its_cob_curve()
+    {
+        var rule = MakeRule(AlertConditionType.Predicted, """{"schema_version":2,"operator":"<","value":70,"within_minutes":30}""");
+        var enricher = BuildEnricher(predictionService: PredictionServiceTests.Forecasting(carbRatio: null));
+
+        var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
+
+        enriched.Predictions.Select(p => p.Mgdl).Should().Equal(150m, 140m, 130m);
+        enriched.PredictionCurves.Keys.Should().BeEquivalentTo([ForecastCurve.Iob, ForecastCurve.Uam, ForecastCurve.Zt]);
     }
 
     [Fact]

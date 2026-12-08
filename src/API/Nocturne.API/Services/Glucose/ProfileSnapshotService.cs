@@ -25,7 +25,8 @@ public interface IProfileSnapshotService
 {
     /// <summary>
     /// Builds the snapshot covering <c>[now, now + 24h)</c>, or refuses when an insulin action time or
-    /// a carb ratio is not set somewhere in it, since oref has nothing to run on without them.
+    /// a sensitivity is not set somewhere in it, since oref has nothing to run on without them. Where
+    /// no carb ratio is set the segment carries none, as the server forecasts without COB there.
     /// </summary>
     /// <param name="profileId">Optional explicit profile name. The device omits it; when null the
     /// active profile is resolved (and honors profile switches inside the window).</param>
@@ -33,17 +34,10 @@ public interface IProfileSnapshotService
     Task<ProfileSnapshotBuild> BuildAsync(string? profileId, CancellationToken ct = default);
 }
 
-/// <summary>Why <see cref="IProfileSnapshotService.BuildAsync"/> sends no snapshot.</summary>
-public enum ProfileSnapshotRefusal
-{
-    NoInsulinSet,
-    NoCarbRatioSet,
-}
-
 /// <summary>A built snapshot, or the reason none is sent.</summary>
 public sealed record ProfileSnapshotBuild
 {
-    private ProfileSnapshotBuild(ProfileSnapshotResponse? snapshot, ProfileSnapshotRefusal? refusal)
+    private ProfileSnapshotBuild(ProfileSnapshotResponse? snapshot, MissingTherapySetting? refusal)
     {
         Snapshot = snapshot;
         Refusal = refusal;
@@ -52,11 +46,12 @@ public sealed record ProfileSnapshotBuild
     /// <summary>The snapshot; null exactly when <see cref="Refusal"/> is set.</summary>
     public ProfileSnapshotResponse? Snapshot { get; }
 
-    public ProfileSnapshotRefusal? Refusal { get; }
+    /// <summary>The setting whose absence refuses the snapshot.</summary>
+    public MissingTherapySetting? Refusal { get; }
 
     public static ProfileSnapshotBuild Built(ProfileSnapshotResponse snapshot) => new(snapshot, null);
 
-    public static ProfileSnapshotBuild Refused(ProfileSnapshotRefusal refusal) => new(null, refusal);
+    public static ProfileSnapshotBuild Refused(MissingTherapySetting refusal) => new(null, refusal);
 }
 
 /// <inheritdoc />
@@ -109,7 +104,7 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
 
         var timeline = await _timeline.BuildAsync(nowMills, windowEnd, profileId, ct);
         if (timeline.Segments.Any(s => s.Snapshot.Dia is null))
-            return ProfileSnapshotBuild.Refused(ProfileSnapshotRefusal.NoInsulinSet);
+            return ProfileSnapshotBuild.Refused(MissingTherapySetting.InsulinActionTime);
 
         foreach (var segment in timeline.Segments)
         {
@@ -120,7 +115,7 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
             while (t < segment.EndMills)
             {
                 if (await ScalarsAtAsync(snap, basal, t, profileId, targetCache, ct) is not { } scalars)
-                    return ProfileSnapshotBuild.Refused(ProfileSnapshotRefusal.NoCarbRatioSet);
+                    return ProfileSnapshotBuild.Refused(MissingTherapySetting.Sensitivity);
 
                 var stretchEnd = NextBasalChange(basalSegments, basal, t, segment.EndMills);
                 var tNext = stretchEnd;
@@ -128,7 +123,7 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
                 {
                     var probe = await ScalarsAtAsync(snap, basal, c, profileId, targetCache, ct);
                     if (probe is null)
-                        return ProfileSnapshotBuild.Refused(ProfileSnapshotRefusal.NoCarbRatioSet);
+                        return ProfileSnapshotBuild.Refused(MissingTherapySetting.Sensitivity);
                     if (!probe.Value.Equals(scalars))
                     {
                         tNext = c;
@@ -163,9 +158,9 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
 
     /// <summary>Basal is 0 where no schedule is in force, as the server's oref run takes it.</summary>
     private readonly record struct Scalars(
-        double Sens, double CarbRatio, double Basal, double MinBg, double MaxBg, bool DefaultTargets);
+        double Sens, double? CarbRatio, double Basal, double MinBg, double MaxBg, bool DefaultTargets);
 
-    /// <summary>Null where no carb ratio is set.</summary>
+    /// <summary>Null where no sensitivity is set.</summary>
     private async Task<Scalars?> ScalarsAtAsync(
         TherapySnapshot snap,
         ScheduledBasal basal,
@@ -174,7 +169,7 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
         Dictionary<int, Targets> targetCache,
         CancellationToken ct)
     {
-        if (snap.CarbRatioAt(t) is not { } carbRatio)
+        if (snap.FindSensitivityAt(t) is not { } sensitivity)
             return null;
 
         var bucket = ScheduleEntryTime.SecondsOfDay(t + snap.CcpTimeshiftMs, snap.Timezone);
@@ -187,8 +182,8 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
         }
 
         return new Scalars(
-            snap.SensitivityAt(t),
-            carbRatio,
+            sensitivity,
+            snap.CarbRatioAt(t),
             basal.At(t) ?? 0,
             target.Low,
             target.High,
