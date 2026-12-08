@@ -669,6 +669,19 @@ class Program
 #pragma warning disable ASPIRECERTIFICATES001
         var gateway = builder.AddYarp("gateway");
 
+        // A self-hosted stack runs Nocturne's own gateway (src/Gateway), which relaxes Kestrel's
+        // request body data rate; the prebuilt YARP image binds no Kestrel configuration. Run mode
+        // keeps the prebuilt image, which needs no published image and no build.
+        if (builder.ExecutionContext.IsPublishMode)
+        {
+            const string gatewayImageDefault = "ghcr.io/nightscout/nocturne/nocturne-gateway:latest";
+            var gatewayImage = builder
+                .AddParameter("gateway-image", gatewayImageDefault)
+                .WithPublishMetadata("Gateway image", defaultValue: gatewayImageDefault);
+            gateway.PublishAsDockerComposeService((resource, service) =>
+                service.Image = gatewayImage.Resource.AsEnvironmentPlaceholder(resource));
+        }
+
         // The gateway is the externally-published edge only in run mode (dev TLS)
         // or when no bundled Caddy is present. With Caddy enabled in publish mode
         // it stays internal — Caddy is the sole host-published service and reaches

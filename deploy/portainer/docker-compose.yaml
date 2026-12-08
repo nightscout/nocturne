@@ -127,7 +127,7 @@ services:
     labels:
       com.centurylinklabs.watchtower.enable: "true"
   gateway:
-    image: "mcr.microsoft.com/dotnet/nightly/yarp:2.3-preview"
+    image: "${GATEWAY_IMAGE}"
     command:
     - "/app/yarp.dll"
     entrypoint:

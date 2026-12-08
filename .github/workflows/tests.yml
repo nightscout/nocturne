@@ -901,6 +901,12 @@ jobs:
         env:
           E2E_BUILDX_CACHE: type=gha,scope=e2e-web
         run: node scripts/stack.ts build
+      # The gateway image is not part of the e2e stack; this proves it still builds.
+      - name: Build the gateway image
+        run: >-
+          dotnet publish src/Gateway/Nocturne.Gateway -c Release -r linux-x64
+          -p:PublishProfile=DefaultContainer
+          -p:ContainerArchiveOutputPath="$RUNNER_TEMP/gateway.tar.gz"
       - name: Save the images
         run: |
           set -euo pipefail
