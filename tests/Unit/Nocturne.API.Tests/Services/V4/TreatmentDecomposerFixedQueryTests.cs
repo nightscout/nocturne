@@ -219,7 +219,7 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
                 It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         var carbs = Table<ICarbIntakeRepository, V4Models.CarbIntake>();
-        carbs.Setup(r => r.GetByCorrelationIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+        carbs.Setup(r => r.GetGroupCarbsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         return TreatmentDecomposerDoubles.Build(

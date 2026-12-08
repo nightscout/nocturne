@@ -66,13 +66,6 @@ public static class DecomposedTreatmentTables
             TreatmentClientId.AllOf(incoming().AdditionalPropertiesJson),
             TreatmentClientId.AllOf(stored.AdditionalPropertiesJson));
 
-    /// <summary>
-    /// The tables whose deleted rows the decomposer settles from the delete's result, which names only the
-    /// rows the history clamp shows, so <see cref="DecomposedTreatmentTable.SoftDeleteDroppedAsync"/> leaves
-    /// their hidden rows live rather than delete them unsettled.
-    /// </summary>
-    internal static IReadOnlySet<Type> SettledAfterDelete { get; } = new HashSet<Type> { typeof(ProfileActivation), typeof(DeviceEvent) };
-
     /// <summary>The table whose rows <paramref name="record"/> is stored as.</summary>
     internal static DecomposedTreatmentTable Of(IV4Record record) =>
         All.FirstOrDefault(t => t.Model.IsInstanceOfType(record))
@@ -117,17 +110,6 @@ public abstract class DecomposedTreatmentTable(Type model)
     /// </remarks>
     public abstract Task<AuditedSoftDeleteResult<Guid>> SoftDeleteAsync(
         NocturneDbContext db, string[] legacyIds, string? source, IAuditContext audit, string scope,
-        DuplicateDelete duplicates, CancellationToken ct);
-
-    /// <summary>
-    /// <see cref="SoftDeleteAsync"/> of every source's rows under <paramref name="legacyIds"/>, kinds their
-    /// re-sent treatments no longer write, reaching the rows the caller's history clamp hides as well
-    /// outside <see cref="DecomposedTreatmentTables.SettledAfterDelete"/>: a clamped writer re-sending its
-    /// record leaves the rows it would leave unclamped. The result counts and names only the rows the clamp
-    /// shows.
-    /// </summary>
-    public abstract Task<AuditedSoftDeleteResult<Guid>> SoftDeleteDroppedAsync(
-        NocturneDbContext db, string[] legacyIds, IAuditContext audit, string scope,
         DuplicateDelete duplicates, CancellationToken ct);
 
     /// <summary>The live rows under <paramref name="legacyIds"/>, as the clamp the context reads under shows them.</summary>
@@ -223,15 +205,6 @@ internal sealed class DecomposedTreatmentTable<T>(
         return await db.AuditedSoftDeleteWithIdsAsync(rows, audit, scope, await CopiesAsync(db, rows, duplicates, ct), ct: ct);
     }
 
-    public override async Task<AuditedSoftDeleteResult<Guid>> SoftDeleteDroppedAsync(
-        NocturneDbContext db, string[] legacyIds, IAuditContext audit, string scope,
-        DuplicateDelete duplicates, CancellationToken ct)
-    {
-        var rows = Under(db, legacyIds);
-        return await db.AuditedSoftDeleteWithIdsAsync(
-            rows, audit, scope, await CopiesAsync(db, rows, duplicates, ct), await HiddenAsync(db, rows, ct), ct);
-    }
-
     private async Task<DuplicateDelete> CopiesAsync(
         NocturneDbContext db, IQueryable<T> rows, DuplicateDelete duplicates, CancellationToken ct)
         => duplicates == DuplicateDelete.EveryCopy && personsDelete is not null
@@ -240,17 +213,6 @@ internal sealed class DecomposedTreatmentTable<T>(
 
     private IQueryable<T> Under(NocturneDbContext db, string[] legacyIds) =>
         rowsOf(db).Where(e => e.LegacyId != null && legacyIds.Contains(e.LegacyId));
-
-    /// <summary>The ids of <paramref name="rows"/> the caller's history clamp hides, read with it lifted.</summary>
-    private async Task<IReadOnlyList<Guid>> HiddenAsync(NocturneDbContext db, IQueryable<T> rows, CancellationToken ct)
-    {
-        if (!db.HistoryClamped || DecomposedTreatmentTables.SettledAfterDelete.Contains(Model))
-            return [];
-
-        var all = await db.WriteWithHistoryClampLiftedAsync(token => rows.Select(e => e.Id).ToListAsync(token), ct);
-        var shown = await rows.Select(e => e.Id).ToListAsync(ct);
-        return [.. all.Except(shown)];
-    }
 
     internal override async Task<List<StoredGroupRow>> LiveUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct)
         => (await Under(db, legacyIds).AsNoTracking()

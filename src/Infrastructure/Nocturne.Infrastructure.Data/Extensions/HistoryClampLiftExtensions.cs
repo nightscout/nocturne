@@ -58,10 +58,17 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// row the clamp hides keeps its correlation id (<see cref="Repositories.V4.KeptCorrelationIds"/>). A V4 insert's
 /// check of the legacy ids or correlation ids stored rows hold is lifted for the same reason, and so are the
 /// reads that agree with a lifted match: a sync key's recreation check and the stored times a sync-key upsert
-/// moves, which only key cache clears. A treatment re-sent without a kind its stored rows hold drops those rows
-/// under its own legacy ids, hidden ones by id (<see cref="Repositories.V4.DecomposedTreatmentTable.SoftDeleteDroppedAsync"/>),
-/// and a meal's carbs join the group of the bolus its sync key holds, answered under the writer's own id when the
-/// clamp hides that bolus (<see cref="Repositories.V4.BolusRepository.GetCorrelationIdBySyncKeyAsync"/>).
+/// moves, which only key cache clears. A meal's carbs join the group of the bolus its sync key holds, answered
+/// under the writer's own id when the clamp hides that bolus
+/// (<see cref="Repositories.V4.BolusRepository.GetCorrelationIdBySyncKeyAsync"/>), and a re-sent meal updates or
+/// drops the carbs keyed apart from its bolus whether or not the clamp hides them
+/// (<see cref="Repositories.V4.CarbIntakeRepository.GetGroupCarbsAsync"/>): hidden ones are written by their id
+/// and answered as the writer sent them, under its own legacy id
+/// (<see cref="Repositories.V4.CarbIntakeRepository.UpdateHiddenMealHalvesAsync"/>). A treatment re-sent without
+/// a kind its stored rows hold drops those rows, and settles what they ended, in a scope that reads as no one
+/// (<see cref="Services.TenantJobScope"/>), which answers only the writer's own legacy ids. One stored field is
+/// answered for a row the clamp hides: a v1 meal re-sent without an id over a stored one the clamp hides is
+/// written, and answered, under the stored meal's id, as Nightscout and an unclamped writer answer it.
 /// </para>
 /// <para>
 /// A user's delete or restore of a record the clamp shows its caller reaches every copy in the

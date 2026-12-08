@@ -7,6 +7,7 @@ using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
@@ -49,6 +50,75 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
 
     /// <inheritdoc />
     protected override void ApplyUpdate(CarbIntakeEntity target, CarbIntake source) => CarbIntakeMapper.UpdateEntity(target, source);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Reads with the history clamp lifted, as <see cref="V4RepositoryBase{TModel,TEntity}.GetCorrelationIdsByLegacyIdAsync"/>
+    /// does: a meal whose bolus the clamp hides keeps its carbs keyed apart from the bolus in the bolus's group.
+    /// </remarks>
+    public async Task<IEnumerable<StoredCarbIntake>> GetGroupCarbsAsync(
+        IEnumerable<Guid> correlationIds, CancellationToken ct = default)
+    {
+        var ids = correlationIds.Distinct().ToList();
+        if (ids.Count == 0)
+            return [];
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var rows = await ctx.WriteWithHistoryClampLiftedAsync(
+            token => ctx.CarbIntakes.AsNoTracking()
+                .Where(e => e.CorrelationId != null && ids.Contains(e.CorrelationId.Value))
+                .ToListAsync(token),
+            ct);
+        var hidden = await HiddenAsync(ctx, rows, ct);
+        return [.. rows.Select(e => new StoredCarbIntake(ToDomain(e), hidden.Contains(e)))];
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Finds and saves the rows with the history clamp lifted, as an upsert matching a hidden row by its key
+    /// does (<see cref="V4RepositoryBase{TModel,TEntity}.AsSent"/>). Every half is answered as updated, since
+    /// telling the writer a row it cannot read equals its upload would reveal the row.
+    /// </remarks>
+    public async Task<BulkWrite<CarbIntake>> UpdateHiddenMealHalvesAsync(
+        IReadOnlyList<(Guid Id, CarbIntake Sent)> halves, WriteOrigin origin, CancellationToken ct = default)
+    {
+        if (halves.Count == 0)
+            return new BulkWrite<CarbIntake>([], 0);
+
+        using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var ids = halves.Select(h => h.Id).ToList();
+        var stored = (await ctx.WriteWithHistoryClampLiftedAsync(
+                token => ctx.CarbIntakes.Where(e => ids.Contains(e.Id)).ToListAsync(token), ct))
+            .ToDictionary(e => e.Id);
+
+        List<CarbIntake> answered = [], changed = [], vacated = [];
+        foreach (var (id, sent) in halves)
+        {
+            if (!stored.TryGetValue(id, out var entity))
+                continue;
+
+            var before = ToDomain(entity);
+            var (legacyId, correlationId) = (entity.LegacyId, entity.CorrelationId);
+            entity.EditKeepingSyncKey(() => ApplyUpdate(entity, sent));
+            entity.LegacyId = string.IsNullOrEmpty(legacyId) ? sent.LegacyId : legacyId;
+            entity.CorrelationId = correlationId;
+            V4RecordTables.CutRecordTimes(ctx.Entry(entity));
+            var answer = AsSent(ToEntity(sent), entity);
+            answered.Add(answer);
+            if (!HasMaterialChange(ctx, entity))
+                continue;
+            changed.Add(answer);
+            vacated.Add(before);
+        }
+
+        await ctx.WriteWithHistoryClampLiftedAsync(token => ctx.SaveChangesAsync(token), ct);
+        if (changed.Count > 0)
+            await RaiseBroadcastAsync([], changed, [], origin, ct, vacated: vacated);
+        else if (answered.Count > 0)
+            await ReportWrittenAsync();
+        return new BulkWrite<CarbIntake>(answered, 0) { Updated = answered };
+    }
 
     /// <summary>
     /// Gets carbohydrate intake records based on filter criteria.
