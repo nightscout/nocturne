@@ -1,3 +1,4 @@
+using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -11,7 +12,6 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Core.Contracts.V4;
-using Nocturne.API.Services.V4;
 
 namespace Nocturne.API.Services.ConnectorPublishing;
 
@@ -389,13 +389,9 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     }
 
     /// <summary>
-    /// Finds an existing <see cref="PatientInsulin"/> by name or formulation and compatible role
-    /// (<see cref="FindExistingPatientInsulin"/>), or creates one from the
-    /// <see cref="TreatmentInsulinContext"/> catalog data. Returns a new context with the
-    /// real <c>PatientInsulinId</c> populated. A context with no curve of its own
-    /// (<see cref="TreatmentInsulinContext.HoldsNoCurveOfItsOwn"/>) takes the found insulin's, so a
-    /// record reads the action time the person set for that insulin
-    /// (<see cref="PatientInsulin.HoldsACurveThePersonSet"/>); an insulin without one is linked and the record keeps its own.
+    /// Links the context to the person's insulin (<see cref="PatientInsulinLinker.Link(TreatmentInsulinContext, PatientInsulin)"/>),
+    /// or creates one from the <see cref="TreatmentInsulinContext"/> catalog data. Returns a new context with the
+    /// real <c>PatientInsulinId</c> populated.
     /// </summary>
     private async Task<TreatmentInsulinContext> ResolveOrCreatePatientInsulinAsync(
         TreatmentInsulinContext context,
@@ -404,25 +400,14 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         WriteOrigin origin,
         CancellationToken ct)
     {
-        var name = context.InsulinName;
-        if (string.IsNullOrWhiteSpace(name) || name == "Unknown")
+        if (!context.NamesAnInsulin())
             return context;
 
+        if (PatientInsulinLinker.Link(context, cache, role) is { } linked)
+            return linked;
+
+        var name = context.InsulinName;
         var formulation = InsulinCatalog.MatchName(name);
-        var existing = FindExistingPatientInsulin(cache, name, formulation, role);
-
-        if (existing != null)
-            return context.HoldsNoCurveOfItsOwn() && existing.HoldsACurveThePersonSet()
-                ? context with
-                {
-                    PatientInsulinId = existing.Id,
-                    Dia = existing.Dia,
-                    Peak = existing.Peak,
-                    Curve = existing.Curve,
-                    Concentration = existing.Concentration,
-                }
-                : context with { PatientInsulinId = existing.Id };
-
         var newInsulin = new PatientInsulin
         {
             Id = Guid.CreateVersion7(),
@@ -433,11 +418,12 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             FormulationId = formulation?.Id,
             Dia = context.Dia,
             Peak = context.Peak,
-            Curve = context.Curve,
             Concentration = context.Concentration,
             Role = role == InsulinRole.Basal ? InsulinRole.Basal : InsulinRole.Bolus,
             IsCurrent = true,
         };
+        if (context.Curve is { } curve)
+            newInsulin.Curve = curve;
         newInsulin.IsPrimary = newInsulin.TakesPrimaryAmong(cache);
 
         var created = await _patientInsulinRepository.CreateAsync(newInsulin, origin, ct);
@@ -450,30 +436,5 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             created.Name, role, created.Id);
 
         return context with { PatientInsulinId = created.Id };
-    }
-
-    /// <summary>
-    /// The insulin whose name is <paramref name="name"/>, else one of the same
-    /// <paramref name="formulation"/> (its <see cref="PatientInsulin.FormulationId"/> alone when set, else the
-    /// formulation its name holds), among those whose role is <paramref name="role"/> or <see cref="InsulinRole.Both"/>.
-    /// Of several of one formulation the current one wins, then the primary, then the oldest, so a
-    /// repeated sync always links the same insulin and the one the person has used longest.
-    /// </summary>
-    private static PatientInsulin? FindExistingPatientInsulin(
-        List<PatientInsulin> cache, string name, InsulinFormulation? formulation, InsulinRole role)
-    {
-        var compatible = cache.Where(i => i.Role == role || i.Role == InsulinRole.Both).ToList();
-
-        var byName = compatible.FirstOrDefault(i => i.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        if (byName != null || formulation is null)
-            return byName;
-
-        return compatible
-            .Where(i => (i.FormulationId ?? InsulinCatalog.MatchName(i.Name)?.Id) == formulation.Id)
-            .OrderByDescending(i => i.IsCurrent)
-            .ThenByDescending(i => i.IsPrimary)
-            .ThenBy(i => i.CreatedAt)
-            .ThenBy(i => i.Id)
-            .FirstOrDefault();
     }
 }
