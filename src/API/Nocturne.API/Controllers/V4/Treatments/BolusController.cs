@@ -120,7 +120,6 @@ public class BolusController(
         Kind = existing.Kind,
         Automatic = request.Automatic,
         Duration = request.Duration,
-        SyncIdentifier = request.SyncIdentifier,
         InsulinType = request.InsulinType,
         Unabsorbed = request.Unabsorbed,
         BolusCalculationId = request.BolusCalculationId,

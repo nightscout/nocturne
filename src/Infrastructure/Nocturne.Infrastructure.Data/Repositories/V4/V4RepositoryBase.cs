@@ -1037,7 +1037,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         var entity = await ctx.Set<TEntity>().FindAsync([id], ct)
             ?? throw new KeyNotFoundException($"{typeof(TModel).Name} {id} not found");
         var before = ToDomain(entity);
-        ApplyUpdate(entity, model);
+        entity.EditKeepingSyncKey(() => ApplyUpdate(entity, model));
         V4RecordTables.CutRecordTimes(ctx.Entry(entity));
         var materiallyChanged = HasMaterialChange(ctx, entity);
         await SaveWriteAsync(ctx, entity, before.Timestamp, ct);

@@ -10,7 +10,7 @@ namespace Nocturne.API.Validators.V4;
 /// <remarks>
 /// <list type="bullet">
 /// <item><description>Timestamp must be a valid non-default <see cref="DateTimeOffset"/>.</description></item>
-/// <item><description>The header rules of <see cref="RecordColumnRules"/>: caps on DataSource, SyncIdentifier, Device and App, and DataSource required when SyncIdentifier is supplied; InsulinType at <see cref="ColumnLengths.Bolus.InsulinType"/>.</description></item>
+/// <item><description>The header rules of <see cref="RecordColumnRules"/>: caps on DataSource, Device and App; InsulinType at <see cref="ColumnLengths.Bolus.InsulinType"/>.</description></item>
 /// <item><description>Insulin must be non-negative.</description></item>
 /// <item><description>Duration, when provided, must be non-negative.</description></item>
 /// <item><description>CorrelationId, when supplied, must be a non-empty GUID.</description></item>
@@ -33,9 +33,7 @@ public class UpdateBolusRequestValidator : AbstractValidator<UpdateBolusRequest>
         RuleFor(x => x.Insulin).GreaterThanOrEqualTo(0).WithMessage("Insulin must be >= 0");
         RuleFor(x => x.Duration).GreaterThanOrEqualTo(0).When(x => x.Duration is not null)
             .WithMessage("Duration must be >= 0");
-        RuleFor(x => x.SyncIdentifier).WithinSyncIdentifier();
         RuleFor(x => x.InsulinType).MaximumLength(ColumnLengths.Bolus.InsulinType).When(x => x.InsulinType is not null);
-        RuleFor(x => x.DataSource).DataSourceRequiredWithSyncIdentifier(x => x.SyncIdentifier);
         RuleFor(x => x.CorrelationId)
             .Must(id => id != Guid.Empty)
             .When(x => x.CorrelationId.HasValue)
