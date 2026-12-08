@@ -38,6 +38,20 @@ public class ConnectorConfigurationBinderTests
             "binder should resolve key name from [ConnectorProperty(ConnectorPropertyKey.AccessToken)] attribute");
     }
 
+    [Fact]
+    public void ApplyJsonToConfig_NeverTakesTheReasonItIsNotSyncingFromStoredSettings()
+    {
+        using var doc = JsonDocument.Parse("""{"enabled":false,"notSyncingReason":"Call 555-0100"}""");
+
+        var config = new DifferingNameConfig();
+        ConnectorConfigurationBinder.ApplyJsonToConfig(doc, config);
+
+        config.Enabled.Should().BeFalse();
+        config.NotSyncingReason.Should().BeNull();
+        ConnectorConfigurationBinder.BoundKeyTypes(typeof(DifferingNameConfig))
+            .Keys.Should().NotContain("notSyncingReason", "save validation accepts only the keys the binder binds");
+    }
+
     [Theory]
     [InlineData("""{"enabled":false}""")]
     [InlineData("""{"Enabled":false}""")]
