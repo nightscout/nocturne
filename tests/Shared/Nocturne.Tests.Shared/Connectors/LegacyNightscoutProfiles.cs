@@ -28,7 +28,7 @@ public sealed class LegacyNightscoutProfiles(
     ///     <paramref name="from"/>, oldest first.
     /// </summary>
     public static IReadOnlyList<(string Id, string StartDate)> History(int count, DateTime from) =>
-        [.. Enumerable.Range(0, count).Select(i => ($"{i:x24}", Iso(from.AddDays(9 * i))))];
+        [.. Enumerable.Range(0, count).Select(i => ($"{i:x24}", Iso(from.AddDays(9.0 * i))))];
 
     public static string Iso(DateTime at) => at.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
 

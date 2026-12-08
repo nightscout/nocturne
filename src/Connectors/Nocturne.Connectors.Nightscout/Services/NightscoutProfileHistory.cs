@@ -60,17 +60,10 @@ public static class NightscoutProfileHistory
             if (page is null)
                 return await read(UnpagedPath, cancellationToken);
 
-            var added = 0;
-            foreach (var document in page)
-            {
-                if (idOf(document) is { } id && !seen.Add(id))
-                    continue;
+            var unseen = page.Where(document => idOf(document) is not { } id || seen.Add(id)).ToList();
+            documents.AddRange(unseen);
 
-                documents.Add(document);
-                added++;
-            }
-
-            if (page.Length < PageSize || added == 0 || startDateOf(page[^1]) is not { } oldest)
+            if (page.Length < PageSize || unseen.Count == 0 || startDateOf(page[^1]) is not { } oldest)
                 break;
 
             bound = oldest;
