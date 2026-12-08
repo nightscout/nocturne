@@ -12,7 +12,6 @@ import { AlarmTriggerType } from "#lib/api/index.js";
  * - Time-of-day scheduling
  * - Per-alarm sound and vibration settings
  * - Screen flash on alarm
- * - Re-raise for unacknowledged alarms
  */
 
 const ALARM_TRIGGER_TYPES = Object.values(AlarmTriggerType);
