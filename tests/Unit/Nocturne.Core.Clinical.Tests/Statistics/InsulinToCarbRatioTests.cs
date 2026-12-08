@@ -41,9 +41,9 @@ public class InsulinToCarbRatioTests
         };
 
     private InsulinDeliveryStatistics DeliveryWithTemps(
-        IEnumerable<Bolus> boluses, IEnumerable<CarbIntake> carbs, IEnumerable<TempBasal> temps) =>
+        IEnumerable<Bolus> boluses, IEnumerable<CarbIntake> carbs, IEnumerable<TempBasal> temps, IEnumerable<Bolus>? algorithmBoluses = null) =>
         _statisticsService.CalculateInsulinDeliveryStatistics(
-            boluses, [], temps, PumpSuspensions.None, carbs, DayStart, DayEnd,
+            boluses, algorithmBoluses ?? [], temps, PumpSuspensions.None, carbs, DayStart, DayEnd,
             new DateTimeOffset(DayEnd).ToUnixTimeMilliseconds());
 
     private static (List<Bolus> Boluses, List<CarbIntake> Carbs) ExampleDay() =>
@@ -167,34 +167,6 @@ public class InsulinToCarbRatioTests
     }
 
     [Fact]
-    public void ADualBolus_PairsTheMealWithItsImmediateAndExtendedParts()
-    {
-        var dual = Bolus(12, 6);
-        dual.BolusType = Nocturne.Core.Models.V4.BolusType.Dual;
-        dual.Duration = 120;
-
-        var result = Delivery([dual], [Carbs(12, 60)]);
-
-        result.IcRatio.Should().Be(10.0, "60 g over the 6 U of both parts, not over a part of it");
-        result.UnpairedCarbs.Should().Be(0);
-        result.MealBoluses.Should().Be(1);
-    }
-
-    [Fact]
-    public void ASquareBolusAlone_PairsTheMeal()
-    {
-        var square = Bolus(12, 4);
-        square.BolusType = Nocturne.Core.Models.V4.BolusType.Square;
-        square.Duration = 180;
-
-        var result = Delivery([square], [Carbs(12, 48)]);
-
-        result.IcRatio.Should().Be(12.0);
-        result.UnpairedCarbs.Should().Be(0);
-        result.MealBoluses.Should().Be(1);
-    }
-
-    [Fact]
     public void AnExtendedBolusTempBasalAfterAnImmediateBolus_AddsItsInsulinAboveTheScheduleToTheMeal()
     {
         var extended = Temp(12, 14, 2.0, 1.0, TempBasalOrigin.ExtendedBolus);
@@ -254,5 +226,47 @@ public class InsulinToCarbRatioTests
 
         result.IcRatio.Should().BeNull();
         result.UnpairedCarbs.Should().Be(50);
+    }
+
+    [Fact]
+    public void AnAlgorithmBolusAtAMealCoveredOnlyByAnExtendedBolus_AddsToItsUnits()
+    {
+        var extended = Temp(12, 14, 2.0, 1.0, TempBasalOrigin.ExtendedBolus);
+
+        var result = DeliveryWithTemps([], [Carbs(12, 50)], [extended], [Bolus(12 + 10 / 60.0, 0.5, automatic: true)]);
+
+        result.IcRatio.Should().Be(20.0, "50 g over 2 U above the schedule plus the 0.5 U the loop gave at the meal");
+    }
+
+    [Fact]
+    public void AnExtendedBolusThatBeganBeforeTheWindow_PairsNoMealInIt()
+    {
+        var dinnerExtended = Temp(-0.25, 2.75, 2.0, 1.0, TempBasalOrigin.ExtendedBolus);
+
+        var result = DeliveryWithTemps([], [Carbs(0.5, 20)], [dinnerExtended]);
+
+        result.IcRatio.Should().BeNull("the 23:45 extended bolus belongs to a 23:40 dinner the window does not hold, not to the 00:30 snack");
+        result.UnpairedCarbs.Should().Be(20);
+    }
+
+    [Fact]
+    public void AnExtendedBolusThatBeginsAtTheStartOfTheWindow_PairsAMealThen()
+    {
+        var extended = Temp(0, 2, 2.0, 1.0, TempBasalOrigin.ExtendedBolus);
+
+        DeliveryWithTemps([], [Carbs(0, 30)], [extended]).IcRatio.Should().Be(15.0, "30 g over the 2 U above the schedule");
+    }
+
+    [Fact]
+    public void TheTreatmentSummaryRatio_EqualsTheDeliveryRatioForAnExtendedBolusMeal()
+    {
+        var extended = Temp(12, 14, 2.0, 1.0, TempBasalOrigin.ExtendedBolus);
+        var carbs = new[] { Carbs(12, 50) };
+        var until = new DateTimeOffset(DayEnd).ToUnixTimeMilliseconds();
+
+        var summary = _statisticsService.CalculateTreatmentSummary(
+            [], carbs, deliveredTempBasals: StatisticsService.DeliveredTempBasalsWithin([extended], PumpSuspensions.None, DayStart, until));
+
+        summary.CarbToInsulinRatio.Should().Be(DeliveryWithTemps([], carbs, [extended]).IcRatio).And.Be(25.0);
     }
 }

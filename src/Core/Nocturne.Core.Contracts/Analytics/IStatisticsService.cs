@@ -281,8 +281,13 @@ public interface IStatisticsService
     /// <param name="carbIntakes"><see cref="CarbIntake"/> records.</param>
     /// <param name="foodsByCarbIntake">Optional food breakdown keyed by <see cref="CarbIntake"/> ID.</param>
     /// <param name="dayCount">Calendar days the records cover, for the per-day averages.</param>
+    /// <param name="deliveredTempBasals">
+    /// The window's delivered temp basals. The extended boluses among them pair with a meal, so
+    /// <see cref="TreatmentSummary.CarbToInsulinRatio"/> equals <see cref="InsulinDeliveryStatistics.IcRatio"/>.
+    /// Null for a caller that has no temp basals: an extended bolus then leaves its meal unpaired.
+    /// </param>
     /// <returns>A <see cref="TreatmentSummary"/> with insulin and carb statistics.</returns>
-    TreatmentSummary CalculateTreatmentSummary(IEnumerable<Bolus> boluses, IEnumerable<CarbIntake> carbIntakes, IReadOnlyDictionary<Guid, List<TreatmentFood>>? foodsByCarbIntake = null, int dayCount = 1);
+    TreatmentSummary CalculateTreatmentSummary(IEnumerable<Bolus> boluses, IEnumerable<CarbIntake> carbIntakes, IReadOnlyDictionary<Guid, List<TreatmentFood>>? foodsByCarbIntake = null, int dayCount = 1, DeliveredTempBasals? deliveredTempBasals = null);
 
     /// <summary>
     /// Calculate overall daily averages from per-day data points.

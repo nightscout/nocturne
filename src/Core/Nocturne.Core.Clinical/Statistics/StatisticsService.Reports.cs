@@ -93,7 +93,9 @@ public partial class StatisticsService
             timeZone: timeZone);
 
         statistics.Analytics = analytics;
-        statistics.TreatmentSummary = CalculateTreatmentSummary(manualBoluses, carbs, dayCount: periodDays);
+        statistics.TreatmentSummary = CalculateTreatmentSummary(
+            manualBoluses, carbs, dayCount: periodDays,
+            deliveredTempBasals: DeliveredTempBasalsWithin(tempBasals, suspensions, startDate, untilMills));
         statistics.InsulinDelivery = CalculateInsulinDeliveryStatistics(
             manualBoluses,
             algorithmBoluses,
@@ -169,6 +171,8 @@ public partial class StatisticsService
         var bolusesByDay = PunchCardDayBuckets.Bucket(manual, windows, b => b.Mills);
         var algorithmBolusesByDay = PunchCardDayBuckets.Bucket(algorithm, windows, b => b.Mills);
         var carbsByDay = PunchCardDayBuckets.Bucket(carbs, windows, c => c.Mills);
+        var tempBasalsByDay = PunchCardDayBuckets.Bucket(
+            DeliveredWithin(tempBasals, suspensions, startUtc, untilMills), windows, tb => tb.RecordStartMills);
 
         var monthsMap = new Dictionary<string, PunchCardMonth>(StringComparer.Ordinal);
         var coveredMinutesByDate = new Dictionary<string, double>(StringComparer.Ordinal);
@@ -196,6 +200,7 @@ public partial class StatisticsService
                 bolusesByDay[i],
                 algorithmBolusesByDay[i],
                 carbsByDay[i],
+                new DeliveredTempBasals(tempBasalsByDay[i], windows[i].StartMs),
                 dailyBasalMap);
 
             monthBucket.Days.Add(dayStats);
@@ -236,6 +241,7 @@ public partial class StatisticsService
         IReadOnlyList<Bolus> dayBoluses,
         IReadOnlyList<Bolus> dayAlgorithmBoluses,
         IReadOnlyList<CarbIntake> dayCarbs,
+        DeliveredTempBasals dayTempBasals,
         IReadOnlyDictionary<string, double> dailyBasal)
     {
         TimeInRangeMetrics? tir = null;
@@ -243,7 +249,7 @@ public partial class StatisticsService
         if (dayEntries.Count > 0)
             (tir, coveredMinutes) = TimeInRangeOverCoverage(dayEntries);
         TreatmentSummary? treatment = dayBoluses.Count > 0 || dayCarbs.Count > 0
-            ? CalculateTreatmentSummary(dayBoluses, dayCarbs)
+            ? CalculateTreatmentSummary(dayBoluses, dayCarbs, deliveredTempBasals: dayTempBasals)
             : null;
 
         var pct = tir?.Percentages;
