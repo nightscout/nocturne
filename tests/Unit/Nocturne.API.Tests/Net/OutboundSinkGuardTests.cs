@@ -69,7 +69,7 @@ public class OutboundSinkGuardTests
         OutboundDestination.IsAllowed(IPAddress.Parse("169.254.169.254"), client.Pin.Policy)
             .Should().BeFalse();
         client.FollowsRedirects.Should().BeFalse();
-        handler.UseProxy.Should().Be(expectedPolicy == OutboundAddressPolicy.PubliclyRoutable);
+        handler.UseProxy.Should().BeTrue();
         handler.SslOptions.RemoteCertificateValidationCallback.Should().BeNull();
     }
 

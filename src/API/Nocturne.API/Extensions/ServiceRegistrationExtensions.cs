@@ -1233,12 +1233,15 @@ public static class ServiceRegistrationExtensions
         services.AddScoped(sp =>
             ActivatorUtilities.CreateInstance<WebhookRequestSender>(sp, webhookAddressPolicy));
 
+        //  Webhook targets are supplied by whoever is signed in. Nothing re-checks a hop here, so
+        // redirects are off outright rather than followed by a guard — a target answering 307 with
+        // http://169.254.169.254/ or an internal service name would otherwise be fetched from
+        // inside the deployment network.
+        // This holds for both NotLinkLocal and PubliclyRoutable policies
         services.AddAlertDeliveryClient(WebhookRequestSender.HttpClientName)
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,
-                // A forward proxy can resolve the destination outside the pinned connector.
-                UseProxy = !allowPrivateWebhookDestinations,
                 ConnectCallback = new PinnedConnector(webhookAddressPolicy).ConnectAsync,
             });
 

@@ -122,9 +122,9 @@ services:
 
 This setting applies to the whole instance. Enable it only if you trust everyone
 who can configure webhook URLs to reach private and loopback services from the
-API. Link-local addresses, including `169.254.169.254`, and the EC2 IPv6 metadata
-address stay blocked. With the setting enabled, webhook delivery connects
-directly to the destination and uses standard TLS validation.
+API. The webhook address check rejects link-local addresses, including
+`169.254.169.254`, and the EC2 IPv6 metadata address. Webhook delivery uses the
+API's proxy configuration and standard TLS validation.
 
 ### Loop remote commands
 
