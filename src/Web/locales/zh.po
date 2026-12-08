@@ -59087,3 +59087,27 @@ msgstr ""
 #: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
 msgid "The alert rule sets how often an alert repeats. <0>Change the repeat in the alert rule</0>"
 msgstr ""
+
+#: src/lib/components/patient/PatientDeviceManager.svelte
+msgid "Sensor change detection"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/data-quality/+page.svelte
+msgid "<0/> Sensor change detection"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/data-quality/+page.svelte
+msgid "Sensor starts that Nocturne adds on its own"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/data-quality/+page.svelte
+msgid "Find sensor changes from gaps"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/data-quality/+page.svelte
+msgid "Nocturne adds a sensor start when your readings stop for about as long as the sensor takes to warm up. It also adds one when your readings stop for longer and a report in the gap says a sensor is warming up. It adds none if you or an app recorded a sensor change in the last 30 days."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/data-quality/+page.svelte
+msgid "When you turn this off, the sensor starts that Nocturne added are hidden. They are not deleted. Turn it on again to show them."
+msgstr ""
