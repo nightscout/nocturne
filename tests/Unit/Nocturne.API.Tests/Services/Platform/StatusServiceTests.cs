@@ -20,6 +20,7 @@ using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Alerts;
@@ -1041,7 +1042,7 @@ public class StatusServiceTests : IDisposable
     public async Task GetSystemStatusAsync_IgnoresTheLegacyFeaturesUnitsUntilTheOwnerChooses()
     {
         _dbContext.TenantId = SettableTenantAccessor.DefaultTenantId;
-        await new UISettingsService(new TestNocturneDbContextFactory(_dbContext), Mock.Of<ILogger<UISettingsService>>()).PatchSectionAsync<FeatureSettings>(
+        await UISettingsServices.New(new TestNocturneDbContextFactory(_dbContext)).PatchSectionAsync<FeatureSettings>(
             "features", JsonDocument.Parse("""{"display":{"units":"mmol"}}""").RootElement);
         var configuration = new ConfigurationBuilder().Build();
 

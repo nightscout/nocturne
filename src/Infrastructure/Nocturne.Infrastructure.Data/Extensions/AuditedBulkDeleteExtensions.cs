@@ -304,7 +304,10 @@ public static class AuditedBulkDeleteExtensions
         if (recordType is { } linked && duplicates == DuplicateDelete.PromoteSurvivor)
             await DuplicateGroupPrimaries.LockGroupsOfAsync(context, linked, ids, ct);
         var groups = ids.Chunk(NocturneDbContext.SystemTimestampGroupSize).ToList();
-        var unstamped = context.Set<T>().Where(e => e.DeletedAt == null);
+        // The ids were chosen by the caller's own query, which may have lifted the filter hiding
+        // inferred sensor starts; stamping them by id must not bring it back.
+        var unstamped = context.Set<T>().IgnoreQueryFilters([NocturneDbContext.InferredSensorSessionFilterKey])
+            .Where(e => e.DeletedAt == null);
         var total = await StampAsync(unstamped, groups, 0, ct);
         var hiddenTotal = 0;
         if (hidden.Count > 0)

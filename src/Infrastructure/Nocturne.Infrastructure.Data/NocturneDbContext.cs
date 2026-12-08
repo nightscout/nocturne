@@ -42,6 +42,15 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public const string SoftDeleteFilterKey = "soft_delete";
 
     /// <summary>
+    /// Key of the global query filter hiding the rows marked <see cref="DeviceEventEntity.InferenceHidden"/>:
+    /// the sensor starts the sensor session inference wrote, while the tenant has turned sensor change
+    /// detection off. The rows stay stored, so turning it on again shows them; a read that has to see
+    /// them lifts only this key. The mark is a column of the row, not a read of the setting, because a
+    /// public share cannot read the setting.
+    /// </summary>
+    public const string InferredSensorSessionFilterKey = "inferred_sensor_sessions";
+
+    /// <summary>
     /// Name of the shadow property flagging a user-initiated soft delete.
     /// </summary>
     public const string DeletedByUserProperty = "DeletedByUser";
@@ -580,6 +589,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
                     Security.TotpSecretProtection.CreateProtector(ApplicationServices)));
 
         ConfigureTenantFilters(modelBuilder);
+        ConfigureInferredSensorSessionFilter(modelBuilder);
 
         ModelConventions.ConfigureTenantCascadeDeletes(modelBuilder);
 
@@ -1382,6 +1392,12 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
                 oauthRefreshToken.IssuedAt = utcNow;
                 break;
         }
+    }
+
+    private void ConfigureInferredSensorSessionFilter(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<DeviceEventEntity>().HasQueryFilter(
+            InferredSensorSessionFilterKey, e => !e.InferenceHidden);
     }
 
     /// <summary>

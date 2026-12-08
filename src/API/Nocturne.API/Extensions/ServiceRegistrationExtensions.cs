@@ -1033,6 +1033,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ISensorSessionInferenceService, SensorSessionInferenceService>();
         services.AddSingleton<ISensorSessionInferenceRunner, SensorSessionInferenceRunner>();
         services.AddScheduledJob<SensorSessionInferenceJob>();
+        services.AddScheduledJob<SensorSessionCleanupJob>();
 
         // Device resolution
         services.AddScoped<IDeviceService, DeviceService>();

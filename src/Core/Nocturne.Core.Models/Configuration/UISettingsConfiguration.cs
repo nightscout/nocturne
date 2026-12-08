@@ -680,6 +680,22 @@ public class DataQualitySettings
 
     [JsonPropertyName("compressionLowDetection")]
     public CompressionLowDetectionSettings CompressionLowDetection { get; set; } = new();
+
+    [JsonPropertyName("sensorChangeDetection")]
+    public SensorChangeDetectionSettings SensorChangeDetection { get; set; } = new();
+}
+
+/// <summary>
+/// Whether Nocturne reads sensor changes off gaps in a CGM's readings.
+/// </summary>
+public class SensorChangeDetectionSettings
+{
+    /// <summary>
+    /// Off stops the detection and hides the sensor changes it stored, without deleting them, so
+    /// turning it on again shows them.
+    /// </summary>
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; } = true;
 }
 
 /// <summary>

@@ -104,6 +104,22 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
         DateTime from, DateTime to, IReadOnlyCollection<DeviceEventType> eventTypes, CancellationToken ct = default);
 
     /// <summary>
+    /// The sensor starts the sensor session inference wrote in [<paramref name="from"/>, <paramref name="to"/>),
+    /// oldest first, including those hidden while the tenant has sensor change detection turned off.
+    /// Only the inference reads these, to withdraw them.
+    /// </summary>
+    Task<IReadOnlyList<DeviceEvent>> GetInferredSessionStartsAsync(
+        DateTime from, DateTime to, CancellationToken ct = default);
+
+    /// <summary>
+    /// Makes the hidden mark of the tenant's inferred session events agree with
+    /// <paramref name="hidden"/>, which is whether sensor change detection is off. The settings write
+    /// keeps it so; this repairs a tenant whose rows predate the mark.
+    /// </summary>
+    /// <returns>The number of rows whose mark changed.</returns>
+    Task<int> SetInferredSessionStartsHiddenAsync(bool hidden, CancellationToken ct = default);
+
+    /// <summary>
     /// <see cref="IPumpSnapshotRepository.GetArrivalsAsync"/> for the events of <paramref name="eventTypes"/> a
     /// treatment was decomposed into, which carry its correlation id and legacy id, the copies deduplication
     /// hides included.

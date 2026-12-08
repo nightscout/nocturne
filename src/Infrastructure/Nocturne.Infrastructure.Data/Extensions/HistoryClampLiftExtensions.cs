@@ -24,7 +24,8 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// and an upload, which take them onto the rows they give back, the duplicate flag
 /// (<see cref="DuplicateGroupPrimaries.SetPrimariesAsync"/>) and the stream flag
 /// (<see cref="GlucoseStreamFlags"/>), which reads the whole of each bucket it decides, the stamp of a
-/// promoted copy (<see cref="DuplicateGroupPrimaries.TouchAsync"/>), the stamp of what write-back
+/// promoted copy (<see cref="DuplicateGroupPrimaries.TouchAsync"/>), the hidden mark of the inferred sensor
+/// starts (<see cref="InferredSensorSessionVisibility"/>), the stamp of what write-back
 /// is sending and sent (<see cref="Repositories.V4.DecomposedTreatmentKeys.RecordSendingAsync"/>, <see cref="Repositories.V4.DecomposedTreatmentKeys.RecordSentAsync"/>), and the erasure of a deleted
 /// account's notices in every tenant (<see cref="Repositories.SubjectRepository"/>), which returns the notices
 /// it erased only to broadcast each to the person who held it. A lifted statement may also be a read

@@ -10223,6 +10223,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("event_type");
 
+                    b.Property<bool>("InferenceHidden")
+                        .HasColumnType("boolean")
+                        .HasColumnName("inference_hidden");
+
                     b.Property<bool>("IsDuplicate")
                         .HasColumnType("boolean")
                         .HasDefaultValue(false)

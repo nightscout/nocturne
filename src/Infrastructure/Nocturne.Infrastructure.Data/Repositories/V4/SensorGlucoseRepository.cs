@@ -519,7 +519,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         return await ctx.SensorGlucose.AsNoTracking()
             .Where(e => e.PatientDeviceId == patientDeviceId && e.Timestamp >= from && e.Timestamp <= to)
             .OrderBy(e => e.Timestamp)
-            .Select(e => new SensorGlucose { Timestamp = e.Timestamp, UtcOffset = e.UtcOffset })
+            .Select(e => new SensorGlucose { Timestamp = e.Timestamp, UtcOffset = e.UtcOffset, DataSource = e.DataSource })
             .ToListAsync(ct);
     }
 

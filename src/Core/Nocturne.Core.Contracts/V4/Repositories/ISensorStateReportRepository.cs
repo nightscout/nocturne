@@ -27,7 +27,19 @@ public interface ISensorStateReportRepository : IBulkCreateRepository<SensorStat
     Task<ArrivedSensorStateReport?> GetNewestAsync(
         string device, string dataSource, DateTime since, DateTime asOf, CancellationToken ct = default);
 
+    /// <summary>
+    /// The live reports of a sensor warming up, from any source, dated in
+    /// [<paramref name="from"/>, <paramref name="to"/>), oldest first. A report names no patient
+    /// device, so what it says of a device is judged by its source.
+    /// </summary>
+    Task<IReadOnlyList<WarmingUpReport>> GetWarmingUpReportsAsync(DateTime from, DateTime to, CancellationToken ct = default);
+
     /// <summary>Delete the report of the status with the given correlation id.</summary>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteByCorrelationIdAsync(Guid correlationId, WriteOrigin origin, CancellationToken ct = default);
 }
+
+/// <summary>A report of a sensor warming up: when, and the source that reported it.</summary>
+/// <param name="Timestamp">When the report is dated.</param>
+/// <param name="DataSource">The source that reported it, or null when it names none.</param>
+public sealed record WarmingUpReport(DateTime Timestamp, string? DataSource);

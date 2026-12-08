@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
@@ -148,7 +149,8 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         await using var ctx = await ContextFactory.CreateAsync(ct);
         return await AuditedSoftDeleteAndBroadcastAsync(
             ctx,
-            ctx.DeviceEvents.Where(e => e.DataSource == dataSource && e.SyncIdentifier == syncIdentifier),
+            ctx.DeviceEvents.IgnoreQueryFilters([NocturneDbContext.InferredSensorSessionFilterKey])
+                .Where(e => e.DataSource == dataSource && e.SyncIdentifier == syncIdentifier),
             $"sync_identifier={dataSource}/{syncIdentifier}", DuplicateDelete.PromoteSurvivor, origin, ct);
     }
 
@@ -163,6 +165,27 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
             .OrderBy(e => e.Timestamp)
             .ToListAsync(ct);
         return entities.Select(DeviceEventMapper.ToDomainModel).ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DeviceEvent>> GetInferredSessionStartsAsync(
+        DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var entities = await ctx.DeviceEvents.IgnoreQueryFilters([NocturneDbContext.InferredSensorSessionFilterKey])
+            .AsNoTracking()
+            .Where(e => e.DataSource == DataSources.SensorSessionInference
+                && e.EventType == nameof(DeviceEventType.SensorStart) && e.Timestamp >= from && e.Timestamp < to)
+            .OrderBy(e => e.Timestamp)
+            .ToListAsync(ct);
+        return entities.Select(DeviceEventMapper.ToDomainModel).ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<int> SetInferredSessionStartsHiddenAsync(bool hidden, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await ctx.SetInferredSensorSessionsHiddenAsync(hidden, ct);
     }
 
     /// <inheritdoc />

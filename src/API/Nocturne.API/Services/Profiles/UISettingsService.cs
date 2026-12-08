@@ -2,6 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Helpers;
+using Nocturne.API.Services.Devices;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
@@ -28,6 +30,8 @@ public class UISettingsService : IUISettingsService
 {
     private readonly INocturneDbContextFactory _contexts;
     private readonly ILogger<UISettingsService> _logger;
+    private readonly ISensorSessionInferenceRunner _sensorSessions;
+    private readonly ITenantAccessor _tenants;
 
     /// <summary>First key of the advisory lock that serialises writes of one tenant's UI settings.</summary>
     private const int UISettingsLockClass = 0x5549_5350;
@@ -53,10 +57,14 @@ public class UISettingsService : IUISettingsService
 
     public UISettingsService(
         INocturneDbContextFactory contexts,
-        ILogger<UISettingsService> logger)
+        ILogger<UISettingsService> logger,
+        ISensorSessionInferenceRunner sensorSessions,
+        ITenantAccessor tenants)
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _logger = logger;
+        _sensorSessions = sensorSessions;
+        _tenants = tenants;
     }
 
     /// <inheritdoc />
@@ -100,6 +108,7 @@ public class UISettingsService : IUISettingsService
     )
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
+        var marked = 0;
         try
         {
             await db.ExecuteInTransactionAsync(
@@ -116,18 +125,20 @@ public class UISettingsService : IUISettingsService
                     }
 
                     await db.SaveChangesAsync(token);
+                    marked = await MarkInferredSessionsAsync(db, UISettingsSections.DataQuality, settings.DataQuality, token);
                 },
                 cancellationToken
             );
             _logger.LogInformation("UI settings saved successfully");
-
-            return settings;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error saving UI settings");
             throw;
         }
+
+        await FollowMarkAsync(marked);
+        return settings;
     }
 
     /// <inheritdoc />
@@ -168,9 +179,11 @@ public class UISettingsService : IUISettingsService
         EnsureFits(section, patch);
 
         await using var db = await _contexts.CreateAsync(cancellationToken);
+        var marked = 0;
+        object patched;
         try
         {
-            var patched = await db.ExecuteInTransactionAsync<object>(
+            patched = await db.ExecuteInTransactionAsync<object>(
                 async token =>
                 {
                     var row = await LockedRowAsync(db, token);
@@ -186,6 +199,7 @@ public class UISettingsService : IUISettingsService
 
                     WriteSection(row, section.Name, value);
                     await db.SaveChangesAsync(token);
+                    marked = await MarkInferredSessionsAsync(db, section.Name, value, token);
 
                     return value;
                 },
@@ -193,13 +207,15 @@ public class UISettingsService : IUISettingsService
             );
 
             _logger.LogInformation("Settings section {Section} patched successfully", section.Name);
-            return (T)patched;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error patching settings section: {Section}", section.Name);
             throw;
         }
+
+        await FollowMarkAsync(marked);
+        return (T)patched;
     }
 
     /// <inheritdoc />
@@ -417,6 +433,35 @@ public class UISettingsService : IUISettingsService
             throw;
         }
     }
+
+    /// <summary>
+    /// Brings the hidden mark of the tenant's inferred sensor starts
+    /// (<see cref="InferredSensorSessionVisibility"/>) in line with the data quality section just
+    /// written, in the same transaction. Every write of the section passes through here, so no reader
+    /// sees the setting and the rows disagree.
+    /// </summary>
+    /// <returns>
+    /// The rows whose mark changed: none unless this write turned sensor change detection on or off,
+    /// as read under the settings lock, so a write of the same value, or the loser of two concurrent
+    /// writes of one value, changes none.
+    /// </returns>
+    private static async Task<int> MarkInferredSessionsAsync(
+        NocturneDbContext db, string sectionName, object? value, CancellationToken cancellationToken)
+        => sectionName == UISettingsSections.DataQuality && value is DataQualitySettings dataQuality
+            ? await db.SetInferredSensorSessionsHiddenAsync(!dataQuality.SensorChangeDetection.Enabled, cancellationToken)
+            : 0;
+
+    /// <summary>
+    /// Puts the trackers in step with a write whose mark changed rows
+    /// (<see cref="Nocturne.Core.Contracts.Devices.ISensorSessionInferenceService.ApplyDetectionSettingAsync"/>).
+    /// It runs through <see cref="ISensorSessionInferenceRunner"/>, which reads as no one, so a writer's
+    /// history clamp narrows nothing, and with no token a caller can cancel: the setting is already
+    /// committed. A step that fails is repaired in the off direction by the next live pass.
+    /// </summary>
+    private Task FollowMarkAsync(int marked)
+        => marked > 0 && _tenants.Context is { } tenant
+            ? _sensorSessions.RunAsync(tenant, (inference, token) => inference.ApplyDetectionSettingAsync(token), CancellationToken.None)
+            : Task.CompletedTask;
 
     /// <summary>
     /// The tenant's row, tracked, after taking the lock that serialises its writes; a new row when the

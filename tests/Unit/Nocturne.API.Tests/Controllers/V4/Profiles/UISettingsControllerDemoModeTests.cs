@@ -2,11 +2,11 @@ using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V4.Profiles;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Profiles;
+using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -150,7 +150,7 @@ public class UISettingsControllerDemoModeTests
     {
         var demoService = new StubDemoService(HttpStatusCode.OK, ProxiedSettings);
         var controller = NewController(
-            new UISettingsService(NewDatabase().AsFactory(), NullLogger<UISettingsService>.Instance),
+            UISettingsServices.New(NewDatabase().AsFactory()),
             DemoMode(enabled: false, serviceUrl: "http://demo-service"),
             demoService.Factory
         );
@@ -181,7 +181,7 @@ public class UISettingsControllerDemoModeTests
     )
     {
         var controller = NewController(
-            new UISettingsService(NewDatabase().AsFactory(), NullLogger<UISettingsService>.Instance),
+            UISettingsServices.New(NewDatabase().AsFactory()),
             DemoMode(enabled: true, serviceUrl: serviceUrl),
             demoService.Factory
         );

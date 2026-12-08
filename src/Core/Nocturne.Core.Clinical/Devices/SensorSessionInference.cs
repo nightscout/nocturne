@@ -11,10 +11,11 @@ public readonly record struct InferredSensorStart(DateTime StartedAt, DateTime L
 
 /// <summary>
 /// Finds sensor changes in one CGM's readings from the silence a new sensor keeps while it warms
-/// up. A gap at least <see cref="CgmProperties.WarmupMinutes"/> long, and not so long that it is an
-/// outage, is taken as a change. For short warm-ups that admits some dropouts, which is accepted:
-/// the series must be one device's own readings, since a second CGM worn across the change fills
-/// the gap.
+/// up. A gap is taken as a change when it is as long as the CGM's
+/// <see cref="CgmProperties.WarmupMinutes"/> and either matches that warm-up closely
+/// (<see cref="WarmupTolerance"/>) or has a warming-up sensor report inside it
+/// (<see cref="IsWarmupSignature"/>); a longer gap with no report is a dropout. The series must be
+/// one device's own readings, since a second CGM worn across the change fills the gap.
 /// </summary>
 public static class SensorSessionInference
 {
@@ -23,6 +24,24 @@ public static class SensorSessionInference
     /// inserting the new one. A longer gap is an outage, or a break between sensors.
     /// </summary>
     public static readonly TimeSpan MaxChangeTime = TimeSpan.FromHours(6);
+
+    /// <summary>
+    /// How far past the CGM's warm-up a gap can run and still match it by length alone. A longer gap
+    /// is taken as a change only with a warming-up report (<see cref="IsWarmupSignature"/>).
+    /// </summary>
+    public static readonly TimeSpan WarmupTolerance = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// How close an inferred start may sit to a session event inference defers to before the cleanup
+    /// withdraws it as a second record of the same change.
+    /// </summary>
+    public static readonly TimeSpan UploaderRecordSlack = TimeSpan.FromHours(24);
+
+    /// <summary>
+    /// How far back from the pass an uploader's own session event defers inference for its CGM
+    /// (<see cref="IsDeferred"/>).
+    /// </summary>
+    public static readonly TimeSpan DeferralWindow = TimeSpan.FromDays(30);
 
     /// <summary>
     /// How long readings must have resumed before a gap is judged. A phone that reconnects after a
@@ -64,20 +83,50 @@ public static class SensorSessionInference
         return sessions;
     }
 
+    /// <summary>
+    /// Whether a session event is one inference defers to: any a pass did not write itself, from an
+    /// uploader or a person. A person's entry counts because AAPS and Loop upload their changes with
+    /// no data source (<see cref="DeviceEventPrecedence"/>), so nothing separates them from one.
+    /// </summary>
+    public static bool IsDeferredTo(DeviceEvent e)
+        => SessionEventTypes.Contains(e.EventType) && !DeviceEventPrecedence.IsInferred(e.IsInferred, e.DataSource);
+
+    /// <summary>
+    /// Whether an event inference defers to (<see cref="IsDeferredTo"/>) landed in the
+    /// <see cref="DeferralWindow"/> before <paramref name="now"/>, so nothing is inferred for its CGM.
+    /// </summary>
+    /// <param name="sessionEvents">The session events recorded for the CGM, or unattributed.</param>
+    /// <param name="now">The pass's current UTC time.</param>
+    public static bool IsDeferred(IEnumerable<DeviceEvent> sessionEvents, DateTime now)
+        => sessionEvents.Any(e => IsDeferredTo(e) && e.Timestamp >= now - DeferralWindow && e.Timestamp <= now);
+
+    /// <summary>
+    /// Whether a gap between <paramref name="before"/> and <paramref name="after"/> is a new sensor
+    /// warming up rather than a dropout: it is within <see cref="WarmupTolerance"/> of the CGM's
+    /// warm-up, or a sensor reported itself warming up within the gap.
+    /// </summary>
+    private static bool IsWarmupSignature(
+        DateTime before, DateTime after, TimeSpan warmup, IReadOnlyList<DateTime> warmingUpReports)
+        => after - before <= warmup + WarmupTolerance
+            || warmingUpReports.Any(r => r >= before && r <= after);
+
     /// <param name="readings">Timestamps of one CGM's readings, in any order.</param>
     /// <param name="cgm">The CGM's catalog properties.</param>
     /// <param name="recordedSessionEvents">Timestamps of sensor starts and changes already recorded
     /// for the CGM by an uploader or the user. A gap one of these accounts for is not inferred.</param>
+    /// <param name="warmingUpReports">Timestamps of the reports of this CGM warming up.</param>
     /// <param name="now">The current UTC time.</param>
     public static IReadOnlyList<InferredSensorStart> Detect(
         IEnumerable<DateTime> readings,
         CgmProperties cgm,
         IEnumerable<DateTime> recordedSessionEvents,
+        IEnumerable<DateTime> warmingUpReports,
         DateTime now)
     {
         var warmup = TimeSpan.FromMinutes(cgm.WarmupMinutes);
         var times = readings.Distinct().Order().ToList();
         var recorded = recordedSessionEvents.ToList();
+        var reports = warmingUpReports.ToList();
         var starts = new List<InferredSensorStart>();
 
         for (var i = 1; i < times.Count; i++)
@@ -87,6 +136,9 @@ public static class SensorSessionInference
             var gap = after - before;
 
             if (gap < warmup || gap > warmup + MaxChangeTime || now - after < SettleTime)
+                continue;
+
+            if (!IsWarmupSignature(before, after, warmup, reports))
                 continue;
 
             if (recorded.Any(e => e >= before - RecordedEventSlack && e <= after + RecordedEventSlack))
