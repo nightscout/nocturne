@@ -915,6 +915,7 @@ msgstr "Crear"
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 #: src/lib/components/entries/EntryEditDialog.svelte
 #: src/lib/components/meals/MealBolusDialog.svelte
+#: src/lib/components/patient/CarbAbsorptionRateCard.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/reports/loop-analysis/ExerciseAdjustmentChoice.svelte
 #: src/lib/components/schedule/GlucoseScheduleEditor.svelte
@@ -3584,6 +3585,7 @@ msgstr "Error al cargar las entradas recientes."
 #: src/lib/components/food/AddFoodDialog.svelte
 #: src/lib/components/meal-matching/MealMatchReviewDialog.svelte
 #: src/lib/components/meals/MealBolusDialog.svelte
+#: src/lib/components/patient/CarbAbsorptionRateCard.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/profile/RawMmolSchedulesAlert.svelte
 #: src/lib/components/schedule/GlucoseScheduleEditor.svelte
@@ -6027,7 +6029,10 @@ msgstr "Basal: {0} U"
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
+#: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
+#: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
+#: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
 #: src/lib/components/reports/RetrospectiveStats.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
@@ -6976,6 +6981,7 @@ msgstr "Loop"
 #: src/lib/components/admin/IntegrationsTabContent.svelte
 #: src/lib/components/patient/PatientClinicalForm.svelte
 #: src/lib/components/trackers/age.svelte.ts
+#: src/routes/(authenticated)/settings/profile/+page.svelte
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 #: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 msgid "Not set"
@@ -13160,9 +13166,7 @@ msgstr "DIA"
 msgid "Carbs/hr"
 msgstr "Hidratos/h"
 
-#. 0: therapy.carbsHr ?? "-"
-#. 0: therapy.carbsHr ?? "-"
-#: src/routes/(authenticated)/settings/profile/+page.svelte
+#. 0: value
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 #, python-brace-format
 msgid "{0} g/hr"
@@ -32902,19 +32906,15 @@ msgstr "Nocturne utiliza las tasas basales, los ratios de hidratos de carbono, l
 msgid "Enter the values the care team set. Nocturne never suggests or adjusts doses."
 msgstr "Introduce los valores establecidos por tu equipo médico. Nocturne nunca propone ni ajusta dosis."
 
-#: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
-msgid "Any schedule left out uses Nocturne's built-in default instead. If you use any of these settings, enter your insulin sensitivity and target range as well."
-msgstr "Para cualquier horario que omitas se utilizará el valor predeterminado de Nocturne. Si utilizas alguno de estos ajustes, introduce también tu sensibilidad a la insulina y tu intervalo objetivo."
+#~ msgid "Any schedule left out uses Nocturne's built-in default instead. If you use any of these settings, enter your insulin sensitivity and target range as well."
+#~ msgstr "Para cualquier horario que omitas se utilizará el valor predeterminado de Nocturne. Si utilizas alguno de estos ajustes, introduce también tu sensibilidad a la insulina y tu intervalo objetivo."
 
-#. 0: voice.name; 1: voice.name
-#: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
 #, python-brace-format
-msgid "Any schedule left out uses Nocturne's built-in default instead. If {0} uses any of these settings, enter {1}'s insulin sensitivity and target range as well."
-msgstr "Para cualquier horario que omitas se utilizará el valor predeterminado de Nocturne. Si {0} utiliza alguno de estos ajustes, introduce también la sensibilidad a la insulina y el intervalo objetivo de {1}."
+#~ msgid "Any schedule left out uses Nocturne's built-in default instead. If {0} uses any of these settings, enter {1}'s insulin sensitivity and target range as well."
+#~ msgstr "Para cualquier horario que omitas se utilizará el valor predeterminado de Nocturne. Si {0} utiliza alguno de estos ajustes, introduce también la sensibilidad a la insulina y el intervalo objetivo de {1}."
 
-#: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
-msgid "Any schedule left out uses Nocturne's built-in default instead. If any of these settings are in use, enter the insulin sensitivity and target range as well."
-msgstr "Para cualquier horario que omitas se utilizará el valor predeterminado de Nocturne. Si se utiliza alguno de estos ajustes, introduce también la sensibilidad a la insulina y el intervalo objetivo."
+#~ msgid "Any schedule left out uses Nocturne's built-in default instead. If any of these settings are in use, enter the insulin sensitivity and target range as well."
+#~ msgstr "Para cualquier horario que omitas se utilizará el valor predeterminado de Nocturne. Si se utiliza alguno de estos ajustes, introduce también la sensibilidad a la insulina y el intervalo objetivo."
 
 #. 0: unitLabel
 #: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
@@ -59977,4 +59977,31 @@ msgstr ""
 
 #: src/lib/components/treatments/edit-dialog/inferred-device-event-text.svelte.ts
 msgid "Estimated from the battery level. The time is approximate."
+msgstr ""
+
+#: src/lib/components/patient/CarbAbsorptionRateCard.svelte
+msgid "We could not save the carbs absorbed per hour."
+msgstr ""
+
+#: src/lib/components/patient/CarbAbsorptionRateCard.svelte
+#: src/lib/components/patient/CarbAbsorptionRateCard.svelte
+#: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
+msgid "Carbs absorbed per hour"
+msgstr ""
+
+#: src/lib/components/patient/CarbAbsorptionRateCard.svelte
+msgid "Carbs on board uses this when the therapy profile does not set it."
+msgstr ""
+
+#: src/lib/components/patient/CarbAbsorptionRateCard.svelte
+#: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
+msgid "g/hr"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "Set the carbs absorbed per hour"
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
+msgid "Anything left out stays unset. Insulin on board, carbs on board and the forecast show as not known until it is set."
 msgstr ""
