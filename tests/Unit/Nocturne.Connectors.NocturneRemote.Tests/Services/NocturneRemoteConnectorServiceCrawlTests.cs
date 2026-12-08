@@ -4,6 +4,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.NocturneRemote.Configurations;
@@ -241,6 +242,144 @@ public class NocturneRemoteConnectorServiceCrawlTests
         bolus.InsulinContext!.PatientInsulinId.Should().Be(Guid.Empty);
         bolus.InsulinContext.InsulinName.Should().Be("Fiasp");
         bolus.Insulin.Should().Be(1.5);
+    }
+
+    /// <summary>
+    /// Temp basals and basal injections are read from their own endpoints and reach the publisher
+    /// keyed by the remote's id, holding none of the remote's links.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_PublishesTempBasalsAndBasalInjectionsWithoutTheRemotesIds()
+    {
+        var tempId = Guid.CreateVersion7();
+        var injectionId = Guid.CreateVersion7();
+        var correlationId = Guid.CreateVersion7();
+        var handler = new RemoteFakeHandler()
+            .Serve(NocturneRemoteConstants.TempBasals,
+                RemoteFakeHandler.Json($$"""
+                    {"data":[{"id":"{{tempId}}","startTimestamp":"2026-01-03T09:00:00Z","timestamp":"2026-01-03T09:00:00Z",
+                      "rate":0.8,"correlationId":"{{correlationId}}",
+                      "patientDeviceId":"{{Guid.CreateVersion7()}}","deviceId":"{{Guid.CreateVersion7()}}",
+                      "apsSnapshotId":"{{Guid.CreateVersion7()}}",
+                      "insulinContext":{"patientInsulinId":"{{Guid.CreateVersion7()}}","insulinName":"Fiasp"} }],
+                     "pagination":{"limit":2,"offset":0,"total":1} }
+                    """))
+            .Serve(NocturneRemoteConstants.BasalInjections,
+                RemoteFakeHandler.Json($$"""
+                    {"data":[{"id":"{{injectionId}}","timestamp":"2026-01-03T22:00:00Z","units":20,
+                      "correlationId":"{{correlationId}}","patientDeviceId":"{{Guid.CreateVersion7()}}",
+                      "insulinContext":{"patientInsulinId":"{{Guid.CreateVersion7()}}","insulinName":"Tresiba"} }],
+                     "pagination":{"limit":2,"offset":0,"total":1} }
+                    """));
+        var fixture = new ServiceFixture(handler);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.TempBasals, SyncDataType.BasalInjections] },
+            fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        result.ItemsSynced.Should().BeEquivalentTo(new Dictionary<SyncDataType, int>
+        {
+            [SyncDataType.TempBasals] = 1,
+            [SyncDataType.BasalInjections] = 1,
+        });
+
+        var temp = fixture.PublishedTempBasals.Should().ContainSingle().Subject;
+        temp.Id.Should().NotBe(tempId);
+        temp.LegacyId.Should().Be(tempId.ToString());
+        temp.CorrelationId.Should().Be(correlationId);
+        temp.PatientDeviceId.Should().BeNull();
+        temp.DeviceId.Should().BeNull();
+        temp.ApsSnapshotId.Should().BeNull();
+        temp.InsulinContext!.PatientInsulinId.Should().Be(Guid.Empty);
+        temp.InsulinContext.InsulinName.Should().Be("Fiasp");
+
+        var injection = fixture.PublishedBasalInjections.Should().ContainSingle().Subject;
+        injection.Id.Should().NotBe(injectionId);
+        injection.LegacyId.Should().Be(injectionId.ToString());
+        injection.CorrelationId.Should().Be(correlationId);
+        injection.PatientDeviceId.Should().BeNull();
+        injection.InsulinContext!.PatientInsulinId.Should().Be(Guid.Empty);
+        injection.InsulinContext.InsulinName.Should().Be("Tresiba");
+    }
+
+    /// <summary>
+    /// A tenant whose connector already imported other types has no stored temp basal or basal
+    /// injection, so its next sync asks the remote for those from its beginning, not from a
+    /// catch-up window set by the types it already holds.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenOtherTypesHaveResumeState_ReadsTheNewTypesFromTheRemotesBeginning()
+    {
+        var latest = new DateTime(2026, 5, 30, 0, 0, 0, DateTimeKind.Utc);
+        var handler = new RemoteFakeHandler();
+        var fixture = new ServiceFixture(
+            handler,
+            latestByType: new Dictionary<SyncDataType, DateTime>
+            {
+                [SyncDataType.Boluses] = latest,
+                [SyncDataType.CarbIntake] = latest,
+            });
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest
+            {
+                DataTypes = [SyncDataType.Boluses, SyncDataType.TempBasals, SyncDataType.BasalInjections],
+            },
+            fixture.Config, CancellationToken.None);
+
+        handler.CrawlOf(NocturneRemoteConstants.Boluses).Should().Contain($"from={latest.AddMinutes(-5):o}");
+        handler.CrawlOf(NocturneRemoteConstants.TempBasals).Should().NotContain("from=");
+        handler.CrawlOf(NocturneRemoteConstants.BasalInjections).Should().NotContain("from=");
+    }
+
+    /// <summary>
+    /// Once a type holds records it resumes from its own newest one, and a repeated sync keys the
+    /// same remote record the same way, so the publish replaces it rather than adding another.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_ASecondSyncOfTheSameRemoteRecordKeysItAsTheFirstDid()
+    {
+        var remoteId = Guid.CreateVersion7();
+        var stored = new DateTime(2026, 1, 3, 9, 0, 0, DateTimeKind.Utc);
+        string Page() => $$$"""
+            {"data":[{"id":"{{{remoteId}}}","startTimestamp":"2026-01-03T09:00:00Z","timestamp":"2026-01-03T09:00:00Z","rate":0.8}],
+             "pagination":{"limit":2,"offset":0,"total":1}}
+            """;
+        var handler = new RemoteFakeHandler().ServeComputed(
+            NocturneRemoteConstants.TempBasals, _ => RemoteFakeHandler.Json(Page()));
+        var fixture = new ServiceFixture(handler);
+        var request = new SyncRequest { DataTypes = [SyncDataType.TempBasals] };
+
+        await fixture.Service.SyncDataAsync(request, fixture.Config, CancellationToken.None);
+        var secondFixture = new ServiceFixture(
+            handler, latestByType: new Dictionary<SyncDataType, DateTime> { [SyncDataType.TempBasals] = stored });
+        await secondFixture.Service.SyncDataAsync(request, secondFixture.Config, CancellationToken.None);
+
+        var first = fixture.PublishedTempBasals.Should().ContainSingle().Subject;
+        var second = secondFixture.PublishedTempBasals.Should().ContainSingle().Subject;
+        second.LegacyId.Should().Be(first.LegacyId).And.Be(remoteId.ToString());
+        handler.LastCrawlOf(NocturneRemoteConstants.TempBasals).Should().Contain($"from={stored.AddMinutes(-5):o}");
+    }
+
+    /// <summary>
+    /// Every type the connector supports declares how it resumes, so a type added to the
+    /// registration without that choice fails here, and none is declared twice.
+    /// </summary>
+    [Fact]
+    public void EverySupportedTypeDeclaresExactlyOneWayToResume()
+    {
+        var supported = typeof(NocturneRemoteConnectorConfiguration)
+            .GetCustomAttributes(typeof(ConnectorRegistrationAttribute), false)
+            .Cast<ConnectorRegistrationAttribute>().Single().SupportedDataTypes;
+
+        var declared = NocturneRemoteConnectorService.WatermarkResumed
+            .Concat(NocturneRemoteConnectorService.CrawlStateResumed)
+            .Concat(NocturneRemoteConnectorService.ReadWhole)
+            .ToList();
+
+        declared.Should().BeEquivalentTo(supported, o => o.WithoutStrictOrdering(),
+            "each supported type is in exactly one set and no set names an unsupported type");
     }
 
     /// <summary>
@@ -1653,6 +1792,8 @@ public class NocturneRemoteConnectorServiceCrawlTests
         internal NocturneRemoteConnectorConfiguration Config { get; }
         internal List<SensorGlucose> PublishedGlucose { get; } = [];
         internal List<Bolus> PublishedBoluses { get; } = [];
+        internal List<TempBasal> PublishedTempBasals { get; } = [];
+        internal List<BasalInjection> PublishedBasalInjections { get; } = [];
         internal List<ProfileActivation> PublishedActivations { get; } = [];
         internal List<DeviceStatus> PublishedStatuses { get; } = [];
         internal List<Activity> PublishedActivities { get; } = [];
@@ -1764,6 +1905,20 @@ public class NocturneRemoteConnectorServiceCrawlTests
                     It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .Callback<IEnumerable<Bolus>, string, WriteOrigin, CancellationToken>(
                     (batch, _, _, _) => PublishedBoluses.AddRange(batch))
+                .ReturnsAsync(true);
+            treatments
+                .Setup(p => p.PublishTempBasalsAsync(
+                    It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(),
+                    It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>()))
+                .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken, IReadOnlySet<string>?>(
+                    (batch, _, _, _, _) => PublishedTempBasals.AddRange(batch))
+                .ReturnsAsync(true);
+            treatments
+                .Setup(p => p.PublishBasalInjectionsAsync(
+                    It.IsAny<IEnumerable<BasalInjection>>(), It.IsAny<string>(),
+                    It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                .Callback<IEnumerable<BasalInjection>, string, WriteOrigin, CancellationToken>(
+                    (batch, _, _, _) => PublishedBasalInjections.AddRange(batch))
                 .ReturnsAsync(true);
 
             var publisher = new Mock<IConnectorPublisher>();

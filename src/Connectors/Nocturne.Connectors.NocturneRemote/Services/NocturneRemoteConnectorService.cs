@@ -163,7 +163,33 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
     [
         SyncDataType.ManualBG, SyncDataType.Boluses, SyncDataType.CarbIntake,
         SyncDataType.BolusCalculations, SyncDataType.Notes, SyncDataType.DeviceEvents,
+        SyncDataType.TempBasals, SyncDataType.BasalInjections,
     ];
+
+    /// <summary>
+    ///     The types that resume from a stored watermark, each type's own
+    ///     (<see cref="PerTypeTreatments"/>) or its family's.
+    /// </summary>
+    public static IReadOnlySet<SyncDataType> WatermarkResumed { get; } = new HashSet<SyncDataType>(
+    [
+        .. PerTypeTreatments,
+        SyncDataType.Glucose, SyncDataType.StateSpans, SyncDataType.DeviceStatus, SyncDataType.Activity,
+    ]);
+
+    /// <summary>
+    ///     The types with no watermark this connector can read, which resume from the crawl state of
+    ///     their own collection.
+    /// </summary>
+    public static IReadOnlySet<SyncDataType> CrawlStateResumed { get; } = new HashSet<SyncDataType>
+    {
+        SyncDataType.HeartRate, SyncDataType.Sleep,
+    };
+
+    /// <summary>The types the remote serves whole on every run, so they resume from nothing.</summary>
+    public static IReadOnlySet<SyncDataType> ReadWhole { get; } = new HashSet<SyncDataType>
+    {
+        SyncDataType.Profiles, SyncDataType.Food,
+    };
 
     /// <summary>
     ///     Each active type's point on an open-ended run, a treatment type's its own; an explicit range
@@ -237,6 +263,8 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
                     SyncDataType.Glucose => CrawlV4Async<SensorGlucose>(type, NocturneRemoteConstants.SensorGlucose, await GlucoseFromAsync(request, type.ToString(), cancellationToken)),
                     SyncDataType.ManualBG => CrawlV4Async<BGCheck>(type, NocturneRemoteConstants.BGChecks, await TreatmentFromAsync(type)),
                     SyncDataType.Boluses => CrawlV4Async<Bolus>(type, NocturneRemoteConstants.Boluses, await TreatmentFromAsync(type)),
+                    SyncDataType.TempBasals => CrawlV4Async<TempBasal>(type, NocturneRemoteConstants.TempBasals, await TreatmentFromAsync(type)),
+                    SyncDataType.BasalInjections => CrawlV4Async<BasalInjection>(type, NocturneRemoteConstants.BasalInjections, await TreatmentFromAsync(type)),
                     SyncDataType.CarbIntake => CrawlV4Async<CarbIntake>(type, NocturneRemoteConstants.CarbIntake, await TreatmentFromAsync(type)),
                     SyncDataType.BolusCalculations => CrawlV4Async<BolusCalculation>(type, NocturneRemoteConstants.BolusCalculations, await TreatmentFromAsync(type)),
                     SyncDataType.Notes => CrawlV4Async<Note>(type, NocturneRemoteConstants.Notes, await TreatmentFromAsync(type)),
