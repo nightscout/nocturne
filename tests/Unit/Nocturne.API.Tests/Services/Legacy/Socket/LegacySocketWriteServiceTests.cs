@@ -119,7 +119,7 @@ public class LegacySocketWriteServiceTests
         var answer = await Handle(LegacySocketEvent.DbUpdate, """{"collection":"food","_id":"none","data":{"name":"x"}}""");
 
         answer.ToJsonString().Should().Be("""{"result":"success"}""");
-        _food.Replaced.Should().BeEmpty();
+        _food.Changed.Should().BeEmpty();
     }
 
     [Fact]
@@ -131,8 +131,8 @@ public class LegacySocketWriteServiceTests
             LegacySocketEvent.DbUpdate, """{"collection":"food","_id":"a","data":{"name":"Rye","portion.unit":"g"}}""");
 
         answer.ToJsonString().Should().Be("""{"result":"success"}""");
-        _food.Replaced.Should().ContainSingle().Which.Should().Be(
-            ("a", """{"_id":"a","name":"Rye","portion":{"size":1,"unit":"g"}}"""));
+        _food.Changed.Should().ContainSingle().Which.Should().Be(
+            ("a", """{"name":"Rye","portion":{"size":1,"unit":"g"}}""", ""));
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public class LegacySocketWriteServiceTests
 
         answer.ToJsonString().Should().Be("""{"result":"success"}""");
         _treatments.Removed.Should().Equal("a");
-        _treatments.Replaced.Should().BeEmpty();
+        _treatments.Changed.Should().BeEmpty();
     }
 
     [Fact]
@@ -155,7 +155,7 @@ public class LegacySocketWriteServiceTests
         var answer = await Handle(LegacySocketEvent.DbUpdate, """{"collection":"food","_id":"a","data":{"name.en":"Rye"}}""");
 
         answer.ToJsonString().Should().Be("""{"result":"Unable to process update"}""");
-        _food.Replaced.Should().BeEmpty();
+        _food.Changed.Should().BeEmpty();
     }
 
     [Fact]
@@ -189,7 +189,7 @@ public class LegacySocketWriteServiceTests
             LegacySocketEvent.DbUpdateUnset, """{"collection":"food","_id":"a","data":{"notes":1,"srvModified":1}}""");
 
         answer.ToJsonString().Should().Be("""{"result":"success"}""");
-        _food.Replaced.Should().ContainSingle().Which.Should().Be(("a", """{"_id":"a","name":"Toast","srvModified":1}"""));
+        _food.Changed.Should().ContainSingle().Which.Should().Be(("a", "{}", "notes"));
     }
 
     [Fact]
@@ -226,7 +226,7 @@ public class LegacySocketWriteServiceTests
         var answer = await Handle(LegacySocketEvent.DbUpdate, """{"collection":"food","_id":"a","data":{"name":"Jam"}}""");
 
         answer.ToJsonString().Should().Be("""{"result":"Not permitted"}""");
-        _food.Replaced.Should().BeEmpty();
+        _food.Changed.Should().BeEmpty();
         _food.Asked.Should().ContainSingle().Which.Should().Match<(string? Id, string? Document, IReadOnlySet<string> Scopes)>(
             a => a.Id == "a" && a.Document == """{"_id":"a","name":"Jam"}""");
     }
@@ -268,7 +268,7 @@ public class LegacySocketWriteServiceTests
         var answer = await Handle(socketEvent, $$"""{"collection":"food","_id":"a","data":{{data}}}""");
 
         answer.ToJsonString().Should().Be("""{"result":"Unable to process update"}""");
-        _food.Replaced.Should().BeEmpty();
+        _food.Changed.Should().BeEmpty();
     }
 
     [Fact]
@@ -279,7 +279,7 @@ public class LegacySocketWriteServiceTests
         var answer = await Handle(LegacySocketEvent.DbUpdate, """{"collection":"food","_id":"a","data":{"_id":"a","name":"Jam"}}""");
 
         answer.ToJsonString().Should().Be("""{"result":"success"}""");
-        _food.Replaced.Should().ContainSingle();
+        _food.Changed.Should().ContainSingle();
     }
 
     private sealed class FakeCollection(string name) : ILegacySocketCollection
@@ -288,7 +288,7 @@ public class LegacySocketWriteServiceTests
 
         public Dictionary<string, string> Stored { get; } = [];
         public List<JsonObject> Added { get; } = [];
-        public List<(string Id, string Document)> Replaced { get; } = [];
+        public List<(string Id, string Set, string Unset)> Changed { get; } = [];
         public List<string> Removed { get; } = [];
         public Func<JsonObject, IReadOnlyList<LegacySocketStored>> Answer { get; set; } = _ => [];
         public bool ReplaceThrows { get; set; }
@@ -312,13 +312,14 @@ public class LegacySocketWriteServiceTests
             return Task.FromResult(Answer(document));
         }
 
-        public Task<bool> ReplaceAsync(string id, JsonObject document, CancellationToken cancellationToken)
+        public Task<bool> ChangeAsync(
+            string id, JsonObject set, IReadOnlyCollection<string> unset, CancellationToken cancellationToken)
         {
             if (ReplaceThrows)
                 throw new JsonException("unreadable");
             if (ReplaceRefused)
                 return Task.FromResult(false);
-            Replaced.Add((id, document.ToJsonString()));
+            Changed.Add((id, set.ToJsonString(), string.Join(',', unset)));
             return Task.FromResult(true);
         }
 

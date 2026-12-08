@@ -84,8 +84,8 @@ public class LegacySocketControllerTests
 
     [Theory]
     [InlineData("dbAdd", """{"collection":"treatments","data":{"eventType":"Note"}}""", "added")]
-    [InlineData("dbUpdate", """{"collection":"treatments","_id":"a","data":{"y":3}}""", """replaced {"_id":"a","x":1,"y":3}""")]
-    [InlineData("dbUpdateUnset", """{"collection":"treatments","_id":"a","data":{"y":1}}""", """replaced {"_id":"a","x":1}""")]
+    [InlineData("dbUpdate", """{"collection":"treatments","_id":"a","data":{"y":3}}""", """changed {"y":3} unset """)]
+    [InlineData("dbUpdateUnset", """{"collection":"treatments","_id":"a","data":{"y":1}}""", """changed {} unset y""")]
     [InlineData("dbRemove", """{"collection":"treatments","_id":"a"}""", "removed a")]
     public async Task Each_event_makes_its_own_write(string socketEvent, string message, string write)
     {
@@ -134,9 +134,10 @@ public class LegacySocketControllerTests
             return Task.FromResult<IReadOnlyList<LegacySocketStored>>([new LegacySocketStored(document, Written: true)]);
         }
 
-        public Task<bool> ReplaceAsync(string id, JsonObject document, CancellationToken cancellationToken)
+        public Task<bool> ChangeAsync(
+            string id, JsonObject set, IReadOnlyCollection<string> unset, CancellationToken cancellationToken)
         {
-            Writes.Add($"replaced {document.ToJsonString()}");
+            Writes.Add($"changed {set.ToJsonString()} unset {string.Join(',', unset)}");
             return Task.FromResult(true);
         }
 

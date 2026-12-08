@@ -49,10 +49,12 @@ public sealed class LegacySocketWriteService(
             LegacySocketEvent.DbAdd => await AddAsync(
                 collection, message.GetProperty("data"), permissions, cancellationToken),
             LegacySocketEvent.DbUpdate => await UpdateAsync(
-                collection, id!, stored => LegacySocketUpdate.Set(stored, Object(message.GetProperty("data"))),
+                collection, id!, Object(message.GetProperty("data")).Select(field => field.Key).ToList(),
+                stored => LegacySocketUpdate.Set(stored, Object(message.GetProperty("data"))),
                 permissions, cancellationToken),
             LegacySocketEvent.DbUpdateUnset => await UpdateAsync(
-                collection, id!, stored => Unset(stored, message.GetProperty("data")), permissions, cancellationToken),
+                collection, id!, message.GetProperty("data").EnumerateObject().Select(field => field.Name).ToList(),
+                stored => Unset(stored, message.GetProperty("data")), permissions, cancellationToken),
             _ => await RemoveAsync(collection, id!, permissions, cancellationToken),
         };
     }
@@ -96,13 +98,16 @@ public sealed class LegacySocketWriteService(
     }
 
     /// <summary>
-    /// Changes the stored document <paramref name="id"/> names and saves it whole, or deletes it as the
-    /// user when the change marks it <c>isValid: false</c>, which is how AAPS deletes. Answers success
-    /// when nothing is stored under the id, as upstream's update by a filter that matches nothing does.
+    /// Changes the fields <paramref name="paths"/> name on the stored document <paramref name="id"/> names,
+    /// or deletes it as the user when the change marks it <c>isValid: false</c>, which is how AAPS
+    /// deletes. <paramref name="change"/> is checked against the document as v1 serves it; the stored
+    /// record then changes in the named fields alone. Answers success when nothing is stored under the
+    /// id, as upstream's update by a filter that matches nothing does.
     /// </summary>
     private async Task<JsonNode> UpdateAsync(
         ILegacySocketCollection collection,
         string id,
+        IReadOnlyList<string> paths,
         Func<JsonObject, bool> change,
         LegacySocketPermissions permissions,
         CancellationToken cancellationToken)
@@ -122,8 +127,12 @@ public sealed class LegacySocketWriteService(
         {
             if (removes)
                 await collection.RemoveAsync(id, cancellationToken);
-            else if (!await collection.ReplaceAsync(id, stored, cancellationToken))
-                return Result(UnableToUpdate);
+            else
+            {
+                var (set, unset) = LegacySocketUpdate.NamedBy(stored, paths);
+                if (!await collection.ChangeAsync(id, set, unset, cancellationToken))
+                    return Result(UnableToUpdate);
+            }
         }
         catch (JsonException ex)
         {

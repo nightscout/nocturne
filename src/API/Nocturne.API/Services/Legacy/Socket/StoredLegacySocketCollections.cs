@@ -17,7 +17,14 @@ public sealed class EntrySocketCollection(IEntryService entries, IDocumentProces
 {
     public override string Name => "entries";
 
-    protected override Entry Read(JsonObject document) => processing.ProcessEntry(base.Read(document));
+    protected override Entry Prepare(Entry record) => processing.ProcessEntry(record);
+
+    protected override void Retime(Entry record)
+    {
+        record.DateMills = record.DateMills;
+        record.DateString = record.DateString;
+        record.Mills = 0;
+    }
 
     protected override Task<Entry?> GetAsync(string id, CancellationToken cancellationToken) =>
         entries.GetEntryByIdAsync(id, cancellationToken);
@@ -39,11 +46,10 @@ public sealed class FoodSocketCollection(IFoodService foods) : LegacySocketColle
 {
     public override string Name => "food";
 
-    protected override Food Read(JsonObject document)
+    protected override Food Prepare(Food record)
     {
-        var food = base.Read(document);
-        food.ApplyUnitAndGiDefaults();
-        return food;
+        record.ApplyUnitAndGiDefaults();
+        return record;
     }
 
     protected override Task<Food?> GetAsync(string id, CancellationToken cancellationToken) =>

@@ -42,7 +42,11 @@ public class TreatmentSocketCollectionTests
             });
         _treatments
             .Setup(t => t.UpdateTreatmentAsync(It.IsAny<string>(), It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, Treatment moved, CancellationToken _) => moved);
+            .ReturnsAsync((string _, Treatment moved, CancellationToken _) =>
+            {
+                _saved = moved;
+                return moved;
+            });
 
         _collection = new TreatmentSocketCollection(
             _treatments.Object,
@@ -391,13 +395,125 @@ public class TreatmentSocketCollectionTests
         _created.Should().HaveCount(stores ? 1 : 0);
     }
 
+    private Treatment? _saved;
+
+    private async Task<bool> Change(Treatment stored, string set = "{}", params string[] unset)
+    {
+        _treatments
+            .Setup(t => t.GetTreatmentByIdAsync(stored.Id!, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored);
+
+        return await _collection.ChangeAsync(
+            stored.Id!, JsonNode.Parse(set)!.AsObject(), unset, CancellationToken.None);
+    }
+
+    private static Treatment PreBolusCarbHalf() => new()
+    {
+        Id = StoredId,
+        LegacyId = "legacy-carb",
+        RecordId = Guid.Parse("0197f3a0-0000-7000-8000-000000000001"),
+        PreBolusMealId = "meal-1",
+        Mills = T0,
+        UtcOffset = 0,
+        EventType = "Carb Correction",
+        Carbs = 20,
+        Notes = "before",
+    };
+
+    private static Treatment DerivedDurationTempBasal() => new()
+    {
+        Id = StoredId,
+        LegacyId = "legacy-temp",
+        RecordId = Guid.Parse("0197f3a0-0000-7000-8000-000000000002"),
+        DeliveredRate = 1.5,
+        Mills = T0,
+        UtcOffset = 0,
+        EventType = "Temp Basal",
+        Insulin = 1,
+        Rate = 2,
+        Notes = "before",
+    };
+
+    public static TheoryData<string> StoredRecords() => new() { nameof(PreBolusCarbHalf), nameof(DerivedDurationTempBasal) };
+
+    private static Treatment StoredNamed(string factory) =>
+        factory == nameof(PreBolusCarbHalf) ? PreBolusCarbHalf() : DerivedDurationTempBasal();
+
+    [Theory]
+    [MemberData(nameof(StoredRecords))]
+    public async Task A_dbUpdate_changes_only_the_fields_it_names(string factory)
+    {
+        var stored = StoredNamed(factory);
+        var before = stored.ShallowCopy();
+
+        (await Change(stored, """{"notes":"after"}""")).Should().BeTrue();
+
+        _saved.Should().BeEquivalentTo(before, options => options.Excluding(t => t.Notes));
+        _saved!.Notes.Should().Be("after");
+    }
+
+    [Theory]
+    [MemberData(nameof(StoredRecords))]
+    public async Task A_dbUpdateUnset_changes_only_the_fields_it_names(string factory)
+    {
+        var stored = StoredNamed(factory);
+        var before = stored.ShallowCopy();
+
+        (await Change(stored, "{}", "notes")).Should().BeTrue();
+
+        _saved.Should().BeEquivalentTo(before, options => options.Excluding(t => t.Notes));
+        _saved!.Notes.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_dbUpdate_that_names_the_time_moves_the_record()
+    {
+        var stored = PreBolusCarbHalf();
+
+        await Change(stored, """{"created_at":"2026-12-03T05:00:00.000Z"}""");
+
+        _saved!.Mills.Should().Be(T0 + 3_600_000);
+        _saved.PreBolusMealId.Should().Be("meal-1");
+    }
+
+    [Fact]
+    public async Task A_dbUpdate_of_insulin_or_rate_alone_leaves_a_derived_duration_following_them()
+    {
+        var stored = DerivedDurationTempBasal();
+        await Change(stored, """{"insulin":2}""");
+        (_saved!.HasSetDuration, _saved.Duration).Should().Be((false, 60.0));
+
+        stored = DerivedDurationTempBasal();
+        await Change(stored, """{"rate":4}""");
+        (_saved!.HasSetDuration, _saved.Duration).Should().Be((false, 15.0));
+    }
+
+    [Fact]
+    public async Task A_dbUpdate_that_names_duration_sets_one_and_an_unset_of_it_derives_it_again()
+    {
+        var stored = DerivedDurationTempBasal();
+        await Change(stored, """{"duration":45}""");
+        (_saved!.HasSetDuration, _saved.Duration).Should().Be((true, 45.0));
+
+        await Change(_saved, "{}", "duration");
+        (_saved!.HasSetDuration, _saved.Duration).Should().Be((false, 30.0));
+    }
+
+    [Fact]
+    public async Task An_unset_removes_a_field_the_record_keeps_in_its_additional_properties()
+    {
+        var stored = PreBolusCarbHalf();
+        stored.AdditionalProperties = new() { ["custom"] = "x", ["kept"] = "y" };
+
+        await Change(stored, """{"other":1}""", "custom");
+
+        _saved!.AdditionalProperties!.Keys.Should().BeEquivalentTo("kept", "other");
+    }
+
     [Fact]
     public async Task An_update_saves_the_record_under_the_id_it_names()
     {
-        var replaced = await _collection.ReplaceAsync(
-            StoredId,
-            JsonNode.Parse($$"""{"_id":"{{SentId}}","created_at":"{{At}}","eventType":"Note"}""")!.AsObject(),
-            CancellationToken.None);
+        var replaced = await Change(Stored(StoredId, T0, "Note"), $$"""{"_id":"{{SentId}}","created_at":"{{At}}"}""");
 
         replaced.Should().BeTrue();
         _treatments.Verify(t => t.UpdateTreatmentAsync(
@@ -411,8 +527,7 @@ public class TreatmentSocketCollectionTests
             .Setup(t => t.UpdateTreatmentAsync(It.IsAny<string>(), It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TreatmentRefusedException("refused", new InvalidOperationException()));
 
-        var replaced = await _collection.ReplaceAsync(
-            "s", JsonNode.Parse($$"""{"created_at":"{{At}}","eventType":"Note"}""")!.AsObject(), CancellationToken.None);
+        var replaced = await Change(Stored("s", T0, "Note"), $$"""{"created_at":"{{At}}"}""");
 
         replaced.Should().BeFalse();
     }

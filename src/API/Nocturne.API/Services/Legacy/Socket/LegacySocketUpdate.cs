@@ -56,6 +56,29 @@ public static class LegacySocketUpdate
         return true;
     }
 
+    /// <summary>
+    /// The top-level fields the update of <paramref name="paths"/> named, as <paramref name="updated"/>
+    /// now holds them: the fields to set, whole, and the names it no longer holds. A dotted path names the
+    /// top-level field it runs through.
+    /// </summary>
+    public static (JsonObject Set, IReadOnlyList<string> Unset) NamedBy(JsonObject updated, IEnumerable<string> paths)
+    {
+        var set = new JsonObject();
+        var unset = new List<string>();
+        foreach (var name in paths.Select(path => path.Split('.')[0]).Distinct(StringComparer.Ordinal))
+        {
+            if (ServerFields.Contains(name))
+                continue;
+
+            if (updated.TryGetPropertyValue(name, out var value))
+                set[name] = value?.DeepClone();
+            else
+                unset.Add(name);
+        }
+
+        return (set, unset);
+    }
+
     private const string IdField = "_id";
 
     private static bool NamesId(string path) => path == IdField || path.StartsWith(IdField + ".", StringComparison.Ordinal);

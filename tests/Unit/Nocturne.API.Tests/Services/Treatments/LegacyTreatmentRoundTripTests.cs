@@ -395,13 +395,14 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     }
 
     [Fact]
-    public void AMergedPatch_LeavesAComputedDurationWhole()
+    public void AMergedPatch_LeavesADurationItDoesNotNameAsStored()
     {
         var stored = new Treatment { EventType = "Temp Basal", Mills = 1700000000000, Duration = 4.962561716636022 };
 
         TreatmentService.ApplyJsonPatch(stored, JsonDocument.Parse("""{"notes":"walk"}""").RootElement);
 
-        stored.Duration.Should().Be(5);
+        stored.Duration.Should().Be(4.962561716636022);
+        stored.DurationOnWire.Should().Be(5);
     }
 
     [Fact]

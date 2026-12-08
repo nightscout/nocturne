@@ -93,6 +93,93 @@ public class StoredLegacySocketCollectionsTests
     }
 
     [Fact]
+    public async Task An_entry_update_changes_only_the_fields_it_names()
+    {
+        Entry Stored() => new()
+        {
+            Id = "e1",
+            Mills = 1780000000000,
+            Type = "sgv",
+            Sgv = 120,
+            Mgdl = 120,
+            Direction = "Flat",
+            CreatedAtIsStored = true,
+            UtcOffset = 0,
+        };
+        var stored = Stored();
+        var before = Stored();
+        var entries = new Mock<IEntryService>();
+        Entry? saved = null;
+        entries.Setup(e => e.GetEntryByIdAsync("e1", It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        entries
+            .Setup(e => e.UpdateEntryAsync("e1", It.IsAny<Entry>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, Entry record, CancellationToken _) => saved = record)
+            .ReturnsAsync((string _, Entry record, CancellationToken _) => record);
+        var collection = new EntrySocketCollection(
+            entries.Object,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance));
+
+        (await collection.ChangeAsync(
+            "e1", JsonNode.Parse("""{"direction":"FortyFiveUp"}""")!.AsObject(), [], CancellationToken.None)).Should().BeTrue();
+
+        saved.Should().BeEquivalentTo(before, options => options.Excluding(e => e.Direction).Excluding(e => e.DirectionEnum).Excluding(e => e.CreatedAt));
+        saved!.Direction.Should().Be("FortyFiveUp");
+    }
+
+    [Fact]
+    public async Task An_entry_update_that_names_the_date_moves_the_reading()
+    {
+        var stored = new Entry { Id = "e1", Mills = 1780000000000, Type = "sgv", Sgv = 120, Mgdl = 120 };
+        var entries = new Mock<IEntryService>();
+        Entry? saved = null;
+        entries.Setup(e => e.GetEntryByIdAsync("e1", It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        entries
+            .Setup(e => e.UpdateEntryAsync("e1", It.IsAny<Entry>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, Entry record, CancellationToken _) => saved = record)
+            .ReturnsAsync((string _, Entry record, CancellationToken _) => record);
+        var collection = new EntrySocketCollection(
+            entries.Object,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance));
+
+        await collection.ChangeAsync(
+            "e1", JsonNode.Parse("""{"date":1780003600000}""")!.AsObject(), [], CancellationToken.None);
+
+        saved!.Mills.Should().Be(1780003600000);
+    }
+
+    [Fact]
+    public async Task An_update_of_a_document_that_is_no_longer_stored_has_nothing_to_change()
+    {
+        var foods = new Mock<IFoodService>();
+
+        (await new FoodSocketCollection(foods.Object).ChangeAsync(
+            "gone", JsonNode.Parse("""{"name":"Rye"}""")!.AsObject(), [], CancellationToken.None)).Should().BeTrue();
+
+        foods.Verify(
+            f => f.UpdateFoodAsync(It.IsAny<string>(), It.IsAny<Food>(), It.IsAny<FoodWriteMode>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task A_food_update_changes_only_the_fields_it_names_and_an_unset_removes_the_ones_it_names()
+    {
+        var stored = new Food { Id = "f1", Name = "Toast", Carbs = 15, Portion = 1, Unit = "g", Gi = 2, Category = "bread" };
+        var foods = new Mock<IFoodService>();
+        Food? saved = null;
+        foods.Setup(f => f.GetFoodByIdAsync("f1", It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        foods
+            .Setup(f => f.UpdateFoodAsync("f1", It.IsAny<Food>(), FoodWriteMode.Legacy, It.IsAny<CancellationToken>()))
+            .Callback((string _, Food record, FoodWriteMode _, CancellationToken _) => saved = record)
+            .ReturnsAsync((string _, Food record, FoodWriteMode _, CancellationToken _) => record);
+
+        await new FoodSocketCollection(foods.Object).ChangeAsync(
+            "f1", JsonNode.Parse("""{"name":"Rye"}""")!.AsObject(), ["category"], CancellationToken.None);
+
+        saved!.Should().BeEquivalentTo(
+            new Food { Id = "f1", Name = "Rye", Carbs = 15, Portion = 1, Unit = "g", Gi = 2, Category = null });
+    }
+
+    [Fact]
     public async Task An_activity_id_that_names_nothing_finds_nothing()
     {
         var activities = new Mock<IActivityService>();
