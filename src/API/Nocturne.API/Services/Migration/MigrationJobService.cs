@@ -9,6 +9,7 @@ using Nocturne.API.Helpers;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
 using NightscoutAddress = Nocturne.Connectors.Nightscout.Services.NightscoutAddress;
+using NightscoutProfileHistory = Nocturne.Connectors.Nightscout.Services.NightscoutProfileHistory;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using AuthRole = Nocturne.Core.Models.Authorization.Role;
@@ -2292,18 +2293,30 @@ internal class MigrationJob
         var totalFailed = 0L;
         var tally = new DecompositionTally();
 
-        System.Text.Json.JsonElement[] documents;
-        try
-        {
-            documents = await ReadPageFromSourceAsync<System.Text.Json.JsonElement>(
-                httpClient, "api/v1/profile.json", collectionName, ct);
-        }
-        catch (MigrationSourceException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        var history = await NightscoutProfileHistory.ReadAllAsync(
+            async (path, token) =>
+            {
+                try
+                {
+                    return await ReadPageFromSourceAsync<System.Text.Json.JsonElement>(httpClient, path, collectionName, token);
+                }
+                catch (MigrationSourceException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    return null;
+                }
+            },
+            doc => StringProperty(doc, "_id"),
+            doc => StringProperty(doc, "startDate"),
+            ct);
+
+        if (history is null)
         {
             _logger.LogInformation("Skipping profile migration: the source has no profile endpoint");
             RecordCollectionSkipped(collectionName, NoProfileEndpointMessage);
             return;
         }
+
+        var documents = history.ToArray();
         var (profiles, newlyFailed) = ParseDocuments<Profile>(documents, collectionName, 1, []);
         totalFailed += newlyFailed;
 
@@ -2342,6 +2355,13 @@ internal class MigrationJob
         _logger.LogInformation(
             "Migrated {Count} profiles via API, skipped {Deleted} deleted records", totalMigrated, tally.RecordsSkippedDeleted);
     }
+
+    private static string? StringProperty(System.Text.Json.JsonElement document, string name) =>
+        document.ValueKind == System.Text.Json.JsonValueKind.Object
+        && document.TryGetProperty(name, out var value)
+        && value.ValueKind == System.Text.Json.JsonValueKind.String
+            ? value.GetString()
+            : null;
 
     private async Task MigrateFoodViaApiAsync(
         HttpClient httpClient,
