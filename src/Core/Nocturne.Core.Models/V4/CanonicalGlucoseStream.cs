@@ -14,8 +14,9 @@ namespace Nocturne.Core.Models.V4;
 /// beats every stream with none; among streams that both have, or both lack, a usable reading, the
 /// highest-priority one wins; and <b>all</b> of that stream's readings in the bucket are emitted
 /// (preserving 1-minute-cadence density), usable or not. A bucket where no stream has a usable
-/// reading goes to the highest-priority stream, so an error episode is still shown, marked. No data is discarded at rest: the outcome is stored on each
-/// reading as <c>is_secondary_stream</c>, which canonical reads filter on.
+/// reading goes to the highest-priority stream, so an error episode is still shown, marked. No data
+/// is discarded at rest: the outcome is stored on each reading as <c>is_secondary_stream</c>, which
+/// canonical reads filter on.
 /// </para>
 /// <para>
 /// Ephemeral sources (<see cref="DataSources.IsEphemeral"/>) compete only within their own source:
