@@ -226,7 +226,7 @@ public sealed class AlarmReraiseMoveJobTests(AlarmReraiseMoveJobTests.Database d
     }
 
     [Fact]
-    public async Task A_profile_that_differs_from_its_preset_only_in_escalation_moves_its_interval_without_steps()
+    public async Task A_profile_that_differs_from_a_dialog_repeat_only_in_escalation_moves_its_interval_without_steps()
     {
         var t = await SeedTenantAsync();
         await RuleAsync(t, "High", Above, AlertRuleSeverity.Warning);
@@ -282,7 +282,7 @@ public sealed class AlarmReraiseMoveJobTests(AlarmReraiseMoveJobTests.Database d
     {
         var t = await SeedTenantAsync();
         await RuleAsync(t, "Urgent low", Below, AlertRuleSeverity.Critical);
-        await StoreAsync(t, Profile("UrgentLow", interval: 10, enabled: false));
+        await StoreAsync(t, Profile("UrgentLow", interval: 12, enabled: false));
 
         await RunAsync(t);
 
@@ -302,7 +302,7 @@ public sealed class AlarmReraiseMoveJobTests(AlarmReraiseMoveJobTests.Database d
         await RuleAsync(t, "Low", Below, AlertRuleSeverity.Warning);
         await RuleAsync(t, "High", Above, AlertRuleSeverity.Warning);
         await RuleAsync(t, "Urgent high", Above, AlertRuleSeverity.Critical);
-        await StoreAsync(t, Profile(alarmType, interval: 10));
+        await StoreAsync(t, Profile(alarmType, interval: 12));
 
         await RunAsync(t);
 
@@ -369,7 +369,7 @@ public sealed class AlarmReraiseMoveJobTests(AlarmReraiseMoveJobTests.Database d
     {
         var t = await SeedTenantAsync();
         var rule = await RuleAsync(t, "Urgent low", Below, AlertRuleSeverity.Critical);
-        await StoreAsync(t, Profile("UrgentLow", interval: 10));
+        await StoreAsync(t, Profile("UrgentLow", interval: 12));
         await RunAsync(t);
         var moved = await t.Alerts.GetRuleAsync(rule, CancellationToken.None);
         var stored = await StoredProfilesAsync(t);
