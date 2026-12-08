@@ -289,6 +289,11 @@
             connection sends glucose or device status all the time. It is
             possible that it stopped.
           </p>
+        {:else if connection.direction === ConnectionDirection.Fetches && connection.status === ConnectionStatus.Stopped}
+          <p class="text-sm text-muted-foreground">
+            The sync works, but the source sends no glucose readings. Make sure
+            that sharing is on in the app for your sensor.
+          </p>
         {:else if connection.direction === ConnectionDirection.Sends && connection.status === ConnectionStatus.Quiet}
           <p class="text-sm text-muted-foreground">
             No record arrived in the last {activeWithinMinutes} minutes. This

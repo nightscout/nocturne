@@ -16,7 +16,8 @@ public class ConnectorHealthService(
     IConfiguration configuration,
     IDataSourceService dataSourceService,
     IConnectorConfigurationService connectorConfigService,
-    ILogger<ConnectorHealthService> logger
+    ILogger<ConnectorHealthService> logger,
+    TimeProvider timeProvider
 ) : IConnectorHealthService
 {
     private record ConnectorDefinition(
@@ -152,8 +153,16 @@ public class ConnectorHealthService(
         // Consider a connector as having synced if it has a recorded successful sync
         // OR if it has data in the database (legacy connectors that synced before health tracking)
         var hasEverSynced = healthState?.LastSuccessfulSync != null || dbStats.TotalItems > 0;
-        var isHealthy = healthState?.IsHealthy ?? false;
-        var hasError = healthState != null && !healthState.IsHealthy && healthState.LastErrorAt != null;
+        // A stall is recorded unhealthy with its error time equal to the sync that found it, so only
+        // an error after the last successful sync is a failed sync.
+        var lastSyncFailed = healthState is { IsHealthy: false, LastErrorAt: { } errorAt }
+            && (healthState.LastSuccessfulSync is not { } synced || errorAt > synced);
+        var isStalled = dbConfig != null
+            && ConnectorDataStall.IsStalled(
+                ConnectorMetadataService.GetRegistrationByConnectorId(connector.Id),
+                dbStats.LastEntryTime,
+                dbConfig.LastModified,
+                timeProvider.GetUtcNow().UtcDateTime);
 
         string state;
         bool healthy;
@@ -163,7 +172,7 @@ public class ConnectorHealthService(
             state = "Not Configured";
             healthy = false;
         }
-        else if (hasError)
+        else if (lastSyncFailed)
         {
             state = "Error";
             healthy = false;
@@ -172,6 +181,11 @@ public class ConnectorHealthService(
         {
             // Enabled but never successfully synced — waiting for first sync
             state = "Configured";
+            healthy = false;
+        }
+        else if (isStalled)
+        {
+            state = "Stalled";
             healthy = false;
         }
         else

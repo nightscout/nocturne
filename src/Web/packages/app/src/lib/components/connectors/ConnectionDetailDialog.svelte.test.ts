@@ -218,6 +218,14 @@ describe("ConnectionDetailDialog", () => {
     expect(page.getByRole("button", { name: "Sync now" }).elements()).toHaveLength(0);
   });
 
+  it("says a stopped connector syncs but brings no readings", async () => {
+    renderDialog({ ...dexcom, status: ConnectionStatus.Stopped }, SETTINGS);
+
+    await expect
+      .element(page.getByText("The sync works, but the source sends no glucose readings.", { exact: false }))
+      .toBeVisible();
+  });
+
   it("names the time zone a connector read its source in, and where it came from", async () => {
     renderDialog(
       { ...dexcom, timeZone: { id: "America/Denver", source: ConnectorTimeZoneSource.TenantZone } },

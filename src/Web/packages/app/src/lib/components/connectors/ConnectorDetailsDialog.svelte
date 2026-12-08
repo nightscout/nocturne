@@ -27,6 +27,7 @@
   import CheckCircle from "@lucide/svelte/icons/circle-check-big";
   import WifiOff from "@lucide/svelte/icons/wifi-off";
   import AlertCircle from "@lucide/svelte/icons/circle-alert";
+  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Download from "@lucide/svelte/icons/download";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Database from "@lucide/svelte/icons/database";
@@ -205,6 +206,11 @@
               <CheckCircle class="h-3 w-3 mr-1" />
               Healthy
             </Badge>
+          {:else if selectedConnector.state === ConnectorState.Stalled}
+            <Badge variant="warning">
+              <TriangleAlert class="h-3 w-3 mr-1" />
+              No new readings
+            </Badge>
           {:else if selectedConnector.state === ConnectorState.Disabled}
             <Badge variant="secondary">
               <WifiOff class="h-3 w-3 mr-1" />
@@ -257,6 +263,18 @@
               This connector is not currently enabled, but historical data from
               previous syncs is still stored. Enable the connector in your
               server configuration to resume syncing, or delete the data below.
+            </p>
+          </div>
+        {:else if selectedConnector.state === ConnectorState.Stalled}
+          <div class="rounded-lg border border-warning/30 bg-warning/10 p-4">
+            <div class="flex items-center gap-2 text-warning">
+              <TriangleAlert class="h-5 w-5" />
+              <span class="font-medium">No new readings</span>
+            </div>
+            <p class="text-sm text-muted-foreground mt-1">
+              The sync works, but the source sends no glucose readings. Make
+              sure that sharing is on in the app for your sensor, then sync
+              again. Nocturne gets the readings that the source still keeps.
             </p>
           </div>
         {:else if selectedConnector.state === ConnectorState.Offline}
@@ -400,7 +418,7 @@
           </div>
         {/if}
 
-        {#if canSync && (selectedConnector.isHealthy || selectedConnector.state === ConnectorState.Configured) && selectedConnector.state !== ConnectorState.Offline && (selectedConnectorCapabilities?.supportsManualSync ?? true)}
+        {#if canSync && (selectedConnector.isHealthy || selectedConnector.state === ConnectorState.Configured || selectedConnector.state === ConnectorState.Stalled) && selectedConnector.state !== ConnectorState.Offline && (selectedConnectorCapabilities?.supportsManualSync ?? true)}
           <Separator />
 
           <div class="@container space-y-3">
