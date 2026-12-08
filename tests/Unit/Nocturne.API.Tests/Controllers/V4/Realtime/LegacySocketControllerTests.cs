@@ -124,6 +124,8 @@ public class LegacySocketControllerTests
 
         public string Name => LegacySocketConditions.Treatments;
 
+        public string WireName(string key) => key;
+
         public Task<JsonObject?> FindAsync(string id, CancellationToken cancellationToken) =>
             Task.FromResult(JsonNode.Parse($$"""{"_id":"{{id}}","x":1,"y":2}""")?.AsObject());
 

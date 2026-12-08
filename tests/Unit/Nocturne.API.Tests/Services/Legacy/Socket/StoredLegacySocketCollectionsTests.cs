@@ -1,5 +1,7 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Health;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Legacy.Socket;
@@ -304,6 +306,73 @@ public class StoredLegacySocketCollectionsTests
         Scope.GlucoseReadWrite, Scope.TreatmentsReadWrite, Scope.DevicesReadWrite, Scope.TherapyReadWrite,
         Scope.FoodReadWrite, Scope.AlertsReadWrite, Scope.SharingReadWrite,
     ]);
+
+    private static readonly IReadOnlySet<string> SleepOnly = Scope.Normalize([Scope.HeartRateReadWrite]);
+
+    private static async Task<(string Answer, Func<Activity?> Saved)> ActivityUpdate(
+        LegacySocketEvent socketEvent, string data, IReadOnlySet<string> scopes, Activity stored)
+    {
+        var activities = new Mock<IActivityService>();
+        activities
+            .Setup(a => a.GetStoredActivitiesAsync("a", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([stored]);
+        Activity? saved = null;
+        activities
+            .Setup(a => a.UpdateActivityAsync("a", It.IsAny<Activity>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, Activity record, CancellationToken _) => saved = record)
+            .ReturnsAsync((string _, Activity record, CancellationToken _) => record);
+        var decomposer = new Mock<IActivityDecomposer>();
+        decomposer
+            .Setup(d => d.RequiredWriteScope(It.IsAny<Activity>()))
+            .Returns((Activity activity) => activity.Type == "heartrate" ? Scope.HeartRateReadWrite : Scope.TreatmentsReadWrite);
+        var service = new LegacySocketWriteService(
+            [new ActivitySocketCollection(activities.Object, decomposer.Object)],
+            new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
+
+        var answer = await service.HandleAsync(
+            socketEvent,
+            JsonDocument.Parse($$"""{"collection":"activity","_id":"a","data":{{data}}}""").RootElement,
+            authorized: true,
+            new LegacySocketPermissions(Read: true, Write: true, WriteTreatment: true) { WriteScopes = scopes },
+            CancellationToken.None);
+        return (answer.ToJsonString(), () => saved);
+    }
+
+    [Theory]
+    [InlineData("""{"TYPE":"exercise","type":"heartrate"}""", "success", "heartrate")]
+    [InlineData("""{"type":"heartrate","TYPE":"exercise"}""", "Not permitted", null)]
+    public async Task A_dbUpdate_with_two_keys_for_one_field_is_judged_by_the_value_that_is_stored(
+        string data, string result, string? type)
+    {
+        var (answer, saved) = await ActivityUpdate(
+            LegacySocketEvent.DbUpdate, data, SleepOnly, new Activity { Id = "a", Type = "heartrate" });
+
+        answer.Should().Be($$"""{"result":"{{result}}"}""");
+        saved()?.Type.Should().Be(type);
+    }
+
+    [Fact]
+    public async Task A_dbUpdateUnset_of_a_key_in_another_case_is_judged_by_the_record_it_leaves()
+    {
+        var (answer, saved) = await ActivityUpdate(
+            LegacySocketEvent.DbUpdateUnset, """{"TYPE":1}""", SleepOnly, new Activity { Id = "a", Type = "heartrate" });
+
+        answer.Should().Be("""{"result":"Not permitted"}""");
+        saved().Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("additionalProperties")]
+    [InlineData("AdditionalProperties")]
+    public async Task A_dbUpdateUnset_of_the_extension_data_property_leaves_the_fields_stored_in_it(string name)
+    {
+        var (answer, saved) = await ActivityUpdate(
+            LegacySocketEvent.DbUpdateUnset, $$"""{"{{name}}":1}""", WritesEverything,
+            new Activity { Id = "a", Type = "exercise", AdditionalProperties = new() { ["bpm"] = 60 } });
+
+        answer.Should().Be("""{"result":"success"}""");
+        saved()!.AdditionalProperties.Should().ContainKey("bpm");
+    }
 
     private static readonly Activity StoredHeartRate = new() { Id = "hr" };
 

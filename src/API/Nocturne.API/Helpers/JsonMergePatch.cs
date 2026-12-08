@@ -157,14 +157,14 @@ internal static class JsonMergePatch
     /// <summary>
     /// The wire name <paramref name="options"/> reads <paramref name="key"/> as for <typeparamref name="T"/>:
     /// the property's own name when the options match names without regard to case. A key the type does
-    /// not know stays as sent.
+    /// not know stays as sent. The extension data property is not a field.
     /// </summary>
     public static string WireName<T>(string key, JsonSerializerOptions options)
         where T : class
     {
         var comparison = options.PropertyNameCaseInsensitive ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         return options.GetTypeInfo(typeof(T)).Properties
-            .FirstOrDefault(property => string.Equals(property.Name, key, comparison))?.Name ?? key;
+            .FirstOrDefault(property => !property.IsExtensionData && string.Equals(property.Name, key, comparison))?.Name ?? key;
     }
 
     private static class NamedFields<T> where T : class
@@ -214,7 +214,7 @@ internal static class JsonMergePatch
 
             public void Clear(T target, string name)
             {
-                var property = options.GetTypeInfo(typeof(T)).Properties.FirstOrDefault(p => p.Name == name);
+                var property = options.GetTypeInfo(typeof(T)).Properties.FirstOrDefault(p => !p.IsExtensionData && p.Name == name);
                 if (property is null)
                 {
                     if (ExtensionData?.GetValue(target) is System.Collections.IDictionary extra)

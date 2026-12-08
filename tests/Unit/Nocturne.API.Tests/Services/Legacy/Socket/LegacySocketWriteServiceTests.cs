@@ -309,6 +309,9 @@ public class LegacySocketWriteServiceTests
     {
         public string Name => name;
 
+        public string WireName(string key) =>
+            key.Equals("isValid", StringComparison.OrdinalIgnoreCase) ? "isValid" : key;
+
         public Dictionary<string, string> Stored { get; } = [];
         public List<JsonObject> Added { get; } = [];
         public List<(string Id, string Set, string Unset)> Changed { get; } = [];

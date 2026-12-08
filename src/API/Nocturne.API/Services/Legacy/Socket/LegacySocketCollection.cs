@@ -39,6 +39,12 @@ public interface ILegacySocketCollection
     Task<IReadOnlyList<LegacySocketStored>> AddAsync(JsonObject document, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The wire name the collection's document reads <paramref name="key"/> as, which an update's keys
+    /// are resolved to before anything reads them. A key the document does not know stays as sent.
+    /// </summary>
+    string WireName(string key);
+
+    /// <summary>
     /// Sets the top-level fields <paramref name="set"/> holds and removes those <paramref name="unset"/>
     /// names on the stored document <paramref name="id"/> names. Every other field stays as stored,
     /// including state its wire form does not carry. False when the domain refused the document.
@@ -131,6 +137,8 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
     {
     }
 
+    public string WireName(string key) => JsonMergePatch.WireName<T>(key, NightscoutJsonBody.Options);
+
     public async Task<JsonObject?> FindAsync(string id, CancellationToken cancellationToken) =>
         await GetAsync(id, cancellationToken) is { } stored ? NightscoutJsonBody.ToBody(stored) : null;
 
@@ -160,17 +168,12 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
         if (await GetAsync(id, cancellationToken) is not { } record)
             return true;
 
-        var canonicalSet = new JsonObject();
-        foreach (var (key, value) in set)
-            canonicalSet[JsonMergePatch.WireName<T>(key, NightscoutJsonBody.Options)] = value?.DeepClone();
-        var canonicalUnset = unset.Select(key => JsonMergePatch.WireName<T>(key, NightscoutJsonBody.Options)).ToList();
-
-        var named = canonicalSet.Select(field => field.Key).ToList();
-        var retimed = named.Concat(canonicalUnset).Any(TimeFields.Contains);
+        var named = set.Select(field => field.Key).ToList();
+        var retimed = named.Concat(unset).Any(TimeFields.Contains);
         if (retimed)
             Retime(record);
         JsonMergePatch.ApplyInPlace(
-            record, JsonSerializer.SerializeToElement(canonicalSet), unset: canonicalUnset, options: NightscoutJsonBody.Options);
+            record, JsonSerializer.SerializeToElement(set), unset: unset, options: NightscoutJsonBody.Options);
         PrepareChange(record, named, retimed);
         SetId(record, id);
         return await UpdateAsync(id, record, cancellationToken);
