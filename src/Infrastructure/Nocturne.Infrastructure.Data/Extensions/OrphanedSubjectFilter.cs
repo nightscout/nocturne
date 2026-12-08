@@ -126,8 +126,8 @@ public static class OrphanedSubjectFilter
     /// <remarks>
     /// Each caller adds its own conditions beside this one. <see cref="WhoCannotSignIn"/> counts
     /// working identities only, because a provider that is off cannot sign anyone in, and asks who
-    /// is locked out. <c>ISubjectRepository.FindSetupOwnerCandidateAsync</c> passes every identity,
-    /// because a provider enabled again signs that identity in again, and it also refuses an
+    /// is locked out. <c>ISubjectRepository.FindSetupOwnerCandidateAsync</c> passes
+    /// <see cref="SetupCredentialFilter.SetupIdentities"/>, and it also refuses an
     /// authenticator, an unexpired session and a live login code, which this predicate does not
     /// read. <c>ISubjectRepository.CountStrandedByProviderAsync</c> reaches this through
     /// <see cref="WhoCannotSignIn"/> with the provider that goes away left out of the identities.

@@ -245,7 +245,7 @@ public class SubjectRepository : ISubjectRepository
                 && !db.TotpCredentials.Any(t => t.SubjectId == s.Id)
                 && !db.RefreshTokens.Any(t => t.SubjectId == s.Id && t.ExpiresAt > now)
                 && !liveCodes.Any(c => c.SubjectId == s.Id))
-            .WithoutSignInFactor(db, _linkRoute, db.SubjectOidcIdentities);
+            .WithoutSignInFactor(db, _linkRoute, db.SetupIdentities());
         return ToRecord(await candidates.FirstOrDefaultAsync(ct));
     }
 
@@ -1315,9 +1315,8 @@ public class SubjectRepository : ISubjectRepository
         await using var db = await Pinnable.CreateSystemPinnedAsync(tenantId, ct);
         return await db.TenantMembers.AsNoTracking()
             .Where(m => m.TenantId == tenantId)
-            .AnyAsync(m =>
-                db.PasskeyCredentials.Any(c => c.SubjectId == m.SubjectId) ||
-                db.WorkingOidcIdentities().Any(o => o.SubjectId == m.SubjectId), ct);
+            .WhoHoldSetupCredentials(db)
+            .AnyAsync(ct);
     }
 
     /// <inheritdoc/>

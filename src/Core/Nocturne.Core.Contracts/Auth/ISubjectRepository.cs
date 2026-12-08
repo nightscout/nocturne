@@ -68,8 +68,8 @@ public interface ISubjectRepository
     /// The recorded subject is then checked, because setup is first-come and the subject is about
     /// to pass to whoever runs it. It is refused unless it is active, neither a system subject nor
     /// the demo visitor, and holds none of these, which the step never writes: a passkey, a
-    /// provider link (to any provider, enabled or not, since a provider enabled again signs that
-    /// identity in again), an authenticator, an unexpired session, an unspent and unexpired
+    /// provider link (to any provider, enabled or not, as <c>SetupCredentialFilter</c> counts them),
+    /// an authenticator, an unexpired session, an unspent and unexpired
     /// recovery code from an administrator or the operator, an emailed recovery link, a recovery
     /// session or a login code handed to another browser, or a confirmed address while a recovery
     /// link can be delivered (<see cref="IAccountLinkRoute"/>). The platform-admin flag is not
@@ -342,8 +342,8 @@ public interface ISubjectRepository
     Task<int> CountStrandedByProviderAsync(Guid providerId, CancellationToken ct);
 
     /// <summary>
-    /// Whether any member of <paramref name="tenantId"/> holds a passkey or a working OIDC
-    /// identity, i.e. whether the tenant is past first-run setup.
+    /// Whether any member of <paramref name="tenantId"/> holds a passkey or an identity at any
+    /// provider (<c>SetupCredentialFilter</c>), i.e. whether the tenant is past first-run setup.
     /// </summary>
     /// <remarks>
     /// System-pinned: the auth status and the setup state are answered on public-share requests,
