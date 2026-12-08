@@ -707,6 +707,38 @@ public class ProfileDecomposerTests
         ProfileDecomposer.FromMgdl(stored, "mmol").Should().Be(mmol);
     }
 
+    [Theory]
+    [InlineData("mmoll")]
+    [InlineData(" mmol")]
+    [InlineData("mmol/L ")]
+    [InlineData("MMOL/L")]
+    public void EveryMmolSpelling_ConvertsTargetsAndSensitivityToMgdlOnWriteAndBackOnRead(string units)
+    {
+        var sens = ProfileDecomposer.ConvertSensitivityValues([new TimeValue { Time = "00:00", Value = 2.8 }], units);
+        var targets = ProfileDecomposer.MergeTargets(At(5.0), At(7.0), units);
+
+        sens[0].Value.Should().Be(50);
+        targets.Should().ContainSingle().Which.Should().Match<TargetRangeEntry>(t => t.Low == 90 && t.High == 126);
+        ProfileDecomposer.FromMgdl(sens[0].Value, units).Should().Be(2.8);
+        ProfileDecomposer.FromMgdl(targets[0].Low, units).Should().Be(5.0);
+        ProfileDecomposer.FromMgdl(targets[0].High, units).Should().Be(7.0);
+    }
+
+    [Theory]
+    [InlineData("mg/dl")]
+    [InlineData("mgdl")]
+    [InlineData(" mg/dL ")]
+    [InlineData(null)]
+    public void MgdlProfile_IsNotConvertedOrRounded(string? units)
+    {
+        var sens = ProfileDecomposer.ConvertSensitivityValues([new TimeValue { Time = "00:00", Value = 45.5 }], units);
+        var targets = ProfileDecomposer.MergeTargets(At(90), At(120), units);
+
+        sens[0].Value.Should().Be(45.5);
+        targets.Should().ContainSingle().Which.Should().Match<TargetRangeEntry>(t => t.Low == 90 && t.High == 120);
+        ProfileDecomposer.FromMgdl(sens[0].Value, units).Should().Be(45.5);
+    }
+
     private static List<TimeValue> At(params double[] values) =>
         values.Select((v, i) => new TimeValue { Time = $"{i * 6:00}:00", Value = v }).ToList();
 
