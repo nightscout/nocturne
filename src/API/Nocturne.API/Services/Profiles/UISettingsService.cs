@@ -423,7 +423,7 @@ public class UISettingsService : IUISettingsService
     /// tenant has none. An advisory lock, not a row lock, because a row nobody has saved yet has
     /// nothing to lock.
     /// </summary>
-    private static async Task<UISettingsEntity> LockedRowAsync(NocturneDbContext db, CancellationToken cancellationToken)
+    internal static async Task<UISettingsEntity> LockedRowAsync(NocturneDbContext db, CancellationToken cancellationToken)
     {
         await db.LockForTransactionAsync(UISettingsLockClass, db.TenantId, cancellationToken);
 

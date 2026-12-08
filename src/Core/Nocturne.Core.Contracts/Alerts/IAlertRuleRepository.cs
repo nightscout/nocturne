@@ -98,6 +98,14 @@ public interface IAlertRuleRepository
         Guid tenantId, RuleScopeClass scopeClass, IReadOnlyCollection<ClassifiedRule> rules, CancellationToken ct);
 
     /// <summary>
+    /// Sets <paramref name="renotify"/> on the rule if it has none, holding the row from the check to the
+    /// commit so that a repeat stored by another writer is never replaced, and stamps it updated. False when
+    /// the rule has a repeat or is not of the tenant.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The repository is built over a unit of work.</exception>
+    Task<bool> SetRenotifyIfNoneAsync(Guid ruleId, AlertRenotify renotify, CancellationToken ct);
+
+    /// <summary>
     /// Stores each of <paramref name="rules"/> whose name the tenant has no rule with yet, and
     /// returns every one's id by name.
     /// </summary>

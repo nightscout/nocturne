@@ -1,9 +1,7 @@
 <script lang="ts">
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
-  import { Switch } from "#lib/components/ui/switch/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
-  import { Separator } from "#lib/components/ui/separator/index.js";
   import {
     Select,
     SelectContent,
@@ -11,7 +9,7 @@
     SelectTrigger,
   } from "#lib/components/ui/select/index.js";
   import Timer from "@lucide/svelte/icons/timer";
-  import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
+  import { resolve } from "$app/paths";
   import type { AlarmProfileConfiguration } from "#lib/types/alarm-profile.js";
 
   interface Props {
@@ -101,46 +99,10 @@
     </div>
   </div>
 
-  <Separator />
-
-  <div class="space-y-4">
-    <div class="flex items-center justify-between">
-      <div class="flex items-center gap-3">
-        <RotateCcw class="h-5 w-5 text-muted-foreground" />
-        <div>
-          <Label>Re-raise if unacknowledged</Label>
-          <p class="text-sm text-muted-foreground">
-            Repeat alarm if not acknowledged
-          </p>
-        </div>
-      </div>
-      <Switch bind:checked={profile.reraise.enabled} />
-    </div>
-
-    {#if profile.reraise.enabled}
-      <div class="grid gap-4 @sm:grid-cols-2 p-4 bg-muted/50 rounded-lg">
-        <div class="space-y-2">
-          <Label>Re-raise every</Label>
-          <div class="flex items-center gap-2">
-            <Input
-              type="number"
-              bind:value={profile.reraise.intervalMinutes}
-              class="w-20"
-              min="1"
-            />
-            <span class="text-sm text-muted-foreground">minutes</span>
-          </div>
-        </div>
-        <div class="flex items-center justify-between">
-          <div>
-            <Label>Escalate volume</Label>
-            <p class="text-sm text-muted-foreground">
-              Get louder each time
-            </p>
-          </div>
-          <Switch bind:checked={profile.reraise.escalate} />
-        </div>
-      </div>
-    {/if}
-  </div>
+  <p class="text-sm text-muted-foreground">
+    The alert rule sets how often an alert repeats.
+    <a href={resolve("/(authenticated)/alerts")} class="underline">
+      Change the repeat in the alert rule
+    </a>
+  </p>
 </div>

@@ -12,7 +12,6 @@ import { AlarmTriggerType } from "#lib/api/index.js";
  * - Time-of-day scheduling
  * - Per-alarm sound and vibration settings
  * - Screen flash on alarm
- * - Re-raise for unacknowledged alarms
  */
 
 const ALARM_TRIGGER_TYPES = Object.values(AlarmTriggerType);
@@ -80,18 +79,6 @@ export interface AlarmSnoozeSettings {
   maxSnoozeCount?: number;
 }
 
-/** Settings for re-raising unacknowledged alarms */
-export interface AlarmReraiseSettings {
-  /** Whether to automatically re-raise if not acknowledged */
-  enabled: boolean;
-  /** Re-raise interval in minutes */
-  intervalMinutes: number;
-  /** Whether to escalate (get louder) on each re-raise */
-  escalate: boolean;
-  /** Volume increase per escalation (percentage points) */
-  escalationVolumeStep: number;
-}
-
 /** A time range for scheduling */
 export interface TimeRange {
   /** Start time in HH:mm format (24-hour) */
@@ -143,8 +130,6 @@ export interface AlarmProfileConfiguration {
   visual: AlarmVisualSettings;
   /** Snooze behavior configuration */
   snooze: AlarmSnoozeSettings;
-  /** Re-raise/repeat configuration for unacknowledged alarms */
-  reraise: AlarmReraiseSettings;
   /** Time-of-day schedule - when this alarm is active */
   schedule: AlarmScheduleSettings;
   /** Priority level for this alarm (affects notification behavior) */
@@ -313,12 +298,6 @@ export function createDefaultAlarmProfile(
       maxMinutes: 120,
       maxSnoozeCount: undefined,
     },
-    reraise: {
-      enabled: true,
-      intervalMinutes: defaults.reraiseMinutes,
-      escalate: type === AlarmTriggerType.UrgentHigh || type === AlarmTriggerType.UrgentLow,
-      escalationVolumeStep: 20,
-    },
     schedule: {
       enabled: false,
       activeRanges: [{ startTime: "00:00", endTime: "23:59" }],
@@ -341,7 +320,6 @@ function getDefaultsForType(type: AlarmTriggerType): {
   soundId: string;
   flashColor: string;
   snoozeDefault: number;
-  reraiseMinutes: number;
   priority: AlarmPriority;
   forecastLeadTimeMinutes?: number;
 } {
@@ -354,7 +332,6 @@ function getDefaultsForType(type: AlarmTriggerType): {
         soundId: "alarm-urgent",
         flashColor: "var(--glucose-very-high)",
         snoozeDefault: 15,
-        reraiseMinutes: 5,
         priority: "Critical",
       };
     case AlarmTriggerType.High:
@@ -365,7 +342,6 @@ function getDefaultsForType(type: AlarmTriggerType): {
         soundId: "alarm-high",
         flashColor: "var(--glucose-high)",
         snoozeDefault: 30,
-        reraiseMinutes: 15,
         priority: "Normal",
       };
     case AlarmTriggerType.Low:
@@ -376,7 +352,6 @@ function getDefaultsForType(type: AlarmTriggerType): {
         soundId: "alarm-low",
         flashColor: "var(--glucose-low)",
         snoozeDefault: 15,
-        reraiseMinutes: 10,
         priority: "High",
       };
     case AlarmTriggerType.UrgentLow:
@@ -387,7 +362,6 @@ function getDefaultsForType(type: AlarmTriggerType): {
         soundId: "alarm-urgent",
         flashColor: "var(--glucose-very-high)",
         snoozeDefault: 5,
-        reraiseMinutes: 5,
         priority: "Critical",
       };
     case AlarmTriggerType.RisingFast:
@@ -398,7 +372,6 @@ function getDefaultsForType(type: AlarmTriggerType): {
         soundId: "alert",
         flashColor: "var(--glucose-high)",
         snoozeDefault: 30,
-        reraiseMinutes: 15,
         priority: "Normal",
       };
     case AlarmTriggerType.FallingFast:
@@ -409,7 +382,6 @@ function getDefaultsForType(type: AlarmTriggerType): {
         soundId: "alert",
         flashColor: "var(--primary)",
         snoozeDefault: 15,
-        reraiseMinutes: 10,
         priority: "High",
       };
     case AlarmTriggerType.StaleData:
@@ -420,7 +392,6 @@ function getDefaultsForType(type: AlarmTriggerType): {
         soundId: "alert",
         flashColor: "var(--muted-foreground)",
         snoozeDefault: 30,
-        reraiseMinutes: 15,
         priority: "Normal",
       };
     case AlarmTriggerType.ForecastLow:
@@ -431,7 +402,6 @@ function getDefaultsForType(type: AlarmTriggerType): {
         soundId: "alarm-low",
         flashColor: "var(--glucose-low)",
         snoozeDefault: 15,
-        reraiseMinutes: 10,
         priority: "High",
         forecastLeadTimeMinutes: 30,
       };
@@ -443,7 +413,6 @@ function getDefaultsForType(type: AlarmTriggerType): {
         soundId: "alarm-default",
         flashColor: "var(--primary)",
         snoozeDefault: 30,
-        reraiseMinutes: 15,
         priority: "Normal",
       };
     default:
@@ -454,7 +423,6 @@ function getDefaultsForType(type: AlarmTriggerType): {
         soundId: "alarm-high",
         flashColor: "var(--glucose-high)",
         snoozeDefault: 30,
-        reraiseMinutes: 15,
         priority: "Normal",
       };
   }

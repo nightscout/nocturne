@@ -107,11 +107,6 @@ internal sealed class UnevaluableRuleNotice(
     ILogger<UnevaluableRuleNotice> logger)
     : IUnevaluableRuleNotice
 {
-    private const string BodyScope = "condition";
-    private const string AutoResolveScope = "auto_resolve";
-    private const string SnoozeScope = "snooze";
-    private const string RenotifyScope = "renotify";
-
     /// <summary>
     /// The version a <see cref="AlertPayloadKind.NoLevelZeroChannel"/> notice is sent for: the rule's
     /// level-0 channels that send, of which there are none for every such notice. So it is resolved
@@ -139,13 +134,13 @@ internal sealed class UnevaluableRuleNotice(
     /// </summary>
     internal static string PartsVersionOf(AlertRuleSnapshot rule, IReadOnlyList<RustValidationIssue> issues)
     {
-        var autoResolve = issues.Any(i => i.Scope == AutoResolveScope)
+        var autoResolve = issues.Any(i => i.Scope == AlertRuleConditionValidator.AutoResolveScope)
             ? Hash($"auto_resolve\n{rule.AutoResolveParams}")
             : null;
-        var snooze = issues.Any(i => i.Scope == SnoozeScope)
+        var snooze = issues.Any(i => i.Scope == AlertRuleConditionValidator.SnoozeScope)
             ? Hash($"snooze\n{SnoozeConditionsOf(rule.ClientConfiguration)}")
             : null;
-        if (!issues.Any(i => i.Scope == RenotifyScope))
+        if (!issues.Any(i => i.Scope == AlertRuleConditionValidator.RenotifyScope))
             return $"r{Part(autoResolve, 31)}s{Part(snooze, 31)}";
         var repeat = Hash($"renotify\n{AlertRenotify.ToStored(rule.Renotify)}");
         return $"r{Part(autoResolve, 20)}s{Part(snooze, 20)}n{Part(repeat, 21)}";
@@ -252,7 +247,7 @@ internal sealed class UnevaluableRuleNotice(
                 continue;
 
             var parts = issues.Count > 0 ? PartsVersion(rule, issues, standing) : null;
-            var (version, kind, noticeRule) = issues.Any(i => i.Scope == BodyScope)
+            var (version, kind, noticeRule) = issues.Any(i => i.Scope == AlertRuleConditionValidator.ConditionScope)
                 ? (VersionOf(rule), AlertPayloadKind.Unevaluable, NoticeRule.Of(rule))
                 : parts is not null
                     ? (parts, PartsKindOf(parts), PartlyNoticeRule(rule))
