@@ -19,8 +19,8 @@ namespace Nocturne.API.Services.Alerts;
 /// </summary>
 /// <remarks>
 /// A profile moves only when it is enabled, its <c>reraise</c> is enabled, and what it holds is a person's
-/// choice (<see cref="IsPersonsChoice"/>): not the model's default, and not what the old settings dialog
-/// wrote for the profile's type. Its interval becomes the <see cref="AlertRenotify"/> of each rule that
+/// choice (<see cref="IsPersonsChoice"/>): not the model's default, and not a repeat the old settings
+/// dialog wrote. Its interval becomes the <see cref="AlertRenotify"/> of each rule that
 /// has none. A rule matches a profile when it reads a glucose value (a threshold, bucket, extreme or
 /// count leaf, so a rule that only reads a rate of change or a forecast never matches),
 /// <see cref="IRuleScopeClassifier"/> reads it as the profile's direction, and its severity is critical
@@ -38,24 +38,21 @@ internal sealed class AlarmReraiseMoveJob(ILogger<AlarmReraiseMoveJob> logger) :
     internal const string JobName = "alarm-reraise-into-renotify";
 
     private const string ReraiseKey = "reraise";
-    private const string RenotifyScope = "renotify";
-
     private static readonly Repeat ModelDefault = new(5, false);
 
     /// <summary>
-    /// The repeat the old settings dialog wrote for a new profile of each glucose type
-    /// (<c>getDefaultsForType</c> and <c>createDefaultAlarmProfile</c> of the web app's alarm profile types:
-    /// urgent types 5 minutes with escalation on, High 15 minutes, Low 10 minutes). A profile still holding
-    /// one never had its repeat chosen by a person.
+    /// The repeats the old settings dialog wrote for a new profile (<c>getDefaultsForType</c> and
+    /// <c>createDefaultAlarmProfile</c> of the web app's alarm profile types: urgent types 5 minutes with
+    /// escalation on, High 15 minutes, Low 10 minutes). They count whatever the profile's type now is: the
+    /// dialog's "New alarm" made every profile as High, and changing the type never reset the repeat, so a
+    /// profile of any type can hold any of them without a person having chosen it.
     /// </summary>
-    private static readonly IReadOnlyDictionary<AlarmTriggerType, Repeat> DialogPresets =
-        new Dictionary<AlarmTriggerType, Repeat>
-        {
-            [AlarmTriggerType.UrgentLow] = new(5, true),
-            [AlarmTriggerType.Low] = new(10, false),
-            [AlarmTriggerType.High] = new(15, false),
-            [AlarmTriggerType.UrgentHigh] = new(5, true),
-        };
+    private static readonly IReadOnlySet<Repeat> DialogWrittenRepeats = new HashSet<Repeat>
+    {
+        new(5, true),
+        new(10, false),
+        new(15, false),
+    };
 
     private static readonly IReadOnlySet<AlertConditionType> GlucoseValueLeaves = new HashSet<AlertConditionType>
     {
@@ -70,13 +67,13 @@ internal sealed class AlarmReraiseMoveJob(ILogger<AlarmReraiseMoveJob> logger) :
     private readonly record struct Repeat(int IntervalMinutes, bool Escalate);
 
     /// <summary>
-    /// Whether a profile's repeat is one a person set: it differs from the model's default and from the
-    /// dialog's preset for <paramref name="type"/>. The interval and the escalation are compared as a pair,
+    /// Whether a profile's repeat is one a person set: it differs from the model's default and from every
+    /// repeat the dialog wrote (<see cref="DialogWrittenRepeats"/>). The interval and the escalation are compared as a pair,
     /// so a profile that differs only in escalation counts and moves its unchanged interval: escalation was
     /// a choice to repeat, and only the interval survives it.
     /// </summary>
-    private static bool IsPersonsChoice(AlarmTriggerType type, Repeat repeat) =>
-        repeat != ModelDefault && (!DialogPresets.TryGetValue(type, out var preset) || repeat != preset);
+    private static bool IsPersonsChoice(Repeat repeat) =>
+        repeat != ModelDefault && !DialogWrittenRepeats.Contains(repeat);
 
     public string Name => JobName;
 
@@ -114,7 +111,7 @@ internal sealed class AlarmReraiseMoveJob(ILogger<AlarmReraiseMoveJob> logger) :
 
             var type = TypeOf(profile["alarmType"]);
             var repeat = new Repeat(Whole(reraise["intervalMinutes"]) ?? ModelDefault.IntervalMinutes, Flag(reraise["escalate"], false));
-            if (!IsPersonsChoice(type, repeat) || TargetOf(type) is not { } target)
+            if (!IsPersonsChoice(repeat) || TargetOf(type) is not { } target)
                 continue;
 
             if (!intervals.TryGetValue(target, out var set))
@@ -172,7 +169,7 @@ internal sealed class AlarmReraiseMoveJob(ILogger<AlarmReraiseMoveJob> logger) :
                 if (validator.Validate(
                         snapshot.ConditionType, snapshot.ConditionParams, snapshot.AutoResolveEnabled,
                         snapshot.AutoResolveParams, snapshot.ClientConfiguration, renotify)
-                    .Any(i => i.Scope == RenotifyScope))
+                    .Any(i => i.Scope == AlertRuleConditionValidator.RenotifyScope))
                     continue;
 
                 if (await rules.SetRenotifyIfNoneAsync(snapshot.Id, renotify, ct))

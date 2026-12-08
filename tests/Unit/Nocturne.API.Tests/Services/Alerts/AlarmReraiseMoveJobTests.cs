@@ -7,6 +7,7 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
@@ -134,13 +135,13 @@ public sealed class AlarmReraiseMoveJobTests(AlarmReraiseMoveJobTests.Database d
         await RuleAsync(t, "Urgent high", Above, AlertRuleSeverity.Critical);
         await RuleAsync(t, "High", Above, AlertRuleSeverity.Warning);
         await RuleAsync(t, "Other", NoSignal, AlertRuleSeverity.Critical, AlertConditionType.SignalLoss);
-        await StoreAsync(t, Profile("UrgentLow", interval: 10));
+        await StoreAsync(t, Profile("UrgentLow", interval: 12));
 
         await RunAsync(t);
 
         (await RenotifiesAsync(t)).Should().Equal(new Dictionary<string, int?>
         {
-            ["Urgent low"] = 10,
+            ["Urgent low"] = 12,
             ["Low"] = null,
             ["Urgent high"] = null,
             ["High"] = null,
@@ -149,7 +150,7 @@ public sealed class AlarmReraiseMoveJobTests(AlarmReraiseMoveJobTests.Database d
     }
 
     [Theory]
-    [InlineData("Low", "Low", 15)]
+    [InlineData("Low", "Low", 25)]
     [InlineData("High", "High", 20)]
     [InlineData("UrgentHigh", "Urgent high", 7)]
     public async Task Each_glucose_profile_type_moves_into_its_own_rules(string alarmType, string ruleName, int interval)
@@ -172,11 +173,11 @@ public sealed class AlarmReraiseMoveJobTests(AlarmReraiseMoveJobTests.Database d
     {
         var t = await SeedTenantAsync();
         await RuleAsync(t, "Info low", Below, AlertRuleSeverity.Info);
-        await StoreAsync(t, Profile("Low", interval: 15), Profile("UrgentLow", interval: 3));
+        await StoreAsync(t, Profile("Low", interval: 25), Profile("UrgentLow", interval: 3));
 
         await RunAsync(t);
 
-        (await RenotifiesAsync(t)).Should().Equal(new Dictionary<string, int?> { ["Info low"] = 15 });
+        (await RenotifiesAsync(t)).Should().Equal(new Dictionary<string, int?> { ["Info low"] = 25 });
     }
 
     [Theory]
@@ -184,7 +185,12 @@ public sealed class AlarmReraiseMoveJobTests(AlarmReraiseMoveJobTests.Database d
     [InlineData("Low", 10, false)]
     [InlineData("High", 15, false)]
     [InlineData("UrgentHigh", 5, true)]
-    public async Task A_profile_left_at_what_the_old_dialog_wrote_for_its_type_moves_nothing(
+    [InlineData("UrgentLow", 15, false)]
+    [InlineData("UrgentHigh", 10, false)]
+    [InlineData("Low", 15, false)]
+    [InlineData("High", 10, false)]
+    [InlineData("High", 5, true)]
+    public async Task A_profile_holding_a_repeat_the_old_dialog_wrote_moves_nothing_whatever_its_type(
         string alarmType, int interval, bool escalate)
     {
         var t = await SeedTenantAsync();
@@ -201,10 +207,10 @@ public sealed class AlarmReraiseMoveJobTests(AlarmReraiseMoveJobTests.Database d
 
     [Theory]
     [InlineData("Low", 10, true, "Low")]
-    [InlineData("Low", 15, false, "Low")]
-    [InlineData("High", 5, true, "High")]
-    [InlineData("UrgentHigh", 15, false, "Urgent high")]
-    public async Task A_repeat_that_is_not_the_preset_of_its_own_type_is_a_choice(
+    [InlineData("Low", 20, false, "Low")]
+    [InlineData("High", 30, false, "High")]
+    [InlineData("UrgentHigh", 15, true, "Urgent high")]
+    public async Task A_repeat_the_old_dialog_never_wrote_is_a_choice(
         string alarmType, int interval, bool escalate, string ruleName)
     {
         var t = await SeedTenantAsync();
@@ -251,12 +257,12 @@ public sealed class AlarmReraiseMoveJobTests(AlarmReraiseMoveJobTests.Database d
         var t = await SeedTenantAsync();
         await RuleAsync(t, "Has repeat", Below, AlertRuleSeverity.Critical, renotify: new AlertRenotify(30));
         await RuleAsync(t, "No repeat", Below, AlertRuleSeverity.Critical);
-        await StoreAsync(t, Profile("UrgentLow", interval: 10));
+        await StoreAsync(t, Profile("UrgentLow", interval: 12));
 
         await RunAsync(t);
 
         (await RenotifiesAsync(t)).Should().Equal(
-            new Dictionary<string, int?> { ["Has repeat"] = 30, ["No repeat"] = 10 });
+            new Dictionary<string, int?> { ["Has repeat"] = 30, ["No repeat"] = 12 });
     }
 
     [Fact]
@@ -380,11 +386,11 @@ public sealed class AlarmReraiseMoveJobTests(AlarmReraiseMoveJobTests.Database d
     {
         var t = await SeedTenantAsync();
         await RuleAsync(t, "Urgent low", Below, AlertRuleSeverity.Critical);
-        await StoreAsync(t, Profile("urgentlow", interval: 10));
+        await StoreAsync(t, Profile("urgentlow", interval: 12));
 
         await RunAsync(t);
 
-        (await RenotifiesAsync(t)).Should().Equal(new Dictionary<string, int?> { ["Urgent low"] = 10 });
+        (await RenotifiesAsync(t)).Should().Equal(new Dictionary<string, int?> { ["Urgent low"] = 12 });
     }
 
     [Fact]
@@ -392,13 +398,13 @@ public sealed class AlarmReraiseMoveJobTests(AlarmReraiseMoveJobTests.Database d
     {
         var t = await SeedTenantAsync();
         await RuleAsync(t, "High", Above, AlertRuleSeverity.Warning);
-        var profile = Profile("High", interval: 10);
+        var profile = Profile("High", interval: 12);
         profile.Remove("alarmType");
         await StoreAsync(t, profile);
 
         await RunAsync(t);
 
-        (await RenotifiesAsync(t)).Should().Equal(new Dictionary<string, int?> { ["High"] = 10 });
+        (await RenotifiesAsync(t)).Should().Equal(new Dictionary<string, int?> { ["High"] = 12 });
     }
 
     [Theory]
@@ -437,6 +443,20 @@ public sealed class AlarmReraiseMoveJobTests(AlarmReraiseMoveJobTests.Database d
         (await t.Rules.SetRenotifyIfNoneAsync(rule, new AlertRenotify(10), CancellationToken.None)).Should().BeFalse();
 
         (await RenotifiesAsync(t)).Should().Equal(new Dictionary<string, int?> { ["Urgent low"] = 30 });
+    }
+
+    [Fact]
+    public async Task Setting_a_repeat_on_a_unit_is_refused_because_the_lock_would_end_before_the_save()
+    {
+        var t = await SeedTenantAsync();
+        var rule = await RuleAsync(t, "Urgent low", Below, AlertRuleSeverity.Critical);
+        await using var unit = await DbUnitOfWork.OpenAsync(t.Contexts);
+
+        var set = () => new AlertRuleRepository(unit, TimeProvider.System)
+            .SetRenotifyIfNoneAsync(rule, new AlertRenotify(30), CancellationToken.None);
+
+        await set.Should().ThrowAsync<InvalidOperationException>();
+        (await RenotifiesAsync(t)).Values.Should().OnlyContain(v => v == null);
     }
 
     [Theory]

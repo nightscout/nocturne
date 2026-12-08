@@ -361,6 +361,9 @@ public class AlertRuleRepository : IAlertRuleRepository
     /// <inheritdoc/>
     public virtual async Task<bool> SetRenotifyIfNoneAsync(Guid ruleId, AlertRenotify renotify, CancellationToken ct)
     {
+        if (_unit is not null)
+            throw new InvalidOperationException("A unit stages the save, so the row lock would end before the write.");
+
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
 

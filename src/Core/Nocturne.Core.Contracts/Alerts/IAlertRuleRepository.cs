@@ -102,6 +102,7 @@ public interface IAlertRuleRepository
     /// commit so that a repeat stored by another writer is never replaced, and stamps it updated. False when
     /// the rule has a repeat or is not of the tenant.
     /// </summary>
+    /// <exception cref="InvalidOperationException">The repository is built over a unit of work.</exception>
     Task<bool> SetRenotifyIfNoneAsync(Guid ruleId, AlertRenotify renotify, CancellationToken ct);
 
     /// <summary>
