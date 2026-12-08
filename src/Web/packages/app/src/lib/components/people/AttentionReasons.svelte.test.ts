@@ -40,8 +40,14 @@ describe("AttentionReasons", () => {
     const flags = page.getByTestId("attention-flags");
     await expect.element(flags).toBeVisible();
     const item = flags.element();
-    expect(item.querySelector('[aria-hidden="true"].line-clamp-2')?.textContent?.trim()).toBe("Below 70 6.5% (14 days)Hazard");
-    expect(item.querySelector("svg.lucide-flag")?.getAttribute("class")).toContain("text-muted-foreground");
+    expect(
+      item
+        .querySelector('[aria-hidden="true"].line-clamp-2')
+        ?.textContent?.trim()
+    ).toBe("Below 70 6.5% (14 days)Hazard");
+    expect(
+      item.querySelector("svg.lucide-flag")?.getAttribute("class")
+    ).toContain("text-muted-foreground");
     expect(item.querySelector("svg.lucide-triangle-alert")).toBeNull();
     expect(item.className).not.toMatch(/severity/);
     expect(item.textContent).not.toMatch(/Hazard:|Warning:/);
@@ -73,10 +79,20 @@ describe("AttentionReasons", () => {
       },
     });
 
-    const summary = page.getByTestId("attention-flags").element().querySelector('[aria-hidden="true"].line-clamp-2')!;
-    const phrases = [...summary.querySelectorAll(":scope > span.whitespace-nowrap")];
-    expect(phrases.map((phrase) => phrase.textContent?.trim())).toEqual(["TIR 43% (14 days)", "Below 70 6.5% (14 days)Yours"]);
-    expect(phrases[1].querySelector('[data-slot="badge"]')?.textContent?.trim()).toBe("Yours");
+    const summary = page
+      .getByTestId("attention-flags")
+      .element()
+      .querySelector('[aria-hidden="true"].line-clamp-2')!;
+    const phrases = [
+      ...summary.querySelectorAll(":scope > span.whitespace-nowrap"),
+    ];
+    expect(phrases.map((phrase) => phrase.textContent?.trim())).toEqual([
+      "TIR 43% (14 days)",
+      "Below 70 6.5% (14 days)Yours",
+    ]);
+    expect(
+      phrases[1].querySelector('[data-slot="badge"]')?.textContent?.trim()
+    ).toBe("Yours");
     expect(summary.textContent).toContain("·");
     expect(page.getByTestId("attention-flags").element().getAttribute("title")).not.toContain("(your rule");
   });
@@ -111,11 +127,15 @@ describe("AttentionReasons", () => {
       },
     });
 
-    const summary = page.getByTestId("attention-flags").element().querySelector('[aria-hidden="true"].line-clamp-2')!;
-    expect([...summary.querySelectorAll(":scope > span.whitespace-nowrap")].map((phrase) => phrase.textContent?.trim())).toEqual([
-      "Below 70 2% (1 day)",
-      "Below 70 6.2% (14 days)",
-    ]);
+    const summary = page
+      .getByTestId("attention-flags")
+      .element()
+      .querySelector('[aria-hidden="true"].line-clamp-2')!;
+    expect(
+      [...summary.querySelectorAll(":scope > span.whitespace-nowrap")].map(
+        (phrase) => phrase.textContent?.trim()
+      )
+    ).toEqual(["Below 70 2% (1 day)", "Below 70 6.2% (14 days)"]);
   });
 
   it("states the no-data reason alone when a rule states the same fact", async () => {

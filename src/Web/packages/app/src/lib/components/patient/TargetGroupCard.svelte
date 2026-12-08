@@ -1,0 +1,154 @@
+<script lang="ts">
+  import Users from "@lucide/svelte/icons/users";
+  import * as Card from "#lib/components/ui/card/index.js";
+  import * as RadioGroup from "#lib/components/ui/radio-group/index.js";
+  import { Button } from "#lib/components/ui/button/index.js";
+  import { FormError } from "#lib/forms/index.js";
+  import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { bgRange } from "#lib/utils/formatting.js";
+  import {
+    targetGroupDescription,
+    targetGroupLabel,
+  } from "#lib/utils/target-group-text.svelte.js";
+  import type { DiabetesPopulation } from "@nocturne/api-client";
+  import {
+    getTargetGroup,
+    setTargetGroup,
+  } from "#lib/api/generated/patientRecords.generated.remote.js";
+  import { createTargetRangeSchedule } from "#lib/api/generated/profiles.generated.remote.js";
+
+  interface Props {
+    /** The profile the page edits, whose target range the offer writes. */
+    profileName: string;
+    /** Disables writing the target range (externally-managed profiles). */
+    readOnly?: boolean;
+  }
+
+  let { profileName, readOnly = false }: Props = $props();
+
+  const setting = getTargetGroup();
+  const group = $derived(setting.current?.group ?? setting.current?.default);
+  const choices = $derived(setting.current?.choices ?? []);
+
+  let saving = $state(false);
+  let error = $state<string | undefined>(undefined);
+  /**
+   * The group picked here, whose consensus range the card offers until the
+   * person takes it.
+   */
+  let picked = $state<DiabetesPopulation | undefined>(undefined);
+  const offered = $derived(
+    picked === undefined
+      ? undefined
+      : choices.find((choice) => choice.group === picked)?.targets
+  );
+
+  async function choose(value: string) {
+    const chosen = choices.find(
+      (choice) => String(choice.group) === value
+    )?.group;
+    if (chosen === undefined || chosen === group) return;
+    saving = true;
+    error = undefined;
+    try {
+      await setTargetGroup({ group: chosen });
+      picked = chosen;
+    } catch (err) {
+      error = describeSubmitError(err, "We could not save the target group.");
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function useConsensusRange() {
+    const low = offered?.targetLow;
+    const high = offered?.targetHigh;
+    if (low == null || high == null) return;
+    saving = true;
+    error = undefined;
+    try {
+      await createTargetRangeSchedule({
+        profileName,
+        timestamp: new Date().toISOString(),
+        dataSource: "manual",
+        entries: [{ time: "00:00", low, high }],
+      });
+      picked = undefined;
+    } catch (err) {
+      error = describeSubmitError(err, "We could not save the target range.");
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+<Card.Root id="target-group">
+  <Card.Header>
+    <div class="flex items-center gap-2">
+      <Users class="h-5 w-5 text-muted-foreground" />
+      <Card.Title>Target group</Card.Title>
+    </div>
+    <Card.Description>
+      The target group sets the consensus targets for the People review, its
+      flags, the report figures and the statistics. The AGP report keeps the
+      standard ranges. Your own target range changes only if you use the
+      consensus range.
+    </Card.Description>
+  </Card.Header>
+  <Card.Content class="space-y-4">
+    <RadioGroup.Root
+      class="grid gap-2 @3xl:grid-cols-2"
+      aria-label="Target group"
+      value={group === undefined ? undefined : String(group)}
+      disabled={saving}
+      onValueChange={choose}
+    >
+      {#each choices as choice (choice.group)}
+        {#if choice.group !== undefined}
+          <RadioGroup.Card
+            value={String(choice.group)}
+            data-testid="target-group-{choice.group}"
+          >
+            <span class="text-sm font-medium">
+              {targetGroupLabel(choice.group)}
+            </span>
+            {#if choice.targets}
+              <span class="text-sm text-muted-foreground">
+                {targetGroupDescription(choice.targets)}
+              </span>
+            {/if}
+          </RadioGroup.Card>
+        {/if}
+      {/each}
+    </RadioGroup.Root>
+
+    {#if offered?.targetLow != null && offered?.targetHigh != null}
+      <div
+        class="flex flex-wrap items-center gap-3"
+        data-testid="target-group-suggestion"
+      >
+        <p class="text-sm">
+          The consensus range for this group is {bgRange(
+            offered.targetLow,
+            offered.targetHigh
+          )}.
+        </p>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={saving || readOnly}
+          onclick={useConsensusRange}
+        >
+          Use the consensus range
+        </Button>
+        {#if readOnly}
+          <p class="text-xs text-muted-foreground">
+            Another app manages this profile, so its target range cannot change
+            here.
+          </p>
+        {/if}
+      </div>
+    {/if}
+    <FormError issues={error} />
+  </Card.Content>
+</Card.Root>

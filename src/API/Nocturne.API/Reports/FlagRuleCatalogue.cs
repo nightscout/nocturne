@@ -69,6 +69,9 @@ internal sealed class FlagRuleCatalogue(IReportDatasetRegistry registry, FlagFac
 
     private static readonly ClinicalTargets OlderOrHighRisk = ClinicalTargets.ForPopulation(DiabetesPopulation.Elderly);
 
+    private static double Goal(double? goal) =>
+        goal ?? throw new InvalidOperationException("A preset limit needs a population that sets the goal.");
+
     /// <summary>
     /// Each consensus range fact sits beside its own range twin, so a viewer sees both families side by side. Values are
     /// in each fact's unit: percent, or hours.
@@ -80,13 +83,13 @@ internal sealed class FlagRuleCatalogue(IReportDatasetRegistry registry, FlagFac
     /// </remarks>
     internal static readonly IReadOnlyList<FlagRulePreset> PresetRules =
     [
-        new(Statistics, "timeVeryLow", PresetDays, FlagRuleComparison.Above, Adult.MaxTBRVeryLow),
-        new(Statistics, "timeBelow", PresetDays, FlagRuleComparison.Above, Adult.MaxTBR),
-        new(Statistics, "timeBelowOwnRange", PresetDays, FlagRuleComparison.Above, Adult.MaxTBR),
-        new(Statistics, "timeInRangePercent", PresetDays, FlagRuleComparison.Below, OlderOrHighRisk.TargetTIR),
-        new(Statistics, "timeAbove", PresetDays, FlagRuleComparison.Above, Adult.MaxTAR),
-        new(Statistics, "timeAboveOwnRange", PresetDays, FlagRuleComparison.Above, Adult.MaxTAR),
-        new(Statistics, "timeVeryHigh", PresetDays, FlagRuleComparison.Above, OlderOrHighRisk.MaxTARVeryHigh),
+        new(Statistics, "timeVeryLow", PresetDays, FlagRuleComparison.Above, Goal(Adult.MaxTBRVeryLow)),
+        new(Statistics, "timeBelow", PresetDays, FlagRuleComparison.Above, Goal(Adult.MaxTBR)),
+        new(Statistics, "timeBelowOwnRange", PresetDays, FlagRuleComparison.Above, Goal(Adult.MaxTBR)),
+        new(Statistics, "timeInRangePercent", PresetDays, FlagRuleComparison.Below, Goal(OlderOrHighRisk.TargetTIR)),
+        new(Statistics, "timeAbove", PresetDays, FlagRuleComparison.Above, Goal(Adult.MaxTAR)),
+        new(Statistics, "timeAboveOwnRange", PresetDays, FlagRuleComparison.Above, Goal(Adult.MaxTAR)),
+        new(Statistics, "timeVeryHigh", PresetDays, FlagRuleComparison.Above, Goal(OlderOrHighRisk.MaxTARVeryHigh)),
         new(Statistics, GlucoseStatisticsDataset.CoverageField, PresetDays, FlagRuleComparison.Below, DataSufficiencyAssessment.MinimumCompleteness),
         new(Status, CurrentStatusDataset.SensorHoursLeft, null, FlagRuleComparison.Below, 24),
         new(Status, CurrentStatusDataset.SiteHoursLeft, null, FlagRuleComparison.Below, 24),

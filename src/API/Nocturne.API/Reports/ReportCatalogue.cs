@@ -66,8 +66,8 @@ public sealed record CustomReportFlagFact(
 /// </summary>
 /// <param name="Kind">Which band.</param>
 /// <param name="FromMgdl">
-/// The band's low edge in mg/dL. Null when the band has none, and for a band of each person's own range, whose edges
-/// differ per person.
+/// The band's low edge in mg/dL. Null when the band has none, and for a band of a person's consensus target range
+/// (which follows their target group) or own range, whose edges differ per person.
 /// </param>
 /// <param name="ToMgdl">The band's high edge in mg/dL, null as <paramref name="FromMgdl"/> is.</param>
 public sealed record CustomReportFlagFactBand(

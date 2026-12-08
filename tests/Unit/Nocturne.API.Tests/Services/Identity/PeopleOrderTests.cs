@@ -202,6 +202,8 @@ public class PeopleOrderTests
         return ordered;
     }
 
+    private static readonly TenantReviewThresholds DefaultThresholds = TenantOverviewService.ThresholdsOf(TargetGroups.Default);
+
     private static List<TenantReviewPerson> ReviewOrdered(List<TenantReviewPerson> people, PeopleSort sort)
     {
         var ordered = people.ToList();
@@ -213,7 +215,7 @@ public class PeopleOrderTests
     private static TenantReviewPerson Tied(string name, double? inRange, double? below, double? above) =>
         new(Guid.NewGuid(), name, name, null, new TenantReviewStatistics(
             inRange is { } target ? new TimeInRangePercentages { Target = target } : null,
-            null, null, 50, null, null, below, null, above, null, 30));
+            null, null, 50, null, null, TargetGroups.Default, DefaultThresholds, below, null, above, null, 30));
 
     /// <summary>An item whose <paramref name="column"/> holds <paramref name="value"/>, or nothing when it is null.</summary>
     private static TenantOverviewItem Item(string name, PeopleSortColumn column, double? value, bool flagged = false) =>
@@ -253,6 +255,8 @@ public class PeopleOrderTests
                 column == PeopleSortColumn.Wear ? value : null,
                 null,
                 column == PeopleSortColumn.TimeInRangeChange ? value : null,
+                TargetGroups.Default,
+                DefaultThresholds,
                 column == PeopleSortColumn.TimeBelow ? value : null,
                 column == PeopleSortColumn.TimeVeryLow ? value : null,
                 column == PeopleSortColumn.TimeAbove ? value : null,

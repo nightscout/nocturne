@@ -27,7 +27,10 @@ vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
         reliability: { meetsReliabilityCriteria: false, daysOfData: 3, recommendedMinimumDays: 14 },
         basicStats: { mean: 154 },
         glycemicVariability: report.variability,
-        clinicalAssessment: { cvAssessment: { status: report.cvStatus } },
+        clinicalAssessment: {
+          cvAssessment: { status: report.cvStatus },
+          targets: { targetTIR: 70, maxTBR: 4, maxTAR: 25 },
+        },
         timeInRange: {
           thresholds: report.thresholds,
           percentages: { target: 70, low: 3, veryLow: 1, belowRange: 4, aboveRange: 26 },

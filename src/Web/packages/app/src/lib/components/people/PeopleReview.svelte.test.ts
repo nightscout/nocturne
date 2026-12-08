@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  DiabetesPopulation,
   GlucoseStatus,
   NotificationUrgency,
   PeopleSortColumn,
@@ -214,6 +215,76 @@ describe("Review rows", () => {
     await expect.element(page.getByTestId("people-column-labels")).toBeVisible();
     expect(page.getByTestId("review-row").elements()).toHaveLength(4);
     expect(page.getByTestId("review-bar").elements()).toHaveLength(4);
+  });
+});
+
+describe("Review target group", () => {
+  const PREGNANT = {
+    targetGroup: DiabetesPopulation.PregnancyType1,
+    thresholds: {
+      veryLow: 54,
+      low: 63,
+      high: 140,
+      veryHigh: 250,
+      sufficientWear: 70,
+    },
+  };
+
+  function renderMixed(props: Parameters<typeof renderReview>[2] = {}) {
+    const people = crowd(5);
+    const state = ready(
+      people.map((person, i) =>
+        makeReviewEntry(person, {
+          statistics: makeStatistics(i === 4 ? PREGNANT : {}),
+        })
+      )
+    );
+    if (state.status !== "ready") throw new Error("not ready");
+    renderReview(
+      people,
+      { ...state, response: { ...state.response, thresholds: undefined } },
+      props
+    );
+  }
+
+  it("names the group only of a person who is not in the default group", async () => {
+    renderMixed();
+
+    await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
+    expect(cellOf("Person0", "review-target-group")).toBeNull();
+    expect(textOf(cellOf("Person4", "review-target-group"))).toBe(
+      "Pregnancy, type 1"
+    );
+    expect(page.getByTestId("review-target-group").elements()).toHaveLength(1);
+  });
+
+  it("names no edge in a column heading when the people have different edges", async () => {
+    await page.viewport(1440, 900);
+    renderMixed({ onSort: vi.fn() });
+
+    await expect
+      .element(page.getByTestId("people-column-labels"))
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByRole("columnheader", { name: /^Below range\s*Very low$/ })
+      )
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByRole("button", {
+          name: "Sensor wear, limited data under 70%",
+        })
+      )
+      .toBeVisible();
+  });
+
+  it("names each band by the edge of the person's own group, as the API states it", async () => {
+    renderMixed();
+
+    await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
+    expect(textOf(cellOf("Person0", "review-below"))).toContain("below 70");
+    expect(textOf(cellOf("Person4", "review-below"))).toContain("below 63");
   });
 });
 

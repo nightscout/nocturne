@@ -106,6 +106,8 @@ describe("PeoplePage and the viewer's own flag rules", () => {
     await expect.element(page.getByRole("heading", { name: /Flagged/ })).toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "1 flag" }))
-      .toHaveAccessibleDescription("Below 70 6.5% (14 days). Your rule: above 4%. Level: Hazard.");
+      .toHaveAccessibleDescription(
+        "Below 70 6.5% (14 days). Your rule: above 4%. Level: Hazard."
+      );
   });
 });

@@ -1096,16 +1096,16 @@ public enum DiabetesPopulation
     /// <summary>Type 1 diabetes adult</summary>
     Type1Adult,
 
-    /// <summary>Type 2 diabetes adult</summary>
+    /// <summary>Type 2 diabetes adult; judged as <see cref="Type1Adult"/>, and not one of <see cref="TargetGroups.Choices"/></summary>
     Type2Adult,
 
-    /// <summary>Type 1 diabetes pediatric (under 18)</summary>
+    /// <summary>Type 1 diabetes pediatric (under 18); judged as <see cref="Type1Adult"/>, and not one of <see cref="TargetGroups.Choices"/></summary>
     Type1Pediatric,
 
-    /// <summary>Elderly or high-risk individuals (over 65 or significant comorbidities)</summary>
+    /// <summary>Older or high-risk individuals (over 65 or significant comorbidities)</summary>
     Elderly,
 
-    /// <summary>Pregnancy with gestational diabetes</summary>
+    /// <summary>Pregnancy with type 2 or gestational diabetes; the consensus sets the target range and no percentage goals</summary>
     Pregnancy,
 
     /// <summary>Pregnancy with pre-existing Type 1 diabetes</summary>
@@ -1113,24 +1113,42 @@ public enum DiabetesPopulation
 }
 
 /// <summary>
+/// The populations a person can be judged against. The choice is the person's: it is never read from age or diabetes type.
+/// </summary>
+public static class TargetGroups
+{
+    /// <summary>The group of a person who has chosen none.</summary>
+    public const DiabetesPopulation Default = DiabetesPopulation.Type1Adult;
+
+    /// <summary>The four groups of the consensus, in the order a person is offered them.</summary>
+    public static readonly IReadOnlyList<DiabetesPopulation> Choices =
+    [
+        DiabetesPopulation.Type1Adult,
+        DiabetesPopulation.Elderly,
+        DiabetesPopulation.PregnancyType1,
+        DiabetesPopulation.Pregnancy,
+    ];
+}
+
+/// <summary>
 /// Clinical targets based on international consensus (2019 TIR Consensus, 2023 GRI)
 /// </summary>
 public class ClinicalTargets
 {
-    /// <summary>Target time in range percentage (70-180 mg/dL)</summary>
-    public double TargetTIR { get; set; }
+    /// <summary>Target time in range percentage; null where the consensus sets no goal for the population</summary>
+    public double? TargetTIR { get; set; }
 
-    /// <summary>Maximum time below range percentage (&lt;70 mg/dL)</summary>
-    public double MaxTBR { get; set; }
+    /// <summary>Maximum time below range percentage; null where the consensus sets no goal for the population</summary>
+    public double? MaxTBR { get; set; }
 
-    /// <summary>Maximum time very low percentage (&lt;54 mg/dL)</summary>
-    public double MaxTBRVeryLow { get; set; }
+    /// <summary>Maximum time very low percentage (&lt;54 mg/dL); null where the consensus sets no goal for the population</summary>
+    public double? MaxTBRVeryLow { get; set; }
 
-    /// <summary>Maximum time above range percentage (&gt;180 mg/dL)</summary>
-    public double MaxTAR { get; set; }
+    /// <summary>Maximum time above range percentage; null where the consensus sets no goal for the population</summary>
+    public double? MaxTAR { get; set; }
 
-    /// <summary>Maximum time very high percentage (&gt;250 mg/dL)</summary>
-    public double MaxTARVeryHigh { get; set; }
+    /// <summary>Maximum time very high percentage (&gt;250 mg/dL); null where the consensus sets no goal for the population</summary>
+    public double? MaxTARVeryHigh { get; set; }
 
     /// <summary>Target coefficient of variation percentage</summary>
     public double TargetCV { get; set; }
@@ -1177,25 +1195,31 @@ public class ClinicalTargets
             {
                 TargetTIR = 50,
                 MaxTBR = 1,
-                MaxTBRVeryLow = 0,
-                MaxTAR = 50,
+                MaxTBRVeryLow = null,
+                MaxTAR = null,
                 MaxTARVeryHigh = 10,
                 TargetCV = GlucoseConstants.CoefficientOfVariationTargetPercent,
                 TargetLow = GlucoseConstants.TargetBottomMgdl,
                 TargetHigh = GlucoseConstants.TargetTopMgdl,
             },
-            DiabetesPopulation.Pregnancy or DiabetesPopulation.PregnancyType1 => new ClinicalTargets
+            DiabetesPopulation.PregnancyType1 => new ClinicalTargets
             {
                 TargetTIR = 70,
                 MaxTBR = 4,
                 MaxTBRVeryLow = 1,
                 MaxTAR = 25,
-                MaxTARVeryHigh = 5,
+                MaxTARVeryHigh = null,
                 TargetCV = GlucoseConstants.CoefficientOfVariationTargetPercent,
                 TargetLow = 63,
                 TargetHigh = 140,
             },
-            _ => ForPopulation(DiabetesPopulation.Type1Adult),
+            DiabetesPopulation.Pregnancy => new ClinicalTargets
+            {
+                TargetCV = GlucoseConstants.CoefficientOfVariationTargetPercent,
+                TargetLow = 63,
+                TargetHigh = 140,
+            },
+            _ => ForPopulation(TargetGroups.Default),
         };
     }
 }
@@ -1352,7 +1376,8 @@ public class TargetAssessment
     /// <summary>Current value, or null when <see cref="Status"/> is <see cref="TargetStatus.NotAssessed"/></summary>
     public double? CurrentValue { get; set; }
 
-    public double TargetValue { get; set; }
+    /// <summary>The goal, or null when the population has none; <see cref="Status"/> is then <see cref="TargetStatus.NotAssessed"/></summary>
+    public double? TargetValue { get; set; }
 
     /// <summary>Whether target is a maximum (true) or minimum (false)</summary>
     public bool IsMaximumTarget { get; set; }
@@ -1402,7 +1427,7 @@ public class ClinicalTargetAssessment
 
     public int TargetsMet { get; set; }
 
-    /// <summary>Total number of targets, assessed or not</summary>
+    /// <summary>Number of targets the population sets a goal for, assessed or not</summary>
     public int TotalTargets { get; set; }
 
     /// <summary>

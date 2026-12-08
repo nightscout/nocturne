@@ -14,6 +14,10 @@
   import { isNotReliable, type ReviewCell } from "./review-lens.js";
   import { aboveLabel, belowLabel } from "./review-phrases.svelte.js";
   import { ROW_GRID, ROW_ITEM } from "./row-grid.js";
+  import {
+    targetGroupLabel,
+    targetGroupShortLabel,
+  } from "#lib/utils/target-group-text.svelte.js";
 
   interface Props {
     person: TenantOverviewItem;
@@ -126,6 +130,15 @@
 >
   <div role="rowheader" class="min-w-0 basis-full @2xl:basis-auto">
     <PersonCell {person} alerts limitedData={limitedUnmarked} />
+    {#if cell.kind === "figures" && cell.statistics.targetGroup != null}
+      <span
+        class="block truncate text-xs text-muted-foreground"
+        data-testid="review-target-group"
+        title={targetGroupLabel(cell.statistics.targetGroup)}
+      >
+        {targetGroupShortLabel(cell.statistics.targetGroup)}
+      </span>
+    {/if}
   </div>
   {#if cell.kind === "figures"}
     {@const statistics = cell.statistics}

@@ -31,9 +31,6 @@ namespace Nocturne.API.Reports.Datasets;
 /// </remarks>
 internal sealed class ReportRunCache
 {
-    /// <summary>The population whose target range a run's analysis measures time in range against.</summary>
-    internal const DiabetesPopulation Population = DiabetesPopulation.Type1Adult;
-
     /// <summary>The interval the chart payload's IOB, COB and basal series are computed at.</summary>
     private const int ChartIntervalMinutes = 5;
 
@@ -67,9 +64,10 @@ internal sealed class ReportRunCache
     private readonly List<BasalScheduleRead> _basalSchedules = [];
     private readonly Dictionary<(long From, long To), InsulinDeliveryStatistics?> _insulinFigures = [];
     private Task<TargetRangeSchedule?>? _schedule;
-    private readonly Dictionary<(long From, long To), ExtendedGlucoseAnalytics> _analysis = [];
+    private readonly Dictionary<((long From, long To) Range, DiabetesPopulation Population), ExtendedGlucoseAnalytics> _analysis = [];
     private readonly Dictionary<(long From, long To), DashboardChartData> _chart = [];
     private readonly HashSet<(long From, long To)> _chartRefused = [];
+    private Task<DiabetesPopulation>? _population;
     private TenantClock? _clock;
     private IServiceProvider? _reader;
 
@@ -340,22 +338,39 @@ internal sealed class ReportRunCache
 
     /// <summary>
     /// The readings' analysis as <c>GET /api/v4/statistics/range-analytics</c> computes it
-    /// (<see cref="RangeAnalyticsReader.Analyse"/>), once per range. No treatment is read for it, so it
-    /// has no <see cref="ExtendedGlucoseAnalytics.TreatmentSummary"/>, whatever the caller's scopes.
+    /// (<see cref="RangeAnalyticsReader.Analyse"/>), once per range and population. No treatment is read for it, so it
+    /// has no <see cref="ExtendedGlucoseAnalytics.TreatmentSummary"/>, whatever the caller's scopes. It measures against
+    /// the person's target group (<see cref="PopulationAsync"/>), or the standard's fixed ranges for a read that asks for
+    /// them (<see cref="GlucoseAnalysisParameters.StandardRanges"/>).
     /// </summary>
     public async Task<ExtendedGlucoseAnalytics> AnalysisAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         ReaderOf(request);
-        var key = Key(request);
+        var population = request.Parameters is GlucoseAnalysisParameters { StandardRanges: true }
+            ? TargetGroups.Default
+            : await PopulationAsync(request, cancellationToken);
+        var key = (Key(request), population);
         if (_analysis.TryGetValue(key, out var cached))
             return cached;
 
         var entries = await GlucoseAsync(request, cancellationToken);
         var clock = await ClockAsync(request, cancellationToken);
         var analysis = request.Services.GetRequiredService<RangeAnalyticsReader>().Analyse(
-            entries, request.From.UtcDateTime, request.To.UtcDateTime, Population, clock);
+            entries, request.From.UtcDateTime, request.To.UtcDateTime, population, clock);
         _analysis[key] = analysis;
         return analysis;
+    }
+
+    /// <summary>
+    /// The population whose target range a run's analysis measures time in range against: the person's target
+    /// group (<see cref="IPatientRecordRepository.GetTargetPopulationAsync"/>), read once per run and recorded for the
+    /// audit in each log that uses it.
+    /// </summary>
+    public async Task<DiabetesPopulation> PopulationAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    {
+        var population = await (_population ??= ReaderOf(request).GetRequiredService<IPatientRecordRepository>().GetTargetPopulationAsync(cancellationToken));
+        request.ReadLog.Record(ReportReadCategory.TargetGroup, 0);
+        return population;
     }
 
     /// <summary>The tenant's clock, resolved once per run.</summary>

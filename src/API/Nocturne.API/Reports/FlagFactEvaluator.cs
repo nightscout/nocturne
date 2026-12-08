@@ -7,6 +7,7 @@ using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
@@ -65,6 +66,24 @@ internal sealed record FlagJudgement(
     FlagUncheckable? Uncheckable,
     string? MissingScope)
 {
+    /// <summary>For a consensus-range fact, the range of the person's target group it was measured against.</summary>
+    public FlagBound? ConsensusRange { get; init; }
+
+    /// <summary>
+    /// The edges, in mg/dL, of the consensus band <paramref name="band"/> a judgement counted: the band's own, or for a
+    /// band of the target range, whose edges follow the person's target group, those of <paramref name="consensusRange"/>,
+    /// the range the judgement read. Null when the band has no edges of its own and no range was read.
+    /// </summary>
+    public static CustomReportFlagFactBand? EdgesOf(CustomReportFlagFactBand band, FlagBound? consensusRange) =>
+        band.FromMgdl is not null || band.ToMgdl is not null ? band
+        : consensusRange is not { } range ? null
+        : band.Kind switch
+        {
+            FlagFactBandKind.Below => band with { ToMgdl = range.Low },
+            FlagFactBandKind.Above => band with { FromMgdl = range.High },
+            _ => band with { FromMgdl = range.Low, ToMgdl = range.High },
+        };
+
     public static readonly FlagJudgement HistoryLimited =
         new(FlagOutcome.CannotBeChecked, false, null, null, null, null, FlagUncheckable.HistoryLimited, null);
 
@@ -370,6 +389,7 @@ internal sealed class FlagFactEvaluator(
                 return new FlagPersonJudging(FlagPersonState.Judged, judgements) { OwnCount = own.Count };
 
             var cache = personScope.GetRequiredService<ITenantCache>();
+            var population = await personScope.GetRequiredService<IPatientRecordRepository>().GetTargetPopulationAsync(cancellationToken);
             var served = new List<(ServedRead Read, bool Own)>();
             var state = FlagPersonState.Judged;
             var ownState = FlagPersonState.Judged;
@@ -392,7 +412,7 @@ internal sealed class FlagFactEvaluator(
                         continue;
                 }
 
-                var kept = Kept(person, [.. rest.Select(i => slots[i])], personScope, cache, now);
+                var kept = Kept(person, [.. rest.Select(i => slots[i])], personScope, cache, population, now);
                 state = Worse(state, kept.State);
                 if (kept.Read is not null)
                     Serve(rest, kept.Read, ofOwn: false);
@@ -402,7 +422,7 @@ internal sealed class FlagFactEvaluator(
             {
                 var current = group.ToList();
                 IReadOnlyList<FlagFactCondition> conditions = [.. current.Select(i => slots[i])];
-                var pair = KeptPair(person, conditions, Kept(person, conditions, personScope, cache, now), personScope, cache, now);
+                var pair = KeptPair(person, conditions, Kept(person, conditions, personScope, cache, population, now), personScope, cache, population, now);
                 ownState = Worse(ownState, pair.State);
                 if (pair.ToNow is { } toNow && pair.Before is { } before)
                 {
@@ -484,12 +504,12 @@ internal sealed class FlagFactEvaluator(
 
         /// <summary>The background read that keeps the figures <paramref name="shared"/> are judged on.</summary>
         private static FlagFactReads.Warm WarmOf(
-            GlucoseReadTenant person, IReadOnlyList<FlagFactCondition> shared, IServiceProvider personScope)
+            GlucoseReadTenant person, IReadOnlyList<FlagFactCondition> shared, IServiceProvider personScope, DiabetesPopulation population)
         {
             var first = shared[0];
             var (shape, granted) = ShapeOf(shared);
             return new FlagFactReads.Warm(
-                person.Tenant.Id, TenantReader.Of(personScope), first, shape, granted, KeepKey(first, shape, granted),
+                person.Tenant.Id, TenantReader.Of(personScope), first, shape, granted, KeepKey(first, shape, granted, population),
                 KeepLife(person.Tenant.Id, first.ReadKey, first.Fact.Kind));
         }
 
@@ -499,9 +519,10 @@ internal sealed class FlagFactEvaluator(
             IReadOnlyList<FlagFactCondition> shared,
             IServiceProvider personScope,
             ITenantCache cache,
+            DiabetesPopulation population,
             DateTimeOffset now)
         {
-            var warm = WarmOf(person, shared, personScope);
+            var warm = WarmOf(person, shared, personScope, population);
             if (!cache.TryGetLocal<FlagFactKeep>(warm.Key, out var keep) || keep is null || now - keep.ReadAt >= warm.Life)
             {
                 _warms.Add(warm);
@@ -533,12 +554,13 @@ internal sealed class FlagFactEvaluator(
             KeptRead current,
             IServiceProvider personScope,
             ITenantCache cache,
+            DiabetesPopulation population,
             DateTimeOffset now)
         {
             if (current.State == FlagPersonState.Failed)
                 return (null, null, FlagPersonState.Failed);
 
-            var toNow = WarmOf(person, shared, personScope);
+            var toNow = WarmOf(person, shared, personScope, population);
             var warm = toNow with { Key = toNow.Key + PreviousKeep, Current = toNow };
             ServedRead Before(FlagFigures of, DateTimeOffset readAt) =>
                 new(of, shared, $"flag-fact-audited:{_viewer}:{warm.Key}:{readAt.UtcTicks}");
@@ -577,8 +599,9 @@ internal sealed class FlagFactEvaluator(
     private const string PreviousKeep = "|previous";
 
     /// <summary>The local key a period read's <see cref="FlagFactKeep"/> is held under in the person's cache.</summary>
-    private static string KeepKey(FlagFactCondition first, ReportReadShape shape, IReadOnlySet<string> granted) =>
-        $"flag-fact:{first.ReadKey}|{first.Dataset.ReadVariant(shape)}|{string.Join(',', granted.Order(StringComparer.Ordinal))}";
+    private static string KeepKey(
+        FlagFactCondition first, ReportReadShape shape, IReadOnlySet<string> granted, DiabetesPopulation population) =>
+        $"flag-fact:{first.ReadKey}|{first.Dataset.ReadVariant(shape)}|{string.Join(',', granted.Order(StringComparer.Ordinal))}|{population}";
 
     /// <summary>
     /// Figures a caller was judged on, the conditions they were judged for, and the local mark that says the caller's
@@ -614,20 +637,25 @@ internal sealed class FlagFactEvaluator(
     {
         var row = figures.Row;
         var window = condition.Fact.Kind == ReportFlagFactKind.Period ? figures.Window : null;
-        if (Number(row.GetValueOrDefault(condition.Field.Name)) is not { } value)
-            return new FlagJudgement(FlagOutcome.NoData, false, null, window, null, null, null, null);
-
         var bound = condition.Fact.BoundFields is { } edges
             && Number(row.GetValueOrDefault(edges.Low)) is { } low
             && Number(row.GetValueOrDefault(edges.High)) is { } high
                 ? new FlagBound(low, high, row.GetValueOrDefault(edges.Varies) is "yes")
                 : null;
+        var consensus = condition.Fact.RangeFields is { } range
+            && Number(row.GetValueOrDefault(range.Low)) is { } rangeLow
+            && Number(row.GetValueOrDefault(range.High)) is { } rangeHigh
+                ? new FlagBound(rangeLow, rangeHigh, false)
+                : null;
+        if (Number(row.GetValueOrDefault(condition.Field.Name)) is not { } value)
+            return new FlagJudgement(FlagOutcome.NoData, false, null, window, bound, null, null, null) { ConsensusRange = consensus };
+
         var coverage = condition.Fact.CoverageField is { } field ? Number(row.GetValueOrDefault(field)) : null;
         var matches = condition.Matches(value);
         var outcome = coverage < DataSufficiencyAssessment.MinimumCompleteness
             ? FlagOutcome.TooLittleData
             : matches ? FlagOutcome.Matched : FlagOutcome.NotMatched;
-        return new FlagJudgement(outcome, matches, value, window, bound, coverage, null, null);
+        return new FlagJudgement(outcome, matches, value, window, bound, coverage, null, null) { ConsensusRange = consensus };
     }
 
     private static double? Number(object? value) => value switch

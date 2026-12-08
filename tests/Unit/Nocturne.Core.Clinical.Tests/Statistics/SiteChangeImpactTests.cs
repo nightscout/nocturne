@@ -47,7 +47,7 @@ public class SiteChangeImpactTests
     {
         var result = new StatisticsService(TimeProvider.System).CalculateSiteChangeImpact([], []);
 
-        result.Thresholds.Should().BeEquivalentTo(new StatisticsService(TimeProvider.System).HourlyBandThresholds);
+        result.Thresholds.Should().BeEquivalentTo(new StatisticsService(TimeProvider.System).HourlyBandThresholds(TargetGroups.Default));
         result.Thresholds.VeryLow.Should().Be(54);
         result.Thresholds.TargetBottom.Should().Be(70);
         result.Thresholds.TargetTop.Should().Be(180);

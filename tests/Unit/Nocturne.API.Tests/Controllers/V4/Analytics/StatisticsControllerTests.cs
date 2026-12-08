@@ -46,6 +46,7 @@ public partial class StatisticsControllerTests
     private readonly Mock<IAidMetricsService> _aidMetricsServiceMock = new();
     private readonly Mock<IStateSpanRepository> _stateSpanRepoMock = new();
     private readonly Mock<ITenantGlucoseUnits> _glucoseUnitsMock = new();
+    private readonly Mock<IPatientRecordRepository> _patientRecordsMock = new();
     private readonly Mock<ILogger<TenantClockResolver>> _clockLoggerMock = new();
     private static readonly DateTimeOffset DefaultNow = new(2030, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
@@ -54,6 +55,9 @@ public partial class StatisticsControllerTests
         _therapySettingsResolverMock
             .Setup(r => r.GetTimezoneAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync("UTC");
+        _patientRecordsMock
+            .Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(TargetGroups.Default);
         SetupOverrides();
         _glucoseRepoMock
             .Setup(r => r.CountByPatientDeviceAsync(
@@ -138,7 +142,8 @@ public partial class StatisticsControllerTests
             _deviceEventRepoMock.Object,
             tenantClock,
             _glucoseUnitsMock.Object,
-            clock);
+            clock,
+            _patientRecordsMock.Object);
 
         var httpContext = new DefaultHttpContext();
         httpContext.Items["GrantedScopes"] = new HashSet<string> { Scope.FullAccess };
@@ -260,7 +265,7 @@ public partial class StatisticsControllerTests
                 (entries, _, _, _, _, _, _, _, _) => analysedEntries = entries.ToList())
             .Returns(analysis);
         _statsServiceMock
-            .Setup(s => s.CalculateAveragedStats(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<TimeZoneInfo>()))
+            .Setup(s => s.CalculateAveragedStats(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<TimeZoneInfo>(), It.IsAny<DiabetesPopulation>()))
             .Returns(averaged);
 
         var controller = CreateController();
@@ -304,7 +309,7 @@ public partial class StatisticsControllerTests
                 It.IsAny<TimeZoneInfo?>()))
             .Returns(new ExtendedGlucoseAnalytics());
         _statsServiceMock
-            .Setup(s => s.CalculateAveragedStats(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<TimeZoneInfo>()))
+            .Setup(s => s.CalculateAveragedStats(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<TimeZoneInfo>(), It.IsAny<DiabetesPopulation>()))
             .Returns(new List<AveragedStats>());
 
         var controller = CreateController();
@@ -325,11 +330,84 @@ public partial class StatisticsControllerTests
             It.IsAny<TimeZoneInfo?>()), Times.Once);
     }
 
+    [Theory]
+    [InlineData(null, DiabetesPopulation.Pregnancy, DiabetesPopulation.Pregnancy)]
+    [InlineData(DiabetesPopulation.Elderly, DiabetesPopulation.Pregnancy, DiabetesPopulation.Elderly)]
+    public async Task GetRangeAnalytics_JudgesAgainstThePersonsTargetGroupUnlessTheCallerNamesAPopulation(
+        DiabetesPopulation? asked, DiabetesPopulation group, DiabetesPopulation expected)
+    {
+        SetupGlucose(new List<SensorGlucose>());
+        SetupEmptyTreatments();
+        _patientRecordsMock.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>())).ReturnsAsync(group);
+        _statsServiceMock
+            .Setup(s => s.AnalyzeGlucoseDataExtended(
+                It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<IEnumerable<Bolus>>(), It.IsAny<IEnumerable<CarbIntake>>(),
+                It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<DiabetesPopulation>(),
+                It.IsAny<ExtendedAnalysisConfig?>(), It.IsAny<TimeZoneInfo?>()))
+            .Returns(new ExtendedGlucoseAnalytics());
+        _statsServiceMock
+            .Setup(s => s.CalculateAveragedStats(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<TimeZoneInfo>(), It.IsAny<DiabetesPopulation>()))
+            .Returns(new List<AveragedStats>());
+
+        await CreateController().GetRangeAnalytics(
+            new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            new DateTime(2026, 1, 15, 0, 0, 0, DateTimeKind.Utc),
+            asked);
+
+        _statsServiceMock.Verify(s => s.AnalyzeGlucoseDataExtended(
+            It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<IEnumerable<Bolus>>(), It.IsAny<IEnumerable<CarbIntake>>(),
+            It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), expected,
+            It.IsAny<ExtendedAnalysisConfig?>(), It.IsAny<TimeZoneInfo?>()), Times.Once);
+        _statsServiceMock.Verify(s => s.CalculateAveragedStats(
+            It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<TimeZoneInfo>(), expected), Times.Once);
+        _statsServiceMock.Verify(s => s.HourlyBandThresholds(expected), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(null, DiabetesPopulation.Pregnancy, DiabetesPopulation.Pregnancy)]
+    [InlineData(DiabetesPopulation.Elderly, DiabetesPopulation.Pregnancy, DiabetesPopulation.Elderly)]
+    public async Task AnalyzeGlucoseDataExtended_JudgesAgainstThePersonsTargetGroupUnlessTheCallerNamesAPopulation(
+        DiabetesPopulation? asked, DiabetesPopulation group, DiabetesPopulation expected)
+    {
+        _patientRecordsMock.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>())).ReturnsAsync(group);
+        _statsServiceMock
+            .Setup(s => s.AnalyzeGlucoseDataExtended(
+                It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<IEnumerable<Bolus>>(), It.IsAny<IEnumerable<CarbIntake>>(),
+                It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<DiabetesPopulation>(),
+                It.IsAny<ExtendedAnalysisConfig?>(), It.IsAny<TimeZoneInfo?>()))
+            .Returns(new ExtendedGlucoseAnalytics());
+
+        await CreateController().AnalyzeGlucoseDataExtended(
+            new ExtendedGlucoseAnalyticsRequest { Entries = new List<SensorGlucose>(), Population = asked });
+
+        _statsServiceMock.Verify(s => s.AnalyzeGlucoseDataExtended(
+            It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<IEnumerable<Bolus>>(), It.IsAny<IEnumerable<CarbIntake>>(),
+            It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), expected,
+            It.IsAny<ExtendedAnalysisConfig?>(), It.IsAny<TimeZoneInfo?>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(null, DiabetesPopulation.Pregnancy, DiabetesPopulation.Pregnancy)]
+    [InlineData(DiabetesPopulation.Elderly, DiabetesPopulation.Pregnancy, DiabetesPopulation.Elderly)]
+    public async Task AssessAgainstTargets_JudgesAgainstThePersonsTargetGroupUnlessTheCallerNamesAPopulation(
+        DiabetesPopulation? asked, DiabetesPopulation group, DiabetesPopulation expected)
+    {
+        _patientRecordsMock.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>())).ReturnsAsync(group);
+        _statsServiceMock
+            .Setup(s => s.AssessAgainstTargets(It.IsAny<GlucoseAnalytics>(), It.IsAny<DiabetesPopulation>()))
+            .Returns(new ClinicalTargetAssessment());
+
+        await CreateController().AssessAgainstTargets(
+            new ClinicalAssessmentRequest { Population = asked });
+
+        _statsServiceMock.Verify(s => s.AssessAgainstTargets(It.IsAny<GlucoseAnalytics>(), expected), Times.Once);
+    }
+
     private static readonly GlycemicThresholds BandThresholds = new();
 
     private void SetupAnalysis()
     {
-        _statsServiceMock.SetupGet(s => s.HourlyBandThresholds).Returns(BandThresholds);
+        _statsServiceMock.Setup(s => s.HourlyBandThresholds(It.IsAny<DiabetesPopulation>())).Returns(BandThresholds);
         _statsServiceMock
             .Setup(s => s.AnalyzeGlucoseDataExtended(
                 It.IsAny<IEnumerable<SensorGlucose>>(),
@@ -343,7 +421,7 @@ public partial class StatisticsControllerTests
                 It.IsAny<TimeZoneInfo?>()))
             .Returns(new ExtendedGlucoseAnalytics());
         _statsServiceMock
-            .Setup(s => s.CalculateAveragedStats(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<TimeZoneInfo>()))
+            .Setup(s => s.CalculateAveragedStats(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<TimeZoneInfo>(), It.IsAny<DiabetesPopulation>()))
             .Returns(new List<AveragedStats>());
     }
 
@@ -496,8 +574,8 @@ public partial class StatisticsControllerTests
             .ReturnsAsync("Europe/Stockholm");
         TimeZoneInfo? usedTz = null;
         _statsServiceMock
-            .Setup(s => s.CalculateAveragedStats(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<TimeZoneInfo>()))
-            .Callback<IEnumerable<SensorGlucose>, TimeZoneInfo?>((_, tz) => usedTz = tz)
+            .Setup(s => s.CalculateAveragedStats(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<TimeZoneInfo>(), It.IsAny<DiabetesPopulation>()))
+            .Callback<IEnumerable<SensorGlucose>, TimeZoneInfo?, DiabetesPopulation>((_, tz, _) => usedTz = tz)
             .Returns(new List<AveragedStats>());
 
         await CreateController().GetRangeAnalytics(
@@ -518,8 +596,8 @@ public partial class StatisticsControllerTests
             .ReturnsAsync((string?)null);
         TimeZoneInfo? usedTz = TimeZoneInfo.Local;
         _statsServiceMock
-            .Setup(s => s.CalculateAveragedStats(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<TimeZoneInfo?>()))
-            .Callback<IEnumerable<SensorGlucose>, TimeZoneInfo?>((_, tz) => usedTz = tz)
+            .Setup(s => s.CalculateAveragedStats(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<TimeZoneInfo?>(), It.IsAny<DiabetesPopulation>()))
+            .Callback<IEnumerable<SensorGlucose>, TimeZoneInfo?, DiabetesPopulation>((_, tz, _) => usedTz = tz)
             .Returns(new List<AveragedStats>());
 
         await CreateController().GetRangeAnalytics(
@@ -657,8 +735,8 @@ public partial class StatisticsControllerTests
             .ThrowsAsync(new InvalidOperationException("db down"));
         TimeZoneInfo? usedTz = TimeZoneInfo.Local;
         _statsServiceMock
-            .Setup(s => s.CalculateAveragedStats(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<TimeZoneInfo?>()))
-            .Callback<IEnumerable<SensorGlucose>, TimeZoneInfo?>((_, tz) => usedTz = tz)
+            .Setup(s => s.CalculateAveragedStats(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<TimeZoneInfo?>(), It.IsAny<DiabetesPopulation>()))
+            .Callback<IEnumerable<SensorGlucose>, TimeZoneInfo?, DiabetesPopulation>((_, tz, _) => usedTz = tz)
             .Returns(new List<AveragedStats>());
 
         var result = await CreateController().GetRangeAnalytics(
@@ -820,8 +898,8 @@ public partial class StatisticsControllerTests
         TimeZoneInfo? usedTz = null;
         var averaged = new List<AveragedStats> { new() { Hour = 3 } };
         _statsServiceMock
-            .Setup(s => s.CalculateAveragedStats(posted, It.IsAny<TimeZoneInfo>()))
-            .Callback<IEnumerable<SensorGlucose>, TimeZoneInfo?>((_, tz) => usedTz = tz)
+            .Setup(s => s.CalculateAveragedStats(posted, It.IsAny<TimeZoneInfo>(), It.IsAny<DiabetesPopulation>()))
+            .Callback<IEnumerable<SensorGlucose>, TimeZoneInfo?, DiabetesPopulation>((_, tz, _) => usedTz = tz)
             .Returns(averaged);
 
         var result = await CreateController().CalculateAveragedStats(posted);

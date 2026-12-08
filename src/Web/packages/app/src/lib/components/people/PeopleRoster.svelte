@@ -78,7 +78,12 @@
   const BELOW_COLUMNS = [PeopleSortColumn.TimeBelow, PeopleSortColumn.TimeVeryLow];
   const ABOVE_COLUMNS = [PeopleSortColumn.TimeAbove, PeopleSortColumn.TimeVeryHigh];
 
-  const thresholds = $derived(review?.status === "ready" ? review.response.thresholds : undefined);
+  const thresholds = $derived(
+    review?.status === "ready" ? review.response.thresholds : undefined
+  );
+  const sufficientWear = $derived(
+    review?.status === "ready" ? review.response.sufficientWear : undefined
+  );
 
   const sortLabel = (choice: PeopleSort | null) => sortChoiceLabel(choice, flaggedFirst, thresholds);
 
@@ -410,8 +415,8 @@
             align: "justify-end",
             wrap: true,
             name:
-              thresholds?.sufficientWear != null
-                ? `Sensor wear, limited data under ${wholePercent(thresholds.sufficientWear)}`
+              sufficientWear != null
+                ? `Sensor wear, limited data under ${wholePercent(sufficientWear)}`
                 : undefined,
           })}
         {/if}

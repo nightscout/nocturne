@@ -159,15 +159,17 @@ internal static class GoalViews
         goal.State == GoalState.Active && goal.DueOn is { } due && due < today;
 
     /// <summary>
-    /// The glucose the judged fact counts: a consensus band's own edges, or for a band of the person's own range the bound
-    /// the judgement read.
+    /// The glucose the judged fact counts: a consensus band's own edges, for a band of the person's target group the range
+    /// the judgement read, or for a band of the person's own range the bound it read.
     /// </summary>
     internal static GoalRange? RangeOf(GoalJudging judging)
     {
         if (judging.Condition?.Fact is not { Band: { } band } fact)
             return null;
         if (!fact.OwnRange)
-            return new GoalRange(band.FromMgdl, band.ToMgdl, false);
+            return FlagJudgement.EdgesOf(band, judging.Judgement?.ConsensusRange) is { } edges
+                ? new GoalRange(edges.FromMgdl, edges.ToMgdl, false)
+                : null;
         if (judging.Judgement?.Bound is not { } bound)
             return null;
 

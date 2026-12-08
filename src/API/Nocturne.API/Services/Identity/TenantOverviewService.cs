@@ -44,7 +44,6 @@ public partial class TenantOverviewService : ITenantOverviewService
     private static readonly TimeSpan TraceBucket = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan PersonWindow = TimeSpan.FromHours(24);
     private const int PersonEntryLimit = 10;
-    private const DiabetesPopulation ReviewPopulation = DiabetesPopulation.Type1Adult;
 
     /// <summary>
     /// The most people one overview read reads at once. Each holds one pool connection for their read
@@ -362,19 +361,32 @@ public partial class TenantOverviewService : ITenantOverviewService
             }
         }
 
-        return new TenantReviewResponse(from, to, previousFrom, from, people, 0, ReviewThresholds);
+        return new TenantReviewResponse(
+            from, to, previousFrom, from, people, 0, SharedThresholds(people), TenantReviewThresholds.ConsensusSufficientWear);
     }
 
-    /// <summary>The band edges of <see cref="ReviewPopulation"/>, which every person's review is measured against.</summary>
-    private static TenantReviewThresholds ReviewThresholds
+    /// <summary>
+    /// The edges every person with figures in <paramref name="people"/> was measured against; null when two differ, and
+    /// the default group's when no one has figures.
+    /// </summary>
+    internal static TenantReviewThresholds? SharedThresholds(IEnumerable<TenantReviewPerson> people)
     {
-        get
+        var edges = people.Select(p => p.Statistics?.Thresholds).OfType<TenantReviewThresholds>().Distinct().Take(2).ToList();
+        return edges switch
         {
-            var targets = ClinicalTargets.ForPopulation(ReviewPopulation);
-            return new(
-                GlucoseConstants.VeryLowMgdl, targets.TargetLow, targets.TargetHigh, GlucoseConstants.VeryHighMgdl,
-                TenantReviewThresholds.ConsensusSufficientWear);
-        }
+            [] => ThresholdsOf(TargetGroups.Default),
+            [var shared] => shared,
+            _ => null,
+        };
+    }
+
+    /// <summary>The band edges of <paramref name="population"/>, which a person's review is measured against.</summary>
+    internal static TenantReviewThresholds ThresholdsOf(DiabetesPopulation population)
+    {
+        var targets = ClinicalTargets.ForPopulation(population);
+        return new(
+            GlucoseConstants.VeryLowMgdl, targets.TargetLow, targets.TargetHigh, GlucoseConstants.VeryHighMgdl,
+            TenantReviewThresholds.ConsensusSufficientWear);
     }
 
     private async Task<T> TryBuildAsync<T>(TenantRecord tenant, Func<Task<T>> build, Func<T> fallback)
@@ -407,8 +419,10 @@ public partial class TenantOverviewService : ITenantOverviewService
         IServiceProvider services, DateTime from, DateTime to, DateTime previousFrom, CancellationToken ct)
     {
         var reader = services.GetRequiredService<RangeAnalyticsReader>();
-        var current = await reader.ReadAsync(from, to, ReviewPopulation, patientDeviceId: null, ct);
-        var previous = await reader.ReadAsync(previousFrom, from, ReviewPopulation, patientDeviceId: null, ct);
+        var population = await services.GetRequiredService<IPatientRecordRepository>().GetTargetPopulationAsync(ct);
+        var thresholds = ThresholdsOf(population);
+        var current = await reader.ReadAsync(from, to, population, patientDeviceId: null, ct);
+        var previous = await reader.ReadAsync(previousFrom, from, population, patientDeviceId: null, ct);
 
         // The review states no insulin figure, so an empty delivery stands in for the read.
         var noInsulin = new InsulinDeliveryStatistics();
@@ -430,12 +444,14 @@ public partial class TenantOverviewService : ITenantOverviewService
             wear,
             current.Analysis.Reliability,
             previousIsReliable ? timeInRange.Delta : null,
+            population == TargetGroups.Default ? null : population,
+            thresholds,
             bands is null ? null : BandFigure(bands.BelowRange),
             bands is null ? null : BandFigure(bands.VeryLow),
             bands is null ? null : BandFigure(bands.AboveRange),
             bands is null ? null : BandFigure(bands.VeryHigh),
             Figure(PeriodComparisonMetric.Gri),
-            bands is null ? null : HourlyProfileOf([.. current.AveragedStats], ReviewThresholds.Low),
+            bands is null ? null : HourlyProfileOf([.. current.AveragedStats], thresholds.Low),
             wear < TenantReviewThresholds.ConsensusSufficientWear);
     }
 
