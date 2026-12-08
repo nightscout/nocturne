@@ -312,7 +312,8 @@
             not start until you set the original value again. As a last resort only, you can delete
             the encrypted keys. That loses every authenticator app setup, the stored client secrets
             of sign-in providers, the identity of this server to other servers, and guest-link
-            sessions. The steps are in
+            sessions. Sign-in through a provider with a stored client secret fails until the
+            secret is entered again. The steps are in
             <a href="{resolve('/docs/installation/docker-compose')}#lose-data-protection-key" class="text-primary hover:underline">"If you lose DATA_PROTECTION_KEY"</a>
             in the Docker Compose guide. Run them on the server in
             <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">/opt/nocturne</code>, and put

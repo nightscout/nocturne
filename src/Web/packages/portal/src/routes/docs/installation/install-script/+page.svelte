@@ -233,7 +233,8 @@
             signing key. If you lose the value, Nocturne does not start until you set the original
             value again. As a last resort only, you can delete the encrypted keys. That loses every
             authenticator app setup, the stored client secrets of sign-in providers, the identity
-            of this server to other servers, and guest-link sessions. The steps are in
+            of this server to other servers, and guest-link sessions. Sign-in through a provider
+            with a stored client secret fails until the secret is entered again. The steps are in
             <a href="{resolve('/docs/installation/docker-compose')}#lose-data-protection-key" class="text-primary hover:underline">"If you lose DATA_PROTECTION_KEY"</a>
             in the Docker Compose guide. Run them in <code class={CODE}>/opt/nocturne</code>, and
             put <code class={CODE}>sudo</code> in front of each <code class={CODE}>docker</code>

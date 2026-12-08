@@ -522,13 +522,14 @@
                 without a code until they set it up again. Trusted devices are removed.
             </li>
             <li>
-                The client secrets of sign-in providers (OIDC) that Nocturne stores, and the providers
-                themselves: the reset turns them off. In Nocturne, go to Settings, Admin, Identity
-                providers. Edit each provider, enter its client secret again and turn it on. Until
-                then, people who sign in only through such a provider cannot sign in. If no
-                administrator can sign in another way, Nocturne starts in recovery mode, or shows
-                the setup page when no one has a working sign-in. Providers that you set in the
-                configuration are not changed.
+                The client secrets of sign-in providers (OIDC) that Nocturne stores. The providers
+                stay on, but sign-in through such a provider fails until its client secret is
+                entered again. A platform administrator who can still sign in, for example with a
+                passkey, enters each secret again. In Nocturne, go to Settings, Administration,
+                Identity providers, and edit each provider. If no platform administrator can sign
+                in, use the instance key. The steps are in "Sign in again after a key reset" in the
+                <a href="{resolve('/scalar')}#nocturne/tag/guide-operator-usage" class="text-primary hover:underline">operator guide</a>.
+                Providers that you set in the configuration are not changed.
             </li>
             <li>
                 The identity of this server to other servers that link to it. Nocturne makes a new
