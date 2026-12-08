@@ -121,7 +121,7 @@ Nocturne encrypts the keys that protect authenticator app secrets, sign-in provi
 
 If no platform administrator can sign in after the reset, use the instance key. A request with the instance key acts as a platform administrator. Send it to the API, not to the public site: the web server removes the instance key headers from each request that goes through it.
 
-With the Docker Compose bundle, run these commands in the directory with the Compose files and `.env` (`/opt/nocturne` on a server that the install script made). The API is available only in the Compose network, so `curl` runs in a container that uses the network of the API container. If you start Nocturne with `-f` options, add them to `docker compose` here too. Put the address of the site in `SITE`, as people open it, for example `mysite.example.com`.
+With the Docker Compose bundle, run these commands in the directory with the Compose files and `.env` (`/opt/nocturne` on a server that the install script made). On a server that the install script made, only root can read `.env`, so first open a root shell (`sudo -i`, then `cd /opt/nocturne`). Run the commands only on a server that no untrusted user can log in to: while a command runs, the process list of the server shows the `X-Instance-Key` value. The API is available only in the Compose network, so `curl` runs in a container that uses the network of the API container. If you start Nocturne with `-f` options, add them to `docker compose` here too. Put the address of the site in `SITE`, as people open it, for example `mysite.example.com`.
 
 ```sh
 SITE=mysite.example.com
@@ -139,6 +139,8 @@ nocturne_api() {
 `X-Instance-Key` is the SHA-256 of `INSTANCE_KEY`, in lowercase hex. `X-Instance-Service` must be present. Its value can be any name. On a different installation, send the same headers to port 8080 of the API container.
 
 To enter the client secret of a provider again:
+
+If the providers are set in the configuration (`Oidc:Providers`), the reset did not change them, and you do not need these steps. To find out, send `nocturne_api http://localhost:8080/api/v4/admin/oidc-providers/config-managed`. The response is `"isConfigManaged": true` when the providers come from the configuration.
 
 1. List the providers. A provider with `"hasSecret": true` keeps its secret in Nocturne. Find its `id`.
 
@@ -163,7 +165,7 @@ To let an owner add a passkey:
    nocturne_api http://localhost:8080/api/v4/admin/tenants
    ```
 
-2. Read the members of that site. Find the `subjectId` of a member who has the role with the slug `owner`.
+2. Read the members of that site. Find the `subjectId` of a member who has the role with the slug `owner`. Choose a member with `"isPlatformAdmin": true` if there is one: that member can then enter the client secrets in Nocturne.
 
    ```sh
    nocturne_api http://localhost:8080/api/v4/admin/tenants/<tenant id>
