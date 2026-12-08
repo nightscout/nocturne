@@ -1264,19 +1264,22 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ICompressionLowDetectionService, CompressionLowDetection>();
         services.AddScheduledJob<CompressionLowDetectionJob>();
 
-        // Webhook infrastructure (reused by new alert engine)
+        services.Configure<WebhookDeliveryOptions>(
+            configuration.GetSection(WebhookDeliveryOptions.SectionName));
         services.AddScoped<WebhookRequestSender>();
 
-        // Webhook targets are supplied by whoever is signed in. Nothing re-checks a hop here, so
+        //  Webhook targets are supplied by whoever is signed in. Nothing re-checks a hop here, so
         // redirects are off outright rather than followed by a guard — a target answering 307 with
         // http://169.254.169.254/ or an internal service name would otherwise be fetched from
         // inside the deployment network.
+        // This holds for both NotLinkLocal and PubliclyRoutable policies
         services.AddAlertDeliveryClient(WebhookRequestSender.HttpClientName)
-            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            .ConfigurePrimaryHttpMessageHandler(sp => new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,
-                ConnectCallback =
-                    new PinnedConnector(OutboundAddressPolicy.PubliclyRoutable).ConnectAsync,
+                ConnectCallback = new PinnedConnector(
+                    sp.GetRequiredService<IOptions<WebhookDeliveryOptions>>().Value.AddressPolicy)
+                    .ConnectAsync,
             });
 
         // The excursion tracker's per-rule serialisation gate is a singleton: the sweep and the
