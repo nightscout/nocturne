@@ -2,6 +2,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -126,5 +127,47 @@ public class TreatmentPatchKeepsStateIntegrationTests(ApiIntegrationTestFixture 
             from: start.AddSeconds(-1).UtcDateTime, to: start.AddSeconds(1).UtcDateTime, device: null, source: null,
             limit: 10, offset: 0, descending: true, ct: default)).Single());
         stored.EndTimestamp.Should().BeCloseTo(end.UtcDateTime, TimeSpan.FromMilliseconds(1));
+    }
+
+    [Theory]
+    [InlineData("patch", "Temporary Override", StateSpanCategory.Override, ",\"targetTop\":150,\"targetBottom\":120")]
+    [InlineData("dbUpdate", "Temporary Override", StateSpanCategory.Override, ",\"targetTop\":150,\"targetBottom\":120")]
+    [InlineData("patch", "Exercise", StateSpanCategory.Exercise, "")]
+    [InlineData("dbUpdate", "Exercise", StateSpanCategory.Exercise, "")]
+    [InlineData("patch", "Temporary Target", StateSpanCategory.TemporaryTarget, ",\"targetTop\":150,\"targetBottom\":120,\"units\":\"mg/dl\"")]
+    [InlineData("dbUpdate", "Temporary Target", StateSpanCategory.TemporaryTarget, ",\"targetTop\":150,\"targetBottom\":120,\"units\":\"mg/dl\"")]
+    public async Task AnEditOfASpanWhoseLengthWasNotUploaded_DoesNotMarkItsDurationUploaded(
+        string path, string eventType, StateSpanCategory category, string extra)
+    {
+        var start = UniqueSlot();
+        var created = await AuthenticatedClient.PostAsync("/api/v1/treatments", new StringContent(
+            $$"""[{"eventType":"{{eventType}}","created_at":"{{At(start)}}","duration":30{{extra}}}]""",
+            System.Text.Encoding.UTF8, "application/json"));
+        created.IsSuccessStatusCode.Should().BeTrue(await created.Content.ReadAsStringAsync());
+        await WithTenantScopeAsync(async sp =>
+        {
+            var spans = sp.GetRequiredService<IStateSpanRepository>();
+            var span = (await spans.GetStateSpansAsync(
+                category: category, from: start.AddMinutes(-1).UtcDateTime, to: start.AddMinutes(1).UtcDateTime)).Single();
+            span.Metadata!.Remove(StateSpanMetadataExtensions.UploadedDurationKey);
+            span.EndTimestamp = start.AddMilliseconds(297_750).UtcDateTime;
+            return await spans.UpdateStateSpanAsync(span.Id!, span);
+        });
+        var span = (await StoredAroundAsync(start)).Single(t => t.EventType == eventType);
+        span.DurationIsUploaded.Should().BeFalse();
+        var servedBefore = span.Duration;
+
+        if (path == "patch")
+            await PatchAsync(span, """{"notes":"patched"}""");
+        else
+            (await (await AuthenticatedClient.PostAsJsonAsync("/api/v4/legacy-socket", new
+            {
+                @event = path,
+                message = JsonDocument.Parse($$$"""{"collection":"treatments","_id":"{{{span.Id}}}","data":{"notes":"socket"}}""").RootElement,
+                authorized = true,
+            })).Content.ReadAsStringAsync()).Should().Be("""{"result":"success"}""");
+
+        var after = await ReadAsync(span);
+        (after.DurationIsUploaded, after.Duration).Should().Be((false, servedBefore));
     }
 }

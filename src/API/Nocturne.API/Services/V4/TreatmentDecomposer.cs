@@ -1353,7 +1353,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (treatment.OriginalDuration is { } originalDuration)
             metadata[ProfileSpanMetadata.OriginalDurationKey] = originalDuration;
 
-        if (treatment.Duration is { } duration)
+        if (StateSpanMetadataExtensions.UploadedDurationOf(treatment) is { } duration)
             metadata[StateSpanMetadataExtensions.UploadedDurationKey] = duration;
 
         if (treatment.DurationInMilliseconds is { } durationMs)
@@ -1411,7 +1411,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (!string.IsNullOrEmpty(treatment.DurationType))
             metadata["durationType"] = treatment.DurationType;
 
-        if (treatment.Duration is { } duration)
+        if (StateSpanMetadataExtensions.UploadedDurationOf(treatment) is { } duration)
             metadata[StateSpanMetadataExtensions.UploadedDurationKey] = duration;
 
         if (IsTrioExercise(treatment))
@@ -1439,7 +1439,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
         };
 
-        if (treatment.Duration is { } duration)
+        if (StateSpanMetadataExtensions.UploadedDurationOf(treatment) is { } duration)
             metadata[StateSpanMetadataExtensions.UploadedDurationKey] = duration;
 
         AddServedTreatmentFields(metadata, treatment);
@@ -1456,7 +1456,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             && !string.Equals(eventType, TreatmentTypes.TemporaryTarget, StringComparison.Ordinal))
             metadata[LegacyTreatmentTables.UploadedEventTypeKey] = eventType;
 
-        if (treatment.Duration is { } duration)
+        if (StateSpanMetadataExtensions.UploadedDurationOf(treatment) is { } duration)
             metadata[StateSpanMetadataExtensions.UploadedDurationKey] = duration;
 
         if (treatment.TargetTop.HasValue)

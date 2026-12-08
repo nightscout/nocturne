@@ -2805,7 +2805,7 @@ public class TreatmentDecomposerTests : IDisposable
             EventType = "Profile Switch",
             Mills = 1700000000000,
             Profile = "Night",
-            Duration = 120, // 120 minutes
+            DurationOnWire = 120, // 120 minutes
             EnteredBy = "AAPS"
         };
 

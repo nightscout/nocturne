@@ -65,7 +65,7 @@ public class TreatmentDecomposerExerciseTests : IDisposable
     {
         EventType = "Exercise",
         Mills = At,
-        Duration = duration,
+        DurationOnWire = duration,
         Notes = "Running",
         EnteredBy = "Trio",
     };
@@ -75,7 +75,7 @@ public class TreatmentDecomposerExerciseTests : IDisposable
         Id = "careportal-1",
         EventType = "Exercise",
         Mills = At,
-        Duration = duration,
+        DurationOnWire = duration,
         Notes = "Gym",
         EnteredBy = "Nightscout",
     };
@@ -176,7 +176,7 @@ public class TreatmentDecomposerExerciseTests : IDisposable
     [Fact]
     public async Task ATemporaryOverrideIsStillServedAsOne()
     {
-        await DecomposeAsync(new Treatment { Id = "o-1", EventType = "Temporary Override", Mills = At, Duration = 60, EnteredBy = "Loop" });
+        await DecomposeAsync(new Treatment { Id = "o-1", EventType = "Temporary Override", Mills = At, DurationOnWire = 60, EnteredBy = "Loop" });
 
         var served = Served(_spans.Single());
 
@@ -192,7 +192,7 @@ public class TreatmentDecomposerExerciseTests : IDisposable
             Id = "o-2",
             EventType = "Temporary Override",
             Mills = At,
-            Duration = 60,
+            DurationOnWire = 60,
             EnteredBy = "Loop",
             Reason = "Running",
             ReasonDisplay = "Run",
@@ -226,7 +226,7 @@ public class TreatmentDecomposerExerciseTests : IDisposable
             Id = "o-3",
             EventType = "Temporary Override",
             Mills = At,
-            Duration = 60,
+            DurationOnWire = 60,
             EnteredBy = "Loop",
             DurationType = durationType,
         });
