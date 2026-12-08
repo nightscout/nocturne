@@ -283,7 +283,7 @@ public interface IStatisticsService
     /// <param name="dayCount">Calendar days the records cover, for the per-day averages.</param>
     /// <param name="deliveredTempBasals">
     /// The window's delivered temp basals. The extended boluses among them pair with a meal, so
-    /// <see cref="TreatmentSummary.CarbToInsulinRatio"/> equals <see cref="InsulinDeliveryStatistics.IcRatio"/>.
+    /// <see cref="TreatmentSummary.CarbToInsulinRatio"/> pairs meals as <see cref="InsulinDeliveryStatistics.IcRatio"/> does.
     /// Null for a caller that has no temp basals: an extended bolus then leaves its meal unpaired.
     /// </param>
     /// <returns>A <see cref="TreatmentSummary"/> with insulin and carb statistics.</returns>

@@ -3726,10 +3726,10 @@ public partial class StatisticsControllerTests
         TimeZoneInfo tz,
         StatisticsService stats)
     {
-        var dailyBasalMap = new Dictionary<string, double>(StringComparer.Ordinal);
+        var dailyInsulin = new Dictionary<string, (double Basal, double Bolus)>(StringComparer.Ordinal);
         foreach (var d in stats.CalculateDailyBasalBolusRatios(manualBoluses, [], [], PumpSuspensions.None, start.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), Mills(end.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)), tz, injections).DailyData)
         {
-            if (!string.IsNullOrEmpty(d.Date)) dailyBasalMap[d.Date] = d.Basal;
+            if (!string.IsNullOrEmpty(d.Date)) dailyInsulin[d.Date] = (d.Basal, d.Bolus);
         }
 
         var days = new List<PunchCardDay>();
@@ -3758,8 +3758,7 @@ public partial class StatisticsControllerTests
 
             var dateStr = day.ToString("yyyy-MM-dd");
             var totals = treatment?.Totals;
-            var totalBolus = totals?.Insulin?.Bolus ?? 0;
-            var totalBasal = dailyBasalMap.GetValueOrDefault(dateStr, 0.0);
+            var (totalBasal, totalBolus) = dailyInsulin.GetValueOrDefault(dateStr);
 
             var entries = dayEntries
                 .Where(e => GlucoseStatistics.IsPlausibleReading(e.Mgdl))
