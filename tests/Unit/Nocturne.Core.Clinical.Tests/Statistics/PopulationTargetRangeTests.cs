@@ -34,7 +34,6 @@ public class PopulationTargetRangeTests
         _sut.AnalyzeGlucoseDataExtended(HalfAbovePregnancyRange(), [], [], windowDays: 1, startDate: null, endDate: null, population);
 
     [Theory]
-    [InlineData(DiabetesPopulation.Pregnancy)]
     [InlineData(DiabetesPopulation.PregnancyType1)]
     public void AnalyzeGlucoseDataExtended_Pregnancy_GradesTimeInRangeMeasuredOverThePregnancyRange(
         DiabetesPopulation population)
@@ -50,7 +49,6 @@ public class PopulationTargetRangeTests
     }
 
     [Theory]
-    [InlineData(DiabetesPopulation.Pregnancy)]
     [InlineData(DiabetesPopulation.PregnancyType1)]
     public void AnalyzeGlucoseDataExtended_Pregnancy_GradesTimeAboveRangeMeasuredOverThePregnancyRange(
         DiabetesPopulation population)
@@ -60,6 +58,20 @@ public class PopulationTargetRangeTests
         assessment.TARAssessment.CurrentValue.Should().BeApproximately(50, 0.5);
         assessment.TARAssessment.Status.Should().Be(TargetStatus.NotMet,
             "50% above range misses the pregnancy ceiling of 25%");
+    }
+
+    [Fact]
+    public void AnalyzeGlucoseDataExtended_GestationalPregnancy_MeasuresTheRangeButSetsNoPercentageGoal()
+    {
+        var analysis = Analyze(DiabetesPopulation.Pregnancy);
+        var assessment = analysis.ClinicalAssessment;
+
+        assessment.TIRAssessment.Status.Should().Be(TargetStatus.NotAssessed);
+        assessment.TIRAssessment.TargetValue.Should().BeNull();
+        assessment.TARAssessment.Status.Should().Be(TargetStatus.NotAssessed);
+        assessment.TARAssessment.TargetValue.Should().BeNull();
+        analysis.TimeInRange.Percentages.Target.Should().BeApproximately(50, 0.5,
+            "the 63-140 edges are still measured, only the goal is not set");
     }
 
     /// <summary>

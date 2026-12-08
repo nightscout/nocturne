@@ -10999,6 +10999,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("takes_no_insulin");
 
+                    b.Property<int?>("TargetGroup")
+                        .HasColumnType("integer")
+                        .HasColumnName("target_group");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");

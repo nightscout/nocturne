@@ -558,6 +558,7 @@ public class V4WriteScopeGatingTests
             // to the IOB calculation. Both are therapy settings.
             ["PatientRecordController.UpdatePatientRecord"] = Scope.TherapyReadWrite,
             ["PatientRecordController.SetCarbAbsorptionRate"] = Scope.TherapyReadWrite,
+            ["PatientRecordController.SetTargetGroup"] = Scope.TherapyReadWrite,
             ["PatientRecordController.CreateInsulin"] = Scope.TherapyReadWrite,
             ["PatientRecordController.UpdateInsulin"] = Scope.TherapyReadWrite,
             ["PatientRecordController.DeleteInsulin"] = Scope.TherapyReadWrite,

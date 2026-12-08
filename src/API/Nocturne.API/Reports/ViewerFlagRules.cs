@@ -94,6 +94,7 @@ internal sealed class ViewerFlagRules(
             return null;
 
         var range = condition.Fact.Range;
+        var edges = condition.Fact is { Band: { } band, OwnRange: false } ? FlagJudgement.EdgesOf(band, judgement.ConsensusRange) : null;
         return new TenantOverviewAttention(TenantOverviewAttentionKind.FlagRule, rule.Level)
         {
             Rule = new TenantOverviewRuleReason(
@@ -112,7 +113,8 @@ internal sealed class ViewerFlagRules(
                 judgement.Window is { } window ? DateTimeOffset.FromUnixTimeMilliseconds(window.From).UtcDateTime : null,
                 judgement.Window is { } until ? DateTimeOffset.FromUnixTimeMilliseconds(until.To).UtcDateTime : null,
                 judgement.Bound is { } bound ? new TenantOverviewRuleBound(bound.Low, bound.High, bound.VariesOverDay) : null,
-                tooLittle ? judgement.Coverage : null),
+                tooLittle ? judgement.Coverage : null,
+                edges is null ? null : new TenantOverviewRuleBand(edges.FromMgdl, edges.ToMgdl)),
         };
     }
 

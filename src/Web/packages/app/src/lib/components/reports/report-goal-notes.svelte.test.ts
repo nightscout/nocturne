@@ -22,7 +22,12 @@ const DEFAULT_RANGE = { from: new Date(2026, 10, 17), to: new Date(2026, 10, 30,
 const PAST_RANGE = { from: new Date(2026, 9, 1), to: new Date(2026, 9, 14, 23, 59, 59, 999), dayCount: 14 };
 const LONGER_RANGE = { from: new Date(2026, 9, 31), to: new Date(2026, 10, 30, 23, 59, 59, 999), dayCount: 30 };
 
-const report = vi.hoisted(() => ({ date: { from: new Date(0), to: new Date(0), dayCount: 14 } }));
+const ADULT_TARGETS = { targetTIR: 70, maxTBR: 4, maxTAR: 25 };
+
+const report = vi.hoisted(() => ({
+  date: { from: new Date(0), to: new Date(0), dayCount: 14 },
+  targets: {} as { targetTIR?: number; maxTBR?: number; maxTAR?: number },
+}));
 
 vi.mock("#lib/api/reports.remote.js", () => ({
   getReadingCount: vi.fn(),
@@ -43,6 +48,7 @@ vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
       analysis: {
         basicStats: { mean: 154 },
         glycemicVariability: { coefficientOfVariation: 31.6, coefficientOfVariationTarget: 36 },
+        clinicalAssessment: { targets: report.targets },
         timeInRange: {
           thresholds: { veryLow: 54, low: 70, targetBottom: 70, targetTop: 180, high: 180, veryHigh: 250 },
           percentages: { target: 68, low: 3, veryLow: 1, belowRange: 4, high: 22, veryHigh: 6, aboveRange: 28 },
@@ -80,6 +86,7 @@ const showsNoNote = (pattern: RegExp) => expect.poll(() => stripNotes().filter((
 
 beforeEach(() => {
   report.date = DEFAULT_RANGE;
+  report.targets = ADULT_TARGETS;
   vi.spyOn(Date, "now").mockReturnValue(NOW);
   pageState.data = { user: USER, effectivePermissions: READER };
   vi.mocked(getGoals).mockReset();
@@ -151,6 +158,29 @@ describe.each([
     await showsNote("Target: <25%");
     await showsNote("Target: ≤36%");
     await showsNoNote(/^Goal:/);
+  });
+
+  it("states the consensus targets of the person's target group, and none where the group has no goal", async () => {
+    report.targets = { targetTIR: 50, maxTBR: 1 };
+    render(Report);
+
+    await showsNote("Target: ≥50%");
+    await showsNote("Target: <1%");
+    await showsNoNote(/^Target: <25%$/);
+    await showsNoNote(/^Target: ≥70%$/);
+    await expect
+      .element(
+        page.getByText(/^Target for time below 70\s+mg\/dL is under 1%\.$/)
+      )
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByText(/^Time spent below 70\s+mg\/dL\s*\(target: <1%\)$/)
+      )
+      .toBeVisible();
+    await expect
+      .element(page.getByText(/^Time spent above 180\s+mg\/dL\s*$/))
+      .toBeVisible();
   });
 
   it("keeps the consensus target for a goal that is only proposed", async () => {

@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Entities.V4;
@@ -104,6 +105,13 @@ public class PatientRecordEntity : ITenantScoped, ISoftDeletable, ISystemTimesta
     /// </summary>
     [Column("carb_absorption_rate")]
     public int? CarbAbsorptionRate { get; set; }
+
+    /// <summary>
+    /// The <see cref="DiabetesPopulation"/> whose consensus targets the person's review is judged against;
+    /// null is <see cref="TargetGroups.Default"/>. Chosen by the person, never inferred.
+    /// </summary>
+    [Column("target_group")]
+    public DiabetesPopulation? TargetGroup { get; set; }
 
     /// <summary>
     /// System tracking: when record was inserted

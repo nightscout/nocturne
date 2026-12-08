@@ -46,7 +46,35 @@ public partial class FlagFactEvaluatorTests
         shown.From.Should().Be(Start.AddDays(-14).UtcDateTime);
         shown.To.Should().Be(Start.UtcDateTime);
         shown.Bound.Should().BeNull();
+        shown.Band.Should().Be(new TenantOverviewRuleBand(null, 70));
         shown.Coverage.Should().BeNull("coverage is stated only when there was too little data");
+    }
+
+    [Fact]
+    public async Task A_consensus_rule_states_the_band_edges_of_each_persons_target_group()
+    {
+        var harness = new Harness();
+        var adult = harness.Follow(new Person(_ => 66, TimeSpan.FromDays(15)));
+        var pregnant = harness.Follow(new Person(_ => 150, TimeSpan.FromDays(15), Group: DiabetesPopulation.PregnancyType1));
+
+        var reasons = await RulesJudgedAsync(harness,
+            [
+                Rule("glucose_statistics", "timeBelow", 14, FlagRuleComparison.Above, 4),
+                Rule("glucose_statistics", "timeAbove", 14, FlagRuleComparison.Above, 4),
+                Rule("glucose_statistics", "timeVeryHigh", 14, FlagRuleComparison.Below, 50),
+            ],
+            [adult, pregnant]);
+
+        reasons[0].Select(r => (r.Rule!.Field, r.Rule.Band)).Should().BeEquivalentTo(new[]
+        {
+            ("timeBelow", new TenantOverviewRuleBand(null, 70)),
+            ("timeVeryHigh", new TenantOverviewRuleBand(250, null)),
+        });
+        reasons[1].Select(r => (r.Rule!.Field, r.Rule.Band)).Should().BeEquivalentTo(new[]
+        {
+            ("timeAbove", new TenantOverviewRuleBand(140, null)),
+            ("timeVeryHigh", new TenantOverviewRuleBand(250, null)),
+        });
     }
 
     [Fact]

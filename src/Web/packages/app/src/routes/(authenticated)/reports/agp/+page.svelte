@@ -24,7 +24,7 @@
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
   import {
     getReportDays,
-    getReportsAnalysis,
+    getAgpAnalysis,
     getReportSubject,
   } from "#lib/api/reports.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
@@ -45,7 +45,7 @@
   const reportsParams = requireDateParamsContext(14);
 
   const analysisResource = contextResource(
-    () => getReportsAnalysis(reportsParams.dateRangeInput),
+    () => getAgpAnalysis(reportsParams.dateRangeInput),
     { errorTitle: "Error loading AGP report", dateParams: reportsParams }
   );
 

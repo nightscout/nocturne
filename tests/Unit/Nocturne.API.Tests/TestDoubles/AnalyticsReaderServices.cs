@@ -30,10 +30,22 @@ internal static class AnalyticsReaderServices
         services.TryAddSingleton(Mock.Of<ITherapySettingsResolver>());
         services.TryAddSingleton(Mock.Of<IActiveProfileResolver>());
         services.TryAddSingleton(Mock.Of<ITargetRangeScheduleRepository>());
+        services.TryAddSingleton(PatientRecords.Judging(TargetGroups.Default));
         services.TryAddSingleton<ILogger<RangeAnalyticsReader>>(NullLogger<RangeAnalyticsReader>.Instance);
         services.AddScoped<InsulinDeliveryReader>();
         services.AddScoped<RangeAnalyticsReader>();
         services.AddScoped<PunchCardReader>();
         return services;
+    }
+}
+
+internal static class PatientRecords
+{
+    /// <summary>A patient record repository whose person is judged against <paramref name="group"/>.</summary>
+    public static IPatientRecordRepository Judging(DiabetesPopulation group)
+    {
+        var records = new Mock<IPatientRecordRepository>();
+        records.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>())).ReturnsAsync(group);
+        return records.Object;
     }
 }

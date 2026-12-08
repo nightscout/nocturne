@@ -14,6 +14,7 @@ internal static class ReportReadCategory
     public const string Treatments = "treatments";
     public const string Foods = "foods";
     public const string Profiles = "profiles";
+    public const string TargetGroup = "target_group";
     public const string StateSpans = "state_spans";
     public const string ExerciseMarks = "exercise_marks";
     public const string PumpModes = "pump_modes";

@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -107,7 +108,7 @@ public class ReportRunCacheTests
         string range, double fromDays, long fromTicks, double toDays, long toTicks)
     {
         var glucose = Store(new Mock<ISensorGlucoseRepository>(), Readings());
-        var services = new ServiceCollection().AddSingleton(glucose.Object).BuildServiceProvider();
+        var services = new ServiceCollection().AddSingleton(PatientRecords.Judging(TargetGroups.Default)).AddSingleton(glucose.Object).BuildServiceProvider();
         var cache = new ReportRunCache();
         var from = Now.AddDays(-fromDays).AddTicks(fromTicks);
         var to = Now.AddDays(-toDays).AddTicks(toTicks);
@@ -169,7 +170,7 @@ public class ReportRunCacheTests
 
         result.Panels.Should().OnlyContain(p => p.Status == ReportPanelStatus.Ok);
         harness.GlucoseReads.Should().Be(1);
-        readLog.Datasets.Should().Equal("glucose");
+        readLog.Datasets.Should().Equal("glucose", "target_group");
         readLog.RecordCount.Should().Be(readings.Count(r => r.Timestamp >= WideFrom.UtcDateTime && r.Timestamp <= Now.UtcDateTime),
             "the fortnight's readings, counted once for the read and not again for the ranges taken from it");
     }
@@ -221,10 +222,35 @@ public class ReportRunCacheTests
     }
 
     [Fact]
+    public async Task A_run_reads_the_target_group_once_and_audits_it_and_a_standard_ranges_read_does_not_need_it()
+    {
+        var harness = new RecordDatasetTests.Harness();
+        Store(harness.Glucose, Readings());
+        harness.JudgedAs(DiabetesPopulation.PregnancyType1);
+        var services = harness.Arrange(Scope.GlucoseRead).Context.Services;
+        var cache = new ReportRunCache();
+        var log = new ReportReadLog();
+        var standard = new ReportRunCache();
+        var standardLog = new ReportReadLog();
+
+        var wide = await cache.AnalysisAsync(Request(services, WideFrom, Now, cache, log), CancellationToken.None);
+        await cache.AnalysisAsync(Request(services, Now.AddDays(-2), Now, cache, log), CancellationToken.None);
+        var fixedRanges = await standard.AnalysisAsync(
+            Request(services, WideFrom, Now, standard, standardLog) with { Parameters = new GlucoseStatisticsParameters { StandardRanges = true } },
+            CancellationToken.None);
+
+        harness.Records.Verify(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>()), Times.Once);
+        log.Datasets.Should().Equal(ReportReadCategory.TargetGroup, "glucose");
+        standardLog.Datasets.Should().Equal("glucose");
+        (wide.TimeInRange.Thresholds!.TargetBottom, wide.TimeInRange.Thresholds.TargetTop).Should().Be((63, 140));
+        (fixedRanges.TimeInRange.Thresholds!.TargetBottom, fixedRanges.TimeInRange.Thresholds.TargetTop).Should().Be((70, 180));
+    }
+
+    [Fact]
     public async Task A_read_that_holds_earlier_ones_answers_their_ranges_after_them()
     {
         var glucose = Store(new Mock<ISensorGlucoseRepository>(), Readings());
-        var services = new ServiceCollection().AddSingleton(glucose.Object).BuildServiceProvider();
+        var services = new ServiceCollection().AddSingleton(PatientRecords.Judging(TargetGroups.Default)).AddSingleton(glucose.Object).BuildServiceProvider();
         var cache = new ReportRunCache();
         var log = new ReportReadLog();
 
@@ -251,7 +277,7 @@ public class ReportRunCacheTests
             .Select(i => new SensorGlucose { Id = Guid.NewGuid(), Timestamp = start.AddDays(60).AddMinutes(5.0 * i).UtcDateTime, Mgdl = 150 });
         List<SensorGlucose> readings = [.. minutely, .. atBoundary, .. fiveMinutely];
         var glucose = Store(new Mock<ISensorGlucoseRepository>(), readings);
-        var services = new ServiceCollection().AddSingleton(glucose.Object).BuildServiceProvider();
+        var services = new ServiceCollection().AddSingleton(PatientRecords.Judging(TargetGroups.Default)).AddSingleton(glucose.Object).BuildServiceProvider();
         var log = new ReportReadLog();
 
         var rows = await new ReportRunCache().GlucoseAsync(Request(services, start, Now, null, log), CancellationToken.None);

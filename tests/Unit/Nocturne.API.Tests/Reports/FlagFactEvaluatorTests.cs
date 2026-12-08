@@ -80,7 +80,8 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
         Task? ReadFailsAfter = null,
         Exception? Defect = null,
         PumpSnapshot[]? Pumps = null,
-        OnBoardFigures? OnBoard = null);
+        OnBoardFigures? OnBoard = null,
+        DiabetesPopulation? Group = null);
 
     private sealed class Harness
     {
@@ -206,6 +207,8 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
             services.AddScoped(sp => DoublesOf(sp).Glucose);
             services.AddScoped(sp => DoublesOf(sp).Latest);
             services.AddScoped(sp => DoublesOf(sp).TargetRanges);
+            services.AddScoped(sp => PatientRecords.Judging(
+                Data.GetValueOrDefault(sp.GetRequiredService<ITenantAccessor>().TenantId)?.Group ?? TargetGroups.Default));
             services.AddAnalyticsReaders();
 
             var root = services.BuildServiceProvider();
@@ -654,6 +657,45 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task Each_person_is_judged_against_the_consensus_range_of_their_own_target_group()
+    {
+        var harness = new Harness();
+        var adult = harness.Follow(new Person(_ => 66, TimeSpan.FromDays(15)));
+        var pregnant = harness.Follow(new Person(_ => 66, TimeSpan.FromDays(15), Group: DiabetesPopulation.PregnancyType1));
+        var below = harness.Condition("glucose_statistics", "timeBelow", 14, FlagComparison.Above, 50, "%");
+        var inRange = harness.Condition("glucose_statistics", "timeInRangePercent", 14, FlagComparison.Above, 50, "%");
+
+        var adultJudged = await harness.JudgeAsync(adult, below, inRange);
+        var pregnantJudged = await harness.JudgeAsync(pregnant, below, inRange);
+
+        adultJudged[0].Value.Should().Be(100);
+        adultJudged[0].Matches.Should().BeTrue();
+        adultJudged[1].Value.Should().Be(0);
+        adultJudged[0].ConsensusRange.Should().Be(new FlagBound(70, 180, false));
+        pregnantJudged[0].Value.Should().Be(0);
+        pregnantJudged[0].Matches.Should().BeFalse();
+        pregnantJudged[1].Value.Should().Be(100);
+        pregnantJudged[0].ConsensusRange.Should().Be(new FlagBound(63, 140, false));
+    }
+
+    [Fact]
+    public async Task A_change_of_target_group_applies_to_the_next_judging_though_the_figures_are_kept()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(_ => 66, TimeSpan.FromDays(15)));
+        var inRange = harness.Condition("glucose_statistics", "timeInRangePercent", 14, FlagComparison.Above, 50, "%");
+
+        var before = (await harness.JudgeAsync(person, inRange)).Single();
+        harness.Data[person.Tenant.Id] = harness.Data[person.Tenant.Id] with { Group = DiabetesPopulation.PregnancyType1 };
+        var after = (await harness.JudgeAsync(person, inRange)).Single();
+
+        before.ConsensusRange.Should().Be(new FlagBound(70, 180, false));
+        before.Value.Should().Be(0);
+        after.ConsensusRange.Should().Be(new FlagBound(63, 140, false));
+        after.Value.Should().Be(100);
+    }
+
+    [Fact]
     public async Task A_figure_that_meets_the_comparison_is_matched_with_its_value_window_and_coverage()
     {
         var harness = new Harness();
@@ -1047,7 +1089,7 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
         harness.GlucoseReads.Should().Be(2, "a caller with the same scopes is served the wider keep");
 
         var rows = await harness.AuditRowsAsync();
-        rows.Single(r => r.ActorSubjectId == other).EntityType.Should().Be("glucose", "the narrower caller was served no profile values");
+        rows.Single(r => r.ActorSubjectId == other).EntityType.Should().Be("glucose,target_group", "the narrower caller was served no profile values");
     }
 
     [Fact]
@@ -1102,7 +1144,7 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
         var row = (await harness.AuditRowsAsync()).Should().ContainSingle().Subject;
         (row.TenantId, row.ActorSubjectId, row.ActorName, row.AuthType, row.Endpoint, row.StatusCode)
             .Should().Be((person.Tenant.Id, Viewer, "Viewer", "Session", FlagFactEvaluator.AuditEndpoint, 200));
-        row.EntityType.Should().Be("glucose,profiles");
+        row.EntityType.Should().Be("glucose,target_group,profiles");
         row.RecordCount.Should().Be(14 * 288 + 1, "the 14 days' readings and the latest one");
         JsonSerializer.Deserialize<Dictionary<string, string[]>>(row.QueryParametersJson!)!["facts"].Should().Equal(
             "glucose_statistics.timeBelowOwnRange over 14 days", "glucose_statistics.timeBelow over 14 days", "current_status.hoursSinceReading now");

@@ -333,6 +333,62 @@ public partial class TenantOverviewReviewTests
     }
 
     [Fact]
+    public async Task Two_people_in_different_target_groups_are_judged_against_their_own_edges()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var adult = SeedMembership(options, subjectId, "adult", ReportReader);
+        var pregnant = SeedMembership(options, subjectId, "pregnant", ReportReader);
+        var harness = new Harness(options);
+        harness.Groups[pregnant] = DiabetesPopulation.PregnancyType1;
+        double[] cycle = [66, 120, 120, 120, 120, 120, 120, 120, 120, 160];
+        harness.Series[adult] = (from, to) => Harness.Cycle(from, to, cycle);
+        harness.Series[pregnant] = (from, to) => Harness.Cycle(from, to, cycle);
+
+        var review = await harness.Service.GetReviewAsync(
+            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+
+        var adultStatistics = review.People.Single(p => p.TenantId == adult).Statistics!;
+        var pregnantStatistics = review.People.Single(p => p.TenantId == pregnant).Statistics!;
+        adultStatistics.TargetGroup.Should().BeNull("the default group is not named");
+        adultStatistics.Thresholds.Should().Be(new TenantReviewThresholds(54, 70, 180, 250, 70));
+        adultStatistics.TimeBelowRange.Should().BeApproximately(10, 1);
+        adultStatistics.TimeAboveRange.Should().BeApproximately(0, 1);
+        pregnantStatistics.TargetGroup.Should().Be(DiabetesPopulation.PregnancyType1);
+        pregnantStatistics.Thresholds.Should().Be(new TenantReviewThresholds(54, 63, 140, 250, 70));
+        pregnantStatistics.TimeBelowRange.Should().BeApproximately(0, 1);
+        pregnantStatistics.TimeAboveRange.Should().BeApproximately(10, 1);
+        review.Thresholds.Should().BeNull("no one set of edges names the columns of people measured at different edges");
+        review.SufficientWear.Should().Be(70);
+    }
+
+    [Fact]
+    public async Task People_in_one_target_group_share_its_edges_and_they_name_the_columns()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var first = SeedMembership(options, subjectId, "first", ReportReader);
+        var second = SeedMembership(options, subjectId, "second", ReportReader);
+        var harness = new Harness(options);
+        harness.Groups[first] = DiabetesPopulation.PregnancyType1;
+        harness.Groups[second] = DiabetesPopulation.PregnancyType1;
+        harness.Series[first] = (from, to) => Harness.Cycle(from, to, [120]);
+        harness.Series[second] = (from, to) => Harness.Cycle(from, to, [120]);
+
+        var review = await harness.Service.GetReviewAsync(
+            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+
+        review.Thresholds.Should().Be(new TenantReviewThresholds(54, 63, 140, 250, 70));
+    }
+
+    [Fact]
+    public void A_review_with_no_figures_names_its_columns_for_the_default_group()
+    {
+        TenantOverviewService.SharedThresholds([new(Guid.NewGuid(), "a", "A", TenantReviewUnavailable.NoReportAccess, null)])
+            .Should().Be(new TenantReviewThresholds(54, 70, 180, 250, 70));
+    }
+
+    [Fact]
     public async Task The_hourly_profile_states_each_hours_percentiles_in_whole_milligrams()
     {
         var subjectId = Guid.NewGuid();
@@ -506,6 +562,8 @@ public partial class TenantOverviewReviewTests
         public List<(Guid Tenant, DateTime From, DateTime To)> Reads { get; } = [];
         public Guid? Failing { get; init; }
 
+        public Dictionary<Guid, DiabetesPopulation> Groups { get; } = new();
+
         /// <summary>The time zone every person's clock reads in.</summary>
         public string TimeZone { get; set; } = "UTC";
         public Mock<ITeamRepository> Teams { get; } = new();
@@ -525,6 +583,13 @@ public partial class TenantOverviewReviewTests
             services.AddScoped<ScopeConnection>();
             services.AddScoped<INocturneDbContextFactory>(sp =>
                 new ScopeContextFactory(options, () => sp.GetRequiredService<ITenantAccessor>().TenantId));
+            services.AddScoped(sp =>
+            {
+                var records = new Mock<IPatientRecordRepository>();
+                records.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(() => Groups.GetValueOrDefault(sp.GetRequiredService<ITenantAccessor>().TenantId, TargetGroups.Default));
+                return records.Object;
+            });
             services.AddScoped<IAlertRepository>(sp => new AlertRepository(sp.GetRequiredService<INocturneDbContextFactory>()));
             services.AddScoped(_ =>
             {

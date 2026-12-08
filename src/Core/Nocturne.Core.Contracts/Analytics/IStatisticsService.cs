@@ -64,7 +64,7 @@ public interface IStatisticsService
     /// </summary>
     ClinicalTargetAssessment AssessAgainstTargets(
         GlucoseAnalytics analytics,
-        DiabetesPopulation population = DiabetesPopulation.Type1Adult
+        DiabetesPopulation population = TargetGroups.Default
     );
 
     /// <summary>
@@ -104,7 +104,7 @@ public interface IStatisticsService
         int windowDays,
         DateTime? startDate,
         DateTime? endDate,
-        DiabetesPopulation population = DiabetesPopulation.Type1Adult,
+        DiabetesPopulation population = TargetGroups.Default,
         ExtendedAnalysisConfig? config = null,
         TimeZoneInfo? timeZone = null
     );
@@ -236,17 +236,21 @@ public interface IStatisticsService
     /// The tenant's local timezone, or null when none resolves, in which case each reading is placed
     /// by its own recorded offset.
     /// </param>
+    /// <param name="population">The population whose band edges each reading is classified on
+    /// (<see cref="HourlyBandThresholds"/>), as the analysis it sits beside is judged.</param>
     /// <returns>All 24 hours in order, midnight first.</returns>
     IEnumerable<AveragedStats> CalculateAveragedStats(
         IEnumerable<SensorGlucose> entries,
-        TimeZoneInfo? tenantTimeZone
+        TimeZoneInfo? tenantTimeZone,
+        DiabetesPopulation population = TargetGroups.Default
     );
 
     /// <summary>
-    /// The band edges <see cref="CalculateAveragedStats"/> and <see cref="CalculateHourlyPatterns"/>
-    /// classify each reading on, as a fresh copy on every call: changing it changes nothing else.
+    /// The band edges <see cref="CalculateAveragedStats"/> classifies each reading on for <paramref name="population"/>,
+    /// and <see cref="CalculateHourlyPatterns"/> for <see cref="TargetGroups.Default"/>, as a fresh copy on every call:
+    /// changing it changes nothing else.
     /// </summary>
-    GlycemicThresholds HourlyBandThresholds { get; }
+    GlycemicThresholds HourlyBandThresholds(DiabetesPopulation population);
 
     /// <summary>
     /// The hourly-patterns report: each hour's statistics and split around the consensus range,

@@ -36,7 +36,6 @@ function fact(
 export const FLAG_FACTS: CustomReportFlagFact[] = [
   fact("glucose_statistics", "timeBelow", "Time below consensus range", "%", 90, "consensus", {
     kind: FlagFactBandKind.Below,
-    toMgdl: 70,
   }),
   fact("glucose_statistics", "timeBelowOwnRange", "Time below own range", "%", 90, "own", {
     kind: FlagFactBandKind.Below,
@@ -45,34 +44,83 @@ export const FLAG_FACTS: CustomReportFlagFact[] = [
   fact("current_status", "hoursSinceReading", "Hours since the last reading", "h", undefined),
 ];
 
-/** Every glucose band fact, keyed by field, with the edges the API gives the consensus bands. */
-export const BAND_FACTS: Record<string, CustomReportFlagFact> = Object.fromEntries(
-  [
-    fact("glucose_statistics", "timeInRangePercent", "Time in consensus range", "%", 90, "consensus", {
-      kind: FlagFactBandKind.InRange,
-      fromMgdl: 70,
-      toMgdl: 180,
-    }),
-    FLAG_FACTS[0],
-    fact("glucose_statistics", "timeVeryLow", "Time very low", "%", 90, "consensus", {
-      kind: FlagFactBandKind.VeryLow,
-      toMgdl: 54,
-    }),
-    fact("glucose_statistics", "timeAbove", "Time above consensus range", "%", 90, "consensus", {
-      kind: FlagFactBandKind.Above,
-      fromMgdl: 180,
-    }),
-    fact("glucose_statistics", "timeVeryHigh", "Time very high", "%", 90, "consensus", {
-      kind: FlagFactBandKind.VeryHigh,
-      fromMgdl: 250,
-    }),
-    fact("glucose_statistics", "timeInOwnRange", "Time in own range", "%", 90, "own", { kind: FlagFactBandKind.InRange }),
-    FLAG_FACTS[1],
-    fact("glucose_statistics", "timeAboveOwnRange", "Time above own range", "%", 90, "own", {
-      kind: FlagFactBandKind.Above,
-    }),
-  ].map((band) => [band.field.name, band])
-);
+/**
+ * Every glucose band fact, keyed by field, with the edges the API gives the
+ * consensus bands that no target group changes.
+ */
+export const BAND_FACTS: Record<string, CustomReportFlagFact> =
+  Object.fromEntries(
+    [
+      fact(
+        "glucose_statistics",
+        "timeInRangePercent",
+        "Time in consensus range",
+        "%",
+        90,
+        "consensus",
+        {
+          kind: FlagFactBandKind.InRange,
+        }
+      ),
+      FLAG_FACTS[0],
+      fact(
+        "glucose_statistics",
+        "timeVeryLow",
+        "Time very low",
+        "%",
+        90,
+        "consensus",
+        {
+          kind: FlagFactBandKind.VeryLow,
+          toMgdl: 54,
+        }
+      ),
+      fact(
+        "glucose_statistics",
+        "timeAbove",
+        "Time above consensus range",
+        "%",
+        90,
+        "consensus",
+        {
+          kind: FlagFactBandKind.Above,
+        }
+      ),
+      fact(
+        "glucose_statistics",
+        "timeVeryHigh",
+        "Time very high",
+        "%",
+        90,
+        "consensus",
+        {
+          kind: FlagFactBandKind.VeryHigh,
+          fromMgdl: 250,
+        }
+      ),
+      fact(
+        "glucose_statistics",
+        "timeInOwnRange",
+        "Time in own range",
+        "%",
+        90,
+        "own",
+        { kind: FlagFactBandKind.InRange }
+      ),
+      FLAG_FACTS[1],
+      fact(
+        "glucose_statistics",
+        "timeAboveOwnRange",
+        "Time above own range",
+        "%",
+        90,
+        "own",
+        {
+          kind: FlagFactBandKind.Above,
+        }
+      ),
+    ].map((band) => [band.field.name, band])
+  );
 
 export const FLAG_PRESETS: FlagRulePreset[] = [
   { dataset: "glucose_statistics", field: "timeBelow", days: 14, comparison: FlagRuleComparison.Above, value: 4 },
@@ -109,6 +157,7 @@ export function makeRuleReason(overrides: Partial<TenantOverviewRuleReason> = {}
     days: 14,
     from: "2026-11-13T00:00:00Z",
     to: "2026-11-27T00:00:00Z",
+    band: { toMgdl: 70 },
     ...overrides,
   };
 }

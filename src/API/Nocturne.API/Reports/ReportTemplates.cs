@@ -126,7 +126,7 @@ internal static class ReportTemplates
                 id = "figures",
                 title = "Key figures",
                 kind = "stat_tiles",
-                dataset = new { name = GlucoseStatisticsParameters.Name },
+                dataset = new { name = GlucoseStatisticsParameters.Name, standardRanges = true },
                 bindings = new
                 {
                     columns = new[] { "timeInRangePercent", "mean", "gmi", "cv", "timeBelow", "timeAbove", "tdd", "basalPercent", "carbsPerDay" },
@@ -176,7 +176,7 @@ internal static class ReportTemplates
                             new
                             {
                                 id = "ranges",
-                                dataset = new { name = GlucoseDistributionParameters.Name },
+                                dataset = new { name = GlucoseDistributionParameters.Name, standardRanges = true },
                                 mark = "bars",
                                 bindings = new
                                 {

@@ -107,7 +107,7 @@ public class DataOverviewService : IDataOverviewService
         {
             Years = years,
             AvailableDataSources = extent.DataSources,
-            Thresholds = _statisticsService.HourlyBandThresholds,
+            Thresholds = _statisticsService.HourlyBandThresholds(TargetGroups.Default),
             TimeZoneUnavailableReason = clock.Reason,
         };
     }

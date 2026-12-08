@@ -5,6 +5,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -68,7 +69,7 @@ public class ReportRunCacheLimitTests
     }
 
     private static IServiceProvider Reader(List<SensorGlucose> readings) =>
-        new ServiceCollection().AddSingleton(Store(new Mock<ISensorGlucoseRepository>(), readings).Object).BuildServiceProvider();
+        new ServiceCollection().AddSingleton(PatientRecords.Judging(TargetGroups.Default)).AddSingleton(Store(new Mock<ISensorGlucoseRepository>(), readings).Object).BuildServiceProvider();
 
     [Fact]
     public async Task The_longest_read_of_a_sensor_on_each_whole_minute_is_held_and_so_is_the_limit_but_not_one_reading_more()
@@ -96,7 +97,7 @@ public class ReportRunCacheLimitTests
         {
             Id = Guid.NewGuid(), Timestamp = Now.AddMinutes(-5 * i).UtcDateTime, Mgdl = 100,
         }).ToList();
-        var services = new ServiceCollection().AddSingleton(Store(new Mock<ISensorGlucoseRepository>(), readings).Object).BuildServiceProvider();
+        var services = new ServiceCollection().AddSingleton(PatientRecords.Judging(TargetGroups.Default)).AddSingleton(Store(new Mock<ISensorGlucoseRepository>(), readings).Object).BuildServiceProvider();
         var cache = new ReportRunCache(maxHeldReadings: 100);
 
         (await cache.GlucoseAsync(Request(services, Now.AddHours(-5), Now, cache), CancellationToken.None)).Should().HaveCount(61);
@@ -162,6 +163,7 @@ public class ReportRunCacheLimitTests
                 GlucoseData = [.. Enumerable.Range(0, chartPoints).Select(i => new GlucosePointDto { Time = i, Sgv = 100 })],
             });
         var services = new ServiceCollection()
+            .AddSingleton(PatientRecords.Judging(TargetGroups.Default))
             .AddSingleton(Store(new Mock<ISensorGlucoseRepository>(), readings).Object)
             .AddSingleton(chart.Object)
             .BuildServiceProvider();

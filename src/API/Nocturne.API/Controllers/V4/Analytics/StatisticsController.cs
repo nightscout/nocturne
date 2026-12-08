@@ -69,6 +69,7 @@ public class StatisticsController : ControllerBase
     private readonly TenantClockResolver _tenantClock;
     private readonly ITenantGlucoseUnits _glucoseUnits;
     private readonly TimeProvider _timeProvider;
+    private readonly IPatientRecordRepository _patientRecords;
 
     public StatisticsController(
         IStatisticsService statisticsService,
@@ -83,7 +84,8 @@ public class StatisticsController : ControllerBase
         IDeviceEventRepository deviceEventRepository,
         TenantClockResolver tenantClock,
         ITenantGlucoseUnits glucoseUnits,
-        TimeProvider timeProvider
+        TimeProvider timeProvider,
+        IPatientRecordRepository patientRecords
     )
     {
         _statisticsService = statisticsService;
@@ -97,6 +99,7 @@ public class StatisticsController : ControllerBase
         _punchCard = punchCard;
         _deviceEventRepository = deviceEventRepository;
         _timeProvider = timeProvider;
+        _patientRecords = patientRecords;
         _tenantClock = tenantClock;
         _glucoseUnits = glucoseUnits;
     }
@@ -294,7 +297,7 @@ public class StatisticsController : ControllerBase
                 : StatisticsService.ClinicalMinimumDays,
             request.StartDate?.AsUtc(),
             request.EndDate?.AsUtc(),
-            request.Population,
+            request.Population ?? await _patientRecords.GetTargetPopulationAsync(cancellationToken),
             request.Config,
             clock.Zone
         );
@@ -314,7 +317,7 @@ public class StatisticsController : ControllerBase
     /// </summary>
     /// <param name="startDate">Start of the window (inclusive, UTC).</param>
     /// <param name="endDate">End of the window (exclusive, UTC).</param>
-    /// <param name="population">Diabetes population for clinical target assessment. Defaults to Type 1 adult.</param>
+    /// <param name="population">Diabetes population for clinical target assessment. Defaults to the person's target group.</param>
     /// <param name="patientDeviceId">Restricts glucose to readings from this one patient device,
     /// in place of the canonical stream selected across all devices. Boluses and carb intakes are
     /// not filtered.</param>
@@ -327,7 +330,7 @@ public class StatisticsController : ControllerBase
     public async Task<ActionResult<ReportAnalysisResult>> GetRangeAnalytics(
         [FromQuery] DateTime startDate,
         [FromQuery] DateTime endDate,
-        [FromQuery] DiabetesPopulation population = DiabetesPopulation.Type1Adult,
+        [FromQuery] DiabetesPopulation? population = null,
         [FromQuery] Guid? patientDeviceId = null,
         CancellationToken cancellationToken = default
     )
@@ -336,7 +339,8 @@ public class StatisticsController : ControllerBase
             return overlong;
 
         return Ok(RangeAnalyticsReadScopeGuard.Redact(
-            await _rangeAnalytics.ReadAsync(startDate, endDate, population, patientDeviceId, cancellationToken),
+            await _rangeAnalytics.ReadAsync(
+                startDate, endDate, population ?? await _patientRecords.GetTargetPopulationAsync(cancellationToken), patientDeviceId, cancellationToken),
             HttpContext.GetGrantedScopes()));
     }
 
@@ -372,8 +376,9 @@ public class StatisticsController : ControllerBase
             return overlongB;
 
         var scheduleAt = _timeProvider.GetUtcNow();
-        var periodA = _rangeAnalytics.ReadWithInsulinDeliveryAsync(startDateA, endDateA, DiabetesPopulation.Type1Adult, scheduleAt, cancellationToken);
-        var periodB = _rangeAnalytics.ReadWithInsulinDeliveryAsync(startDateB, endDateB, DiabetesPopulation.Type1Adult, scheduleAt, cancellationToken);
+        var population = await _patientRecords.GetTargetPopulationAsync(cancellationToken);
+        var periodA = _rangeAnalytics.ReadWithInsulinDeliveryAsync(startDateA, endDateA, population, scheduleAt, cancellationToken);
+        var periodB = _rangeAnalytics.ReadWithInsulinDeliveryAsync(startDateB, endDateB, population, scheduleAt, cancellationToken);
         var resolvedUnits = units is { } requested
             ? Task.FromResult(requested)
             : TenantGlucoseUnitAsync(cancellationToken);
@@ -487,17 +492,19 @@ public class StatisticsController : ControllerBase
     /// Assess glucose data against clinical targets for a specific population
     /// </summary>
     /// <param name="request">Request containing analytics and population type</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Clinical target assessment with actionable insights</returns>
     [HttpPost("clinical-assessment")]
     [EnableRateLimiting(ServiceRegistrationExtensions.StatisticsComputeRateLimitPolicy)]
     [RequireScope(Scope.ReportsRead)]
-    public ActionResult<ClinicalTargetAssessment> AssessAgainstTargets(
-        [FromBody] ClinicalAssessmentRequest request
+    public async Task<ActionResult<ClinicalTargetAssessment>> AssessAgainstTargets(
+        [FromBody] ClinicalAssessmentRequest request,
+        CancellationToken cancellationToken = default
     )
     {
         var result = _statisticsService.AssessAgainstTargets(
             request.Analytics,
-            request.Population
+            request.Population ?? await _patientRecords.GetTargetPopulationAsync(cancellationToken)
         );
         return Ok(result);
     }
@@ -1131,9 +1138,9 @@ public class ExtendedGlucoseAnalyticsRequest
     public IEnumerable<CarbIntake>? CarbIntakes { get; set; }
 
     /// <summary>
-    /// Diabetes population type for clinical target assessment
+    /// Diabetes population type for clinical target assessment; the person's target group when null
     /// </summary>
-    public DiabetesPopulation Population { get; set; } = DiabetesPopulation.Type1Adult;
+    public DiabetesPopulation? Population { get; set; }
 
     /// <summary>
     /// Optional extended analysis configuration
@@ -1184,9 +1191,9 @@ public class ClinicalAssessmentRequest
     public GlucoseAnalytics Analytics { get; set; } = new();
 
     /// <summary>
-    /// Diabetes population type for clinical target assessment
+    /// Diabetes population type for clinical target assessment; the person's target group when null
     /// </summary>
-    public DiabetesPopulation Population { get; set; } = DiabetesPopulation.Type1Adult;
+    public DiabetesPopulation? Population { get; set; }
 }
 
 /// <summary>

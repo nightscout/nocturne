@@ -4,7 +4,12 @@
  */
 import { z } from "zod";
 import { getRequestEvent, query } from "$app/server";
-import { ClusterConfidence, GlucoseUnit, SleepSource } from "#lib/api/index.js";
+import {
+  ClusterConfidence,
+  DiabetesPopulation,
+  GlucoseUnit,
+  SleepSource,
+} from "#lib/api/index.js";
 import { fetchAllGlucose } from "./glucose-pagination";
 import { DateRangeSchema, resolvePatientToday, resolveReportRange } from "./report-range";
 import { readable } from "#lib/server/patient-timezone.js";
@@ -114,42 +119,60 @@ export const getReadingCount = query(
   }
 );
 
+async function readReportsAnalysis(
+  input: z.infer<typeof DateRangeSchema> | undefined,
+  population?: DiabetesPopulation
+) {
+  const { locals } = getRequestEvent();
+  const { apiClient } = locals;
+  const { startDate, endDate } = await resolveReportRange(input);
+
+  const {
+    analysis,
+    averagedStats,
+    hourlyBandThresholds,
+    personalRange,
+    personalTargetSteps,
+    contributingDevices,
+    timeZoneUnavailableReason,
+  } = await apiClient.statistics.getRangeAnalytics(
+    startDate,
+    endDate,
+    population
+  );
+
+  return {
+    analysis,
+    averagedStats,
+    hourlyBandThresholds,
+    personalRange,
+    personalTargetSteps,
+    contributingDevices,
+    timeZoneUnavailableReason,
+    dateRange: {
+      from: startDate,
+      to: endDate,
+      lastUpdated: new Date().toISOString(),
+    },
+  };
+}
+
 /**
- * Server-side extended analytics and averaged stats for a date range: the overview, executive
- * summary, AGP and glucose distribution reports render these computed metrics.
+ * Server-side extended analytics and averaged stats for a date range: the
+ * overview, executive summary and glucose distribution reports render these
+ * computed metrics, judged against the person's target group.
  */
-export const getReportsAnalysis = query(
-  DateRangeSchema.optional(),
-  async (input) => {
-    const { locals } = getRequestEvent();
-    const { apiClient } = locals;
-    const { startDate, endDate } = await resolveReportRange(input);
+export const getReportsAnalysis = query(DateRangeSchema.optional(), (input) =>
+  readReportsAnalysis(input)
+);
 
-    const {
-      analysis,
-      averagedStats,
-      hourlyBandThresholds,
-      personalRange,
-      personalTargetSteps,
-      contributingDevices,
-      timeZoneUnavailableReason,
-    } = await apiClient.statistics.getRangeAnalytics(startDate, endDate);
-
-    return {
-      analysis,
-      averagedStats,
-      hourlyBandThresholds,
-      personalRange,
-      personalTargetSteps,
-      contributingDevices,
-      timeZoneUnavailableReason,
-      dateRange: {
-        from: startDate,
-        to: endDate,
-        lastUpdated: new Date().toISOString(),
-      },
-    };
-  }
+/**
+ * {@link getReportsAnalysis} judged against the standard's fixed consensus
+ * ranges, whatever the person's target group: the AGP report states the
+ * standard's own targets.
+ */
+export const getAgpAnalysis = query(DateRangeSchema.optional(), (input) =>
+  readReportsAnalysis(input, DiabetesPopulation.Type1Adult)
 );
 
 /**

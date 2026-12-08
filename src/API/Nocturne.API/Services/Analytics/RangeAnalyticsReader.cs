@@ -104,8 +104,8 @@ public sealed class RangeAnalyticsReader(
         return new ReportAnalysisResult
         {
             Analysis = analysis,
-            AveragedStats = statisticsService.CalculateAveragedStats(entries, clock.Zone).ToList(),
-            HourlyBandThresholds = statisticsService.HourlyBandThresholds,
+            AveragedStats = statisticsService.CalculateAveragedStats(entries, clock.Zone, population).ToList(),
+            HourlyBandThresholds = statisticsService.HourlyBandThresholds(population),
             ContributingDevices = statisticsService.CalculateContributingDevices(readingCounts, devices).ToList(),
             PersonalRange = personalRange?.Time,
             PersonalTargetSteps = PersonalTargetSteps(personalRange?.Schedule, analysis.TimeInRange.Thresholds),

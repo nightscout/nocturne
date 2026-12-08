@@ -271,7 +271,7 @@ public class PeriodComparisonTests
         panel.Window.Should().Be(new ReportWindow(
             new DateTimeOffset(2026, 10, 16, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds(),
             new DateTimeOffset(2026, 10, 30, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds()));
-        readLog.Datasets.Should().Equal("glucose");
+        readLog.Datasets.Should().BeEquivalentTo(new[] { "glucose", "target_group" }, "a run measures time in range at the person's target group, which it reads and records");
         panel.LinkQuery!.Select(p => $"{p.Key}={p.Value}").Should().Equal("preset=last7-prior7");
     }
 
@@ -288,7 +288,7 @@ public class PeriodComparisonTests
 
         panel.Rows.Select(r => r["metric"]).Should().Contain("insulinPerDay");
         panel.Summary.Should().NotContain("not shown");
-        readLog.Datasets.Should().Equal("glucose", "treatments");
+        readLog.Datasets.Should().BeEquivalentTo(new[] { "glucose", "treatments", "target_group" }, "a run measures time in range at the person's target group, which it reads and records");
     }
 
     [Theory]
@@ -377,7 +377,7 @@ public class PeriodComparisonTests
         own["b"].Should().BeOfType<double>();
         own["label"].Should().Be("In own range");
         harness.VerifyNoInsulinRead();
-        readLog.Datasets.Should().Equal("glucose", "profiles");
+        readLog.Datasets.Should().BeEquivalentTo(new[] { "glucose", "profiles", "target_group" }, "a run measures time in range at the person's target group, which it reads and records");
     }
 
     [Fact]
