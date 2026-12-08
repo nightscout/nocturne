@@ -38,6 +38,10 @@ if (!import.meta.env.DEV) {
 		const { registerOptions } = createAddHookMessageChannel();
 		register('import-in-the-middle/hook.mjs', import.meta.url, registerOptions);
 
+    const { registerStopSignals, setTelemetryShutdown } =
+      await import("#lib/server/shutdown.js");
+    registerStopSignals();
+
 		const endpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
 
 		if (endpoint) {
@@ -92,9 +96,7 @@ if (!import.meta.env.DEV) {
 				};
 			}
 
-			process.on('SIGTERM', () => {
-				sdk.shutdown().finally(() => process.exit(0));
-			});
+      setTelemetryShutdown(() => sdk.shutdown());
 		}
 	})();
 }

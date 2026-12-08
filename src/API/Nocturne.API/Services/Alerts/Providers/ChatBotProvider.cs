@@ -43,7 +43,8 @@ namespace Nocturne.API.Services.Alerts.Providers;
 /// <para>
 /// The route answers 202 once it has accepted the dispatch and sends in the background, so a
 /// success here means the web app took the dispatch, not that the platform has the message.
-/// The bot records the delivery <c>delivered</c> or <c>failed</c> itself through the API.
+/// The bot records the delivery <c>delivered</c> or <c>failed</c> itself through the API, and
+/// <see cref="AlertSweepJob"/> fails one it never reported on after <see cref="ReportBound"/>.
 /// </para>
 /// </remarks>
 internal sealed class ChatBotProvider(
@@ -60,6 +61,16 @@ internal sealed class ChatBotProvider(
     /// built by hand to carry the service-auth headers.
     /// </summary>
     private static readonly JsonSerializerOptions DispatchJsonOptions = new(JsonSerializerDefaults.Web);
+
+    /// <summary>
+    /// How long a chat delivery may stay <c>pending</c> before <see cref="AlertSweepJob"/> fails it:
+    /// the bot records its own outcome, and a web app that stopped mid-send never does. A report
+    /// that comes later still replaces the failure (<see cref="AlertDeliveryService.MarkDeliveredAsync"/>).
+    /// </summary>
+    public static readonly TimeSpan ReportBound = TimeSpan.FromMinutes(5);
+
+    public const string NoReport =
+        "The chat bot did not report back within 5 minutes; the alert may not have been posted.";
 
     /// <summary>
     /// The set of <see cref="ChannelType"/> values that this provider can deliver to.

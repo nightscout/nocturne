@@ -90,12 +90,14 @@ public interface IAlertDeliveryService
 
     /// <summary>
     /// Records a successful delivery with optional platform-specific identifiers for
-    /// future reference (e.g., editing or threading follow-up messages).
+    /// future reference (e.g., editing or threading follow-up messages). A delivery already
+    /// failed, by a chat bot that stopped or by the sweep's expiry, becomes delivered: the message is in the chat.
     /// </summary>
     Task MarkDeliveredAsync(Guid deliveryId, string? platformMessageId, string? platformThreadId, CancellationToken ct);
 
     /// <summary>
-    /// Records a failed delivery attempt with the error details.
+    /// Records a failed delivery attempt with the error details. A delivery that is no longer
+    /// <c>pending</c> keeps the state it reached.
     /// </summary>
     Task MarkFailedAsync(Guid deliveryId, string error, CancellationToken ct);
 
