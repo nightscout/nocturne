@@ -105,6 +105,35 @@ describe("ConnectorDetailsDialog", () => {
       .toBeVisible();
   });
 
+  it("says a stalled connector brings no new readings, and still offers a sync", async () => {
+    render(ConnectorDetailsDialog, {
+      props: {
+        open: true,
+        selectedConnector: {
+          id: "dexcom",
+          name: "Dexcom",
+          status: "Stalled",
+          state: "Stalled",
+          isHealthy: false,
+          stateMessage: "Server text that the dialog does not show",
+        },
+        selectedConnectorCapabilities: {
+          supportsManualSync: true,
+          supportsHistoricalSync: true,
+        },
+      },
+    });
+
+    await expect.element(page.getByText("No new readings").first()).toBeVisible();
+    await expect
+      .element(page.getByText("The sync works, but the source sends no glucose readings.", { exact: false }))
+      .toBeVisible();
+    expect(page.getByText("Server text that the dialog does not show").elements()).toHaveLength(0);
+    await expect
+      .element(page.getByRole("button", { name: "Sync a date range" }))
+      .toBeVisible();
+  });
+
   it("offers the manual sync controls to a caretaker, who sets up data sources", async () => {
     pageState.data = { effectivePermissions: ["glucose.read", "treatments.readwrite", "connectors.readwrite"] };
 

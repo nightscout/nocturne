@@ -332,6 +332,7 @@ public class ConnectionService(
             {
                 "Error" => ConnectionStatus.Error,
                 "Running" => ConnectionStatus.Active,
+                "Stalled" => ConnectionStatus.Stopped,
                 "Configured" => ConnectionStatus.Quiet,
                 _ => ConnectionStatus.Disabled,
             },
