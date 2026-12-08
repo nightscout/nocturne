@@ -191,7 +191,8 @@ public class PredictionService : IPredictionService
     /// schedule is in force the current basal is 0, so a zero temp withholds nothing and the zero-temp
     /// curve follows the IOB curve. With no insulin action time or no sensitivity set there is no
     /// forecast, so it throws <see cref="NoForecastException"/>. With no carb ratio the profile carries
-    /// none.
+    /// none. A store failure reading the profile throws <see cref="InvalidOperationException"/>, the
+    /// service's "no forecast" refusal.
     /// </summary>
     private async Task<(OrefModels.OrefProfile Profile, bool HasScheduledBasal)> GetProfileAsync(
         string? profileId, long nowMills, CancellationToken cancellationToken)
@@ -241,25 +242,13 @@ public class PredictionService : IPredictionService
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
-            LogProfileFallback(ex);
+            LogProfileFailure(ex);
+            throw new InvalidOperationException("The profile could not be read, so there is no forecast.", ex);
         }
-
-        return (new OrefModels.OrefProfile
-        {
-            Dia = dia,
-            CurrentBasal = basal ?? 0,
-            Sens = 50.0,
-            CarbRatio = carbRatio,
-            MinBg = FallbackLowTarget,
-            MaxBg = FallbackHighTarget,
-            MaxIob = 10.0,
-            MaxBasal = 4.0,
-            MaxDailyBasal = 2.0
-        }, basal is not null);
     }
 
-    private void LogProfileFallback(Exception ex) =>
-        _logger.LogWarning(ex, "Failed to resolve profile from V4 resolvers, using defaults");
+    private void LogProfileFailure(Exception ex) =>
+        _logger.LogWarning(ex, "Failed to resolve profile from V4 resolvers, so there is no forecast");
 
     private async Task<Core.Models.V4.PatientInsulin?> ResolveBolusInsulinAsync()
     {

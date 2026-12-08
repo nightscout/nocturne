@@ -30,7 +30,7 @@ public class IobCalculatorParityTests
 
         var sensitivityResolver = new Mock<ISensitivityResolver>();
         sensitivityResolver
-            .Setup(s => s.GetSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DefaultSensitivity);
 
         var basalSegments = MockBasalSegments.Flat(DefaultBasalRate);
@@ -64,7 +64,7 @@ public class IobCalculatorParityTests
 
         var sensitivityResolver = new Mock<ISensitivityResolver>();
         sensitivityResolver
-            .Setup(s => s.GetSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DefaultSensitivity);
 
         var basalSegments = MockBasalSegments.Flat(DefaultBasalRate);
@@ -90,7 +90,7 @@ public class IobCalculatorParityTests
 
         var sensitivityResolver = new Mock<ISensitivityResolver>();
         sensitivityResolver
-            .Setup(s => s.GetSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(sens);
 
         var basalSegments = MockBasalSegments.Flat(DefaultBasalRate);

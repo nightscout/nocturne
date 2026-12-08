@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -31,11 +30,9 @@ public class CobCalculatorParityTests
 
     public CobCalculatorParityTests()
     {
-        var logger = new Mock<ILogger<CobCalculator>>();
-
         var sensitivityResolver = new Mock<ISensitivityResolver>();
         sensitivityResolver
-            .Setup(s => s.GetSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DefaultSensitivity);
 
         var carbRatioResolver = new Mock<ICarbRatioResolver>();
@@ -79,7 +76,6 @@ public class CobCalculatorParityTests
         );
 
         _calculator = new CobCalculator(
-            logger.Object,
             iobCalculator,
             sensitivityResolver.Object,
             carbRatioResolver.Object,

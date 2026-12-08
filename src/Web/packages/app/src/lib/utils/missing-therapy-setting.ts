@@ -101,5 +101,9 @@ export function therapyCalculationLabel(
       return "Carbs on board in the retrospective";
     case "carbs_on_board_widget":
       return "Carbs on board on the dashboard";
+    case "forecast":
+      return "Glucose forecast";
+    case "compression_low_detection":
+      return "Compression low detection";
   }
 }

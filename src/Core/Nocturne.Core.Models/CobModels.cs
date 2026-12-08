@@ -9,7 +9,6 @@ using Nocturne.Core.Models.V4;
 public class CobResult
 {
     public double Cob { get; set; }
-    public double? Activity { get; set; }
     public string? Source { get; set; }
     public string? Device { get; set; }
 

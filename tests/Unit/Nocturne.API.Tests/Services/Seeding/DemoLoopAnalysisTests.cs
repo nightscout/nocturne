@@ -79,7 +79,7 @@ public class DemoLoopAnalysisTests(ITestOutputHelper output)
             [.. Clip(schedule, from - DailyProfileCalculator.ActingMs, to + 1).ToBlockingEnumerable()], []);
         var series = builder.BuildAsync(clipped, from, to, []).GetAwaiter().GetResult();
         var iob = new IobCalculator(null!, null!, null!, null!, null!, null!);
-        var cob = new CobCalculator(NullLogger<CobCalculator>.Instance, iob, null!, null!, null!, null!);
+        var cob = new CobCalculator(iob, null!, null!, null!, null!);
 
         var spans = DemoLifestyleSeeds.BuildSpans(End.Date, DemoLoopHealthTests.Days, End);
         List<MillsInterval> SpansOf(StateSpanCategory category) =>

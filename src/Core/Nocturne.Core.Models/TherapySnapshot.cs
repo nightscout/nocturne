@@ -18,8 +18,7 @@ namespace Nocturne.Core.Models;
 /// <para>
 /// Schedule entries are sorted once at construction so each lookup is a forward
 /// scan with no allocation. A null entry list means "no schedule loaded for this
-/// segment": sensitivity falls back to its default without CCP scaling, matching the early-return
-/// branch in the legacy resolver, and the carb ratio is unknown.
+/// segment": sensitivity and the carb ratio are unknown.
 /// </para>
 /// <para>
 /// CCP is conveyed via primitives (<see cref="CcpPercentage"/> nullable, <see cref="CcpTimeshiftMs"/> long).
@@ -29,8 +28,6 @@ namespace Nocturne.Core.Models;
 /// </remarks>
 public sealed class TherapySnapshot
 {
-    public const double DefaultSensitivity = 50.0;
-
     private readonly IReadOnlyList<TimedValue>? _sensitivityEntries;
     private readonly IReadOnlyList<TimedValue>? _carbRatioEntries;
 
@@ -78,12 +75,6 @@ public sealed class TherapySnapshot
 
     /// <summary>CCP time shift (ms). 0 when no shift, or no CCP.</summary>
     public long CcpTimeshiftMs { get; }
-
-    /// <summary>Returns the active sensitivity (mg/dL per U) at the given time.</summary>
-    public double SensitivityAt(long timeMills) =>
-        _sensitivityEntries is null
-            ? DefaultSensitivity
-            : ApplyInverseCcp(LookupAt(_sensitivityEntries, ShiftedSecondsFromMidnight(timeMills)) ?? DefaultSensitivity);
 
     /// <summary>
     /// Returns the active sensitivity (mg/dL per U) at the given time; null when no schedule sets one

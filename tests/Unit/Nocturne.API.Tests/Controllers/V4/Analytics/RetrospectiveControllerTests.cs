@@ -629,7 +629,7 @@ public class RetrospectiveControllerTests
         noDia.Setup(t => t.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((double?)null);
         var sensitivity = new Mock<ISensitivityResolver>();
-        sensitivity.Setup(s => s.GetSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+        sensitivity.Setup(s => s.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(50.0);
         var calculator = new IobCalculator(noDia.Object, sensitivity.Object, _basalSegments.Object,
             Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(), _stateSpans.Object);

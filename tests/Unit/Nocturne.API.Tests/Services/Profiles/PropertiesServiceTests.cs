@@ -614,6 +614,25 @@ public class PropertiesServiceTests
     }
 
     [Fact]
+    public async Task GetAllPropertiesAsync_IobActivity_IsNullWhenUnknownAndTheValueOtherwise()
+    {
+        var unknown = await PropertyReadingAsync("iob", new IobResult { Iob = 1, Activity = null }, new CobResult(), new DData());
+        var known = await PropertyReadingAsync("iob", new IobResult { Iob = 1, Activity = 0.25 }, new CobResult(), new DData());
+
+        unknown.GetProperty("activity").ValueKind.Should().Be(JsonValueKind.Null);
+        known.GetProperty("activity").GetDouble().Should().Be(0.25);
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_CobActivity_IsNull()
+    {
+        var cob = await PropertyReadingAsync(
+            "cob", new IobResult { Iob = 0 }, new CobResult { Cob = 5, DecayedBy = 0, IsDecaying = 0 }, new DData());
+
+        cob.GetProperty("activity").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
     public async Task GetAllPropertiesAsync_CobWithNoCarbs_ShowsTheProfileAbsorptionRate()
     {
         _therapySettings

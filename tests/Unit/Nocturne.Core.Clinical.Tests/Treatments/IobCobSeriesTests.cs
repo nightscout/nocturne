@@ -396,7 +396,7 @@ public class IobCobSeriesTests
     public void NoCarbRatio_CarbsOnBoard_AreAnUnknownTick_AndNoCarbsAreAKnownZero()
     {
         var cob = new CobCalculator(
-            Mock.Of<Microsoft.Extensions.Logging.ILogger<CobCalculator>>(), Calculator,
+            Calculator,
             new Mock<ISensitivityResolver>(MockBehavior.Strict).Object,
             new Mock<ICarbRatioResolver>(MockBehavior.Strict).Object,
             new Mock<ITherapySettingsResolver>(MockBehavior.Strict).Object,

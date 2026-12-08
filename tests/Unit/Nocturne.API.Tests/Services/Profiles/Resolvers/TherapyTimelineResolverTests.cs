@@ -77,8 +77,8 @@ public sealed class TherapyTimelineResolverTests : IDisposable
         var timeline = await _sut.BuildAsync(From, To);
 
         timeline.Segments.Select(s => (s.StartMills, s.EndMills)).Should().Equal((From, Middle), (Middle, To));
-        timeline.SnapshotAt(From).SensitivityAt(From).Should().Be(35);
-        timeline.SnapshotAt(Middle).SensitivityAt(Middle).Should().Be(65);
+        timeline.SnapshotAt(From).FindSensitivityAt(From).Should().Be(35);
+        timeline.SnapshotAt(Middle).FindSensitivityAt(Middle).Should().Be(65);
     }
 
     private static SensitivitySchedule Sensitivity(long fromMills, double value) => new()
@@ -104,7 +104,7 @@ public sealed class TherapyTimelineResolverTests : IDisposable
 
         var snapshot = timeline.SnapshotAt(From);
         snapshot.CcpPercentage.Should().BeNull();
-        snapshot.SensitivityAt(From).Should().Be(55);
+        snapshot.FindSensitivityAt(From).Should().Be(55);
     }
 
     [Fact]
@@ -224,7 +224,7 @@ public sealed class TherapyTimelineResolverTests : IDisposable
         var timeline = await _sut.BuildAsync(From, To);
 
         timeline.SnapshotAt(From).CarbRatioAt(From).Should().Be(11);
-        timeline.SnapshotAt(From).SensitivityAt(From).Should().Be(40);
+        timeline.SnapshotAt(From).FindSensitivityAt(From).Should().Be(40);
     }
 
     [Fact]

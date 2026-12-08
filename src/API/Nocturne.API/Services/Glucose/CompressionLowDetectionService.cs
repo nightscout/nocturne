@@ -131,10 +131,16 @@ public class CompressionLowDetectionService
 
         // Score candidates
         var suggestions = new List<CompressionLowSuggestion>();
+        var unjudged = 0;
         foreach (var candidate in candidates)
         {
-            var confidence = await ScoreCandidateAsync(
+            var scored = await ScoreCandidateAsync(
                 candidate, window.TimeZone, window.BedtimeHour, window.WakeTimeHour, iobCobReader, sensitivityResolver, cancellationToken);
+            if (scored is not { } confidence)
+            {
+                unjudged++;
+                continue;
+            }
             if (confidence >= CompressionLowConfidence.MinThreshold)
             {
                 var trimmedStartMills = candidate.StartMills + (StartTrimMinutes * 60 * 1000);
@@ -152,6 +158,13 @@ public class CompressionLowDetectionService
                     RecoveryMinutes = candidate.RecoveryMinutes
                 });
             }
+        }
+
+        if (unjudged > 0)
+        {
+            _logger.LogDebug(
+                "{Count} candidates could not be judged for night of {NightOf}: insulin or carbs on board unknown, or insulin on board with no insulin sensitivity",
+                unjudged, nightOf);
         }
 
         await repository.CreateManyAsync(suggestions, cancellationToken);
@@ -344,7 +357,8 @@ public class CompressionLowDetectionService
         return merged;
     }
 
-    internal async Task<double> ScoreCandidateAsync(
+    /// <summary>The confidence the candidate is a compression low; null when it cannot be judged: the insulin or carbs on board are unknown, or insulin is on board and no insulin sensitivity is set at its start.</summary>
+    internal async Task<double?> ScoreCandidateAsync(
         VShapeCandidate candidate,
         TimeZoneInfo userTimeZone,
         int bedtimeHour,
@@ -365,7 +379,17 @@ public class CompressionLowDetectionService
             + recovery * RecoveryWeight;
 
         var onBoard = await iobCobReader.ReadTotalAsync(candidate.StartMills, live: false, cancellationToken);
-        score -= await InsulinPenaltyAsync(candidate, onBoard, sensitivityResolver, cancellationToken);
+        if (onBoard.NoInsulinActionTime || onBoard is { Cob: null, CobMissingSettings.Count: > 0 })
+            return null;
+
+        if (onBoard is { HasIob: true, Iob.Iob: > 0 and var iob })
+        {
+            if (await sensitivityResolver.FindSensitivityAsync(candidate.StartMills, ct: cancellationToken) is not { } isf)
+                return null;
+
+            score -= InsulinPenalty(candidate, iob, isf);
+        }
+
         score -= CarbPenalty(onBoard);
 
         return Math.Clamp(score, 0, 1);
@@ -383,18 +407,10 @@ public class CompressionLowDetectionService
         return Math.Min(1, Math.Min(share, 1 - share) / SleepWindowEdgeShare);
     }
 
-    private static async Task<double> InsulinPenaltyAsync(
-        VShapeCandidate candidate,
-        IobCobReading onBoard,
-        ISensitivityResolver sensitivityResolver,
-        CancellationToken cancellationToken)
+    private static double InsulinPenalty(VShapeCandidate candidate, double iob, double isf)
     {
         var observedDrop = candidate.PreDropGlucose - candidate.LowestGlucose;
-        if (onBoard is not { HasIob: true, Iob.Iob: > 0 and var iob } || observedDrop <= 0)
-            return 0;
-
-        var isf = await sensitivityResolver.GetSensitivityAsync(candidate.StartMills, ct: cancellationToken);
-        if (isf <= 0)
+        if (observedDrop <= 0)
             return 0;
 
         var explainedDrop = iob * isf;
