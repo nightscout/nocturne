@@ -1105,7 +1105,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 {
                     return await FetchDataCoreAsync<Profile[]>("/" + path, cancellationToken) ?? [];
                 }
-                catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+                catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex) && ex.StatusCode == System.Net.HttpStatusCode.NotFound)
                 {
                     return null;
                 }
