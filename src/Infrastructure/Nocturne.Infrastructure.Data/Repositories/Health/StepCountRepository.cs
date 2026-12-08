@@ -26,4 +26,10 @@ public sealed class StepCountRepository
     protected override StepCountEntity ToEntity(StepCount model) => StepCountMapper.ToEntity(model);
 
     protected override void Apply(StepCountEntity entity, StepCount model) => StepCountMapper.UpdateEntity(entity, model);
+
+    protected override StepCount ForUpdate(StepCountEntity stored, StepCount record)
+    {
+        record.Type ??= stored.Type;
+        return record;
+    }
 }
