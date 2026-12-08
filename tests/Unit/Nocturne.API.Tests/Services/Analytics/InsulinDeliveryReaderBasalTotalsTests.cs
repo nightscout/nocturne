@@ -74,7 +74,7 @@ public class InsulinDeliveryReaderBasalTotalsTests
     public void Calculate_WithAFillThatLeftTimeUncounted_SaysTheTotalIsNotExact()
     {
         var statistics = ReaderOver(MockBasalSegments.None())
-            .Calculate(Records([Temp(0, 2, 2.0)]), Start, End, new ScheduledBasalFill([], Uncounted: true));
+            .Calculate(Records([Temp(0, 2, 2.0)]), Start, End, new ScheduledBasalFill([], UncountedTime: TimeSpan.FromHours(1)));
 
         statistics.IsBasalEstimated.Should().BeTrue();
     }
@@ -132,7 +132,7 @@ public class InsulinDeliveryReaderBasalTotalsTests
         var temps = new List<TempBasal> { Temp(0, 2, 2.0) };
         var piece = Temp(2, 4, 1.0);
 
-        var joined = new ScheduledBasalFill([piece], Uncounted: false).AddedTo(temps);
+        var joined = new ScheduledBasalFill([piece], TimeSpan.Zero).AddedTo(temps);
 
         joined.Should().Equal([temps[0], piece]);
         temps.Should().ContainSingle();

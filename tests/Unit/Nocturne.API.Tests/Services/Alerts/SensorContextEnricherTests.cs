@@ -589,7 +589,7 @@ public class SensorContextEnricherTests
     {
         var enricher = BuildEnricher();
         _reservoirEstimator.Setup(e => e.GetEstimateAsync(null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ReservoirEstimate(42.5m, IsLowerBound: false, IsEstimated: true));
+            .ReturnsAsync(new ReservoirEstimate(42.5m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false, Floor: null));
         var rule = MakeRule(AlertConditionType.Reservoir, """{"schema_version":2,"operator":"<","value":50}""");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
@@ -603,13 +603,35 @@ public class SensorContextEnricherTests
     {
         var enricher = BuildEnricher();
         _reservoirEstimator.Setup(e => e.GetEstimateAsync(null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ReservoirEstimate(50m, IsLowerBound: true, IsEstimated: false));
+            .ReturnsAsync(new ReservoirEstimate(50m, IsLowerBound: true, IsEstimated: false, IsUpperBound: false, Floor: null));
         var rule = MakeRule(AlertConditionType.Reservoir, """{"schema_version":2,"operator":"<","value":50}""");
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
         enriched.ReservoirUnits.Should().Be(50m);
         enriched.ReservoirIsLowerBound.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task Reservoir_upper_bound_and_floor_are_copied_from_the_estimate(
+        bool isUpperBound, bool hasFloor)
+    {
+        decimal? floor = hasFloor ? 36.5m : null;
+        var enricher = BuildEnricher();
+        _reservoirEstimator.Setup(e => e.GetEstimateAsync(null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ReservoirEstimate(
+                50m, IsLowerBound: false, IsEstimated: true, IsUpperBound: isUpperBound,
+                Floor: floor));
+        var rule = MakeRule(AlertConditionType.Reservoir, """{"schema_version":2,"operator":"<","value":50}""");
+
+        var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
+
+        enriched.ReservoirIsUpperBound.Should().Be(isUpperBound);
+        enriched.ReservoirFloor.Should().Be(floor);
+        enriched.ReservoirIsLowerBound.Should().BeFalse();
     }
 
     [Fact]
@@ -624,6 +646,8 @@ public class SensorContextEnricherTests
 
         enriched.ReservoirUnits.Should().BeNull();
         enriched.ReservoirIsLowerBound.Should().BeFalse();
+        enriched.ReservoirIsUpperBound.Should().BeFalse();
+        enriched.ReservoirFloor.Should().BeNull();
     }
 
     [Fact]

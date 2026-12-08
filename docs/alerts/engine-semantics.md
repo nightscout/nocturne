@@ -299,7 +299,7 @@ the set of (fact, reason) pairs it is unknown by.
   freshness bound, or a determination past the same bound, §3), `ahead_of_clock` (an anchor
   beyond the tolerance ahead of `now`, §5.4, named by the fact that holds it), `unrecognised`
   (a pump mode or a sensor state the engine has no member for, §3), `inexact` (a lower-bound
-  `reservoir` reading that does not decide the comparison, or a window whose missing readings could
+  or upper-bound `reservoir` reading that does not decide the comparison, or a window whose missing readings could
   change the answer, §3, windows) or `sensor_not_ok` (a judged glucose
   leaf whose sensor reports a state other than ok, named by `sensor_state`, §3). A bucket name the engine has no member for reads as an
   absent bucket (§4), so it is `absent`. `pump_suspended` is unknown by `pump` when its guard
@@ -342,7 +342,7 @@ as false or true.
 | `time_of_day` | `from`, `to` (`HH:mm` exact, invariant), `timezone` (IANA, nullable) | now | half-open `[from, to)` in resolved tz; `from > to` wraps midnight (`current >= from \|\| current < to`) | Tz resolution: the per-rule tz when set; else tenant tz (`TenantTimeZoneId`), unknown tenant tz ⇒ **UTC**; both absent ⇒ UTC; never unknown |
 | `iob` | `operator`, `value` (units) | `IobUnits` | `Compare` | null ⇒ **unknown** |
 | `cob` | `operator`, `value` (grams) | `CobGrams` | `Compare` | null ⇒ **unknown** |
-| `reservoir` | `operator`, `value` (units) | `ReservoirUnits`, `ReservoirIsLowerBound` | `Compare`; a lower-bound reading `b` ("50+") means the reservoir holds at least `b`, so it decides a comparison only where every amount from `b` up gives the same answer (table below) | null ⇒ **unknown**; a lower-bound reading that does not decide the comparison ⇒ **unknown** |
+| `reservoir` | `operator`, `value` (units) | `ReservoirUnits`, `ReservoirIsLowerBound`, `ReservoirIsUpperBound`, `ReservoirFloor` | `Compare`; a lower-bound reading `b` ("50+") means the reservoir holds at least `b`, so it decides a comparison only where every amount from `b` up gives the same answer; an upper-bound reading `b` (an estimate that left basal uncounted) means it holds at most `b` and at least the floor `f` the host sends (`ReservoirFloor`, zero when it sends none), so it decides only where every amount from `f` to `b` does (tables below) | null ⇒ **unknown**; a lower-bound or upper-bound reading that does not decide the comparison ⇒ **unknown** |
 | `site_age` | `operator`, `minutes` | `LastSiteChangeAt`, now | `Compare(now − anchor, op, minutes)` | null ⇒ **unknown** |
 | `sensor_age` | `operator`, `minutes` | `LastSensorStartAt`, now | `Compare(now − anchor, op, minutes)` | null ⇒ **unknown** |
 | `alert_state` | `alert_id` (Guid), `state`, `for_minutes?` | `ActiveAlerts[alert_id]`, now | `firing`: snapshot.State == "firing" (ci). `unacknowledged`: State == "firing" **and** AcknowledgedAt null. `acknowledged`: AcknowledgedAt non-null (State irrelevant). Then if `for_minutes` set: elapsed since anchor `>= for_minutes`; anchor = AcknowledgedAt for `acknowledged`, TriggeredAt otherwise | no snapshot for id ⇒ false (the other alert is not firing) |
@@ -579,6 +579,21 @@ the reservoir holds at least `b`.
 | `<=` | never | `b > value` | `b <= value` |
 | `==` | never | `b > value` | `b <= value` |
 
+An **upper-bound** `reservoir` reading `b` (`ReservoirIsUpperBound`) is read exactly: the
+reservoir holds at most `b`. The host sets it when time with no basal schedule depleted nothing.
+With it the host may send a floor `f` (`ReservoirFloor`): `b` less the most basal that could have run in
+that time, the most basal rate known times the uncounted time. The reservoir then holds an amount from
+`f` to `b`. With no floor, `f` is 0, and a floor above `b` or below 0 is read as `b` or 0. A floor
+without the upper-bound flag is ignored. A host that sends both bounds is read as the lower bound.
+
+| Operator | true when | false when | unknown otherwise |
+|---|---|---|---|
+| `>` | `f > value` | `b <= value` | `f <= value < b` |
+| `>=` | `f >= value` | `b < value` | `f < value <= b` |
+| `<` | `b < value` | `f >= value` | `f < value <= b` |
+| `<=` | `b <= value` | `f > value` | `f <= value < b` |
+| `==` | `f = b = value` | `value < f` or `value > b` | `f <= value <= b`, except `f = b = value` |
+
 `composite` / `not` / `sustained` (containers):
 
 - **`composite`** — `{operator, conditions[]}`, `and` or `or` over at least one child.
@@ -725,8 +740,8 @@ in the unit of a reading.
   it at most as true, so it does not open again at once. A margin that narrowed under `not` would
   make `not(threshold below 70, clear_margin 5)` sitting at 72 open, leave and open again on every
   third reading; this rule exists so that it does not.
-- **Per leaf.** `predicted` moves the limit for every point. `reservoir` with a lower-bound reading
-  decides against the moved limit by the table above. `temp_basal` moves it for its metric, and
+- **Per leaf.** `predicted` moves the limit for every point. `reservoir` with a lower-bound or
+  upper-bound reading (and its floor) decides against the moved limit by the tables above. `temp_basal` moves it for its metric, and
   `transmitter_battery` for its reading.
 - **Unknown** is unchanged: a leaf without its fact, or with a stale reading, is unknown open or
   closed, by the same fact and reason (§2.4).
@@ -1119,7 +1134,7 @@ reads a rule's kinds the same way.
 | `predictions` | `Predictions`, `PredictionCurves` | `predicted` |
 | `insulin` | `IobUnits`, `LastBolusAt`, `ActiveTempBasal` | `iob`, `temp_basal`, `time_since_last_bolus` |
 | `carbs` | `CobGrams`, `LastCarbAt` | `cob`, `time_since_last_carb` |
-| `pump` | `ReservoirUnits`, `ReservoirIsLowerBound`, `PumpBatteryPercent`, `HasEverPumpSnapshot` | `reservoir`, `pump_battery`, `pump_suspended` |
+| `pump` | `ReservoirUnits`, `ReservoirIsLowerBound`, `ReservoirIsUpperBound`, `ReservoirFloor`, `PumpBatteryPercent`, `HasEverPumpSnapshot` | `reservoir`, `pump_battery`, `pump_suspended` |
 | `aps` | `LastApsCycleAt`, `LastApsEnactedAt`, `HasEverApsCycled`, `SensitivityRatio`, `HasEverApsSensitivity` | `loop_stale`, `loop_enaction_stale`, `sensitivity_ratio` |
 | `uploader` | `UploaderBatteryPercent`, `HasEverUploaderSnapshot` | `uploader_battery` |
 | `transmitter` | `TransmitterVoltageA`, `TransmitterVoltageB`, `TransmitterResistance`, `TransmitterDays` | `transmitter_battery` |
