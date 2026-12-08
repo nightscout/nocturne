@@ -543,7 +543,7 @@ public class TreatmentSummary
 
     /// <summary>
     /// Insulin-to-carb ratio as dosed, as <see cref="InsulinDeliveryStatistics.IcRatio"/>; null when
-    /// no manual bolus is paired with a meal
+    /// no manual bolus (an extended bolus given as a temp basal included) is paired with a meal
     /// </summary>
     public double? CarbToInsulinRatio { get; set; }
 
@@ -1785,13 +1785,13 @@ public class InsulinDeliveryStatistics
     /// <summary>
     /// Insulin-to-carb ratio as dosed: grams of the meals a manual bolus is paired with, per unit of
     /// every bolus, manual or automatic, paired with those meals; null when no manual bolus is paired
-    /// with a meal
+    /// with a meal. A manual bolus includes an extended bolus delivered as a temp basal.
     /// </summary>
     public double? IcRatio { get; set; }
 
     /// <summary>
-    /// Grams of the meals no manual bolus is paired with, such as hypo treatments and unbolused
-    /// snacks, which <see cref="IcRatio"/> leaves out
+    /// Grams of the meals no manual bolus is paired with, an extended bolus delivered as a temp basal
+    /// counting as one, such as hypo treatments and unbolused snacks, which <see cref="IcRatio"/> leaves out
     /// </summary>
     public double UnpairedCarbs { get; set; }
 

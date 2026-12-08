@@ -255,4 +255,55 @@ public class StatisticsServiceReportsTests
 
         act.Should().Throw<OperationCanceledException>();
     }
+
+    private static TempBasal Temp(double fromHours, double toHours, double rate, double schedule, TempBasalOrigin origin, string device) => new()
+    {
+        Id = Guid.NewGuid(),
+        StartTimestamp = June1.AddHours(fromHours),
+        EndTimestamp = June1.AddHours(toHours),
+        Rate = rate,
+        ScheduledRate = schedule,
+        Origin = origin,
+        Device = device,
+    };
+
+    [Fact]
+    public void PunchCard_PairsADinnerWithTheExtendedBolusPiecesOnBothSidesOfMidnightAndCountsItsInsulin()
+    {
+        var extended = Temp(23.75, 25.75, 2.0, 1.0, TempBasalOrigin.ExtendedBolus, "pump");
+        var loop = new[]
+        {
+            Temp(24.5, 24 + 40 / 60.0, 1.0, 1.0, TempBasalOrigin.Algorithm, "loop"),
+            Temp(24 + 40 / 60.0, 24.75, 1.0, 1.0, TempBasalOrigin.Algorithm, "loop"),
+        };
+        var dinner = new CarbIntake { Id = Guid.NewGuid(), Carbs = 50, Timestamp = June1.AddHours(23 + 40 / 60.0) };
+
+        var card = _service.CalculatePunchCard(
+            [], [], [], [dinner], [extended, .. loop], PumpSuspensions.None, [],
+            new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 2), TimeZoneInfo.Utc, Now);
+
+        var days = card.Months.SelectMany(m => m.Days).OrderBy(d => d.Timestamp).ToList();
+        days[0].CarbToInsulinRatio.Should().Be(28.6, "50 g over the 0.75 U before and 1 U after the loop's records, which take 00:30 to 00:45");
+        days[1].CarbToInsulinRatio.Should().BeNull();
+        days[0].TotalBolus.Should().Be(0.25, "the 0.75 U piece runs 15 of its 45 minutes before midnight");
+        days[0].TotalInsulin.Should().Be(0.5, "0.25 U of extended bolus and 0.25 U of its scheduled part");
+        days[1].TotalBolus.Should().Be(1.5);
+    }
+
+    [Fact]
+    public void PeriodStatistics_TreatmentSummaryRatioMatchesTheDeliveryRatioForAnExtendedBolusMeal()
+    {
+        var extended = Temp(12, 14, 2.0, 1.0, TempBasalOrigin.ExtendedBolus, "pump");
+        var meal = new CarbIntake { Id = Guid.NewGuid(), Carbs = 50, Timestamp = June1.AddHours(12) };
+        var entries = Enumerable.Range(0, 20)
+            .Select(i => Reading(June1.AddMinutes(5 * i), 120))
+            .ToList();
+
+        var statistics = _service.CalculatePeriodStatistics(
+            1, June1, June1.AddDays(1), entries, [], [], [extended], PumpSuspensions.None, [], [meal], [],
+            new DateTimeOffset(June1.AddDays(1)).ToUnixTimeMilliseconds(), TimeZoneInfo.Utc);
+
+        statistics.InsulinDelivery!.IcRatio.Should().Be(25.0);
+        statistics.TreatmentSummary!.CarbToInsulinRatio.Should().Be(statistics.InsulinDelivery.IcRatio);
+    }
 }

@@ -2010,12 +2010,14 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// <param name="carbIntakes">Collection of carb intakes</param>
     /// <param name="foodsByCarbIntake">Optional lookup of treatment foods grouped by carb intake ID</param>
     /// <param name="dayCount">Calendar days the collections cover, for the per-day averages</param>
+    /// <param name="deliveredTempBasals">The extended boluses given as temp basals, which pair with a meal as <see cref="InsulinDeliveryStatistics.IcRatio"/> does.</param>
     /// <returns>Treatment summary with totals and counts</returns>
     public TreatmentSummary CalculateTreatmentSummary(
         IEnumerable<Bolus> boluses,
         IEnumerable<CarbIntake> carbIntakes,
         IReadOnlyDictionary<Guid, List<TreatmentFood>>? foodsByCarbIntake = null,
-        int dayCount = 1
+        int dayCount = 1,
+        DeliveredTempBasals? deliveredTempBasals = null
     )
     {
         var bolusList = boluses.ToList();
@@ -2064,7 +2066,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         summary.DailyBoluses = (double)summary.BolusCount / days;
         summary.DailyCarbs = summary.Totals.Food.Carbs / days;
 
-        summary.CarbToInsulinRatio = PairMealBoluses(bolusList, carbIntakeList).Ratio;
+        summary.CarbToInsulinRatio = PairMealBoluses(bolusList, ExtendedBolusDoses(deliveredTempBasals), carbIntakeList).Ratio;
 
         return summary;
     }
@@ -2124,8 +2126,9 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
     /// <summary>
     /// Internal building block: calculates bolus-only stats.
-    /// Called by the public overload which adds basal data on top. <c>extendedBolusInsulin</c> is
-    /// bolus insulin an extended bolus gave as a temp basal: manual bolus insulin, but no bolus event.
+    /// Called by the public overload which adds basal data on top. <paramref name="extendedBolusInsulin"/>
+    /// is the bolus insulin extended boluses gave as temp basals: manual bolus insulin, but no bolus
+    /// event. <paramref name="extendedDoses"/> are those that pair a meal.
     /// </summary>
     private InsulinDeliveryStatistics CalculateBolusDeliveryStatistics(
         IEnumerable<Bolus> boluses,
@@ -2133,7 +2136,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         IEnumerable<CarbIntake> carbIntakes,
         DateTime startDate,
         DateTime endDate,
-        double extendedBolusInsulin = 0
+        double extendedBolusInsulin,
+        IReadOnlyList<InsulinDose> extendedDoses
     )
     {
         var manualList = CountedBoluses(boluses).ToList();
@@ -2142,7 +2146,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         var dayCount = WindowDays(startDate, endDate);
 
-        var pairing = PairMealBoluses([.. manualList, .. automaticList], carbList);
+        var pairing = PairMealBoluses([.. manualList, .. automaticList], extendedDoses, carbList);
 
         double manualBolus = 0;
         int correctionBoluses = 0;
@@ -2211,9 +2215,12 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// bolus with, over the units of every bolus paired with those meals, to one decimal, or null with
     /// none. An automatic bolus never pairs a meal on its own: the loop gives one before most carb
     /// entries, hypo treatments included. Grams of the other meals are
-    /// <see cref="MealBolusPairing.UnpairedCarbs"/>.
+    /// <see cref="MealBolusPairing.UnpairedCarbs"/>. <paramref name="extendedDoses"/> are the bolus
+    /// insulin of extended boluses given as temp basals, each at the start of its record: manual
+    /// doses that pair a meal and give it units, though they are not in <see cref="MealBolusPairing.Paired"/>.
     /// </summary>
-    private static MealBolusPairing PairMealBoluses(IReadOnlyList<Bolus> boluses, IReadOnlyList<CarbIntake> carbIntakes)
+    private static MealBolusPairing PairMealBoluses(
+        IReadOnlyList<Bolus> boluses, IReadOnlyList<InsulinDose> extendedDoses, IReadOnlyList<CarbIntake> carbIntakes)
     {
         var pairing = new MealPairing(carbIntakes.Select(c => new CarbEvent(c.Mills, c.Carbs, c.CorrelationId)));
         var mealOf = new int?[boluses.Count];
@@ -2226,6 +2233,14 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 bolusedMeal[meal] = true;
         }
 
+        var extendedMeal = new int?[extendedDoses.Count];
+        for (var i = 0; i < extendedDoses.Count; i++)
+        {
+            extendedMeal[i] = pairing.MealOf(extendedDoses[i]);
+            if (extendedMeal[i] is { } meal)
+                bolusedMeal[meal] = true;
+        }
+
         var mealInsulin = new double[pairing.Meals.Count];
         var paired = new bool[boluses.Count];
         for (var i = 0; i < boluses.Count; i++)
@@ -2234,6 +2249,12 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 continue;
             mealInsulin[meal] += boluses[i].Insulin;
             paired[i] = true;
+        }
+
+        for (var i = 0; i < extendedDoses.Count; i++)
+        {
+            if (extendedMeal[i] is { } meal)
+                mealInsulin[meal] += extendedDoses[i].Units;
         }
 
         double pairedGrams = 0, unpairedGrams = 0;
@@ -2254,6 +2275,23 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// <param name="Ratio">Grams of paired carbs per unit of meal insulin, rounded to one place; null when no meal has insulin.</param>
     /// <param name="UnpairedCarbs">Grams of the meals no bolus pairs with.</param>
     private readonly record struct MealBolusPairing(double? Ratio, double UnpairedCarbs, bool[] Paired);
+
+    /// <summary>
+    /// The bolus insulin of each extended bolus piece in <paramref name="delivered"/> that pairs a meal, at
+    /// the start of its record. A record that began before the window is left out: its meal is not in it.
+    /// </summary>
+    private static List<InsulinDose> ExtendedBolusDoses(DeliveredTempBasals? delivered)
+    {
+        var doses = new List<InsulinDose>();
+        foreach (var piece in delivered?.Pieces ?? [])
+        {
+            var bolus = DeliveredPieceSplit.Of(piece).Bolus;
+            if (bolus > 0 && piece.RecordStartMills >= delivered!.WindowStartMills)
+                doses.Add(new InsulinDose(piece.RecordStartMills, bolus, Automatic: false, piece.CorrelationId));
+        }
+
+        return doses;
+    }
 
     /// <summary>
     /// The boluses that <see cref="InsulinDeliveryStatistics.TotalBolus"/> and the bolus counts
@@ -2585,6 +2623,11 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         return result;
     }
 
+    /// <summary><see cref="DeliveredWithin"/> with where the window starts, for what pairs a meal in it.</summary>
+    public static DeliveredTempBasals DeliveredTempBasalsWithin(
+        IEnumerable<TempBasal> tempBasals, PumpSuspensions suspensions, DateTime startDate, long untilMills) =>
+        new(DeliveredWithin(tempBasals, suspensions, startDate, untilMills), startDate.ToMills());
+
     private static long OpenEndBound(List<(string Key, List<TempBasal> Temps)> rankedStreams, int rank, long startMills)
     {
         var bound = startMills + (long)TempBasal.MaxDuration.TotalMilliseconds;
@@ -2644,7 +2687,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var extendedBolusCount = 0;
         var splitKnown = true;
         var tempBasalCount = 0;
-        foreach (var tb in DeliveredWithin(tempBasals, suspensions, startDate, untilMills))
+        var delivered = DeliveredTempBasalsWithin(tempBasals, suspensions, startDate, untilMills);
+        foreach (var tb in delivered.Pieces)
         {
             var split = DeliveredPieceSplit.Of(tb);
             if (split.Insulin <= 0)
@@ -2663,7 +2707,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         }
 
         var stats = CalculateBolusDeliveryStatistics(
-            boluses, algorithmBoluses, carbIntakes, startDate, endDate, extendedBolusInsulin);
+            boluses, algorithmBoluses, carbIntakes, startDate, endDate, extendedBolusInsulin,
+            ExtendedBolusDoses(delivered));
 
         // Sum basal injections (MDI long-acting insulin) — these are scheduled baseline coverage
         var basalInjectionInsulin = 0.0;

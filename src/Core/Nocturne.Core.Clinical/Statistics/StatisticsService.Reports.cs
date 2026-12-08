@@ -93,7 +93,9 @@ public partial class StatisticsService
             timeZone: timeZone);
 
         statistics.Analytics = analytics;
-        statistics.TreatmentSummary = CalculateTreatmentSummary(manualBoluses, carbs, dayCount: periodDays);
+        statistics.TreatmentSummary = CalculateTreatmentSummary(
+            manualBoluses, carbs, dayCount: periodDays,
+            deliveredTempBasals: DeliveredTempBasalsWithin(tempBasals, suspensions, startDate, untilMills));
         statistics.InsulinDelivery = CalculateInsulinDeliveryStatistics(
             manualBoluses,
             algorithmBoluses,
@@ -156,10 +158,10 @@ public partial class StatisticsService
 
         var dailyBasalBolus = CalculateDailyBasalBolusRatios(
             manual, algorithm, tempBasals, suspensions, startUtc, untilMills, timeZone, basalInjections);
-        var dailyBasalMap = new Dictionary<string, double>(StringComparer.Ordinal);
+        var dailyInsulin = new Dictionary<string, (double Basal, double Bolus)>(StringComparer.Ordinal);
         foreach (var d in dailyBasalBolus.DailyData)
         {
-            if (!string.IsNullOrEmpty(d.Date)) dailyBasalMap[d.Date] = d.Basal;
+            if (!string.IsNullOrEmpty(d.Date)) dailyInsulin[d.Date] = (d.Basal, d.Bolus);
         }
 
         var days = new List<DateTime>();
@@ -167,8 +169,9 @@ public partial class StatisticsService
         var windows = days.Select(d => PunchCardDayWindow.For(d, timeZone)).ToList();
         var glucoseByDay = PunchCardDayBuckets.Bucket(glucose, windows, e => e.Mills);
         var bolusesByDay = PunchCardDayBuckets.Bucket(manual, windows, b => b.Mills);
-        var algorithmBolusesByDay = PunchCardDayBuckets.Bucket(algorithm, windows, b => b.Mills);
         var carbsByDay = PunchCardDayBuckets.Bucket(carbs, windows, c => c.Mills);
+        var tempBasalsByDay = PunchCardDayBuckets.Bucket(
+            DeliveredWithin(tempBasals, suspensions, startUtc, untilMills), windows, tb => tb.RecordStartMills);
 
         var monthsMap = new Dictionary<string, PunchCardMonth>(StringComparer.Ordinal);
         var coveredMinutesByDate = new Dictionary<string, double>(StringComparer.Ordinal);
@@ -194,9 +197,9 @@ public partial class StatisticsService
                 windows[i],
                 glucoseByDay[i],
                 bolusesByDay[i],
-                algorithmBolusesByDay[i],
                 carbsByDay[i],
-                dailyBasalMap);
+                new DeliveredTempBasals(tempBasalsByDay[i], windows[i].StartMs),
+                dailyInsulin);
 
             monthBucket.Days.Add(dayStats);
             coveredMinutesByDate[dayStats.Date] = coveredMinutes;
@@ -234,16 +237,16 @@ public partial class StatisticsService
         PunchCardDayWindow window,
         IReadOnlyList<SensorGlucose> dayEntries,
         IReadOnlyList<Bolus> dayBoluses,
-        IReadOnlyList<Bolus> dayAlgorithmBoluses,
         IReadOnlyList<CarbIntake> dayCarbs,
-        IReadOnlyDictionary<string, double> dailyBasal)
+        DeliveredTempBasals dayTempBasals,
+        IReadOnlyDictionary<string, (double Basal, double Bolus)> dailyInsulin)
     {
         TimeInRangeMetrics? tir = null;
         double coveredMinutes = 0;
         if (dayEntries.Count > 0)
             (tir, coveredMinutes) = TimeInRangeOverCoverage(dayEntries);
         TreatmentSummary? treatment = dayBoluses.Count > 0 || dayCarbs.Count > 0
-            ? CalculateTreatmentSummary(dayBoluses, dayCarbs)
+            ? CalculateTreatmentSummary(dayBoluses, dayCarbs, deliveredTempBasals: dayTempBasals)
             : null;
 
         var pct = tir?.Percentages;
@@ -255,9 +258,7 @@ public partial class StatisticsService
 
         var dateStr = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var totals = treatment?.Totals;
-        var totalBolus = (totals?.Insulin?.Bolus ?? 0)
-            + CountedBoluses(dayAlgorithmBoluses).Sum(b => b.Insulin);
-        var totalBasal = dailyBasal.GetValueOrDefault(dateStr, 0.0);
+        var (totalBasal, totalBolus) = dailyInsulin.GetValueOrDefault(dateStr);
 
         var entries = dayEntries
             .Where(e => GlucoseStatistics.IsPlausibleReading(e.Mgdl))
