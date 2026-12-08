@@ -269,6 +269,38 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
         (await check.TrackerInstances.CountAsync(i => i.DefinitionId == definition.Id)).Should().Be(3);
     }
 
+    [Theory]
+    [InlineData(40)]
+    [InlineData(-5)]
+    public async Task UndoingAnInferredStart_ThenStartingFromABetterRecord_MovesTheStartAndThePreviousEndTogether(int minutesLater)
+    {
+        var tenant = await SeedTenantAsync();
+        var definition = await SeedDefinitionAsync(tenant, TrackerMode.Duration, Now.AddDays(-2));
+        var replacedId = (await RunningAsync(tenant, definition.Id)).Single().Id;
+        await using (var db = Context(tenant))
+            await StartFromEventAsync(new TrackerRepository(db.AsFactory()), definition, Now, "inferred");
+        var recordedAt = Now.AddMinutes(minutesLater);
+
+        await using (var db = Context(tenant))
+        {
+            var repository = new TrackerRepository(db.AsFactory());
+            await RevertAsync(repository, definition, "inferred");
+            (await StartFromEventAsync(repository, definition, recordedAt, "entry"))
+                .Outcome.Should().Be(TrackerSuccessionOutcome.Started);
+        }
+
+        (await RunningAsync(tenant, definition.Id)).Should().ContainSingle().Which.Should().BeEquivalentTo(new
+        {
+            StartedAt = recordedAt,
+            StartTreatmentId = "entry",
+        });
+        await using var check = Context(tenant);
+        var replaced = await check.TrackerInstances.AsNoTracking().SingleAsync(i => i.Id == replacedId);
+        replaced.CompletedAt.Should().Be(recordedAt);
+        replaced.CompleteTreatmentId.Should().Be("entry");
+        (await check.TrackerInstances.CountAsync(i => i.DefinitionId == definition.Id)).Should().Be(2);
+    }
+
     [Fact]
     public async Task RunningStartedBy_FindsOnlyTheRunningRunsTheIdsStarted()
     {

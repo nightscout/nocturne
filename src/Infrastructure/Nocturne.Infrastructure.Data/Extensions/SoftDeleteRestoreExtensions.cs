@@ -143,7 +143,8 @@ public static class SoftDeleteRestoreExtensions
     /// copies deleted at the restored row's instant come back with it, unless a live row holds a
     /// unique key one would take. A group still left without a live primary, because its primary was
     /// deleted by another delete, is repointed onto a live copy, whose <c>SysUpdatedAt</c> moves so
-    /// a v3 history client is sent it.
+    /// a v3 history client is sent it, as is a group a restored record outranks the primary of
+    /// (<see cref="DuplicateGroupPrimaries.RepointRestoredGroupsAsync"/>).
     /// </summary>
     /// <remarks>
     /// Every restored row is saved through the change tracker, so each gets its own audit row and a
@@ -197,7 +198,7 @@ public static class SoftDeleteRestoreExtensions
                     restoring.Concat(copies).OfType<StateSpanEntity>());
 
             IReadOnlyList<Guid> promoted = dedup is { } restoredType && restoring.Count > 0
-                ? await DuplicateGroupPrimaries.RepointHeadlessGroupsAsync(
+                ? await DuplicateGroupPrimaries.RepointRestoredGroupsAsync(
                     ctx, restoredType, restoredIds, ctx.NowAtStoredPrecision(), token)
                 : [];
             if (typeof(TEntity) == typeof(SensorGlucoseEntity))

@@ -86,6 +86,62 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A copy promoted in place of a deleted survivor is now the record of its change, so it is replayed
+    /// to the trackers the deleted one advanced. Failures are swallowed for the reason
+    /// <see cref="OnLiveCreatedAsync"/> gives.
+    /// </remarks>
+    protected override async Task OnLivePromotedAsync(IReadOnlyList<DeviceEvent> promoted, CancellationToken ct)
+    {
+        if (_reactor is null)
+            return;
+
+        try
+        {
+            await _reactor.OnReplayedAsync(promoted, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogError(ex, "Device event reaction failed for {Count} promoted event(s)", promoted.Count);
+        }
+    }
+
+    /// <inheritdoc cref="PersonsDeleteOfAsync"/>
+    protected override Task<DuplicateDelete> UserDeleteOfAsync(
+        NocturneDbContext ctx, IQueryable<DeviceEventEntity> rows, CancellationToken ct) =>
+        PersonsDeleteOfAsync(ctx, rows, ct);
+
+    /// <summary>
+    /// What a person deleting <paramref name="rows"/> does to the other copies of those changes. A change
+    /// the precedence covers (<see cref="DeviceEventPrecedence.Covers"/>) that Nocturne also inferred
+    /// still happened when a person deletes their entry of it, so when every other live copy is an
+    /// inference (<see cref="DeviceEventPrecedence.IsInferred"/>) it is promoted in place of the entry.
+    /// A copy another source recorded means the change is gone whoever recorded it, so every copy goes,
+    /// as it does for every other kind. Deleting the inference itself deletes it alone.
+    /// </summary>
+    internal static async Task<DuplicateDelete> PersonsDeleteOfAsync(
+        NocturneDbContext ctx, IQueryable<DeviceEventEntity> rows, CancellationToken ct)
+    {
+        var deleted = await rows.Select(e => new { e.EventType, e.IsInferred, e.DataSource }).ToListAsync(ct);
+        if (!deleted.All(e => DeviceEventPrecedence.Covers(DeviceEventMapper.EventTypeOf(e.EventType))))
+            return DuplicateDelete.EveryCopy;
+        if (deleted.All(e => DeviceEventPrecedence.IsInferred(e.IsInferred, e.DataSource)))
+            return DuplicateDelete.PromoteSurvivor;
+
+        var others = await DuplicateGroupPrimaries.GroupMatesOf(ctx, RecordType.DeviceEvent, rows)
+            .Select(e => new { e.IsInferred, e.DataSource })
+            .ToListAsync(ct);
+        return others.All(e => DeviceEventPrecedence.IsInferred(e.IsInferred, e.DataSource))
+            ? DuplicateDelete.PromoteSurvivor
+            : DuplicateDelete.EveryCopy;
+    }
+
+    /// <inheritdoc />
+    public Task ReactToDeleteAsync(
+        IReadOnlyCollection<Guid> deleted, IReadOnlyCollection<Guid> promoted, CancellationToken ct = default) =>
+        ReactToLiveDeleteAsync(deleted, promoted, ct);
+
+    /// <inheritdoc />
     public async Task<int> WithdrawBySyncIdentifierAsync(
         string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default)
     {
@@ -159,16 +215,6 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
             .Take(limit)
             .ToListAsync(ct);
         return [.. entities.Select(DeviceEventMapper.ToDomainModel)];
-    }
-
-    /// <inheritdoc />
-    public async Task<IReadOnlyList<DeviceEvent>> GetIncludingDeletedAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
-    {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        var entities = await ctx.DeviceEvents.IncludingDeleted().AsNoTracking()
-            .Where(e => ids.Contains(e.Id))
-            .ToListAsync(ct);
-        return entities.Select(DeviceEventMapper.ToDomainModel).ToList();
     }
 
     /// <inheritdoc />
@@ -271,40 +317,31 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
     /// <param name="asOf">Optional upper bound on event timestamp; <c>null</c> means latest.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The latest device event, or null if none found.</returns>
-    public async Task<DeviceEvent?> GetLatestByEventTypeAsync(DeviceEventType eventType, DateTime? asOf, CancellationToken ct = default)
-    {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        var eventTypeString = eventType.ToString();
-        var query = ctx.DeviceEvents
-            .AsNoTracking()
-            .Where(e => e.EventType == eventTypeString);
-        if (asOf is { } cutoff)
-            query = query.Where(e => e.Timestamp <= cutoff);
-
-        query = query.ExcludeDuplicates();
-
-        var entity = await query
-            .OrderByDescending(e => e.Timestamp)
-            .FirstOrDefaultAsync(ct);
-
-        return entity is null ? null : DeviceEventMapper.ToDomainModel(entity);
-    }
+    public Task<DeviceEvent?> GetLatestByEventTypeAsync(DeviceEventType eventType, DateTime? asOf, CancellationToken ct = default) =>
+        GetLatestOfAnyTypeAsync([eventType], asOf, ct);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Reads the survivors of the matching events (<see cref="DuplicateGroupPrimaries.SurvivorsOf"/>), so
+    /// a change whose survivor is of another kind, an inferred reservoir change a person recorded as an
+    /// insulin change say, is still found. The bound applies to the survivor as well as to the copies it
+    /// was found by, since a survivor may be dated after the copy that matched.
+    /// </remarks>
     public async Task<DeviceEvent?> GetLatestOfAnyTypeAsync(
         IReadOnlyCollection<DeviceEventType> eventTypes, DateTime? asOf, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var eventTypeStrings = eventTypes.Select(t => t.ToString()).ToList();
-        var query = ctx.DeviceEvents
-            .AsNoTracking()
-            .Where(e => eventTypeStrings.Contains(e.EventType));
+        var query = ctx.DeviceEvents.Where(e => eventTypeStrings.Contains(e.EventType));
         if (asOf is { } cutoff)
             query = query.Where(e => e.Timestamp <= cutoff);
 
-        query = query.ExcludeDuplicates();
+        var survivors = DuplicateGroupPrimaries.SurvivorsOf(ctx, RecordType.DeviceEvent, query);
+        if (asOf is { } survivorCutoff)
+            survivors = survivors.Where(e => e.Timestamp <= survivorCutoff);
 
-        var entity = await query
+        var entity = await survivors
+            .AsNoTracking()
             .OrderByDescending(e => e.Timestamp)
             .FirstOrDefaultAsync(ct);
 
@@ -325,14 +362,13 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var eventTypeStrings = eventTypes.Select(t => t.ToString()).ToList();
-        var query = ctx.DeviceEvents
-            .AsNoTracking()
-            .Where(e => eventTypeStrings.Contains(e.EventType));
+        var query = ctx.DeviceEvents.Where(e => eventTypeStrings.Contains(e.EventType));
 
         if (patientDeviceId.HasValue)
             query = query.Where(e => e.PatientDeviceId == patientDeviceId.Value);
 
-        var entity = await query
+        var entity = await DuplicateGroupPrimaries.SurvivorsOf(ctx, RecordType.DeviceEvent, query)
+            .AsNoTracking()
             .OrderByDescending(e => e.Timestamp)
             .FirstOrDefaultAsync(ct);
 
@@ -347,9 +383,11 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var eventTypeStrings = eventTypes.Select(t => t.ToString()).ToList();
-        return await ctx.DeviceEvents
+        return await DuplicateGroupPrimaries.SurvivorsOf(
+                ctx, RecordType.DeviceEvent,
+                ctx.DeviceEvents.Where(e => eventTypeStrings.Contains(e.EventType) && e.Timestamp >= since))
+            .Where(e => e.Timestamp >= since)
             .AsNoTracking()
-            .Where(e => eventTypeStrings.Contains(e.EventType) && e.Timestamp >= since)
             .CountAsync(ct);
     }
 

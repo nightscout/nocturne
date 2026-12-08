@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Services.Deduplication;
@@ -104,7 +105,7 @@ internal static class DuplicateMatching
     }
 
     /// <summary>
-    /// How a state span ended, as <see cref="PickSurvivor(IEnumerable{LinkedRecordEntity}, Func{Guid, bool}, Func{Guid, SpanEnd})"/>
+    /// How a state span ended, as <see cref="PickSurvivor(IEnumerable{LinkedRecordEntity}, Func{Guid, bool}, Func{Guid, SpanEnd}, Func{LinkedRecordEntity, int})"/>
     /// reads it. Every other record type reads as the default: open, superseded by nothing.
     /// </summary>
     internal readonly record struct SpanEnd(Guid? SupersededById, DateTime? EndTimestamp);
@@ -322,25 +323,33 @@ internal static class DuplicateMatching
     /// Between closed copies the earliest still wins, so an observed end is not traded for a
     /// planned one.
     /// </para>
+    /// <para>
+    /// Among device events the record of highest <see cref="DeviceEventPrecedence"/> comes first, and
+    /// the earliest only among records of one rank.
+    /// </para>
     /// </summary>
     internal static LinkedRecordEntity PickSurvivor(
+        RecordType recordType,
         IEnumerable<LinkedRecordEntity> rows,
         IReadOnlyDictionary<Guid, RecordInfo> rowInfo)
         => PickSurvivor(
             rows,
             id => rowInfo.TryGetValue(id, out var ri) && !ri.IsDeleted,
-            id => rowInfo.TryGetValue(id, out var ri) ? ri.Span : default);
+            id => rowInfo.TryGetValue(id, out var ri) ? ri.Span : default,
+            RankOf(recordType, rowInfo));
 
-    /// <inheritdoc cref="PickSurvivor(IEnumerable{LinkedRecordEntity}, IReadOnlyDictionary{Guid, RecordInfo})"/>
+    /// <inheritdoc cref="PickSurvivor(RecordType, IEnumerable{LinkedRecordEntity}, IReadOnlyDictionary{Guid, RecordInfo})"/>
     /// <param name="rows">The group's links.</param>
     /// <param name="isPromotable">Whether a record id names a live record.</param>
     /// <param name="spanEnd">How a record id ended, when it is a state span.</param>
+    /// <param name="rank">A link's rank (<see cref="RankOf(RecordType, IReadOnlyDictionary{Guid, RecordInfo})"/>); the lowest comes first.</param>
     internal static LinkedRecordEntity PickSurvivor(
         IEnumerable<LinkedRecordEntity> rows,
         Func<Guid, bool> isPromotable,
-        Func<Guid, SpanEnd> spanEnd)
+        Func<Guid, SpanEnd> spanEnd,
+        Func<LinkedRecordEntity, int> rank)
     {
-        var ordered = rows.OrderBy(r => r.SourceTimestamp).ThenBy(r => r.RecordId).ToList();
+        var ordered = rows.OrderBy(rank).ThenBy(r => r.SourceTimestamp).ThenBy(r => r.RecordId).ToList();
         var live = ordered.Select(r => r.RecordId).Where(isPromotable).ToHashSet();
 
         var unsuperseded = ordered
@@ -352,6 +361,51 @@ internal static class DuplicateMatching
                ?? unsuperseded.FirstOrDefault()
                ?? ordered.FirstOrDefault(r => live.Contains(r.RecordId))
                ?? ordered[0];
+    }
+
+    /// <summary>
+    /// How <see cref="PickSurvivor(IEnumerable{LinkedRecordEntity}, Func{Guid, bool}, Func{Guid, SpanEnd}, Func{LinkedRecordEntity, int})"/>
+    /// ranks the links of <paramref name="recordType"/>, by <see cref="RankOf(RecordType, MatchCriteria?, string?)"/>.
+    /// </summary>
+    /// <param name="recordType">The record type the links are under.</param>
+    /// <param name="info">The records behind the links; a record not in it ranks as a person's entry.</param>
+    internal static Func<LinkedRecordEntity, int> RankOf(RecordType recordType, IReadOnlyDictionary<Guid, RecordInfo> info) =>
+        link => RankOf(recordType, info.TryGetValue(link.RecordId, out var ri) ? ri.Criteria : null, link.DataSource);
+
+    /// <summary>
+    /// The rank of a record of <paramref name="recordType"/> in its duplicate group; the lowest survives.
+    /// Device events rank by <see cref="DeviceEventPrecedence"/>, and every other type ranks alike.
+    /// </summary>
+    /// <param name="recordType">The record's type.</param>
+    /// <param name="criteria">The record's criteria, or null when it is not known.</param>
+    /// <param name="dataSource">The record's source.</param>
+    internal static int RankOf(RecordType recordType, MatchCriteria? criteria, string? dataSource) =>
+        recordType == RecordType.DeviceEvent && criteria is not null && TryKind(criteria, out var eventType)
+            ? DeviceEventPrecedence.Rank(eventType, dataSource, criteria.Inferred)
+            : DeviceEventPrecedence.PersonsEntry;
+
+    private static bool TryKind(MatchCriteria criteria, out DeviceEventType kind) =>
+        Enum.TryParse(criteria.EventType, ignoreCase: true, out kind);
+
+    /// <summary>How far apart an inferred change and a recorded record of it can lie (<see cref="InferredDeviceChanges.Reach"/>).</summary>
+    internal static readonly long InferenceWindowMillis = (long)InferredDeviceChanges.Reach.TotalMilliseconds;
+
+    /// <summary>
+    /// Whether two device events, one inferred and one not, are one change: the recorded one is of a
+    /// kind the inferred one can stand for (<see cref="InferredDeviceChanges.IsSameChange"/>) and lies in
+    /// its span (<see cref="InferredDeviceChanges.IsWithinSpan"/>). Two recorded events, or two inferred
+    /// ones, never match here.
+    /// </summary>
+    internal static bool InferenceMatch(MatchCriteria a, long aMills, MatchCriteria b, long bMills)
+    {
+        if (a.Inferred == b.Inferred)
+            return false;
+
+        var (inferred, inferredAt, recorded, recordedAt) = a.Inferred ? (a, aMills, b, bMills) : (b, bMills, a, aMills);
+        return TryKind(inferred, out var inferredType)
+               && TryKind(recorded, out var recordedType)
+               && InferredDeviceChanges.IsSameChange(inferredType, recordedType)
+               && InferredDeviceChanges.IsWithinSpan(inferredAt, inferred.LatestPossibleMills, recordedAt);
     }
 
     internal static int LowerBoundTimestamp(long[] sortedTimestamps, long value)

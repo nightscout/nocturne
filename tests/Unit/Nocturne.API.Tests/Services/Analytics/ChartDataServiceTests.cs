@@ -456,10 +456,9 @@ public class ChartDataServiceTests
         }
 
         [Theory]
-        [InlineData(Nocturne.Core.Constants.DataSources.SensorSessionInference, true)]
-        [InlineData(Nocturne.Core.Constants.DataSources.XDrip, false)]
-        [InlineData(null, false)]
-        public void DeviceEvent_CarriesWhetherItWasInferred(string? dataSource, bool inferred)
+        [InlineData(true)]
+        [InlineData(false)]
+        public void DeviceEvent_CarriesWhetherItWasInferred(bool inferred)
         {
             var deviceEvents = new List<DeviceEvent>
             {
@@ -467,7 +466,7 @@ public class ChartDataServiceTests
                 {
                     EventType = DeviceEventType.SensorStart,
                     Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(TestMills).UtcDateTime,
-                    DataSource = dataSource,
+                    IsInferred = inferred,
                 },
             };
 

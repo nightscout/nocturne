@@ -10228,6 +10228,14 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("is_duplicate");
 
+                    b.Property<bool>("IsInferred")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_inferred");
+
+                    b.Property<long?>("LatestPossibleMills")
+                        .HasColumnType("bigint")
+                        .HasColumnName("latest_possible_mills");
+
                     b.Property<string>("LegacyId")
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")

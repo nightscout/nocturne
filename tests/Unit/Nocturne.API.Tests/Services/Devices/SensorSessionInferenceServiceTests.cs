@@ -34,6 +34,10 @@ public class SensorSessionInferenceServiceTests
     private readonly Mock<ISensorGlucoseRepository> _glucose = new();
     private readonly Mock<IDeviceEventRepository> _events = new();
     private readonly Mock<IDeviceEventReactor> _reactor = new();
+    private readonly Mock<IDuplicateGroupReader> _duplicates = new();
+
+    /// <summary>The other records of a duplicate group, by its survivor. Every record not in one is unlinked.</summary>
+    private readonly Dictionary<Guid, Guid[]> _groups = [];
     private readonly List<DeviceEvent> _storedEvents = [];
     private readonly List<DeviceEvent> _deleted = [];
     private List<PatientDevice> _devices = [G7];
@@ -69,8 +73,14 @@ public class SensorSessionInferenceServiceTests
             .Setup(r => r.GetFollowedAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids.ToHashSet());
 
+        _duplicates
+            .Setup(d => d.GetSurvivorsAsync(RecordType.DeviceEvent, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((RecordType _, IReadOnlyCollection<Guid> ids, CancellationToken _) =>
+                ids.Where(id => !_groups.Values.Any(copies => copies.Contains(id)))
+                    .ToDictionary(id => id, id => (IReadOnlyList<Guid>)(_groups.GetValueOrDefault(id) ?? [])));
+
         _service = new SensorSessionInferenceService(
-            _patientDevices.Object, _glucose.Object, _events.Object, _reactor.Object, new FakeTimeProvider(Now),
+            _patientDevices.Object, _glucose.Object, _events.Object, _reactor.Object, _duplicates.Object, new FakeTimeProvider(Now),
             NullLogger<SensorSessionInferenceService>.Instance);
     }
 
@@ -351,6 +361,26 @@ public class SensorSessionInferenceServiceTests
 
         _reactor.Verify(r => r.OnReplayedAsync(
             It.Is<IReadOnlyList<DeviceEvent>>(l => l.Count == 1 && l[0].Id == first.Id), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>
+    /// A connector's copy dated before a person's upload of the same change is outranked by it, so the
+    /// upload is what a tracker follows and what is replayed.
+    /// </summary>
+    [Fact]
+    public async Task Replaying_SendsTheSurvivorOfAChange_NotItsEarliestCopy()
+    {
+        _storedEvents.Add(Inferred(SyncIdentifierOfTheChange, NewSensorBegins.AddMinutes(-30)));
+        var connector = Recorded(OldSensorEnds.AddMinutes(5), DataSources.DexcomConnector);
+        var upload = Recorded(OldSensorEnds.AddMinutes(5).AddSeconds(5), DataSources.ManualEntry);
+        _storedEvents.Add(connector);
+        _storedEvents.Add(upload);
+        _groups[upload.Id] = [connector.Id];
+
+        await _service.InferAsync(From, Now);
+
+        _reactor.Verify(r => r.OnReplayedAsync(
+            It.Is<IReadOnlyList<DeviceEvent>>(l => l.Count == 1 && l[0].Id == upload.Id), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>Copies landing in a chain, each within the spread of the one before, are one change.</summary>

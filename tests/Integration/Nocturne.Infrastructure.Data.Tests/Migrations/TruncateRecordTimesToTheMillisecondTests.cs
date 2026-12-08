@@ -86,6 +86,8 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("heart_rates", "upstream_fingerprint", "text"),
         ("step_counts", "upstream_fingerprint", "text"),
         ("uploader_snapshots", "has_uploader_block", "boolean NOT NULL DEFAULT true"),
+        ("device_events", "is_inferred", "boolean NOT NULL DEFAULT false"),
+        ("device_events", "latest_possible_mills", "bigint"),
     ];
 
     /// <summary>

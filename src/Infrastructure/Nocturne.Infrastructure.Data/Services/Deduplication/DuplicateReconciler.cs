@@ -158,7 +158,7 @@ public sealed class DuplicateReconciler(
     /// <summary>
     /// The state span groups with a member open or started after <paramref name="startedAfter"/>
     /// whose primary is closed while a live mate superseded it or is still open: the groups
-    /// <see cref="PickSurvivor(IEnumerable{LinkedRecordEntity}, Func{Guid, bool}, Func{Guid, SpanEnd})"/>
+    /// <see cref="PickSurvivor(IEnumerable{LinkedRecordEntity}, Func{Guid, bool}, Func{Guid, SpanEnd}, Func{LinkedRecordEntity, int})"/>
     /// would move. The two halves of the bound are separate queries so each is an index range:
     /// the partial open-span index and the links' event time.
     /// </summary>
@@ -239,7 +239,7 @@ public sealed class DuplicateReconciler(
     /// (union-find) and source-agnostic, mirroring insert-time <see cref="DuplicateLinker.DeduplicateBatchAsync"/>
     /// semantics. A second pass then applies the same wide rules the insert path uses, so a
     /// cross-source pair missed at ingest (out-of-order connector syncs) heals here.
-    /// For each merged super-group <see cref="PickSurvivor(IEnumerable{LinkedRecordEntity}, IReadOnlyDictionary{Guid, RecordInfo})"/> chooses the surviving primary; all
+    /// For each merged super-group <see cref="PickSurvivor(RecordType, IEnumerable{LinkedRecordEntity}, IReadOnlyDictionary{Guid, RecordInfo})"/> chooses the surviving primary; all
     /// linked rows are re-pointed to the survivor's canonical id and <c>IsPrimary</c> is set on
     /// exactly the survivor.
     /// </summary>
@@ -323,10 +323,13 @@ public sealed class DuplicateReconciler(
         // than one: deciding a pair needs to see any third same-value group that would make it
         // ambiguous, and such a group can sit a full window beyond the pair's own edge. At one
         // window the same three groups merge or refuse depending on which one is the candidate.
+        // Device events also reach the window an inferred change spans.
         var wideEligible = WideMatchableTypes.Contains(recordType);
-        var neighbourWindowMillis = wideEligible
-            ? 2 * WideMatchingWindowMillis
-            : MatchingWindowMillis;
+        var neighbourWindowMillis = recordType == RecordType.DeviceEvent
+            ? Math.Max(2 * WideMatchingWindowMillis, InferenceWindowMillis)
+            : wideEligible
+                ? 2 * WideMatchingWindowMillis
+                : MatchingWindowMillis;
 
         // Links are paged in creation order, so one batch can hold candidates years apart in event
         // time. A single range over them would load every primary in between. Runs split where two
@@ -557,6 +560,33 @@ public sealed class DuplicateReconciler(
                     continue;
                 if (CriteriaMatch(recordType, infoI.Criteria, infoJ.Criteria))
                     TightUnion(primaries[i].CanonicalId, primaries[j].CanonicalId);
+            }
+        }
+
+        // 3a. An inferred device change joins the nearest recorded one in its span (InferenceMatch), as
+        // the insert path joins them.
+        if (recordType == RecordType.DeviceEvent)
+        {
+            var primaryTimestamps = primaries.Select(p => p.SourceTimestamp).ToArray();
+            for (int i = 0; i < primaries.Count; i++)
+            {
+                if (!info.TryGetValue(primaries[i].RecordId, out var inferred) || !inferred.Criteria.Inferred || inferred.IsDeleted)
+                    continue;
+
+                var at = primaries[i].SourceTimestamp;
+                var lo = LowerBoundTimestamp(primaryTimestamps, at - InferenceWindowMillis);
+                var hi = UpperBoundTimestamp(primaryTimestamps, at + InferenceWindowMillis);
+                foreach (var j in Enumerable.Range(lo, hi - lo)
+                    .Where(j => j != i
+                        && info.TryGetValue(primaries[j].RecordId, out var recorded)
+                        && !recorded.IsDeleted
+                        && InferenceMatch(inferred.Criteria, at, recorded.Criteria, primaries[j].SourceTimestamp))
+                    .OrderBy(j => Math.Abs(primaries[j].SourceTimestamp - at)))
+                {
+                    TightUnion(primaries[i].CanonicalId, primaries[j].CanonicalId);
+                    if (Find(primaries[i].CanonicalId).Equals(Find(primaries[j].CanonicalId)))
+                        break;
+                }
             }
         }
 
@@ -807,7 +837,7 @@ public sealed class DuplicateReconciler(
                 var rowIds = rows.Select(r => r.RecordId).ToHashSet();
                 var rowInfo = await LoadRecordInfoAsync(db, recordType, rowIds, token);
 
-                var survivor = PickSurvivor(rows, rowInfo);
+                var survivor = PickSurvivor(recordType, rows, rowInfo);
 
                 foreach (var r in rows)
                 {

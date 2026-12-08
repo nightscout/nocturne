@@ -84,11 +84,15 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
     {
         var recordTypeStr = RecordTypeKeys.Key(recordType);
         var wideEligible = WideMatchableTypes.Contains(recordType);
+        var deviceEvents = recordType == RecordType.DeviceEvent;
 
         // 1. Compute union time window. Wide-eligible types load the wider window so the wide
         //    fallback below sees the same candidates a standalone query would; the tight scan is
         //    bounded by binary search on the tight window either way, so its results are unchanged.
-        var loadWindowMillis = wideEligible ? WideMatchingWindowMillis : MatchingWindowMillis;
+        //    Device events load the window an inferred change spans too.
+        var loadWindowMillis = deviceEvents ? Math.Max(WideMatchingWindowMillis, InferenceWindowMillis)
+            : wideEligible ? WideMatchingWindowMillis
+            : MatchingWindowMillis;
         var minMills = records.Min(r => r.Mills) - loadWindowMillis;
         var maxMills = records.Max(r => r.Mills) + loadWindowMillis;
 
@@ -188,6 +192,18 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         var repickCanonicals = new HashSet<Guid>();
 
         var newLinks = new List<LinkedRecordEntity>();
+
+        // A device event takes its group only from a primary of lower precedence; among records of one
+        // rank the group keeps its first primary, and so the tracker run that primary started.
+        bool OutranksPrimary(Guid canonical, DeduplicationInput record)
+        {
+            var primary = allPotentialMatches.FirstOrDefault(m => m.CanonicalId == canonical && m.IsPrimary)
+                ?? newLinks.FirstOrDefault(l => l.CanonicalId == canonical && l.IsPrimary);
+            return primary is null
+                || RankOf(recordType, record.Criteria, record.DataSource)
+                    < RankOf(recordType, info.TryGetValue(primary.RecordId, out var ri) ? ri.Criteria : null, primary.DataSource);
+        }
+
         var restoredLinks = 0;
         var groupsCreated = 0;
         var duplicateGroups = 0;
@@ -235,6 +251,45 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                             logger, recordType, record.DataSource, priorSource, priorMills - record.Mills, wide: false);
                         break;
                     }
+                }
+            }
+
+            // An inferred device change and a recorded one of it (InferenceMatch). The nearest is
+            // taken: the inference stands for one change in its window, so any recorded one there is
+            // that change.
+            if (canonicalId == null && deviceEvents)
+            {
+                var inferenceLo = LowerBoundTimestamp(sortedTimestamps, record.Mills - InferenceWindowMillis);
+                var inferenceHi = UpperBoundTimestamp(sortedTimestamps, record.Mills + InferenceWindowMillis);
+                var inferenceCandidates = new List<(Guid CanonicalId, long Mills, string DataSource)>();
+                for (int i = inferenceLo; i < inferenceHi; i++)
+                {
+                    var m = allPotentialMatches[i];
+                    if (info.TryGetValue(m.RecordId, out var recordInfo)
+                        && !recordInfo.IsDeleted
+                        && InferenceMatch(recordInfo.Criteria, m.SourceTimestamp, record.Criteria, record.Mills))
+                    {
+                        inferenceCandidates.Add((m.CanonicalId, m.SourceTimestamp, m.DataSource));
+                    }
+                }
+
+                foreach (var (priorMills, priorCanonical, priorCriteria, priorSource) in chunkAssignments)
+                {
+                    if (InferenceMatch(priorCriteria, priorMills, record.Criteria, record.Mills))
+                        inferenceCandidates.Add((priorCanonical, priorMills, priorSource));
+                }
+
+                foreach (var candidate in inferenceCandidates
+                    .OrderBy(c => Math.Abs(c.Mills - record.Mills)).ThenBy(c => c.CanonicalId))
+                {
+                    if (Refused(candidate.CanonicalId, record))
+                        continue;
+
+                    canonicalId = candidate.CanonicalId;
+                    duplicateGroups++;
+                    LogCrossSourceMatch(
+                        logger, recordType, record.DataSource, candidate.DataSource, candidate.Mills - record.Mills, wide: true);
+                    break;
                 }
             }
 
@@ -302,7 +357,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                 groupsCreated++;
                 isNewCanonical = true;
             }
-            else if (recordType == RecordType.StateSpan)
+            else if (recordType == RecordType.StateSpan || (deviceEvents && OutranksPrimary(canonicalId.Value, record)))
             {
                 repickCanonicals.Add(canonicalId.Value);
             }
@@ -369,8 +424,9 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         //    primary — and unlike reconcile-merged groups, ingest-formed groups are never revisited
         //    by MergeDuplicateGroupsAsync. Re-derive the primary here, or the event time the group
         //    displays would depend on which connector synced first. A state span joined on the tight
-        //    path is re-derived too, since a copy can supersede the primary (see PickSurvivor). Other
-        //    tight joins keep their sticky primary, which is long-standing behaviour.
+        //    path is re-derived too, since a copy can supersede the primary (see PickSurvivor), and so
+        //    is a device event that outranks the primary. Other tight joins keep their sticky
+        //    primary, which is long-standing behaviour.
         if (repickCanonicals.Count > 0)
             await DuplicateGroupPrimaries.RepickAsync(db, recordType, repickCanonicals.ToArray(), ct);
 

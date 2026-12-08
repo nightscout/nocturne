@@ -46,6 +46,14 @@ public class DeviceEventEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDevice
     [Column("notes")]
     public string? Notes { get; set; }
 
+    /// <inheritdoc cref="Nocturne.Core.Models.V4.DeviceEvent.IsInferred"/>
+    [Column("is_inferred")]
+    public bool IsInferred { get; set; }
+
+    /// <inheritdoc cref="Nocturne.Core.Models.V4.DeviceEvent.LatestPossibleMills"/>
+    [Column("latest_possible_mills")]
+    public long? LatestPossibleMills { get; set; }
+
     /// <summary>
     /// Unique identifier for synchronization across platforms and devices.
     /// </summary>
