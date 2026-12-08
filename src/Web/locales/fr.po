@@ -24900,7 +24900,7 @@ msgstr ""
 #~ msgid "Based on {0} {1} of data ({2} recommended)"
 #~ msgstr ""
 
-#: src/lib/components/treatments/TreatmentEditDialog.svelte
+#: src/lib/components/treatments/edit-dialog/inferred-device-event-text.svelte.ts
 msgid "Nocturne inferred this sensor start from the warm-up gap in your CGM's readings. Correct the time if it is off, or delete it if this was not a sensor change."
 msgstr ""
 
@@ -59033,4 +59033,12 @@ msgstr ""
 
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 msgid "Nocturne cannot read the stored address. Enter it again or clear it."
+msgstr ""
+
+#: src/lib/components/treatments/edit-dialog/inferred-device-event-text.svelte.ts
+msgid "Estimated from the reservoir level. The time is approximate."
+msgstr ""
+
+#: src/lib/components/treatments/edit-dialog/inferred-device-event-text.svelte.ts
+msgid "Estimated from the battery level. The time is approximate."
 msgstr ""

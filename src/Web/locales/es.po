@@ -25404,7 +25404,7 @@ msgstr "Cuando el script indique que Nocturne responde, abre <0/> en un navegado
 #~ msgid "Based on {0} {1} of data ({2} recommended)"
 #~ msgstr ""
 
-#: src/lib/components/treatments/TreatmentEditDialog.svelte
+#: src/lib/components/treatments/edit-dialog/inferred-device-event-text.svelte.ts
 msgid "Nocturne inferred this sensor start from the warm-up gap in your CGM's readings. Correct the time if it is off, or delete it if this was not a sensor change."
 msgstr "Nocturne ha deducido el inicio de este sensor a partir del intervalo de calentamiento sin lecturas del MCG. Corrige la hora si es incorrecta o elimina el evento si no hubo cambio de sensor."
 
@@ -59969,4 +59969,12 @@ msgstr ""
 
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 msgid "Nocturne cannot read the stored address. Enter it again or clear it."
+msgstr ""
+
+#: src/lib/components/treatments/edit-dialog/inferred-device-event-text.svelte.ts
+msgid "Estimated from the reservoir level. The time is approximate."
+msgstr ""
+
+#: src/lib/components/treatments/edit-dialog/inferred-device-event-text.svelte.ts
+msgid "Estimated from the battery level. The time is approximate."
 msgstr ""
