@@ -308,7 +308,7 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task A_note_stored_before_the_window_resent_unchanged_drops_and_announces_no_other_table()
+    public async Task A_note_stored_before_the_window_resent_unchanged_announces_only_notes()
     {
         var at = ThreeDaysAgo();
         var id = NewLegacyId();

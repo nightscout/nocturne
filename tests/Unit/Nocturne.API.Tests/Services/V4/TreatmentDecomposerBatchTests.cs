@@ -823,7 +823,8 @@ public class TreatmentDecomposerBatchTests : IDisposable
 
     /// <summary>
     /// A meal re-sent onto the carbs the caller's history clamp hides answers the half the repository wrote,
-    /// under the writer's legacy id, among the updated records.
+    /// under the writer's legacy id, among the updated records. The repository's <c>Hidden</c> flag drives that
+    /// branch, not the clamp, so the run is unclamped.
     /// </summary>
     [Fact]
     public async Task DecomposeBatchAsync_AMealResentOntoHiddenCarbs_AnswersTheWrittenHalfAsUpdated()
