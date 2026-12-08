@@ -29,7 +29,7 @@ public class ImportedIdGuardTests
     public static TheoryData<Type> PreparedTypes =>
     [
         typeof(SensorGlucose), typeof(BGCheck), typeof(Bolus), typeof(CarbIntake),
-        typeof(BolusCalculation), typeof(Note), typeof(DeviceEvent),
+        typeof(BolusCalculation), typeof(Note), typeof(DeviceEvent), typeof(TempBasal), typeof(BasalInjection),
     ];
 
     /// <summary>
