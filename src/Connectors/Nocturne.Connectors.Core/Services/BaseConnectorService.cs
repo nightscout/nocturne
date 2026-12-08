@@ -901,10 +901,15 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     nothing else. The failure is sticky rather than fatal: whatever the run already fetched
     ///     still publishes.
     /// </remarks>
+    /// <param name="error">
+    ///     What the source said, in place of "Failed to fetch {type}". The same error from several
+    ///     types is recorded once.
+    /// </param>
     protected void RecordFetchFailure(
         SyncResult result,
         SyncDataType dataType,
-        HashSet<SyncDataType> activeTypes)
+        HashSet<SyncDataType> activeTypes,
+        string? error = null)
     {
         if (!activeTypes.Contains(dataType))
         {
@@ -914,7 +919,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             return;
         }
 
-        RecordFailure(result, $"Failed to fetch {dataType}", FetchFailedMessage);
+        RecordFailure(result, error ?? $"Failed to fetch {dataType}", FetchFailedMessage);
     }
 
     /// <summary>
@@ -1280,9 +1285,15 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     failure. See <see cref="ConnectorRetryLoop.RunAsync{T}"/> for the attempt-budget and
     ///     delay contract.
     /// </summary>
-    /// <param name="reAuthenticateOnUnauthorized">Called on a 401; <c>true</c> retries at once.</param>
+    /// <param name="reAuthenticateOnUnauthorized">
+    ///     Called on a 401, or on a refusal <see cref="RefusesSession"/> recognises; <c>true</c> retries at once.
+    /// </param>
     /// <param name="maxRetries">Total attempts, not retries on top of a first try; clamped to a floor of one.</param>
     /// <returns><c>default</c> when the operation failed.</returns>
+    /// <exception cref="SourceRefusedAccessException">
+    ///     A refusal <see cref="RefusesSession"/> recognises came back again on the session the
+    ///     operation had just signed in for.
+    /// </exception>
     protected async Task<T?> ExecuteWithRetryAsync<T>(
         Func<Task<T?>> operation,
         Func<Task<bool>>? reAuthenticateOnUnauthorized = null,
@@ -1293,6 +1304,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     {
         var opName = operationName ?? "operation";
         Exception? lastException = null;
+        var signedInAgainForRefusal = false;
 
         return await ConnectorRetryLoop.RunAsync<T>(
             async (attempt, attempts) =>
@@ -1315,6 +1327,34 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
                 catch (OutboundRefusedException ex) when (ex.IsFinal)
                 {
                     TrackRefusedRequest(ex, opName);
+                    return RetryStep<T>.Complete(default);
+                }
+                catch (HttpRequestException ex) when (ex.StatusCode != HttpStatusCode.Unauthorized && RefusesSession(ex))
+                {
+                    if (signedInAgainForRefusal)
+                    {
+                        _logger.LogWarning(
+                            "[{ConnectorSource}] {Operation} was refused again on a new session: {StatusCode}",
+                            ConnectorSource,
+                            opName,
+                            ex.StatusCode);
+                        TrackFailedRequest($"HTTP {ex.StatusCode} on a new session");
+                        throw new SourceRefusedAccessException(AccessRefusedMessage, ex);
+                    }
+
+                    _logger.LogInformation(
+                        "[{ConnectorSource}] {Operation} was refused ({StatusCode}); signing in again",
+                        ConnectorSource,
+                        opName,
+                        ex.StatusCode);
+
+                    if (reAuthenticateOnUnauthorized != null && await reAuthenticateOnUnauthorized())
+                    {
+                        signedInAgainForRefusal = true;
+                        return RetryStep<T>.RetryImmediately;
+                    }
+
+                    TrackFailedRequest($"HTTP {ex.StatusCode} and re-authentication failed");
                     return RetryStep<T>.Complete(default);
                 }
                 catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
@@ -1431,6 +1471,24 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             cancellationToken
         );
     }
+
+    /// <summary>
+    ///     Whether <paramref name="ex"/> is the source refusing the session that sent the request,
+    ///     answered with a status other than 401. <see cref="ExecuteWithRetryAsync{T}"/> then signs in
+    ///     once and retries, and a refusal of the new session is no longer about the session.
+    /// </summary>
+    /// <remarks>
+    ///     A source can answer a request with an expired session the way it answers one it may not
+    ///     read: Tidepool's data endpoint gives both 403. Signing in once tells the two apart.
+    /// </remarks>
+    protected virtual bool RefusesSession(HttpRequestException ex) => false;
+
+    /// <summary>
+    ///     What the tenant is told when the source refuses a new session as well (see
+    ///     <see cref="RefusesSession"/>). The sign-in worked, so the account cannot see the data asked for.
+    /// </summary>
+    protected virtual string AccessRefusedMessage =>
+        $"{ServiceName} accepted the sign-in but refused access to the data.";
 
     protected async Task<HttpResponseMessage> SendWithHeadersAsync(
         HttpMethod method,

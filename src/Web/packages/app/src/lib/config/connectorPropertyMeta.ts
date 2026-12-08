@@ -206,8 +206,9 @@ export const connectorPropertyMeta = {
     category: 'Credentials',
   },
   UserId: {
-    label: 'User ID',
-    description: 'User identifier for the account',
+    label: 'Shared user ID (optional)',
+    description:
+      "Keep this empty to get your own data. To get the data of a different person who shares it with this account, enter that person's user ID. Do not enter an email address.",
     category: 'Credentials',
   },
   PatientUsername: {

@@ -567,6 +567,109 @@ public class BaseConnectorServiceTests
         delays.DelayedAttempts.Should().BeEmpty();
     }
 
+    /// <summary>A source that answers a session it no longer honours with 403.</summary>
+    public sealed class ForbiddenRefusesSessionService(IRetryDelayStrategy delays)
+        : TestConnectorService(new HttpClient(), NullLogger<TestConnectorService>.Instance, retryDelayStrategy: delays)
+    {
+        protected override bool RefusesSession(HttpRequestException ex) => ex.StatusCode == HttpStatusCode.Forbidden;
+    }
+
+    [Fact]
+    public async Task ExecuteWithRetryAsync_DeclaredSessionRefusal_SignsInOnceAndRetries()
+    {
+        var delays = new RecordingRetryDelayStrategy();
+        var service = new ForbiddenRefusesSessionService(delays);
+        var attempts = 0;
+        var reAuthentications = 0;
+
+        var result = await service.InvokeExecuteWithRetryAsync(
+            () => ++attempts == 1
+                ? throw new HttpRequestException("forbidden", null, HttpStatusCode.Forbidden)
+                : Task.FromResult<string?>("data"),
+            maxRetries: 3,
+            () =>
+            {
+                reAuthentications++;
+                return Task.FromResult(true);
+            });
+
+        result.Should().Be("data");
+        attempts.Should().Be(2);
+        reAuthentications.Should().Be(1);
+        delays.DelayedAttempts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ExecuteWithRetryAsync_DeclaredSessionRefusalOfTheNewSession_ThrowsAccessRefusedWithoutAnotherSignIn()
+    {
+        var service = new ForbiddenRefusesSessionService(new RecordingRetryDelayStrategy());
+        var attempts = 0;
+        var reAuthentications = 0;
+
+        var act = () => service.InvokeExecuteWithRetryAsync(
+            () =>
+            {
+                attempts++;
+                throw new HttpRequestException("forbidden", null, HttpStatusCode.Forbidden);
+            },
+            maxRetries: 5,
+            () =>
+            {
+                reAuthentications++;
+                return Task.FromResult(true);
+            });
+
+        var thrown = await act.Should().ThrowAsync<SourceRefusedAccessException>();
+        thrown.Which.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        thrown.Which.Message.Should().Be("Test accepted the sign-in but refused access to the data.");
+        attempts.Should().Be(2);
+        reAuthentications.Should().Be(1, "a refusal of the session just signed in for is not about the session");
+    }
+
+    [Fact]
+    public async Task ExecuteWithRetryAsync_DeclaredSessionRefusalWithFailedSignIn_EndsWithoutAnotherAttempt()
+    {
+        var service = new ForbiddenRefusesSessionService(new RecordingRetryDelayStrategy());
+        var attempts = 0;
+
+        var result = await service.InvokeExecuteWithRetryAsync(
+            () =>
+            {
+                attempts++;
+                throw new HttpRequestException("forbidden", null, HttpStatusCode.Forbidden);
+            },
+            maxRetries: 3,
+            () => Task.FromResult(false));
+
+        result.Should().BeNull();
+        attempts.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ExecuteWithRetryAsync_AForbiddenNotDeclaredASessionRefusal_IsNotRetried()
+    {
+        var service = new TestConnectorService(new HttpClient(), NullLogger<TestConnectorService>.Instance);
+        var attempts = 0;
+        var reAuthentications = 0;
+
+        var result = await service.InvokeExecuteWithRetryAsync(
+            () =>
+            {
+                attempts++;
+                throw new HttpRequestException("forbidden", null, HttpStatusCode.Forbidden);
+            },
+            maxRetries: 3,
+            () =>
+            {
+                reAuthentications++;
+                return Task.FromResult(true);
+            });
+
+        result.Should().BeNull();
+        attempts.Should().Be(1);
+        reAuthentications.Should().Be(0);
+    }
+
     [Fact]
     public async Task ExecuteWithRetryAsync_TimeoutOnALiveToken_IsRetriedAndCanSucceed()
     {
