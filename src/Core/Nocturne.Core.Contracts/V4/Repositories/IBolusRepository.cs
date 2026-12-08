@@ -78,11 +78,18 @@ public interface IBolusRepository
 
     /// <summary>
     /// The correlation identifier of the live bolus holding <paramref name="dataSource"/> and
-    /// <paramref name="syncIdentifier"/>, or null when none does or it carries none.
+    /// <paramref name="syncIdentifier"/>, or null when none does or it carries none. The bolus is
+    /// found whether or not the caller's history clamp shows it, as the sync-key upsert finds it.
     /// </summary>
-    Task<Guid?> GetCorrelationIdBySyncKeyAsync(
+    Task<SyncKeyCorrelation?> GetCorrelationIdBySyncKeyAsync(
         string dataSource,
         string syncIdentifier,
         CancellationToken ct = default
     );
 }
+
+/// <summary>
+/// The correlation id a stored bolus holds, and whether the caller's history clamp hides the bolus. The
+/// id of a hidden bolus is not the caller's to read: it may only be written onto the bolus's group.
+/// </summary>
+public sealed record SyncKeyCorrelation(Guid CorrelationId, bool Hidden);

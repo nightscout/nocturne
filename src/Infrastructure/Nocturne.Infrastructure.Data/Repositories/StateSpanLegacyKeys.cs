@@ -20,6 +20,9 @@ public sealed class StateSpanLegacyKeys(INocturneDbContextFactory contexts, IRea
         db.StateSpans.IncludingDeleted().AsNoTracking().Where(s => _categories.Contains(s.Category));
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetHeldLegacyIdsAsync" />
+    /// <remarks>
+    /// Reads with the history clamp lifted, as <see cref="V4RepositoryBase{TModel,TEntity}.GetHeldLegacyIdsAsync"/> does.
+    /// </remarks>
     public async Task<IReadOnlySet<string>> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct)
     {
         if (legacyIds.Count == 0)
@@ -27,11 +30,13 @@ public sealed class StateSpanLegacyKeys(INocturneDbContextFactory contexts, IRea
 
         await using var db = await contexts.CreateAsync(ct);
         var ids = legacyIds.Distinct(StringComparer.Ordinal).ToList();
-        var held = await Rows(db)
-            .Where(s => s.LegacyId != null && ids.Contains(s.LegacyId))
-            .WhereBlocksSpanRecreation()
-            .Select(s => s.LegacyId!)
-            .ToListAsync(ct);
+        var held = await db.WriteWithHistoryClampLiftedAsync(
+            token => Rows(db)
+                .Where(s => s.LegacyId != null && ids.Contains(s.LegacyId))
+                .WhereBlocksSpanRecreation()
+                .Select(s => s.LegacyId!)
+                .ToListAsync(token),
+            ct);
         held.AddRange(await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, ids, ct));
         return held.ToHashSet(StringComparer.Ordinal);
     }

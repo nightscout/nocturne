@@ -7,8 +7,9 @@ namespace Nocturne.Infrastructure.Data.Repositories.V4;
 /// their own under the id the group's stored rows hold.
 /// </summary>
 /// <remarks>
-/// A decomposer takes a group's correlation id from the stored rows of its legacy id, through a read the
-/// clamp also limits, so for a hidden group it mints a fresh one. The hidden rows keep their stored id
+/// A decomposer takes a group's correlation id from the stored rows of its legacy id, read with the clamp
+/// lifted, but a hidden row matched by its sync key, or one of a group whose rows hold different ids, can
+/// hold another. The hidden rows keep their stored id
 /// (<see cref="V4RepositoryBase{TModel,TEntity}.KeepCorrelationId"/>), and a status's extras row and
 /// sensor state report are held off a re-send only by that id. Ambient for the reason
 /// <see cref="Services.UpstreamFingerprintScope"/> is.

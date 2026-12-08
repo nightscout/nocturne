@@ -795,6 +795,27 @@ public class TreatmentDecomposerBatchTests : IDisposable
         decomposition.StoredRecords.OfType<V4Models.CarbIntake>().Select(c => c.LegacyId).Should().Equal("meal-carbs");
     }
 
+    /// <summary>A re-sent treatment whose stored rows hold different correlation ids takes its bolus's.</summary>
+    [Fact]
+    public async Task DecomposeBatchAsync_AStoredGroupWhoseRowsHoldDifferentIds_GivesTheResendItsBolussId()
+    {
+        var bolusGroup = Guid.CreateVersion7();
+        _bolusRepoMock
+            .Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new V4Models.Bolus { Id = Guid.CreateVersion7(), LegacyId = "meal-forked", CorrelationId = bolusGroup, Insulin = 3 }]);
+        _carbRepoMock
+            .Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new V4Models.CarbIntake { Id = Guid.CreateVersion7(), LegacyId = "meal-forked", CorrelationId = Guid.CreateVersion7(), Carbs = 30 }]);
+        var decomposition = new TreatmentDecomposition();
+
+        await _decomposer.DecomposeBatchAsync(
+        [
+            new Treatment { Id = "meal-forked", EventType = "Meal Bolus", Insulin = 3, Carbs = 30, Mills = 1_790_000_000_000 },
+        ], WriteOrigin.Live, default, decomposition);
+
+        decomposition.Groups.Should().Equal(bolusGroup);
+    }
+
     /// <summary>
     /// A span refused in the bulk write sends the spans one at a time; a failure that ends the batch
     /// part way through them keeps the spans written before it, so the batch stops at the treatment
@@ -1096,6 +1117,9 @@ public class TreatmentDecomposerBatchTests : IDisposable
 
         public Task<IReadOnlyList<HeldClientIds>> GetHeldClientIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
             => keys.GetHeldClientIdsAsync(legacyIds, ct);
+
+        public Task<IReadOnlyList<StoredGroupRow>?> GetStoredGroupRowsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+            => keys.GetStoredGroupRowsAsync(legacyIds, ct);
 
         public Task<IReadOnlySet<string>> GetDeletedLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
             => keys.GetDeletedLegacyIdsAsync(legacyIds, ct);

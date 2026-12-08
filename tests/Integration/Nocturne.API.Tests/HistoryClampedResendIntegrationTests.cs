@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -57,6 +58,130 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task A_resent_status_that_adds_an_aps_part_writes_it_in_its_group_and_a_delete_takes_the_group()
+    {
+        var at = ThreeDaysAgo();
+        var stored = Status(at, withExtras: true);
+        await PostAsync(AuthenticatedClient, "/api/v1/devicestatus", stored);
+        var group = (await ColumnAsync<Guid>(SnapshotGroup, Id(stored))).Should().ContainSingle().Subject;
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        var resent = Status(at, withExtras: true, id: Id(stored));
+        resent["loop"] = new { timestamp = Iso(at), iob = new { iob = 1.2, timestamp = Iso(at) } };
+        var answer = await PostAsync(clamped, "/api/v1/devicestatus", resent);
+
+        answer.Should().NotContain(group.ToString(), "the group's id is a hidden row's stored value");
+        (await ColumnAsync<Guid>(ApsGroup, Id(stored))).Should().Equal([group]);
+        (await ColumnAsync<Guid>(ExtrasAt, at)).Should().Equal([group]);
+
+        (await AuthenticatedClient.DeleteAsync($"/api/v1/devicestatus/{Id(stored)}")).EnsureSuccessStatusCode();
+
+        (await ColumnAsync<Guid>(ApsGroup, Id(stored))).Should().BeEmpty();
+        (await ColumnAsync<Guid>(SnapshotGroup, Id(stored))).Should().BeEmpty();
+        (await ColumnAsync<Guid>(ExtrasAt, at)).Should().BeEmpty();
+        (await ColumnAsync<Guid>(ReportsAt, at)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_resent_extras_only_status_stored_before_the_window_adds_no_second_extras_row()
+    {
+        var at = ThreeDaysAgo();
+        var status = new Dictionary<string, object>
+        {
+            ["_id"] = NewLegacyId(),
+            ["created_at"] = Iso(at),
+            ["mills"] = new DateTimeOffset(at).ToUnixTimeMilliseconds(),
+            ["device"] = "xdripjs://rig",
+            ["xdripjs"] = new { state = 6, stateString = "OK" },
+        };
+        await PostAsync(AuthenticatedClient, "/api/v1/devicestatus", status);
+        var group = (await ColumnAsync<Guid>(ExtrasAt, at)).Should().ContainSingle().Subject;
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/devicestatus", status);
+
+        (await ColumnAsync<Guid>(ExtrasAt, at)).Should().Equal([group]);
+    }
+
+    [Fact]
+    public async Task A_resent_meal_bolus_stored_before_the_window_with_no_carbs_invalidates_its_carbs()
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        object Treatment(double carbs) => new
+        {
+            _id = id,
+            eventType = "Meal Bolus",
+            insulin = 2.0,
+            carbs,
+            created_at = Iso(at),
+            enteredBy = "loop",
+        };
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { Treatment(20.0) });
+        (await ColumnAsync<Guid>(LiveCarbs, id)).Should().ContainSingle();
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/treatments", new[] { Treatment(0.0) });
+
+        (await ColumnAsync<Guid>(LiveCarbs, id)).Should().BeEmpty();
+        (await ColumnAsync<double>("SELECT insulin FROM boluses WHERE legacy_id = @key AND deleted_at IS NULL", id))
+            .Should().Equal([2.0]);
+    }
+
+    [Fact]
+    public async Task A_resent_meal_bolus_with_no_carbs_leaves_the_hidden_carbs_of_another_meal_at_its_time()
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        var other = NewLegacyId();
+        object Treatment(string key, double carbs) => new
+        {
+            _id = key,
+            eventType = "Meal Bolus",
+            insulin = 2.0,
+            carbs,
+            created_at = Iso(at),
+            enteredBy = "loop",
+        };
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { Treatment(id, 20.0), Treatment(other, 30.0) });
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/treatments", new[] { Treatment(id, 0.0) });
+
+        (await ColumnAsync<Guid>(LiveCarbs, id)).Should().BeEmpty();
+        (await ColumnAsync<Guid>(LiveCarbs, other)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_meal_whose_bolus_alone_is_stored_before_the_window_gains_its_carbs_in_the_group_unanswered()
+    {
+        var at = ThreeDaysAgo();
+        var syncIdentifier = Guid.NewGuid().ToString();
+        var group = Guid.CreateVersion7();
+        await ExecuteAsync(
+            """
+            INSERT INTO boluses (id, tenant_id, data_source, sync_identifier, correlation_id, insulin, automatic, "timestamp")
+            VALUES (@id, @tenant, 'aaps', @key, @group, 3, false, @at)
+            """,
+            syncIdentifier, ("id", Guid.CreateVersion7()), ("group", group), ("at", at));
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        var response = await clamped.PostAsJsonAsync("/api/v4/nutrition/meals", new
+        {
+            timestamp = new DateTimeOffset(at),
+            insulin = 3.0,
+            carbs = 30.0,
+            dataSource = "aaps",
+            syncIdentifier,
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        (await ColumnAsync<Guid>("SELECT correlation_id FROM carb_intakes WHERE sync_identifier = @key", syncIdentifier))
+            .Should().Equal([group]);
+        (await response.Content.ReadAsStringAsync()).Should().NotContain(group.ToString());
+    }
+
+    [Fact]
     public async Task A_resent_treatment_stored_before_the_window_keeps_its_group()
     {
         var at = ThreeDaysAgo();
@@ -105,8 +230,145 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
             .Should().BeEmpty("the refusal comes before either half is written");
     }
 
+    [Fact]
+    public async Task A_resent_profile_switch_stored_before_the_window_stays_as_stored_and_is_answered()
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        object Treatment(double percentage) => new
+        {
+            _id = id,
+            eventType = "Profile Switch",
+            profile = "Day",
+            percentage,
+            duration = 60,
+            created_at = Iso(at),
+            enteredBy = "loop",
+        };
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { Treatment(110) });
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        var posted = await PostAsync(clamped, "/api/v1/treatments", new[] { Treatment(120) });
+        var put = await clamped.PutAsJsonAsync("/api/v1/treatments", Treatment(130));
+
+        JsonNode.Parse(posted)!.AsArray().Should().ContainSingle();
+        put.StatusCode.Should().Be(HttpStatusCode.OK);
+        JsonNode.Parse(await put.Content.ReadAsStringAsync()).Should().BeOfType<JsonObject>(
+            "a v1 save answers an empty array only for a treatment the user deleted");
+        (await ColumnAsync<int>(LiveActivationPercentage, id)).Should().Equal(
+            [110], "a hidden activation's neighbours need a settle a clamped write cannot read");
+    }
+
+    [Fact]
+    public async Task A_profile_switch_stored_before_the_window_resent_as_a_note_stays_live()
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[]
+        {
+            new { _id = id, eventType = "Profile Switch", profile = "Day", percentage = 110, duration = 60, created_at = Iso(at) },
+        });
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/treatments", new[]
+        {
+            new { _id = id, eventType = "Note", notes = "a note", created_at = Iso(at) },
+        });
+
+        (await ColumnAsync<int>(LiveActivationPercentage, id)).Should().Equal(
+            [110], "a dropped activation is settled from the rows the delete names, which leave out a hidden one");
+    }
+
+    [Fact]
+    public async Task A_resent_status_whose_stored_parts_hold_different_ids_writes_its_extras_in_the_aps_group()
+    {
+        var at = ThreeDaysAgo();
+        var stored = Status(at, withExtras: false);
+        stored["loop"] = new { timestamp = Iso(at), iob = new { iob = 1.2, timestamp = Iso(at) } };
+        stored["pump"] = new { clock = Iso(at), reservoir = 100 };
+        await PostAsync(AuthenticatedClient, "/api/v1/devicestatus", stored);
+        var group = (await ColumnAsync<Guid>(ApsGroup, Id(stored))).Should().ContainSingle().Subject;
+        await ExecuteAsync(
+            "UPDATE pump_snapshots SET correlation_id = @split WHERE legacy_id = @key",
+            Id(stored), ("split", Guid.CreateVersion7()));
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        var resent = new Dictionary<string, object>(stored) { ["xdripjs"] = new { state = 6, stateString = "OK" } };
+        await PostAsync(clamped, "/api/v1/devicestatus", resent);
+
+        (await ColumnAsync<Guid>(ExtrasAt, at)).Should().Equal([group], "a delete of the status is anchored on its APS row");
+    }
+
+    [Fact]
+    public async Task A_resent_treatment_with_no_id_stored_before_the_window_under_its_content_id_updates_that_row()
+    {
+        var at = ThreeDaysAgo();
+        var text = $"content id {Guid.NewGuid():N}";
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[]
+        {
+            new Dictionary<string, object> { ["eventType"] = "Note", ["notes"] = text, ["created_at"] = Iso(at) },
+        });
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/treatments", new[]
+        {
+            new Dictionary<string, object>
+            {
+                ["eventType"] = "Note", ["notes"] = text, ["created_at"] = Iso(at), ["NSCLIENT_ID"] = "client-1",
+            },
+        });
+
+        (await ColumnAsync<string>(LiveNoteIds, text)).Should().ContainSingle(
+            "a row stored before client ids were hashed holds the re-send's content id whether or not the clamp shows it");
+    }
+
+    [Theory]
+    [InlineData("Note", "notes", "legacy_id")]
+    [InlineData("Profile Switch", "profile_activations", "legacy_id")]
+    [InlineData("Temporary Target", "state_spans", "original_id")]
+    public async Task A_treatment_the_user_deleted_before_the_window_is_not_brought_back_by_a_clamped_resend(
+        string eventType, string table, string keyColumn)
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        object[] treatment =
+        [
+            new
+            {
+                _id = id,
+                eventType,
+                notes = "a note",
+                profile = "Day",
+                duration = 60,
+                targetTop = 140,
+                targetBottom = 120,
+                created_at = Iso(at),
+            },
+        ];
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", treatment);
+        (await AuthenticatedClient.DeleteAsync($"/api/v1/treatments/{id}")).EnsureSuccessStatusCode();
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/treatments", treatment);
+
+        (await ColumnAsync<Guid>($"SELECT id FROM {table} WHERE {keyColumn} = @key AND deleted_at IS NULL", id))
+            .Should().BeEmpty();
+    }
+
+    private const string LiveNoteIds =
+        "SELECT legacy_id FROM notes WHERE text = @key AND deleted_at IS NULL";
+
+    private const string LiveActivationPercentage =
+        "SELECT percentage FROM profile_activations WHERE legacy_id = @key AND deleted_at IS NULL";
+
     private const string SnapshotGroup =
         "SELECT correlation_id FROM uploader_snapshots WHERE legacy_id = @key AND deleted_at IS NULL";
+
+    private const string ApsGroup =
+        "SELECT correlation_id FROM aps_snapshots WHERE legacy_id = @key AND deleted_at IS NULL";
+
+    private const string LiveCarbs =
+        "SELECT id FROM carb_intakes WHERE legacy_id = @key AND deleted_at IS NULL";
 
     private const string ExtrasAt =
         "SELECT correlation_id FROM device_status_extras WHERE \"timestamp\" = @key AND deleted_at IS NULL";
@@ -141,10 +403,12 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
 
     private static string Iso(DateTime at) => at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
 
-    private static async Task PostAsync(HttpClient client, string path, object body)
+    private static async Task<string> PostAsync(HttpClient client, string path, object body)
     {
         var response = await client.PostAsJsonAsync(path, body);
-        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var answer = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.OK, answer);
+        return answer;
     }
 
     private async Task<List<T>> ColumnAsync<T>(string sql, object key)

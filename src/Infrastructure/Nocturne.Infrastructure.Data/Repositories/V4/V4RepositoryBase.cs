@@ -655,6 +655,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{T}.GetCorrelationIdsByLegacyIdAsync" />
+    /// <remarks>
+    /// Reads with the history clamp lifted, as the legacy-id match of the write it precedes does, so a
+    /// re-send of a group the clamp hides writes its new parts under the group's id.
+    /// </remarks>
     public async Task<IEnumerable<LegacyCorrelation>> GetCorrelationIdsByLegacyIdAsync(
         IEnumerable<string> legacyIds, CancellationToken ct = default)
     {
@@ -662,16 +666,19 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         if (ids.Count == 0) return [];
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var rows = await ctx.Set<TEntity>()
-            .AsNoTracking()
-            .Where(e => e.LegacyId != null && ids.Contains(e.LegacyId)
-                && e.CorrelationId != null && e.CorrelationId != Guid.Empty)
-            .Select(e => new { e.LegacyId, e.CorrelationId })
-            .ToListAsync(ct);
+        var rows = await ctx.WriteWithHistoryClampLiftedAsync(
+            token => ctx.Set<TEntity>()
+                .AsNoTracking()
+                .Where(e => e.LegacyId != null && ids.Contains(e.LegacyId)
+                    && e.CorrelationId != null && e.CorrelationId != Guid.Empty)
+                .Select(e => new { e.LegacyId, e.CorrelationId })
+                .ToListAsync(token),
+            ct);
         return rows.Select(r => new LegacyCorrelation(r.LegacyId!, r.CorrelationId!.Value)).ToList();
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetHeldLegacyIdsAsync" />
+    /// <remarks>Reads with the history clamp lifted, as <see cref="BlockingLegacyIdsAsync"/> does.</remarks>
     public async Task<IReadOnlySet<string>> GetHeldLegacyIdsAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
     {
@@ -679,7 +686,9 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             return RecreationBlocks<string>.None.Held;
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return (await ctx.GetBlockingLegacyIdsAsync<TEntity>(legacyIds.ToHashSet(StringComparer.Ordinal), ct)).Held;
+        var ids = legacyIds.ToHashSet(StringComparer.Ordinal);
+        return (await ctx.WriteWithHistoryClampLiftedAsync(
+            token => ctx.GetBlockingLegacyIdsAsync<TEntity>(ids, token), ct)).Held;
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetDeletedLegacyIdsAsync" />
@@ -994,12 +1003,14 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
     /// <summary>
     /// Puts <paramref name="stored"/> back as the correlation id of a row of <see cref="HiddenAsync"/> that a
-    /// write updated, and records the one the write carried in <see cref="KeptCorrelationIds"/>. The writer's
-    /// id came from a read the clamp limits too, so writing it would move the row out of its group.
+    /// write updated, and records the one the write carried in <see cref="KeptCorrelationIds"/>, even when the
+    /// two are equal, so the first row of a group to record keeps its id for the rest. The writer's id can
+    /// differ from the row's: a sync key match, or a group whose stored rows hold different ids
+    /// (<see cref="KeptCorrelationIds"/>), and writing it would move the row out of its group.
     /// </summary>
     protected static void KeepCorrelationId(TEntity written, Guid? stored)
     {
-        if (stored is not { } kept || written.CorrelationId == kept)
+        if (stored is not { } kept)
             return;
         if (written.CorrelationId is { } sent)
             KeptCorrelationIds.Record(sent, kept);
@@ -1323,7 +1334,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         NocturneDbContext ctx, IQueryable<TEntity> rows, string scope, DuplicateDelete duplicates,
         WriteOrigin origin, CancellationToken ct)
     {
-        var result = await ctx.AuditedSoftDeleteWithEntitiesAsync(rows, AuditContext, scope, duplicates, ct);
+        var result = await ctx.AuditedSoftDeleteWithEntitiesAsync(rows, AuditContext, scope, duplicates, ct: ct);
 
         if (result.Collapsed)
         {

@@ -209,7 +209,8 @@ public interface ILegacyKeyedRepository<TRecord>
     /// <summary>
     /// The stored, non-empty correlation id of each live row carrying one of
     /// <paramref name="legacyIds"/>, under the same soft-delete visibility as
-    /// <see cref="GetByLegacyIdAsync"/>. A legacy id with no such row is absent.
+    /// <see cref="GetByLegacyIdAsync"/>. A legacy id with no such row is absent. A row the caller's
+    /// history clamp hides is read too, so an id may be written onto its group, never answered.
     /// </summary>
     Task<IEnumerable<LegacyCorrelation>> GetCorrelationIdsByLegacyIdAsync(
         IEnumerable<string> legacyIds, CancellationToken ct = default);
