@@ -19,7 +19,8 @@
     "generate-remote-functions": "openapi-remote-codegen",
     "generate-api": "dotnet build ../API/Nocturne.API/Nocturne.API.csproj -p:GenerateNSwagClient=true",
     "translations:stage": "cd ../.. && git ls-files src/Web/locales/ | xargs git update-index --no-skip-worktree && git add src/Web/locales/",
-    "hide-generated": "cd ../.. && git ls-files src/Web/locales/ | xargs git update-index --skip-worktree",
+    "postinstall": "node -e \"process.exit(process.env.CI?1:0)\" && pnpm run hide-generated || exit 0",
+    "hide-generated": "node -e \"const{spawnSync:s}=require('node:child_process');const l=s('git',['ls-files','-z','locales/']);if(l.status===0)s('git',['update-index','--skip-worktree','-z','--stdin'],{input:l.stdout})\"",
     "unhide-generated": "cd ../.. && git ls-files src/Web/locales/ deploy/ | xargs git update-index --no-skip-worktree"
   },
   "devDependencies": {
