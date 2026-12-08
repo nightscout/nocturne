@@ -3693,9 +3693,8 @@ public class PasskeyControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task GetAuthStatus_OnlyCredentialIsOnADisabledProvider_ReturnsSetupRequired()
+    public async Task GetAuthStatus_OnlyCredentialIsOnADisabledProvider_ReturnsRecoveryModeNotSetupRequired()
     {
-        // Arrange — the identity cannot sign in, so the tenant is not past first-run setup
         await EnsureTenantAsync(_tenantId);
 
         var providerId = Guid.CreateVersion7();
@@ -3739,7 +3738,8 @@ public class PasskeyControllerTests : IDisposable
         // Assert
         var okResult = Assert.IsType<OkObjectResult>(result);
         var response = Assert.IsType<AuthStatusResponse>(okResult.Value);
-        response.SetupRequired.Should().BeTrue();
+        response.SetupRequired.Should().BeFalse("the member set the tenant up; reopening setup would hand it to anyone");
+        response.RecoveryMode.Should().BeTrue("the identity cannot sign in while its provider is off");
     }
 
     private async Task SeedMemberAsync(string name, bool signsIn, params string[] permissions)

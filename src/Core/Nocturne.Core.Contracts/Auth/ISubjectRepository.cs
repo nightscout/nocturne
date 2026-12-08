@@ -342,8 +342,8 @@ public interface ISubjectRepository
     Task<int> CountStrandedByProviderAsync(Guid providerId, CancellationToken ct);
 
     /// <summary>
-    /// Whether any member of <paramref name="tenantId"/> holds a passkey or a working OIDC
-    /// identity, i.e. whether the tenant is past first-run setup.
+    /// Whether any member of <paramref name="tenantId"/> holds a passkey or an identity at any
+    /// provider (<c>SetupCredentialFilter</c>), i.e. whether the tenant is past first-run setup.
     /// </summary>
     /// <remarks>
     /// System-pinned: the auth status and the setup state are answered on public-share requests,
