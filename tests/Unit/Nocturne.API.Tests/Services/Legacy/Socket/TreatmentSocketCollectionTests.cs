@@ -488,6 +488,26 @@ public class TreatmentSocketCollectionTests
     }
 
     [Fact]
+    public async Task A_dbUpdate_sanitizes_the_text_it_names_whatever_the_case_of_its_key()
+    {
+        var stored = PreBolusCarbHalf();
+
+        await Change(stored, """{"NOTES":"<script>alert(1)</script>walk"}""");
+
+        _saved!.Notes.Should().Be("walk");
+    }
+
+    [Fact]
+    public async Task A_dbUpdate_that_names_the_time_in_another_case_moves_the_record()
+    {
+        var stored = PreBolusCarbHalf();
+
+        await Change(stored, """{"CREATED_AT":"2026-12-03T05:00:00.000Z"}""");
+
+        _saved!.Mills.Should().Be(T0 + 3_600_000);
+    }
+
+    [Fact]
     public async Task A_dbUpdate_that_names_a_time_with_an_offset_settles_the_offset()
     {
         var stored = PreBolusCarbHalf();

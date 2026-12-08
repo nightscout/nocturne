@@ -148,6 +148,18 @@ public class LegacySocketWriteServiceTests
     }
 
     [Fact]
+    public async Task DbUpdate_that_marks_the_document_invalid_in_another_case_removes_it()
+    {
+        _treatments.Stored["a"] = """{"_id":"a","eventType":"Note"}""";
+
+        var answer = await Handle(LegacySocketEvent.DbUpdate, """{"collection":"treatments","_id":"a","data":{"IsValid":false}}""");
+
+        answer.ToJsonString().Should().Be("""{"result":"success"}""");
+        _treatments.Removed.Should().Equal("a");
+        _treatments.Changed.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task DbUpdate_through_a_field_that_is_not_an_object_is_unable_to_process()
     {
         _food.Stored["a"] = """{"_id":"a","name":"Toast"}""";

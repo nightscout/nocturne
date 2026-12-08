@@ -155,7 +155,7 @@ public class TreatmentPatchKeepsStateIntegrationTests(ApiIntegrationTestFixture 
         });
         var span = (await StoredAroundAsync(start)).Single(t => t.EventType == eventType);
         span.DurationIsUploaded.Should().BeFalse();
-        var servedBefore = span.Duration;
+        var derivedBefore = span.Duration;
 
         if (path == "patch")
             await PatchAsync(span, """{"notes":"patched"}""");
@@ -168,6 +168,55 @@ public class TreatmentPatchKeepsStateIntegrationTests(ApiIntegrationTestFixture 
             })).Content.ReadAsStringAsync()).Should().Be("""{"result":"success"}""");
 
         var after = await ReadAsync(span);
-        (after.DurationIsUploaded, after.Duration).Should().Be((false, servedBefore));
+        (after.DurationIsUploaded, after.Duration).Should().Be((false, derivedBefore));
     }
+
+    [Theory]
+    [InlineData("patch")]
+    [InlineData("dbUpdate")]
+    public async Task AnEditOfAProfileSwitchWithAFractionalLengthAndNoDuration_ServesAWholeDurationAndKeepsItsLength(string path)
+    {
+        var start = UniqueSlot();
+        var created = await AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments", new
+        {
+            eventType = "Profile Switch",
+            date = start.ToUnixTimeMilliseconds(),
+            utcOffset = 0,
+            app = "AAPS",
+            isValid = true,
+            profile = "Rhys (110%,1h)",
+            originalProfileName = "Rhys",
+            originalDuration = 297_750,
+            durationInMilliseconds = 297_750,
+            timeshift = 0,
+            percentage = 110,
+            profileJson = """{"defaultProfile":"Rhys","store":{"Rhys":{"dia":5,"timezone":"UTC","units":"mg/dl","basal":[{"time":"00:00","value":1.0,"timeAsSeconds":0}],"sens":[{"time":"00:00","value":40,"timeAsSeconds":0}],"carbratio":[{"time":"00:00","value":10,"timeAsSeconds":0}],"target_low":[{"time":"00:00","value":100,"timeAsSeconds":0}],"target_high":[{"time":"00:00","value":100,"timeAsSeconds":0}]}}}""",
+        });
+        created.IsSuccessStatusCode.Should().BeTrue(await created.Content.ReadAsStringAsync());
+        var profileSwitch = (await StoredAroundAsync(start)).Single(t => t.EventType == "Profile Switch");
+        profileSwitch.DurationIsUploaded.Should().BeFalse();
+        profileSwitch.DurationOnWire.Should().Be(5);
+        var activationBefore = await ActivationAsync(start);
+        activationBefore.RequestedDurationMs.Should().Be(297_750);
+
+        if (path == "patch")
+            await PatchAsync(profileSwitch, """{"notes":"patched"}""");
+        else
+            (await (await AuthenticatedClient.PostAsJsonAsync("/api/v4/legacy-socket", new
+            {
+                @event = path,
+                message = JsonDocument.Parse($$$"""{"collection":"treatments","_id":"{{{profileSwitch.Id}}}","data":{"notes":"socket"}}""").RootElement,
+                authorized = true,
+            })).Content.ReadAsStringAsync()).Should().Be("""{"result":"success"}""");
+
+        var after = await ReadAsync(profileSwitch);
+        (after.DurationIsUploaded, after.DurationOnWire, after.DurationInMilliseconds).Should().Be((false, 5.0, 297_750L));
+        var activationAfter = await ActivationAsync(start);
+        (activationAfter.RequestedDurationMs, activationAfter.EndTimestamp)
+            .Should().Be((activationBefore.RequestedDurationMs, activationBefore.EndTimestamp));
+    }
+
+    private Task<V4Models.ProfileActivation> ActivationAsync(DateTimeOffset start) => WithTenantScopeAsync(async sp =>
+        (await sp.GetRequiredService<IProfileActivationRepository>().GetOverlappingAsync(
+            start.AddSeconds(-1).UtcDateTime, start.AddSeconds(1).UtcDateTime, limit: 10)).Single());
 }

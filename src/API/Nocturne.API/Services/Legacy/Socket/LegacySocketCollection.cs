@@ -160,12 +160,17 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
         if (await GetAsync(id, cancellationToken) is not { } record)
             return true;
 
-        var named = set.Select(field => field.Key).ToList();
-        var retimed = named.Concat(unset).Any(TimeFields.Contains);
+        var canonicalSet = new JsonObject();
+        foreach (var (key, value) in set)
+            canonicalSet[JsonMergePatch.WireName<T>(key, NightscoutJsonBody.Options)] = value?.DeepClone();
+        var canonicalUnset = unset.Select(key => JsonMergePatch.WireName<T>(key, NightscoutJsonBody.Options)).ToList();
+
+        var named = canonicalSet.Select(field => field.Key).ToList();
+        var retimed = named.Concat(canonicalUnset).Any(TimeFields.Contains);
         if (retimed)
             Retime(record);
         JsonMergePatch.ApplyInPlace(
-            record, JsonSerializer.SerializeToElement(set), unset: unset, options: NightscoutJsonBody.Options);
+            record, JsonSerializer.SerializeToElement(canonicalSet), unset: canonicalUnset, options: NightscoutJsonBody.Options);
         PrepareChange(record, named, retimed);
         SetId(record, id);
         return await UpdateAsync(id, record, cancellationToken);

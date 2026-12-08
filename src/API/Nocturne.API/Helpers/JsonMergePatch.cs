@@ -154,6 +154,19 @@ internal static class JsonMergePatch
         adjust?.Invoke(target, patch);
     }
 
+    /// <summary>
+    /// The wire name <paramref name="options"/> reads <paramref name="key"/> as for <typeparamref name="T"/>:
+    /// the property's own name when the options match names without regard to case. A key the type does
+    /// not know stays as sent.
+    /// </summary>
+    public static string WireName<T>(string key, JsonSerializerOptions options)
+        where T : class
+    {
+        var comparison = options.PropertyNameCaseInsensitive ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return options.GetTypeInfo(typeof(T)).Properties
+            .FirstOrDefault(property => string.Equals(property.Name, key, comparison))?.Name ?? key;
+    }
+
     private static class NamedFields<T> where T : class
     {
         [ThreadStatic]

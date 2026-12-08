@@ -146,7 +146,7 @@ public class StoredLegacySocketCollectionsTests
     }
 
     [Fact]
-    public async Task An_unset_of_a_foods_unit_stays_unset()
+    public async Task An_unset_of_a_foods_unit_reads_as_a_food_without_one()
     {
         var stored = new Food { Id = "f1", Name = "Toast", Unit = "ml", Gi = 1 };
         var foods = new Mock<IFoodService>();

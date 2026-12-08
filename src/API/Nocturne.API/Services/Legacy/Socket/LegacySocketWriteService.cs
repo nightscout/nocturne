@@ -120,7 +120,8 @@ public sealed class LegacySocketWriteService(
         if (!change(stored))
             return Result(UnableToUpdate);
 
-        var removes = stored["isValid"]?.GetValueKind() == JsonValueKind.False;
+        var removes = stored.Any(field =>
+            field.Key.Equals("isValid", StringComparison.OrdinalIgnoreCase) && field.Value?.GetValueKind() == JsonValueKind.False);
         if (!await PermitsAsync(collection, id, removes ? null : stored, permissions, cancellationToken))
             return Result(NotPermitted);
 
@@ -140,7 +141,7 @@ public sealed class LegacySocketWriteService(
             logger.LogDebug(ex, "Classic socket update of {Collection} {Id} could not be read", collection.Name, id);
             return Result(UnableToUpdate);
         }
-        catch (ArgumentException ex)
+        catch (ArgumentException ex) when (ex is not ArgumentNullException)
         {
             logger.LogDebug(ex, "Classic socket update of {Collection} {Id} was refused by the domain", collection.Name, id);
             return Result(UnableToUpdate);
