@@ -72,7 +72,7 @@ public class ProfileUploaderFieldsTests
         var kept = new Dictionary<string, object?>
         {
             [ProfileUploaderFields.ExtensionDataKey] = JsonDocument.Parse(
-                """{"units":"mmol/L","deviceToken":"other","mills":1,"watchBundleIdentifier":"w"}""").RootElement,
+                """{"units":"mmol/L","deviceToken":"other","mills":1,"IsExternallyManaged":true,"watchBundleIdentifier":"w"}""").RootElement,
         };
 
         var served = new Profile { Units = "mg/dL" };
@@ -121,5 +121,33 @@ public class ProfileUploaderFieldsTests
         ProfileUploaderFields.Restore(served, kept);
 
         served.ExtensionData.Should().BeNull();
+    }
+
+    [Fact]
+    public void An_identifier_the_uploader_sent_is_never_kept()
+    {
+        var profile = JsonSerializer.Deserialize<Profile>(
+            """{"defaultProfile":"Default","identifier":"client-uuid-1","watchDeviceToken":"abc"}""")!;
+
+        var kept = ProfileUploaderFields.Keep(null, profile);
+
+        ((Dictionary<string, JsonElement>)kept![ProfileUploaderFields.ExtensionDataKey]!).Keys
+            .Should().Equal("watchDeviceToken");
+    }
+
+    [Fact]
+    public void An_identifier_that_is_already_stored_is_not_served()
+    {
+        var kept = new Dictionary<string, object?>
+        {
+            [ProfileUploaderFields.ExtensionDataKey] = JsonDocument.Parse(
+                """{"identifier":"client-uuid-1","Identifier":"x"}""").RootElement,
+        };
+
+        var served = new Profile();
+        ProfileUploaderFields.Restore(served, kept);
+
+        served.ExtensionData.Should().BeNull();
+        JsonSerializer.Serialize(served).ToLowerInvariant().Should().NotContain("identifier");
     }
 }

@@ -98,6 +98,26 @@ public class StorageDeleteBroadcastContractTests
     }
 
     [Fact]
+    public async Task ProfileDelete_TakesItsIdentifierFromTheRecord_NotFromAFieldTheUploaderSent()
+    {
+        var capture = new StorageBroadcastCapture();
+        var profile = new Profile { Id = RecordGuid };
+        ProfileUploaderFields.Restore(
+            profile,
+            new Dictionary<string, object?>
+            {
+                [ProfileUploaderFields.ExtensionDataKey] = JsonDocument.Parse(
+                    """{"identifier":"client-uuid-1","watchDeviceToken":"abc"}""").RootElement,
+            });
+
+        await PublishLiveAsync(capture, RecordsChanged.Of<Profile>(WriteOrigin.Live, deleted: [profile]));
+
+        Identifier(capture.Delete).Should().Be(RecordGuid);
+        capture.Delete.GetProperty("doc").TryGetProperty("identifier", out _).Should().BeFalse();
+        capture.Delete.GetProperty("doc").GetProperty("watchDeviceToken").GetString().Should().Be("abc");
+    }
+
+    [Fact]
     public async Task TreatmentSink_Delete_CarriesColNameIdentifierAndDoc()
     {
         var capture = new StorageBroadcastCapture();

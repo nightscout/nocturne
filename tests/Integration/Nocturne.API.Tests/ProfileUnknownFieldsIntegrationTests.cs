@@ -47,8 +47,7 @@ public class ProfileUnknownFieldsIntegrationTests : ApiIntegrationTestBase
               "target_low": [{ "time": "00:00", "value": 100, "timeAsSeconds": 0 }],
               "target_high": [{ "time": "00:00", "value": 100, "timeAsSeconds": 0 }]
             }
-          },
-          {{extra}}
+          }{{(extra.Length > 0 ? "," + extra : "")}}
         }
         """;
 
@@ -121,12 +120,29 @@ public class ProfileUnknownFieldsIntegrationTests : ApiIntegrationTestBase
     public async Task AProfileWithoutUnknownFields_ServesNone()
     {
         var client = CreateAuthenticatedClient();
-        (await client.PostAsync("/api/v1/profile", Json(Profile("5f8d0c1e8a7b4c3d9e5f7204", """ "enteredBy": "Trio" """))))
+        (await client.PostAsync("/api/v1/profile", Json(Profile("5f8d0c1e8a7b4c3d9e5f7204", ""))))
             .StatusCode.Should().Be(HttpStatusCode.OK);
 
         var served = JsonNode.Parse(await client.GetStringAsync("/api/v1/profile?count=1"))!.AsArray()[0]!.AsObject();
 
         foreach (var key in Uploaded().Select(kvp => kvp.Key))
             served.ContainsKey(key).Should().BeFalse($"{key} was not uploaded");
+    }
+
+    [Fact]
+    public async Task AnIdentifierTheUploaderSends_IsNotServedAsTheRecordsIdentity()
+    {
+        var client = CreateAuthenticatedClient();
+        const string id = "5f8d0c1e8a7b4c3d9e5f7205";
+        var body = Profile(id, """ "identifier": "client-uuid-1", "watchDeviceToken": "abc" """);
+        (await client.PostAsync("/api/v3/profile", Json(body))).StatusCode.Should().Be(HttpStatusCode.Created);
+        await SettleHistoryAsync();
+
+        var v1 = JsonNode.Parse(await client.GetStringAsync("/api/v1/profile?count=1"))!.AsArray()[0]!.AsObject();
+        v1.ContainsKey("identifier").Should().BeFalse();
+        v1["watchDeviceToken"]!.GetValue<string>().Should().Be("abc");
+
+        var v3 = JsonNode.Parse(await client.GetStringAsync($"/api/v3/profile/{id}"))!["result"]!.AsObject();
+        v3["identifier"]!.GetValue<string>().Should().Be(id);
     }
 }

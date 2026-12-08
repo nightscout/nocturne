@@ -1,6 +1,5 @@
-using System.Reflection;
 using System.Text.Json;
-using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Nocturne.Core.Models;
 
@@ -32,10 +31,17 @@ public static class ProfileUploaderFields
     public const string NsClientIdKey = "NSCLIENT_ID";
     public const string ExtensionDataKey = "extensionData";
 
-    private static readonly HashSet<string> NamedKeys = new(
-        typeof(Profile).GetProperties()
-            .Where(p => p.GetCustomAttribute<JsonIgnoreAttribute>() is not { Condition: JsonIgnoreCondition.Always })
-            .Select(p => p.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? p.Name));
+    /// <summary>
+    /// The keys no uploaded field may be served under: the ones <see cref="Profile"/> names a property for, and
+    /// <c>identifier</c>, which each reader takes the record's identity from (the same rule as the device status
+    /// projection, <c>DeviceStatusProjectionService</c>).
+    /// </summary>
+    private static readonly HashSet<string> ReservedKeys = new JsonSerializerOptions(JsonSerializerDefaults.Web) { TypeInfoResolver = new DefaultJsonTypeInfoResolver() }
+        .GetTypeInfo(typeof(Profile))
+        .Properties
+        .Select(property => property.Name)
+        .Append("identifier")
+        .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary><paramref name="record"/> with each of these fields <paramref name="profile"/> sent added.</summary>
     public static Dictionary<string, object?>? Keep(Dictionary<string, object?>? record, Profile profile)
@@ -52,7 +58,7 @@ public static class ProfileUploaderFields
         record = KeptField.Add(record, ProfileFingerprintsKey, profile.ProfileFingerprints);
         record = KeptField.Add(record, DateKey, profile.Date);
         record = KeptField.Add(record, NsClientIdKey, profile.NsClientId);
-        return KeptField.Add(record, ExtensionDataKey, profile.ExtensionData is { Count: > 0 } extra ? extra : null);
+        return KeptField.Add(record, ExtensionDataKey, Served(profile.ExtensionData));
     }
 
     /// <summary>Serves on <paramref name="profile"/> what <see cref="Keep"/> kept.</summary>
@@ -73,16 +79,16 @@ public static class ProfileUploaderFields
         profile.ExtensionData = ExtensionData(record);
     }
 
-    /// <summary>The fields kept under <see cref="ExtensionDataKey"/>, less any that <see cref="Profile"/> names a property for since.</summary>
-    private static Dictionary<string, JsonElement>? ExtensionData(IReadOnlyDictionary<string, object?>? record)
-    {
-        if (Json(record, ExtensionDataKey) is not { ValueKind: JsonValueKind.Object } kept)
-            return null;
+    /// <summary>The fields kept under <see cref="ExtensionDataKey"/>, less any that <see cref="ReservedKeys"/> holds.</summary>
+    private static Dictionary<string, JsonElement>? ExtensionData(IReadOnlyDictionary<string, object?>? record) =>
+        Json(record, ExtensionDataKey) is { ValueKind: JsonValueKind.Object } kept
+            ? Served(kept.EnumerateObject().Select(field => KeyValuePair.Create(field.Name, field.Value.Clone())))
+            : null;
 
-        var extra = kept.EnumerateObject()
-            .Where(field => !NamedKeys.Contains(field.Name))
-            .ToDictionary(field => field.Name, field => field.Value.Clone());
-        return extra.Count > 0 ? extra : null;
+    private static Dictionary<string, JsonElement>? Served(IEnumerable<KeyValuePair<string, JsonElement>>? fields)
+    {
+        var served = fields?.Where(field => !ReservedKeys.Contains(field.Key)).ToDictionary();
+        return served is { Count: > 0 } ? served : null;
     }
 
     private static JsonElement? Json(IReadOnlyDictionary<string, object?>? record, string key) =>
