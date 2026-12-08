@@ -145,7 +145,8 @@ public interface ISensorGlucoseRepository
 
     /// <summary>
     /// <see cref="ILegacyKeyedRepository{TRecord}.GetModifiedSinceAsync"/> over the canonical stream: a
-    /// live reading another stream's reading outranks in its bucket is left out, a deleted one is not.
+    /// live reading another stream's reading outranks in its bucket is left out unless it is untrusted,
+    /// and a deleted one is not.
     /// An untrusted reading (<see cref="SensorGlucoseQualityRules.IsTrusted"/>) is
     /// delivered as deleted: a sync client can't see the quality field, and it may hold the reading
     /// from before backfill marked it.

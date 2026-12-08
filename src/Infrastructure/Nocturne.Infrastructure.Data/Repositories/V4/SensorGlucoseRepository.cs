@@ -737,7 +737,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         var entities = await HistoryPage.GetAsync(
             ctx,
             ctx.SensorGlucose.IncludingDeleted().AsNoTracking()
-                .Where(e => e.DeletedAt != null || !e.IsDuplicate)
+                .ExcludeDuplicatesKeepingDeleted()
                 .CanonicalOrDeliveredAsDeleted(),
             e => e.SysUpdatedAt,
             e => e.Id,

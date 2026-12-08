@@ -11,8 +11,8 @@ namespace Nocturne.Core.Models.V4;
 /// readings that double-count in statistics and jitter single-stream consumers (v1/v3 clients,
 /// alarms). The canonical view resolves this per aligned 5-minute UTC bucket: a stream with at
 /// least one reading that has a usable value (<see cref="SensorGlucoseQualityRules.HasUsableValue"/>)
-/// beats every stream with none; among streams that both have, or both lack, a usable reading, the
-/// highest-priority one wins; and <b>all</b> of that stream's readings in the bucket are emitted
+/// beats every stream with none; among streams that both have a usable reading, the highest-priority
+/// one wins; and <b>all</b> of that stream's readings in the bucket are emitted
 /// (preserving 1-minute-cadence density), usable or not. A bucket where no stream has a usable
 /// reading goes to the highest-priority stream, so an error episode is still shown, marked. No data
 /// is discarded at rest: the outcome is stored on each reading as <c>is_secondary_stream</c>, which
