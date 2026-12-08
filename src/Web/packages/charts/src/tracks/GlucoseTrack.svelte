@@ -12,6 +12,7 @@
   import { getGlucoseChartContext } from "../context.svelte.js";
   import type { GlucosePoint } from "../view/chart-data-view.svelte.js";
   import { glucoseValue } from "../format.js";
+  import { isDrawn, withRunBreaks } from "../view/glucose-runs.js";
   import {
     distinctRangeStops,
     getGlucoseColor,
@@ -107,6 +108,8 @@
     return series.slice(start, bisectTime.right(series, to) + 2);
   }
   const drawnData = $derived(inView(glucoseData));
+  // The line and the area break where the server marked a run starting.
+  const lineData = $derived(withRunBreaks(drawnData));
   const drawnInvalid = $derived(inView(ctx.view.invalidGlucoseData));
   const glucoseScale = $derived(ctx.layout.glucose.scale);
   const glucoseAxisScale = $derived(ctx.layout.glucose.axisScale);
@@ -183,8 +186,9 @@
 {#snippet splineOrArea(stroke: string)}
   {#if areaMode === "off"}
     <Spline
-      data={drawnData}
+      data={lineData}
       x={(d) => d.time}
+      defined={isDrawn}
       y={(d) => glucoseScale(d.sgv)}
       {stroke}
       class="stroke-2 fill-none"
@@ -201,8 +205,9 @@
     >
       {#snippet children({ gradient: fillGrad })}
         <Area
-          data={drawnData}
+          data={lineData}
           x={(d: GlucosePoint) => d.time}
+          defined={isDrawn}
           y1={(d: GlucosePoint) => glucoseScale(d.sgv)}
           {y0}
           line={{ stroke, class: "stroke-2" }}

@@ -66,4 +66,33 @@ describe("mergeRealtimeGlucose", () => {
       [3_000, 300],
     ]);
   });
+
+  it("starts a run at a live reading further from the one before it than the server's gap limit", () => {
+    const minute = 60_000;
+    const chartData = transformChartData({
+      maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+      thresholds,
+      glucoseGapLimitMinutes: 15,
+      glucoseData: [{ time: 0, sgv: 90 }],
+    } as Parameters<typeof transformChartData>[0]);
+    const live: Entry[] = [
+      { _id: "x", type: "sgv", mills: 15 * minute, sgv: 100 },
+      { _id: "y", type: "sgv", mills: 31 * minute, sgv: 110 },
+      { _id: "z", type: "sgv", mills: 36 * minute, sgv: 115 },
+    ];
+
+    const points = mergeRealtimeGlucose(chartData, live, 0, 60 * minute);
+
+    expect(
+      points.map((p) => [p.time.getTime() / minute, p.startsRun === true])
+    ).toEqual([
+      [0, false],
+      [15, false],
+      [31, true],
+      [36, false],
+    ]);
+  });
 });

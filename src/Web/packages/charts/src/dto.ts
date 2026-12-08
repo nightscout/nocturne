@@ -45,6 +45,7 @@ export interface GlucosePointDto {
 	sgv?: number;
 	direction?: string | undefined;
 	dataSource?: string | undefined;
+	startsRun?: boolean;
 }
 
 export interface BolusMarkerDto {
@@ -168,6 +169,7 @@ export interface DashboardChartDataDto {
 	noInsulinActionTime?: boolean;
 	cobMissingSettings?: MissingTherapySetting[];
 	glucoseData?: GlucosePointDto[];
+	glucoseGapLimitMinutes?: number;
 	invalidGlucoseData?: GlucosePointDto[];
 	thresholds?: ChartThresholdsDto;
 	bolusMarkers?: BolusMarkerDto[];

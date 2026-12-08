@@ -1,6 +1,7 @@
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.Schedules;
+using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models;
@@ -35,7 +36,9 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
 {
     public async Task<ChartDataContext> ExecuteAsync(ChartDataContext context, CancellationToken cancellationToken)
     {
-        var (glucoseData, trustedYMax) = ChartDataService.BuildGlucoseData(context.SensorGlucoseList.ToList());
+        var gapLimitMinutes = GlucoseGaps.LimitMinutes(context.SensorGlucoseList.OrderBy(r => r.Mills).ToList());
+        var (glucoseData, trustedYMax) = ChartDataService.BuildGlucoseData(
+            context.SensorGlucoseList.ToList(), gapLimitMinutes, context.SensorGlucoseBefore);
         var (invalidGlucoseData, invalidYMax) = ChartDataService.BuildGlucoseData(context.InvalidSensorGlucoseList.ToList());
         var glucoseYMax = Math.Max(trustedYMax, invalidYMax);
 
@@ -103,6 +106,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
             GlucoseData = glucoseData,
             InvalidGlucoseData = invalidGlucoseData,
             GlucoseYMax = glucoseYMax,
+            GlucoseGapLimitMinutes = gapLimitMinutes,
             BolusMarkers = bolusMarkers,
             CarbMarkers = carbMarkers,
             BgCheckMarkers = bgCheckMarkers,

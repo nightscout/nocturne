@@ -1,4 +1,4 @@
-import { carbMarkerKey, hasId, type TransformedChartData } from '@nocturne/charts/core';
+import { carbMarkerKey, hasId, markGlucoseRuns, type TransformedChartData } from '@nocturne/charts/core';
 import { missingInEither } from './missing-therapy-setting.js';
 
 // The greater of two values either half may lack.
@@ -76,6 +76,8 @@ export function mergeChartData(
 		);
 	};
 
+	const glucoseGapLimitMinutes = Math.max(initial.glucoseGapLimitMinutes, historical.glucoseGapLimitMinutes);
+
 	// Every field is listed explicitly rather than spreading `initial`. A spread
 	// satisfies the return type on its own, so a collection left out of the merge
 	// keeps only the initial window's rows instead of failing to compile.
@@ -84,7 +86,11 @@ export function mergeChartData(
 		iobSeries: mergeByTime(initial.iobSeries, historical.iobSeries, (p) => p.time),
 		cobSeries: mergeByTime(initial.cobSeries, historical.cobSeries, (p) => p.time),
 		basalSeries: mergeByTime(initial.basalSeries, historical.basalSeries, (p) => p.timestamp),
-		glucoseData: mergeByTime(initial.glucoseData, historical.glucoseData, (p) => p.time),
+		glucoseData: markGlucoseRuns(
+			mergeByTime(initial.glucoseData, historical.glucoseData, (p) => p.time),
+			glucoseGapLimitMinutes
+		),
+		glucoseGapLimitMinutes,
 		invalidGlucoseData: mergeByTime(initial.invalidGlucoseData, historical.invalidGlucoseData, (p) => p.time),
 
 		// Markers drop a repeat by id, or by time when they have no id
@@ -217,7 +223,11 @@ export function replaceWindow(
 	const trough = (ceiling: number, values: Iterable<number | null | undefined>) =>
 		Array.from(values, (v) => v ?? 0).reduce((low, v) => Math.min(low, v), ceiling);
 
-	const glucoseData = swap(current.glucoseData, recent.glucoseData, (p) => p.time);
+	const glucoseGapLimitMinutes = Math.max(current.glucoseGapLimitMinutes, recent.glucoseGapLimitMinutes);
+	const glucoseData = markGlucoseRuns(
+		swap(current.glucoseData, recent.glucoseData, (p) => p.time),
+		glucoseGapLimitMinutes
+	);
 	const invalidGlucoseData = swap(current.invalidGlucoseData, recent.invalidGlucoseData, (p) => p.time);
 	// Mirrors the server's sizing: 20 over the highest reading, invalid ones included, between 300 and 400.
 	const olderPeak = peak(0, [...glucoseData, ...invalidGlucoseData].map((p) => p.sgv));
@@ -237,6 +247,7 @@ export function replaceWindow(
 		cobSeries,
 		basalSeries,
 		glucoseData,
+		glucoseGapLimitMinutes,
 		invalidGlucoseData,
 		bolusMarkers: swap(current.bolusMarkers, recent.bolusMarkers, (p) => p.time, (p) => p.treatmentId),
 		carbMarkers: swapCarbMarkers(current.carbMarkers, recent.carbMarkers),

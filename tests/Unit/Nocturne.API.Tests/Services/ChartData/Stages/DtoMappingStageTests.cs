@@ -24,6 +24,66 @@ public class DtoMappingStageTests
         _stage = new DtoMappingStage(_mockTreatmentFoodService.Object);
     }
 
+    private static SensorGlucose Reading(double minutes, double mgdl = 120) => new()
+    {
+        Id = Guid.NewGuid(),
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(StartTime + (long)(minutes * 60000)).UtcDateTime,
+        Mgdl = mgdl,
+    };
+
+    [Fact]
+    public async Task ExecuteAsync_MarksTheReadingThatStartsARunAfterAGapInvalidReadingsDoNotClose()
+    {
+        var trusted = new[] { 0, 5, 10, 15, 20, 45, 50 }.Select(m => Reading(m)).ToList();
+        var invalid = new[] { 25, 30, 35, 40 }.Select(m => Reading(m, 20)).ToList();
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext
+            {
+                StartTime = StartTime,
+                EndTime = EndTime,
+                SensorGlucoseList = trusted,
+                InvalidSensorGlucoseList = invalid,
+            },
+            CancellationToken.None);
+
+        result.GlucoseGapLimitMinutes.Should().Be(15);
+        result.GlucoseData.Where(p => p.StartsRun).Select(p => p.Time)
+            .Should().Equal(StartTime + 45 * 60000L);
+        result.InvalidGlucoseData.Should().OnlyContain(p => !p.StartsRun);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_TakesTheGapLimitFromTheCadenceOfTheSeriesWhateverOrderItArrivesIn()
+    {
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext
+            {
+                StartTime = StartTime,
+                EndTime = EndTime,
+                SensorGlucoseList = [.. Enumerable.Range(0, 10).Select(m => Reading(m)).Reverse()],
+            },
+            CancellationToken.None);
+
+        result.GlucoseGapLimitMinutes.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_JudgesTheFirstReadingAgainstTheLastReadingBeforeTheWindow()
+    {
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext
+            {
+                StartTime = StartTime,
+                EndTime = EndTime,
+                SensorGlucoseList = [Reading(60), Reading(65), Reading(70)],
+                SensorGlucoseBefore = Reading(0),
+            },
+            CancellationToken.None);
+
+        result.GlucoseData.Select(p => p.StartsRun).Should().Equal(true, false, false);
+    }
+
     [Fact]
     public async Task ExecuteAsync_MapsAllMarkersAndSpans()
     {
