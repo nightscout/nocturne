@@ -342,6 +342,22 @@ public class TherapySettingsResolverTests : IDisposable
     }
 
     [Fact]
+    public async Task GetCarbAbsorptionRate_AnActivationThatSetsNone_FallsThroughToTheStoredRate()
+    {
+        _activeProfileResolver
+            .Setup(r => r.GetActiveSchedulesAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProfileActivationSnapshot
+            {
+                CarbsHr = null,
+                CarbRatio = [new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = 9 }],
+            });
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
+            .ReturnsAsync(new[] { MakeSettings(carbsHr: 25) });
+
+        (await _sut.GetCarbAbsorptionRateAsync(NoonMills)).Should().Be(25.0);
+    }
+
+    [Fact]
     public async Task GetCarbAbsorptionRate_TheProfilesOwnRate_WinsOverThePatientsOwn()
     {
         _repo.Setup(r => r.GetByProfileNameAsync("Default", default))

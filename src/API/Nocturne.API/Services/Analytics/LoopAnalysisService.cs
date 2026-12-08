@@ -34,7 +34,6 @@ internal sealed partial class LoopAnalysisService(
     IPatientDeviceRepository patientDeviceRepository,
     ITargetRangeScheduleRepository targetRangeScheduleRepository,
     ITherapyTimelineResolver therapyTimelineResolver,
-    ITherapySettingsResolver therapySettingsResolver,
     IActiveProfileResolver activeProfileResolver,
     IBasalSeriesBuilder basalSeriesBuilder,
     IBasalSegmentService basalSegmentService,
@@ -196,8 +195,7 @@ internal sealed partial class LoopAnalysisService(
         BasalEvidence Evidence,
         IReadOnlyList<TempBasal> Temps,
         TherapyTimeline Timeline,
-        ScheduledBasal Scheduled,
-        bool HasTherapy);
+        ScheduledBasal Scheduled);
 
     /// <summary>
     /// Basal delivered against <see cref="ScheduledBasal"/> and every bolus in the window, as
@@ -210,7 +208,6 @@ internal sealed partial class LoopAnalysisService(
     {
         var from = window.From;
         var to = window.To;
-        var hasTherapy = await therapySettingsResolver.HasDataAsync(ct);
         var tickStart = window.Series.FirstTick;
         var actingFrom = window.Series.TherapyStart;
         // To the window's end, past the series' last tick: the settings evidence reads it over the whole window.
@@ -230,8 +227,7 @@ internal sealed partial class LoopAnalysisService(
             evidence,
             [.. clipped.OrderBy(t => t.StartMills)],
             timeline,
-            scheduled,
-            hasTherapy);
+            scheduled);
     }
 
     private static List<ProfileInterval> ProfileIntervals(IEnumerable<ProfileSpan> profiles, long to) =>

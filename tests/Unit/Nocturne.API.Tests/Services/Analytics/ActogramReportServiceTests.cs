@@ -39,7 +39,6 @@ public class ActogramReportServiceTests
             _sleep.Object,
             _steps.Object,
             _heartRates.Object,
-            _therapy.Object,
             _targetRange.Object,
             new TenantClockResolver(_therapy.Object, _readContext, new ShareClockDouble(_therapy.Object), NullLogger<TenantClockResolver>.Instance),
             NullLogger<ActogramReportService>.Instance
@@ -84,6 +83,21 @@ public class ActogramReportServiceTests
         result.Thresholds.High.Should().Be(180);
         result.Thresholds.VeryLow.Should().Be(54);
         result.Thresholds.VeryHigh.Should().Be(250);
+        result.Thresholds.TargetLow.Should().Be(95.0);
+        result.Thresholds.TargetHigh.Should().Be(115.0);
+    }
+
+    [Fact]
+    public async Task GetAsync_WithATargetScheduleAndNoTherapySettings_CarriesTheTarget()
+    {
+        SetupEmpty();
+        _therapy.Setup(t => t.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        _targetRange
+            .Setup(t => t.FindBGTargetRangeAsync(EndMills, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((95.0, 115.0));
+
+        var result = await CreateService().GetAsync(StartMills, EndMills);
+
         result.Thresholds.TargetLow.Should().Be(95.0);
         result.Thresholds.TargetHigh.Should().Be(115.0);
     }

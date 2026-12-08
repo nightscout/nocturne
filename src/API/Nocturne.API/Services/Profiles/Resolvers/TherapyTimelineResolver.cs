@@ -149,21 +149,6 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
         CancellationToken ct
     )
     {
-        var hasData = schedules is not null || await _therapySettings.HasDataAsync(ct);
-
-        if (!hasData)
-        {
-            return new TherapySnapshot(
-                dia: await _therapySettings.GetDIAAsync(anchorMills, profileName, ct),
-                carbsPerHour: await _therapySettings.GetCarbAbsorptionRateAsync(anchorMills, profileName, ct),
-                timezone: null,
-                ccpPercentage: null,
-                ccpTimeshiftMs: 0,
-                sensitivityEntries: null,
-                carbRatioEntries: null
-            );
-        }
-
         var anchorDt = anchorMills.ToUtcDateTime();
 
         // Sequential: see INocturneDbContextFactory.
@@ -178,21 +163,10 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
         var timezoneId = schedules is not null
             ? await _therapySettings.GetTimezoneAtAsync(anchorMills, ct: ct)
             : await _therapySettings.GetTimezoneAtAsync(anchorMills, profileName, ct);
-        if (schedules is not null)
-        {
-            return new TherapySnapshot(
-                dia: dia,
-                carbsPerHour: carbsHr,
-                timezone: ResolveTimezone(timezoneId),
-                ccpPercentage: ccp?.Percentage,
-                ccpTimeshiftMs: ccp?.TimeshiftMs ?? 0,
-                sensitivityEntries: schedules.Sensitivity,
-                carbRatioEntries: schedules.CarbRatio
-            );
-        }
-
-        var sens = await _versions.GetActiveAtAsync(_sensitivityRepo, profileName, anchorDt, ct);
-        var carbRatio = await _versions.GetActiveAtAsync(_carbRatioRepo, profileName, anchorDt, ct);
+        var sens = await ActiveSchedule.EntriesAsync(
+            anchorDt, profileName, schedules, _sensitivityRepo, _versions, s => s.Entries, s => s.Sensitivity, ct);
+        var carbRatio = await ActiveSchedule.EntriesAsync(
+            anchorDt, profileName, schedules, _carbRatioRepo, _versions, s => s.Entries, s => s.CarbRatio, ct);
 
         return new TherapySnapshot(
             dia: dia,
@@ -200,8 +174,8 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
             timezone: ResolveTimezone(timezoneId),
             ccpPercentage: ccp?.Percentage,
             ccpTimeshiftMs: ccp?.TimeshiftMs ?? 0,
-            sensitivityEntries: sens?.Entries,
-            carbRatioEntries: carbRatio?.Entries
+            sensitivityEntries: sens,
+            carbRatioEntries: carbRatio
         );
     }
 
