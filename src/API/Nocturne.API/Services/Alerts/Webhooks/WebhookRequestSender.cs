@@ -80,12 +80,11 @@ public class WebhookRequestSender(
         {
             if (!await OutboundDestination.IsAllowedAsync(url, _addressPolicy, attempt.Token, resolver))
             {
-                if (_addressPolicy == OutboundAddressPolicy.PubliclyRoutable)
-                    logger.LogWarning(
-                        "Refusing to send webhook to {Url}: not a publicly routable http(s) destination", url);
-                else
-                    logger.LogWarning(
-                        "Refusing to send webhook to {Url}: destination failed the {Policy} policy", url, _addressPolicy);
+                logger.LogWarning(
+                    "Refusing to send webhook to {Url}: destination is not allowed under the {Policy} policy",
+                    url,
+                    _addressPolicy
+                );
                 return false;
             }
 
