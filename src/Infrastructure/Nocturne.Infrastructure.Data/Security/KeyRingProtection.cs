@@ -60,7 +60,7 @@ public static class KeyRingProtection
 
             logger.LogWarning(
                 "{Setting} is not set, so the Data Protection key ring is stored unencrypted in the database. "
-                + "Anyone with the database or a backup of it can read the TOTP secrets and the peer signing key. "
+                + "Anyone with the database or a backup of it can read the TOTP secrets, the sign-in provider (OIDC) client secrets and the peer signing key. "
                 + "Set {Setting} and restart to encrypt it.",
                 ServiceNames.ConfigKeys.DataProtectionKey, ServiceNames.ConfigKeys.DataProtectionKey);
             return 0;
@@ -73,7 +73,7 @@ public static class KeyRingProtection
             {
                 encryption.Decrypt(encryptedSecret.Elements().Single());
             }
-            catch (Exception ex) when (ex is CryptographicException or FormatException or ArgumentException or XmlException)
+            catch (Exception ex) when (ex is CryptographicException or FormatException or ArgumentException or XmlException or InvalidOperationException)
             {
                 throw new InvalidOperationException(KeyRingSecret.WrongSecretMessage, ex);
             }

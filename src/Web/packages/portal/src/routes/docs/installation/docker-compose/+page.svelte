@@ -126,6 +126,16 @@
     const resetCommand = $derived(`${compose} down -v`);
 
     // @wc-ignore
+    const resetKeyRingCommand = $derived(
+        [
+            `${compose} stop nocturne-api`,
+            `${compose} exec nocturne-postgres-server psql -U nocturne -d nocturne \\`,
+            '  -c \'DELETE FROM "DataProtectionKeys"\'',
+            `${compose} up -d`,
+        ].join("\n"),
+    );
+
+    // @wc-ignore
     const allowLocalLogin = $derived(
         [
             `${compose} exec nocturne-postgres-server sh -c 'sed -i "1i local all all trust" "$PGDATA/pg_hba.conf"'`,
@@ -382,8 +392,8 @@
         <p class="text-muted-foreground mb-4">
             If your <code class={CODE}>.env</code> file does not have
             <code class={CODE}>DATA_PROTECTION_KEY</code>, Nocturne does not encrypt some keys in
-            the database. These keys protect authenticator app secrets and the server signing key.
-            Nocturne then
+            the database. These keys protect authenticator app secrets, sign-in provider (OIDC) client
+            secrets and the server signing key. Nocturne then
             writes a warning to the log, and each platform administrator gets a notification. To
             encrypt them, download the new bundle. Then add
             <code class={CODE}>DATA_PROTECTION_KEY</code> to <code class={CODE}>.env</code>. Use a
@@ -437,7 +447,8 @@
         <p class="text-muted-foreground mt-2 mb-4">
             Keep a copy of <code class={CODE}>.env</code> in a different location from your database
             backups. A database backup does not contain these values. A person who has the two
-            together can read authenticator app secrets and the server signing key.
+            together can read authenticator app secrets, sign-in provider (OIDC) client secrets and
+            the server signing key.
         </p>
         <p class="text-muted-foreground mb-2">
             <code class={CODE}>INSTANCE_KEY</code>: you cannot recover it. With a new key:
@@ -449,12 +460,22 @@
         </ul>
         <p class="text-muted-foreground mb-2">
             <code class={CODE}>DATA_PROTECTION_KEY</code>: you cannot recover it. Without it,
-            Nocturne does not start, because it cannot read the keys that it encrypted with it. These
-            keys protect:
+            Nocturne does not start, because it cannot read the keys that it encrypted with it.
+            Nocturne does not start until you set the original value again.
         </p>
+        <p class="text-muted-foreground mb-2">
+            If you cannot find the original value, you can delete the encrypted keys as a last
+            resort. Stop Nocturne, delete every row in the key ring table, and start
+            Nocturne again. Nocturne then makes new keys and encrypts them with the new value in
+            <code class={CODE}>.env</code>.
+        </p>
+        <CodeBlock code={resetKeyRingCommand} class="mb-4" />
+        <p class="text-muted-foreground mb-2">This loses:</p>
         <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-4">
-            <li>Authenticator app secrets. Each person who uses an authenticator app must set it up again.</li>
-            <li>The server signing key. Other servers that link to this server see a changed identity.</li>
+            <li>Authenticator app setups. Each person who uses an authenticator app must set it up again.</li>
+            <li>The client secrets of sign-in providers (OIDC) that Nocturne stores. Enter them again.</li>
+            <li>The identity of this server to other servers that link to it. They must approve it again.</li>
+            <li>Every signed-in session. Each person must sign in again.</li>
         </ul>
         <p class="text-muted-foreground mb-4">
             Your glucose data, treatments and settings stay in the database.

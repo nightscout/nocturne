@@ -265,7 +265,7 @@ class Program
                 secret: true)
             .WithPublishMetadata(
                 "Data protection key",
-                "Encrypts the keys that protect authenticator app secrets and the server signing key. Keep a copy apart from database backups: without it, Nocturne cannot read them");
+                "Encrypts the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Keep a copy apart from database backups: without it, Nocturne does not start");
 
         // Discord bot credentials. Optional — only required if Discord bot
         // features are enabled for a deployment. Empty-string defaults let

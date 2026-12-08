@@ -50,7 +50,7 @@
         {
           "name": "DATA_PROTECTION_KEY",
           "label": "Data protection key",
-          "description": "Encrypts the keys that protect authenticator app secrets and the server signing key. Keep a copy apart from database backups: without it, Nocturne cannot read them"
+          "description": "Encrypts the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Keep a copy apart from database backups: without it, Nocturne does not start"
         },
         {
           "name": "BASE_DOMAIN",

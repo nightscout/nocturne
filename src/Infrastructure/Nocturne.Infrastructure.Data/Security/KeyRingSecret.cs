@@ -8,7 +8,7 @@ namespace Nocturne.Infrastructure.Data.Security;
 /// <summary>
 /// The secret that encrypts the Data Protection key ring (<see cref="ServiceNames.ConfigKeys.DataProtectionKey"/>).
 /// It is kept outside the database, so the database or a backup of it cannot by itself unprotect
-/// what the key ring protects, the TOTP secrets and the peer signing key among them.
+/// what the key ring protects, the TOTP secrets, the sign-in provider client secrets and the peer signing key among them.
 /// </summary>
 /// <remarks>
 /// Not derived from the instance key: an operator can change that, and the peer signing key, which
@@ -35,7 +35,7 @@ public sealed class KeyRingSecret
     internal static string WrongSecretMessage =>
         $"The Data Protection key ring cannot be read with the {ServiceNames.ConfigKeys.DataProtectionKey} that is set. "
         + "Set it to the value the key ring was encrypted with, then start Nocturne again. Nocturne does not make a "
-        + "new key ring, because the stored TOTP secrets and the peer signing key are readable only with the old one.";
+        + "new key ring, because the stored TOTP secrets, sign-in provider (OIDC) client secrets and peer signing key are readable only with the old one.";
 
     internal byte[] Seal(byte[] plaintext) => AesGcmSecretBox.Seal(Key, plaintext);
 

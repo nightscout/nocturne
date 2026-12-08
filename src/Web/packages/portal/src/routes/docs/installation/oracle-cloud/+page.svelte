@@ -306,9 +306,15 @@
         <li>
             The script writes <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">DATA_PROTECTION_KEY</code>
             to <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">/opt/nocturne/.env</code>.
-            Nocturne uses it to encrypt the keys that protect authenticator app secrets and the
-            server signing key. Keep a copy of that file in a different location from your database
-            backups. If you lose the value, Nocturne does not start. A boot volume backup holds the
+            Nocturne uses it to encrypt the keys that protect authenticator app secrets, sign-in
+            provider (OIDC) client secrets and the server signing key. Keep a copy of that file in
+            a different location from your database backups. If you lose the value, Nocturne does
+            not start until you set the original value again. As a last resort only, you can delete
+            every row in the key ring table. That loses every authenticator app setup, the stored
+            client secrets of sign-in providers, the identity of this server to other servers, and
+            every signed-in session. The steps are in the
+            <a href={resolve("/docs/installation/docker-compose")} class="text-primary hover:underline">Docker Compose guide</a>,
+            in "If you lose the .env file". A boot volume backup holds the
             database and the file together, so keep each boot volume backup as safe as the server.
         </li>
         <li>

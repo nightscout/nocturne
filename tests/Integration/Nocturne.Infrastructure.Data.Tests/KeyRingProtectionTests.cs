@@ -113,9 +113,11 @@ public class KeyRingProtectionTests(KeyRingProtectionTests.Database database)
     }
 
     [Theory]
-    [InlineData("not base64")]
-    [InlineData("AAAA")]
-    public async Task A_damaged_encrypted_key_stops_startup_as_a_wrong_secret_does(string damaged)
+    [InlineData("(<sealed[^>]*>)[^<]*</sealed>", "$1not base64</sealed>")]
+    [InlineData("(<sealed[^>]*>)[^<]*</sealed>", "$1AAAA</sealed>")]
+    [InlineData("(<encryptedSecret[^>]*>).*?(</encryptedSecret>)", "$1$2")]
+    [InlineData("(<encryptedSecret[^>]*>)(.*?)(</encryptedSecret>)", "$1$2$2$3")]
+    public async Task A_damaged_encrypted_key_stops_startup_as_a_wrong_secret_does(string pattern, string replacement)
     {
         Totp(Secret).Protect([9]);
         await using (var db = await Provider(secret: null)
@@ -123,8 +125,7 @@ public class KeyRingProtectionTests(KeyRingProtectionTests.Database database)
             .CreateDbContextAsync())
         {
             var row = await db.DataProtectionKeys.SingleAsync();
-            row.Xml = Regex.Replace(
-                row.Xml!, "(<sealed[^>]*>)[^<]*</sealed>", $"$1{damaged}</sealed>");
+            row.Xml = Regex.Replace(row.Xml!, pattern, replacement, RegexOptions.Singleline);
             await db.SaveChangesAsync();
         }
 

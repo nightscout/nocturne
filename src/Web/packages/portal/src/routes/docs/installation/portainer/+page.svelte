@@ -56,6 +56,9 @@
     ];
 
     // @wc-ignore
+    const resetKeyRingSql = `psql -U nocturne -d nocturne -c 'DELETE FROM "DataProtectionKeys"'`;
+
+    // @wc-ignore
     const SUMMARY = "text-sm font-medium text-muted-foreground cursor-pointer hover:text-foreground";
 </script>
 
@@ -202,8 +205,8 @@
     <details class="mb-3">
         <summary class={SUMMARY}>Add DATA_PROTECTION_KEY to an existing installation</summary>
         <p class="text-muted-foreground mt-2 mb-4">
-            Nocturne encrypts the keys that protect authenticator app secrets and its server signing
-            key with <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">DATA_PROTECTION_KEY</code>.
+            Nocturne encrypts the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and its
+            server signing key with <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">DATA_PROTECTION_KEY</code>.
             If your stack does not have this variable, these keys are not encrypted in the database.
             Nocturne then writes a warning to the log, and each platform administrator gets a notification.
         </p>
@@ -225,9 +228,22 @@
         <p class="text-muted-foreground mb-4">
             When Nocturne starts, it encrypts the stored keys. Data that these keys protect stays
             readable. Keep a copy of the value in a different location from your database backups.
-            If you lose it, Nocturne does not start. Authenticator app secrets and the server signing
-            key then stay unreadable, and other servers that link to this server see a changed identity.
+            If you lose it, Nocturne does not start until you set the original value again.
         </p>
+        <p class="text-muted-foreground mb-2">
+            As a last resort only, you can delete the encrypted keys. Stop the stack. Delete every
+            row in the <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">DataProtectionKeys</code>
+            table of the database. Start the stack again. To delete the rows, run this command in the
+            PostgreSQL container. If you changed <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">POSTGRES_USERNAME</code>, use that name in place of <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">nocturne</code>:
+        </p>
+        <CodeBlock code={resetKeyRingSql} class="mb-4" />
+        <p class="text-muted-foreground mb-2">This loses:</p>
+        <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-4">
+            <li>Authenticator app setups. Each person who uses an authenticator app must set it up again.</li>
+            <li>The client secrets of sign-in providers (OIDC) that Nocturne stores. Enter them again.</li>
+            <li>The identity of this server to other servers that link to it. They must approve it again.</li>
+            <li>Every signed-in session. Each person must sign in again.</li>
+        </ul>
     </details>
     <details class="mb-3">
         <summary class={SUMMARY}>Restarts and logs</summary>

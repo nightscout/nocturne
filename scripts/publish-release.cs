@@ -297,8 +297,10 @@ static string GenerateEnvExample(EnvVarGroups groups, EnvVarMeta[] metadata)
     sb.AppendLine("#");
     sb.AppendLine("# Keep a copy of this file somewhere other than this server. If you lose INSTANCE_KEY,");
     sb.AppendLine("# Nocturne cannot read the connector passwords and other secrets that it stores. If you");
-    sb.AppendLine("# lose DATA_PROTECTION_KEY, Nocturne cannot read authenticator app secrets or its server");
-    sb.AppendLine("# signing key. Do not keep this file with your database backups.");
+    sb.AppendLine("# lose DATA_PROTECTION_KEY, Nocturne does not start until you set the original value again.");
+    sb.AppendLine("# It protects authenticator app secrets, sign-in provider (OIDC) client secrets and the");
+    sb.AppendLine("# server signing key. Do not keep this file with your database backups. The install docs");
+    sb.AppendLine("# list the last-resort reset: https://getnocturne.dev/docs/installation/docker-compose");
     sb.AppendLine("# The database takes its passwords from this file at its first start. Changing them");
     sb.AppendLine("# here later does not change them in the database.");
     sb.AppendLine();
