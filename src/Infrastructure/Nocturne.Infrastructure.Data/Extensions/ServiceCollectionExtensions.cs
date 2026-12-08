@@ -385,6 +385,7 @@ public static class ServiceCollectionExtensions
     public static IDataProtectionBuilder PersistKeysToNocturneDb(
         this IDataProtectionBuilder builder)
     {
+        builder.Services.TryAddSingleton<KeyRingSecret>();
         builder.Services.AddSingleton<IConfigureOptions<KeyManagementOptions>>(services =>
             new ConfigureOptions<KeyManagementOptions>(options =>
             {
