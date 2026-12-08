@@ -93,11 +93,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// Publishes that this type was written, with no record to announce. <see cref="RaiseBroadcastAsync"/>
     /// publishes for every write that reaches it; a write that does not calls this itself.
     /// </summary>
-    /// <remarks>
-    /// Uncancellable for the reason <see cref="ILegacyReadCacheInvalidation"/> takes no token.
-    /// </remarks>
-    protected Task ReportWrittenAsync() =>
-        _changes?.PublishAsync(RecordsChanged.Written([typeof(TModel)]), CancellationToken.None) ?? Task.CompletedTask;
+    protected Task ReportWrittenAsync() => _changes.PublishWrittenAsync([typeof(TModel)]);
 
     private Task PublishAsync(
         IReadOnlyList<TModel> created,

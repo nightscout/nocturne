@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Events;
-using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
@@ -59,7 +58,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     private Task ReportWrittenAsync(IReadOnlyCollection<Type> models) =>
         models.Count == 0
             ? Task.CompletedTask
-            : _changes?.PublishAsync(RecordsChanged.Written(models), CancellationToken.None) ?? Task.CompletedTask;
+            : _changes.PublishWrittenAsync(models);
 
     /// <summary>The tables a purge deletes from (<see cref="SourceOwnedDataRepository"/>).</summary>
     private static readonly IReadOnlyList<V4RecordTable> PurgedTables =

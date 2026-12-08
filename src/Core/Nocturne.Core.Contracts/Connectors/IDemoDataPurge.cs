@@ -4,8 +4,8 @@ using Nocturne.Core.Models.Connectors;
 namespace Nocturne.Core.Contracts.Connectors;
 
 /// <summary>
-/// Hard-deletes everything the demo service wrote, then tells
-/// <see cref="V4.ILegacyReadCacheInvalidation"/> which model types it may have emptied.
+/// Hard-deletes everything the demo service wrote, then publishes the model types it may have
+/// emptied as written (<see cref="Events.IRecordChangePublisher"/>).
 /// </summary>
 /// <remarks>
 /// Hard delete, unlike the audited soft-delete <see cref="ISourceOwnedDataPurge"/> applies to every

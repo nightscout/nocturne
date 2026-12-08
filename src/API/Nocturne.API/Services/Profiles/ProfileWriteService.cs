@@ -208,7 +208,7 @@ public class ProfileWriteService : IProfileWriteService
     }
 
     /// <summary>Publishes the documents a committed write created, updated or deleted.</summary>
-    /// <remarks>Uncancellable: the write has committed, so its subscribers must still hear of it.</remarks>
+    /// <remarks>Uncancellable, as <see cref="RecordChangePublisherExtensions.PublishWrittenAsync"/>.</remarks>
     private Task PublishAsync(
         IReadOnlyList<Profile>? created = null,
         IReadOnlyList<Profile>? updated = null,

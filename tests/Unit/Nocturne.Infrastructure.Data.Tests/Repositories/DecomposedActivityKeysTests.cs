@@ -1,8 +1,8 @@
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Nocturne.Core.Contracts.V4;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 
@@ -263,9 +263,9 @@ public class DecomposedActivityKeysTests : IDisposable
             From(Span("kept-span"), Connector), From(Heart("kept"), Connector), From(Heart("gone"), "uploader"),
             From(Span("their-gone"), "uploader"), From(FromTreatment("gone-treatment"), Connector));
         await StoreAsync(_otherTenant, From(Heart("gone"), Connector));
-        var legacyReads = new Mock<ILegacyReadCacheInvalidation>();
+        var changes = new RecordingRecordChanges();
 
-        var deleted = await new DecomposedActivityKeys(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), legacyReads.Object)
+        var deleted = await new DecomposedActivityKeys(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), changes)
             .DeleteFromSourceAsync(Connector, new HashSet<string> { "gone", "gone-treatment", "their-gone" });
 
         deleted.Should().BeEquivalentTo(["gone"]);
@@ -275,8 +275,8 @@ public class DecomposedActivityKeysTests : IDisposable
         (await db.StepCounts.CountAsync()).Should().Be(0);
         (await db.StateSpans.Select(s => s.LegacyId).ToListAsync())
             .Should().BeEquivalentTo(["kept-span", "their-gone", "gone-treatment"]);
-        legacyReads.Verify(l => l.WrittenAsync(It.Is<IReadOnlyCollection<Type>>(t =>
-            t.Count == 3 && t.Contains(typeof(StateSpan)) && t.Contains(typeof(HeartRate)) && t.Contains(typeof(StepCount)))), Times.Once);
+        changes.Batches.Should().ContainSingle().Which.Changes.Select(c => c.RecordType)
+            .Should().BeEquivalentTo([typeof(StateSpan), typeof(HeartRate), typeof(StepCount)]);
         (await Keys(_tenant).GetHeldLegacyIdsAsync(["gone"])).DeletedByUser.Should().BeEmpty(
             "a source's delete is a sweep, so the activity may be written again");
         await using var other = _db.CreateContext(_otherTenant);
@@ -327,14 +327,13 @@ public class DecomposedActivityKeysTests : IDisposable
     public async Task ADeleteReportsOnlyTheTablesItWrote()
     {
         await StoreAsync(_tenant, From(Heart("gone"), Connector), From(Span("kept"), Connector));
-        var legacyReads = new Mock<ILegacyReadCacheInvalidation>();
-        var keys = new DecomposedActivityKeys(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), legacyReads.Object);
+        var changes = new RecordingRecordChanges();
+        var keys = new DecomposedActivityKeys(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), changes);
 
         await keys.DeleteFromSourceAsync(Connector, new HashSet<string> { "gone" });
         await keys.DeleteFromSourceAsync(Connector, new HashSet<string> { "absent" });
 
-        legacyReads.Verify(l => l.WrittenAsync(It.Is<IReadOnlyCollection<Type>>(t => t.SequenceEqual(new[] { typeof(HeartRate) }))), Times.Once);
-        legacyReads.VerifyNoOtherCalls();
+        changes.Batches.Should().ContainSingle().Which.Changes.Select(c => c.RecordType).Should().Equal(typeof(HeartRate));
     }
 
     [Fact]

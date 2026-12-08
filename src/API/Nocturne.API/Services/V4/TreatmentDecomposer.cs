@@ -3163,13 +3163,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// Announces the types a write here made around the repositories, which report their own writes,
     /// after its commit: the rows are not materialised, so the change names no record. A delete names
     /// only the tables that lost rows: each type named moves its facts and starts their evaluation.
-    /// Uncancellable for the reason <see cref="ILegacyReadCacheInvalidation"/> takes no token.
     /// </summary>
     private Task ReportWrittenAsync(IEnumerable<Type> models)
     {
         Type[] written = [.. models];
-        return written.Length == 0 || _changes is null
-            ? Task.CompletedTask
-            : _changes.PublishAsync(RecordsChanged.Written(written), CancellationToken.None);
+        return written.Length == 0 ? Task.CompletedTask : _changes.PublishWrittenAsync(written);
     }
 }

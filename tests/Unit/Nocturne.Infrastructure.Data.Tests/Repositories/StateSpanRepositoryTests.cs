@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
@@ -16,6 +17,7 @@ using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
@@ -2356,40 +2358,35 @@ public class StateSpanRepositoryTests : IDisposable
     [Fact]
     public async Task BulkUpsertAsync_ACancelledDedup_PropagatesAfterReportingTheCommittedWrite()
     {
-        var legacyReads = new Mock<ILegacyReadCacheInvalidation>();
-        legacyReads.Setup(r => r.WrittenAsync(It.IsAny<IReadOnlyCollection<Type>>())).Returns(Task.CompletedTask);
+        var changes = new RecordingRecordChanges();
         _mockDedup
             .Setup(d => d.DeduplicateBatchAsync(
                 It.IsAny<RecordType>(), It.IsAny<IReadOnlyList<DeduplicationInput>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new OperationCanceledException());
         var repository = new StateSpanRepository(
-            _context.AsFactory(), _mockDedup.Object, _auditContext, _logger.Object, legacyReads.Object);
+            _context.AsFactory(), _mockDedup.Object, _auditContext, _logger.Object, changes);
 
         var act = () => repository.BulkUpsertAsync([Span(StateSpanCategory.Override, "Custom", 9, "ov-cancelled")]);
 
         var thrown = (await act.Should().ThrowAsync<OperationCanceledException>()).Which;
-        legacyReads.Verify(r => r.WrittenAsync(It.Is<IReadOnlyCollection<Type>>(t => t.Contains(typeof(StateSpan)))), Times.Once);
+        changes.Changes.Select(c => c.RecordType).Should().Equal(typeof(StateSpan));
         CommittedWrite.TryGet<IReadOnlyList<StateSpanUpsert>>(thrown, out var committed).Should().BeTrue();
         committed!.Should().ContainSingle().Which.Span.OriginalId.Should().Be("ov-cancelled");
         (await LiveRowsAsync()).Should().ContainKey("ov-cancelled");
     }
 
     [Fact]
-    public async Task BulkUpsertAsync_ALinkedWrite_TellsTheLegacyReadCacheAgainAfterTheLink()
+    public async Task BulkUpsertAsync_ALinkedWrite_AnnouncesTheWriteAgainAfterTheLink()
     {
         var order = new List<string>();
-        var legacyReads = new Mock<ILegacyReadCacheInvalidation>();
-        legacyReads
-            .Setup(r => r.WrittenAsync(It.IsAny<IReadOnlyCollection<Type>>()))
-            .Callback(() => order.Add("reported"))
-            .Returns(Task.CompletedTask);
+        var changes = new OrderRecordingChanges(order);
         _mockDedup
             .Setup(d => d.DeduplicateBatchAsync(
                 It.IsAny<RecordType>(), It.IsAny<IReadOnlyList<DeduplicationInput>>(), It.IsAny<CancellationToken>()))
             .Callback(() => order.Add("linked"))
             .ReturnsAsync(new DeduplicationBatchResult(0, 0, 0, 0));
         var repository = new StateSpanRepository(
-            _context.AsFactory(), _mockDedup.Object, _auditContext, _logger.Object, legacyReads.Object);
+            _context.AsFactory(), _mockDedup.Object, _auditContext, _logger.Object, changes);
 
         await repository.BulkUpsertAsync([Span(StateSpanCategory.Override, "Custom", 9, "ov-linked")]);
 
@@ -2989,5 +2986,14 @@ public class StateSpanRepositoryTests : IDisposable
         var row = await _context.StateSpans.IncludingDeleted().AsNoTracking().SingleAsync(s => s.LegacyId == "planted");
         row.DeletedAt.Should().NotBeNull();
         row.SupersededById.Should().BeNull();
+    }
+
+    private sealed class OrderRecordingChanges(List<string> order) : IRecordChangePublisher
+    {
+        public Task PublishAsync(RecordsChanged batch, CancellationToken ct)
+        {
+            order.Add("reported");
+            return Task.CompletedTask;
+        }
     }
 }
