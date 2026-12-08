@@ -3795,7 +3795,7 @@ public class TreatmentDecomposerTests : IDisposable
         ctx.Dia.Should().BeApproximately(8.8, 0.01);
         ctx.Peak.Should().Be(45);
         ctx.Concentration.Should().Be(200);
-        ctx.Curve.Should().Be("rapid-acting");
+        ctx.Curve.Should().BeNull("AAPS sends no curve");
         ctx.PatientInsulinId.Should().Be(Guid.Empty);
     }
 
@@ -3891,7 +3891,7 @@ public class TreatmentDecomposerTests : IDisposable
         insulin.Dia.Should().Be(3.5);
         insulin.Peak.Should().Be(55);
         insulin.Concentration.Should().Be(100);
-        insulin.Curve.Should().Be("rapid-acting");
+        insulin.Curve.Should().BeNull("AAPS sends no curve");
     }
 
     #endregion
@@ -3925,6 +3925,84 @@ public class TreatmentDecomposerTests : IDisposable
 
     #region MapToBolus InsulinContext
 
+    private static Treatment AapsBolus(string id, string label) => new()
+    {
+        Id = id,
+        EventType = "Correction Bolus",
+        Mills = 1700000000000,
+        Insulin = 1.5,
+        EnteredBy = "openaps://AndroidAPS",
+        AdditionalProperties = new Dictionary<string, object>
+        {
+            ["app"] = "AAPS",
+            ["icfg"] = JsonSerializer.SerializeToElement(new
+            {
+                insulinLabel = label,
+                insulinEndTime = 18000000L,
+                insulinPeakTime = 3000000L,
+                concentration = 1.0,
+            }),
+        },
+    };
+
+    [Fact]
+    public async Task DecomposeAsync_AnAapsBolusWhoseIcfgNamesAnInsulinThePersonHasIsStoredLinkedToIt()
+    {
+        var insulinId = Guid.NewGuid();
+        _insulinRepoMock
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new V4Models.PatientInsulin { Id = insulinId, Name = "Fiasp", Role = V4Models.InsulinRole.Bolus, Dia = 5, Peak = 55 }]);
+
+        var result = await _decomposer.DecomposeOneAsync(AapsBolus("aaps-linked", "Fiasp"), WriteOrigin.Live);
+
+        var context = result.CreatedRecords.OfType<V4Models.Bolus>().Single().InsulinContext!;
+        context.PatientInsulinId.Should().Be(insulinId);
+        context.InsulinName.Should().Be("Fiasp");
+        context.Dia.Should().Be(5.0);
+        context.Peak.Should().Be(50);
+        context.Curve.Should().BeNull();
+        _insulinRepoMock.Verify(r => r.GetAllAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task DecomposeAsync_AnAapsBolusWhoseIcfgNamesNoInsulinThePersonHasStaysUnlinkedAndCreatesNone()
+    {
+        _insulinRepoMock
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new V4Models.PatientInsulin { Id = Guid.NewGuid(), Name = "Lantus", Role = V4Models.InsulinRole.Basal }]);
+
+        var result = await _decomposer.DecomposeOneAsync(AapsBolus("aaps-unlinked", "Fiasp"), WriteOrigin.Live);
+
+        var context = result.CreatedRecords.OfType<V4Models.Bolus>().Single().InsulinContext!;
+        context.PatientInsulinId.Should().Be(Guid.Empty);
+        context.InsulinName.Should().Be("Fiasp");
+        _insulinRepoMock.Verify(
+            r => r.CreateAsync(It.IsAny<V4Models.PatientInsulin>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task DecomposeBatch_ReadsThePersonsInsulinsOnceForEveryAapsBolus()
+    {
+        _insulinRepoMock
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new V4Models.PatientInsulin { Id = Guid.NewGuid(), Name = "Fiasp", Role = V4Models.InsulinRole.Bolus }]);
+
+        await _decomposer.DecomposeBatchAsync(
+            [AapsBolus("aaps-batch-1", "Fiasp"), AapsBolus("aaps-batch-2", "Fiasp")], WriteOrigin.Live);
+
+        _insulinRepoMock.Verify(r => r.GetAllAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task DecomposeAsync_ABolusWithNoIcfgReadsNoInsulins()
+    {
+        await _decomposer.DecomposeOneAsync(
+            new Treatment { Id = "plain-bolus", EventType = "Correction Bolus", Mills = 1700000000000, Insulin = 1 }, WriteOrigin.Live);
+
+        _insulinRepoMock.Verify(r => r.GetAllAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [Fact]
     public void MapToBolus_WithAapsIcfg_ExtractsInsulinContext()
     {
@@ -3957,7 +4035,7 @@ public class TreatmentDecomposerTests : IDisposable
         bolus.InsulinContext.Dia.Should().BeApproximately(8.8, 0.01);
         bolus.InsulinContext.Peak.Should().Be(45);
         bolus.InsulinContext.Concentration.Should().Be(200);
-        bolus.InsulinContext.Curve.Should().Be("rapid-acting");
+        bolus.InsulinContext.Curve.Should().BeNull("AAPS sends no curve");
     }
 
     [Fact]
@@ -4171,7 +4249,7 @@ public class TreatmentDecomposerTests : IDisposable
         tempBasal.InsulinContext.Dia.Should().BeApproximately(8.8, 0.01);
         tempBasal.InsulinContext.Peak.Should().Be(45);
         tempBasal.InsulinContext.Concentration.Should().Be(200);
-        tempBasal.InsulinContext.Curve.Should().Be("rapid-acting");
+        tempBasal.InsulinContext.Curve.Should().BeNull("AAPS sends no curve");
     }
 
     #endregion

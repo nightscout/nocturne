@@ -1147,7 +1147,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 Dia = ScaledRounding.Round(endTimeMs / 3_600_000.0, 1),
                 Peak = (int)(peakTimeMs / 60_000),
                 Concentration = (int)Math.Round(concentrationRatio * 100),
-                Curve = "rapid-acting",
             };
         }
         catch (InvalidOperationException)
@@ -1382,7 +1381,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             metadata["insulinDia"] = icfg.Dia.ToString("F1", CultureInfo.InvariantCulture);
             metadata["insulinPeak"] = icfg.Peak.ToString();
             metadata["insulinConcentration"] = icfg.Concentration.ToString();
-            metadata["insulinCurve"] = icfg.Curve;
         }
     }
 
@@ -1596,6 +1594,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             await WriteActivationsAsync(models.Activations, stored, result, TreatmentOf, origin, ct);
             await SettleTempBasalsAsync(models.TempBasals, ct);
 
+            await LinkBolusInsulinsAsync(models.Boluses, ct);
             if (models.Boluses.Count > 0)
                 await _patientDeviceStamper.StampAsync(models.Boluses, V4Models.DeviceAttributionCategories.Bolus, batchSource: null, ct);
             if (models.TempBasals.Count > 0)
@@ -2417,6 +2416,22 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         await _relativeTempBasalRates.ResolveAsync(tempBasals, ct);
+    }
+
+    /// <summary>
+    /// Links each bolus whose context names an insulin the person has to it. A bolus whose context names
+    /// none the person has stays unlinked: the insulin is the person's to add, never made from a label.
+    /// </summary>
+    private async Task LinkBolusInsulinsAsync(List<V4Models.Bolus> boluses, CancellationToken ct)
+    {
+        var unlinked = boluses.Where(b => b.InsulinContext is { PatientInsulinId: var id } && id == Guid.Empty).ToList();
+        if (unlinked.Count == 0)
+            return;
+
+        var insulins = (await _insulinRepo.GetAllAsync(ct)).ToList();
+        foreach (var bolus in unlinked)
+            bolus.InsulinContext = PatientInsulinLinker.Link(bolus.InsulinContext!, insulins, V4Models.InsulinRole.Bolus)
+                ?? bolus.InsulinContext;
     }
 
     /// <summary>Links each bolus to the calculation written beside it under its legacy id.</summary>

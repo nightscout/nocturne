@@ -33,9 +33,10 @@ public record TreatmentInsulinContext
     public int Peak { get; init; }
 
     /// <summary>
-    /// Activity curve model name at delivery time (e.g., "rapid-acting", "ultra-rapid", "bilinear").
+    /// Activity curve model name at delivery time (e.g., "rapid-acting", "ultra-rapid", "bilinear"),
+    /// or null when the source named none.
     /// </summary>
-    public string Curve { get; init; } = "rapid-acting";
+    public string? Curve { get; init; }
 
     /// <summary>
     /// Insulin concentration in units per mL at delivery time (e.g., 100, 200).
