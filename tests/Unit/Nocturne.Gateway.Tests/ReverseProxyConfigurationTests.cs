@@ -64,6 +64,28 @@ public sealed class ReverseProxyConfigurationTests
         body.Should().Contain("forwardedFor=;");
     }
 
+    // Compose gives the clusters service names, which the services__* variables resolve.
+    [Fact]
+    public async Task A_service_name_destination_resolves_through_the_service_variables()
+    {
+        await using var api = await GatewayFixture.StartAsync(Echo("api"), _ => new Dictionary<string, string?>());
+        await using var gateway = await GatewayFixture.StartAsync(
+            _ => { },
+            destination => new Dictionary<string, string?>
+            {
+                ["REVERSEPROXY:ROUTES:route0:MATCH:PATH"] = "/{**catch-all}",
+                ["REVERSEPROXY:ROUTES:route0:CLUSTERID"] = "cluster_nocturne-api",
+                ["REVERSEPROXY:CLUSTERS:cluster_nocturne-api:DESTINATIONS:destination1:ADDRESS"] =
+                    "http://nocturne-api",
+                ["services:nocturne-api:http:0"] = api.DestinationUri.ToString().TrimEnd('/'),
+            });
+        using var client = new HttpClient { BaseAddress = gateway.GatewayUri };
+
+        var body = await client.GetStringAsync("/status");
+
+        body.Should().StartWith("api /status");
+    }
+
     private static Action<WebApplication> Echo(string name) =>
         destination => destination.MapGet("/{**path}", (HttpContext context) =>
             Results.Text(

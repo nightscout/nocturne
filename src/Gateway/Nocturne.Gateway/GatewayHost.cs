@@ -9,6 +9,12 @@ namespace Nocturne.Gateway;
 /// Routes and clusters still come from the REVERSEPROXY__* environment that Aspire's AddYarp
 /// emits. Once an upstream image carries dotnet/yarp#3086, the AppHost can go back to it.
 /// </summary>
+/// <remarks>
+/// Some routes carry a credential as a path segment, so nothing here may log a request path: the
+/// hosting and forwarder categories default to Warning, and the console logger prints no scopes,
+/// which hold the path of the request a record belongs to. This host does not take the shared
+/// service defaults, whose logging exports scopes.
+/// </remarks>
 internal static class GatewayHost
 {
     /// <summary>
@@ -17,8 +23,8 @@ internal static class GatewayHost
     /// the start (radio re-attaching, a switch between Wi-Fi and cellular) was cut off about 5 s
     /// in with a 408. The grace period is how long a body may send nothing at all; 60 s covers
     /// those stalls. After it, 100 B/s still ends a body that has stopped arriving: one that sent
-    /// nothing is gone at 60 s, and one that stalls after sending N bytes is gone at most N/100
-    /// seconds after it started (other timeouts, such as YARP's activity timeout or a
+    /// nothing is gone at 60 s, and one that stalls after sending N bytes is gone at most
+    /// max(60 s, N/100 s) after it started (other timeouts, such as YARP's activity timeout or a
     /// destination's own, may end it sooner).
     /// </summary>
     internal static readonly MinDataRate MinRequestBodyDataRate =
@@ -30,16 +36,26 @@ internal static class GatewayHost
     /// </summary>
     internal const long MaxRequestBodySize = 30_000_000;
 
-    /// <param name="builder">The host builder.</param>
-    /// <param name="minRequestBodyDataRate">
-    /// Replaces <see cref="MinRequestBodyDataRate"/>, so a test can end a stopped body without
-    /// waiting out the production grace period.
-    /// </param>
+    /// <summary>
+    /// Builds the gateway. <paramref name="minRequestBodyDataRate"/> replaces
+    /// <see cref="MinRequestBodyDataRate"/> so a test can end a stopped body without waiting out
+    /// the production grace period, and <paramref name="configureLogging"/> runs after the
+    /// gateway's logging setup so a test can observe what it logs.
+    /// </summary>
     internal static WebApplication Build(
         WebApplicationBuilder builder,
-        MinDataRate? minRequestBodyDataRate = null)
+        MinDataRate? minRequestBodyDataRate = null,
+        Action<ILoggingBuilder>? configureLogging = null)
     {
-        builder.AddServiceDefaults();
+        builder.Logging.ClearProviders();
+        builder.Logging.AddSimpleConsole(console => console.IncludeScopes = false);
+        configureLogging?.Invoke(builder.Logging);
+        // Inserted ahead of the configuration rules, so a Logging:LogLevel setting still raises them.
+        builder.Services.Configure<LoggerFilterOptions>(options =>
+        {
+            options.Rules.Insert(0, new LoggerFilterRule(null, "Microsoft.AspNetCore", LogLevel.Warning, null));
+            options.Rules.Insert(1, new LoggerFilterRule(null, "Yarp", LogLevel.Warning, null));
+        });
 
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
@@ -47,6 +63,7 @@ internal static class GatewayHost
             kestrel.Limits.MaxRequestBodySize = MaxRequestBodySize;
         });
 
+        builder.Services.AddServiceDiscovery();
         builder.Services.AddReverseProxy()
             .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"))
             // Cluster destinations are service names (http://nocturne-api) that resolve

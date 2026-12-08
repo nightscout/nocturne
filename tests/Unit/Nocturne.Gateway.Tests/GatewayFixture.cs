@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Nocturne.Gateway.Tests;
 
@@ -23,16 +24,15 @@ internal sealed class GatewayFixture : IAsyncDisposable
 
     public WebApplication Gateway => _gateway;
 
-    /// <param name="mapDestination">Routes of the destination.</param>
-    /// <param name="proxyConfiguration">
-    /// The ReverseProxy section as the REVERSEPROXY__* variables Aspire emits bind to it, with
-    /// the destination's address passed in.
-    /// </param>
-    /// <param name="minRequestBodyDataRate">Replaces the gateway's production rate.</param>
+    /// <summary>
+    /// <paramref name="proxyConfiguration"/> is the ReverseProxy section as the REVERSEPROXY__*
+    /// variables Aspire emits bind to it, given the destination's address.
+    /// </summary>
     public static async Task<GatewayFixture> StartAsync(
         Action<WebApplication> mapDestination,
         Func<Uri, IReadOnlyDictionary<string, string?>> proxyConfiguration,
-        MinDataRate? minRequestBodyDataRate = null)
+        MinDataRate? minRequestBodyDataRate = null,
+        Action<ILoggingBuilder>? configureLogging = null)
     {
         var fixture = new GatewayFixture();
 
@@ -51,7 +51,7 @@ internal sealed class GatewayFixture : IAsyncDisposable
         });
         gatewayBuilder.WebHost.UseUrls("http://127.0.0.1:0");
         gatewayBuilder.Configuration.AddInMemoryCollection(proxyConfiguration(fixture.DestinationUri));
-        fixture._gateway = GatewayHost.Build(gatewayBuilder, minRequestBodyDataRate);
+        fixture._gateway = GatewayHost.Build(gatewayBuilder, minRequestBodyDataRate, configureLogging);
         await fixture._gateway.StartAsync();
         fixture.GatewayUri = AddressOf(fixture._gateway);
 

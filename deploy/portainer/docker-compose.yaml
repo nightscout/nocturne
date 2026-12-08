@@ -127,7 +127,7 @@ services:
     labels:
       com.centurylinklabs.watchtower.enable: "true"
   gateway:
-    image: "${GATEWAY_IMAGE}"
+    image: "${GATEWAY_IMAGE:-ghcr.io/nightscout/nocturne/nocturne-gateway:latest}"
     command:
     - "/app/yarp.dll"
     entrypoint:

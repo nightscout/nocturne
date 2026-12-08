@@ -161,6 +161,7 @@ src/
 │   ├── Nocturne.Core.Models     # Domain models
 │   └── Nocturne.Core.Constants  # Shared constants
 ├── Infrastructure/              # EF Core data access, caching, security
+├── Gateway/Nocturne.Gateway     # Edge reverse proxy image for self-hosted stacks
 ├── Services/                    # Background services (demo data, etc.)
 ├── Portal/                      # Marketing website
 └── Web/                         # pnpm monorepo
