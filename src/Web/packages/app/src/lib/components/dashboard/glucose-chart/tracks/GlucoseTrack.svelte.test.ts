@@ -278,6 +278,36 @@ describe("GlucoseTrack rendering contract", () => {
 			await expect.poll(() => moveCommands(container)).toEqual([2, 2]);
 		});
 
+		it("keeps a run of one reading as a point when points are hidden, and draws none otherwise", async () => {
+			const lone = [
+				reading(0, 100),
+				reading(5, 110),
+				reading(10, 120),
+				reading(60, 130, true),
+				reading(120, 140, true),
+			];
+			const hidden = render(Harness, {
+				lineColorMode: "single",
+				areaMode: "off",
+				showPoints: false,
+				glucoseData: lone,
+			});
+
+			await expect.poll(() => hidden.container.querySelectorAll("circle").length).toBe(2);
+		});
+
+		it("draws no point of a run with a line when points are hidden", async () => {
+			const { container } = render(Harness, {
+				lineColorMode: "single",
+				areaMode: "off",
+				showPoints: false,
+				glucoseData: withGap,
+			});
+
+			await expect.poll(() => moveCommands(container)).toEqual([2]);
+			expect(container.querySelectorAll("circle").length).toBe(0);
+		});
+
 		it("still draws the reading that starts a run as a point", async () => {
 			const { container } = render(Harness, {
 				lineColorMode: "single",

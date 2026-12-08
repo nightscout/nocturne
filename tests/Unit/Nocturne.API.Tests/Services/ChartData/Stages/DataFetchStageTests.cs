@@ -250,12 +250,12 @@ public class DataFetchStageTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_ReadsTheNewestTrustedReadingBeforeTheWindowForTheGapJudgement()
+    public async Task ExecuteAsync_ReadsTheNewestTrustedReadingWithinFortyFiveMinutesBeforeTheWindowForTheGapJudgement()
     {
         var before = new SensorGlucose { Id = Guid.NewGuid(), Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(StartTime - 3_600_000).UtcDateTime, Mgdl = 110 };
         _mockSensorGlucoseRepo
             .Setup(r => r.GetTrustedAsync(
-                null, DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime, 1, 0, true,
+                DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime.AddMinutes(-45), DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime, 1, 0, true,
                 It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<GlucoseStreams>()))
             .ReturnsAsync([before]);
 

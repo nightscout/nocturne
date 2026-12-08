@@ -48,7 +48,7 @@
     cob?: number;
     cobMissingSettings?: readonly MissingTherapySetting[];
     glucoseValue?: number;
-    glucoseData: { time: Date; sgv: number; color: string }[];
+    glucoseData: { time: Date; sgv: number; color: string; startsRun?: boolean }[];
     highThreshold: number;
     lowThreshold: number;
     hasGlucoseContext: boolean;

@@ -18,10 +18,26 @@ describe("transformChartData", () => {
         sgv: 120,
         direction: "Flat",
         dataSource: "dexcom",
+        startsRun: false,
         color: "var(--glucose-in-range)",
       },
     ]);
     expect(data.iobSeries).toEqual([{ time: new Date(1_700_000_300_000), value: 1.5 }]);
+  });
+
+  it("carries the server's run starts and gap limit, and no run start where it sent none", () => {
+    const data = transformChartData({
+      ...noLimits,
+      glucoseGapLimitMinutes: 15,
+      glucoseData: [
+        { time: 1_000, sgv: 100 },
+        { time: 2_000, sgv: 100, startsRun: true },
+      ],
+    });
+
+    expect(data.glucoseData.map((p) => p.startsRun)).toEqual([false, true]);
+    expect(data.glucoseGapLimitMinutes).toBe(15);
+    expect(transformChartData(noLimits).glucoseGapLimitMinutes).toBe(0);
   });
 
   it("keeps the server's axis limits as sent, with no limit of its own", () => {

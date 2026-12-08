@@ -24,6 +24,8 @@
   import {
     distinctRangeStops,
     getGlucoseColor,
+    isDrawn,
+    withRunBreaks,
     type GlucoseThresholds,
   } from "@nocturne/charts/core";
   import { glucoseRangePalette } from "#lib/stores/appearance-store.svelte.js";
@@ -38,6 +40,7 @@
     time: Date;
     sgv: number;
     color: string;
+    startsRun?: boolean;
   }
 
   interface PredictionPoint {
@@ -104,6 +107,8 @@
     areaOpacity = 0.5,
     variant = "default",
   }: Props = $props();
+
+  const lineData = $derived(withRunBreaks(data));
 
   const nightscout = $derived(variant === "nightscout");
   const yScale = $derived<ScaleContinuousNumeric<number, number>>(
@@ -267,7 +272,8 @@
                 >
                   {#snippet children({ gradient })}
                     <Area
-                      {data}
+                      data={lineData}
+                      defined={isDrawn}
                       x={(d: GlucosePoint) => d.time}
                       y="sgv"
                       y0={() => yDomain[0]}
@@ -288,7 +294,8 @@
                 >
                   {#snippet children({ gradient })}
                     <Spline
-                      {data}
+                      data={lineData}
+                      defined={isDrawn}
                       x={(d: GlucosePoint) => d.time}
                       y="sgv"
                       curve={curveMonotoneX}
@@ -299,7 +306,8 @@
                 </LinearGradient>
               {:else}
                 <Spline
-                  {data}
+                  data={lineData}
+                  defined={isDrawn}
                   x={(d: GlucosePoint) => d.time}
                   y="sgv"
                   curve={curveMonotoneX}

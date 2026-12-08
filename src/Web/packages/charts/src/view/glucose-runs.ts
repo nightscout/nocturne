@@ -36,5 +36,16 @@ export function withRunBreaks<T extends RunPoint>(points: T[]): BreakablePoint<T
   );
 }
 
+/**
+ * The readings that are a run of their own, which a line and an area leave undrawn: a reading
+ * that starts a run (or begins the series) and is followed by another run's start, or by nothing.
+ */
+export function loneRunPoints<T extends RunPoint>(points: T[]): T[] {
+  return points.filter(
+    (point, i) =>
+      (i === 0 || point.startsRun === true) && (i === points.length - 1 || points[i + 1].startsRun === true),
+  );
+}
+
 /** The `defined` accessor of a line or area drawn over `withRunBreaks`. */
 export const isDrawn = (point: { isBreak?: true }): boolean => point.isBreak !== true;

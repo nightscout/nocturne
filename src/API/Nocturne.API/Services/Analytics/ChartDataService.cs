@@ -169,20 +169,16 @@ public class ChartDataService : IChartDataService
             .ToList();
 
     /// <summary>
-    /// The chart points of <paramref name="readings"/>. With a <paramref name="gapLimitMinutes"/>
-    /// (<see cref="GlucoseGaps.LimitMinutes"/> of the trusted series), a point starts a run when
-    /// the reading before it, or <paramref name="before"/> for the first, is further back.
+    /// The chart points of <paramref name="readings"/>, which <paramref name="runs"/>
+    /// (<see cref="GlucoseGaps.Mark"/> of the same readings in time order) marks as starting a run.
     /// </summary>
     internal static (List<GlucosePointDto> data, double yMax) BuildGlucoseData(
         List<SensorGlucose> readings,
-        double? gapLimitMinutes = null,
-        SensorGlucose? before = null
+        GlucoseRuns? runs = null
     )
     {
         var sorted = readings.OrderBy(r => r.Mills).ToList();
-        var runStarts = gapLimitMinutes is { } limit
-            ? GlucoseGaps.RunStarts(sorted, limit, before)
-            : new bool[sorted.Count];
+        var runStarts = runs?.Starts ?? new bool[sorted.Count];
 
         var glucoseData = sorted
             .Select((r, i) => new GlucosePointDto

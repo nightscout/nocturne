@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isDrawn, markGlucoseRuns, withRunBreaks } from "./glucose-runs.js";
+import { isDrawn, loneRunPoints, markGlucoseRuns, withRunBreaks } from "./glucose-runs.js";
 
 const minute = 60_000;
 const at = (minutes: number, startsRun = false) => ({ time: new Date(minutes * minute), startsRun });
@@ -26,5 +26,21 @@ describe("withRunBreaks", () => {
 
     expect(drawn.map((p) => isDrawn(p))).toEqual([true, true, false, true, true]);
     expect(drawn[2].time).toEqual(drawn[3].time);
+  });
+});
+
+describe("loneRunPoints", () => {
+  it("keeps each reading that is a run of its own, first and last included", () => {
+    const points = [at(0), at(60, true), at(120, true), at(125), at(240, true)];
+
+    expect(loneRunPoints(points).map((p) => p.time.getTime() / minute)).toEqual([0, 60, 240]);
+  });
+
+  it("keeps a series of one reading", () => {
+    expect(loneRunPoints([at(0)])).toHaveLength(1);
+  });
+
+  it("keeps no reading of a line with no run start", () => {
+    expect(loneRunPoints([at(0), at(5), at(10)])).toEqual([]);
   });
 });

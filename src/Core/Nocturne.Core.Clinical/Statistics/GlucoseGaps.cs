@@ -2,41 +2,48 @@ using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.Statistics;
 
+/// <summary>Where a trusted series' line starts a new run, and the longest interval a reading added after it may follow its last one by without starting one.</summary>
+public sealed record GlucoseRuns(bool[] Starts, double LimitMinutes);
+
 /// <summary>
 /// Where a glucose line must break: between two trusted readings of one stream that are further
-/// apart than <see cref="GapCadences"/> of that stream's cadence (<see cref="GlucoseCadence"/>).
-/// Readings the sensor marked invalid are not in the series, so they neither bridge a gap nor
-/// close one.
+/// apart than <see cref="GapCadences"/> of the stream's local cadence there
+/// (<see cref="GlucoseCadence.LocalCadenceMinutes"/>), so a window that mixes cadences judges each
+/// stretch by its own. Readings the sensor marked invalid are not in the series, so they neither
+/// bridge a gap nor close one.
 /// </summary>
 public static class GlucoseGaps
 {
-    /// <summary>How many cadences apart two consecutive readings may be before the line breaks.</summary>
-    public const int GapCadences = 3;
+    private const int GapCadences = 3;
 
     /// <summary>
-    /// The longest interval between two readings of the time-ordered trusted series
-    /// <paramref name="sortedTrusted"/> that does not break the line: <see cref="GapCadences"/> times
-    /// the series' cadence.
+    /// How far before a window to look for the reading its first one is judged against: no
+    /// interval longer than this is excused by any cadence, so a reading further back always
+    /// leaves a gap, and the seam of two windows is marked where they merge.
     /// </summary>
-    public static double LimitMinutes(IList<SensorGlucose> sortedTrusted) =>
-        GapCadences * GlucoseCadence.SeriesCadenceMinutes(GlucoseCadence.ReadingIntervals(sortedTrusted));
+    public const double LookBackMinutes = GapCadences * GlucoseCadence.MaxCadenceMinutes;
 
     /// <summary>
-    /// For each reading of <paramref name="sortedTrusted"/>, whether it starts a new run: its
-    /// previous reading is more than <paramref name="limitMinutes"/> earlier. The first reading
-    /// is judged against <paramref name="before"/>, the stream's last trusted reading before the
-    /// series, and starts no run when there is none.
+    /// For each reading of the time-ordered trusted series <paramref name="sortedTrusted"/>,
+    /// whether it starts a run, judged against the reading before it, and for the first reading
+    /// against <paramref name="before"/>, the stream's last trusted reading before the series
+    /// (none starts no run). The limit is <see cref="GapCadences"/> times the local cadence at the
+    /// end of the series.
     /// </summary>
-    public static bool[] RunStarts(IList<SensorGlucose> sortedTrusted, double limitMinutes, SensorGlucose? before = null)
+    public static GlucoseRuns Mark(IList<SensorGlucose> sortedTrusted, SensorGlucose? before = null)
     {
-        var limitMillis = limitMinutes * 60000.0;
+        var series = before is null ? sortedTrusted : [before, .. sortedTrusted];
+        var intervals = GlucoseCadence.ReadingIntervals(series);
+        var offset = before is null ? 0 : 1;
+
         var starts = new bool[sortedTrusted.Count];
-        for (var i = 0; i < sortedTrusted.Count; i++)
+        for (var i = 0; i < starts.Length; i++)
         {
-            var previousMills = i > 0 ? sortedTrusted[i - 1].Mills : before?.Mills;
-            starts[i] = previousMills is { } previous && sortedTrusted[i].Mills - previous > limitMillis;
+            var interval = i + offset - 1;
+            starts[i] = interval >= 0
+                && intervals[interval] > GapCadences * GlucoseCadence.LocalCadenceMinutes(intervals, interval);
         }
 
-        return starts;
+        return new GlucoseRuns(starts, GapCadences * GlucoseCadence.LocalCadenceMinutes(intervals, intervals.Length));
     }
 }

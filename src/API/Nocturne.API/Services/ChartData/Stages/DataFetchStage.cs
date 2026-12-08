@@ -92,7 +92,7 @@ internal sealed class DataFetchStage(
             streams: GlucoseStreams.Canonical);
 
         var glucoseBeforeTask = sensorGlucoseRepository.GetTrustedAsync(
-            from: null,
+            from: startTime.ToUtcDateTime().AddMinutes(-GlucoseGaps.LookBackMinutes),
             to: startTime.ToUtcDateTime(),
             limit: 1,
             offset: 0,
