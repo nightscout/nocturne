@@ -1225,13 +1225,9 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ICompressionLowDetectionService, CompressionLowDetection>();
         services.AddScheduledJob<CompressionLowDetectionJob>();
 
-        var allowPrivateWebhookDestinations = configuration.GetValue<bool>(
-            "WebhookDelivery:AllowPrivateDestinations", false);
-        var webhookAddressPolicy = allowPrivateWebhookDestinations
-            ? OutboundAddressPolicy.NotLinkLocal
-            : OutboundAddressPolicy.PubliclyRoutable;
-        services.AddScoped(sp =>
-            ActivatorUtilities.CreateInstance<WebhookRequestSender>(sp, webhookAddressPolicy));
+        services.Configure<WebhookDeliveryOptions>(
+            configuration.GetSection(WebhookDeliveryOptions.SectionName));
+        services.AddScoped<WebhookRequestSender>();
 
         //  Webhook targets are supplied by whoever is signed in. Nothing re-checks a hop here, so
         // redirects are off outright rather than followed by a guard — a target answering 307 with
@@ -1239,10 +1235,12 @@ public static class ServiceRegistrationExtensions
         // inside the deployment network.
         // This holds for both NotLinkLocal and PubliclyRoutable policies
         services.AddAlertDeliveryClient(WebhookRequestSender.HttpClientName)
-            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            .ConfigurePrimaryHttpMessageHandler(sp => new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,
-                ConnectCallback = new PinnedConnector(webhookAddressPolicy).ConnectAsync,
+                ConnectCallback = new PinnedConnector(
+                    sp.GetRequiredService<IOptions<WebhookDeliveryOptions>>().Value.AddressPolicy)
+                    .ConnectAsync,
             });
 
         // The excursion tracker's per-rule serialisation gate is a singleton: the sweep and the

@@ -7,6 +7,7 @@ using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4.TenantAdmin;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Alerts.Webhooks;
@@ -228,7 +229,9 @@ public class OutboundSinkGuardTests
     private static IConfiguration WebhookConfiguration(string? setting) => setting is null
         ? EmptyConfiguration()
         : new ConfigurationBuilder().AddInMemoryCollection(
-            [new("WebhookDelivery:AllowPrivateDestinations", setting)]).Build();
+            [new(
+                $"{WebhookDeliveryOptions.SectionName}:{nameof(WebhookDeliveryOptions.AllowPrivateDestinations)}",
+                setting)]).Build();
 
     private sealed class HandlerBuilder(IServiceProvider services) : HttpMessageHandlerBuilder
     {

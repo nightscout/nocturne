@@ -1,4 +1,6 @@
 using System.Text;
+using Microsoft.Extensions.Options;
+using Nocturne.API.Configuration;
 using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.API.Services.Alerts.Webhooks;
@@ -18,9 +20,11 @@ public class WebhookRequestSender(
     IHttpClientFactory httpClientFactory,
     ILogger<WebhookRequestSender> logger,
     TimeProvider timeProvider,
-    OutboundDestination.AddressResolver? resolver = null,
-    OutboundAddressPolicy addressPolicy = OutboundAddressPolicy.PubliclyRoutable)
+    IOptions<WebhookDeliveryOptions> deliveryOptions,
+    OutboundDestination.AddressResolver? resolver = null)
 {
+    private readonly OutboundAddressPolicy _addressPolicy = deliveryOptions.Value.AddressPolicy;
+
     /// <summary>
     /// Name of the HTTP client used for webhook delivery. Configured not to follow
     /// redirects, so <see cref="OutboundDestination"/>'s verdict on the URL cannot be
@@ -74,14 +78,14 @@ public class WebhookRequestSender(
 
         try
         {
-            if (!await OutboundDestination.IsAllowedAsync(url, addressPolicy, attempt.Token, resolver))
+            if (!await OutboundDestination.IsAllowedAsync(url, _addressPolicy, attempt.Token, resolver))
             {
-                if (addressPolicy == OutboundAddressPolicy.PubliclyRoutable)
+                if (_addressPolicy == OutboundAddressPolicy.PubliclyRoutable)
                     logger.LogWarning(
                         "Refusing to send webhook to {Url}: not a publicly routable http(s) destination", url);
                 else
                     logger.LogWarning(
-                        "Refusing to send webhook to {Url}: destination failed the {Policy} policy", url, addressPolicy);
+                        "Refusing to send webhook to {Url}: destination failed the {Policy} policy", url, _addressPolicy);
                 return false;
             }
 

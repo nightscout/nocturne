@@ -1,7 +1,9 @@
 using System.Net;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Moq;
+using Nocturne.API.Configuration;
 using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Auth;
@@ -51,6 +53,7 @@ internal static class WebhookTestHarness
             httpClientFactory.Object,
             NullLogger<WebhookRequestSender>.Instance,
             timeProvider ?? TimeProvider.System,
+            Options.Create(new WebhookDeliveryOptions()),
             resolver);
     }
 
