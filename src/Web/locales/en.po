@@ -10459,9 +10459,8 @@ msgstr "{0} days"
 #~ msgid "<0>The lighter shaded area</0> (10th-90th percentile) shows where you are 80% of the time."
 #~ msgstr "<0>The lighter shaded area</0> (10th-90th percentile) shows where you are 80% of the time."
 
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-msgid "Target: ≥70%"
-msgstr "Target: ≥70%"
+#~ msgid "Target: ≥70%"
+#~ msgstr "Target: ≥70%"
 
 #: src/routes/(authenticated)/reports/day-in-review/+page.svelte
 msgid "GMI"
@@ -10477,16 +10476,14 @@ msgstr "CV"
 #~ msgid "Below Range"
 #~ msgstr "Below Range"
 
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-msgid "Target: <4%"
-msgstr "Target: <4%"
+#~ msgid "Target: <4%"
+#~ msgstr "Target: <4%"
 
 #~ msgid "Above Range"
 #~ msgstr "Above Range"
 
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-msgid "Target: <25%"
-msgstr "Target: <25%"
+#~ msgid "Target: <25%"
+#~ msgstr "Target: <25%"
 
 #~ msgid "<0/> Glucose Pattern (24-hour overlay)"
 #~ msgstr "<0/> Glucose Pattern (24-hour overlay)"
@@ -16894,18 +16891,14 @@ msgstr "Median ({0})"
 #~ msgid "Target: ≤33%. Lower means steadier glucose with fewer ups and downs."
 #~ msgstr "Target: ≤33%. Lower means steadier glucose with fewer ups and downs."
 
-#. 0: bgOr(edges?.low); 1: bgLabel()
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-msgid "Time spent below {0} {1} (target: <4%)"
-msgstr "Time spent below {0} {1} (target: <4%)"
+#~ msgid "Time spent below {0} {1} (target: <4%)"
+#~ msgstr "Time spent below {0} {1} (target: <4%)"
 
 #~ msgid "<0>Action needed:</0> You're experiencing more lows than recommended. Discuss with your care team about adjusting your treatment."
 #~ msgstr "<0>Action needed:</0> You're experiencing more lows than recommended. Discuss with your care team about adjusting your treatment."
 
-#. 0: bgOr(edges?.high); 1: bgLabel()
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-msgid "Time spent above {0} {1} (target: <25%)"
-msgstr "Time spent above {0} {1} (target: <25%)"
+#~ msgid "Time spent above {0} {1} (target: <25%)"
+#~ msgstr "Time spent above {0} {1} (target: <25%)"
 
 #~ msgid "<0>Consider:</0> Look at post-meal patterns and correction doses. Your AGP report can help identify when highs occur most."
 #~ msgstr "<0>Consider:</0> Look at post-meal patterns and correction doses. Your AGP report can help identify when highs occur most."
@@ -20452,10 +20445,8 @@ msgstr "No data for this window"
 #~ msgid "Target for time below {0} {1} is under 4%. Discuss any patterns with your care team."
 #~ msgstr "Target for time below {0} {1} is under 4%. Discuss any patterns with your care team."
 
-#. 0: bgOr(edges?.high); 1: bgLabel()
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-msgid "Target for time above {0} {1} is under 25%. The AGP report shows the times of day when highs occur most."
-msgstr "Target for time above {0} {1} is under 25%. The AGP report shows the times of day when highs occur most."
+#~ msgid "Target for time above {0} {1} is under 25%. The AGP report shows the times of day when highs occur most."
+#~ msgstr "Target for time above {0} {1} is under 25%. The AGP report shows the times of day when highs occur most."
 
 #~ msgid "<0/> Limited data may affect report accuracy."
 #~ msgstr "<0/> Limited data may affect report accuracy."
@@ -22604,9 +22595,8 @@ msgstr "TIR after"
 #~ msgid "· {0} readings"
 #~ msgstr "· {0} readings"
 
-#: src/routes/(authenticated)/reports/+page.svelte
-msgid "Consensus target: at least 70% of time in range."
-msgstr "Consensus target: at least 70% of time in range."
+#~ msgid "Consensus target: at least 70% of time in range."
+#~ msgstr "Consensus target: at least 70% of time in range."
 
 #~ msgid "Estimated A1C"
 #~ msgstr "Estimated A1C"
@@ -22699,6 +22689,7 @@ msgid "Above {0}%"
 msgstr "Above {0}%"
 
 #: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/flag-rule-text.svelte.ts
 #: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/components/people/people-sort-text.svelte.ts
 #: src/lib/components/reports/loop-analysis/EventList.svelte
@@ -22707,6 +22698,7 @@ msgid "Below range"
 msgstr "Below range"
 
 #: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/flag-rule-text.svelte.ts
 #: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/components/people/people-sort-text.svelte.ts
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
@@ -22924,10 +22916,8 @@ msgstr "<0/> temp basals per day on average."
 msgid "<0/> zero or suspend temp basals were recorded."
 msgstr "<0/> zero or suspend temp basals were recorded."
 
-#. 0: bgOr(edges?.low); 1: bgLabel()
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-msgid "Target for time below {0} {1} is under 4%."
-msgstr "Target for time below {0} {1} is under 4%."
+#~ msgid "Target for time below {0} {1} is under 4%."
+#~ msgstr "Target for time below {0} {1} is under 4%."
 
 #: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
 msgid "A typical split is around 50/50, and it varies with diet, activity and individual needs."
@@ -53693,7 +53683,7 @@ msgstr "View:"
 msgid "Changes not saved"
 msgstr "Changes not saved"
 
-#. 0: wholePercent(thresholds.sufficientWear)
+#. 0: wholePercent(sufficientWear)
 #: src/lib/components/people/PeopleRoster.svelte
 msgid "Sensor wear, limited data under {0}"
 msgstr "Sensor wear, limited data under {0}"
@@ -59111,3 +59101,123 @@ msgstr "Nocturne adds a sensor start when your readings stop for about as long a
 #: src/routes/(authenticated)/settings/data-quality/+page.svelte
 msgid "When you turn this off, the sensor starts that Nocturne added are hidden. They are not deleted. Turn it on again to show them."
 msgstr "When you turn this off, the sensor starts that Nocturne added are hidden. They are not deleted. Turn it on again to show them."
+
+#: src/lib/utils/target-group-text.svelte.ts
+#: src/lib/utils/target-group-text.svelte.ts
+msgid "Older or high risk"
+msgstr "Older or high risk"
+
+#: src/lib/utils/target-group-text.svelte.ts
+#: src/lib/utils/target-group-text.svelte.ts
+msgid "Pregnancy, type 1"
+msgstr "Pregnancy, type 1"
+
+#: src/lib/utils/target-group-text.svelte.ts
+#: src/lib/utils/target-group-text.svelte.ts
+msgid "Pregnancy, type 2 or gestational"
+msgstr "Pregnancy, type 2 or gestational"
+
+#: src/lib/utils/target-group-text.svelte.ts
+msgid "Type 1 or type 2, adult"
+msgstr "Type 1 or type 2, adult"
+
+#: src/lib/utils/target-group-text.svelte.ts
+msgid "Adult"
+msgstr "Adult"
+
+#. 0: bgRange(targets.targetLow, targets.targetHigh)
+#: src/lib/utils/target-group-text.svelte.ts
+msgid "Range {0}."
+msgstr "Range {0}."
+
+#: src/lib/utils/target-group-text.svelte.ts
+msgid "No goal for the time in range."
+msgstr "No goal for the time in range."
+
+#. 0: formatNumber(targets.targetTIR)
+#: src/lib/utils/target-group-text.svelte.ts
+msgid "Goal: more than {0}% of the time in range."
+msgstr "Goal: more than {0}% of the time in range."
+
+#. 0: formatNumber(targets.targetTIR); 1: formatNumber(targets.maxTBR)
+#: src/lib/utils/target-group-text.svelte.ts
+msgid "Goal: more than {0}% of the time in range, less than {1}% below it."
+msgstr "Goal: more than {0}% of the time in range, less than {1}% below it."
+
+#. 0: formatNumber(tirGoal)
+#: src/routes/(authenticated)/reports/+page.svelte
+msgid "Consensus target: at least {0}% of time in range."
+msgstr "Consensus target: at least {0}% of time in range."
+
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "We could not save the target group."
+msgstr "We could not save the target group."
+
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "We could not save the target range."
+msgstr "We could not save the target range."
+
+#: src/lib/components/patient/TargetGroupCard.svelte
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "Target group"
+msgstr "Target group"
+
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "The target group sets the consensus targets for the People review, its flags, the report figures and the statistics. The AGP report keeps the standard ranges. Your own target range changes only if you use the consensus range."
+msgstr "The target group sets the consensus targets for the People review, its flags, the report figures and the statistics. The AGP report keeps the standard ranges. Your own target range changes only if you use the consensus range."
+
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "Another app manages this profile, so its target range cannot change here."
+msgstr "Another app manages this profile, so its target range cannot change here."
+
+#. 0: bgRange( offered.targetLow, offered.targetHigh )
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "The consensus range for this group is {0}."
+msgstr "The consensus range for this group is {0}."
+
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "Use the consensus range"
+msgstr "Use the consensus range"
+
+#. 0: formatNumber(targets.targetTIR)
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "Target: ≥{0}%"
+msgstr "Target: ≥{0}%"
+
+#. 0: formatNumber(targets.maxTBR)
+#. 0: formatNumber(targets.maxTAR)
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "Target: <{0}%"
+msgstr "Target: <{0}%"
+
+#. 0: formatNumber( targets.maxTBR )
+#. 0: formatNumber( targets.maxTAR )
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "(target: <{0}%)"
+msgstr "(target: <{0}%)"
+
+#. 0: bgOr(edges?.low); 1: bgLabel()
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "Time spent below {0} {1} <0/>"
+msgstr "Time spent below {0} {1} <0/>"
+
+#. 0: bgOr(edges?.low); 1: bgLabel(); 2: formatNumber(targets.maxTBR)
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "Target for time below {0} {1} is under {2}%."
+msgstr "Target for time below {0} {1} is under {2}%."
+
+#. 0: bgOr(edges?.high); 1: bgLabel()
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "Time spent above {0} {1} <0/>"
+msgstr "Time spent above {0} {1} <0/>"
+
+#. 0: bgOr(edges?.high); 1: bgLabel(); 2: formatNumber(targets.maxTAR)
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "Target for time above {0} {1} is under {2}%."
+msgstr "Target for time above {0} {1} is under {2}%."
+
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "<0/> The AGP report shows the times of day when highs occur most."
+msgstr "<0/> The AGP report shows the times of day when highs occur most."
