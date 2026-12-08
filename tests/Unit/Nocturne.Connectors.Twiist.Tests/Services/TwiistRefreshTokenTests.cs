@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Twiist.Configurations;
@@ -93,11 +94,102 @@ public class TwiistRefreshTokenTests
         (await provider.GetCachedSessionAsync())!.Metadata!["RefreshToken"].Should().Be("login-refresh");
     }
 
+    [Fact]
+    public async Task ATokenStoredForAnotherUsernameIsNotRefreshedWith()
+    {
+        var handler = Cognito(login: Ok("login-access", "login-refresh"));
+        var (provider, _) = ProviderFor(handler);
+        var config = new TwiistConnectorConfiguration
+        {
+            Username = "new@example.com",
+            Password = "hunter2",
+            RefreshToken = "old-account-refresh",
+            RefreshTokenUsername = "old@example.com",
+        };
+
+        var token = await provider.GetValidTokenAsync(config, CancellationToken.None);
+
+        token.Should().Be("login-access");
+        handler.Requests.Should().NotContain(r => r.Body.Contains("REFRESH_TOKEN_AUTH"));
+    }
+
+    [Fact]
+    public async Task AUsernameThatDiffersOnlyInCaseStillUsesTheStoredToken()
+    {
+        var handler = Cognito(refresh: Ok("renewed-access"));
+        var (provider, _) = ProviderFor(handler);
+        var config = new TwiistConnectorConfiguration
+        {
+            Username = "Someone@Example.com",
+            Password = "hunter2",
+            RefreshToken = "stored-refresh",
+            RefreshTokenUsername = "someone@example.com",
+        };
+
+        var token = await provider.GetValidTokenAsync(config, CancellationToken.None);
+
+        token.Should().Be("renewed-access");
+    }
+
+    [Fact]
+    public async Task ARefusedTokenIsClearedFromTheStoreEvenWhenThePasswordLoginThenFails()
+    {
+        var store = new TwiistSecretStore(new()
+        {
+            ["password"] = "hunter2",
+            [TwiistConnectorConfiguration.RefreshTokenSecretKey] = "refused-refresh",
+            [AccountBoundRefreshToken.UsernameKey] = "someone@example.com",
+        });
+        var handler = Cognito(
+            refresh: Refused(),
+            login: () => FakeHttpHandler.Status(HttpStatusCode.InternalServerError));
+        var (provider, _) = ProviderFor(handler, store);
+
+        var token = await provider.GetValidTokenAsync(ConfigWith("refused-refresh"), CancellationToken.None);
+
+        token.Should().BeNull();
+        store.Saved.Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new Dictionary<string, string> { ["password"] = "hunter2" });
+    }
+
+    [Fact]
+    public async Task ARefreshThatFailsWithAServerErrorKeepsTheStoredToken()
+    {
+        var store = new TwiistSecretStore(new()
+        {
+            [TwiistConnectorConfiguration.RefreshTokenSecretKey] = "stored-refresh",
+            [AccountBoundRefreshToken.UsernameKey] = "someone@example.com",
+        });
+        var handler = Cognito(
+            refresh: () => FakeHttpHandler.Status(HttpStatusCode.ServiceUnavailable),
+            login: Ok("login-access", "login-refresh"));
+        var (provider, _) = ProviderFor(handler, store);
+
+        await provider.GetValidTokenAsync(ConfigWith("stored-refresh"), CancellationToken.None);
+
+        store.Saved.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ASecondSignInInTheSameRunDoesNotSendTheRefusedTokenAgain()
+    {
+        var handler = Cognito(refresh: Refused(), login: Ok("login-access"));
+        var (provider, _) = ProviderFor(handler);
+        var config = ConfigWith("refused-refresh");
+
+        await provider.GetValidTokenAsync(config, CancellationToken.None);
+        provider.InvalidateToken();
+        await provider.GetValidTokenAsync(config, CancellationToken.None);
+
+        handler.Requests.Count(r => r.Body.Contains("REFRESH_TOKEN_AUTH")).Should().Be(1);
+    }
+
     private static TwiistConnectorConfiguration ConfigWith(string? refreshToken) => new()
     {
         Username = "someone@example.com",
         Password = "hunter2",
         RefreshToken = refreshToken,
+        RefreshTokenUsername = refreshToken is null ? null : "someone@example.com",
     };
 
     private static Func<HttpResponseMessage> Ok(string access, string? refresh = null) =>
@@ -115,7 +207,8 @@ public class TwiistRefreshTokenTests
                 ? (refresh ?? throw new InvalidOperationException("No refresh was expected"))()
                 : (login ?? throw new InvalidOperationException("No login was expected"))());
 
-    private static (TwiistAuthTokenProvider Provider, FakeTimeProvider Clock) ProviderFor(FakeHttpHandler handler)
+    private static (TwiistAuthTokenProvider Provider, FakeTimeProvider Clock) ProviderFor(
+        FakeHttpHandler handler, TwiistSecretStore? store = null)
     {
         var clock = new FakeTimeProvider(Start);
         var provider = new TwiistAuthTokenProvider(
@@ -125,6 +218,7 @@ public class TwiistRefreshTokenTests
             ResolvedTenant.Accessor(),
             NullLogger<TwiistAuthTokenProvider>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
+            (store ?? new TwiistSecretStore(new())).Service,
             clock);
         return (provider, clock);
     }

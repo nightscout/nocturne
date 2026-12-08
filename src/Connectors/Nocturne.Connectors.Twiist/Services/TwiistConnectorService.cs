@@ -48,27 +48,33 @@ public class TwiistConnectorService
     public override string ServiceName => "Twiist Insight";
 
     /// <summary>
-    ///     Stores the refresh token the sign-in ended with, or clears the stored one when it ended
-    ///     with none because Cognito refused it.
+    ///     Stores the refresh token the sign-in ended with beside the username it was issued for, or
+    ///     clears a stored one when the sign-in ended with none.
     /// </summary>
     protected override async Task<bool> CompleteSignInAsync(
         TwiistConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken)
     {
         var signedInWith = (await TokenProvider.GetCachedSessionAsync())?.Metadata?.GetValueOrDefault("RefreshToken");
-        if ((signedInWith ?? string.Empty) == (config.RefreshToken ?? string.Empty))
+        var stored = AccountBoundRefreshToken.For(config.Username, config.RefreshToken, config.RefreshTokenUsername);
+        var unchanged = string.IsNullOrEmpty(signedInWith)
+            ? string.IsNullOrEmpty(config.RefreshToken)
+            : signedInWith == stored;
+        if (unchanged)
             return true;
 
-        var stored = await _configService.TryPersistSecretsAsync(
+        var saved = await _configService.TryPersistSecretsAsync(
             ConnectorRegistrationAttribute.NameFor(typeof(TwiistConnectorConfiguration)),
-            new Dictionary<string, string?> { [TwiistConnectorConfiguration.RefreshTokenSecretKey] = signedInWith },
+            AccountBoundRefreshToken.Updates(
+                TwiistConnectorConfiguration.RefreshTokenSecretKey, signedInWith, config.Username),
             _logger,
             cancellationToken);
-        if (stored)
+        if (saved && string.IsNullOrEmpty(signedInWith))
+            _logger.LogInformation("[{Source}] Cleared the stored Twiist refresh token", ConnectorSource);
+        else if (saved)
             _logger.LogInformation("[{Source}] Stored the Twiist refresh token from this sign-in", ConnectorSource);
 
         return true;
     }
-
 
     protected override async Task<SyncResult> SyncWithTokenAsync(
         SyncRequest request,

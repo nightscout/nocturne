@@ -56,7 +56,8 @@ public class TwiistSignInFailureTests
             resolver,
             ResolvedTenant.Accessor(),
             NullLogger<TwiistAuthTokenProvider>.Instance,
-            Mock.Of<IRetryDelayStrategy>());
+            Mock.Of<IRetryDelayStrategy>(),
+            Mock.Of<IConnectorConfigurationService>());
         var service = new TwiistConnectorService(
             serviceClient,
             resolver,

@@ -7,6 +7,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Services;
+using Nocturne.Core.Contracts.Connectors;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
 
@@ -43,6 +44,7 @@ public class TwiistTokenExpiryTests
             tenant,
             NullLogger<TwiistAuthTokenProvider>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
+            Mock.Of<IConnectorConfigurationService>(),
             clock);
     }
 

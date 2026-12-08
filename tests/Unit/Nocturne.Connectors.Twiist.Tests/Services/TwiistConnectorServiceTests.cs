@@ -269,7 +269,8 @@ public class TwiistConnectorServiceTests
         new ConnectorServerResolver<TwiistConnectorConfiguration>(null, null, null),
         ResolvedTenant.Accessor(),
         NullLogger<TwiistAuthTokenProvider>.Instance,
-        Mock.Of<IRetryDelayStrategy>())
+        Mock.Of<IRetryDelayStrategy>(),
+        Mock.Of<IConnectorConfigurationService>())
     {
         protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
             TwiistConnectorConfiguration config, CancellationToken cancellationToken) =>

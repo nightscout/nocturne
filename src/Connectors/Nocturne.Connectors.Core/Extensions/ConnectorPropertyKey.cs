@@ -85,6 +85,7 @@ public enum ConnectorPropertyKey
     PatientUsername,
 
     RefreshToken,
+    RefreshTokenUsername,
 
     // CareLink-specific
     CountryCode,

@@ -65,4 +65,11 @@ public class TwiistConnectorConfiguration : BaseConnectorConfiguration
     /// </summary>
     [ConnectorProperty(ConnectorPropertyKey.RefreshToken, Hidden = true, Secret = true)]
     public string? RefreshToken { get; init; }
+
+    /// <summary>
+    /// The username <see cref="RefreshToken"/> was issued for, stored with it by
+    /// <see cref="AccountBoundRefreshToken"/>.
+    /// </summary>
+    [ConnectorProperty(ConnectorPropertyKey.RefreshTokenUsername, Hidden = true, Secret = true)]
+    public string? RefreshTokenUsername { get; init; }
 }
