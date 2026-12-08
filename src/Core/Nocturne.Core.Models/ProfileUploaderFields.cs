@@ -1,4 +1,6 @@
+using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Nocturne.Core.Models;
 
@@ -10,7 +12,9 @@ namespace Nocturne.Core.Models;
 /// <see cref="Profile.ProfileEditLimits"/>, <see cref="Profile.ScheduledSwitches"/>,
 /// <see cref="Profile.ScheduledSwitchesFingerprint"/> and <see cref="Profile.ProfileFingerprints"/>, the uploader's own
 /// <see cref="Profile.Date"/>, and NSClient's <see cref="Profile.NsClientId"/>. They are kept in the additional properties of each therapy
-/// settings row the document is stored as.
+/// settings row the document is stored as, as is every other top-level field the document carried
+/// (<see cref="Profile.ExtensionData"/>), nested under <see cref="ExtensionDataKey"/> so that no key another writer
+/// puts in those properties is served as an uploaded field.
 /// </summary>
 public static class ProfileUploaderFields
 {
@@ -26,6 +30,12 @@ public static class ProfileUploaderFields
     public const string ProfileFingerprintsKey = "profileFingerprints";
     public const string DateKey = "date";
     public const string NsClientIdKey = "NSCLIENT_ID";
+    public const string ExtensionDataKey = "extensionData";
+
+    private static readonly HashSet<string> NamedKeys = new(
+        typeof(Profile).GetProperties()
+            .Where(p => p.GetCustomAttribute<JsonIgnoreAttribute>() is not { Condition: JsonIgnoreCondition.Always })
+            .Select(p => p.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? p.Name));
 
     /// <summary><paramref name="record"/> with each of these fields <paramref name="profile"/> sent added.</summary>
     public static Dictionary<string, object?>? Keep(Dictionary<string, object?>? record, Profile profile)
@@ -41,7 +51,8 @@ public static class ProfileUploaderFields
         record = KeptField.Add(record, ScheduledSwitchesFingerprintKey, profile.ScheduledSwitchesFingerprint);
         record = KeptField.Add(record, ProfileFingerprintsKey, profile.ProfileFingerprints);
         record = KeptField.Add(record, DateKey, profile.Date);
-        return KeptField.Add(record, NsClientIdKey, profile.NsClientId);
+        record = KeptField.Add(record, NsClientIdKey, profile.NsClientId);
+        return KeptField.Add(record, ExtensionDataKey, profile.ExtensionData is { Count: > 0 } extra ? extra : null);
     }
 
     /// <summary>Serves on <paramref name="profile"/> what <see cref="Keep"/> kept.</summary>
@@ -59,6 +70,19 @@ public static class ProfileUploaderFields
         profile.ProfileFingerprints = Json(record, ProfileFingerprintsKey);
         profile.Date = KeptField.Long(record, DateKey);
         profile.NsClientId = Json(record, NsClientIdKey);
+        profile.ExtensionData = ExtensionData(record);
+    }
+
+    /// <summary>The fields kept under <see cref="ExtensionDataKey"/>, less any that <see cref="Profile"/> names a property for since.</summary>
+    private static Dictionary<string, JsonElement>? ExtensionData(IReadOnlyDictionary<string, object?>? record)
+    {
+        if (Json(record, ExtensionDataKey) is not { ValueKind: JsonValueKind.Object } kept)
+            return null;
+
+        var extra = kept.EnumerateObject()
+            .Where(field => !NamedKeys.Contains(field.Name))
+            .ToDictionary(field => field.Name, field => field.Value.Clone());
+        return extra.Count > 0 ? extra : null;
     }
 
     private static JsonElement? Json(IReadOnlyDictionary<string, object?>? record, string key) =>
