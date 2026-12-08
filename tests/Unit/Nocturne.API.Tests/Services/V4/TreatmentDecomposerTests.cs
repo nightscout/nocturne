@@ -2359,6 +2359,33 @@ public class TreatmentDecomposerTests : IDisposable
         bolus.Automatic.Should().BeTrue();
     }
 
+    /// <summary>
+    /// AAPS marks an SMB by <c>type: "SMB"</c> (and, over the v1 API, <c>isSMB: true</c>) on a
+    /// <c>Correction Bolus</c>. Only its v3 client sends <c>app</c>, so an SMB from the v1 client, an
+    /// older release or a Nightscout import names no app.
+    /// </summary>
+    [Fact]
+    public async Task DecomposeAsync_AapsSmbWithoutApp_ProducesAlgorithmBolus()
+    {
+        var treatment = new Treatment
+        {
+            Id = "aaps-v1-smb",
+            EventType = "Correction Bolus",
+            Mills = 1700000000000,
+            Insulin = 0.3,
+            BolusType = "SMB",
+            EnteredBy = "openaps://AndroidAPS",
+            AdditionalProperties = new Dictionary<string, object> { ["isSMB"] = true },
+        };
+
+        var result = await _decomposer.DecomposeOneAsync(treatment, WriteOrigin.Live);
+
+        var bolus = result.CreatedRecords.Should().ContainSingle()
+            .Which.Should().BeOfType<V4Models.Bolus>().Subject;
+        bolus.Kind.Should().Be(V4Models.BolusKind.Algorithm);
+        bolus.Automatic.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(null)]
