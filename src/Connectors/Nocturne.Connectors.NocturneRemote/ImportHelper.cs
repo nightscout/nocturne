@@ -15,10 +15,10 @@ namespace Nocturne.Connectors.NocturneRemote;
 ///     ingest. A bolus loses its link to the calculation and the APS snapshot behind it, and a temp
 ///     basal its APS snapshot: a local snapshot carries the devicestatus id, not the remote's. The
 ///     insulin context of a bolus, basal injection or temp basal keeps the name, DIA, peak and curve
-///     it was given, and an empty patient insulin id, which the publisher
-///     resolves to the local patient insulin of that name or formulation, or creates one. A context
-///     whose curve is its formulation's catalogue default takes the curve of that insulin when it holds
-///     one the person set.
+///     it was given, and an empty patient insulin id. The publisher resolves that id for a bolus and
+///     a basal injection, to the local patient insulin of that name or formulation, or creates one,
+///     and a context whose curve is its formulation's catalogue default takes the curve of that
+///     insulin when it holds one the person set. A temp basal keeps the empty id.
 ///     <para>
 ///     <see cref="IV4Record.CorrelationId"/> is kept. It names no row: the records split from one
 ///     treatment share it, and each arrives with the same value.

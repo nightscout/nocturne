@@ -334,37 +334,77 @@ public class NocturneRemoteConnectorServiceCrawlTests
     }
 
     /// <summary>
-    /// Once a type holds records it resumes from its own newest one, and a repeated sync keys the
-    /// same remote record the same way, so the publish replaces it rather than adding another.
+    /// A second sync that reads the same remote records again stores no second row of either type.
     /// </summary>
     [Fact]
-    public async Task SyncDataAsync_ASecondSyncOfTheSameRemoteRecordKeysItAsTheFirstDid()
+    public async Task SyncDataAsync_ASecondSyncOfTempBasalsAndBasalInjections_StoresNoDuplicates()
     {
-        var remoteId = Guid.CreateVersion7();
-        var stored = new DateTime(2026, 1, 3, 9, 0, 0, DateTimeKind.Utc);
-        string Page() => $$$"""
-            {"data":[{"id":"{{{remoteId}}}","startTimestamp":"2026-01-03T09:00:00Z","timestamp":"2026-01-03T09:00:00Z","rate":0.8}],
-             "pagination":{"limit":2,"offset":0,"total":1}}
-            """;
-        var handler = new RemoteFakeHandler().ServeComputed(
-            NocturneRemoteConstants.TempBasals, _ => RemoteFakeHandler.Json(Page()));
-        var fixture = new ServiceFixture(handler);
-        var request = new SyncRequest { DataTypes = [SyncDataType.TempBasals] };
+        var tempId = Guid.CreateVersion7();
+        var injectionId = Guid.CreateVersion7();
+        var handler = new RemoteFakeHandler()
+            .ServeComputed(NocturneRemoteConstants.TempBasals, _ => RemoteFakeHandler.Json($$$"""
+                {"data":[{"id":"{{{tempId}}}","startTimestamp":"2026-01-03T09:00:00Z","timestamp":"2026-01-03T09:00:00Z","rate":0.8}],
+                 "pagination":{"limit":2,"offset":0,"total":1}}
+                """))
+            .ServeComputed(NocturneRemoteConstants.BasalInjections, _ => RemoteFakeHandler.Json($$$"""
+                {"data":[{"id":"{{{injectionId}}}","timestamp":"2026-01-03T22:00:00Z","units":20}],
+                 "pagination":{"limit":2,"offset":0,"total":1}}
+                """));
+        var store = new StoringConnectorPublisher();
+        var publisher = new Mock<IConnectorPublisher>();
+        publisher.Setup(p => p.IsAvailable).Returns(true);
+        publisher.Setup(p => p.Glucose).Returns(store.Glucose);
+        publisher.Setup(p => p.Treatments).Returns(store.Treatments);
+        publisher.Setup(p => p.Device).Returns(store.Device);
+        publisher.Setup(p => p.Metadata).Returns(store.Metadata);
+        publisher.Setup(p => p.State).Returns(store.State);
+        var service = new NocturneRemoteConnectorService(
+            new HttpClient(handler),
+            Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
+            NullLogger<NocturneRemoteConnectorService>.Instance,
+            Mock.Of<IRetryDelayStrategy>(),
+            publisher.Object);
+        var config = NewConfig();
+        var request = new SyncRequest { DataTypes = [SyncDataType.TempBasals, SyncDataType.BasalInjections] };
 
-        await fixture.Service.SyncDataAsync(request, fixture.Config, CancellationToken.None);
-        var secondFixture = new ServiceFixture(
-            handler, latestByType: new Dictionary<SyncDataType, DateTime> { [SyncDataType.TempBasals] = stored });
-        await secondFixture.Service.SyncDataAsync(request, secondFixture.Config, CancellationToken.None);
+        await service.SyncDataAsync(request, config, CancellationToken.None);
+        await service.SyncDataAsync(request, config, CancellationToken.None);
 
-        var first = fixture.PublishedTempBasals.Should().ContainSingle().Subject;
-        var second = secondFixture.PublishedTempBasals.Should().ContainSingle().Subject;
-        second.LegacyId.Should().Be(first.LegacyId).And.Be(remoteId.ToString());
-        handler.LastCrawlOf(NocturneRemoteConstants.TempBasals).Should().Contain($"from={stored.AddMinutes(-5):o}");
+        store.Offered[nameof(TempBasal)].Should().Be(2, "the second sync read the record again");
+        store.Offered[nameof(BasalInjection)].Should().Be(2);
+        store.Stored.Keys.Should().BeEquivalentTo(
+        [
+            (nameof(TempBasal), tempId.ToString()),
+            (nameof(BasalInjection), injectionId.ToString()),
+        ]);
+    }
+
+    /// <summary>A type that holds records resumes from its own newest one.</summary>
+    [Fact]
+    public async Task SyncDataAsync_ATempBasalAndAnInjectionAlreadyStored_ResumeFromTheirOwnNewest()
+    {
+        var temp = new DateTime(2026, 1, 3, 9, 0, 0, DateTimeKind.Utc);
+        var injection = new DateTime(2026, 1, 3, 22, 0, 0, DateTimeKind.Utc);
+        var handler = new RemoteFakeHandler();
+        var fixture = new ServiceFixture(
+            handler,
+            latestByType: new Dictionary<SyncDataType, DateTime>
+            {
+                [SyncDataType.TempBasals] = temp,
+                [SyncDataType.BasalInjections] = injection,
+            });
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.TempBasals, SyncDataType.BasalInjections] },
+            fixture.Config, CancellationToken.None);
+
+        handler.CrawlOf(NocturneRemoteConstants.TempBasals).Should().Contain($"from={temp.AddMinutes(-5):o}");
+        handler.CrawlOf(NocturneRemoteConstants.BasalInjections).Should().Contain($"from={injection.AddMinutes(-5):o}");
     }
 
     /// <summary>
-    /// Every type the connector supports declares how it resumes, so a type added to the
-    /// registration without that choice fails here, and none is declared twice.
+    /// Every supported type declares how it resumes, so a type added to the registration without that
+    /// choice fails here, and none is declared twice.
     /// </summary>
     [Fact]
     public void EverySupportedTypeDeclaresExactlyOneWayToResume()
@@ -373,13 +413,121 @@ public class NocturneRemoteConnectorServiceCrawlTests
             .GetCustomAttributes(typeof(ConnectorRegistrationAttribute), false)
             .Cast<ConnectorRegistrationAttribute>().Single().SupportedDataTypes;
 
-        var declared = NocturneRemoteConnectorService.WatermarkResumed
+        var declared = NocturneRemoteConnectorService.WatermarkResumed.Keys
             .Concat(NocturneRemoteConnectorService.CrawlStateResumed)
             .Concat(NocturneRemoteConnectorService.ReadWhole)
             .ToList();
 
         declared.Should().BeEquivalentTo(supported, o => o.WithoutStrictOrdering(),
             "each supported type is in exactly one set and no set names an unsupported type");
+    }
+
+    /// <summary>
+    /// A type declared watermark-resumed starts its crawl at its stored watermark, so a type moved
+    /// into that set from another, or out of it, changes the request this test reads.
+    /// </summary>
+    [Theory]
+    [InlineData(SyncDataType.ManualBG, NocturneRemoteConstants.BGChecks)]
+    [InlineData(SyncDataType.Boluses, NocturneRemoteConstants.Boluses)]
+    [InlineData(SyncDataType.TempBasals, NocturneRemoteConstants.TempBasals)]
+    [InlineData(SyncDataType.BasalInjections, NocturneRemoteConstants.BasalInjections)]
+    [InlineData(SyncDataType.CarbIntake, NocturneRemoteConstants.CarbIntake)]
+    [InlineData(SyncDataType.BolusCalculations, NocturneRemoteConstants.BolusCalculations)]
+    [InlineData(SyncDataType.Notes, NocturneRemoteConstants.Notes)]
+    [InlineData(SyncDataType.DeviceEvents, NocturneRemoteConstants.DeviceEvents)]
+    [InlineData(SyncDataType.StateSpans, NocturneRemoteConstants.StateSpans)]
+    [InlineData(SyncDataType.Activity, NocturneRemoteConstants.Activity)]
+    [InlineData(SyncDataType.DeviceStatus, RemoteFakeHandler.V1DeviceStatus)]
+    public async Task SyncDataAsync_ForAWatermarkResumedType_StartsTheCrawlAtItsWatermark(
+        SyncDataType type, string endpoint)
+    {
+        NocturneRemoteConnectorService.WatermarkResumed.Keys.Should().Contain(type);
+        var stored = new DateTime(2026, 1, 3, 9, 0, 0, DateTimeKind.Utc);
+        var handler = new RemoteFakeHandler();
+        var fixture = new ServiceFixture(
+            handler,
+            latestTreatment: stored, latestStateSpan: stored, latestDeviceStatus: stored, latestActivity: stored);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [type] }, fixture.Config, CancellationToken.None);
+
+        handler.Requests.First(u => u.Contains(endpoint)).Should().Contain($"{stored.AddMinutes(-5):o}");
+    }
+
+    /// <summary>
+    /// Heart rate and sleep have no watermark to read, so a run of them reads none from the publisher,
+    /// and one moved into the watermark set would.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_ForCrawlStateResumedTypes_ReadsNoWatermark()
+    {
+        var treatments = new Mock<ITreatmentPublisher>(MockBehavior.Strict);
+        var metadata = new Mock<IMetadataPublisher>(MockBehavior.Strict);
+        var device = new Mock<IDevicePublisher>(MockBehavior.Strict);
+        var glucose = new Mock<IGlucosePublisher>(MockBehavior.Strict);
+        var store = new StoringConnectorPublisher();
+        var publisher = new Mock<IConnectorPublisher>();
+        publisher.Setup(p => p.IsAvailable).Returns(true);
+        publisher.Setup(p => p.Glucose).Returns(glucose.Object);
+        publisher.Setup(p => p.Treatments).Returns(treatments.Object);
+        publisher.Setup(p => p.Device).Returns(device.Object);
+        publisher.Setup(p => p.Metadata).Returns(metadata.Object);
+        publisher.Setup(p => p.State).Returns(store.State);
+        var service = new NocturneRemoteConnectorService(
+            new HttpClient(new RemoteFakeHandler()),
+            Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
+            NullLogger<NocturneRemoteConnectorService>.Instance,
+            Mock.Of<IRetryDelayStrategy>(),
+            publisher.Object);
+
+        var result = await service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.HeartRate, SyncDataType.Sleep] },
+            NewConfig(), CancellationToken.None);
+
+        NocturneRemoteConnectorService.CrawlStateResumed.Should().BeEquivalentTo(
+            [SyncDataType.HeartRate, SyncDataType.Sleep]);
+        result.Errors.Should().BeEmpty();
+        result.Success.Should().BeTrue();
+        treatments.Invocations.Should().BeEmpty("no watermark is read");
+        metadata.Invocations.Should().BeEmpty();
+        device.Invocations.Should().BeEmpty();
+        glucose.Invocations.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A supported type with no sync arm fails its own sync rather than reporting a success that
+    /// copied nothing, and every type the connector supports has an arm.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_ASupportedTypeWithNoSyncArm_FailsThatTypeAndEverySupportedTypeHasOne()
+    {
+        var all = new ServiceFixture(new RemoteFakeHandler());
+        var supported = typeof(NocturneRemoteConnectorConfiguration)
+            .GetCustomAttributes(typeof(ConnectorRegistrationAttribute), false)
+            .Cast<ConnectorRegistrationAttribute>().Single().SupportedDataTypes;
+
+        var synced = await all.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [.. supported] }, all.Config, CancellationToken.None);
+
+        synced.Errors.Should().BeEmpty();
+        synced.Success.Should().BeTrue();
+
+        var armless = new ExtraTypeService(new HttpClient(new RemoteFakeHandler()));
+        var result = await armless.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Calibrations] }, NewConfig(), CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should().Contain($"has no sync for {SyncDataType.Calibrations}");
+    }
+
+    private sealed class ExtraTypeService(HttpClient client) : NocturneRemoteConnectorService(
+        client,
+        Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
+        NullLogger<NocturneRemoteConnectorService>.Instance,
+        Mock.Of<IRetryDelayStrategy>(),
+        new StoringConnectorPublisher())
+    {
+        public override List<SyncDataType> SupportedDataTypes => [.. base.SupportedDataTypes, SyncDataType.Calibrations];
     }
 
     /// <summary>

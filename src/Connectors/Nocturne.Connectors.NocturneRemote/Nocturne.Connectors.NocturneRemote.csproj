@@ -10,5 +10,6 @@
     <ItemGroup>
         <ProjectReference Include="..\..\Core\Nocturne.Core.Models\Nocturne.Core.Models.csproj"/>
         <ProjectReference Include="..\Nocturne.Connectors.Core\Nocturne.Connectors.Core.csproj"/>
+        <InternalsVisibleTo Include="Nocturne.Connectors.NocturneRemote.Tests" />
     </ItemGroup>
 </Project>
