@@ -9,7 +9,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 
-namespace Nocturne.API.Services.Treatments;
+namespace Nocturne.API.Services.BackgroundServices;
 
 /// <summary>
 /// Repairs what AAPS doses stored before the legacy write linked them hold: each AAPS bolus that holds the
@@ -123,7 +123,7 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
                 context = link;
                 linked++;
             }
-            else if (!string.IsNullOrWhiteSpace(context.InsulinName))
+            else if (context.NamesAnInsulin())
                 unmatched++;
 
             if (context != stored)
