@@ -747,8 +747,8 @@ public class TandemE2eSyncTests
         var store = new StoringConnectorPublisher();
         var state = (InMemoryConnectorStateStore)store.State;
         var pumpDates = new[] { (new DateOnly(2026, 5, 14), new DateOnly(2026, 5, 15)) };
-        var first = new Fixture(pumpLogsJson: WithDailyBasal(LogsOf("e2e-device-assignment-id")), publisher: store);
-        var second = new Fixture(ReplacementPumper(), WithDailyBasal(LogsOf(OtherPumpAssignmentId)), publisher: store);
+        var first = new Fixture(pumpLogsJson: LogsWithDailyBasalOf("e2e-device-assignment-id"), publisher: store);
+        var second = new Fixture(ReplacementPumper(), LogsWithDailyBasalOf(OtherPumpAssignmentId), publisher: store);
 
         var unowned = await first.ReadHistoryAsync(pumpDates, _ => { });
         state.Vendor.Should().BeEmpty();
@@ -817,7 +817,9 @@ public class TandemE2eSyncTests
         {"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": 81, "sequenceGroup": 0, "sequenceNumber": 447000, "pumpDateTime": "2026-05-15T00:00:00", "eventProperties": {}, "estimatedDateTime": "2026-05-15T00:00:00Z"},
         """;
 
-    private static string WithDailyBasal(string logs) => logs.Replace("\"events\": [", "\"events\": [\n" + DailyBasalEvent);
+    private static string LogsWithDailyBasalOf(string assignmentId) =>
+        WithNextDayEvents().Replace("\"events\": [", "\"events\": [\n" + DailyBasalEvent)
+            .Replace("e2e-device-assignment-id", assignmentId);
 
     private static Mock<ILogger<TandemConnectorService>> LoggerAtEveryLevel()
     {

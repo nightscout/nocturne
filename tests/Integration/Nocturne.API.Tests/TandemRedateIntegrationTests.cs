@@ -822,6 +822,41 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     }
 
     [Fact]
+    public async Task A_snapshot_stored_without_an_id_is_redated_for_the_pump_that_owns_the_bare_keys()
+    {
+        await SyncWithoutTheSetAsync();
+        var snapshot = (await RowsAsync("pump_snapshots")).Single();
+        await ExecuteAsync("UPDATE pump_snapshots SET legacy_id = NULL WHERE id = @id", ("id", snapshot.Id));
+
+        var report = await RedateAsync(apply: true);
+
+        Table(report, "pump_snapshots").Changed.Should().Be(1);
+        (await RowsAsync("pump_snapshots")).Should().ContainSingle()
+            .Which.Should().Match<StoredRow>(r => r.Id == snapshot.Id && r.LegacyId == null && r.At == Utc(10, 0));
+    }
+
+    [Fact]
+    public async Task A_snapshot_stored_without_an_id_stays_when_the_re_date_follows_a_pump_that_does_not_own_the_bare_keys()
+    {
+        await SyncWithoutTheSetAsync();
+        var snapshot = (await RowsAsync("pump_snapshots")).Single();
+        await ExecuteAsync("UPDATE pump_snapshots SET legacy_id = NULL WHERE id = @id", ("id", snapshot.Id));
+        var state = new InMemoryConnectorStateStore();
+        state.Vendor[TandemPumpKey.BareKeyOwnerStateKey] = JsonValue.Create("another-assignment")!;
+        var publisher = new Mock<IConnectorPublisher>();
+        publisher.Setup(p => p.IsAvailable).Returns(true);
+        publisher.Setup(p => p.State).Returns(state);
+
+        var outcome = await RunRedateAsync(
+            new TandemRedateOptions(null, From, To, true), SetBackLog(withClockChange: true), publisher: publisher.Object);
+
+        outcome.Problem.Should().BeNull();
+        Table(outcome.Report!, "pump_snapshots").Changed.Should().Be(0);
+        (await RowsAsync("pump_snapshots")).Should().ContainSingle()
+            .Which.Should().Match<StoredRow>(r => r.Id == snapshot.Id && r.LegacyId == null && r.At == snapshot.At);
+    }
+
+    [Fact]
     public async Task A_block_stored_a_month_ahead_by_a_date_set_and_its_reverse_returns_to_its_day()
     {
         await SyncTheBlockAheadAsync();
