@@ -46,7 +46,8 @@ public interface ILegacySocketCollection
 
     /// <summary>
     /// Sets the top-level fields <paramref name="set"/> holds and removes those <paramref name="unset"/>
-    /// names on the stored document <paramref name="id"/> names. Every other field stays as stored,
+    /// names on the stored document <paramref name="id"/> names, all by wire name as <see cref="WireName"/>
+    /// resolves them. Every other field stays as stored,
     /// including state its wire form does not carry. False when the domain refused the document.
     /// </summary>
     Task<bool> ChangeAsync(

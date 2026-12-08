@@ -1,5 +1,7 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.Core.Contracts.Treatments;
@@ -485,6 +487,49 @@ public class TreatmentSocketCollectionTests
 
         _saved!.Notes.Should().Be("walk");
         _saved.EnteredBy.Should().Be("a & b");
+    }
+
+    private async Task<string> Through(LegacySocketEvent socketEvent, Treatment stored, string data)
+    {
+        _treatments
+            .Setup(t => t.GetTreatmentByIdAsync(stored.Id!, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored);
+        var service = new LegacySocketWriteService(
+            [_collection], new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
+
+        var answer = await service.HandleAsync(
+            socketEvent,
+            JsonDocument.Parse($$"""{"collection":"treatments","_id":"{{stored.Id}}","data":{{data}}}""").RootElement,
+            authorized: true,
+            new LegacySocketPermissions(Read: true, Write: true, WriteTreatment: true),
+            CancellationToken.None);
+        return answer.ToJsonString();
+    }
+
+    [Fact]
+    public async Task A_dbUpdate_sanitizes_the_text_it_names_whatever_the_case_of_its_key()
+    {
+        var stored = PreBolusCarbHalf();
+
+        (await Through(LegacySocketEvent.DbUpdate, stored, """{"NOTES":"<script>alert(1)</script>walk"}"""))
+            .Should().Be("""{"result":"success"}""");
+
+        stored.Notes.Should().Be("walk");
+    }
+
+    [Theory]
+    [InlineData("SRVCREATED")]
+    [InlineData("SRVMODIFIED")]
+    public async Task A_dbUpdateUnset_of_a_server_field_in_another_case_leaves_it(string key)
+    {
+        var stored = PreBolusCarbHalf();
+        stored.SrvCreated = T0 - 60_000;
+        stored.SrvModified = T0 - 30_000;
+
+        (await Through(LegacySocketEvent.DbUpdateUnset, stored, $$"""{"{{key}}":1}"""))
+            .Should().Be("""{"result":"success"}""");
+
+        (stored.SrvCreated, stored.SrvModified).Should().Be((T0 - 60_000, T0 - 30_000));
     }
 
     [Theory]

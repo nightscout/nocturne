@@ -307,7 +307,7 @@ public class StoredLegacySocketCollectionsTests
         Scope.FoodReadWrite, Scope.AlertsReadWrite, Scope.SharingReadWrite,
     ]);
 
-    private static readonly IReadOnlySet<string> SleepOnly = Scope.Normalize([Scope.HeartRateReadWrite]);
+    private static readonly IReadOnlySet<string> HeartRateOnly = Scope.Normalize([Scope.HeartRateReadWrite]);
 
     private static async Task<(string Answer, Func<Activity?> Saved)> ActivityUpdate(
         LegacySocketEvent socketEvent, string data, IReadOnlySet<string> scopes, Activity stored)
@@ -345,7 +345,7 @@ public class StoredLegacySocketCollectionsTests
         string data, string result, string? type)
     {
         var (answer, saved) = await ActivityUpdate(
-            LegacySocketEvent.DbUpdate, data, SleepOnly, new Activity { Id = "a", Type = "heartrate" });
+            LegacySocketEvent.DbUpdate, data, HeartRateOnly, new Activity { Id = "a", Type = "heartrate" });
 
         answer.Should().Be($$"""{"result":"{{result}}"}""");
         saved()?.Type.Should().Be(type);
@@ -355,7 +355,7 @@ public class StoredLegacySocketCollectionsTests
     public async Task A_dbUpdateUnset_of_a_key_in_another_case_is_judged_by_the_record_it_leaves()
     {
         var (answer, saved) = await ActivityUpdate(
-            LegacySocketEvent.DbUpdateUnset, """{"TYPE":1}""", SleepOnly, new Activity { Id = "a", Type = "heartrate" });
+            LegacySocketEvent.DbUpdateUnset, """{"TYPE":1}""", HeartRateOnly, new Activity { Id = "a", Type = "heartrate" });
 
         answer.Should().Be("""{"result":"Not permitted"}""");
         saved().Should().BeNull();
