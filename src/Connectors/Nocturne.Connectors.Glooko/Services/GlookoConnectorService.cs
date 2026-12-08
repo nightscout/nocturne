@@ -432,9 +432,11 @@ public class GlookoConnectorService
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
-            _logger.LogError(ex, "Error during Glooko batch sync");
+            var refused = TrackIfRefused(ex, "The batch sync");
+            if (!refused)
+                _logger.LogError(ex, "Error during Glooko batch sync");
             result.Success = false;
-            result.Message = "Sync failed with exception";
+            result.Message = refused ? ex.Message : "Sync failed with exception";
             result.Errors.Add(ex.Message);
             return result;
         }

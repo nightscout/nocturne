@@ -201,42 +201,65 @@ public class BaseConnectorServiceTests
         probe.Refused().Should().BeNull();
     }
 
+    private static bool LoggedAnErrorWithTheException(Mock<ILogger> logger) =>
+        logger.Invocations.Any(i =>
+            i.Method.Name == nameof(ILogger.Log) && i.Arguments[0] is LogLevel.Error && i.Arguments[3] is Exception);
+
     [Fact]
-    public void RecordSyncError_AFailure_AddsASyncError_AndARefusalOnlyNamesItself()
+    public void RecordSyncError_AFailure_AddsASyncErrorAndLogsItWithTheException()
     {
         var logger = new Mock<ILogger>();
-        var probe = new ErrorProbe(logger.Object);
         var failed = new SyncResult { Success = true };
-        var refused = new SyncResult { Success = true };
 
-        probe.RecordRun(failed, new HttpRequestException("down"));
-        probe.RecordRun(refused, new OutboundRefusedException("not sent", isFinal: true));
+        new ErrorProbe(logger.Object).RecordRun(failed, new HttpRequestException("down"));
 
         failed.Success.Should().BeFalse();
         failed.Errors.Should().ContainSingle().Which.Should().Be("Sync error: down");
+        Messages(logger).Should().Contain(m => m.Contains("Sync failed"));
+        LoggedAnErrorWithTheException(logger).Should().BeTrue();
+    }
+
+    [Fact]
+    public void RecordSyncError_AFinalRefusal_OnlyNamesItself()
+    {
+        var logger = new Mock<ILogger>();
+        var probe = new ErrorProbe(logger.Object);
+        var refused = new SyncResult { Success = true };
+
+        probe.RecordRun(refused, new OutboundRefusedException("not sent", isFinal: true));
+
         refused.Success.Should().BeFalse();
         refused.Errors.Should().BeEmpty("the run names the refusal itself");
         probe.Refused()!.Message.Should().Be("not sent");
         Messages(logger).Should().Contain(m => m.Contains("The sync was not sent"));
-        Messages(logger).Should().Contain(m => m.Contains("Sync failed"));
+        LoggedAnErrorWithTheException(logger).Should().BeFalse("a refusal is not logged with a stack trace");
     }
 
     [Fact]
-    public void RecordTypeSyncError_AFailure_AddsATypeError_AndARefusalOnlyNamesItself()
+    public void RecordTypeSyncError_AFailure_AddsATypeErrorAndLogsItWithTheException()
     {
         var logger = new Mock<ILogger>();
-        var probe = new ErrorProbe(logger.Object);
         var failed = new SyncResult { Success = true };
-        var refused = new SyncResult { Success = true };
 
-        probe.RecordType(failed, new HttpRequestException("down"));
-        probe.RecordType(refused, new OutboundRefusedException("not sent", isFinal: true));
+        new ErrorProbe(logger.Object).RecordType(failed, new HttpRequestException("down"));
 
         failed.Success.Should().BeFalse();
         failed.Errors.Should().ContainSingle().Which.Should().Be("Failed to sync Glucose: down");
+        LoggedAnErrorWithTheException(logger).Should().BeTrue();
+    }
+
+    [Fact]
+    public void RecordTypeSyncError_AFinalRefusal_OnlyNamesItself()
+    {
+        var logger = new Mock<ILogger>();
+        var refused = new SyncResult { Success = true };
+
+        new ErrorProbe(logger.Object).RecordType(refused, new OutboundRefusedException("not sent", isFinal: true));
+
         refused.Success.Should().BeFalse();
         refused.Errors.Should().BeEmpty("the run names the refusal itself");
         Messages(logger).Should().Contain(m => m.Contains("The Glucose sync was not sent"));
+        LoggedAnErrorWithTheException(logger).Should().BeFalse("a refusal is not logged with a stack trace");
     }
 
     private static readonly DateTime SourceStart = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);

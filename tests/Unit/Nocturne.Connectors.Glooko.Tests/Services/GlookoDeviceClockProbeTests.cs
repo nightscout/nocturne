@@ -67,6 +67,24 @@ public class GlookoDeviceClockProbeTests
     }
 
     [Fact]
+    public async Task BatchSync_WhenAFinalRefusalEscapesEveryFetch_NamesItAndLogsNoStackTrace()
+    {
+        const string reason = "Nocturne will not send requests to that address.";
+        var rig = new Rig(Route(egvs: EgvPage(Instant.UtcDateTime.AddHours(-1))));
+        rig.Publisher.Setup(p => p.Glucose.PublishSensorGlucoseAsync(
+                It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<string>(),
+                It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OutboundRefusedException(reason, isFinal: true));
+
+        var result = await rig.SyncAsync(ssv2: true);
+
+        result.Success.Should().BeFalse();
+        result.Message.Should().Be(reason);
+        rig.Logger.Invocations.Any(i => i.Arguments[0] is LogLevel.Error && i.Arguments[3] is Exception)
+            .Should().BeFalse("a refusal is not logged with a stack trace");
+    }
+
+    [Fact]
     public async Task Probe_AfterAFailure_NextRunRereadsTheWindow()
     {
         var failBoluses = true;

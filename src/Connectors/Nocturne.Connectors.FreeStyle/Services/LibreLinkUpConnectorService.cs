@@ -236,8 +236,8 @@ public class LibreConnectorService(
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
         {
-            TrackIfRefused(ex, "The connections lookup");
-            _logger.LogError(ex, "Error loading LibreLinkUp connections");
+            if (!TrackIfRefused(ex, "The connections lookup"))
+                _logger.LogError(ex, "Error loading LibreLinkUp connections");
         }
     }
 

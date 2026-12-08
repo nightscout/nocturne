@@ -72,6 +72,8 @@ public class LibreConnectorServiceTests
         result.Errors.Should().Contain(reason);
         logger.Invocations.Select(i => i.Arguments[2]!.ToString())
             .Should().Contain(m => m!.Contains("The connections lookup was not sent"));
+        logger.Invocations.Any(i => i.Arguments[0] is LogLevel.Error && i.Arguments[3] is Exception)
+            .Should().BeFalse("a refusal is not logged with a stack trace");
     }
 
     /// <summary>
