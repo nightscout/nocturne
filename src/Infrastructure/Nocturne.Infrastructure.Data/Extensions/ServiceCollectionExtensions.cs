@@ -110,6 +110,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<TenantConnectionInterceptor>();
         services.TryAddSingleton<MutationAuditInterceptor>();
         services.TryAddSingleton<PreparedStatementRepairInterceptor>();
+        services.TryAddSingleton<KeyRingSecret>();
 
         // Audit config cache (singleton — uses IDbContextFactory internally)
         services.TryAddSingleton<ITenantAuditConfigCache, TenantAuditConfigCache>();
@@ -384,7 +385,6 @@ public static class ServiceCollectionExtensions
     public static IDataProtectionBuilder PersistKeysToNocturneDb(
         this IDataProtectionBuilder builder)
     {
-        builder.Services.AddSingleton<KeyRingSecret>();
         builder.Services.AddSingleton<IConfigureOptions<KeyManagementOptions>>(services =>
             new ConfigureOptions<KeyManagementOptions>(options =>
             {

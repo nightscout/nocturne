@@ -13,15 +13,25 @@ namespace Nocturne.API.Tests.Services.Peers;
 /// to every peer, when <see cref="KeyRingProtection"/> encrypts the ring.
 /// </summary>
 [Trait("Category", "Integration")]
-public class PeerSigningKeyRingAdoptionTests : IAsyncLifetime
+public class PeerSigningKeyRingAdoptionTests(PeerSigningKeyRingAdoptionTests.Database database)
+    : IClassFixture<PeerSigningKeyRingAdoptionTests.Database>, IAsyncLifetime
 {
     private const string Secret = "the-data-protection-key-this-server-was-given";
 
-    private TestDatabase _database = null!;
+    private readonly TestDatabase _database = database.Value;
     private readonly List<PeerTestServer> _servers = [];
 
-    public async Task InitializeAsync() =>
-        _database = await SharedPostgres.CreateMigratedDatabaseAsync("peer_key_ring");
+    public sealed class Database : IAsyncLifetime
+    {
+        public TestDatabase Value { get; private set; } = null!;
+
+        public async Task InitializeAsync() =>
+            Value = await SharedPostgres.CreateMigratedDatabaseAsync("peer_key_ring");
+
+        public Task DisposeAsync() => Task.CompletedTask;
+    }
+
+    public Task InitializeAsync() => Task.CompletedTask;
 
     public async Task DisposeAsync()
     {

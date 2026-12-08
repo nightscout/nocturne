@@ -117,6 +117,7 @@ public class KeyRingProtectionTests(KeyRingProtectionTests.Database database)
     [InlineData("(<sealed[^>]*>)[^<]*</sealed>", "$1AAAA</sealed>")]
     [InlineData("(<encryptedSecret[^>]*>).*?(</encryptedSecret>)", "$1$2")]
     [InlineData("(<encryptedSecret[^>]*>)(.*?)(</encryptedSecret>)", "$1$2$2$3")]
+    [InlineData("^<key", "not xml <key")]
     public async Task A_damaged_encrypted_key_stops_startup_as_a_wrong_secret_does(string pattern, string replacement)
     {
         Totp(Secret).Protect([9]);

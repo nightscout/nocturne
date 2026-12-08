@@ -231,11 +231,13 @@
             backup and the <code class={CODE}>DATA_PROTECTION_KEY</code> value from that file can
             read authenticator app secrets, sign-in provider (OIDC) client secrets and the server
             signing key. If you lose the value, Nocturne does not start until you set the original
-            value again. As a last resort only, you can delete every row in the key ring table.
-            That loses every authenticator app setup, the stored client secrets of sign-in
-            providers, the identity of this server to other servers, and every signed-in session.
-            The steps are in the Docker Compose guide, in "If you lose the .env file". Nocturne
-            starts again by itself when the server restarts.
+            value again. As a last resort only, you can delete the encrypted keys. That loses every
+            authenticator app setup, the stored client secrets of sign-in providers, the identity
+            of this server to other servers, and guest-link sessions. The steps are in
+            <a href="{resolve('/docs/installation/docker-compose')}#lose-data-protection-key" class="text-primary hover:underline">"If you lose DATA_PROTECTION_KEY"</a>
+            in the Docker Compose guide. Run them in <code class={CODE}>/opt/nocturne</code>, and
+            put <code class={CODE}>sudo</code> in front of each <code class={CODE}>docker</code>
+            command. Nocturne starts again by itself when the server restarts.
             To see the logs:
         </p>
         <CodeBlock code={logsCommand} class="mb-4" />

@@ -98,6 +98,7 @@ public class KeyRingXmlEncryptionTests
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddDbContextFactory<NocturneDbContext>(options => options.UseNpgsql("Host=unused"));
+        services.AddSingleton<KeyRingSecret>();
         services.AddDataProtection().SetApplicationName("Nocturne").PersistKeysToNocturneDb();
         services.Configure<KeyManagementOptions>(options => options.XmlRepository = _store);
 

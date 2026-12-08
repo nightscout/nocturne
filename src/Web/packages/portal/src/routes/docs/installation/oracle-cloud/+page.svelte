@@ -310,11 +310,14 @@
             provider (OIDC) client secrets and the server signing key. Keep a copy of that file in
             a different location from your database backups. If you lose the value, Nocturne does
             not start until you set the original value again. As a last resort only, you can delete
-            every row in the key ring table. That loses every authenticator app setup, the stored
-            client secrets of sign-in providers, the identity of this server to other servers, and
-            every signed-in session. The steps are in the
-            <a href={resolve("/docs/installation/docker-compose")} class="text-primary hover:underline">Docker Compose guide</a>,
-            in "If you lose the .env file". A boot volume backup holds the
+            the encrypted keys. That loses every authenticator app setup, the stored client secrets
+            of sign-in providers, the identity of this server to other servers, and guest-link
+            sessions. The steps are in
+            <a href="{resolve('/docs/installation/docker-compose')}#lose-data-protection-key" class="text-primary hover:underline">"If you lose DATA_PROTECTION_KEY"</a>
+            in the Docker Compose guide. Run them on the server in
+            <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">/opt/nocturne</code>, and put
+            <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">sudo</code> in front of each
+            <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">docker</code> command. A boot volume backup holds the
             database and the file together, so keep each boot volume backup as safe as the server.
         </li>
         <li>

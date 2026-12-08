@@ -13,6 +13,7 @@
     import KeyFields from "#lib/components/docs/install/KeyFields.svelte";
     import CopyKeysFile from "#lib/components/docs/install/CopyKeysFile.svelte";
     import { createInstallGuide } from "#lib/components/docs/install/guide.svelte.js";
+    import { RESET_KEY_RING_SQL } from "#lib/components/docs/install/key-ring-reset.js";
     import { DOCS_HERO } from "#lib/data/docs-artwork.js";
     import envExample from "#lib/release/portainer/default.env.example?raw";
     import stackFile from "#lib/release/portainer/docker-compose.yaml?raw";
@@ -56,8 +57,10 @@
     ];
 
     // @wc-ignore
-    const resetKeyRingSql = `psql -U nocturne -d nocturne -c 'DELETE FROM "DataProtectionKeys"'`;
+    const resetKeyRingSql = `psql -U nocturne -d nocturne -c '${RESET_KEY_RING_SQL}'`;
 
+    // @wc-ignore
+    const CODE = "text-xs bg-muted/50 px-1 py-0.5 rounded";
     // @wc-ignore
     const SUMMARY = "text-sm font-medium text-muted-foreground cursor-pointer hover:text-foreground";
 </script>
@@ -228,22 +231,62 @@
         <p class="text-muted-foreground mb-4">
             When Nocturne starts, it encrypts the stored keys. Data that these keys protect stays
             readable. Keep a copy of the value in a different location from your database backups.
-            If you lose it, Nocturne does not start until you set the original value again.
+            If you lose it, see "If you lose DATA_PROTECTION_KEY".
         </p>
+    </details>
+    <details class="mb-3">
+        <summary class={SUMMARY}>If you lose DATA_PROTECTION_KEY</summary>
+        <p class="text-muted-foreground mt-2 mb-4">
+            Nocturne does not start until you set the original value of
+            <code class={CODE}>DATA_PROTECTION_KEY</code> again. You cannot recover it from the
+            database. If you cannot find the original value, you can delete the encrypted keys as a
+            last resort:
+        </p>
+        <ol class="list-decimal list-inside space-y-2 text-muted-foreground mb-4">
+            <li>
+                In Portainer, open <strong class="text-foreground">Containers</strong>. Stop the
+                container of the <code class={CODE}>nocturne-api</code> service. Do not stop the
+                stack: the next step needs the PostgreSQL container.
+            </li>
+            <li>
+                Open the console of the container of the
+                <code class={CODE}>nocturne-postgres-server</code> service, and run this command.
+                It deletes the encrypted keys and the data that only they can read.
+                <code class={CODE}>psql</code> needs a password: type the value of
+                <code class={CODE}>POSTGRES_PASSWORD</code> from the variables of your stack. If you
+                changed <code class={CODE}>POSTGRES_USERNAME</code>, use that name in place of
+                <code class={CODE}>nocturne</code> after <code class={CODE}>-U</code>.
+                <CodeBlock code={resetKeyRingSql} class="mt-2" />
+            </li>
+            <li>
+                In your <strong class="text-foreground">nocturne</strong> stack, put a new value in
+                <code class={CODE}>DATA_PROTECTION_KEY</code>. Use a value from
+                <code class={CODE}>openssl rand -hex 32</code>. Then update the stack. This starts
+                the API again.
+            </li>
+        </ol>
         <p class="text-muted-foreground mb-2">
-            As a last resort only, you can delete the encrypted keys. Stop the stack. Delete every
-            row in the <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">DataProtectionKeys</code>
-            table of the database. Start the stack again. To delete the rows, run this command in the
-            PostgreSQL container. If you changed <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">POSTGRES_USERNAME</code>, use that name in place of <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">nocturne</code>:
+            Nocturne makes new keys and encrypts them with the new value. This loses:
         </p>
-        <CodeBlock code={resetKeyRingSql} class="mb-4" />
-        <p class="text-muted-foreground mb-2">This loses:</p>
         <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-4">
-            <li>Authenticator app setups. Each person who uses an authenticator app must set it up again.</li>
-            <li>The client secrets of sign-in providers (OIDC) that Nocturne stores. Enter them again.</li>
-            <li>The identity of this server to other servers that link to it. They must approve it again.</li>
-            <li>Every signed-in session. Each person must sign in again.</li>
+            <li>
+                Authenticator app setups. Each person who used an authenticator app signs in
+                without a code until they set it up again. Trusted devices are removed.
+            </li>
+            <li>
+                The client secrets of sign-in providers (OIDC) that Nocturne stores. In Nocturne, go
+                to Settings, Admin, Identity providers. Edit each provider and enter its client
+                secret again. Providers that you set in the configuration are not changed.
+            </li>
+            <li>
+                The identity of this server to other servers that link to it. Nocturne makes a new
+                identity, and each of those servers must approve it again.
+            </li>
+            <li>Guest-link sessions. Each guest needs a new guest link.</li>
         </ul>
+        <p class="text-muted-foreground mb-4">
+            Your glucose data, treatments and settings stay in the database.
+        </p>
     </details>
     <details class="mb-3">
         <summary class={SUMMARY}>Restarts and logs</summary>

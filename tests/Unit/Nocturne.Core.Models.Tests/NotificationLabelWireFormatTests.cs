@@ -10,7 +10,8 @@ public class NotificationLabelWireFormatTests
     private static readonly string[] FiledKeys =
     [
         "compression_low_detected", "compression_low_detected_subtitle", "review", "release_notes",
-        "update_available", "instance_key_changed", "instance_key_changed_platform", "open_connectors",
+        "update_available", "instance_key_changed", "instance_key_changed_platform", "key_ring_unencrypted",
+        "key_ring_unencrypted_subtitle", "open_connectors",
         "open_alerts", "alert_unevaluable_subtitle", "alert_partly_unevaluable_subtitle",
         "alert_repeat_unevaluable_subtitle", "alert_no_level_zero_channel_subtitle",
         "alert_held_subtitle", "alert_held_closed_subtitle", "alert_channel_stopped",
@@ -27,7 +28,8 @@ public class NotificationLabelWireFormatTests
     [
         "alert.firing", "alert.unevaluable", "alert.held", "alerts.channelNotSending", "team.staff_waiting",
         "team.staff_joined", "team.renamed", "system.update_available", "system.release_installed",
-        "system.instance_key_changed", "system.instance_key_changed_platform", "data.rejected_uploads",
+        "system.instance_key_changed", "system.instance_key_changed_platform", "system.key_ring_unencrypted",
+        "data.rejected_uploads",
         "profile.raw_mmol_values", "meal_matching.suggested_match", "glucose.compression_low_review",
         "external.operator", "external.app", "tracker.unconfigured", "tracker.alert", "system.statistics_summary",
         "system.help_response", "glucose.predicted_low", "membership.requested",

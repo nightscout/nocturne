@@ -101,9 +101,16 @@ Nocturne encrypts the keys that protect authenticator app secrets, sign-in provi
 
 - Keep a copy of `.env` in a different location from your database backups. A person who has a database backup and `DATA_PROTECTION_KEY` can read authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key.
 - If you lose `DATA_PROTECTION_KEY`, Nocturne does not start until you set the original value again. You cannot recover it from the database.
-- As a last resort only, if you cannot find the original value, delete the encrypted keys: stop Nocturne, delete every row in the key ring table, and start Nocturne again. Nocturne makes new keys and encrypts them with the value in `.env`. For example: `DELETE FROM "DataProtectionKeys";`. This loses:
-  - Authenticator app setups. Each person who uses an authenticator app must set it up again.
-  - The client secrets of sign-in providers (OIDC) that Nocturne stores. Enter them again.
-  - The identity of this server to other servers that link to it. They must approve it again.
-  - Every signed-in session. Each person must sign in again.
+- As a last resort only, if you cannot find the original value, delete the encrypted keys and the data that only they can read:
+  1. Put a new value in `DATA_PROTECTION_KEY`, for example from `openssl rand -hex 32`.
+  2. Stop the API. Keep PostgreSQL running.
+  3. Connect to the database as the PostgreSQL superuser of the bundled container (`POSTGRES_USERNAME`, with the password `POSTGRES_PASSWORD`), or as `nocturne_migrator`, which owns the tables. Run this as one command, so that it runs in one transaction:
+     `DELETE FROM "DataProtectionKeys"; DELETE FROM totp_credentials; DELETE FROM trusted_devices; DELETE FROM peer_signing_keys`
+  4. Start the API. Nocturne makes new keys and encrypts them with the new value.
+
+  The Docker Compose and Portainer installation guides give the exact commands. This loses:
+  - Authenticator app setups. Each person who used an authenticator app signs in without a code until they set it up again. Trusted devices are removed.
+  - The client secrets of sign-in providers (OIDC) that Nocturne stores. In Nocturne, go to Settings, Admin, Identity providers, edit each provider and enter its client secret again. Providers set in the configuration are not changed.
+  - The identity of this server to other servers that link to it. Nocturne makes a new identity, and each of those servers must approve it again.
+  - Guest-link sessions. Each guest needs a new guest link.
 - If `DATA_PROTECTION_KEY` is not set, these keys are not encrypted in the database. Nocturne writes a warning to the log at each start, and each platform administrator gets a notification. To encrypt them, set `DATA_PROTECTION_KEY` in `.env` and start Nocturne again, or run the install script again. When Nocturne starts, it encrypts the stored keys. Data that these keys protect stays readable.

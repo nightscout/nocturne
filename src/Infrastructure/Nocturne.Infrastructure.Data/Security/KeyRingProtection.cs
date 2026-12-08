@@ -34,7 +34,8 @@ public static class KeyRingProtection
 
     /// <returns>The number of keys this pass encrypted.</returns>
     /// <exception cref="InvalidOperationException">
-    /// The stored key ring holds an encrypted key, and the secret is not set or does not decrypt it.
+    /// The stored key ring holds an encrypted key, and the secret is not set or does not decrypt it,
+    /// or a stored key is damaged.
     /// </exception>
     public static async Task<int> ProtectAsync(
         IDbContextFactory<NocturneDbContext> contexts,
@@ -45,7 +46,7 @@ public static class KeyRingProtection
         await using var db = await contexts.CreateDbContextAsync(cancellationToken);
         var keys = (await db.DataProtectionKeys.ToListAsync(cancellationToken))
             .Where(row => !string.IsNullOrEmpty(row.Xml))
-            .Select(row => (Row: row, Element: XElement.Parse(row.Xml!)))
+            .Select(row => (Row: row, Element: Parse(row.Xml!, secret)))
             .ToList();
 
         var encryptedSecrets = keys.SelectMany(key => key.Element.Descendants(EncryptedSecretElementName)).ToList();
@@ -61,7 +62,7 @@ public static class KeyRingProtection
             logger.LogWarning(
                 "{Setting} is not set, so the Data Protection key ring is stored unencrypted in the database. "
                 + "Anyone with the database or a backup of it can read the TOTP secrets, the sign-in provider (OIDC) client secrets and the peer signing key. "
-                + "Set {Setting} and restart to encrypt it.",
+                + "Give {Setting} a value and restart to encrypt it.",
                 ServiceNames.ConfigKeys.DataProtectionKey, ServiceNames.ConfigKeys.DataProtectionKey);
             return 0;
         }
@@ -105,6 +106,19 @@ public static class KeyRingProtection
             unencrypted.Count, ServiceNames.ConfigKeys.DataProtectionKey);
 
         return unencrypted.Count;
+    }
+
+    private static XElement Parse(string xml, KeyRingSecret secret)
+    {
+        try
+        {
+            return XElement.Parse(xml);
+        }
+        catch (XmlException ex)
+        {
+            throw new InvalidOperationException(
+                secret.IsConfigured ? KeyRingSecret.WrongSecretMessage : KeyRingSecret.NotSetMessage, ex);
+        }
     }
 
     private static IEnumerable<XElement> SecretsOf(XElement key) =>

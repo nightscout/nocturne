@@ -30,11 +30,11 @@ public sealed class KeyRingSecret
 
     internal static string NotSetMessage =>
         $"The Data Protection key ring cannot be read: it is encrypted and {ServiceNames.ConfigKeys.DataProtectionKey} "
-        + "is not set. Set it to the value this installation was set up with, then start Nocturne again.";
+        + "is not set. Give it the value this installation was set up with, then start Nocturne again.";
 
     internal static string WrongSecretMessage =>
         $"The Data Protection key ring cannot be read with the {ServiceNames.ConfigKeys.DataProtectionKey} that is set. "
-        + "Set it to the value the key ring was encrypted with, then start Nocturne again. Nocturne does not make a "
+        + "Give it the value the key ring was encrypted with, then start Nocturne again. Nocturne does not make a "
         + "new key ring, because the stored TOTP secrets, sign-in provider (OIDC) client secrets and peer signing key are readable only with the old one.";
 
     internal byte[] Seal(byte[] plaintext) => AesGcmSecretBox.Seal(Key, plaintext);

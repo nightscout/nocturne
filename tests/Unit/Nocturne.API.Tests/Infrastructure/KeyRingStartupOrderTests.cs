@@ -1,4 +1,4 @@
-using Xunit;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Nocturne.API.Tests.Infrastructure;
 
@@ -13,27 +13,27 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// </remarks>
 public class KeyRingStartupOrderTests
 {
+    private const string KeyRingPass = "KeyRingProtection.RunAsync";
+
     private static readonly string[] FirstConsumers =
     [
-        "ValidateDatabaseConfigurationAsync(",
-        "OidcProviderService.SyncConfigProvidersAsync(",
-        "CredentialAtRestStartupTask.RunAsync(",
-        "app.RunAsync(",
+        "ValidateDatabaseConfigurationAsync",
+        "OidcProviderService.SyncConfigProvidersAsync",
+        "CredentialAtRestStartupTask.RunAsync",
+        "app.RunAsync",
     ];
 
     [Fact]
     public void TheKeyRingIsProtectedAfterTheMigrationsAndBeforeAnythingUsesDataProtection()
     {
-        var program = ProgramSource();
-
-        var protect = IndexOf(program, "KeyRingProtection.RunAsync(");
-        var migrate = IndexOf(program, "DatabaseInitializationExtensions.RunMigrationsAsync(");
+        var protect = FirstCall(KeyRingPass);
+        var migrate = FirstCall("DatabaseInitializationExtensions.RunMigrationsAsync");
 
         protect.Should().BeGreaterThan(migrate, "the key ring table exists only once the migrations ran");
         foreach (var consumer in FirstConsumers)
         {
             protect.Should().BeLessThan(
-                IndexOf(program, consumer),
+                FirstCall(consumer),
                 "{0} can protect or unprotect a payload, and Data Protection makes a new key ring on a key it cannot read",
                 consumer);
         }
@@ -41,16 +41,21 @@ public class KeyRingStartupOrderTests
 
     [Fact]
     public void TheKeyRingPassIsCalledOnce() =>
-        System.Text.RegularExpressions.Regex.Matches(ProgramSource(), @"KeyRingProtection\.RunAsync\(")
-            .Should().HaveCount(1);
+        CallsTo(KeyRingPass).Should().HaveCount(1);
 
-    private static int IndexOf(string text, string call)
+    private static int FirstCall(string callee)
     {
-        var index = text.IndexOf(call, StringComparison.Ordinal);
-        index.Should().BeGreaterThanOrEqualTo(0, "{0} is in Program.cs", call);
-        return index;
+        var calls = CallsTo(callee);
+        calls.Should().NotBeEmpty("{0} is called in Program.cs", callee);
+        return calls.Min();
     }
 
-    private static string ProgramSource() =>
-        RepoSources.Under("src/API/Nocturne.API").Single(file => file.Path == "src/API/Nocturne.API/Program.cs").Text;
+    private static List<int> CallsTo(string callee) =>
+        [.. RepoSources.Under("src/API/Nocturne.API")
+            .Single(file => file.Path == "src/API/Nocturne.API/Program.cs")
+            .Tree.GetRoot()
+            .DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
+            .Where(call => call.Expression.ToString() is var name && (name == callee || name.EndsWith("." + callee, StringComparison.Ordinal)))
+            .Select(call => call.SpanStart)];
 }
