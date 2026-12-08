@@ -38,9 +38,8 @@ public class TwiistAuthTokenProvider(
     {
         var maxRetries = LoginAttempts(config);
 
-        // Read refresh token from previously cached session metadata
-        var cached = await _tokenCache.GetAsync(ConnectorName, _tenantAccessor.TenantId);
-        var refreshToken = cached?.Metadata?.GetValueOrDefault("RefreshToken");
+        // The cache has already dropped the expired session, so the token that outlives it is the stored secret.
+        var refreshToken = config.RefreshToken;
 
         var accessToken = await ExecuteWithRetryAsync(
             async attempt =>
@@ -55,8 +54,12 @@ public class TwiistAuthTokenProvider(
                 if (!string.IsNullOrEmpty(refreshToken))
                 {
                     var refreshResult = await TryRefreshTokenAsync(refreshToken, cancellationToken);
-                    if (refreshResult != null)
-                        return (refreshResult, false);
+                    if (refreshResult is { } refreshed)
+                    {
+                        if (!string.IsNullOrEmpty(refreshed.RefreshToken))
+                            refreshToken = refreshed.RefreshToken;
+                        return (refreshed.AccessToken, false);
+                    }
 
                     _logger.LogInformation("Refresh token expired, falling back to password auth");
                     refreshToken = null;
@@ -69,8 +72,7 @@ public class TwiistAuthTokenProvider(
                 if (loginAccessToken == null)
                     return (null, false);
 
-                if (!string.IsNullOrEmpty(loginRefreshToken))
-                    refreshToken = loginRefreshToken;
+                refreshToken = loginRefreshToken;
 
                 return (loginAccessToken, false);
             },
@@ -120,7 +122,7 @@ public class TwiistAuthTokenProvider(
         return (result.AuthenticationResult.AccessToken, result.AuthenticationResult.RefreshToken);
     }
 
-    private async Task<string?> TryRefreshTokenAsync(string refreshToken, CancellationToken cancellationToken)
+    private async Task<(string AccessToken, string? RefreshToken)?> TryRefreshTokenAsync(string refreshToken, CancellationToken cancellationToken)
     {
         var body = JsonSerializer.Serialize(new
         {
@@ -135,7 +137,9 @@ public class TwiistAuthTokenProvider(
         try
         {
             var result = await PostCognitoAsync(body, cancellationToken);
-            return result?.AuthenticationResult?.AccessToken;
+            return result?.AuthenticationResult is { AccessToken: { Length: > 0 } accessToken }
+                ? (accessToken, result.AuthenticationResult.RefreshToken)
+                : null;
         }
         catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {

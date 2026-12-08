@@ -14,6 +14,7 @@ using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Models;
 using Nocturne.Connectors.Twiist.Services;
 using Nocturne.Connectors.Twiist.Tests.Mappers;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
@@ -322,6 +323,7 @@ public class TwiistConnectorServiceTests
                 NullLogger<TwiistConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
                 new FakeTwiistAuthTokenProvider(token),
+                Mock.Of<IConnectorConfigurationService>(),
                 publisher);
         }
     }

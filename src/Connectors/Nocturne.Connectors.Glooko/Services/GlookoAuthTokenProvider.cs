@@ -140,7 +140,8 @@ public class GlookoAuthTokenProvider(
 
             return region;
         }
-        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken)
+                                   && !ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogWarning(ex, "Glooko's region lookup failed");
             return null;
@@ -286,7 +287,8 @@ public class GlookoAuthTokenProvider(
                     _logger.LogWarning("V3 sign-in succeeded but the user profile carried no Glooko code");
                 }
             }
-            catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
+            catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken)
+                                       && !ConnectorFaults.IsFinalRefusal(ex))
             {
                 _logger.LogError(ex, "Failed to fetch V3 user profile after sign-in");
                 profileShouldRetry = ex is HttpRequestException http

@@ -84,8 +84,9 @@ public enum ConnectorPropertyKey
     // Eversense-specific
     PatientUsername,
 
-    // CareLink-specific
     RefreshToken,
+
+    // CareLink-specific
     CountryCode,
     LanguageCode,
 

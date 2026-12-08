@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
@@ -8,6 +9,7 @@ using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Mappers;
 using Nocturne.Connectors.Twiist.Models;
 using Nocturne.Connectors.Twiist.Utilities;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Twiist.Services;
@@ -19,6 +21,7 @@ namespace Nocturne.Connectors.Twiist.Services;
 public class TwiistConnectorService
     : TokenConnectorService<TwiistConnectorConfiguration, TwiistAuthTokenProvider>
 {
+    private readonly IConnectorConfigurationService _configService;
     private readonly TwiistGlucoseMapper _glucoseMapper;
     private readonly TwiistInsulinMapper _insulinMapper;
     private readonly TwiistMealMapper _mealMapper;
@@ -30,10 +33,12 @@ public class TwiistConnectorService
         ILogger<TwiistConnectorService> logger,
         IRetryDelayStrategy retryDelayStrategy,
         TwiistAuthTokenProvider tokenProvider,
+        [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService configService,
         IConnectorPublisher? publisher = null,
         TimeProvider? timeProvider = null)
         : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, publisher, timeProvider)
     {
+        _configService = configService ?? throw new ArgumentNullException(nameof(configService));
         _glucoseMapper = new TwiistGlucoseMapper(logger);
         _insulinMapper = new TwiistInsulinMapper(logger);
         _mealMapper = new TwiistMealMapper(logger);
@@ -41,6 +46,28 @@ public class TwiistConnectorService
     }
 
     public override string ServiceName => "Twiist Insight";
+
+    /// <summary>
+    ///     Stores the refresh token the sign-in ended with, or clears the stored one when it ended
+    ///     with none because Cognito refused it.
+    /// </summary>
+    protected override async Task<bool> CompleteSignInAsync(
+        TwiistConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken)
+    {
+        var signedInWith = (await TokenProvider.GetCachedSessionAsync())?.Metadata?.GetValueOrDefault("RefreshToken");
+        if ((signedInWith ?? string.Empty) == (config.RefreshToken ?? string.Empty))
+            return true;
+
+        var stored = await _configService.TryPersistSecretsAsync(
+            ConnectorRegistrationAttribute.NameFor(typeof(TwiistConnectorConfiguration)),
+            new Dictionary<string, string?> { [TwiistConnectorConfiguration.RefreshTokenSecretKey] = signedInWith },
+            _logger,
+            cancellationToken);
+        if (stored)
+            _logger.LogInformation("[{Source}] Stored the Twiist refresh token from this sign-in", ConnectorSource);
+
+        return true;
+    }
 
 
     protected override async Task<SyncResult> SyncWithTokenAsync(

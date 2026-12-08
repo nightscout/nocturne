@@ -7,6 +7,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Services;
+using Nocturne.Core.Contracts.Connectors;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
 
@@ -61,7 +62,8 @@ public class TwiistSignInFailureTests
             resolver,
             NullLogger<TwiistConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
-            provider);
+            provider,
+            Mock.Of<IConnectorConfigurationService>());
 
         return await service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Glucose] },
