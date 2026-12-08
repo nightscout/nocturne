@@ -176,10 +176,9 @@ public static class AuditedBulkDeleteExtensions
         IAuditContext? auditContext,
         string scope,
         DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor,
-        IReadOnlyList<Guid>? hiddenRows = null,
         CancellationToken ct = default) where T : class, IAuditable, ISoftDeletable
     {
-        var result = await context.AuditedSoftDeleteWithEntitiesAsync(query, auditContext, scope, duplicates, hiddenRows, ct);
+        var result = await context.AuditedSoftDeleteWithEntitiesAsync(query, auditContext, scope, duplicates, ct);
         return new AuditedSoftDeleteResult<Guid>(
             result.Count, result.Entities.Select(IdOf).ToList(), result.Promoted);
     }
@@ -193,9 +192,7 @@ public static class AuditedBulkDeleteExtensions
     /// entities are loaded anyway, so each gets its own <c>delete</c> audit row, as does each copy the
     /// caller's history clamp hides (<see cref="HiddenDeleteAuditEntriesAsync{T}"/>); over it nothing is
     /// returned and the operation records a single <c>bulk_delete</c> summary row for
-    /// <paramref name="scope"/>, as <see cref="AuditedSoftDeleteAsync{T}"/> does. <paramref name="hiddenRows"/>
-    /// are rows of <paramref name="query"/> the caller's history clamp hides, which the caller read with it
-    /// lifted; they are written and counted as the hidden copies of a duplicate group are.
+    /// <paramref name="scope"/>, as <see cref="AuditedSoftDeleteAsync{T}"/> does.
     /// </remarks>
     public static async Task<AuditedSoftDeleteResult<T>> AuditedSoftDeleteWithEntitiesAsync<T>(
         this NocturneDbContext context,
@@ -203,14 +200,12 @@ public static class AuditedBulkDeleteExtensions
         IAuditContext? auditContext,
         string scope,
         DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor,
-        IReadOnlyList<Guid>? hiddenRows = null,
         CancellationToken ct = default) where T : class, IAuditable, ISoftDeletable
     {
         return await context.ExecuteInTransactionJudgedByCommitAsync(async token =>
         {
             var deletedAt = await HistoryHorizon.StampAsync(context, token);
-            var (rows, mates) = await ScopeAsync(context, query, duplicates, token);
-            IReadOnlyList<Guid> hidden = [.. mates.Union(hiddenRows ?? [])];
+            var (rows, hidden) = await ScopeAsync(context, query, duplicates, token);
             // One row past the cap is all it takes to know the match set exceeds it.
             var records = await rows.Take(BroadcastMaterializationCap + 1).ToListAsync(token);
             var collapsed = records.Count > BroadcastMaterializationCap;

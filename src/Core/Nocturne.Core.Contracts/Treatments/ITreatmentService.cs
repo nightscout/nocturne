@@ -96,6 +96,15 @@ public interface ITreatmentService
     Task<string?> FindSameEventIdAsync(Treatment treatment, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Replaces the stored meal <see cref="FindSameEventIdAsync"/> would match <paramref name="treatment"/>
+    /// to, a meal <see cref="PreBolusSplit"/> changes, when the caller's history clamp hides it, so a
+    /// clamped writer re-sending a meal without an id stores it once, as an unclamped one does. Answers
+    /// what the replace served, or <see langword="null"/> when the caller is not clamped or no hidden
+    /// meal matches.
+    /// </summary>
+    Task<Treatment?> ReplaceHiddenSameEventAsync(Treatment treatment, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Get treatments modified since a given timestamp, including StateSpan-derived temp basals.
     /// Used by the v3 incremental sync endpoint.
     /// </summary>
