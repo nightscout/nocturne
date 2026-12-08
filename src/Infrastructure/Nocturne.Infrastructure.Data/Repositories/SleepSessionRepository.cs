@@ -258,8 +258,16 @@ public class SleepSessionRepository : ISleepSessionRepository
         var ctx = lease.Context;
         return await ctx.ExecuteInTransactionAsync<SleepSession?>(async token =>
         {
+            var stored = await ctx.SleepSessions.AsNoTracking()
+                .Where(s => s.Id == id)
+                .Select(s => new { s.Source, s.SourceApp, s.OriginalId })
+                .FirstOrDefaultAsync(token);
+            if (stored is null)
+                return null;
+
             var entity = SleepSessionMapper.ToEntity(session, ctx.TenantId);
             entity.Id = id;
+            (entity.Source, entity.SourceApp, entity.OriginalId) = (stored.Source, stored.SourceApp, stored.OriginalId);
             if (!string.IsNullOrEmpty(entity.OriginalId))
                 await LockSourceRecordAsync(ctx, entity, token);
             await LockIdAsync(ctx, id, token);
@@ -267,33 +275,6 @@ public class SleepSessionRepository : ISleepSessionRepository
 
             if (existing is null)
                 return null;
-
-            // The unique (tenant, source, original_id) index counts soft-deleted rows, so a move onto
-            // a key another row holds must settle that row first. A live row or a user tombstone keeps
-            // its key (see SoftDeleteDedupExtensions.WhereBlocksRecreation); a system sweep is replaced.
-            if (!string.IsNullOrEmpty(entity.OriginalId))
-            {
-                var holder = await WithSoftDeleted(ctx)
-                    .FirstOrDefaultAsync(
-                        s => s.Id != id && s.Source == entity.Source && s.OriginalId == entity.OriginalId, token);
-                if (holder is not null)
-                {
-                    if (ctx.BlocksRecreation(holder))
-                    {
-                        throw new RecreationBlockedException(
-                            "sleep session",
-                            $"original id '{holder.OriginalId}' from '{holder.Source}'"
-                            + (holder.DeletedAt is null ? string.Empty : ", which the user deleted"));
-                    }
-
-                    ctx.SleepSessions.Remove(holder);
-                }
-                else if (await IsBlockedAsync(ctx, entity, token))
-                {
-                    throw new RecreationBlockedException(
-                        "sleep session", $"original id '{entity.OriginalId}' from '{entity.Source}', which the user deleted");
-                }
-            }
 
             entity.CreatedAt = existing.CreatedAt;
             ctx.SleepSessions.Remove(existing);

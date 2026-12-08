@@ -238,7 +238,7 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
         if (entity is null)
             return null;
 
-        Apply(entity, record);
+        entity.EditKeepingSyncKey(() => Apply(entity, record));
         await db.SaveChangesAsync(ct);
         return ToDomain(entity);
     }

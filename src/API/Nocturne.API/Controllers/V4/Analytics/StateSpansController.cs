@@ -414,7 +414,6 @@ public class StateSpansController : ControllerBase
             EndTimestamp = request.EndMills.HasValue
                 ? request.EndMills.Value.ToUtcDateTime()
                 : existing.EndTimestamp,
-            Source = request.Source ?? existing.Source,
             Metadata = request.Metadata ?? existing.Metadata,
             OriginalId = existing.OriginalId,
         };
@@ -563,7 +562,6 @@ public class UpdateStateSpanRequest
     public string? State { get; set; }
     public long? StartMills { get; set; }
     public long? EndMills { get; set; }
-    public string? Source { get; set; }
     public Dictionary<string, object>? Metadata { get; set; }
 }
 

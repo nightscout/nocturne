@@ -990,7 +990,7 @@ public class StateSpanRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task UpdateStateSpanAsync_TakesTheEditedKeyAndSource()
+    public async Task UpdateStateSpanAsync_TakesTheEditedKey_AndKeepsTheStoredSource()
     {
         await _repository.UpsertStateSpanAsync(ConnectorSpan());
         var rowId = (await RowsForAsync("glooko-exercise-1")).Single().Id;
@@ -1001,7 +1001,7 @@ public class StateSpanRepositoryTests : IDisposable
         var updated = await _repository.UpdateStateSpanAsync(rowId.ToString(), edited);
 
         updated!.OriginalId.Should().Be("edited-key");
-        updated.Source.Should().Be("nightscout");
+        updated.Source.Should().Be("glooko-connector");
     }
 
     [Fact]

@@ -388,10 +388,6 @@ public class ActivityService : IActivityService
                 if (existingSession != null)
                 {
                     var session = ActivityStateSpanMapper.ToSleepSession(activity);
-                    // Keep the stored row's dedup key (Source + OriginalId); the v1 payload
-                    // carries the session Guid, not the original source record id
-                    session.Source = existingSession.Source;
-                    session.OriginalId = existingSession.OriginalId;
 
                     var updatedSession = await _sleepService.UpdateSessionAsync(
                         sleepGuid,

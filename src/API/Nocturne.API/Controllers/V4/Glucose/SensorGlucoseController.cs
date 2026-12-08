@@ -165,7 +165,6 @@ public class SensorGlucoseController(
         Rssi = request.Rssi,
         Quality = request.Quality,
         SensorStatus = request.SensorStatus,
-        SyncIdentifier = existing.SyncIdentifier,
         CorrelationId = existing.CorrelationId,
         LegacyId = existing.LegacyId,
         CreatedAt = existing.CreatedAt,

@@ -1431,8 +1431,6 @@ public class ActivityServiceTests
         // Assert
         Assert.NotNull(result);
         Assert.NotNull(updatedArg);
-        // The stored row's dedup key is preserved, not replaced by the session Guid from the payload
-        Assert.Equal("abc123", updatedArg.OriginalId);
         _mockStateSpanService.Verify(
             x => x.UpdateActivityAsync(It.IsAny<string>(), It.IsAny<Activity>(), It.IsAny<CancellationToken>()),
             Times.Never

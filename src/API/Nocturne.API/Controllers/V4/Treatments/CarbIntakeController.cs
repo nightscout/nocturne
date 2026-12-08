@@ -93,7 +93,6 @@ public class CarbIntakeController(ICarbIntakeRepository repo, ITreatmentFoodServ
     {
         Id = id,
         Carbs = request.Carbs,
-        SyncIdentifier = request.SyncIdentifier,
         CarbTime = request.CarbTime,
         AbsorptionTime = request.AbsorptionTime,
         FatGrams = request.FatGrams,

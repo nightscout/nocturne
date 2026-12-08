@@ -151,7 +151,6 @@ public class DeviceEventController(
         CorrelationId = existing.CorrelationId,
         LegacyId = existing.LegacyId,
         CreatedAt = existing.CreatedAt,
-        SyncIdentifier = existing.SyncIdentifier,
         AdditionalProperties = existing.AdditionalProperties,
     }.WithHeaderFrom(request);
 
