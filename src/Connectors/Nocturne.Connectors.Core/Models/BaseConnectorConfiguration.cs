@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.ComponentModel.DataAnnotations;
 using System.Reflection;
+using System.Text.Json.Serialization;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Utilities;
@@ -101,6 +102,23 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
     /// </summary>
     [ConnectorProperty(ConnectorPropertyKey.StaleThresholdMinutes)]
     public int StaleThresholdMinutes { get; set; } = 0;
+
+    /// <summary>Why a connector with <see cref="UnreadableAddresses"/> does not sync.</summary>
+    public const string UnreadableAddressMessage =
+        "Not syncing: Nocturne cannot read the stored address. Enter it again or clear it.";
+
+    private IReadOnlyList<string> _unreadableAddresses = [];
+
+    /// <summary>
+    ///     The keys of the stored addresses that do not decrypt under the current instance key and
+    ///     that the connector cannot read as blank
+    ///     (<see cref="ConnectorPropertyAttribute.BlankFallsBackToTenantAddress"/>). Set when the
+    ///     tenant's configuration is read, never bound or stored. A connector holding one does not run.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<string> UnreadableAddresses => _unreadableAddresses;
+
+    internal void HoldUnreadableAddresses(IReadOnlyList<string> keys) => _unreadableAddresses = keys;
 
     /// <summary>
     ///     Whether this configuration has <paramref name="type"/> switched on. A data type with no

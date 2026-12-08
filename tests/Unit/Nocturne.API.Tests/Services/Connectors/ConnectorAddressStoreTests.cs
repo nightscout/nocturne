@@ -6,6 +6,7 @@ using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Infrastructure.Shared.Services;
 
 namespace Nocturne.API.Tests.Services.Connectors;
@@ -19,6 +20,7 @@ public class ConnectorAddressStoreTests
 {
     private const string Url = "https://mine.example/s3cr3t/?token=synthetic-token";
     private const string RealtimeUrl = "http://live.example:8443";
+    private const string PreviousCiphertext = "previous-key:http://live.example:8443/s3cr3t";
 
     private static readonly ConnectorAddresses Addresses =
         ConnectorAddresses.Of(ConnectorConfigurationService.GenerateSchemaFromType(typeof(NightscoutConnectorConfiguration)));
@@ -89,6 +91,60 @@ public class ConnectorAddressStoreTests
             new MarkingSecrets(configured: false), Addresses, Configuration(new { url = RealtimeUrl, realtimeUrl }));
 
         seal.Should().Throw<SecretEncryptionNotConfiguredException>();
+    }
+
+    [Fact]
+    public void Seal_stores_a_carried_ciphertext_as_it_is_beside_the_addresses_it_encrypts()
+    {
+        var (_, encryptedAddressesJson) = ConnectorAddressStore.Seal(
+            new MarkingSecrets(), Addresses, Configuration(new { url = Url, realtimeUrl = "" }),
+            [new UnreadableAddress("realtimeUrl", PreviousCiphertext)]);
+
+        SecretMap.Parse(encryptedAddressesJson).Should().BeEquivalentTo(new Dictionary<string, string>
+        {
+            ["url"] = MarkingSecrets.Mark + Url,
+            ["realtimeUrl"] = PreviousCiphertext,
+        });
+    }
+
+    [Fact]
+    public void Seal_stores_a_named_address_in_place_of_its_carried_ciphertext()
+    {
+        var (_, encryptedAddressesJson) = ConnectorAddressStore.Seal(
+            new MarkingSecrets(), Addresses, Configuration(new { url = Url, realtimeUrl = RealtimeUrl }),
+            [new UnreadableAddress("realtimeUrl", PreviousCiphertext)]);
+
+        SecretMap.Parse(encryptedAddressesJson)["realtimeUrl"].Should().Be(MarkingSecrets.Mark + RealtimeUrl);
+    }
+
+    [Fact]
+    public void Seal_of_a_configuration_with_no_address_still_stores_a_carried_ciphertext()
+    {
+        var configuration = Configuration(new { maxCount = 7 });
+
+        var (configurationJson, encryptedAddressesJson) = ConnectorAddressStore.Seal(
+            new MarkingSecrets(), Addresses, configuration, [new UnreadableAddress("realtimeUrl", PreviousCiphertext)]);
+
+        configurationJson.Should().Be(configuration.RootElement.GetRawText());
+        SecretMap.Parse(encryptedAddressesJson).Should().BeEquivalentTo(
+            new Dictionary<string, string> { ["realtimeUrl"] = PreviousCiphertext });
+    }
+
+    [Fact]
+    public void Seal_without_encryption_still_stores_a_carried_ciphertext()
+    {
+        var (_, encryptedAddressesJson) = ConnectorAddressStore.Seal(
+            new MarkingSecrets(configured: false), Addresses, Configuration(new { url = RealtimeUrl }),
+            [new UnreadableAddress("realtimeUrl", PreviousCiphertext)]);
+
+        SecretMap.Parse(encryptedAddressesJson).Should().BeEquivalentTo(
+            new Dictionary<string, string> { ["realtimeUrl"] = PreviousCiphertext });
+    }
+
+    [Fact]
+    public void An_unreadable_address_gives_its_key_and_never_its_ciphertext_as_text()
+    {
+        new UnreadableAddress("realtimeUrl", PreviousCiphertext).ToString().Should().Be("realtimeUrl");
     }
 
     [Fact]

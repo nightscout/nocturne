@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.Connectors.Nightscout.Services;
+using Nocturne.Core.Contracts.Connectors;
 
 namespace Nocturne.API.Services.Connectors;
 
@@ -15,31 +16,47 @@ namespace Nocturne.API.Services.Connectors;
 public static class ConnectorAddressStore
 {
     /// <summary>
-    /// The configuration and encrypted addresses that store <paramref name="configuration"/>. With
-    /// encryption not configured, an address with nothing after its origin
-    /// (<see cref="NightscoutAddress.HoldsOnlyOrigin"/>) is stored as it is, since its shown form
-    /// drops the scheme and it hides nothing.
+    /// The configuration and encrypted addresses that store <paramref name="configuration"/>, each
+    /// address in its <see cref="NightscoutAddress.StoredForm"/>. With encryption not configured, an
+    /// address with nothing after its origin (<see cref="NightscoutAddress.HoldsOnlyOrigin"/>) is
+    /// stored as it is, since its shown form drops the scheme and it hides nothing. Each
+    /// <paramref name="carried"/> ciphertext is stored again as it is, never decrypted, unless the
+    /// configuration names that address.
     /// </summary>
     /// <exception cref="SecretEncryptionNotConfiguredException">
     /// Encryption is not configured and an address holds more than its origin.
     /// </exception>
     public static (string ConfigurationJson, string? EncryptedAddressesJson) Seal(
-        ISecretEncryptionService encryption, ConnectorAddresses addresses, JsonDocument configuration)
+        ISecretEncryptionService encryption, ConnectorAddresses addresses, JsonDocument configuration,
+        IReadOnlyCollection<UnreadableAddress>? carried = null)
     {
+        configuration = addresses.Stored(configuration);
         var named = addresses.Named(configuration);
         var configurationJson = configuration.RootElement.GetRawText();
         if (named.Count == 0)
-            return (configurationJson, null);
+            return (configurationJson, WithCarried([], named, carried));
 
         if (!encryption.IsConfigured)
         {
             return named.Values.All(NightscoutAddress.HoldsOnlyOrigin)
-                ? (configurationJson, null)
+                ? (configurationJson, WithCarried([], named, carried))
                 : throw new SecretEncryptionNotConfiguredException();
         }
 
         return (addresses.Shown(configuration).RootElement.GetRawText(),
-            JsonSerializer.Serialize(encryption.EncryptSecrets(named)));
+            WithCarried(encryption.EncryptSecrets(named), named, carried));
+    }
+
+    private static string? WithCarried(
+        Dictionary<string, string> ciphertexts, Dictionary<string, string> named, IReadOnlyCollection<UnreadableAddress>? carried)
+    {
+        foreach (var address in carried ?? [])
+        {
+            if (!named.ContainsKey(address.Key))
+                ciphertexts[address.Key] = address.Ciphertext;
+        }
+
+        return ciphertexts.Count == 0 ? null : JsonSerializer.Serialize(ciphertexts);
     }
 
     /// <summary>

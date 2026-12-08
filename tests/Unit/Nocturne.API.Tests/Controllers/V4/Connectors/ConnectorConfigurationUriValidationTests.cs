@@ -88,7 +88,7 @@ public class ConnectorConfigurationUriValidationTests
             .ReturnsAsync(schema);
         service
             .Setup(s => s.SaveConfigurationAsync(
-                ConnectorName, It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                ConnectorName, It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ConnectorConfigurationResponse { ConnectorName = ConnectorName });
 
         var controller = new ConfigurationController(

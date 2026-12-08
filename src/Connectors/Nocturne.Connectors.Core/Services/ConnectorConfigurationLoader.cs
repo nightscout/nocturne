@@ -48,6 +48,12 @@ public class ConnectorConfigurationLoader<TConfig>(
             config ??= ConnectorConfigurationReader<TConfig>.Seed(registration.Defaults, null);
         }
 
+        if (config.Enabled && config.UnreadableAddresses.Count > 0)
+        {
+            config.Enabled = false;
+            await ReportNotSyncingAsync(BaseConnectorConfiguration.UnreadableAddressMessage, ct);
+        }
+
         // A connector can have a config row that is enabled yet missing its required credentials —
         // enabled via the UI toggle, saved before secrets were entered, or a required secret later
         // removed. Required secrets have been merged above, so if the connector is still missing
@@ -66,7 +72,10 @@ public class ConnectorConfigurationLoader<TConfig>(
 
                 // The tenant turned this connector on, so silence is the wrong answer: skipping with
                 // only a debug log leaves it reporting healthy while it never syncs at all.
-                await ReportIncompleteConfigurationAsync(missing, ct);
+                await ReportNotSyncingAsync(
+                    $"Not syncing: {string.Join(", ", missing)} {(missing.Count == 1 ? "is" : "are")} required "
+                    + "but not configured.",
+                    ct);
             }
         }
 
@@ -74,15 +83,12 @@ public class ConnectorConfigurationLoader<TConfig>(
     }
 
     /// <summary>
-    ///     Records the missing configuration as the connector's health state, so the tenant sees why
-    ///     it is not syncing. Written only when it differs from what is already stored — this runs on
-    ///     every poll cycle, and rewriting an unchanged message would be a needless write each time.
+    ///     Records why the connector is not syncing as its health state, so the tenant sees it. Written
+    ///     only when it differs from what is already stored. This runs on every poll cycle, and
+    ///     rewriting an unchanged message would be a needless write each time.
     /// </summary>
-    private async Task ReportIncompleteConfigurationAsync(IReadOnlyList<string> missing, CancellationToken ct)
+    private async Task ReportNotSyncingAsync(string message, CancellationToken ct)
     {
-        var message = $"Not syncing: {string.Join(", ", missing)} {(missing.Count == 1 ? "is" : "are")} required "
-                      + "but not configured.";
-
         try
         {
             var health = await configService.GetHealthStateAsync(registration.ConnectorName, ct);

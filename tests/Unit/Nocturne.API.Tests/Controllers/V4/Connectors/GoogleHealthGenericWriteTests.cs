@@ -33,7 +33,7 @@ public class GoogleHealthGenericWriteTests
         problem.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
         problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Contain(detail);
         service.Verify(s => s.SaveConfigurationAsync(
-            It.IsAny<string>(), It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<string>(), It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -51,7 +51,7 @@ public class GoogleHealthGenericWriteTests
 
         result.Result.Should().BeOfType<OkObjectResult>();
         service.Verify(s => s.SaveConfigurationAsync(
-            "Dexcom", It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+            "Dexcom", It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]
@@ -150,7 +150,7 @@ public class GoogleHealthGenericWriteTests
             .ReturnsAsync(JsonDocument.Parse("{}"));
         service
             .Setup(s => s.SaveConfigurationAsync(
-                connectorName, It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                connectorName, It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ConnectorConfigurationResponse { ConnectorName = connectorName });
         var controller = NewController(service);
 

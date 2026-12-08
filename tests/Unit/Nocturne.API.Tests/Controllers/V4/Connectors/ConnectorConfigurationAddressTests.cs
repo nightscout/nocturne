@@ -297,7 +297,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
     }
 
     [Fact]
-    public async Task A_save_that_keeps_two_unreadable_addresses_names_both_in_the_refusal_and_the_log()
+    public async Task A_save_that_keeps_an_unreadable_required_and_optional_address_names_only_the_required_one()
     {
         await SeedAsync();
         await SetEncryptedAddressesAsync(new Dictionary<string, string>
@@ -305,13 +305,70 @@ public class ConnectorConfigurationAddressTests : IDisposable
             ["url"] = "previous-key:" + StoredUrl,
             ["realtimeUrl"] = "previous-key:" + StoredRealtimeUrl,
         });
+        var before = await RowAsync();
 
         var saved = await SaveAsync(AuthType.SessionCookie, RoleSeeds.Owner, """{"maxCount":500}""");
 
         saved.Result.Should().BeOfType<ObjectResult>().Subject.Value.Should().BeOfType<ProblemDetails>().Subject
-            .Detail.Should().Be("Nocturne cannot read the stored address in url, realtimeUrl. Enter the full address again.");
+            .Detail.Should().Be("Nocturne cannot read the stored address in url. Enter the full address again.");
         _logger.WarningEvents.Should().ContainSingle().Which.Properties.Should()
-            .Contain("ConnectorName", Nightscout).And.Contain("Fields", "url, realtimeUrl");
+            .Contain("ConnectorName", Nightscout).And.Contain("Fields", "url");
+        (await RowAsync()).EncryptedAddressesJson.Should().Be(before.EncryptedAddressesJson);
+    }
+
+    [Fact]
+    public async Task A_save_that_keeps_two_unreadable_required_addresses_names_both_in_the_refusal_and_the_log()
+    {
+        var service = new Mock<IConnectorConfigurationService>();
+        service.Setup(s => s.GetBoundKeysAsync("Twin", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, Type> { ["first"] = typeof(string), ["second"] = typeof(string) });
+        service.Setup(s => s.GetSchemaAsync("Twin", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(JsonDocument.Parse("""
+                {"properties":{"first":{"type":"string","x-address":true},"second":{"type":"string","x-address":true}},
+                 "required":["first","second"]}
+                """));
+        service.Setup(s => s.GetUnreadableAddressesAsync("Twin", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new UnreadableAddress("first", "previous-key:a"), new UnreadableAddress("second", "previous-key:b")]);
+
+        var saved = await Controller(AuthType.SessionCookie, RoleSeeds.Owner, service.Object)
+            .SaveConfiguration("Twin", JsonDocument.Parse("{}"), default);
+
+        saved.Result.Should().BeOfType<ObjectResult>().Subject.Value.Should().BeOfType<ProblemDetails>().Subject
+            .Detail.Should().Be("Nocturne cannot read the stored address in first, second. Enter the full address again.");
+        _logger.WarningEvents.Should().ContainSingle().Which.Properties.Should().Contain("Fields", "first, second");
+    }
+
+    [Fact]
+    public async Task After_a_key_change_a_save_that_leaves_the_unreadable_optional_address_out_keeps_its_ciphertext()
+    {
+        var previous = await SeedUnreadableRealtimeUrlAsync();
+
+        var saved = await SaveAsync(AuthType.SessionCookie, RoleSeeds.Owner, """{"maxCount":500}""");
+
+        saved.Result.Should().BeOfType<OkObjectResult>();
+        SecretMap.Parse((await RowAsync()).EncryptedAddressesJson).Should().BeEquivalentTo(new Dictionary<string, string>
+        {
+            ["url"] = MarkingSecrets.Mark + StoredUrl,
+            ["realtimeUrl"] = previous,
+        });
+        var read = (await _service.GetConfigurationAsync(Nightscout))!;
+        read.UnreadableAddresses.Should().Equal("realtimeUrl");
+        read.Configuration.RootElement.GetProperty("maxCount").GetInt32().Should().Be(500);
+        read.Configuration.RootElement.GetProperty("url").GetString().Should().Be(StoredUrl);
+        _logger.WarningEvents.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_unreadable_optional_address_a_save_left_out_reads_again_when_the_earlier_key_returns()
+    {
+        await SeedUnreadableRealtimeUrlAsync();
+
+        (await SaveAsync(AuthType.SessionCookie, RoleSeeds.Owner, """{"maxCount":500}""")).Result
+            .Should().BeOfType<OkObjectResult>();
+
+        var read = (await Service(new MarkingSecrets(mark: "previous-key:")).GetConfigurationAsync(Nightscout))!;
+        read.Configuration.RootElement.GetProperty("realtimeUrl").GetString().Should().Be(StoredRealtimeUrl);
+        read.UnreadableAddresses.Should().NotContain("realtimeUrl");
     }
 
     [Fact]
@@ -339,7 +396,39 @@ public class ConnectorConfigurationAddressTests : IDisposable
         await SeedUnreadableUrlAsync();
 
         (await StoredAsync()).GetProperty("url").GetString().Should().BeEmpty();
-        (await _service.GetUnreadableAddressesAsync(Nightscout)).Should().Equal("url");
+        (await _service.GetUnreadableAddressesAsync(Nightscout)).Should()
+            .Equal(new UnreadableAddress("url", "previous-key:" + StoredUrl));
+    }
+
+    [Fact]
+    public async Task After_a_key_change_a_read_names_each_unreadable_address_and_no_readable_one()
+    {
+        await SeedAsync();
+        await SetEncryptedAddressesAsync(new Dictionary<string, string>
+        {
+            ["url"] = SecretMap.Parse((await RowAsync()).EncryptedAddressesJson)["url"],
+            ["realtimeUrl"] = "previous-key:" + StoredRealtimeUrl,
+        });
+
+        var read = await Controller(AuthType.SessionCookie, RoleSeeds.Owner).GetConfiguration(Nightscout, default);
+
+        var response = read.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<ConnectorConfigurationResponse>().Subject;
+        response.UnreadableAddresses.Should().Equal("realtimeUrl");
+        response.Configuration.RootElement.GetProperty("realtimeUrl").GetString().Should().BeEmpty();
+        response.Configuration.RootElement.GetProperty("url").GetString().Should().Be("mine.example/…");
+    }
+
+    [Fact]
+    public async Task A_read_of_a_connector_whose_addresses_all_decrypt_names_none_unreadable()
+    {
+        await SeedAsync();
+
+        var read = await Controller(AuthType.SessionCookie, RoleSeeds.Owner).GetConfiguration(Nightscout, default);
+
+        read.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<ConnectorConfigurationResponse>().Subject
+            .UnreadableAddresses.Should().BeEmpty();
     }
 
     [Fact]
@@ -357,6 +446,8 @@ public class ConnectorConfigurationAddressTests : IDisposable
 
         saved.Result.Should().BeOfType<OkObjectResult>();
         SecretMap.Parse((await RowAsync()).EncryptedAddressesJson).Keys.Should().Equal("url");
+        (await StoredAsync()).GetProperty("realtimeUrl").GetString().Should().BeEmpty();
+        (await _service.GetConfigurationAsync(Nightscout))!.UnreadableAddresses.Should().BeEmpty();
         (await ScanAsync()).IsEmpty.Should().BeTrue();
     }
 
@@ -370,6 +461,30 @@ public class ConnectorConfigurationAddressTests : IDisposable
         var row = await RowAsync();
         JsonDocument.Parse(row.ConfigurationJson).RootElement.GetProperty("url").GetString().Should().Be("http://mine.example:1337");
         row.EncryptedAddressesJson.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("https://mine.example:443", "https://mine.example")]
+    [InlineData("http://mine.example:80/", "http://mine.example")]
+    public async Task Without_encryption_an_origin_with_an_explicit_default_port_is_stored_without_the_port(
+        string sent, string stored)
+    {
+        var saved = await Controller(AuthType.SessionCookie, RoleSeeds.Owner, _serviceWithoutEncryption)
+            .SaveConfiguration(Nightscout, JsonDocument.Parse(JsonSerializer.Serialize(new { url = sent })), default);
+
+        saved.Result.Should().BeOfType<OkObjectResult>();
+        var row = await RowAsync();
+        JsonDocument.Parse(row.ConfigurationJson).RootElement.GetProperty("url").GetString().Should().Be(stored);
+        row.EncryptedAddressesJson.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_origin_with_an_explicit_default_port_is_encrypted_without_the_port()
+    {
+        var saved = await SaveAsync(AuthType.SessionCookie, RoleSeeds.Owner, """{"url":"https://mine.example:443"}""");
+
+        saved.Result.Should().BeOfType<OkObjectResult>();
+        SecretMap.Parse((await RowAsync()).EncryptedAddressesJson)["url"].Should().Be(MarkingSecrets.Mark + "https://mine.example");
     }
 
     [Fact]
@@ -400,6 +515,18 @@ public class ConnectorConfigurationAddressTests : IDisposable
             ["url"] = "previous-key:" + StoredUrl,
             ["realtimeUrl"] = MarkingSecrets.Mark + StoredRealtimeUrl,
         });
+    }
+
+    private async Task<string> SeedUnreadableRealtimeUrlAsync()
+    {
+        await SeedAsync();
+        var previous = "previous-key:" + StoredRealtimeUrl;
+        await SetEncryptedAddressesAsync(new Dictionary<string, string>
+        {
+            ["url"] = MarkingSecrets.Mark + StoredUrl,
+            ["realtimeUrl"] = previous,
+        });
+        return previous;
     }
 
     private async Task SetEncryptedAddressesAsync(Dictionary<string, string> ciphertexts)
@@ -445,7 +572,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
     private Task<ActionResult<ConnectorConfigurationResponse>> SaveAsync(AuthType authType, string role, string configuration) =>
         Controller(authType, role).SaveConfiguration(Nightscout, JsonDocument.Parse(configuration), default);
 
-    private ConfigurationController Controller(AuthType authType, string role, ConnectorConfigurationService? service = null)
+    private ConfigurationController Controller(AuthType authType, string role, IConnectorConfigurationService? service = null)
     {
         var httpContext = new DefaultHttpContext();
         httpContext.Items["AuthContext"] = new AuthContext

@@ -103,6 +103,13 @@ public class ConnectorConfigurationResponse
     /// change the site's settings at their own sign-in.
     /// </summary>
     public IReadOnlyList<string> LockedKeys { get; set; } = [];
+
+    /// <summary>
+    /// The address keys whose stored ciphertext does not decrypt under the current instance key
+    /// (<see cref="IConnectorConfigurationService.GetUnreadableAddressesAsync"/>). Each reads blank in
+    /// <see cref="Configuration"/>.
+    /// </summary>
+    public IReadOnlyList<string> UnreadableAddresses { get; set; } = [];
 }
 
 public class ConnectorStatusInfo
@@ -133,7 +140,8 @@ public interface IConnectorConfigurationService
     /// The runtime configuration stored in the database, never including secrets; connectors read
     /// those through <see cref="GetSecretsAsync"/>. Each address (a property whose schema marks it
     /// <c>x-address</c>) is in full, decrypted from where a save stored it, so a reader that shows the
-    /// configuration shows each in its shown form.
+    /// configuration shows each in its shown form. An address that does not decrypt is blank and named
+    /// in <see cref="ConnectorConfigurationResponse.UnreadableAddresses"/>.
     /// </summary>
     /// <param name="connectorName">The connector name (e.g., "Dexcom")</param>
     /// <param name="ct">Cancels the operation</param>
@@ -146,24 +154,37 @@ public interface IConnectorConfigurationService
     /// flag whatever the document carries, and a row with none takes the document's
     /// (<see cref="ConnectorEnabledKey"/>); <see cref="SetActiveAsync"/> is the way to change it.
     /// Each address is stored encrypted, and the configuration holds only its shown form. An address
-    /// left out or blank is not kept from the stored one: the document is the whole configuration.
+    /// left out or blank is not kept from the stored one: the document is the whole configuration,
+    /// and only a <paramref name="carried"/> ciphertext is stored again.
     /// </summary>
     /// <param name="connectorName">The connector name</param>
     /// <param name="configuration">Runtime configuration values as JSON</param>
     /// <param name="modifiedBy">Who is making the change</param>
+    /// <param name="carried">
+    /// Unreadable addresses (<see cref="GetUnreadableAddressesAsync"/>) whose ciphertext is stored
+    /// again as it is, for an optional address the save leaves out. An address the document names
+    /// replaces its carried ciphertext.
+    /// </param>
     /// <param name="ct">Cancels the operation</param>
     /// <returns>The saved configuration, each address in full as <see cref="GetConfigurationAsync"/> gives it</returns>
     /// <exception cref="SecretEncryptionNotConfiguredException">
     /// Encryption is not configured and an address holds a path, query, fragment or user info.
     /// </exception>
-    Task<ConnectorConfigurationResponse> SaveConfigurationAsync(string connectorName, JsonDocument configuration, string? modifiedBy = null, CancellationToken ct = default);
+    Task<ConnectorConfigurationResponse> SaveConfigurationAsync(
+        string connectorName,
+        JsonDocument configuration,
+        string? modifiedBy = null,
+        IReadOnlyCollection<UnreadableAddress>? carried = null,
+        CancellationToken ct = default);
 
     /// <summary>
-    /// The address keys whose stored ciphertext does not decrypt under the current instance key, as
-    /// after a key change. <see cref="GetConfigurationAsync"/> gives each blank; it can only be
-    /// entered again. Empty when the connector has no stored configuration.
+    /// Each stored address whose ciphertext does not decrypt under the current instance key, as
+    /// after a key change, with that ciphertext. <see cref="GetConfigurationAsync"/> gives each
+    /// blank. A save keeps an optional one it leaves out (<c>carried</c> of
+    /// <see cref="SaveConfigurationAsync"/>), and a required one can only be entered again. Empty
+    /// when the connector has no stored configuration.
     /// </summary>
-    Task<IReadOnlyList<string>> GetUnreadableAddressesAsync(string connectorName, CancellationToken ct = default);
+    Task<IReadOnlyList<UnreadableAddress>> GetUnreadableAddressesAsync(string connectorName, CancellationToken ct = default);
 
     /// <summary>
     /// The keys of <paramref name="configuration"/> a guarded caller (a delegated credential, or a
