@@ -40,8 +40,6 @@
   import RawMmolSchedulesAlert from "#lib/components/profile/RawMmolSchedulesAlert.svelte";
   import { plural } from "#lib/utils/plural.js";
 
-  const carbAbsorptionRateHref = `${resolve("/(authenticated)/settings/patient")}#carb-absorption-rate`;
-
   type Summary = Awaited<ReturnType<typeof getProfileSummary>>;
 
   let confirmingDelete = $state(false);
@@ -160,7 +158,7 @@
     <p class="font-medium">Not set</p>
     <a
       class="text-xs underline underline-offset-2"
-      href={carbAbsorptionRateHref}
+      href="{resolve('/(authenticated)/settings/patient')}#carb-absorption-rate"
     >
       Set the carbs absorbed per hour
     </a>
