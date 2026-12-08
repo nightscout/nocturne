@@ -703,12 +703,14 @@ msgstr "Actograma con navegación mediante teclado"
 
 #. 0: String(h).padStart(2, '0')
 #. 0: hour % 24 === 0 && hour < 48 ? '0' \\: hour % 24
+#. 0: value.toFixed(1)
 #. 0: element.hours || 3
 #. 0: element.hours || 3
 #. 0: preview.hours
 #. 0: h
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/components/actogram/Actogram.svelte
+#: src/lib/components/alerts/leafValueText.svelte.ts
 #: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/trackers/TrackerStartDialog.svelte
@@ -5675,6 +5677,7 @@ msgstr "Insulina en bolos:"
 msgid "Total carbs:"
 msgstr "Carbohidratos totales:"
 
+#. 0: value.toFixed(1)
 #. 0: m
 #. 0: m
 #. 0: snapshot.cob.toFixed(0)
@@ -5692,6 +5695,7 @@ msgstr "Carbohidratos totales:"
 #. 0: count
 #. 0: g
 #. 0: numberText(slide.carbNumber?.grams ?? 0)
+#: src/lib/components/alerts/leafValueText.svelte.ts
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
@@ -5772,6 +5776,7 @@ msgstr "GRI"
 #~ msgid "GRI Score"
 #~ msgstr "Puntuación GRI"
 
+#. 0: value.toFixed(digits)
 #. 0: snapshot.enactedBolusVolume.toFixed(2)
 #. 0: iob.toFixed(2)
 #. 0: iob.toFixed(1)
@@ -5788,6 +5793,7 @@ msgstr "GRI"
 #. 0: decimalText(u, 1)
 #. 0: decimalText(slide.signatureBolus?.units ?? 0, 2)
 #. 0: insulinStats?.avgBolus?.toFixed(1) ?? "--"
+#: src/lib/components/alerts/leafValueText.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
@@ -14981,7 +14987,9 @@ msgstr "Preajuste"
 msgid "<0/> Swap"
 msgstr "<0/> Intercambiar"
 
+#. 0: value.toFixed(digits)
 #. 0: dayCount(p.from, p.to)
+#: src/lib/components/alerts/leafValueText.svelte.ts
 #: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #, python-brace-format
 msgid "{0}d"
@@ -15284,6 +15292,7 @@ msgstr "Con problemas"
 msgid "Total: {0} records deleted"
 msgstr "Total: {0} registros eliminados"
 
+#. 0: value.toFixed(2)
 #. 0: m
 #. 0: (point.profileBasalRate ?? 0).toFixed(2)
 #. 0: d.basalRate.toFixed(2)
@@ -15291,6 +15300,7 @@ msgstr "Total: {0} registros eliminados"
 #. 0: data.injection.estimatedRate
 #. 0: data.scheduledBasal.toFixed(3)
 #. 0: attributeValue(ProfileAttribute.Basal, basal.value)
+#: src/lib/components/alerts/leafValueText.svelte.ts
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #: src/lib/components/reports/InsulinDeliveryChart.svelte
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
@@ -59942,4 +59952,21 @@ msgstr ""
 #. 0: tddPercent.toFixed(0)
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 msgid "{0}% of total insulin"
+msgstr ""
+
+#. 0: Number(units.toFixed(1))
+#: src/lib/components/alerts/leafValueText.svelte.ts
+msgid "≤ {0} U (estimate)"
+msgstr ""
+
+#: src/lib/components/settings/ConnectorConfigForm.svelte
+msgid "Clear address"
+msgstr ""
+
+#: src/lib/components/settings/ConnectorConfigForm.svelte
+msgid "Nocturne cannot read the stored address."
+msgstr ""
+
+#: src/lib/components/settings/ConnectorConfigForm.svelte
+msgid "Nocturne cannot read the stored address. Enter it again or clear it."
 msgstr ""
