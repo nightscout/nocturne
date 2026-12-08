@@ -55,6 +55,12 @@ public record TreatmentInsulinContext
         Dia == formulation.DefaultDia && Peak == formulation.DefaultPeak && Curve == formulation.Curve;
 
     /// <summary>
+    /// Whether <see cref="InsulinName"/> names an insulin: it is neither blank nor the "Unknown" a connector
+    /// sends when it has none.
+    /// </summary>
+    public bool NamesAnInsulin() => !string.IsNullOrWhiteSpace(InsulinName) && InsulinName != "Unknown";
+
+    /// <summary>
     /// The snapshot of <paramref name="insulin"/> a record takes when it is written.
     /// </summary>
     public static TreatmentInsulinContext From(PatientInsulin insulin) => new()

@@ -1,10 +1,10 @@
 using FluentAssertions;
-using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
-namespace Nocturne.API.Tests.Services.Treatments;
+namespace Nocturne.Core.Models.Tests.V4;
 
+[Trait("Category", "Unit")]
 public class PatientInsulinLinkerTests
 {
     private static PatientInsulin Insulin(string name, InsulinRole role = InsulinRole.Bolus, bool current = true, DateTime? created = null) =>
@@ -40,6 +40,48 @@ public class PatientInsulinLinkerTests
 
         PatientInsulinLinker.Find(Context("Insulin Lispro (Humalog)"), [stopped, newer, old], InsulinRole.Bolus)
             .Should().BeSameAs(old);
+    }
+
+    [Fact]
+    public void OfSeveralCurrentInsulinsOfOneFormulationThePrimaryOneWins()
+    {
+        var created = new DateTime(2022, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var older = Insulin("Humalog", created: created.AddYears(-1));
+        var primary = Insulin("Humalog KwikPen", created: created);
+        primary.IsPrimary = true;
+
+        PatientInsulinLinker.Find(Context("Insulin Lispro (Humalog)"), [older, primary], InsulinRole.Bolus)
+            .Should().BeSameAs(primary);
+    }
+
+    [Fact]
+    public void OfSeveralInsulinsEqualInEveryWayTheLowestIdWins()
+    {
+        var created = new DateTime(2022, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var (low, high) = (Insulin("Humalog", created: created), Insulin("Humalog KwikPen", created: created));
+        (low.Id, high.Id) = (new Guid(1, 0, 0, new byte[8]), new Guid(2, 0, 0, new byte[8]));
+
+        PatientInsulinLinker.Find(Context("Insulin Lispro (Humalog)"), [high, low], InsulinRole.Bolus)
+            .Should().BeSameAs(low);
+    }
+
+    [Fact]
+    public void AnInsulinsFormulationIdOutranksTheFormulationItsNameHolds()
+    {
+        var custom = Insulin("Fiasp");
+        custom.FormulationId = "humalog";
+
+        PatientInsulinLinker.Find(Context("Insulin Lispro (Humalog)"), [custom], InsulinRole.Bolus).Should().BeSameAs(custom);
+        PatientInsulinLinker.Find(Context("Fiasp (Faster Aspart)"), [custom], InsulinRole.Bolus).Should().BeNull();
+    }
+
+    [Fact]
+    public void AnInsulinWithACustomNameAndAFormulationIdLinksByTheFormulation()
+    {
+        var pen = Insulin("My pen");
+        pen.FormulationId = "humalog";
+
+        PatientInsulinLinker.Find(Context("Insulin Lispro (Humalog)"), [pen], InsulinRole.Bolus).Should().BeSameAs(pen);
     }
 
     [Theory]

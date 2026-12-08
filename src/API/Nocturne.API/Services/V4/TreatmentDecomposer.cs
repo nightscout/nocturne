@@ -2430,7 +2430,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         var insulins = (await _insulinRepo.GetAllAsync(ct)).ToList();
         foreach (var bolus in unlinked)
-            bolus.InsulinContext = PatientInsulinLinker.Link(bolus.InsulinContext!, insulins, V4Models.InsulinRole.Bolus)
+            bolus.InsulinContext = V4Models.PatientInsulinLinker.Link(bolus.InsulinContext!, insulins, V4Models.InsulinRole.Bolus)
                 ?? bolus.InsulinContext;
     }
 

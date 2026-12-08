@@ -54,7 +54,7 @@ public class ProfileActivationLegacyFieldsTests
     }
 
     [Fact]
-    public void AnInsulinThePersonHasNoCurveForReadsWithNone()
+    public void ASwitchWhoseMetadataNamesNoCurveReadsWithNone()
     {
         var withCurve = ProfileActivationLegacyFields.FromSpanMetadata(Stored(
             """{"profileName":"Day","insulinName":"Fiasp","insulinDia":"5.0","insulinPeak":"55","insulinCurve":"ultra-rapid"}"""), Start);

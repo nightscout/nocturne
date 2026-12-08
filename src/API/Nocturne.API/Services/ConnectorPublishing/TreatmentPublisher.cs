@@ -1,4 +1,3 @@
-using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Connectors.Core.Interfaces;
@@ -401,13 +400,13 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         WriteOrigin origin,
         CancellationToken ct)
     {
-        var name = context.InsulinName;
-        if (string.IsNullOrWhiteSpace(name) || name == "Unknown")
+        if (!context.NamesAnInsulin())
             return context;
 
         if (PatientInsulinLinker.Link(context, cache, role) is { } linked)
             return linked;
 
+        var name = context.InsulinName;
         var formulation = InsulinCatalog.MatchName(name);
         var newInsulin = new PatientInsulin
         {

@@ -876,7 +876,7 @@ public class TreatmentPublisherTests
     }
 
     [Fact]
-    public async Task PublishBasalInjectionsAsync_AContextWithNoCurveCreatesAnInsulinThatHoldsNoneOfItsOwnInvention()
+    public async Task PublishBasalInjectionsAsync_AContextWithNoCurveCreatesAnInsulinThatTakesTheInsulinTypesOwnDefault()
     {
         PatientInsulin? created = null;
         _mockPatientInsulinRepository

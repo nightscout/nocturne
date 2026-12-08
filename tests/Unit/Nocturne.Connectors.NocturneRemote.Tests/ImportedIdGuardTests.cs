@@ -82,6 +82,15 @@ public class ImportedIdGuardTests
         }
     }
 
+    /// <summary>A record that adds an insulin context must implement the interface the rule above reads.</summary>
+    [Fact]
+    public void EveryRecordWithAnInsulinContextPropertyIsAnInsulinContextHolder() =>
+        typeof(IV4Record).Assembly.GetTypes()
+            .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(IV4Record).IsAssignableFrom(t)
+                && t.GetProperties().Any(p => p.PropertyType == typeof(TreatmentInsulinContext))
+                && !typeof(IInsulinContextHolder).IsAssignableFrom(t))
+            .Should().BeEmpty();
+
     [Theory]
     [MemberData(nameof(UnpreparedTypes))]
     public void AnUnpreparedRecordCarriesNoId(Type type) =>

@@ -1,13 +1,10 @@
-using Nocturne.Core.Models.V4;
-
-namespace Nocturne.API.Services.Treatments;
+namespace Nocturne.Core.Models.V4;
 
 /// <summary>
 /// Links a <see cref="TreatmentInsulinContext"/> that names an insulin to the person's
-/// <see cref="PatientInsulin"/> of that name or formulation. The connector publish path creates the
-/// insulin when none is found; the legacy treatment write and the repair of stored doses only link.
+/// <see cref="PatientInsulin"/> of that name or formulation.
 /// </summary>
-internal static class PatientInsulinLinker
+public static class PatientInsulinLinker
 {
     /// <summary>
     /// The context linked to the insulin it names (<see cref="Find"/>), or null when it names none the person has.
@@ -44,9 +41,10 @@ internal static class PatientInsulinLinker
     public static PatientInsulin? Find(
         TreatmentInsulinContext context, IReadOnlyList<PatientInsulin> insulins, InsulinRole role)
     {
-        var name = context.InsulinName;
-        if (string.IsNullOrWhiteSpace(name) || name == "Unknown")
+        if (!context.NamesAnInsulin())
             return null;
+
+        var name = context.InsulinName;
 
         var formulation = InsulinCatalog.MatchName(name);
         var compatible = insulins.Where(i => i.Role == role || i.Role == InsulinRole.Both).ToList();

@@ -1,6 +1,10 @@
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using Nocturne.API.Services.Caching;
+using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -60,7 +64,7 @@ public class AapsIcfgInsulinRepairJobIntegrationTests : ApiIntegrationTestBase
         after[unmatched].InsulinId.Should().Be(Guid.Empty.ToString(), "no insulin the person has carries the label");
         after[unmatched].Curve.Should().BeNull();
         foreach (var untouched in new[] { notAaps, noTimes, otherTenant })
-            after[untouched].Should().Be(before[untouched], "{0} is not an AAPS dose of this tenant that holds an icfg insulin", untouched);
+            after[untouched].Should().Be(before[untouched], "{0} is not an AAPS dose of this tenant that holds an icfg insulin; the job touches only those by design", untouched);
         foreach (var repaired in new[] { matched, unmatched })
         {
             after[repaired].Timing.Should().Be(before[repaired].Timing, "the icfg's own name, DIA, peak and concentration stay");
@@ -84,7 +88,7 @@ public class AapsIcfgInsulinRepairJobIntegrationTests : ApiIntegrationTestBase
 
         var after = await ActivationCurvesAsync(aaps, careportal);
         after[aaps].Should().BeNull();
-        after[careportal].Should().Be("rapid-acting", "a context another source wrote is its own");
+        after[careportal].Should().Be("rapid-acting", "the job touches only the profile switches AAPS uploaded, by design");
     }
 
     [Fact]
@@ -104,6 +108,94 @@ public class AapsIcfgInsulinRepairJobIntegrationTests : ApiIntegrationTestBase
 
         (await BolusesAsync(matched, unmatched)).Should().BeEquivalentTo(first);
         (await ActivationCurvesAsync(aaps)).Should().BeEquivalentTo(firstActivation);
+    }
+
+    [Fact]
+    public async Task A_run_resumed_in_the_activation_phase_skips_the_boluses_and_still_clears_the_activations()
+    {
+        var (bolus, aaps) = (NewId(), NewId());
+        var name = "Fiasp-" + bolus;
+        await StoreAsync(Main, Bolus(bolus, "AAPS", name), ProfileSwitch(aaps, _at, "openaps://AndroidAPS"));
+        await AddInsulinAsync(Main, name);
+        await InventCurveAsync(bolus);
+        await InventActivationCurveAsync(aaps);
+        var before = await BolusesAsync(bolus);
+
+        await RunJobAsync(Main, new JobCursor(Page: 1));
+
+        (await BolusesAsync(bolus)).Should().BeEquivalentTo(before, "the bolus phase was finished by the run that left the cursor");
+        (await ActivationCurvesAsync(aaps))[aaps].Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_run_cut_short_leaves_a_cursor_that_carries_the_phase_so_the_resumed_runs_reach_the_activations()
+    {
+        var (bolus, aaps) = (NewId(), NewId());
+        var name = "Fiasp-" + bolus;
+        await StoreAsync(Main, Bolus(bolus, "AAPS", name), ProfileSwitch(aaps, _at, "openaps://AndroidAPS"));
+        var fiasp = await AddInsulinAsync(Main, name);
+        await InventCurveAsync(bolus);
+        await InventActivationCurveAsync(aaps);
+        var job = new AapsIcfgInsulinRepairJob(NullLogger<AapsIcfgInsulinRepairJob>.Instance, pagesPerRun: 1);
+
+        JobCursor? cursor = null;
+        var runs = 0;
+        JobOutcome outcome;
+        do
+        {
+            await using var scope = TenantJobScope.Open(Fixture.Services, Main, $"job:{JobName}");
+            outcome = await job.RunAsync(new JobRun(Main, cursor, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), default);
+            cursor = (outcome as JobOutcome.Resumed)?.Cursor;
+        }
+        while (outcome is JobOutcome.Resumed && ++runs < 10);
+
+        outcome.Should().Be(JobOutcome.Done, "each cut run leaves the cursor the next one resumes from");
+        (await BolusesAsync(bolus))[bolus].InsulinId.Should().Be(fiasp.Id.ToString());
+        (await ActivationCurvesAsync(aaps))[aaps].Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_run_resumed_after_a_candidate_repairs_only_the_rows_that_follow_it()
+    {
+        var (first, second) = (NewId(), NewId());
+        var name = "Fiasp-" + first;
+        await StoreAsync(Main, Bolus(first, "AAPS", name), Bolus(second, "AAPS", name));
+        var fiasp = await AddInsulinAsync(Main, name);
+        await InventCurveAsync(first, second);
+        var ordered = await QueryAsync(
+            "SELECT id, legacy_id FROM boluses WHERE legacy_id = ANY (@ids) ORDER BY id",
+            r => (r.GetGuid(0), r.GetString(1)), ("ids", new[] { first, second }));
+
+        await RunJobAsync(Main, new JobCursor(Id: ordered[0].Item1, Page: 0));
+
+        var after = await BolusesAsync(ordered[0].Item2, ordered[1].Item2);
+        after[ordered[0].Item2].InsulinId.Should().Be(Guid.Empty.ToString(), "the cursor had passed it");
+        after[ordered[1].Item2].InsulinId.Should().Be(fiasp.Id.ToString());
+    }
+
+    [Fact]
+    public async Task A_run_that_repairs_rows_clears_the_caches_that_serve_them_and_one_that_repairs_none_does_not()
+    {
+        var invalidation = new Mock<ILegacyReadCacheInvalidation>();
+        var cache = new Mock<ITenantCache>();
+        var (bolus, aaps) = (NewId(), NewId());
+        await StoreAsync(Main, Bolus(bolus, "AAPS", "Fiasp-" + bolus), ProfileSwitch(aaps, _at, "openaps://AndroidAPS"));
+        await InventCurveAsync(bolus);
+        await InventActivationCurveAsync(aaps);
+
+        await RunJobAsync(Main, services: new OverridingServices.Builder().With(invalidation.Object).With(cache.Object));
+
+        invalidation.Verify(
+            i => i.WrittenAsync(It.Is<IReadOnlyCollection<Type>>(t => t.Contains(typeof(V4Models.Bolus)) && t.Contains(typeof(V4Models.ProfileActivation)))),
+            Times.Once);
+        cache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Statistics, It.IsAny<CancellationToken>()), Times.Once);
+
+        invalidation.Invocations.Clear();
+        cache.Invocations.Clear();
+        await RunJobAsync(Main, services: new OverridingServices.Builder().With(invalidation.Object).With(cache.Object));
+
+        invalidation.Invocations.Should().BeEmpty();
+        cache.Invocations.Should().BeEmpty();
     }
 
     [Fact]
@@ -177,12 +269,32 @@ public class AapsIcfgInsulinRepairJobIntegrationTests : ApiIntegrationTestBase
             .CreateTreatmentsAsync(treatments, WriteOrigin.Live, default);
     }
 
-    private async Task RunJobAsync(TenantContext tenant)
+    private async Task RunJobAsync(TenantContext tenant, JobCursor? cursor = null, OverridingServices.Builder? services = null)
     {
         await using var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}");
         var job = scope.ServiceProvider.GetServices<IScheduledJob>().Single(j => j.Name == JobName);
-        (await job.RunAsync(new JobRun(tenant, null, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), default))
+        var provider = services?.On(scope.ServiceProvider) ?? scope.ServiceProvider;
+        (await job.RunAsync(new JobRun(tenant, cursor, 0, provider, DateTimeOffset.UtcNow), default))
             .Should().Be(JobOutcome.Done);
+    }
+
+    /// <summary>A scope's provider with some services replaced, so a test can observe what the job calls.</summary>
+    private sealed class OverridingServices(IServiceProvider inner, Dictionary<Type, object> overrides) : IServiceProvider
+    {
+        public object? GetService(Type serviceType) => overrides.TryGetValue(serviceType, out var one) ? one : inner.GetService(serviceType);
+
+        public sealed class Builder
+        {
+            private readonly Dictionary<Type, object> _overrides = [];
+
+            public Builder With<T>(T service) where T : class
+            {
+                _overrides[typeof(T)] = service;
+                return this;
+            }
+
+            public IServiceProvider On(IServiceProvider inner) => new OverridingServices(inner, _overrides);
+        }
     }
 
     private sealed record BolusRow(string? InsulinId, string? Curve, string? Timing, DateTime Stamp);
@@ -201,6 +313,11 @@ public class AapsIcfgInsulinRepairJobIntegrationTests : ApiIntegrationTestBase
         rows.Should().HaveCount(legacyIds.Length, "each id holds one row");
         return rows.ToDictionary(r => r.Item1, r => r.Item2);
     }
+
+    private Task InventActivationCurveAsync(params string[] legacyIds) =>
+        ExecuteAsync(
+            "UPDATE profile_activations SET snapshot = jsonb_set(snapshot, '{Insulin,Curve}', '\"rapid-acting\"') WHERE legacy_id = ANY (@ids)",
+            legacyIds);
 
     private async Task<Dictionary<string, string?>> ActivationCurvesAsync(params string[] legacyIds)
     {

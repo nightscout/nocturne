@@ -32,7 +32,8 @@ namespace Nocturne.API.Services.Treatments;
 /// A second run reads the same rows and writes nothing.
 /// </para>
 /// </remarks>
-internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob> logger) : IScheduledJob
+internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob> logger, int pagesPerRun = AapsIcfgInsulinRepairJob.PagesPerRun)
+    : IScheduledJob
 {
     internal const string JobName = "aaps-icfg-insulin-repair";
 
@@ -58,7 +59,7 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
 
         var (phase, after) = (run.Cursor?.Page ?? BolusPhase, run.Cursor?.Id ?? Guid.Empty);
         var total = new Repaired(0, 0, 0, 0);
-        for (var pages = 0; pages < PagesPerRun; pages++)
+        for (var pages = 0; pages < pagesPerRun; pages++)
         {
             await using var db = await contexts.CreateAsync(ct);
             var (last, page) = phase == BolusPhase
