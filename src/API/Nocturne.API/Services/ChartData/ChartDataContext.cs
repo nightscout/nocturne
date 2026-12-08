@@ -60,6 +60,9 @@ public sealed record ChartDataContext
 
     /// <summary>The canonical readings the sensor marked invalid: drawn, marked, and used for nothing else.</summary>
     public IReadOnlyList<SensorGlucose> InvalidSensorGlucoseList { get; init; } = [];
+
+    /// <summary>The last canonical trusted reading within <see cref="Nocturne.Core.Clinical.Statistics.GlucoseGaps.LookBackMinutes"/> before the window, which the first reading in it is judged against for a gap.</summary>
+    public SensorGlucose? SensorGlucoseBefore { get; init; }
     public IReadOnlyList<Bolus> BolusList { get; init; } = [];
 
     /// <summary>Boluses filtered to the display window (StartTime..EndTime).</summary>
@@ -126,6 +129,7 @@ public sealed record ChartDataContext
     public List<GlucosePointDto> GlucoseData { get; init; } = [];
     public List<GlucosePointDto> InvalidGlucoseData { get; init; } = [];
     public double GlucoseYMax { get; init; }
+    public double GlucoseGapLimitMinutes { get; init; }
 
     // === Markers (set by DtoMappingStage) ===
 

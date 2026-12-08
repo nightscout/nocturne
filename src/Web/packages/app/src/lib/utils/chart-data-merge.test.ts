@@ -24,6 +24,7 @@ function chartData(
     cobSeries: [],
     basalSeries: [],
     glucoseData: [],
+    glucoseGapLimitMinutes: 0,
     invalidGlucoseData: [],
     bolusMarkers: [],
     carbMarkers: [],
@@ -121,6 +122,56 @@ describe("mergeChartData glucose axis", () => {
   });
 });
 
+describe("mergeChartData glucose runs", () => {
+  const minute = 60_000;
+  const reading = (minutes: number, startsRun = false) => ({
+    time: new Date(minutes * minute),
+    sgv: 100,
+    direction: undefined,
+    dataSource: undefined,
+    color: "",
+    startsRun,
+  });
+
+  it("starts a run where the two halves meet further apart than the gap limit", () => {
+    const merged = mergeChartData(
+      chartData({
+        glucoseData: [reading(100), reading(105)],
+        glucoseGapLimitMinutes: 15,
+      }),
+      chartData({
+        glucoseData: [reading(0), reading(5)],
+        glucoseGapLimitMinutes: 15,
+      })
+    );
+
+    expect(
+      merged.glucoseData
+        .filter((p) => p.startsRun)
+        .map((p) => p.time.getTime() / minute)
+    ).toEqual([100]);
+  });
+
+  it("joins the halves when the seam is within the gap limit, and keeps the server's own marks", () => {
+    const merged = mergeChartData(
+      chartData({
+        glucoseData: [reading(10), reading(15, true)],
+        glucoseGapLimitMinutes: 15,
+      }),
+      chartData({
+        glucoseData: [reading(0), reading(5)],
+        glucoseGapLimitMinutes: 15,
+      })
+    );
+
+    expect(
+      merged.glucoseData
+        .filter((p) => p.startsRun)
+        .map((p) => p.time.getTime() / minute)
+    ).toEqual([15]);
+  });
+});
+
 describe("mergeChartData", () => {
   it("returns the initial payload untouched when nothing streamed", () => {
     const initial = chartData({
@@ -143,6 +194,7 @@ describe("readings the sensor marked invalid", () => {
     sgv,
     direction: undefined,
     dataSource: undefined,
+    startsRun: false,
     color: "",
   });
 

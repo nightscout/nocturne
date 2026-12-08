@@ -187,7 +187,8 @@ public sealed class ClockFaceDataService(
         var drawn = new DashboardChartData
         {
             Thresholds = read.Thresholds,
-            GlucoseData = [.. read.GlucoseData.Select(p => new GlucosePointDto { Time = p.Time, Sgv = p.Sgv })],
+            GlucoseGapLimitMinutes = read.GlucoseGapLimitMinutes,
+            GlucoseData = [.. read.GlucoseData.Select(p => new GlucosePointDto { Time = p.Time, Sgv = p.Sgv, StartsRun = p.StartsRun })],
         };
 
         if (any(c => c.ShowBolus))

@@ -1,0 +1,49 @@
+using Nocturne.Core.Models.V4;
+
+namespace Nocturne.Core.Clinical.Statistics;
+
+/// <summary>Where a trusted series' line starts a new run, and the longest interval a reading added after it may follow its last one by without starting one.</summary>
+public sealed record GlucoseRuns(bool[] Starts, double LimitMinutes);
+
+/// <summary>
+/// Where a glucose line must break: between two trusted readings of one stream that are further
+/// apart than <see cref="GapCadences"/> of the stream's local cadence there
+/// (<see cref="GlucoseCadence.LocalCadenceMinutes"/>), so a window that mixes cadences judges each
+/// stretch by its own. Readings the sensor marked invalid are not in the series, so they neither
+/// bridge a gap nor close one.
+/// </summary>
+public static class GlucoseGaps
+{
+    private const int GapCadences = 3;
+
+    /// <summary>
+    /// How far before a window to look for the reading its first one is judged against: no
+    /// interval longer than this is excused by any cadence, so a reading further back always
+    /// leaves a gap, and the seam of two windows is marked where they merge.
+    /// </summary>
+    public const double LookBackMinutes = GapCadences * GlucoseCadence.MaxCadenceMinutes;
+
+    /// <summary>
+    /// For each reading of the time-ordered trusted series <paramref name="sortedTrusted"/>,
+    /// whether it starts a run, judged against the reading before it, and for the first reading
+    /// against <paramref name="before"/>, the stream's last trusted reading before the series
+    /// (none starts no run). The limit is <see cref="GapCadences"/> times the local cadence at the
+    /// end of the series.
+    /// </summary>
+    public static GlucoseRuns Mark(IList<SensorGlucose> sortedTrusted, SensorGlucose? before = null)
+    {
+        var series = before is null ? sortedTrusted : [before, .. sortedTrusted];
+        var intervals = GlucoseCadence.ReadingIntervals(series);
+        var offset = before is null ? 0 : 1;
+
+        var starts = new bool[sortedTrusted.Count];
+        for (var i = 0; i < starts.Length; i++)
+        {
+            var interval = i + offset - 1;
+            starts[i] = interval >= 0
+                && intervals[interval] > GapCadences * GlucoseCadence.LocalCadenceMinutes(intervals, interval);
+        }
+
+        return new GlucoseRuns(starts, GapCadences * GlucoseCadence.LocalCadenceMinutes(intervals, intervals.Length));
+    }
+}

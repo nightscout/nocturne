@@ -221,4 +221,102 @@ describe("GlucoseTrack rendering contract", () => {
 			}
 		});
 	});
+
+	describe("runs", () => {
+		const base = new Date("2026-01-01T12:00:00Z").getTime();
+		const reading = (minutes: number, sgv: number, startsRun = false) => ({
+			time: new Date(base + minutes * 60_000),
+			sgv,
+			color: "",
+			startsRun,
+		});
+		const withGap = [
+			reading(0, 100),
+			reading(5, 110),
+			reading(10, 120),
+			reading(60, 130, true),
+			reading(65, 140),
+			reading(70, 150),
+		];
+		const moveCommands = (container: HTMLElement) =>
+			Array.from(container.querySelectorAll("path"))
+				.filter((path) => path.closest("clipPath") === null)
+				.map((path) => path.getAttribute("d") ?? "")
+				.filter((d) => d.startsWith("M"))
+				.map((d) => (d.match(/M/g) ?? []).length);
+
+		it("draws the line as one segment without a mark", async () => {
+			const { container } = render(Harness, {
+				lineColorMode: "single",
+				areaMode: "off",
+				showPoints: false,
+				glucoseData: withGap.map((p) => ({ ...p, startsRun: false })),
+			});
+
+			await expect.poll(() => moveCommands(container)).toEqual([1]);
+		});
+
+		it("splits the line into two segments at a marked run start", async () => {
+			const { container } = render(Harness, {
+				lineColorMode: "single",
+				areaMode: "off",
+				showPoints: false,
+				glucoseData: withGap,
+			});
+
+			await expect.poll(() => moveCommands(container)).toEqual([2]);
+		});
+
+		it("splits the area, and its outline, at the same run start", async () => {
+			const { container } = render(Harness, {
+				lineColorMode: "single",
+				areaMode: "full",
+				showPoints: false,
+				glucoseData: withGap,
+			});
+
+			await expect.poll(() => moveCommands(container)).toEqual([2, 2]);
+		});
+
+		it("keeps a run of one reading as a point when points are hidden, and draws none otherwise", async () => {
+			const lone = [
+				reading(0, 100),
+				reading(5, 110),
+				reading(10, 120),
+				reading(60, 130, true),
+				reading(120, 140, true),
+			];
+			const hidden = render(Harness, {
+				lineColorMode: "single",
+				areaMode: "off",
+				showPoints: false,
+				glucoseData: lone,
+			});
+
+			await expect.poll(() => hidden.container.querySelectorAll("circle").length).toBe(2);
+		});
+
+		it("draws no point of a run with a line when points are hidden", async () => {
+			const { container } = render(Harness, {
+				lineColorMode: "single",
+				areaMode: "off",
+				showPoints: false,
+				glucoseData: withGap,
+			});
+
+			await expect.poll(() => moveCommands(container)).toEqual([2]);
+			expect(container.querySelectorAll("circle").length).toBe(0);
+		});
+
+		it("still draws the reading that starts a run as a point", async () => {
+			const { container } = render(Harness, {
+				lineColorMode: "single",
+				areaMode: "off",
+				showPoints: true,
+				glucoseData: withGap,
+			});
+
+			await expect.poll(() => container.querySelectorAll("circle").length).toBe(withGap.length);
+		});
+	});
 });

@@ -91,6 +91,14 @@ internal sealed class DataFetchStage(
             ct: cancellationToken,
             streams: GlucoseStreams.Canonical);
 
+        var glucoseBeforeTask = sensorGlucoseRepository.GetTrustedAsync(
+            from: startTime.ToUtcDateTime().AddMinutes(-GlucoseGaps.LookBackMinutes),
+            to: startTime.ToUtcDateTime(),
+            limit: 1,
+            offset: 0,
+            descending: true,
+            ct: cancellationToken);
+
         var bolusTask = bolusRepository.GetAsync(
             from: window.InsulinReadStart.ToUtcDateTime(),
             to: window.ReadEnd.ToUtcDateTime(),
@@ -265,11 +273,12 @@ internal sealed class DataFetchStage(
         var scopedTask = FetchScopedContextReadsAsync();
 
         await Task.WhenAll(
-            sensorGlucoseTask, bolusTask, carbIntakeTask, bgCheckTask, deviceEventTask,
+            sensorGlucoseTask, glucoseBeforeTask, bolusTask, carbIntakeTask, bgCheckTask, deviceEventTask,
             basalInjectionTask, tempBasalTask, apsSnapshotTask, pumpIobTask, latestPumpSnapshotTask, sleepSessionTask, scopedTask);
 
         var canonicalGlucose = (await sensorGlucoseTask).ToLookup(r => r.IsTrusted());
         var sensorGlucoseList = canonicalGlucose[true].ToList();
+        var glucoseBefore = (await glucoseBeforeTask).FirstOrDefault();
         var bolusList = (await bolusTask).ToList();
         var carbIntakeList = (await carbIntakeTask).ToList();
         var bgCheckList = (await bgCheckTask).ToList();
@@ -310,6 +319,7 @@ internal sealed class DataFetchStage(
         {
             SensorGlucoseList = sensorGlucoseList,
             InvalidSensorGlucoseList = [.. canonicalGlucose[false]],
+            SensorGlucoseBefore = glucoseBefore,
             BolusList = bolusList,
             DisplayBoluses = displayBoluses,
             CarbIntakeList = carbIntakeList,

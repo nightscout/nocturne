@@ -5,7 +5,7 @@
 
   interface Props {
     glucoseUnits?: GlucoseUnits;
-    glucoseData: { time: Date; sgv: number; color: string }[];
+    glucoseData: { time: Date; sgv: number; color: string; startsRun?: boolean }[];
     centerTime: Date;
     predictionData: PredictionData | null;
     highThreshold: number;

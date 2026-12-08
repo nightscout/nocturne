@@ -16,7 +16,8 @@
   import { paddedAxisMax } from "../view/track-layout.js";
   import { lineStopsFor, type LineColorMode } from "../view/glucose-gradient-stops.js";
   import StaticFrame, { staticPadding, type StaticKeyItem } from "../report/static/StaticFrame.svelte";
-  import { linePath, markerPath } from "../report/static/static-marks.js";
+  import { glucoseLinePath, markerPath } from "../report/static/static-marks.js";
+  import { loneRunPoints } from "../view/glucose-runs.js";
 
   interface Props {
     still: StaticRender;
@@ -155,14 +156,15 @@
         <Text x={4} y={14} value={labels.basal} fill={text.muted} fontSize={11} style={text.font} />
       {/if}
       <Path
-        pathData={linePath(glucose, (d) => chart.xScale(d.time), (d) => chart.yScale(d.sgv), curveMonotoneX)}
+        pathData={glucoseLinePath(glucose, (d) => chart.xScale(d.time), chart.yScale, curveMonotoneX)}
         stroke={lineStroke(chart.yScale, chart.height)}
         strokeWidth={2}
         fill="none"
       />
-      {#if glucose.length / Math.max(chart.width, 1) < 0.5}
+      {@const points = glucose.length / Math.max(chart.width, 1) < 0.5 ? glucose : loneRunPoints(glucose)}
+      {#if points.length > 0}
         <Circle
-          data={glucose}
+          data={points}
           cx={(d: GlucosePoint) => d.time}
           cy={(d: GlucosePoint) => d.sgv}
           r={3}

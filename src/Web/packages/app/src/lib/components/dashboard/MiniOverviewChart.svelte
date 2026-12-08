@@ -24,6 +24,9 @@
   import {
     distinctRangeStops,
     getGlucoseColor,
+    isDrawn,
+    loneRunPoints,
+    withRunBreaks,
     type GlucoseThresholds,
   } from "@nocturne/charts/core";
   import { glucoseRangePalette } from "#lib/stores/appearance-store.svelte.js";
@@ -38,6 +41,7 @@
     time: Date;
     sgv: number;
     color: string;
+    startsRun?: boolean;
   }
 
   interface PredictionPoint {
@@ -104,6 +108,9 @@
     areaOpacity = 0.5,
     variant = "default",
   }: Props = $props();
+
+  const lineData = $derived(withRunBreaks(data));
+  const loneRuns = $derived(loneRunPoints(data));
 
   const nightscout = $derived(variant === "nightscout");
   const yScale = $derived<ScaleContinuousNumeric<number, number>>(
@@ -267,7 +274,8 @@
                 >
                   {#snippet children({ gradient })}
                     <Area
-                      {data}
+                      data={lineData}
+                      defined={isDrawn}
                       x={(d: GlucosePoint) => d.time}
                       y="sgv"
                       y0={() => yDomain[0]}
@@ -288,7 +296,8 @@
                 >
                   {#snippet children({ gradient })}
                     <Spline
-                      {data}
+                      data={lineData}
+                      defined={isDrawn}
                       x={(d: GlucosePoint) => d.time}
                       y="sgv"
                       curve={curveMonotoneX}
@@ -299,12 +308,24 @@
                 </LinearGradient>
               {:else}
                 <Spline
-                  {data}
+                  data={lineData}
+                  defined={isDrawn}
                   x={(d: GlucosePoint) => d.time}
                   y="sgv"
                   curve={curveMonotoneX}
                   stroke={lineColor}
                   class="stroke-1 fill-none"
+                />
+              {/if}
+
+              {#if loneRuns.length > 0}
+                <Circle
+                  data={loneRuns}
+                  key={(d) => d.time.getTime()}
+                  cx={(d) => d.time}
+                  cy={(d) => d.sgv}
+                  r={1.5}
+                  fill={(d) => getGlucoseColor(d.sgv, thresholds)}
                 />
               {/if}
 

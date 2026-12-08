@@ -22,7 +22,7 @@
     direction?: string;
     previousGlucoseValue?: number;
     dataSource?: string;
-    glucoseData: { time: Date; sgv: number; color: string }[];
+    glucoseData: { time: Date; sgv: number; color: string; startsRun?: boolean }[];
     highThreshold: number;
     lowThreshold: number;
     iob?: number;

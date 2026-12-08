@@ -25,6 +25,8 @@ export interface GlucosePoint {
   sgv: number;
   direction?: string;
   dataSource?: string;
+  /** Set by the server (or `markGlucoseRuns`): the reading before this one is too far back to join it, so the line starts here. */
+  startsRun?: boolean;
   color: string;
 }
 
