@@ -361,8 +361,6 @@ public class SettingsController : BaseV3Controller<Settings>
             return await SettingsMissingAsync(id, cancellationToken);
         }
 
-        var key = settings.Key;
-        var srvCreated = settings.SrvCreated;
         try
         {
             JsonMergePatch.ApplyInPlace(settings, WithoutServerFields(patchData));
@@ -373,8 +371,6 @@ public class SettingsController : BaseV3Controller<Settings>
             return CreateV3ErrorResponse(400, "Invalid request data");
         }
 
-        settings.Key = key;
-        settings.SrvCreated = srvCreated;
         settings.SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         settings.IsValid = null;
 

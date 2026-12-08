@@ -80,6 +80,43 @@ public class DeviceStatusAndProfileSocketCollectionTests
     }
 
     [Fact]
+    public async Task An_unset_of_the_uploader_leaves_the_status_with_no_uploader_block()
+    {
+        var stored = Status(At);
+        stored.Uploader = new UploaderStatus { Battery = 50 };
+        var (collection, service, _) = DeviceStatuses();
+        DeviceStatus? saved = null;
+        service.Setup(s => s.GetDeviceStatusByIdAsync(StoredId, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        service
+            .Setup(s => s.ReplaceDeviceStatusAsync(StoredId, It.IsAny<DeviceStatus>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, DeviceStatus record, CancellationToken _) => saved = record)
+            .ReturnsAsync((string _, DeviceStatus record, CancellationToken _) => record);
+
+        await collection.ChangeAsync(StoredId, new JsonObject(), ["uploader"], CancellationToken.None);
+
+        (saved!.Uploader, saved.HasUploaderKey).Should().Be(((UploaderStatus?)null, false));
+    }
+
+    [Fact]
+    public async Task An_unset_of_a_profiles_store_leaves_the_store_a_new_profile_holds()
+    {
+        var stored = new Profile { Id = StoredId, Store = new() { ["Default"] = new ProfileData() } };
+        var profiles = new Mock<IProfileProjectionService>();
+        var writes = new Mock<IProfileWriteService>();
+        Profile? saved = null;
+        profiles.Setup(p => p.GetProfileByIdAsync(StoredId, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        writes
+            .Setup(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, Profile record, CancellationToken _) => saved = record)
+            .ReturnsAsync((string _, Profile record, CancellationToken _) => record);
+
+        await new ProfileSocketCollection(profiles.Object, writes.Object)
+            .ChangeAsync(StoredId, new JsonObject(), ["store"], CancellationToken.None);
+
+        saved!.Store.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_status_update_gives_a_status_with_no_device_an_empty_one_as_a_write_does()
     {
         var stored = Status(At);

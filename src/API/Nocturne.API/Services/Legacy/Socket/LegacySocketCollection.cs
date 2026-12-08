@@ -1,7 +1,10 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Nocturne.API.Configuration;
 using Nocturne.API.Helpers;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 
@@ -93,6 +96,33 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
     /// <summary>The preparation the collection's v1 endpoints give a record they write.</summary>
     protected virtual T Prepare(T record) => record;
 
+    /// <summary>The fields that give a document its time, a change to which moves it.</summary>
+    private static readonly IReadOnlySet<string> TimeFields = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "created_at", "mills", "date", "dateString", "utcOffset", "eventTime", "timestamp",
+    };
+
+    /// <summary>
+    /// What the collection's v1 write does to the fields <paramref name="named"/> names of
+    /// <paramref name="record"/> after the change, and only to them: <paramref name="retimed"/> when the
+    /// change named a time field. Nothing by default.
+    /// </summary>
+    protected virtual void PrepareChange(T record, IReadOnlyCollection<string> named, bool retimed)
+    {
+    }
+
+    /// <summary>Sanitizes the sanitizable properties of <paramref name="record"/> that <paramref name="named"/> names.</summary>
+    protected static void SanitizeNamed(
+        ProcessableDocumentBase record, IReadOnlyCollection<string> named, IDocumentProcessingService processing)
+    {
+        foreach (var (property, value) in record.GetSanitizableFields())
+        {
+            var wire = record.GetType().GetProperty(property)?.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? property;
+            if (named.Contains(wire))
+                record.SetSanitizedField(property, processing.SanitizeHtml(value));
+        }
+    }
+
     /// <summary>
     /// Settles the time of <paramref name="record"/> on the fields that give it, which a change to
     /// them then moves, as upstream's <c>mills</c> is computed on load and never stored.
@@ -130,9 +160,14 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
         if (await GetAsync(id, cancellationToken) is not { } record)
             return true;
 
-        Retime(record);
-        JsonMergePatch.ApplyInPlace(record, JsonSerializer.SerializeToElement(set), unset: unset);
-        SetId(Prepare(record), id);
+        var named = set.Select(field => field.Key).ToList();
+        var retimed = named.Concat(unset).Any(TimeFields.Contains);
+        if (retimed)
+            Retime(record);
+        JsonMergePatch.ApplyInPlace(
+            record, JsonSerializer.SerializeToElement(set), unset: unset, options: NightscoutJsonBody.Options);
+        PrepareChange(record, named, retimed);
+        SetId(record, id);
         return await UpdateAsync(id, record, cancellationToken);
     }
 

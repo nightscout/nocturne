@@ -104,7 +104,6 @@ public class StoredLegacySocketCollectionsTests
             Mgdl = 120,
             Direction = "Flat",
             CreatedAtIsStored = true,
-            UtcOffset = 0,
         };
         var stored = Stored();
         var before = Stored();
@@ -122,8 +121,116 @@ public class StoredLegacySocketCollectionsTests
         (await collection.ChangeAsync(
             "e1", JsonNode.Parse("""{"direction":"FortyFiveUp"}""")!.AsObject(), [], CancellationToken.None)).Should().BeTrue();
 
-        saved.Should().BeEquivalentTo(before, options => options.Excluding(e => e.Direction).Excluding(e => e.DirectionEnum).Excluding(e => e.CreatedAt));
+        saved.Should().BeEquivalentTo(before, options => options.Excluding(e => e.Direction).Excluding(e => e.DirectionEnum));
         saved!.Direction.Should().Be("FortyFiveUp");
+    }
+
+    [Fact]
+    public async Task An_unset_of_an_entrys_type_leaves_it_the_type_a_new_entry_holds()
+    {
+        var stored = new Entry { Id = "e1", Mills = 1780000000000, Type = "mbg", Mgdl = 100 };
+        var entries = new Mock<IEntryService>();
+        Entry? saved = null;
+        entries.Setup(e => e.GetEntryByIdAsync("e1", It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        entries
+            .Setup(e => e.UpdateEntryAsync("e1", It.IsAny<Entry>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, Entry record, CancellationToken _) => saved = record)
+            .ReturnsAsync((string _, Entry record, CancellationToken _) => record);
+        var collection = new EntrySocketCollection(
+            entries.Object,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance));
+
+        await collection.ChangeAsync("e1", new JsonObject(), ["type"], CancellationToken.None);
+
+        saved!.Type.Should().Be(new Entry().Type);
+    }
+
+    [Fact]
+    public async Task An_unset_of_a_foods_unit_stays_unset()
+    {
+        var stored = new Food { Id = "f1", Name = "Toast", Unit = "ml", Gi = 1 };
+        var foods = new Mock<IFoodService>();
+        Food? saved = null;
+        foods.Setup(f => f.GetFoodByIdAsync("f1", It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        foods
+            .Setup(f => f.UpdateFoodAsync("f1", It.IsAny<Food>(), FoodWriteMode.Legacy, It.IsAny<CancellationToken>()))
+            .Callback((string _, Food record, FoodWriteMode _, CancellationToken _) => saved = record)
+            .ReturnsAsync((string _, Food record, FoodWriteMode _, CancellationToken _) => record);
+
+        await new FoodSocketCollection(foods.Object).ChangeAsync("f1", new JsonObject(), ["unit"], CancellationToken.None);
+
+        saved!.Unit.Should().Be(new Food().Unit);
+    }
+
+    private static (EntrySocketCollection Collection, Func<Entry?> Saved) StoredEntry(Entry stored)
+    {
+        var entries = new Mock<IEntryService>();
+        Entry? saved = null;
+        entries.Setup(e => e.GetEntryByIdAsync(stored.Id!, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        entries
+            .Setup(e => e.UpdateEntryAsync(stored.Id!, It.IsAny<Entry>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, Entry record, CancellationToken _) => saved = record)
+            .ReturnsAsync((string _, Entry record, CancellationToken _) => record);
+        return (
+            new EntrySocketCollection(
+                entries.Object,
+                new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance)),
+            () => saved);
+    }
+
+    [Fact]
+    public async Task An_entry_update_sanitizes_the_text_it_names_and_leaves_the_rest()
+    {
+        var (collection, saved) = StoredEntry(new Entry { Id = "e1", Mills = 1780000000000, Type = "sgv", Sgv = 120, Mgdl = 120, Notes = "a & b" });
+
+        await collection.ChangeAsync(
+            "e1", JsonNode.Parse("""{"device":"<script>x</script>pump"}""")!.AsObject(), [], CancellationToken.None);
+
+        (saved()!.Device, saved()!.Notes).Should().Be(("pump", "a & b"));
+    }
+
+    [Fact]
+    public async Task An_entry_update_that_names_a_time_with_an_offset_settles_the_offset()
+    {
+        var (collection, saved) = StoredEntry(new Entry { Id = "e1", Mills = 1780000000000, Type = "sgv", Sgv = 120, Mgdl = 120 });
+
+        await collection.ChangeAsync(
+            "e1", JsonNode.Parse("""{"created_at":"2026-12-03T14:00:00.000+10:00"}""")!.AsObject(), [], CancellationToken.None);
+
+        saved()!.UtcOffset.Should().Be(600);
+    }
+
+    [Fact]
+    public async Task An_entry_update_that_names_the_date_and_other_fields_moves_the_reading()
+    {
+        var (collection, saved) = StoredEntry(new Entry { Id = "e1", Mills = 1780000000000, Type = "sgv", Sgv = 120, Mgdl = 120 });
+
+        await collection.ChangeAsync(
+            "e1", JsonNode.Parse("""{"direction":"Flat","date":1780003600000}""")!.AsObject(), [], CancellationToken.None);
+
+        saved()!.Mills.Should().Be(1780003600000);
+    }
+
+    [Theory]
+    [InlineData("""{"unit":""}""", "g", 1.0)]
+    [InlineData("""{"gi":9}""", "ml", 2.0)]
+    [InlineData("""{"name":"Rye"}""", "ml", 1.0)]
+    public async Task A_food_update_applies_the_unit_and_glycemic_index_defaults_only_for_the_fields_it_names(
+        string set, string unit, double gi)
+    {
+        var stored = new Food { Id = "f1", Name = "Toast", Unit = "ml", Gi = 1 };
+        var foods = new Mock<IFoodService>();
+        Food? saved = null;
+        foods.Setup(f => f.GetFoodByIdAsync("f1", It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        foods
+            .Setup(f => f.UpdateFoodAsync("f1", It.IsAny<Food>(), FoodWriteMode.Legacy, It.IsAny<CancellationToken>()))
+            .Callback((string _, Food record, FoodWriteMode _, CancellationToken _) => saved = record)
+            .ReturnsAsync((string _, Food record, FoodWriteMode _, CancellationToken _) => record);
+
+        await new FoodSocketCollection(foods.Object).ChangeAsync(
+            "f1", JsonNode.Parse(set)!.AsObject(), [], CancellationToken.None);
+
+        (saved!.Unit, (double)saved.Gi).Should().Be((unit, gi));
     }
 
     [Fact]
@@ -176,7 +283,7 @@ public class StoredLegacySocketCollectionsTests
             "f1", JsonNode.Parse("""{"name":"Rye"}""")!.AsObject(), ["category"], CancellationToken.None);
 
         saved!.Should().BeEquivalentTo(
-            new Food { Id = "f1", Name = "Rye", Carbs = 15, Portion = 1, Unit = "g", Gi = 2, Category = null });
+            new Food { Id = "f1", Name = "Rye", Carbs = 15, Portion = 1, Unit = "g", Gi = 2, Category = new Food().Category });
     }
 
     [Fact]

@@ -170,6 +170,17 @@ public class LegacySocketWriteServiceTests
     }
 
     [Fact]
+    public async Task DbUpdate_the_domain_refuses_with_an_argument_error_is_unable_to_process()
+    {
+        _food.Stored["a"] = """{"_id":"a","name":"Toast"}""";
+        _food.ReplaceRefusesWithArgument = true;
+
+        var answer = await Handle(LegacySocketEvent.DbUpdate, """{"collection":"food","_id":"a","data":{"name":"Rye"}}""");
+
+        answer.ToJsonString().Should().Be("""{"result":"Unable to process update"}""");
+    }
+
+    [Fact]
     public async Task DbUpdate_the_domain_refuses_is_unable_to_process()
     {
         _treatments.Stored["a"] = """{"_id":"a","eventType":"Note"}""";
@@ -292,6 +303,7 @@ public class LegacySocketWriteServiceTests
         public List<string> Removed { get; } = [];
         public Func<JsonObject, IReadOnlyList<LegacySocketStored>> Answer { get; set; } = _ => [];
         public bool ReplaceThrows { get; set; }
+        public bool ReplaceRefusesWithArgument { get; set; }
         public bool ReplaceRefused { get; set; }
         public Func<string?, JsonObject?, bool> Permits { get; set; } = (_, _) => true;
         public List<(string? Id, string? Document, IReadOnlySet<string> Scopes)> Asked { get; } = [];
@@ -315,6 +327,8 @@ public class LegacySocketWriteServiceTests
         public Task<bool> ChangeAsync(
             string id, JsonObject set, IReadOnlyCollection<string> unset, CancellationToken cancellationToken)
         {
+            if (ReplaceRefusesWithArgument)
+                throw new ArgumentException("not stored");
             if (ReplaceThrows)
                 throw new JsonException("unreadable");
             if (ReplaceRefused)

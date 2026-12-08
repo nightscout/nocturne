@@ -18,7 +18,7 @@ public static class NightscoutJsonBody
 {
     internal static JsonOptions Shared { get; } = Create();
 
-    private static JsonSerializerOptions Options => Shared.JsonSerializerOptions;
+    internal static JsonSerializerOptions Options => Shared.JsonSerializerOptions;
 
     private static JsonOptions Create()
     {

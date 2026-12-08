@@ -29,6 +29,9 @@ public sealed class DeviceStatusSocketCollection(IDeviceStatusService statuses)
         return record;
     }
 
+    protected override void PrepareChange(DeviceStatus record, IReadOnlyCollection<string> named, bool retimed) =>
+        record.Device ??= string.Empty;
+
     protected override void Retime(DeviceStatus record) => record.Mills = 0;
 
     protected override Task<DeviceStatus?> GetAsync(string id, CancellationToken cancellationToken) =>

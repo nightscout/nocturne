@@ -2,6 +2,7 @@ using FluentAssertions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Nocturne.API.Helpers;
 using Xunit;
 
@@ -196,6 +197,80 @@ public class JsonMergePatchTests
 
         (settings.Key, settings.DocumentKey!.Value.GetInt32()).Should().Be(("units", 7));
         settings.AdditionalProperties!.Keys.Should().Equal("extra");
+    }
+
+    private sealed class Flagged
+    {
+        [JsonPropertyName("key")]
+        public string? Key
+        {
+            get => _key;
+            set
+            {
+                _key = value;
+                HasKey = true;
+                Label = "keyed";
+            }
+        }
+
+        [JsonIgnore]
+        public string Label { get; set; } = "plain";
+
+        private string? _key;
+
+        [JsonIgnore]
+        public bool HasKey { get; private set; }
+
+        [JsonPropertyName("kind")]
+        public string Kind { get; set; } = "sgv";
+
+        [JsonPropertyName("limit")]
+        public int Limit { get; set; } = 5;
+
+        [JsonPropertyName("count")]
+        public int Count { get; set; }
+    }
+
+    [Fact]
+    public void An_unset_leaves_a_property_what_a_new_record_holds_and_undoes_what_its_setter_set()
+    {
+        var target = new Flagged { Key = "k", Kind = "mbg", Limit = 9 };
+
+        using var body = JsonDocument.Parse("{}");
+        JsonMergePatch.ApplyInPlace(target, body.RootElement, unset: ["key", "kind", "limit"]);
+
+        (target.Key, target.HasKey, target.Label, target.Kind, target.Limit).Should().Be((null, false, "plain", "sgv", 5));
+    }
+
+    [Fact]
+    public void The_patch_is_read_with_the_options_it_is_given()
+    {
+        var target = new Flagged();
+        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true, NumberHandling = JsonNumberHandling.AllowReadingFromString };
+
+        using var body = JsonDocument.Parse("""{"LIMIT":"7"}""");
+        JsonMergePatch.ApplyInPlace(target, body.RootElement, options: options);
+
+        target.Limit.Should().Be(7);
+    }
+
+    [Fact]
+    public void The_options_resolver_still_shapes_how_the_patch_is_read()
+    {
+        var target = new Flagged();
+        var options = new JsonSerializerOptions
+        {
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver().WithAddedModifier(info =>
+            {
+                if (info.Type == typeof(Flagged))
+                    info.Properties.Remove(info.Properties.First(p => p.Name == "count"));
+            }),
+        };
+
+        using var body = JsonDocument.Parse("""{"count":4,"limit":8}""");
+        JsonMergePatch.ApplyInPlace(target, body.RootElement, options: options);
+
+        (target.Count, target.Limit).Should().Be((0, 8));
     }
 
     private static string Merge(string target, string patch)

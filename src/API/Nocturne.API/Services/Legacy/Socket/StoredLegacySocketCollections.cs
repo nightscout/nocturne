@@ -19,6 +19,13 @@ public sealed class EntrySocketCollection(IEntryService entries, IDocumentProces
 
     protected override Entry Prepare(Entry record) => processing.ProcessEntry(record);
 
+    protected override void PrepareChange(Entry record, IReadOnlyCollection<string> named, bool retimed)
+    {
+        if (retimed)
+            processing.ProcessTimestamp(record);
+        SanitizeNamed(record, named, processing);
+    }
+
     protected override void Retime(Entry record)
     {
         record.DateMills = record.DateMills;
@@ -50,6 +57,12 @@ public sealed class FoodSocketCollection(IFoodService foods) : LegacySocketColle
     {
         record.ApplyUnitAndGiDefaults();
         return record;
+    }
+
+    protected override void PrepareChange(Food record, IReadOnlyCollection<string> named, bool retimed)
+    {
+        if (named.Contains("unit") || named.Contains("gi"))
+            record.ApplyUnitAndGiDefaults();
     }
 
     protected override Task<Food?> GetAsync(string id, CancellationToken cancellationToken) =>

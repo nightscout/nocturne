@@ -59,7 +59,9 @@ public static class LegacySocketUpdate
     /// <summary>
     /// The top-level fields the update of <paramref name="paths"/> named, as <paramref name="updated"/>
     /// now holds them: the fields to set, whole, and the names it no longer holds. A dotted path names the
-    /// top-level field it runs through.
+    /// top-level field it runs through. A <c>$set</c> of a field in <see cref="ServerFields"/> goes
+    /// through, as upstream's does; the caller leaves them out of the paths it unsets, as
+    /// <see cref="Unset"/> does.
     /// </summary>
     public static (JsonObject Set, IReadOnlyList<string> Unset) NamedBy(JsonObject updated, IEnumerable<string> paths)
     {
@@ -67,9 +69,6 @@ public static class LegacySocketUpdate
         var unset = new List<string>();
         foreach (var name in paths.Select(path => path.Split('.')[0]).Distinct(StringComparer.Ordinal))
         {
-            if (ServerFields.Contains(name))
-                continue;
-
             if (updated.TryGetPropertyValue(name, out var value))
                 set[name] = value?.DeepClone();
             else

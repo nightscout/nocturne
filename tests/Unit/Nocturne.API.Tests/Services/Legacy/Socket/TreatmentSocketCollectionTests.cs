@@ -414,7 +414,6 @@ public class TreatmentSocketCollectionTests
         RecordId = Guid.Parse("0197f3a0-0000-7000-8000-000000000001"),
         PreBolusMealId = "meal-1",
         Mills = T0,
-        UtcOffset = 0,
         EventType = "Carb Correction",
         Carbs = 20,
         Notes = "before",
@@ -427,7 +426,6 @@ public class TreatmentSocketCollectionTests
         RecordId = Guid.Parse("0197f3a0-0000-7000-8000-000000000002"),
         DeliveredRate = 1.5,
         Mills = T0,
-        UtcOffset = 0,
         EventType = "Temp Basal",
         Insulin = 1,
         Rate = 2,
@@ -463,6 +461,50 @@ public class TreatmentSocketCollectionTests
 
         _saved.Should().BeEquivalentTo(before, options => options.Excluding(t => t.Notes));
         _saved!.Notes.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_unrelated_dbUpdate_neither_resanitizes_a_stored_text_nor_fills_a_missing_offset()
+    {
+        var stored = PreBolusCarbHalf();
+        stored.EnteredBy = "a & b";
+        stored.UtcOffset = null;
+
+        await Change(stored, """{"carbs":25}""");
+
+        (_saved!.EnteredBy, _saved.UtcOffset, _saved.Carbs).Should().Be(("a & b", (int?)null, 25.0));
+    }
+
+    [Fact]
+    public async Task A_dbUpdate_sanitizes_the_text_it_names()
+    {
+        var stored = PreBolusCarbHalf();
+        stored.EnteredBy = "a & b";
+
+        await Change(stored, """{"notes":"<script>alert(1)</script>walk"}""");
+
+        _saved!.Notes.Should().Be("walk");
+        _saved.EnteredBy.Should().Be("a & b");
+    }
+
+    [Fact]
+    public async Task A_dbUpdate_that_names_a_time_with_an_offset_settles_the_offset()
+    {
+        var stored = PreBolusCarbHalf();
+
+        await Change(stored, """{"created_at":"2026-12-03T14:00:00.000+10:00"}""");
+
+        (_saved!.UtcOffset, _saved.Mills).Should().Be((600, DateTimeOffset.Parse("2026-12-03T04:00:00Z").ToUnixTimeMilliseconds()));
+    }
+
+    [Fact]
+    public async Task A_dbUpdate_reads_its_values_as_the_v1_endpoints_do()
+    {
+        var stored = PreBolusCarbHalf();
+
+        await Change(stored, """{"carbs":"20","INSULIN":3}""");
+
+        (_saved!.Carbs, _saved.Insulin).Should().Be((20.0, 3.0));
     }
 
     [Fact]

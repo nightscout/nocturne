@@ -37,6 +37,13 @@ public sealed class TreatmentSocketCollection(ITreatmentService treatments, IDoc
 
     protected override Treatment Prepare(Treatment record) => processing.ProcessTreatment(record);
 
+    protected override void PrepareChange(Treatment record, IReadOnlyCollection<string> named, bool retimed)
+    {
+        if (retimed)
+            processing.ProcessTimestamp(record);
+        SanitizeNamed(record, named, processing);
+    }
+
     protected override void Retime(Treatment record)
     {
         record.Created_at = record.Created_at;

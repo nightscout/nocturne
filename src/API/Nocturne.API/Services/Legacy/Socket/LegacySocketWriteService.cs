@@ -53,7 +53,8 @@ public sealed class LegacySocketWriteService(
                 stored => LegacySocketUpdate.Set(stored, Object(message.GetProperty("data"))),
                 permissions, cancellationToken),
             LegacySocketEvent.DbUpdateUnset => await UpdateAsync(
-                collection, id!, message.GetProperty("data").EnumerateObject().Select(field => field.Name).ToList(),
+                collection, id!, message.GetProperty("data").EnumerateObject().Select(field => field.Name)
+                    .Where(name => !LegacySocketUpdate.ServerFields.Contains(name)).ToList(),
                 stored => Unset(stored, message.GetProperty("data")), permissions, cancellationToken),
             _ => await RemoveAsync(collection, id!, permissions, cancellationToken),
         };
@@ -137,6 +138,11 @@ public sealed class LegacySocketWriteService(
         catch (JsonException ex)
         {
             logger.LogDebug(ex, "Classic socket update of {Collection} {Id} could not be read", collection.Name, id);
+            return Result(UnableToUpdate);
+        }
+        catch (ArgumentException ex)
+        {
+            logger.LogDebug(ex, "Classic socket update of {Collection} {Id} was refused by the domain", collection.Name, id);
             return Result(UnableToUpdate);
         }
 

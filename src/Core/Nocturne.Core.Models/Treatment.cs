@@ -277,14 +277,21 @@ public class Treatment : ProcessableDocumentBase
     [JsonIgnore]
     public bool DurationIsUploaded { get; set; }
 
-    /// <summary>The wire form of <see cref="Duration"/>; setting it sets <see cref="Duration"/>.</summary>
+    /// <summary>
+    /// The wire form of <see cref="Duration"/>. Setting it is a write sending a duration, so it sets
+    /// <see cref="Duration"/> and marks it <see cref="DurationIsUploaded"/>; null derives it again.
+    /// </summary>
     [JsonPropertyName("duration")]
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
     public double? DurationOnWire
     {
         get => Duration is { } minutes && !DurationIsUploaded ? Math.Round(minutes) : Duration;
-        set => Duration = value;
+        set
+        {
+            Duration = value;
+            DurationIsUploaded = value is not null;
+        }
     }
 
     /// <summary>

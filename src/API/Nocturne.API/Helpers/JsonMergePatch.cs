@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -123,9 +125,15 @@ internal static class JsonMergePatch
     /// record holds, including one the wire form does not carry and one it derives. The serializer reads
     /// each named field into the record as it reads a document, so a field whose setter sets more than
     /// one property keeps that meaning, and a name the record's type does not know lands in its
-    /// extension data. <paramref name="adjust"/> runs on the changed record with the patch, for a rule
-    /// that ties one property to another.
+    /// extension data. A removed field reads as a record without it does: the value a new instance
+    /// holds. <paramref name="adjust"/> runs on the changed record with the patch, for a rule that ties
+    /// one property to another.
     /// </summary>
+    /// <param name="target">The record to change.</param>
+    /// <param name="patch">The fields to set, by wire name.</param>
+    /// <param name="adjust">Runs after the change.</param>
+    /// <param name="unset">The wire names to remove.</param>
+    /// <param name="options">What the patch is read with; the serializer defaults when null.</param>
     /// <remarks>
     /// The record is changed field by field, so a value the serializer cannot read leaves the fields
     /// before it changed.
@@ -135,12 +143,14 @@ internal static class JsonMergePatch
         T target,
         JsonElement patch,
         Action<T, JsonElement>? adjust = null,
-        IEnumerable<string>? unset = null)
+        IEnumerable<string>? unset = null,
+        JsonSerializerOptions? options = null)
         where T : class
     {
-        NamedFields<T>.Set(target, patch);
+        var plan = NamedFields<T>.PlanFor(options ?? JsonSerializerOptions.Default);
+        plan.Set(target, patch);
         foreach (var name in unset ?? [])
-            NamedFields<T>.Clear(target, name);
+            plan.Clear(target, name);
         adjust?.Invoke(target, patch);
     }
 
@@ -149,23 +159,21 @@ internal static class JsonMergePatch
         [ThreadStatic]
         private static T? _target;
 
-        private static readonly JsonSerializerOptions Options = new()
-        {
-            TypeInfoResolver = new DefaultJsonTypeInfoResolver
-            {
-                Modifiers =
-                {
-                    info =>
-                    {
-                        if (info.Type == typeof(T))
-                            info.CreateObject = Take;
-                    },
-                },
-            },
-        };
+        private static readonly ConditionalWeakTable<JsonSerializerOptions, Plan> Plans = new();
 
         private static readonly PropertyInfo? ExtensionData = typeof(T).GetProperties()
             .FirstOrDefault(property => property.IsDefined(typeof(JsonExtensionDataAttribute)));
+
+        public static Plan PlanFor(JsonSerializerOptions source) => Plans.GetValue(source, Build);
+
+        private static Plan Build(JsonSerializerOptions source) => new(new JsonSerializerOptions(source)
+        {
+            TypeInfoResolver = (source.TypeInfoResolver ?? new DefaultJsonTypeInfoResolver()).WithAddedModifier(info =>
+            {
+                if (info.Type == typeof(T))
+                    info.CreateObject = Take;
+            }),
+        });
 
         private static T Take()
         {
@@ -174,35 +182,77 @@ internal static class JsonMergePatch
             return target ?? Activator.CreateInstance<T>();
         }
 
-        public static void Set(T target, JsonElement patch)
+        public sealed class Plan(JsonSerializerOptions options)
         {
-            _target = target;
-            try
-            {
-                JsonSerializer.Deserialize<T>(patch.GetRawText(), Options);
-            }
-            finally
-            {
-                _target = null;
-            }
-        }
+            private readonly ConcurrentDictionary<string, Clearing> _clearings = new();
 
-        public static void Clear(T target, string name)
-        {
-            var property = Options.GetTypeInfo(typeof(T)).Properties.FirstOrDefault(p => p.Name == name);
-            if (property is not null)
+            public void Set(T target, JsonElement patch)
             {
-                if (property.Set is { } set)
+                _target = target;
+                try
                 {
-                    var type = property.PropertyType;
-                    set(target, type.IsValueType && Nullable.GetUnderlyingType(type) is null
-                        ? Activator.CreateInstance(type)
-                        : null);
+                    JsonSerializer.Deserialize<T>(patch.GetRawText(), options);
+                }
+                finally
+                {
+                    _target = null;
                 }
             }
-            else if (ExtensionData?.GetValue(target) is System.Collections.IDictionary extra)
+
+            public void Clear(T target, string name)
             {
-                extra.Remove(name);
+                var property = options.GetTypeInfo(typeof(T)).Properties.FirstOrDefault(p => p.Name == name);
+                if (property is null)
+                {
+                    if (ExtensionData?.GetValue(target) is System.Collections.IDictionary extra)
+                        extra.Remove(name);
+                }
+                else if (property.Set is { } set)
+                {
+                    var clearing = _clearings.GetOrAdd(name, _ => Clearing.Of(property));
+                    var fresh = Activator.CreateInstance<T>();
+                    set(target, clearing.Null ? null : property.Get?.Invoke(fresh));
+                    foreach (var settled in clearing.Settled)
+                        settled.SetValue(target, settled.GetValue(fresh));
+                }
+            }
+
+            private sealed record Clearing(bool Null, IReadOnlyList<PropertyInfo> Settled)
+            {
+                private static readonly PropertyInfo[] Plain = typeof(T)
+                    .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                    .Where(p => p.CanRead && p.CanWrite && p.GetIndexParameters().Length == 0
+                        && (p.PropertyType.IsValueType || p.PropertyType == typeof(string)))
+                    .ToArray();
+
+                /// <summary>
+                /// How a removed field reads as a record without it: null when a null setter leaves a new
+                /// instance as it was, else the value a new instance holds; and the plain properties that
+                /// setting it moves, which go back to what a new instance holds.
+                /// </summary>
+                public static Clearing Of(JsonPropertyInfo property)
+                {
+                    var type = property.PropertyType;
+                    var nullable = !type.IsValueType || Nullable.GetUnderlyingType(type) is not null;
+                    var untouched = Activator.CreateInstance<T>();
+                    var held = property.Get?.Invoke(untouched);
+                    var cleared = Activator.CreateInstance<T>();
+                    var useNull = false;
+                    if (nullable)
+                    {
+                        property.Set!(cleared, null);
+                        useNull = Equals(held, property.Get?.Invoke(cleared));
+                    }
+
+                    cleared = Activator.CreateInstance<T>();
+                    property.Set!(cleared, useNull ? null : held);
+
+                    var own = (property.AttributeProvider as PropertyInfo)?.Name;
+                    var settled = Plain
+                        .Where(p => p.Name != own && !Equals(p.GetValue(untouched), p.GetValue(cleared)))
+                        .ToList();
+                    return new Clearing(useNull, settled);
+                }
             }
         }
     }

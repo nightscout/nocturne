@@ -3,7 +3,10 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using V4Models = Nocturne.Core.Models.V4;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -57,12 +60,6 @@ public class TreatmentPatchKeepsStateIntegrationTests(ApiIntegrationTestFixture 
         after.Notes.Should().Be("patched");
     }
 
-    /// <summary>
-    /// A stored temp basal reads with its duration set, so the store keeps it as uploaded after any
-    /// edit; that is not the round trip's doing, and the derived duration is covered where the
-    /// treatment holds one.
-    /// </summary>
-    /// <summary>A socket write goes through the v1 document processing, which gives a treatment with no offset one of 0.</summary>
     [Theory]
     [InlineData("dbUpdate", """{"notes":"socket"}""", "socket")]
     [InlineData("dbUpdateUnset", """{"notes":1}""", null)]
@@ -87,26 +84,47 @@ public class TreatmentPatchKeepsStateIntegrationTests(ApiIntegrationTestFixture 
         (await response.Content.ReadAsStringAsync()).Should().Be("""{"result":"success"}""");
         var after = await ReadAsync(carbHalf);
         after.Should().BeEquivalentTo(before, options => options
-            .Excluding(t => t.Notes).Excluding(t => t.SrvModified).Excluding(t => t.UtcOffset));
+            .Excluding(t => t.Notes).Excluding(t => t.SrvModified));
         after.Notes.Should().Be(notes);
     }
 
-    [Fact]
-    public async Task APatchOfATempBasalWithADerivedDuration_LeavesTheDurationDerived()
+    [Theory]
+    [InlineData("patch")]
+    [InlineData("dbUpdate")]
+    public async Task AnEditOfATempBasalWithAFractionalSpan_ServesAWholeDurationAndLeavesTheEndWhereItWas(string path)
     {
-        var slot = UniqueSlot();
-        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new[]
-        {
-            new { eventType = "Temp Basal", created_at = At(slot), insulin = 1.0, rate = 2.0 },
-        })).IsSuccessStatusCode.Should().BeTrue();
-        var tempBasal = (await StoredAroundAsync(slot)).Single(t => t.EventType == "Temp Basal");
-        var before = tempBasal.ShallowCopy();
+        var start = UniqueSlot();
+        var end = start.AddMilliseconds(297_750);
+        var legacyId = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes($"fractional-{start:O}")))[..24];
+        await WithTenantScopeAsync(sp => sp.GetRequiredService<ITempBasalRepository>().BulkCreateAsync(
+            [new V4Models.TempBasal
+            {
+                LegacyId = legacyId,
+                StartTimestamp = start.UtcDateTime,
+                EndTimestamp = end.UtcDateTime,
+                Rate = 1.2,
+                Origin = V4Models.TempBasalOrigin.Manual,
+            }],
+            WriteOrigin.Backfill, CancellationToken.None));
+        var tempBasal = (await StoredAroundAsync(start)).Single(t => t.EventType == "Temp Basal");
+        tempBasal.DurationOnWire.Should().Be(5);
 
-        await PatchAsync(tempBasal, """{"notes":"patched"}""");
+        if (path == "patch")
+            await PatchAsync(tempBasal, """{"notes":"patched"}""");
+        else
+            (await (await AuthenticatedClient.PostAsJsonAsync("/api/v4/legacy-socket", new
+            {
+                @event = path,
+                message = JsonDocument.Parse($$$"""{"collection":"treatments","_id":"{{{tempBasal.Id}}}","data":{"notes":"socket"}}""").RootElement,
+                authorized = true,
+            })).Content.ReadAsStringAsync()).Should().Be("""{"result":"success"}""");
 
         var after = await ReadAsync(tempBasal);
-        after.Should().BeEquivalentTo(before, options => options
-            .Excluding(t => t.Notes).Excluding(t => t.SrvModified).Excluding(t => t.DurationIsUploaded));
-        after.HasSetDuration.Should().Be(before.HasSetDuration);
+        (after.DurationIsUploaded, after.DurationOnWire).Should().Be((false, 5.0));
+        var stored = await WithTenantScopeAsync(async sp => (await sp.GetRequiredService<ITempBasalRepository>().GetAsync(
+            from: start.AddSeconds(-1).UtcDateTime, to: start.AddSeconds(1).UtcDateTime, device: null, source: null,
+            limit: 10, offset: 0, descending: true, ct: default)).Single());
+        stored.EndTimestamp.Should().BeCloseTo(end.UtcDateTime, TimeSpan.FromMilliseconds(1));
     }
 }
