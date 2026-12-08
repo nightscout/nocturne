@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.EventParser;
+using Nocturne.Connectors.Tandem.Models;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
@@ -19,7 +20,7 @@ namespace Nocturne.Connectors.Tandem.Mappers;
 /// believed (<see cref="ReadingAt"/>): the pump cannot store a reading before it was taken, and the
 /// store time is what bounds a published record by now.
 /// </remarks>
-public sealed class TandemCgmMapper(ILogger logger, TandemPumpClock clock)
+public sealed class TandemCgmMapper(ILogger logger, TandemPumpClock clock, TandemPumpKey pump)
 {
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<TandemConnectorConfiguration>();
 
@@ -50,8 +51,8 @@ public sealed class TandemCgmMapper(ILogger logger, TandemPumpClock clock)
                 Timestamp = timestamp,
                 UtcOffset = utcOffset,
                 Device = TandemMapHelpers.Source,
-                SyncIdentifier = LegacyIds.Of("cgm", TandemMapHelpers.EventKey(ev)),
-                LegacyId = LegacyIds.Of("cgm", TandemMapHelpers.EventKey(ev)),
+                SyncIdentifier = LegacyIds.Of("cgm", TandemMapHelpers.EventKey(pump, ev)),
+                LegacyId = LegacyIds.Of("cgm", TandemMapHelpers.EventKey(pump, ev)),
                 Mgdl = mgdl.Value,
                 TrendRate = ev.Num("Rate"),
             });

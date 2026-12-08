@@ -873,9 +873,9 @@ public class TandemPumpClockTests
         var events = SetBackOnNovemberThird();
         var through = Utc(11, 3, 15, 0);
 
-        var zoneOnly = new TandemBasalMapper(NullLogger.Instance, TandemPumpClock.Of(Zone, [], []))
+        var zoneOnly = new TandemBasalMapper(NullLogger.Instance, TandemPumpClock.Of(Zone, [], []), TandemTestPump.Bare)
             .Map(events.Where(e => e.Name == "LID_BASAL_DELIVERY"), through, ignoreZeroUnitBasal: false).Spans;
-        var spans = new TandemBasalMapper(NullLogger.Instance, ClockOf(events))
+        var spans = new TandemBasalMapper(NullLogger.Instance, ClockOf(events), TandemTestPump.Bare)
             .Map(events.Where(e => e.Name == "LID_BASAL_DELIVERY"), through, ignoreZeroUnitBasal: false).Spans;
 
         zoneOnly[1].EndTimestamp.Should().BeNull("the zone alone dates the span after the one that follows it");
@@ -899,7 +899,7 @@ public class TandemPumpClockTests
         ];
         var clock = ClockOf(events);
 
-        var spans = new TandemBasalMapper(NullLogger.Instance, clock)
+        var spans = new TandemBasalMapper(NullLogger.Instance, clock, TandemTestPump.Bare)
             .Map(events.Where(e => e.Name == "LID_BASAL_DELIVERY"), Utc(11, 1, 8, 0), ignoreZeroUnitBasal: false).Spans;
 
         spans.Select(s => s.StartTimestamp).Should().Equal(
@@ -1291,7 +1291,7 @@ public class TandemPumpClockTests
         ];
         var clock = ClockOf(events);
 
-        var glucose = new TandemCgmMapper(NullLogger.Instance, clock).Map(events);
+        var glucose = new TandemCgmMapper(NullLogger.Instance, clock, TandemTestPump.Bare).Map(events);
 
         glucose.Should().ContainSingle().Which.Timestamp.Should().Be(Utc(11, 3, 11, 55));
     }

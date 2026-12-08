@@ -1,5 +1,6 @@
 using System.Globalization;
 using Nocturne.Connectors.Tandem.EventParser;
+using Nocturne.Connectors.Tandem.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 
@@ -17,7 +18,10 @@ public static class TandemMapHelpers
     /// <summary>Converts a milliunit amount to whole units (rounded to two decimals).</summary>
     public static double MilliunitsToUnits(double milliunits) => Round2(milliunits / 1000.0);
 
-    /// <summary>The key part that names <paramref name="ev"/> in a record id.</summary>
+    /// <summary>The key part that names <paramref name="ev"/> in a record id of <paramref name="pump"/>.</summary>
+    public static string EventKey(TandemPumpKey pump, TandemPumpEvent ev) => pump.KeyOf(ev.SequenceGroup, ev.SeqNum);
+
+    /// <summary>The key part that names <paramref name="ev"/> in a record id that names the pump by other means.</summary>
     public static string EventKey(TandemPumpEvent ev) => EventKey(ev.SequenceGroup, ev.SeqNum);
 
     /// <summary>
