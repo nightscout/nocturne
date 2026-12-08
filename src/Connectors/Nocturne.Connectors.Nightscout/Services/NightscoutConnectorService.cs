@@ -147,6 +147,13 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     /// <inheritdoc />
     protected override bool SignsInBeforeSync => true;
 
+    /// <summary>
+    ///     When the connector last read the site's whole profile history. A run without it, or one a
+    ///     caller bounded, reads every document; any other reads the newest few
+    ///     (<see cref="NightscoutProfileHistory"/>).
+    /// </summary>
+    private const string ProfileHistoryStamp = "ProfileHistory";
+
     private static readonly SyncDataType[] TreatmentTypes =
     [
         SyncDataType.Boluses, SyncDataType.CarbIntake, SyncDataType.ManualBG,
@@ -249,9 +256,20 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         {
             try
             {
-                var profiles = await FetchProfilesAsync(cancellationToken);
-                await PublishRecordTypeAsync(result, activeTypes,
-                    profiles.ToList(), config, cancellationToken);
+                var wholeHistory = !openEnded || await ReadStateBestEffortAsync(
+                    "read when the profile history was last read", (DateTime?)null,
+                    () => ResumeStampAsync(ProfileHistoryStamp, cancellationToken), cancellationToken) is null;
+                var readAt = Clock.GetUtcNow().UtcDateTime;
+
+                var profiles = await FetchProfilesAsync(wholeHistory, cancellationToken);
+                var published = await PublishRecordTypeAsync(result, activeTypes,
+                    profiles?.ToList() ?? [], config, cancellationToken);
+
+                if (wholeHistory && profiles is not null && (published || profiles.Count == 0))
+                    await WriteStateBestEffortAsync(
+                        "record that the profile history was read",
+                        () => SetResumeStampAsync(ProfileHistoryStamp, readAt, cancellationToken),
+                        cancellationToken);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
@@ -543,6 +561,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             [TreatmentsFullReconcileKey] = TreatmentTypes,
             [EntriesFullReconcileKey] = [SyncDataType.Glucose],
             [ActivityFullReconcileKey] = [SyncDataType.Activity],
+            [ProfileHistoryStamp] = [SyncDataType.Profiles],
         };
 
     /// <summary>
@@ -1056,28 +1075,44 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     }
 
     private static bool IsObjectId(string id) => id.Length == 24 && id.All(char.IsAsciiHexDigit);
-    private async Task<IEnumerable<Profile>> FetchProfilesAsync(CancellationToken cancellationToken)
-    {
-        var profiles = await FetchDataAsync<Profile[]>(
-            "/api/v1/profile.json",
-            "FetchProfiles",
-            cancellationToken);
 
-        if (profiles == null || profiles.Length == 0)
-        {
-            _logger.LogInformation(
-                "[{ConnectorSource}] No profiles found on Nightscout instance",
-                ConnectorSource);
-            return [];
-        }
+    /// <summary>
+    ///     The site's profile documents: every one when <paramref name="wholeHistory"/>, else the
+    ///     newest few. <c>null</c> when the site served none on any route it was asked.
+    /// </summary>
+    private async Task<IReadOnlyList<Profile>?> FetchProfilesAsync(bool wholeHistory, CancellationToken cancellationToken)
+    {
+        var profiles = wholeHistory
+            ? await NightscoutProfileHistory.ReadAllAsync(
+                FetchProfilePageAsync, p => p.Id, p => p.StartDate, cancellationToken)
+            : await FetchDataAsync<Profile[]>("/" + NightscoutProfileHistory.LatestPath, "FetchProfiles", cancellationToken);
 
         _logger.LogInformation(
-            "[{ConnectorSource}] Retrieved {Count} profiles from Nightscout",
+            "[{ConnectorSource}] Retrieved {Count} profiles from Nightscout ({Read})",
             ConnectorSource,
-            profiles.Length);
+            profiles?.Count ?? 0,
+            wholeHistory ? "whole history" : "newest");
 
         return profiles;
     }
+
+    /// <summary>One page of profile documents, or <c>null</c> when the site has no such route or the read failed.</summary>
+    private Task<Profile[]?> FetchProfilePageAsync(string path, CancellationToken cancellationToken) =>
+        ExecuteWithRetryAsync<Profile[]?>(
+            async () =>
+            {
+                try
+                {
+                    return await FetchDataCoreAsync<Profile[]>("/" + path, cancellationToken) ?? [];
+                }
+                catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex) && ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    return null;
+                }
+            },
+            maxRetries: _currentConfig.MaxRetryAttempts,
+            operationName: "FetchProfiles",
+            cancellationToken: cancellationToken);
 
     private async Task<IEnumerable<Food>> FetchFoodAsync(CancellationToken cancellationToken)
     {
