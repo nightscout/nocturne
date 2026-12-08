@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.Tandem.EventParser;
 using Nocturne.Connectors.Tandem.Mappers;
+using Nocturne.Connectors.Tandem.Models;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Timezones;
@@ -303,7 +304,7 @@ public class TandemTimeResolverTests
             new TandemEventBuilder(256, before, seqNum: 1).UInt16(4, 120).UInt32(8, (uint)before),
             new TandemEventBuilder(256, after, seqNum: 2).UInt16(4, 130).UInt32(8, (uint)after));
 
-        var glucose = new TandemCgmMapper(NullLogger.Instance, TandemPumpClock.Of(new TandemTimeResolver(-7, LosAngeles), [], []))
+        var glucose = new TandemCgmMapper(NullLogger.Instance, TandemPumpClock.Of(new TandemTimeResolver(-7, LosAngeles), [], []), TandemTestPump.Bare)
             .Map(TandemEventDecoder.Decode(blob));
 
         glucose.Select(g => (g.Timestamp, g.UtcOffset)).Should().BeEquivalentTo(new[]
@@ -398,7 +399,7 @@ public class TandemTimeResolverTests
             new TandemEventBuilder(256, TwoHoursBeforeTheMove, seqNum: 1)
                 .UInt16(4, 120).UInt32(8, (uint)TwoHoursBeforeTheMove));
 
-        var glucose = new TandemCgmMapper(NullLogger.Instance, TandemPumpClock.Of(NewYorkBeforeLosAngelesFromJan15(), [], []))
+        var glucose = new TandemCgmMapper(NullLogger.Instance, TandemPumpClock.Of(NewYorkBeforeLosAngelesFromJan15(), [], []), TandemTestPump.Bare)
             .Map(TandemEventDecoder.Decode(blob));
 
         glucose.Select(g => (g.Timestamp, g.UtcOffset)).Should().Equal((Utc(2026, 1, 15, 3, 0), (int?)-300));
@@ -412,7 +413,7 @@ public class TandemTimeResolverTests
         var msg1 = new TandemEventBuilder(64, TwoHoursBeforeTheMove, seqNum: 99)
             .UInt16(2, 42).UInt16(4, 120).UInt16(6, 30).Float32(8, 1.5f).UInt32(12, 10000);
 
-        var result = new TandemBolusMapper(NullLogger.Instance, TandemPumpClock.Of(NewYorkBeforeLosAngelesFromJan15(), [], []))
+        var result = new TandemBolusMapper(NullLogger.Instance, TandemPumpClock.Of(NewYorkBeforeLosAngelesFromJan15(), [], []), TandemTestPump.Bare)
             .Map(TandemEventDecoder.Decode(TandemEventBuilder.ToBase64(completed, msg1)));
 
         result.Boluses.Select(b => (b.Timestamp, b.UtcOffset)).Should().Equal((Utc(2026, 1, 15, 3, 0), (int?)-300));
@@ -425,7 +426,7 @@ public class TandemTimeResolverTests
     {
         var blob = TandemEventBuilder.ToBase64(new TandemEventBuilder(279, TwoHoursBeforeTheMove, seqNum: 1).UInt16(6, 1000));
 
-        var spans = new TandemBasalMapper(NullLogger.Instance, TandemPumpClock.Of(NewYorkBeforeLosAngelesFromJan15(), [], []))
+        var spans = new TandemBasalMapper(NullLogger.Instance, TandemPumpClock.Of(NewYorkBeforeLosAngelesFromJan15(), [], []), TandemTestPump.Bare)
             .Map(TandemEventDecoder.Decode(blob), Utc(2026, 1, 15, 4, 0), ignoreZeroUnitBasal: false).Spans;
 
         spans.Select(t => (t.StartTimestamp, t.UtcOffset)).Should().Equal((Utc(2026, 1, 15, 3, 0), (int?)-300));
@@ -436,7 +437,7 @@ public class TandemTimeResolverTests
     {
         var blob = TandemEventBuilder.ToBase64(new TandemEventBuilder(33, TwoHoursBeforeTheMove, seqNum: 1));
 
-        var events = new TandemDeviceEventMapper(NullLogger.Instance, TandemPumpClock.Of(NewYorkBeforeLosAngelesFromJan15(), [], []))
+        var events = new TandemDeviceEventMapper(NullLogger.Instance, TandemPumpClock.Of(NewYorkBeforeLosAngelesFromJan15(), [], []), TandemTestPump.Bare)
             .Map(TandemEventDecoder.Decode(blob));
 
         events.Select(e => (e.Timestamp, e.UtcOffset)).Should().Equal((Utc(2026, 1, 15, 3, 0), (int?)-300));
@@ -447,7 +448,7 @@ public class TandemTimeResolverTests
     {
         var blob = TandemEventBuilder.ToBase64(new TandemEventBuilder(81, TwoHoursBeforeTheMove, seqNum: 1));
 
-        var statuses = new TandemDeviceStatusMapper(NullLogger.Instance, TandemPumpClock.Of(NewYorkBeforeLosAngelesFromJan15(), [], []), "pump")
+        var statuses = new TandemDeviceStatusMapper(NullLogger.Instance, TandemPumpClock.Of(NewYorkBeforeLosAngelesFromJan15(), [], []), TandemPumpKey.Bare("pump"))
             .Map(TandemEventDecoder.Decode(blob));
 
         statuses.Select(d => (d.Mills, d.UtcOffset)).Should().Equal((Utc(2026, 1, 15, 3, 0).ToMills(), (int?)-300));

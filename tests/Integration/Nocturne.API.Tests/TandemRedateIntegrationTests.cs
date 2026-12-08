@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Web;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,6 +18,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Tandem.Configurations;
+using Nocturne.Connectors.Tandem.Models;
 using Nocturne.Connectors.Tandem.Services;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.DeviceStatuses;
@@ -190,7 +192,8 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         SyncAsync(new TandemSource(pumper, pumpLogs), from, to, clock);
 
     private async Task SyncAsync(
-        HttpMessageHandler source, DateOnly from, DateOnly to, TimeProvider? clock = null, List<DeviceStatus>? statuses = null)
+        HttpMessageHandler source, DateOnly from, DateOnly to, TimeProvider? clock = null, List<DeviceStatus>? statuses = null,
+        InMemoryConnectorStateStore? state = null)
     {
         await using var scope = OpenScope();
         var store = scope.ServiceProvider.GetRequiredService<IConnectorPublisher>();
@@ -200,7 +203,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         publisher.Setup(p => p.Treatments).Returns(store.Treatments);
         publisher.Setup(p => p.Device).Returns(statuses is null ? store.Device : new StatusCopies(store.Device, statuses));
         publisher.Setup(p => p.Metadata).Returns(store.Metadata);
-        publisher.Setup(p => p.State).Returns(new InMemoryConnectorStateStore());
+        publisher.Setup(p => p.State).Returns(state ?? new InMemoryConnectorStateStore());
 
         var result = await Connector(source, clock, publisher.Object).SyncDataAsync(
             new SyncRequest { From = from.ToDateTime(TimeOnly.MinValue), To = to.ToDateTime(TimeOnly.MinValue) },
@@ -245,6 +248,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         TimeProvider? clock = null,
         Func<ITempBasalRepository, ITempBasalRepository>? tempBasals = null,
         HttpMessageHandler? source = null,
+        IConnectorPublisher? publisher = null,
         CancellationToken stop = default)
     {
         await using var scope = OpenScope();
@@ -254,7 +258,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         var basals = services.GetRequiredService<ITempBasalRepository>();
 
         var redate = new TandemRedate(
-            Connector(source ?? new TandemSource(pumper, pumpLogs ?? SetBackLog(withClockChange: true)), clock),
+            Connector(source ?? new TandemSource(pumper, pumpLogs ?? SetBackLog(withClockChange: true)), clock, publisher),
             configurations.Object,
             services.GetRequiredService<ISensorGlucoseRepository>(),
             services.GetRequiredService<IBolusRepository>(),
@@ -387,6 +391,29 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
 
     private static TandemRedateTable Table(TandemRedateReport report, string table) =>
         report.Tables.Single(t => t.Table == table);
+
+    [Theory]
+    [InlineData("redate-assignment", "tandem_basal_7-")]
+    [InlineData("another-assignment", "tandem_basal_1111111.7-")]
+    public async Task A_redate_finds_the_rows_stored_under_the_keys_the_pump_writes(string bareKeyOwner, string keyStart)
+    {
+        var state = new InMemoryConnectorStateStore();
+        state.Vendor[TandemPumpKey.BareKeyOwnerStateKey] = JsonValue.Create(bareKeyOwner)!;
+        await SyncAsync(new TandemSource(PumperJson, SetBackLog(withClockChange: false)), From, To, state: state);
+        (await RowsAsync("temp_basals")).Should().OnlyContain(b => b.LegacyId!.StartsWith(keyStart));
+        var publisher = new Mock<IConnectorPublisher>();
+        publisher.Setup(p => p.IsAvailable).Returns(true);
+        publisher.Setup(p => p.State).Returns(state);
+
+        var outcome = await RunRedateAsync(
+            new TandemRedateOptions(null, From, To, false), SetBackLog(withClockChange: false), publisher: publisher.Object);
+
+        outcome.Problem.Should().BeNull();
+        var basals = Table(outcome.Report!, "temp_basals");
+        basals.Mapped.Should().BeGreaterThan(0);
+        basals.Stored.Should().Be(basals.Mapped);
+        basals.NotStored.Should().Be(0);
+    }
 
     [Fact]
     public async Task A_sync_without_the_set_stores_the_hour_before_it_late_and_overlapping()
@@ -769,6 +796,64 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         Table(report, "pump_snapshots").Should().Match<TandemRedateTable>(t => t.Stored == 1 && t.Changed == 1 && t.Written == 1);
         (await RowsAsync("pump_snapshots")).Should().ContainSingle()
             .Which.Should().Match<StoredRow>(r => r.Id == snapshot.Id && r.LegacyId == withoutPump && r.At == Utc(10, 0));
+    }
+
+    [Fact]
+    public async Task A_snapshot_stored_under_the_bare_status_id_stays_when_the_re_date_follows_a_pump_that_does_not_own_it()
+    {
+        await SyncWithoutTheSetAsync();
+        var snapshot = (await RowsAsync("pump_snapshots")).Single();
+        var withoutPump = snapshot.LegacyId!.Replace("redate-assignment_", "", StringComparison.Ordinal);
+        await ExecuteAsync("UPDATE pump_snapshots SET legacy_id = @legacyId WHERE id = @id",
+            ("legacyId", withoutPump), ("id", snapshot.Id));
+        var state = new InMemoryConnectorStateStore();
+        state.Vendor[TandemPumpKey.BareKeyOwnerStateKey] = JsonValue.Create("another-assignment")!;
+        var publisher = new Mock<IConnectorPublisher>();
+        publisher.Setup(p => p.IsAvailable).Returns(true);
+        publisher.Setup(p => p.State).Returns(state);
+
+        var outcome = await RunRedateAsync(
+            new TandemRedateOptions(null, From, To, true), SetBackLog(withClockChange: true), publisher: publisher.Object);
+
+        outcome.Problem.Should().BeNull();
+        Table(outcome.Report!, "pump_snapshots").Changed.Should().Be(0);
+        (await RowsAsync("pump_snapshots")).Should().ContainSingle()
+            .Which.Should().Match<StoredRow>(r => r.Id == snapshot.Id && r.LegacyId == withoutPump && r.At == snapshot.At);
+    }
+
+    [Fact]
+    public async Task A_snapshot_stored_without_an_id_is_redated_for_the_pump_that_owns_the_bare_keys()
+    {
+        await SyncWithoutTheSetAsync();
+        var snapshot = (await RowsAsync("pump_snapshots")).Single();
+        await ExecuteAsync("UPDATE pump_snapshots SET legacy_id = NULL WHERE id = @id", ("id", snapshot.Id));
+
+        var report = await RedateAsync(apply: true);
+
+        Table(report, "pump_snapshots").Changed.Should().Be(1);
+        (await RowsAsync("pump_snapshots")).Should().ContainSingle()
+            .Which.Should().Match<StoredRow>(r => r.Id == snapshot.Id && r.LegacyId == null && r.At == Utc(10, 0));
+    }
+
+    [Fact]
+    public async Task A_snapshot_stored_without_an_id_stays_when_the_re_date_follows_a_pump_that_does_not_own_the_bare_keys()
+    {
+        await SyncWithoutTheSetAsync();
+        var snapshot = (await RowsAsync("pump_snapshots")).Single();
+        await ExecuteAsync("UPDATE pump_snapshots SET legacy_id = NULL WHERE id = @id", ("id", snapshot.Id));
+        var state = new InMemoryConnectorStateStore();
+        state.Vendor[TandemPumpKey.BareKeyOwnerStateKey] = JsonValue.Create("another-assignment")!;
+        var publisher = new Mock<IConnectorPublisher>();
+        publisher.Setup(p => p.IsAvailable).Returns(true);
+        publisher.Setup(p => p.State).Returns(state);
+
+        var outcome = await RunRedateAsync(
+            new TandemRedateOptions(null, From, To, true), SetBackLog(withClockChange: true), publisher: publisher.Object);
+
+        outcome.Problem.Should().BeNull();
+        Table(outcome.Report!, "pump_snapshots").Changed.Should().Be(0);
+        (await RowsAsync("pump_snapshots")).Should().ContainSingle()
+            .Which.Should().Match<StoredRow>(r => r.Id == snapshot.Id && r.LegacyId == null && r.At == snapshot.At);
     }
 
     [Fact]
