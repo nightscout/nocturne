@@ -497,6 +497,7 @@ internal sealed class AlertDeliveryService(
         delivery.DeliveredAt = timeProvider.GetUtcNow().UtcDateTime;
         delivery.PlatformMessageId = platformMessageId;
         delivery.PlatformThreadId = platformThreadId;
+        delivery.LastError = null;
         await db.SaveChangesAsync(ct);
     }
 
@@ -504,7 +505,7 @@ internal sealed class AlertDeliveryService(
     {
         await using var db = await contextFactory.CreateAsync(ct);
         var delivery = await db.AlertDeliveries.FirstOrDefaultAsync(d => d.Id == deliveryId, ct);
-        if (delivery is null) return;
+        if (delivery is null || delivery.Status != "pending") return;
 
         delivery.Status = "failed";
         delivery.RetryCount++;

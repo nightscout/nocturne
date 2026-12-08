@@ -204,6 +204,36 @@ public class AlertSweepJobRunTests
             $"Reading the alert channels of tenant {Tenant} failed; their level 0 channels are checked again next run");
     }
 
+    [Fact]
+    public async Task Chat_deliveries_pending_past_five_minutes_are_failed_with_the_settled_text()
+    {
+        await RunAsync(active: true);
+
+        _repository.Verify(r => r.FailUnreportedDeliveriesAsync(
+            It.Is<IReadOnlyCollection<ChannelType>>(types => types.Contains(ChannelType.DiscordDm)
+                && types.Contains(ChannelType.WhatsAppDm) && !types.Contains(ChannelType.Webhook)
+                && !types.Contains(ChannelType.InApp) && !types.Contains(ChannelType.HomeAssistant)),
+            Now.UtcDateTime - TimeSpan.FromMinutes(5),
+            "The chat bot did not report back within 5 minutes; the alert may not have been posted.",
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(0, false)]
+    public async Task Failing_chat_deliveries_is_logged_as_a_warning_only_when_some_were_failed(int failed, bool logged)
+    {
+        _repository
+            .Setup(r => r.FailUnreportedDeliveriesAsync(
+                It.IsAny<IReadOnlyCollection<ChannelType>>(), It.IsAny<DateTime>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(failed);
+        var log = new Nocturne.Tests.Shared.Logging.ListLogger<AlertSweepJob>();
+
+        await RunAsync(active: true, logger: log);
+
+        log.Warnings.Any(w => w.Contains($"Failed {failed} chat deliveries")).Should().Be(logged);
+    }
+
     private readonly Mock<IUnevaluableRuleNotice> _notice = new();
 
     private async Task<JobOutcome> RunAsync(

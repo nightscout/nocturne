@@ -525,6 +525,37 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         row.RetryCount.Should().Be(1);
     }
 
+    [Fact]
+    public async Task A_late_delivered_report_replaces_an_earlier_failure_and_stores_the_message_ids()
+    {
+        var deliveryId = await SeedWhatsAppDeliveryAsync("failed", null);
+
+        await CreateService().MarkDeliveredAsync(deliveryId, "wamid.9", "thread-9", CancellationToken.None);
+
+        await using var read = await _factory.CreateDbContextAsync();
+        var row = await read.AlertDeliveries.SingleAsync(d => d.Id == deliveryId);
+        (row.Status, row.PlatformMessageId, row.PlatformThreadId, row.LastError)
+            .Should().Be(("delivered", "wamid.9", "thread-9", null));
+        row.DeliveredAt.Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData("delivered", "delivered")]
+    [InlineData("failed", "failed")]
+    [InlineData("pending", "failed")]
+    public async Task A_failure_report_changes_only_a_pending_delivery(string before, string after)
+    {
+        var deliveryId = await SeedWhatsAppDeliveryAsync(before, null);
+
+        await CreateService().MarkFailedAsync(deliveryId, "the web app stopped", CancellationToken.None);
+
+        await using var read = await _factory.CreateDbContextAsync();
+        var row = await read.AlertDeliveries.SingleAsync(d => d.Id == deliveryId);
+        row.Status.Should().Be(after);
+        row.LastError.Should().Be(before == "pending" ? "the web app stopped" : before == "failed" ? "a failure" : null);
+        row.RetryCount.Should().Be(before == "pending" ? 1 : 0);
+    }
+
     private async Task<Guid> SeedWhatsAppDeliveryAsync(string status, string? platformMessageId)
     {
         var instanceId = await SeedInstanceAsync();

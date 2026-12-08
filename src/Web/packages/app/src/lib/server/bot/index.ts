@@ -12,6 +12,7 @@ import type { BotApiClient, AlertDispatchEvent } from "@nocturne/bot";
 import { createServerApiClient, getApiBaseUrl } from "#lib/server/api-client-factory.js";
 import { getHashedInstanceKey } from "#lib/server/instance-key.js";
 import { fetchDecryptedPlatformCredentials } from "./platform-credentials";
+import { trackDelivery } from "./in-flight-deliveries";
 import { botPostgresUrl } from "./state-url";
 
 type Bot = ReturnType<typeof createBot>;
@@ -144,20 +145,35 @@ function startHeartbeat(): void {
 }
 
 /**
- * Delivers an alert and never rejects, so a caller may leave it running after it has answered the
- * API. {@link AlertDeliveryHandler.deliver} records its own outcome; a failure before it (the bot
- * not started, the handler not built) is recorded here as the delivery failing.
+ * Delivers an alert and never rejects, so a caller may leave it running after
+ * it has answered the API. {@link AlertDeliveryHandler.deliver} records its own
+ * outcome; a failure before it (the bot not started, the handler not built) is
+ * recorded here as the delivery failing. The delivery is in flight until then,
+ * which is what `drainDeliveries` waits for when the web app stops.
  */
-export async function handleBotDispatch(event: AlertDispatchEvent, api: BotApiClient): Promise<void> {
-	try {
-		const bot = await getBot();
-		await new AlertDeliveryHandler(bot, api).deliver(event);
-	} catch (err) {
-		console.error(`[bot] alert delivery ${event.deliveryId} failed before it was sent:`, err);
-		try {
-			await api.alerts.markFailed(event.deliveryId, { error: errorMessage(err) });
-		} catch (reportErr) {
-			console.error(`[bot] could not record delivery ${event.deliveryId} as failed:`, reportErr);
-		}
-	}
+export function handleBotDispatch(
+  event: AlertDispatchEvent,
+  api: BotApiClient
+): Promise<void> {
+  return trackDelivery(event.deliveryId, api, async () => {
+    try {
+      const bot = await getBot();
+      await new AlertDeliveryHandler(bot, api).deliver(event);
+    } catch (err) {
+      console.error(
+        `[bot] alert delivery ${event.deliveryId} failed before it was sent:`,
+        err
+      );
+      try {
+        await api.alerts.markFailed(event.deliveryId, {
+          error: errorMessage(err),
+        });
+      } catch (reportErr) {
+        console.error(
+          `[bot] could not record delivery ${event.deliveryId} as failed:`,
+          reportErr
+        );
+      }
+    }
+  });
 }
