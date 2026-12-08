@@ -59806,209 +59806,209 @@ msgstr "Ningún canal del nivel 0 envía alertas. La primera se envía al siguie
 #: src/lib/navigation/report-navigation.svelte.ts
 #: src/routes/(authenticated)/reports/data-quality/+page.svelte
 msgid "Erroneous readings"
-msgstr ""
+msgstr "Lecturas erróneas"
 
 #: src/lib/navigation/report-navigation.svelte.ts
 msgid "Readings that the sensor marked as not reliable. Only some uploaders can send them."
-msgstr ""
+msgstr "Lecturas que el sensor ha marcado como no fiables. Solo algunas aplicaciones de envío de datos pueden enviarlas."
 
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
 msgid "Sensor error"
-msgstr ""
+msgstr "Error del sensor"
 
 #. 0: episode.source
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "No readings: sensor error from {0}"
-msgstr ""
+msgstr "Sin lecturas: error del sensor de {0}"
 
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "No readings: sensor error"
-msgstr ""
+msgstr "Sin lecturas: error del sensor"
 
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "Trio reported a sensor problem"
-msgstr ""
+msgstr "Trio notificó un problema del sensor"
 
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "No readings: Trio reported a sensor problem until the next reading"
-msgstr ""
+msgstr "Sin lecturas: Trio notificó un problema del sensor hasta la siguiente lectura"
 
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "No readings: Trio reported a sensor problem, with no reading after it yet"
-msgstr ""
+msgstr "Sin lecturas: Trio notificó un problema del sensor y todavía no hay lecturas posteriores"
 
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "Show chart"
-msgstr ""
+msgstr "Mostrar gráfica"
 
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "<0/> Episode"
-msgstr ""
+msgstr "<0/> Episodio"
 
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "<0/>Finger stick"
-msgstr ""
+msgstr "<0/>Glucemia capilar"
 
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "Invalid readings"
-msgstr ""
+msgstr "Lecturas no válidas"
 
 #. 0: bgLabel()
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "Values ({0})"
-msgstr ""
+msgstr "Valores ({0})"
 
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "Not counted"
-msgstr ""
+msgstr "No contabilizado"
 
 #. 0: episode.uncertainCount
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "· {0} uncertain"
-msgstr ""
+msgstr "· {0} de fiabilidad incierta"
 
 #: src/lib/components/reports/erroneous-readings/days.svelte.ts
 msgid "# invalid reading"
 msgid_plural "# invalid readings"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "# lectura no válida"
+msgstr[1] "# lecturas no válidas"
 
 #: src/lib/components/reports/erroneous-readings/days.svelte.ts
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "# on its own"
 msgid_plural "# on their own"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "# aislada"
+msgstr[1] "# aisladas"
 
 #. 0: reading
 #: src/lib/components/dashboard/glucose-chart/engine/point-inspection.svelte.ts
 msgid "Sensor error, {0}"
-msgstr ""
+msgstr "Error del sensor, {0}"
 
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "Error loading erroneous readings"
-msgstr ""
+msgstr "Error al cargar las lecturas erróneas"
 
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "Readings that the sensor marked as not reliable. Nocturne keeps these readings. It does not use them for time in range, averages, GMI, or alerts."
-msgstr ""
+msgstr "Lecturas que el sensor ha marcado como no fiables. Nocturne conserva estas lecturas, pero no las utiliza para calcular el tiempo en rango, las medias ni el GMI, ni para generar alertas."
 
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "Uncertain readings"
-msgstr ""
+msgstr "Lecturas de fiabilidad incierta"
 
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "Time not counted"
-msgstr ""
+msgstr "Tiempo no contabilizado"
 
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "The sensor did not mark a reading as not reliable in this period."
-msgstr ""
+msgstr "El sensor no ha marcado ninguna lectura como no fiable durante este periodo."
 
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "Trio did not report a sensor problem in this period. Your access does not include glucose readings."
-msgstr ""
+msgstr "Trio no ha notificado ningún problema del sensor durante este periodo. Tu acceso no incluye las lecturas de glucemia."
 
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "The uploader sends the state of the sensor with each reading. Only some uploaders can send this state. The sensor manufacturer's apps and the cloud connectors do not send it. An episode has at least two invalid readings close together. An uncertain reading still counts in your statistics."
-msgstr ""
+msgstr "La aplicación de envío de datos envía el estado del sensor con cada lectura. Solo algunas aplicaciones pueden enviar este estado. Las aplicaciones del fabricante del sensor y los conectores en la nube no lo envían. Un episodio incluye al menos dos lecturas no válidas próximas entre sí. Las lecturas de fiabilidad incierta sí se incluyen en tus estadísticas."
 
 #: src/lib/components/reports/custom/workspace/GivenChartAdvanced.svelte
 msgid "Choose a fact to show its goals."
-msgstr ""
+msgstr "Selecciona un dato para mostrar sus objetivos."
 
 #. 0: (gap.turnsOff ?? []) .map(therapyCalculationLabel) .join(", ")
 #: src/lib/setup-hub/TherapySettingGapList.svelte
 msgid "<0/> Not known without it: {0}."
-msgstr ""
+msgstr "<0/> Sin este ajuste no se puede determinar: {0}."
 
 #: src/lib/setup-hub/items.svelte.ts
 msgid "Therapy settings incomplete"
-msgstr ""
+msgstr "Configuración terapéutica incompleta"
 
 #: src/lib/setup-hub/items.svelte.ts
 msgid "Some of your therapy settings are not set, so Nocturne cannot calculate some values."
-msgstr ""
+msgstr "Faltan algunos ajustes de tu tratamiento, por lo que Nocturne no puede calcular determinados valores."
 
 #. 0: voice.name
 #: src/lib/setup-hub/items.svelte.ts
 msgid "Some of {0}'s therapy settings are not set, so Nocturne cannot calculate some values."
-msgstr ""
+msgstr "Faltan algunos ajustes del tratamiento de {0}, por lo que Nocturne no puede calcular determinados valores."
 
 #: src/lib/setup-hub/items.svelte.ts
 msgid "Some therapy settings are not set, so Nocturne cannot calculate some values."
-msgstr ""
+msgstr "Faltan algunos ajustes del tratamiento, por lo que Nocturne no puede calcular determinados valores."
 
 #: src/routes/(unauthenticated)/setup/(guided)/[item]/+page.svelte
 msgid "Nocturne cannot calculate some values because these settings are missing. Set each one on the page it links to. This item goes away when no setting is missing."
-msgstr ""
+msgstr "Nocturne no puede calcular determinados valores porque faltan estos ajustes. Configura cada uno en la página correspondiente. Este aviso desaparecerá cuando estén todos configurados."
 
 #: src/routes/(unauthenticated)/setup/(guided)/[item]/+page.svelte
 msgid "No therapy setting is missing."
-msgstr ""
+msgstr "Todos los ajustes del tratamiento están configurados."
 
 #. 0: tddPercent.toFixed(0)
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 msgid "{0}% of total insulin"
-msgstr ""
+msgstr "{0}% de la insulina total"
 
 #. 0: Number(units.toFixed(1))
 #: src/lib/components/alerts/leafValueText.svelte.ts
 msgid "≤ {0} U (estimate)"
-msgstr ""
+msgstr "≤ {0} U (estimación)"
 
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 msgid "Clear address"
-msgstr ""
+msgstr "Borrar dirección"
 
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 msgid "Nocturne cannot read the stored address."
-msgstr ""
+msgstr "Nocturne no puede leer la dirección guardada."
 
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 msgid "Nocturne cannot read the stored address. Enter it again or clear it."
-msgstr ""
+msgstr "Nocturne no puede leer la dirección guardada. Introdúcela de nuevo o bórrala."
 
 #: src/lib/components/treatments/edit-dialog/inferred-device-event-text.svelte.ts
 msgid "Estimated from the reservoir level. The time is approximate."
-msgstr ""
+msgstr "Estimado a partir del nivel del reservorio. La hora es aproximada."
 
 #: src/lib/components/treatments/edit-dialog/inferred-device-event-text.svelte.ts
 msgid "Estimated from the battery level. The time is approximate."
-msgstr ""
+msgstr "Estimado a partir del nivel de la pila. La hora es aproximada."
 
 #: src/lib/components/patient/CarbAbsorptionRateCard.svelte
 msgid "We could not save the carbs absorbed per hour."
-msgstr ""
+msgstr "No se ha podido guardar la cantidad de hidratos absorbidos por hora."
 
 #: src/lib/components/patient/CarbAbsorptionRateCard.svelte
 #: src/lib/components/patient/CarbAbsorptionRateCard.svelte
 #: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
 msgid "Carbs absorbed per hour"
-msgstr ""
+msgstr "Hidratos absorbidos por hora"
 
 #: src/lib/components/patient/CarbAbsorptionRateCard.svelte
 msgid "Carbs on board uses this when the therapy profile does not set it."
-msgstr ""
+msgstr "El cálculo de los hidratos activos utiliza este valor cuando no está definido en el perfil de tratamiento."
 
 #: src/lib/components/patient/CarbAbsorptionRateCard.svelte
 #: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
 msgid "g/hr"
-msgstr ""
+msgstr "g/h"
 
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "Set the carbs absorbed per hour"
-msgstr ""
+msgstr "Configurar los hidratos absorbidos por hora"
 
 #~ msgid "Anything left out stays unset. Insulin on board, carbs on board and the forecast show as not known until it is set."
 #~ msgstr ""
 
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 msgid "No insulin sensitivity was set"
-msgstr ""
+msgstr "No se había configurado la sensibilidad a la insulina"
 
 #: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
 msgid "Anything left out stays unset. Insulin on board and carbs on board show as not known until the settings they need are set. With no insulin sensitivity, there is no forecast, and Nocturne does not look for compression lows at times with insulin on board."
-msgstr ""
+msgstr "Los ajustes que dejes en blanco quedarán sin configurar. La insulina activa y los hidratos activos se mostrarán como desconocidos hasta que se configuren los ajustes necesarios. Sin sensibilidad a la insulina, no habrá previsión de glucemia y Nocturne no buscará falsas bajadas por compresión cuando haya insulina activa."
