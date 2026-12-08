@@ -12,7 +12,8 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// <param name="Conflicts">The requested ids left deleted for a key clash.</param>
 /// <param name="Copies">
 /// The other copies in their duplicate groups restored with them that the caller's history clamp shows
-/// it. A copy the clamp hides is restored too, and left out.
+/// it. A copy the clamp hides is restored too, and left out. An inferred sensor start that detection
+/// turned off hides is held here, so a reader-facing use reads them back through the filtered set.
 /// </param>
 /// <param name="Promoted">
 /// The live rows made their group's primary because its primary stayed deleted. One may be a row the
@@ -241,7 +242,7 @@ public static class SoftDeleteRestoreExtensions
 
         var mateIds = mateLinks.Select(l => l.RecordId).Distinct().ToArray();
         var groupsOf = mateLinks.ToLookup(l => l.RecordId, l => l.CanonicalId);
-        var deletedMates = await ctx.DeletedRows<TEntity>()
+        var deletedMates = await DuplicateGroupPrimaries.GroupCopies(ctx.DeletedRows<TEntity>())
             .Where(e => mateIds.Contains(EF.Property<Guid>(e, IdProperty)))
             .ToListAsync(ct);
         var hiddenMates = await DuplicateGroupPrimaries.HiddenRowsAsync(

@@ -4,8 +4,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Glucose;
-using Nocturne.API.Services.Profiles;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -862,10 +862,7 @@ public class CompressionLowDetectionServiceTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         var context = new NocturneDbContext(options) { TenantId = TenantId };
-        var settingsService = new UISettingsService(
-            context.AsFactory(),
-            NullLogger<UISettingsService>.Instance
-        );
+        var settingsService = UISettingsServices.New(context.AsFactory());
         await context.DisposeAsync();
 
         var tenantAccessor = SettableTenantAccessor.Resolved(TenantId);

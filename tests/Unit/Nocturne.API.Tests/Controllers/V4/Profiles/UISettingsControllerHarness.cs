@@ -8,8 +8,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V4.Profiles;
+using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Profiles;
+using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
@@ -34,13 +36,11 @@ internal static class UISettingsControllerHarness
 
     internal static UISettingsController NewController(
         NocturneDbContext dbContext,
-        bool demoMode = false
+        bool demoMode = false,
+        ISensorSessionInferenceRunner? sensorSessions = null
     )
     {
-        return NewController(
-            new UISettingsService(dbContext.AsFactory(), NullLogger<UISettingsService>.Instance),
-            demoMode
-        );
+        return NewController(UISettingsServices.New(dbContext.AsFactory(), sensorSessions), demoMode);
     }
 
     /// <summary>

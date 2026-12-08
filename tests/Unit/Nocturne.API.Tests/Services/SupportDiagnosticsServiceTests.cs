@@ -5,6 +5,7 @@ using Moq;
 using Nocturne.API.Services;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Profiles;
+using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -32,7 +33,7 @@ public class SupportDiagnosticsServiceTests
             .ReturnsAsync([]);
 
         var broken = NewContext();
-        var uiSettings = new UISettingsService(broken.AsFactory(), NullLogger<UISettingsService>.Instance);
+        var uiSettings = UISettingsServices.New(broken.AsFactory());
         await broken.DisposeAsync();
 
         var sut = new SupportDiagnosticsService(

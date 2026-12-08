@@ -248,8 +248,8 @@ public interface ISensorGlucoseRepository
 
     /// <summary>
     /// Every live reading attributed to <paramref name="patientDeviceId"/> in [<paramref name="from"/>,
-    /// <paramref name="to"/>], oldest first, carrying only <see cref="V4RecordBase.Timestamp"/> and
-    /// <see cref="V4RecordBase.UtcOffset"/>. Unlike the other reads it includes the copies
+    /// <paramref name="to"/>], oldest first, carrying only <see cref="V4RecordBase.Timestamp"/>,
+    /// <see cref="V4RecordBase.UtcOffset"/> and <see cref="V4RecordBase.DataSource"/>. Unlike the other reads it includes the copies
     /// deduplication hides behind another source's primary: the attributed copy of a reading need not
     /// be the one that is shown, and the device's own series must not lose it.
     /// </summary>

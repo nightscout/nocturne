@@ -88,6 +88,7 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("uploader_snapshots", "has_uploader_block", "boolean NOT NULL DEFAULT true"),
         ("device_events", "is_inferred", "boolean NOT NULL DEFAULT false"),
         ("device_events", "latest_possible_mills", "bigint"),
+        ("device_events", "inference_hidden", "boolean NOT NULL DEFAULT false"),
     ];
 
     /// <summary>

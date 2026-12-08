@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Tests.Shared.Infrastructure;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -6,7 +7,6 @@ using Nocturne.API.Services.BackgroundServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Nocturne.API.Services.Glucose;
-using Nocturne.API.Services.Profiles;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Identity;
@@ -96,7 +96,7 @@ public class CompressionLowServiceTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         var context = new NocturneDbContext(options) { TenantId = TenantId };
-        var uiSettings = new UISettingsService(context.AsFactory(), NullLogger<UISettingsService>.Instance);
+        var uiSettings = UISettingsServices.New(context.AsFactory());
         await context.DisposeAsync();
 
         var sut = new CompressionLowService(

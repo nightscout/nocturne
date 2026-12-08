@@ -12,6 +12,7 @@
 	import { Select, SelectContent, SelectItem, SelectTrigger } from '#lib/components/ui/select/index.js';
 	import Moon from '@lucide/svelte/icons/moon';
 	import Activity from '@lucide/svelte/icons/activity';
+	import Radio from '@lucide/svelte/icons/radio';
 	import AlertCircle from '@lucide/svelte/icons/circle-alert';
 	import SettingsPageSkeleton from '#lib/components/settings/SettingsPageSkeleton.svelte';
 	import DataMaintenanceCard from '#lib/components/settings/DataMaintenanceCard.svelte';
@@ -26,6 +27,7 @@
 	const bedtimeHour = $derived(dataQuality?.sleepSchedule?.bedtimeHour ?? 23);
 	const wakeTimeHour = $derived(dataQuality?.sleepSchedule?.wakeTimeHour ?? 7);
 	const detectionEnabled = $derived(dataQuality?.compressionLowDetection?.enabled ?? true);
+	const sensorChangeDetectionEnabled = $derived(dataQuality?.sensorChangeDetection?.enabled ?? true);
 
 	// Hour options for bedtime (evening hours)
 	const bedtimeHours = [
@@ -159,13 +161,14 @@
 			<CardContent class="space-y-6">
 				<div class="flex items-center justify-between">
 					<div class="space-y-0.5">
-						<Label>Enable automatic detection</Label>
+						<Label for="compression-low-detection">Enable automatic detection</Label>
 						<p class="text-sm text-muted-foreground">
 							Nocturne will analyze your overnight data and notify you when potential compression
 							lows are detected
 						</p>
 					</div>
 					<Switch
+						id="compression-low-detection"
 						checked={detectionEnabled}
 						onCheckedChange={(checked: boolean) =>
 							save({ compressionLowDetection: { enabled: checked } })}
@@ -177,6 +180,45 @@
 						Compression lows are falsely low CGM readings caused by sleeping on your sensor. When
 						Nocturne detects them, it notifies you to review and confirm them. Reviewing keeps a
 						record for you. It does not remove the readings from your reports or statistics.
+					</p>
+				</div>
+			</CardContent>
+		</Card>
+
+		<!-- Sensor Change Detection -->
+		<Card>
+			<CardHeader>
+				<CardTitle class="flex items-center gap-2">
+					<Radio class="h-5 w-5" />
+					Sensor change detection
+				</CardTitle>
+				<CardDescription>
+					Sensor starts that Nocturne adds on its own
+				</CardDescription>
+			</CardHeader>
+			<CardContent class="space-y-6">
+				<div class="flex items-center justify-between">
+					<div class="space-y-0.5">
+						<Label for="sensor-change-detection">Find sensor changes from gaps</Label>
+						<p class="text-sm text-muted-foreground">
+							Nocturne adds a sensor start when your readings stop for about as long as the sensor
+							takes to warm up. It also adds one when your readings stop for longer and a report in
+							the gap says a sensor is warming up. It adds none if you or an app recorded a
+							sensor change in the last 30 days.
+						</p>
+					</div>
+					<Switch
+						id="sensor-change-detection"
+						checked={sensorChangeDetectionEnabled}
+						onCheckedChange={(checked: boolean) =>
+							save({ sensorChangeDetection: { enabled: checked } })}
+					/>
+				</div>
+
+				<div class="rounded-lg border border-muted bg-muted/50 p-4">
+					<p class="text-sm text-muted-foreground">
+						When you turn this off, the sensor starts that Nocturne added are hidden. They are not
+						deleted. Turn it on again to show them.
 					</p>
 				</div>
 			</CardContent>
