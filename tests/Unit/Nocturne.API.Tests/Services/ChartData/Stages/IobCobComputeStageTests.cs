@@ -284,7 +284,7 @@ public class IobCobComputeStageTests
             therapySettings.Object, sensitivity.Object, basalRate.Object, apsRepo.Object, pumpRepo.Object,
             MockStateSpans.Empty().Object);
         var realCob = new CobCalculator(
-            NullLogger<CobCalculator>.Instance, realIob, sensitivity.Object, carbRatio.Object,
+            realIob, sensitivity.Object, carbRatio.Object,
             therapySettings.Object, apsRepo.Object);
 
         // A snapshot with real schedules so the calculators produce non-trivial output.

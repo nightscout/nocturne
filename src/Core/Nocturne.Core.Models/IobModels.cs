@@ -12,8 +12,8 @@ public class IobContribution
     /// <summary>Insulin-on-board contribution (units).</summary>
     public double IobContrib { get; set; }
 
-    /// <summary>Insulin activity contribution (units/hr).</summary>
-    public double ActivityContrib { get; set; }
+    /// <summary>Insulin activity contribution (units/hr); null when no insulin sensitivity is set.</summary>
+    public double? ActivityContrib { get; set; }
 }
 
 /// <summary>
@@ -34,7 +34,10 @@ public class IobResult
     /// </remarks>
     public double? Iob { get; set; }
 
-    /// <summary>Insulin activity of the bolus and net basal insulin (units/hr); null while <see cref="Iob"/> is unknown.</summary>
+    /// <summary>
+    /// Insulin activity of the bolus and net basal insulin, scaled by insulin sensitivity; null while
+    /// <see cref="Iob"/> is unknown or no insulin sensitivity is set.
+    /// </summary>
     public double? Activity { get; set; }
 
     /// <summary>Most recent <see cref="Bolus"/>.</summary>

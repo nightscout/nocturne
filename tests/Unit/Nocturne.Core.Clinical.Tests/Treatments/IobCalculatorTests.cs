@@ -35,7 +35,7 @@ public class IobCalculatorTests
 
         var sensitivityResolver = new Mock<ISensitivityResolver>();
         sensitivityResolver
-            .Setup(s => s.GetSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DefaultSensitivity);
 
         _basalSegments = MockBasalSegments.Flat(DefaultBasalRate);
@@ -166,7 +166,7 @@ public class IobCalculatorTests
         var viaSnapshot = _calculator.CalcBolus(bolus, MatchingSnapshot(), now);
 
         Assert.Equal(viaAsync.IobContrib, viaSnapshot.IobContrib, 9);
-        Assert.Equal(viaAsync.ActivityContrib, viaSnapshot.ActivityContrib, 9);
+        Assert.Equal(viaAsync.ActivityContrib!.Value, viaSnapshot.ActivityContrib!.Value, 9);
 
         // And it must not touch the async resolvers.
         _basalSegments.Verify(b => b.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -702,7 +702,7 @@ public class IobCalculatorTests
             .ReturnsAsync(DefaultDIA);
         var sensitivity = new Mock<ISensitivityResolver>();
         sensitivity
-            .Setup(s => s.GetSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DefaultSensitivity);
         var noSchedule = MockBasalSegments.None();
         var calculator = new IobCalculator(
@@ -739,7 +739,7 @@ public class IobCalculatorTests
         Assert.Equal(0.154, temp.BasalIob);
         Assert.Equal(0.070370, temp.Activity!.Value, 6);
         Assert.Equal(Math.Round(bolus.IobContrib, 3), temp.BasalIob);
-        Assert.Equal(bolus.ActivityContrib, temp.Activity!.Value, 12);
+        Assert.Equal(bolus.ActivityContrib!.Value, temp.Activity!.Value, 12);
     }
 
     [Fact]
@@ -964,7 +964,7 @@ public class IobCalculatorTests
         var bolus = BolusWithPeak(peak, dia);
         var end = Math.Max(dia, 5) * 60;
         var steepest = Enumerable.Range(0, (int)end * 10)
-            .Max(tenths => MinutesAfter(bolus, tenths / 10.0).ActivityContrib) / DefaultSensitivity;
+            .Max(tenths => MinutesAfter(bolus, tenths / 10.0).ActivityContrib!.Value) / DefaultSensitivity;
 
         Assert.Equal(1.0, MinutesAfter(bolus, 0).IobContrib, 9);
         for (var minute = 0; minute < end + 30; minute++)
@@ -986,7 +986,7 @@ public class IobCalculatorTests
         foreach (var minute in new[] { 10.0, 45, 90, 180, 280 })
         {
             var slope = MinutesAfter(bolus, minute - 0.5).IobContrib - MinutesAfter(bolus, minute + 0.5).IobContrib;
-            var activity = MinutesAfter(bolus, minute).ActivityContrib;
+            var activity = MinutesAfter(bolus, minute).ActivityContrib!.Value;
 
             Assert.Equal(slope * DefaultSensitivity, activity, activity * 1e-3);
         }
@@ -1065,7 +1065,7 @@ public class IobCalculatorTests
                  })
         {
             Assert.Equal(0.922216, result.IobContrib, 12);
-            Assert.Equal(95.0 * 30 / 6750, result.ActivityContrib, 12);
+            Assert.Equal(95.0 * 30 / 6750, result.ActivityContrib!.Value, 12);
         }
     }
 
@@ -1106,9 +1106,60 @@ public class IobCalculatorTests
 
     #endregion
 
+    #region No sensitivity
+
+    [Fact]
+    public async Task NoSensitivity_IobStaysKnown_AndActivityIsUnknown_AsyncPath()
+    {
+        List<Bolus> boluses = [BolusAt(Now - 60 * Minute, 2.0)];
+        List<TempBasal> temps = [Temp(Now - 30 * Minute, Now, rate: 2.0)];
+
+        var known = await CalculatorWithDia(DefaultDIA).CalculateTotalAsync(boluses, temps, PumpSuspensions.None, Now);
+        var noSensitivity = await CalculatorWithDia(DefaultDIA, sensitivityValue: null)
+            .CalculateTotalAsync(boluses, temps, PumpSuspensions.None, Now);
+
+        Assert.NotNull(known.Activity);
+        Assert.Equal(known.Iob, noSensitivity.Iob);
+        Assert.Equal(known.BolusIob, noSensitivity.BolusIob);
+        Assert.Equal(known.BasalIob, noSensitivity.BasalIob);
+        Assert.Null(noSensitivity.Activity);
+    }
+
+    [Fact]
+    public void NoSensitivity_IobStaysKnown_AndActivityIsUnknown_SnapshotPath()
+    {
+        List<Bolus> boluses = [BolusAt(Now - 60 * Minute, 2.0)];
+        List<TempBasal> temps = [Temp(Now - 30 * Minute, Now, rate: 2.0)];
+        var noSensitivity = new TherapySnapshot(
+            DefaultDIA, 30.0, null, null, 0, sensitivityEntries: null, carbRatioEntries: null);
+
+        var known = _calculator.FromBoluses(boluses, MatchingSnapshot(), Now);
+        var bolus = _calculator.FromBoluses(boluses, noSensitivity, Now);
+        var basal = _calculator.FromTempBasals(temps, noSensitivity, (_, _) => DefaultBasalRate, Now, Now);
+
+        Assert.NotNull(known.Activity);
+        Assert.Equal(known.Iob, bolus.Iob);
+        Assert.Null(bolus.Activity);
+        Assert.NotNull(basal.BasalIob);
+        Assert.Null(basal.Activity);
+    }
+
+    [Fact]
+    public async Task NoSensitivity_NoInsulin_IsAKnownZeroActivity()
+    {
+        var result = await CalculatorWithDia(DefaultDIA, sensitivityValue: null)
+            .CalculateTotalAsync([], null, PumpSuspensions.None, Now);
+
+        Assert.Equal(0.0, result.Iob);
+        Assert.Equal(0.0, result.Activity);
+    }
+
+    #endregion
+
     #region No insulin action time
 
-    private IobCalculator CalculatorWithDia(double? dia, Mock<IBasalSegmentService>? basal = null)
+    private IobCalculator CalculatorWithDia(
+        double? dia, Mock<IBasalSegmentService>? basal = null, double? sensitivityValue = DefaultSensitivity)
     {
         var therapySettings = new Mock<ITherapySettingsResolver>();
         therapySettings
@@ -1116,8 +1167,8 @@ public class IobCalculatorTests
             .ReturnsAsync(dia);
         var sensitivity = new Mock<ISensitivityResolver>();
         sensitivity
-            .Setup(s => s.GetSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(DefaultSensitivity);
+            .Setup(s => s.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(sensitivityValue);
         return new IobCalculator(
             therapySettings.Object,
             sensitivity.Object,
@@ -1306,7 +1357,7 @@ public class IobCalculatorTests
         var therapySettings = new Mock<ITherapySettingsResolver>();
         var sensitivity = new Mock<ISensitivityResolver>();
         sensitivity
-            .Setup(s => s.GetSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DefaultSensitivity);
         var calculator = new IobCalculator(
             therapySettings.Object,

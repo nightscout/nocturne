@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -27,11 +26,9 @@ public class CobCalculatorTests
 
     public CobCalculatorTests()
     {
-        var logger = new Mock<ILogger<CobCalculator>>();
-
         var sensitivityResolver = new Mock<ISensitivityResolver>();
         sensitivityResolver
-            .Setup(s => s.GetSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DefaultSensitivity);
 
         var carbRatioResolver = new Mock<ICarbRatioResolver>();
@@ -75,7 +72,6 @@ public class CobCalculatorTests
         );
 
         _calculator = new CobCalculator(
-            logger.Object,
             iobCalculator,
             sensitivityResolver.Object,
             carbRatioResolver.Object,
@@ -189,7 +185,6 @@ public class CobCalculatorTests
             Mock.Of<IPumpSnapshotRepository>(MockBehavior.Strict),
             Mock.Of<IStateSpanRepository>(MockBehavior.Strict));
         var calculator = new CobCalculator(
-            Mock.Of<ILogger<CobCalculator>>(),
             iobCalculator,
             sensitivityResolver.Object,
             carbRatioResolver.Object,
@@ -218,7 +213,6 @@ public class CobCalculatorTests
             Mock.Of<IPumpSnapshotRepository>(MockBehavior.Strict),
             Mock.Of<IStateSpanRepository>(MockBehavior.Strict));
         var calculator = new CobCalculator(
-            Mock.Of<ILogger<CobCalculator>>(),
             iobCalculator,
             sensitivityResolver.Object,
             carbRatioResolver.Object,
@@ -277,11 +271,10 @@ public class CobCalculatorTests
                     It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(),
                     It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((List<Bolus> _, List<TempBasal>? _, PumpSuspensions _, long t, long? _, bool _, CancellationToken _) =>
-                    new IobResult { Iob = 0, Activity = activityAt(t) });
+                    new IobResult { Iob = 0, Activity = activityAt(t), ReportedByDevice = activityAt(t) is null });
             return new CobCalculator(
-                Mock.Of<ILogger<CobCalculator>>(),
                 iob.Object,
-                Mock.Of<ISensitivityResolver>(r => r.GetSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()) == Task.FromResult(DefaultSensitivity)),
+                Mock.Of<ISensitivityResolver>(r => r.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()) == Task.FromResult<double?>(DefaultSensitivity)),
                 Mock.Of<ICarbRatioResolver>(r => r.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()) == Task.FromResult<double?>(CarbRatio)),
                 Mock.Of<ITherapySettingsResolver>(r => r.GetCarbAbsorptionRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()) == Task.FromResult<double?>(CarbAbsorptionRate)),
                 Mock.Of<IApsSnapshotRepository>());
@@ -492,12 +485,13 @@ public class CobCalculatorTests
         CalculatorAcrossTime(dia, _ => carbRatio, _ => carbAbsorptionRate);
 
     private static CobCalculator CalculatorAcrossTime(
-        double? dia, Func<long, double?> carbRatioAt, Func<long, double?> carbAbsorptionRateAt)
+        double? dia, Func<long, double?> carbRatioAt, Func<long, double?> carbAbsorptionRateAt,
+        double? sensitivityValue = DefaultSensitivity)
     {
         var sensitivity = new Mock<ISensitivityResolver>();
         sensitivity
-            .Setup(s => s.GetSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(DefaultSensitivity);
+            .Setup(s => s.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(sensitivityValue);
         var carbRatios = new Mock<ICarbRatioResolver>();
         carbRatios
             .Setup(c => c.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
@@ -522,7 +516,7 @@ public class CobCalculatorTests
             therapySettings.Object, sensitivity.Object, MockBasalSegments.Flat(DefaultBasalRate).Object,
             aps.Object, pump.Object, MockStateSpans.Empty().Object);
         return new CobCalculator(
-            new Mock<ILogger<CobCalculator>>().Object, iob, sensitivity.Object, carbRatios.Object, therapySettings.Object, aps.Object);
+            iob, sensitivity.Object, carbRatios.Object, therapySettings.Object, aps.Object);
     }
 
     private static TherapySnapshot SnapshotWithoutDia() => new(
@@ -700,6 +694,186 @@ public class CobCalculatorTests
 
         Assert.NotNull(result);
         Assert.Equal(0, result!.Cob);
+    }
+
+    #endregion
+
+    #region No sensitivity
+
+    private static TherapySnapshot SnapshotWithSensitivity(bool set) => new(
+        dia: DefaultDIA,
+        carbsPerHour: CarbAbsorptionRate,
+        timezone: null,
+        ccpPercentage: null,
+        ccpTimeshiftMs: 0,
+        sensitivityEntries: set ? [new ScheduleEntry { TimeAsSeconds = 0, Value = DefaultSensitivity }] : null,
+        carbRatioEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = CarbRatio }]);
+
+    private static readonly List<Bolus> BolusActingOnTheCarbs = [BolusAt(Now - 60 * Minute, 3.0)];
+
+    [Fact]
+    public async Task NoSensitivity_SkipsTheCarbDelay_AndCobStaysKnown_AsyncPath()
+    {
+        var reported = new List<IReadOnlyList<MissingTherapySetting>>();
+        var carbs = CarbsAt(Now - 45 * Minute, 50);
+
+        var delayed = await CalculatorWithDia(DefaultDIA)
+            .FromCarbIntakesAsync(carbs, BolusActingOnTheCarbs, null, PumpSuspensions.None, Now);
+        var withoutDelay = await CalculatorWithDia(DefaultDIA)
+            .FromCarbIntakesAsync(carbs, [], null, PumpSuspensions.None, Now);
+        var noSensitivity = await CalculatorAcrossTime(DefaultDIA, _ => CarbRatio, _ => CarbAbsorptionRate, sensitivityValue: null)
+            .FromCarbIntakesAsync(carbs, BolusActingOnTheCarbs, null, PumpSuspensions.None, Now, reported.Add);
+
+        Assert.True(delayed!.DecayedBy > withoutDelay!.DecayedBy, "sanity: a known sensitivity delays the carbs");
+        Assert.NotNull(noSensitivity);
+        Assert.Equal(withoutDelay.DecayedBy, noSensitivity.DecayedBy);
+        Assert.Equal(withoutDelay.Cob, noSensitivity.Cob, 9);
+        Assert.Null(noSensitivity.RawCarbImpact);
+        Assert.Empty(reported);
+    }
+
+    [Fact]
+    public void NoSensitivity_SkipsTheCarbDelay_AndCobStaysKnown_SnapshotPath()
+    {
+        var reported = new List<IReadOnlyList<MissingTherapySetting>>();
+        var carbs = CarbsAt(Now - 45 * Minute, 50);
+
+        var delayed = _calculator.FromCarbIntakes(
+            carbs, BolusActingOnTheCarbs, null, SnapshotWithSensitivity(true), (_, _) => DefaultBasalRate, Now);
+        var withoutDelay = _calculator.FromCarbIntakes(
+            carbs, [], null, SnapshotWithSensitivity(true), (_, _) => DefaultBasalRate, Now);
+        var noSensitivity = _calculator.FromCarbIntakes(
+            carbs, BolusActingOnTheCarbs, null, SnapshotWithSensitivity(false), (_, _) => DefaultBasalRate, Now, reported.Add);
+
+        Assert.True(delayed!.DecayedBy > withoutDelay!.DecayedBy, "sanity: a known sensitivity delays the carbs");
+        Assert.NotNull(noSensitivity);
+        Assert.Equal(withoutDelay.DecayedBy, noSensitivity.DecayedBy);
+        Assert.Equal(withoutDelay.Cob, noSensitivity.Cob, 9);
+        Assert.Null(noSensitivity.RawCarbImpact);
+        Assert.Empty(reported);
+    }
+
+    [Fact]
+    public async Task NoSensitivityAndNoDia_WithCarbsAndABolus_CobIsKnownWithNoDelay_AsyncPath()
+    {
+        var reported = new List<IReadOnlyList<MissingTherapySetting>>();
+        var carbs = CarbsAt(Now - 30 * Minute, 40);
+
+        var withoutDelay = await CalculatorWithDia(DefaultDIA).FromCarbIntakesAsync(carbs, [], null, PumpSuspensions.None, Now);
+        var result = await CalculatorAcrossTime(null, _ => CarbRatio, _ => CarbAbsorptionRate, sensitivityValue: null)
+            .FromCarbIntakesAsync(carbs, UncurvedBolus, null, PumpSuspensions.None, Now, reported.Add);
+
+        Assert.NotNull(result);
+        Assert.Equal(withoutDelay!.DecayedBy, result.DecayedBy);
+        Assert.Empty(reported);
+    }
+
+    [Fact]
+    public void NoSensitivityAndNoDia_WithCarbsAndABolus_CobIsKnownWithNoDelay_SnapshotPath()
+    {
+        var reported = new List<IReadOnlyList<MissingTherapySetting>>();
+        var carbs = CarbsAt(Now - 30 * Minute, 40);
+        var snapshot = new TherapySnapshot(
+            null, CarbAbsorptionRate, null, null, 0, sensitivityEntries: null,
+            carbRatioEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = CarbRatio }]);
+
+        var withoutDelay = _calculator.FromCarbIntakes(
+            carbs, [], null, SnapshotWithSensitivity(true), (_, _) => DefaultBasalRate, Now);
+        var result = _calculator.FromCarbIntakes(
+            carbs, UncurvedBolus, null, snapshot, (_, _) => DefaultBasalRate, Now, reported.Add);
+
+        Assert.NotNull(result);
+        Assert.Equal(withoutDelay!.DecayedBy, result.DecayedBy);
+        Assert.Empty(reported);
+    }
+
+    [Fact]
+    public async Task NoSensitivityNoDiaNoRate_WithCarbsAndABolus_ListsOnlyTheRate_AsyncPath()
+    {
+        var reported = new List<IReadOnlyList<MissingTherapySetting>>();
+
+        var result = await CalculatorAcrossTime(null, _ => CarbRatio, _ => null, sensitivityValue: null)
+            .FromCarbIntakesAsync(CarbsAt(Now - 30 * Minute, 40), UncurvedBolus, null, PumpSuspensions.None, Now, reported.Add);
+
+        Assert.Null(result);
+        Assert.Equal([MissingTherapySetting.AbsorptionRate], Assert.Single(reported));
+    }
+
+    [Fact]
+    public void NoSensitivityNoDiaNoRate_WithCarbsAndABolus_ListsOnlyTheRate_SnapshotPath()
+    {
+        var reported = new List<IReadOnlyList<MissingTherapySetting>>();
+        var snapshot = new TherapySnapshot(
+            null, null, null, null, 0, sensitivityEntries: null,
+            carbRatioEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = CarbRatio }]);
+
+        var result = _calculator.FromCarbIntakes(
+            CarbsAt(Now - 30 * Minute, 40), UncurvedBolus, null, snapshot, (_, _) => DefaultBasalRate, Now, reported.Add);
+
+        Assert.Null(result);
+        Assert.Equal([MissingTherapySetting.AbsorptionRate], Assert.Single(reported));
+    }
+
+    [Fact]
+    public async Task SensitivityKnownAtTheCarbButNotLater_SkipsTheDelay_AndCobStaysKnown_AsyncPath()
+    {
+        var carbs = CarbsAt(Now - 45 * Minute, 50);
+        CobCalculator WithActivity(Func<long, IobResult> total)
+        {
+            var iob = new Mock<IIobCalculator>();
+            iob.Setup(i => i.CalculateTotalAsync(
+                    It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(),
+                    It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((List<Bolus> _, List<TempBasal>? _, PumpSuspensions _, long t, long? _, bool _, CancellationToken _) => total(t));
+            return new CobCalculator(
+                iob.Object,
+                Mock.Of<ISensitivityResolver>(r => r.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()) == Task.FromResult<double?>(DefaultSensitivity)),
+                Mock.Of<ICarbRatioResolver>(r => r.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()) == Task.FromResult<double?>(CarbRatio)),
+                Mock.Of<ITherapySettingsResolver>(r => r.GetCarbAbsorptionRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()) == Task.FromResult<double?>(CarbAbsorptionRate)),
+                Mock.Of<IApsSnapshotRepository>());
+        }
+
+        var delayed = await WithActivity(_ => new IobResult { Iob = 0, Activity = 1.0 })
+            .FromCarbIntakesAsync(carbs, null, null, PumpSuspensions.None, Now);
+        var noDelay = await WithActivity(_ => new IobResult { Iob = 0, Activity = 0.0 })
+            .FromCarbIntakesAsync(carbs, null, null, PumpSuspensions.None, Now);
+        var reported = new List<IReadOnlyList<MissingTherapySetting>>();
+        var unknownLater = await WithActivity(t => new IobResult { Iob = 0, Activity = t > Now ? null : 1.0 })
+            .FromCarbIntakesAsync(carbs, null, null, PumpSuspensions.None, Now, reported.Add);
+
+        Assert.True(delayed!.DecayedBy > noDelay!.DecayedBy, "sanity: a known activity delays the carbs");
+        Assert.NotNull(unknownLater);
+        Assert.Equal(noDelay.DecayedBy, unknownLater.DecayedBy);
+        Assert.Empty(reported);
+    }
+
+    [Fact]
+    public void SensitivityKnownAtTheCarbButNotLater_SkipsTheDelay_AndCobStaysKnown_SnapshotPath()
+    {
+        List<CarbIntake> carbs = [.. CarbsAt(Now - 130 * Minute, 20), .. CarbsAt(Now - 75 * Minute, 50)];
+        List<Bolus> boluses = [BolusAt(Now - 125 * Minute, 3.0)];
+        TherapySnapshot SnapshotWith(int unsetFromSeconds) => new(
+            DefaultDIA, CarbAbsorptionRate, null, null, 0,
+            sensitivityEntries:
+            [
+                new ScheduleEntry { TimeAsSeconds = 0, Value = DefaultSensitivity },
+                new ScheduleEntry { TimeAsSeconds = unsetFromSeconds, Value = 0 },
+            ],
+            carbRatioEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = CarbRatio }]);
+        var reported = new List<IReadOnlyList<MissingTherapySetting>>();
+
+        var delayed = _calculator.FromCarbIntakes(
+            carbs, boluses, null, SnapshotWith(23 * 3600), (_, _) => DefaultBasalRate, Now);
+        var secondCarbOwnSensitivityUnset = _calculator.FromCarbIntakes(
+            carbs, boluses, null, SnapshotWith(13 * 3600 + 54 * 60), (_, _) => DefaultBasalRate, Now);
+        var unknownLater = _calculator.FromCarbIntakes(
+            carbs, boluses, null, SnapshotWith(15 * 3600), (_, _) => DefaultBasalRate, Now, reported.Add);
+
+        Assert.True(delayed!.DecayedBy > secondCarbOwnSensitivityUnset!.DecayedBy, "sanity: the second carb is delayed when its sensitivity is known throughout");
+        Assert.NotNull(unknownLater);
+        Assert.Equal(secondCarbOwnSensitivityUnset.DecayedBy, unknownLater.DecayedBy);
+        Assert.Equal(secondCarbOwnSensitivityUnset.Cob, unknownLater.Cob, 9);
+        Assert.Empty(reported);
     }
 
     #endregion

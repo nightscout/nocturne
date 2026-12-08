@@ -37,6 +37,23 @@ public class IobControllerTests
             .Which.Value.Should().BeEquivalentTo(new IobResult());
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0.25)]
+    public async Task GetCurrentIob_TheActivity_IsNullWhenUnknownAndTheValueOtherwise(double? activity)
+    {
+        _reader.Setup(r => r.ReadTotalAsync(Now, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IobCobReading(
+                new IobResult { Iob = 1.5, BolusIob = 1.5, Activity = activity, Source = "Care Portal" }, null,
+                new IobCobInputs([], [], [], PumpSuspensions.None)));
+
+        var result = await _sut.GetCurrentIob();
+
+        var iob = result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<IobResult>().Subject;
+        iob.Iob.Should().Be(1.5);
+        iob.Activity.Should().Be(activity);
+    }
+
     [Fact]
     public async Task GetHourlyIob_AnUnknownTickHasNoParts_AndAKnownOneFillsAMissingPartWithZero()
     {

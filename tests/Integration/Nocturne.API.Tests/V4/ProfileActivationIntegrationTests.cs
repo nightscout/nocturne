@@ -136,7 +136,7 @@ public class ProfileActivationIntegrationTests : ApiIntegrationTestBase
         var resolved = await WithScopeAsync(async sp => (
             Source: (await sp.GetRequiredService<IProfileActivationResolver>().GetAtAsync(now))!.Source,
             Basal: await sp.GetRequiredService<IBasalRateResolver>().GetBasalRateAsync(now),
-            Sensitivity: await sp.GetRequiredService<ISensitivityResolver>().GetSensitivityAsync(now)));
+            Sensitivity: await sp.GetRequiredService<ISensitivityResolver>().FindSensitivityAsync(now)));
 
         resolved.Source.Should().Be(ProfileScheduleSource.CustomizedSnapshot);
         resolved.Basal.Should().BeApproximately(1.1, 1e-9, "110% is already in the effective profile");

@@ -198,6 +198,9 @@ public enum SettingsEvidenceRule
 
     /// <summary>Too little insulin acted, or was needed, for a ratio to it to be read.</summary>
     TooLittleInsulin,
+
+    /// <summary>No insulin sensitivity is set where the window starts, so glucose cannot be read as insulin.</summary>
+    NoSensitivity,
 }
 
 public class SettingsEvidenceRejection

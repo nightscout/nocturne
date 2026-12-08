@@ -452,11 +452,12 @@ public class PropertiesService : IPropertiesService
             ["displayLine"] = iobResult.DisplayLine,
             ["timestamp"] = now,
             ["source"] = iobResult.Source ?? "Care Portal",
-            // Legacy calcTotal reports zeros rather than nulls for the numeric parts.
-            ["activity"] = iobResult.Activity ?? 0,
+            // Nightscout's iob.js gives NaN, sent as null, where the activity is unknown.
+            ["activity"] = iobResult.Activity,
             ["lastBolus"] = lastBolus is null
                 ? null
                 : ChartedTreatment(ddata, lastBolus, t => t.Mills == lastBolus.Mills && t.Insulin == lastBolus.Insulin),
+            // Legacy calcTotal reports zeros rather than nulls for the numeric parts.
             ["basalIob"] = iobResult.BasalIob ?? 0,
             ["treatmentIob"] = iobResult.TreatmentIob ?? 0,
         };
@@ -474,7 +475,7 @@ public class PropertiesService : IPropertiesService
         cob["displayLine"] = cobResult.DisplayLine;
         cob["timestamp"] = now;
         cob["source"] = cobResult.Source ?? "Care Portal";
-        cob["activity"] = cobResult.Activity ?? 0;
+        cob["activity"] = null;
         if (cobResult.TreatmentCOB is { } treatmentCob)
         {
             var detail = CobDetail(treatmentCob, carbsHr, ddata);

@@ -290,7 +290,7 @@ public class PredictionServiceTests
 
     [Theory]
     [MemberData(nameof(StoreFailures))]
-    public async Task AStoreFailureReadingTheSettings_FallsBackToTheDefaultsAndKeepsTheDia(Exception failure)
+    public async Task AStoreFailureReadingTheSettings_IsNoForecastAndNoStandInProfile(Exception failure)
     {
         SeedReading();
         var sensitivity = new Mock<ISensitivityResolver>();
@@ -302,14 +302,13 @@ public class PredictionServiceTests
             "test", new OrefModels.GlucoseStatus { Glucose = 150 }, therapySettings: SettingsWithDia().Object,
             sensitivity: sensitivity.Object, logger: logger.Object);
 
-        await Assert.ThrowsAsync<StopAtIob>(() => service.GetPredictionsAsync());
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => service.GetPredictionsAsync());
 
+        Assert.IsNotType<NoForecastException>(ex);
+        Assert.Equal("The profile could not be read, so there is no forecast.", ex.Message);
+        Assert.Same(failure, ex.InnerException);
         VerifyWarned(logger, failure);
-        service.Profile!.Dia.Should().Be(4.0);
-        service.Profile.Sens.Should().Be(50.0);
-        service.Profile.CarbRatio.Should().Be(SetCarbRatio);
-        service.Profile.MinBg.Should().Be(100.0);
-        service.Profile.MaxBg.Should().Be(120.0);
+        service.Profile.Should().BeNull();
     }
 
     [Fact]

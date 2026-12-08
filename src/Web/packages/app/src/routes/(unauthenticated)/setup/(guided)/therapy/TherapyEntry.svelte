@@ -118,8 +118,10 @@
       This is optional. Glucose values here are in {unitLabel}, the unit chosen during setup.
     </p>
     <p class="text-muted-foreground" data-testid="therapy-defaults">
-      Anything left out stays unset. Insulin on board, carbs on board and the
-      forecast show as not known until it is set.
+      Anything left out stays unset. Insulin on board and carbs on board show as
+      not known until the settings they need are set. With no insulin
+      sensitivity, there is no forecast, and Nocturne does not look for
+      compression lows at times with insulin on board.
     </p>
     {#if actionTime}
       <InsulinActionTimeNote {actionTime} {voice} />

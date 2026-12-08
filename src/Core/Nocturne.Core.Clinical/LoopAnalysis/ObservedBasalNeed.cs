@@ -81,6 +81,7 @@ public static class ObservedBasalNeed
         SettingsEvidenceRule.InsulinUncovered,
         SettingsEvidenceRule.IobUnknown,
         SettingsEvidenceRule.IobSourceChanged,
+        SettingsEvidenceRule.NoSensitivity,
         SettingsEvidenceRule.MissingGlucose,
     ];
 
@@ -148,7 +149,9 @@ public static class ObservedBasalNeed
         var isfDependent = false;
         for (var t = start; t < end; t += EventWindow.SlotMs, samples++)
         {
-            var (value, dependent) = conversion.At(context, t);
+            if (conversion.At(context, t) is not { } converted)
+                return (null, SettingsEvidenceRule.NoSensitivity);
+            var (value, dependent) = converted;
             isfSum += value;
             isfDependent |= dependent;
         }

@@ -72,6 +72,7 @@ public record TherapySettingGap(MissingTherapySetting Setting, IReadOnlyList<The
         {
             MissingTherapySetting.InsulinActionTime => hasCarbs ? [.. insulin, .. carbs] : insulin,
             MissingTherapySetting.CarbRatio or MissingTherapySetting.AbsorptionRate => carbs,
+            MissingTherapySetting.Sensitivity => [TherapyCalculation.Forecast, TherapyCalculation.CompressionLowDetection],
             _ => [],
         });
     }

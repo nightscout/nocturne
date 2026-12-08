@@ -28,4 +28,10 @@ public enum TherapyCalculation
 
     [EnumMember(Value = "carbs_on_board_widget"), JsonStringEnumMemberName("carbs_on_board_widget")]
     CarbsOnBoardWidget,
+
+    [EnumMember(Value = "forecast"), JsonStringEnumMemberName("forecast")]
+    Forecast,
+
+    [EnumMember(Value = "compression_low_detection"), JsonStringEnumMemberName("compression_low_detection")]
+    CompressionLowDetection,
 }
