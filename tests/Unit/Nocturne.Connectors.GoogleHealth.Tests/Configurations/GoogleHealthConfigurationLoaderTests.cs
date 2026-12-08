@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.GoogleHealth.Configurations;
 using Nocturne.Core.Contracts.Connectors;
@@ -28,6 +29,7 @@ public class GoogleHealthConfigurationLoaderTests
         var configuration = await loader.LoadForTenantAsync(default);
 
         configuration.Enabled.Should().Be(enabled);
+        configuration.NotSyncingReason.Should().Be(enabled ? null : GoogleHealthConfigurationLoader.NotConnectedMessage);
     }
 
     [Fact]
@@ -59,7 +61,10 @@ public class GoogleHealthConfigurationLoaderTests
 
         var loader = Loader(configurations, platformConfigured: true);
 
-        (await loader.LoadForTenantAsync(default)).Enabled.Should().BeFalse();
+        var configuration = await loader.LoadForTenantAsync(default);
+
+        configuration.Enabled.Should().BeFalse();
+        configuration.NotSyncingReason.Should().Be(BaseConnectorConfiguration.NotConfiguredMessage);
     }
 
     private static GoogleHealthConfigurationLoader Loader(

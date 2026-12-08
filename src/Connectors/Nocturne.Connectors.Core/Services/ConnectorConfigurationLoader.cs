@@ -35,6 +35,7 @@ public class ConnectorConfigurationLoader<TConfig>(
                 // on the same row, so there is nothing to read for them either.
                 config = ConnectorConfigurationReader<TConfig>.Seed(registration.Defaults, null);
                 config.Enabled = false;
+                config.NotSyncingReason = BaseConnectorConfiguration.NotConfiguredMessage;
                 return config;
             }
 
@@ -46,11 +47,16 @@ public class ConnectorConfigurationLoader<TConfig>(
                 "Failed to load database configuration for {ConnectorName}",
                 registration.ConnectorName);
             config ??= ConnectorConfigurationReader<TConfig>.Seed(registration.Defaults, null);
+            config.Enabled = false;
+            config.NotSyncingReason = BaseConnectorConfiguration.UnreadableConfigurationMessage;
+            await ReportNotSyncingAsync(BaseConnectorConfiguration.UnreadableConfigurationMessage, ct);
+            return config;
         }
 
         if (config.Enabled && config.UnreadableAddresses.Count > 0)
         {
             config.Enabled = false;
+            config.NotSyncingReason = BaseConnectorConfiguration.UnreadableAddressMessage;
             await ReportNotSyncingAsync(BaseConnectorConfiguration.UnreadableAddressMessage, ct);
         }
 
@@ -72,10 +78,10 @@ public class ConnectorConfigurationLoader<TConfig>(
 
                 // The tenant turned this connector on, so silence is the wrong answer: skipping with
                 // only a debug log leaves it reporting healthy while it never syncs at all.
-                await ReportNotSyncingAsync(
+                config.NotSyncingReason =
                     $"Not syncing: {string.Join(", ", missing)} {(missing.Count == 1 ? "is" : "are")} required "
-                    + "but not configured.",
-                    ct);
+                    + "but not configured.";
+                await ReportNotSyncingAsync(config.NotSyncingReason, ct);
             }
         }
 

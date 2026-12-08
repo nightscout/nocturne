@@ -14,6 +14,8 @@ public sealed class GoogleHealthConfigurationLoader(
     IGoogleHealthPlatformSettings platform)
     : IConnectorConfigurationLoader<GoogleHealthConnectorConfiguration>
 {
+    public const string NotConnectedMessage = "Not syncing: Google Health is not connected. Connect it again.";
+
     public async Task<GoogleHealthConnectorConfiguration> LoadForTenantAsync(CancellationToken ct)
     {
         var configuration = await inner.LoadForTenantAsync(ct);
@@ -21,6 +23,9 @@ public sealed class GoogleHealthConfigurationLoader(
         configuration.Enabled = settings.IsConfigured &&
             !string.IsNullOrWhiteSpace(configuration.RefreshToken) &&
             !configuration.IssuedToAnotherClient(settings);
+        configuration.NotSyncingReason = configuration.Enabled
+            ? null
+            : configuration.NotSyncingReason ?? NotConnectedMessage;
         return configuration;
     }
 }
