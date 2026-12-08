@@ -220,9 +220,7 @@ internal sealed class DecomposedTreatmentTable<T>(
         DuplicateDelete duplicates, CancellationToken ct)
     {
         var rows = Under(db, legacyIds).Where(e => source == null || e.DataSource == source);
-        if (duplicates == DuplicateDelete.EveryCopy && personsDelete is not null)
-            duplicates = await personsDelete(db, rows, ct);
-        return await db.AuditedSoftDeleteWithIdsAsync(rows, audit, scope, duplicates, ct: ct);
+        return await db.AuditedSoftDeleteWithIdsAsync(rows, audit, scope, await CopiesAsync(db, rows, duplicates, ct), ct: ct);
     }
 
     public override async Task<AuditedSoftDeleteResult<Guid>> SoftDeleteDroppedAsync(
@@ -230,8 +228,15 @@ internal sealed class DecomposedTreatmentTable<T>(
         DuplicateDelete duplicates, CancellationToken ct)
     {
         var rows = Under(db, legacyIds);
-        return await db.AuditedSoftDeleteWithIdsAsync(rows, audit, scope, duplicates, await HiddenAsync(db, rows, ct), ct);
+        return await db.AuditedSoftDeleteWithIdsAsync(
+            rows, audit, scope, await CopiesAsync(db, rows, duplicates, ct), await HiddenAsync(db, rows, ct), ct);
     }
+
+    private async Task<DuplicateDelete> CopiesAsync(
+        NocturneDbContext db, IQueryable<T> rows, DuplicateDelete duplicates, CancellationToken ct)
+        => duplicates == DuplicateDelete.EveryCopy && personsDelete is not null
+            ? await personsDelete(db, rows, ct)
+            : duplicates;
 
     private IQueryable<T> Under(NocturneDbContext db, string[] legacyIds) =>
         rowsOf(db).Where(e => e.LegacyId != null && legacyIds.Contains(e.LegacyId));
