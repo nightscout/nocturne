@@ -1,4 +1,5 @@
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 
@@ -52,7 +53,12 @@ public static class MatchCriteriaMapper
 
     /// <summary>Criteria for a device event.</summary>
     public static MatchCriteria From(DeviceEventEntity entity) =>
-        new() { EventType = entity.EventType };
+        new()
+        {
+            EventType = entity.EventType,
+            Inferred = DeviceEventPrecedence.IsInferred(entity.IsInferred, entity.DataSource),
+            LatestPossibleMills = entity.LatestPossibleMills,
+        };
 
     /// <summary>
     /// Criteria for a temp basal. Duration is derived from the interval rather than stored, and only

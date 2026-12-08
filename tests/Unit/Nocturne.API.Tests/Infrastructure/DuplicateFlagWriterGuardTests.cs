@@ -23,7 +23,8 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// Reads are held to the module too: a read decides what it shows by the flag
 /// (<c>ReadVisibilityFilter</c>), so a query of the links anywhere else is either a second visibility
 /// rule or group bookkeeping the module owns. A read is a member access of <c>LinkedRecords</c>, a
-/// <c>Set&lt;LinkedRecordEntity&gt;()</c>, or SQL selecting from or joining <c>linked_records</c>.
+/// <c>Set&lt;LinkedRecordEntity&gt;()</c>, SQL selecting from or joining <c>linked_records</c>, or a
+/// call of the module's <c>SurvivorsOf</c>, which shows rows by their group's primary for its caller.
 /// </para>
 /// </remarks>
 [Trait("Category", "Unit")]
@@ -83,6 +84,12 @@ public partial class DuplicateFlagWriterGuardTests
             "serves the hidden copies with their group primary, which alert replay needs to apply the same predecessor rule",
         [$"{Data}/V4RecordTables.cs: DeduplicatedTable.DuplicateCreditsAsync"] =
             "credits a group a relay leads to its first linked copy from a stream that is not a relay, for the Wrapped lineup; it decides no read's visibility",
+        [$"{Data}/Repositories/V4/DeviceEventRepository.cs: DeviceEventRepository.GetLatestOfAnyTypeAsync"] =
+            "serves the survivor of each matching event, so a change whose survivor is of another kind, an insulin change a person recorded for an inferred reservoir change, is still the latest",
+        [$"{Data}/Repositories/V4/DeviceEventRepository.cs: DeviceEventRepository.GetLatestByEventTypesAsync"] =
+            "serves the survivor of each matching event, so a read scoped to a device finds a change whose survivor names no device",
+        [$"{Data}/Repositories/V4/DeviceEventRepository.cs: DeviceEventRepository.CountByEventTypesSinceAsync"] =
+            "counts the survivors of the matching events, so a change recorded by two sources counts once",
     };
 
     private static readonly IReadOnlyList<(string Path, SyntaxTree Tree, string Text)> Sources = RepoSources.Src
@@ -136,6 +143,8 @@ public partial class DuplicateFlagWriterGuardTests
     [InlineData("class C { string Sql => \"DELETE FROM linked_records WHERE record_id = @id\"; }", false)]
     [InlineData("class C { object M(List<LinkedRecord> all) => new Response { LinkedRecords = all }; }", false)]
     [InlineData("class C { object M(Db db) => db.Notes.Where(n => !n.IsDuplicate); }", false)]
+    [InlineData("class C { object M(Db db) => DuplicateGroupPrimaries.SurvivorsOf(db, RecordType.DeviceEvent, db.DeviceEvents); }", true)]
+    [InlineData("class C { object M(Db db) => DuplicateGroupPrimaries.SurvivorsAsync(db, RecordType.DeviceEvent, ids, ct); }", false)]
     public void RecognisesARead(string source, bool read) =>
         Reads(CSharpSyntaxTree.ParseText(source)).Any().Should().Be(read);
 
@@ -144,7 +153,8 @@ public partial class DuplicateFlagWriterGuardTests
         foreach (var node in tree.GetRoot().DescendantNodes())
         {
             if (node is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "LinkedRecords" } }
-                || (node is GenericNameSyntax generic && IsLinkSetName(generic)))
+                || (node is GenericNameSyntax generic && IsLinkSetName(generic))
+                || node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "SurvivorsOf" } })
                 yield return node;
         }
 

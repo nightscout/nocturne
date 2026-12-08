@@ -188,6 +188,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IReaderCachePartition, ReaderCachePartition>();
 
         services.AddScoped<IDuplicateLinker, DuplicateLinker>();
+        services.AddScoped<IDuplicateGroupReader, DuplicateGroupReader>();
         services.AddScoped<IRecordChangePublisher, Repositories.V4.RecordChangePublisher>();
         services.AddScoped<DuplicateReconciler>();
         services.AddScoped<IDuplicateReconciler>(sp => sp.GetRequiredService<DuplicateReconciler>());

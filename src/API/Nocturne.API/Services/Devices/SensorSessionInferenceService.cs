@@ -34,6 +34,7 @@ public sealed class SensorSessionInferenceService(
     ISensorGlucoseRepository sensorGlucose,
     IDeviceEventRepository deviceEvents,
     IDeviceEventReactor reactor,
+    IDuplicateGroupReader duplicates,
     TimeProvider timeProvider,
     ILogger<SensorSessionInferenceService> logger) : ISensorSessionInferenceService
 {
@@ -248,6 +249,7 @@ public sealed class SensorSessionInferenceService(
                     DeviceId = device.DeviceId,
                     DataSource = DataSources.SensorSessionInference,
                     SyncIdentifier = syncIdentifier,
+                    IsInferred = true,
                 }, origin, ct);
             }
             catch (RecreationBlockedException)
@@ -267,9 +269,11 @@ public sealed class SensorSessionInferenceService(
     /// Puts the recorded session events that could have accounted for the undone starts' gaps to
     /// the trackers again (<see cref="IDeviceEventReactor.OnReplayedAsync"/>). Withdrawing a start
     /// undoes the tracker run it began, and a recorded change dated before it was passed over as
-    /// history when it arrived, so it would otherwise never start the run it stands for. Only one
-    /// record of each change is replayed (<see cref="SensorSessionInference.DistinctSessions"/>): a
-    /// later copy would replace the run the first one started.
+    /// history when it arrived, so it would otherwise never start the run it stands for. Each change
+    /// is replayed once (<see cref="SensorSessionInference.DistinctSessions"/>), through the survivor of
+    /// its duplicate group, the record a tracker follows (<see cref="DeviceEventPrecedence"/>): a later
+    /// record would replace the run the first one started, and a copy the survivor outranks moves no
+    /// tracker.
     /// </summary>
     private async Task ReplayRecordedAsync(
         PatientDevice device, IReadOnlyList<DeviceEvent> events, IReadOnlyList<DeviceEvent> withdrawn, CancellationToken ct)
@@ -277,9 +281,26 @@ public sealed class SensorSessionInferenceService(
         var replayFrom = withdrawn.Min(e => e.Timestamp) - Reach - SensorSessionInference.RecordedEventSlack;
         var replayTo = withdrawn.Max(e => e.Timestamp) + Reach + SensorSessionInference.RecordedEventSlack;
 
-        var replay = SensorSessionInference.DistinctSessions(events
+        var recorded = events
             .Where(e => e.DataSource != DataSources.SensorSessionInference && CouldBeFor(device, e)
-                && e.Timestamp >= replayFrom && e.Timestamp <= replayTo));
+                && e.Timestamp >= replayFrom && e.Timestamp <= replayTo)
+            .ToList();
+        if (recorded.Count == 0)
+            return;
+
+        var byId = events.ToDictionary(e => e.Id);
+        var survivorOf = new Dictionary<Guid, DeviceEvent>();
+        foreach (var (survivor, copies) in await duplicates.GetSurvivorsAsync(RecordType.DeviceEvent, [.. byId.Keys], ct))
+        {
+            foreach (var id in copies.Append(survivor))
+                survivorOf.TryAdd(id, byId[survivor]);
+        }
+
+        var replay = SensorSessionInference.DistinctSessions(recorded
+            .Select(e => survivorOf.GetValueOrDefault(e.Id))
+            .OfType<DeviceEvent>()
+            .Where(e => e.DataSource != DataSources.SensorSessionInference)
+            .DistinctBy(e => e.Id));
 
         if (replay.Count == 0)
             return;

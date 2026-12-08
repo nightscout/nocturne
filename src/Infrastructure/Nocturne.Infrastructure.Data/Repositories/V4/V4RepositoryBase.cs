@@ -138,6 +138,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <see cref="RaiseEntriesWrittenAsync"/>: it is not a record any more, so the V4 broadcast and the
     /// legacy projection never see it. It may name a row the history clamp hides from the writer
     /// (<see cref="AsSent"/>), so it reaches only internal sinks and never a client.
+    /// <c>promoted</c> holds the copies a delete promoted in place of <c>deleted</c>
+    /// (<see cref="RaiseLiveDeleteAsync"/>).
     /// </summary>
     protected async Task RaiseBroadcastAsync(
         IReadOnlyList<TModel> created,
@@ -145,13 +147,14 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         IReadOnlyList<TModel> deleted,
         WriteOrigin origin,
         CancellationToken ct,
-        IReadOnlyList<TModel>? vacated = null)
+        IReadOnlyList<TModel>? vacated = null,
+        IReadOnlyList<TModel>? promoted = null)
     {
         await PublishAsync(created, updated, deleted, origin, ct);
         await RaiseEntriesWrittenAsync(created, updated, deleted, vacated ?? [], ct);
         await RaiseEntriesProjectionAsync(created, updated, deleted, origin, ct);
         await RaiseLiveCreatedAsync(created, origin, ct);
-        await RaiseLiveDeletedAsync(deleted, origin, ct);
+        await RaiseLiveDeleteAsync(deleted, promoted ?? [], origin, ct);
     }
 
     /// <summary>
@@ -173,13 +176,38 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// </summary>
     protected virtual Task OnLiveCreatedAsync(IReadOnlyList<TModel> created, CancellationToken ct) => Task.CompletedTask;
 
-    /// <summary>The <see cref="RaiseLiveCreatedAsync"/> counterpart for deletes.</summary>
-    private async Task RaiseLiveDeletedAsync(IReadOnlyList<TModel> deleted, WriteOrigin origin, CancellationToken ct)
+    /// <summary>
+    /// The <see cref="RaiseLiveCreatedAsync"/> counterpart for deletes: the deleted records first, then
+    /// the copies promoted in their place, which restart what undoing the deleted ones took away.
+    /// </summary>
+    private async Task RaiseLiveDeleteAsync(
+        IReadOnlyList<TModel> deleted, IReadOnlyList<TModel> promoted, WriteOrigin origin, CancellationToken ct)
     {
-        if (origin != WriteOrigin.Live || deleted.Count == 0)
+        if (origin != WriteOrigin.Live)
             return;
 
-        await OnLiveDeletedAsync(deleted, ct);
+        if (deleted.Count > 0)
+            await OnLiveDeletedAsync(deleted, ct);
+        if (promoted.Count > 0)
+            await OnLivePromotedAsync(promoted, ct);
+    }
+
+    /// <summary>
+    /// <see cref="RaiseLiveDeleteAsync"/> for a live delete that wrote <paramref name="deletedIds"/> and
+    /// <paramref name="promotedIds"/> without this repository.
+    /// </summary>
+    protected async Task ReactToLiveDeleteAsync(
+        IReadOnlyCollection<Guid> deletedIds, IReadOnlyCollection<Guid> promotedIds, CancellationToken ct)
+    {
+        if (deletedIds.Count == 0 && promotedIds.Count == 0)
+            return;
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var deleted = deletedIds.Count == 0
+            ? []
+            : (await ctx.Set<TEntity>().IncludingDeleted().AsNoTracking().Where(e => deletedIds.Contains(e.Id)).ToListAsync(ct))
+                .Select(ToDomain).ToList();
+        await RaiseLiveDeleteAsync(deleted, await LoadAsync(ctx, promotedIds, ct), WriteOrigin.Live, ct);
     }
 
     /// <summary>The <see cref="OnLiveCreatedAsync"/> counterpart for live soft-deletes.</summary>
@@ -1124,15 +1152,34 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     }
 
     /// <inheritdoc cref="Core.Contracts.V4.Repositories.IV4Repository{T}.DeleteAsync" />
-    /// <remarks>Deletes every copy in the record's duplicate group (<see cref="DuplicateDelete.EveryCopy"/>).</remarks>
+    /// <remarks>
+    /// Deletes every copy in the record's duplicate group, unless <see cref="UserDeleteOfAsync"/> keeps
+    /// them.
+    /// </remarks>
     public async Task DeleteAsync(Guid id, WriteOrigin origin, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var entity = await ctx.Set<TEntity>().FindAsync([id], ct)
             ?? throw new KeyNotFoundException($"{typeof(TModel).Name} {id} not found");
+        var row = ctx.Set<TEntity>().Where(e => e.Id == id);
+        if (await UserDeleteOfAsync(ctx, row, ct) == DuplicateDelete.PromoteSurvivor)
+        {
+            ctx.Entry(entity).State = EntityState.Detached;
+            await AuditedSoftDeleteAndBroadcastAsync(ctx, row, $"id={id}", DuplicateDelete.PromoteSurvivor, origin, ct);
+            return;
+        }
+
         var (_, copies, _) = await DuplicateGroupPrimaries.SoftDeleteAsync(ctx, entity, DuplicateGroupPrimaries.RecordTypeOf<TEntity>(), ct);
         await RaiseBroadcastAsync([], [], [ToDomain(entity), .. copies.Select(ToDomain)], origin, ct);
     }
+
+    /// <summary>
+    /// What a person deleting <paramref name="rows"/> does to the other copies in their duplicate
+    /// groups: by default every copy goes with them (<see cref="DuplicateDelete.EveryCopy"/>).
+    /// </summary>
+    protected virtual Task<DuplicateDelete> UserDeleteOfAsync(
+        NocturneDbContext ctx, IQueryable<TEntity> rows, CancellationToken ct) =>
+        Task.FromResult(DuplicateDelete.EveryCopy);
 
     /// <inheritdoc cref="Core.Contracts.V4.Repositories.IV4Repository{T}.RestoreAsync" />
     /// <remarks>
@@ -1217,7 +1264,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
     /// <summary>
     /// Soft-deletes the record(s) with the given legacy id, and every other source's copy
-    /// deduplication linked them to. Returns the number affected.
+    /// deduplication linked them to unless <see cref="UserDeleteOfAsync"/> keeps them. Returns the
+    /// number affected.
     /// </summary>
     /// <remarks>
     /// Routes through the audited soft-delete helper so every V4 type writes a mutation_audit_log row
@@ -1227,9 +1275,9 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     public virtual async Task<int> DeleteByLegacyIdAsync(string legacyId, WriteOrigin origin, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
+        var rows = ctx.Set<TEntity>().Where(e => e.LegacyId == legacyId);
         return await AuditedSoftDeleteAndBroadcastAsync(
-            ctx, ctx.Set<TEntity>().Where(e => e.LegacyId == legacyId), $"legacy_id={legacyId}",
-            DuplicateDelete.EveryCopy, origin, ct);
+            ctx, rows, $"legacy_id={legacyId}", await UserDeleteOfAsync(ctx, rows, ct), origin, ct);
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.InvalidateAsync" />
@@ -1283,11 +1331,19 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             await RaiseBulkDeleteBroadcastAsync(result.Count, origin, ct);
         }
         else
-            await RaiseBroadcastAsync(
-                [], await LoadAsync(ctx, result.Promoted, ct), result.Entities.Select(ToDomain).ToList(), origin, ct);
+        {
+            var promoted = await LoadAsync(ctx, result.Promoted, ct);
+            await RaiseBroadcastAsync([], promoted, result.Entities.Select(ToDomain).ToList(), origin, ct, promoted: promoted);
+        }
 
         return result.Count;
     }
+
+    /// <summary>
+    /// The <see cref="OnLiveDeletedAsync"/> counterpart for the copies a live soft-delete promoted in
+    /// place of a deleted primary, run after it.
+    /// </summary>
+    protected virtual Task OnLivePromotedAsync(IReadOnlyList<TModel> promoted, CancellationToken ct) => Task.CompletedTask;
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetModifiedSinceAsync" />
     /// <remarks>

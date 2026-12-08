@@ -59,7 +59,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private readonly IBGCheckRepository _bgCheckRepository;
     private readonly INoteRepository _noteRepository;
     private readonly IDeviceEventRepository _deviceEventRepository;
-    private readonly IDeviceEventReactor? _deviceEventReactor;
     private readonly IBolusCalculationRepository _bolusCalculationRepository;
     private readonly IStateSpanService _stateSpanService;
     private readonly IProfileActivationRepository _profileActivationRepository;
@@ -96,13 +95,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         IAuditContext auditContext,
         ILogger<TreatmentDecomposer> logger,
         TimeProvider time,
-        IDeviceEventReactor? deviceEventReactor = null,
         IRecordChangePublisher? changes = null)
         : base(logger)
     {
         _time = time;
         _changes = changes;
-        _deviceEventReactor = deviceEventReactor;
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _keys = keys;
         _bolusRepository = bolusRepository;
@@ -1221,6 +1218,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         await using var db = await _contexts.CreateAsync(ct);
         List<Guid> deviceEventIds = [];
+        IReadOnlyList<Guid> promotedDeviceEventIds = [];
         List<Guid> activationIds = [];
         // Each table's drop commits on its own, so what committed is reported even when a later drop fails.
         List<Type> committed = [];
@@ -1238,7 +1236,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                         db, [.. dropIds], source: null, _auditContext, "treatment_reclassified", DuplicateDelete.EveryCopy, ct);
                     committed.Add(table.Model);
                     if (table.Model == typeof(V4Models.DeviceEvent))
-                        deviceEventIds = dropped.Entities;
+                        (deviceEventIds, promotedDeviceEventIds) = (dropped.Entities, dropped.Promoted);
                     if (table.Model == typeof(V4Models.ProfileActivation))
                         activationIds = dropped.Entities;
                     Logger.LogDebug(
@@ -1267,7 +1265,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         await SettleAfterDeleteAsync(
-            new Removals(committed, deviceEventIds, activationIds), announce: true, react: origin == WriteOrigin.Live, ct);
+            new Removals(committed, deviceEventIds, promotedDeviceEventIds, activationIds), announce: true, react: origin == WriteOrigin.Live, ct);
 
         return [.. tableDrops.Values.SelectMany(ids => ids).Concat(spanDrops)];
     }
@@ -2655,7 +2653,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <remarks>
     /// The tables are swept in one transaction, as <see cref="DeleteFromSourceAsync"/>'s are: the
     /// delete takes every copy in each row's duplicate group (<see cref="DuplicateDelete.EveryCopy"/>),
-    /// and a failure on a later table must not leave the treatment half deleted.
+    /// except where a person's delete of a device change keeps an inferred copy
+    /// (<c>DeviceEventRepository.PersonsDeleteOfAsync</c>), and a failure on a later table must
+    /// not leave the treatment half deleted.
     /// </remarks>
     public Task<int> DeleteByLegacyIdAsync(string legacyId, WriteOrigin origin, CancellationToken ct = default) =>
         DeleteByLegacyIdsAsync([legacyId], origin, ct);
@@ -2717,15 +2717,20 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         string[] LegacyIds, string? Source, string Scope, DuplicateDelete Duplicates,
         IQueryable<StateSpanEntity>? Spans, Guid[]? CarbIntakes, IQueryable<NoteEntity>? ServedNotes);
 
-    /// <summary>The tables that lost rows, and the device events and profile activations among them, by row id.</summary>
-    private sealed record Removals(List<Type> Tables, List<Guid> DeviceEventIds, List<Guid> ActivationIds);
+    /// <summary>
+    /// The tables that lost rows, the device events and profile activations among them, and the device
+    /// events promoted in place of deleted ones, by row id.
+    /// </summary>
+    private sealed record Removals(
+        List<Type> Tables, List<Guid> DeviceEventIds, IReadOnlyList<Guid> PromotedDeviceEventIds, List<Guid> ActivationIds);
 
     /// <summary>
     /// Sweeps the decomposed tables in one transaction, since a failure on a later table must not leave
     /// the treatment half deleted, and settles after its commit. These deletes bypass the repository
     /// chokepoint; its device-event reaction is run by <see cref="SettleAfterDeleteAsync"/>, and the
     /// v4-native delete broadcast is deferred to the glucose-unification follow-up. The device events
-    /// the delete took reach the <see cref="IDeviceEventReactor"/> only when <paramref name="react"/>;
+    /// the delete took, and those it promoted, reach the <see cref="IDeviceEventReactor"/>
+    /// (<see cref="IDeviceEventRepository.ReactToDeleteAsync"/>) only when <paramref name="react"/>;
     /// a delete that took nothing settles only when <paramref name="announceNothingDeleted"/>.
     /// </summary>
     private async Task<int> DeleteDecomposedAsync(
@@ -2747,6 +2752,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         var count = delete.ServedNotes is null ? 0 : -await delete.ServedNotes.CountAsync(ct);
         List<Guid> deviceEvents = [];
+        IReadOnlyList<Guid> promotedDeviceEvents = [];
         List<Guid> activations = [];
         List<Type> lostRows = [];
         foreach (var table in DecomposedTreatmentTables.All)
@@ -2757,7 +2763,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             if (result.Count > 0)
                 lostRows.Add(table.Model);
             if (table.Model == typeof(V4Models.DeviceEvent))
-                deviceEvents = result.Entities;
+                (deviceEvents, promotedDeviceEvents) = (result.Entities, result.Promoted);
             if (table.Model == typeof(V4Models.ProfileActivation))
                 activations = result.Entities;
         }
@@ -2779,7 +2785,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 lostRows.Add(typeof(StateSpan));
         }
 
-        return (count, new Removals(lostRows, deviceEvents, activations));
+        return (count, new Removals(lostRows, deviceEvents, promotedDeviceEvents, activations));
     }
 
     /// <summary>
@@ -2796,27 +2802,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         if (react)
-            await ReactToDeletedDeviceEventsAsync(removed.DeviceEventIds, ct);
-    }
-
-    /// <summary>
-    /// Runs the <see cref="IDeviceEventReactor"/> the repository chokepoint would have, for device
-    /// events these deletes took out around it. Failures are swallowed for the reason
-    /// <see cref="DeviceEventRepository"/> swallows its own.
-    /// </summary>
-    private async Task ReactToDeletedDeviceEventsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
-    {
-        if (_deviceEventReactor is null || ids.Count == 0)
-            return;
-
-        try
-        {
-            await _deviceEventReactor.OnDeletedAsync(await _deviceEventRepository.GetIncludingDeletedAsync(ids, ct), ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            Logger.LogError(ex, "Device event reaction failed for {Count} deleted event(s)", ids.Count);
-        }
+            await _deviceEventRepository.ReactToDeleteAsync(removed.DeviceEventIds, removed.PromotedDeviceEventIds, ct);
     }
 
     /// <inheritdoc />
@@ -3130,7 +3116,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             return (deleted, lostRows);
         }, ct: ct);
 
-        await SettleAfterDeleteAsync(new Removals(written, [], activationIds), announce: true, react: false, ct);
+        await SettleAfterDeleteAsync(new Removals(written, [], [], activationIds), announce: true, react: false, ct);
         Logger.LogInformation("BulkDelete: removed {Total} v4 treatment records from={From} to={To}", total, from, to);
         return total;
     }

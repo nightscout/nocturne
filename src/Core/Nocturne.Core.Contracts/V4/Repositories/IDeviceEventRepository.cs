@@ -122,8 +122,15 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
         DateTime from, DateTime through, IReadOnlyCollection<DeviceEventType> eventTypes, DateTime? storedBy = null,
         CancellationToken ct = default);
 
-    /// <summary>The events with <paramref name="ids"/>, deleted ones included, in no particular order.</summary>
-    Task<IReadOnlyList<DeviceEvent>> GetIncludingDeletedAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+    /// <summary>
+    /// Runs the reactions a live delete through this repository runs, for one that went around it: the
+    /// <paramref name="deleted"/> events, then the copies <paramref name="promoted"/> in their place.
+    /// </summary>
+    /// <param name="deleted">The ids of the events the delete took.</param>
+    /// <param name="promoted">The ids of the live copies it made their group's primary.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    Task ReactToDeleteAsync(
+        IReadOnlyCollection<Guid> deleted, IReadOnlyCollection<Guid> promoted, CancellationToken ct = default);
 
     /// <summary>
     /// The first <paramref name="limit"/> events of <paramref name="eventTypes"/> in [<paramref name="from"/>,
@@ -179,6 +186,7 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
 
     /// <summary>
     /// Retrieve the most recent <see cref="DeviceEvent"/> matching any of the specified <see cref="DeviceEventType"/> values.
+    /// Of a duplicate group only its survivor is read.
     /// </summary>
     /// <param name="eventTypes">Array of <see cref="DeviceEventType"/> values to search for.</param>
     /// <param name="patientDeviceId">Optional filter restricting the search to events linked to a single

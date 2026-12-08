@@ -502,7 +502,7 @@ internal static class StateSpanSupersessionExtensions
 
     /// <summary>The live members of duplicate groups, by id, and the group each is in.</summary>
     private sealed class CopyGroups(
-        IReadOnlyList<(Guid CanonicalId, Guid RecordId)> links, Dictionary<Guid, StateSpanEntity> members)
+        IReadOnlyList<(Guid CanonicalId, Guid RecordId, bool IsPrimary)> links, Dictionary<Guid, StateSpanEntity> members)
     {
         private readonly ILookup<Guid, StateSpanEntity> _groups = links
             .Where(l => members.ContainsKey(l.RecordId))

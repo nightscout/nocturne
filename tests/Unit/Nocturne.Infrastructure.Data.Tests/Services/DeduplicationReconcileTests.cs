@@ -4,13 +4,14 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Nocturne.Infrastructure.Data.Services.Deduplication;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.Services;
@@ -353,9 +354,9 @@ public class DeduplicationReconcileTests : IDisposable
         // the choice must not fall out of whichever row the database returned first.
         var info = Promotable(LowerRecordId, HigherRecordId);
 
-        DuplicateMatching.PickSurvivor(TiedRows(LowerRecordId, HigherRecordId), info)
+        DuplicateMatching.PickSurvivor(RecordType.CarbIntake, TiedRows(LowerRecordId, HigherRecordId), info)
             .RecordId.Should().Be(LowerRecordId);
-        DuplicateMatching.PickSurvivor(TiedRows(HigherRecordId, LowerRecordId), info)
+        DuplicateMatching.PickSurvivor(RecordType.CarbIntake, TiedRows(HigherRecordId, LowerRecordId), info)
             .RecordId.Should().Be(LowerRecordId);
     }
 
@@ -365,8 +366,158 @@ public class DeduplicationReconcileTests : IDisposable
         // An orphaned link reads exactly as a deleted record, so promoting it would render the
         // whole canonical group as nothing.
         DuplicateMatching.PickSurvivor(
-                TiedRows(LowerRecordId, HigherRecordId), Promotable(HigherRecordId))
+                RecordType.CarbIntake, TiedRows(LowerRecordId, HigherRecordId), Promotable(HigherRecordId))
             .RecordId.Should().Be(HigherRecordId);
+    }
+
+    private static readonly Guid InferredId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+    private static readonly Guid VendorId = Guid.Parse("00000000-0000-0000-0000-000000000002");
+    private static readonly Guid PersonId = Guid.Parse("00000000-0000-0000-0000-000000000003");
+
+    /// <summary>
+    /// One reservoir change three ways, earliest first: a CareLink inference, a Glooko upload of the pump's
+    /// event ten minutes later, and a person's entry with no data source twenty minutes later.
+    /// </summary>
+    private static (LinkedRecordEntity[] Rows, Dictionary<Guid, DuplicateMatching.RecordInfo> Info) OneChange(
+        params Guid[] members)
+    {
+        LinkedRecordEntity[] all =
+        [
+            new() { RecordId = InferredId, SourceTimestamp = 1_700_000_000_000, DataSource = DataSources.CareLinkConnector, IsPrimary = true },
+            new() { RecordId = VendorId, SourceTimestamp = 1_700_000_600_000, DataSource = DataSources.GlookoConnector },
+            new() { RecordId = PersonId, SourceTimestamp = 1_700_001_200_000, DataSource = DeduplicationInput.UnknownDataSource },
+        ];
+        var rows = all.Where(r => members.Contains(r.RecordId)).ToArray();
+        var info = rows.ToDictionary(
+            r => r.RecordId,
+            r => new DuplicateMatching.RecordInfo(
+                new MatchCriteria { EventType = "ReservoirChange", Inferred = r.RecordId == InferredId }, IsDeleted: false));
+        return (rows, info);
+    }
+
+    [Fact]
+    public void PickSurvivor_OfOneDeviceChange_PrefersThePersonsEntry_ThenTheVendorEvent_ThenTheInference()
+    {
+        var (all, allInfo) = OneChange(InferredId, VendorId, PersonId);
+        DuplicateMatching.PickSurvivor(RecordType.DeviceEvent, all, allInfo).RecordId.Should().Be(PersonId);
+
+        var (recorded, recordedInfo) = OneChange(InferredId, VendorId);
+        DuplicateMatching.PickSurvivor(RecordType.DeviceEvent, recorded, recordedInfo).RecordId.Should().Be(VendorId);
+
+        var (entered, enteredInfo) = OneChange(VendorId, PersonId);
+        DuplicateMatching.PickSurvivor(RecordType.DeviceEvent, entered, enteredInfo).RecordId.Should().Be(PersonId);
+    }
+
+    [Fact]
+    public void PickSurvivor_OfOneDeviceChange_PassesOverADeletedEntry()
+    {
+        var (rows, info) = OneChange(InferredId, PersonId);
+        info[PersonId] = info[PersonId] with { IsDeleted = true };
+
+        DuplicateMatching.PickSurvivor(RecordType.DeviceEvent, rows, info).RecordId.Should().Be(InferredId);
+    }
+
+    /// <summary>The inference's readings are 40 minutes apart, so its span with two hours each side is -120 to 160.</summary>
+    [Theory]
+    [InlineData(-120)]
+    [InlineData(20)]
+    [InlineData(160)]
+    public async Task MergeAllAsync_JoinsAnInferredChangeToTheEntryOfItInItsSpan_AndTheEntrySurvives(int minutesAfter)
+    {
+        var t = DateTime.UtcNow.AddHours(-6);
+        var inferred = await AddLinkedDeviceEvent(
+            t, DataSources.CareLinkConnector, "ReservoirChange", inferred: true, latestPossible: t.AddMinutes(40));
+        var entry = await AddLinkedDeviceEvent(
+            t.AddMinutes(minutesAfter), DeduplicationInput.UnknownDataSource, "InsulinChange", inferred: false);
+
+        var merged = await _service.MergeAllAsync(RecordType.DeviceEvent, CancellationToken.None);
+
+        merged.Should().Be(1);
+        var links = await _context.LinkedRecords.AsNoTracking().IgnoreQueryFilters()
+            .Where(l => l.RecordType == "deviceevent").ToListAsync();
+        links.Select(l => l.CanonicalId).Distinct().Should().ContainSingle();
+        links.Single(l => l.IsPrimary).RecordId.Should().Be(entry);
+        links.Select(l => l.RecordId).Should().Contain(inferred);
+    }
+
+    [Theory]
+    [InlineData(-121, "ReservoirChange")]
+    [InlineData(161, "ReservoirChange")]
+    [InlineData(20, "SiteChange")]
+    public async Task MergeAllAsync_LeavesAnEntryOutsideTheInferencesSpan_OrOfAnotherKind_Apart(
+        int minutesAfter, string entryType)
+    {
+        var t = DateTime.UtcNow.AddHours(-6);
+        await AddLinkedDeviceEvent(
+            t, DataSources.CareLinkConnector, "ReservoirChange", inferred: true, latestPossible: t.AddMinutes(40));
+        await AddLinkedDeviceEvent(t.AddMinutes(minutesAfter), DeduplicationInput.UnknownDataSource, entryType, inferred: false);
+
+        (await _service.MergeAllAsync(RecordType.DeviceEvent, CancellationToken.None)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task MergeDuplicateGroupsAsync_CandidatePath_JoinsAnEntryAtTheFarEdgeOfTheInferencesSpan()
+    {
+        var t = DateTime.UtcNow.AddHours(-6);
+        await AddLinkedDeviceEvent(
+            t, DataSources.CareLinkConnector, "ReservoirChange", inferred: true, latestPossible: t.AddMinutes(40));
+        var entry = await AddLinkedDeviceEvent(
+            t.AddMinutes(160), DeduplicationInput.UnknownDataSource, "InsulinChange", inferred: false);
+        var entryGroup = await _context.LinkedRecords.AsNoTracking().IgnoreQueryFilters()
+            .Where(l => l.RecordId == entry).Select(l => l.CanonicalId).SingleAsync();
+
+        var merged = await _service.MergeDuplicateGroupsAsync(
+            RecordType.DeviceEvent, new HashSet<Guid> { entryGroup }, CancellationToken.None);
+
+        merged.Should().Be(1);
+    }
+
+    /// <summary>A reservoir topped up twice: the entry between the two rises joins one of them, not both.</summary>
+    [Fact]
+    public async Task MergeAllAsync_JoinsAnEntryToOneOfTwoLevelRisesAroundIt()
+    {
+        var t = DateTime.UtcNow.AddHours(-6);
+        var first = await AddLinkedDeviceEvent(
+            t.AddMinutes(-60), DataSources.CareLinkConnector, "ReservoirChange", inferred: true, latestPossible: t.AddMinutes(-20));
+        var entry = await AddLinkedDeviceEvent(t, DeduplicationInput.UnknownDataSource, "ReservoirChange", inferred: false);
+        var second = await AddLinkedDeviceEvent(
+            t.AddMinutes(60), DataSources.CareLinkConnector, "ReservoirChange", inferred: true, latestPossible: t.AddMinutes(100));
+
+        (await _service.MergeAllAsync(RecordType.DeviceEvent, CancellationToken.None)).Should().Be(1);
+
+        var groupOf = await _context.LinkedRecords.AsNoTracking().IgnoreQueryFilters()
+            .Where(l => l.RecordType == "deviceevent").ToDictionaryAsync(l => l.RecordId, l => l.CanonicalId);
+        groupOf[first].Should().Be(groupOf[entry]);
+        groupOf[second].Should().NotBe(groupOf[entry]);
+    }
+
+    [Fact]
+    public void PickSurvivor_OfADeviceChangeThePrecedenceDoesNotCover_KeepsTheEarliest()
+    {
+        var (rows, info) = OneChange(InferredId, VendorId, PersonId);
+        foreach (var id in info.Keys.ToList())
+            info[id] = info[id] with { Criteria = new MatchCriteria { EventType = "SiteChange", Inferred = id == InferredId } };
+
+        DuplicateMatching.PickSurvivor(RecordType.DeviceEvent, rows, info).RecordId.Should().Be(InferredId);
+    }
+
+    [Fact]
+    public void PickSurvivor_ReadsADeviceEventsKindWhateverItsCase()
+    {
+        var (rows, info) = OneChange(InferredId, VendorId);
+        foreach (var id in info.Keys.ToList())
+            info[id] = info[id] with { Criteria = info[id].Criteria with { EventType = "reservoirchange" } };
+
+        DuplicateMatching.PickSurvivor(RecordType.DeviceEvent, rows, info).RecordId.Should().Be(VendorId);
+    }
+
+    [Fact]
+    public void PickSurvivor_RanksTheSourcesOfDeviceEventsOnly()
+    {
+        var (rows, info) = OneChange(InferredId, VendorId, PersonId);
+
+        DuplicateMatching.PickSurvivor(RecordType.CarbIntake, rows, info).RecordId.Should().Be(
+            InferredId, "every other record type keeps the earliest");
     }
 
     [Fact]
@@ -378,7 +529,7 @@ public class DeduplicationReconcileTests : IDisposable
             [HigherRecordId] = new(new MatchCriteria(), IsDeleted: true)
         };
 
-        DuplicateMatching.PickSurvivor(TiedRows(HigherRecordId, LowerRecordId), deleted)
+        DuplicateMatching.PickSurvivor(RecordType.CarbIntake, TiedRows(HigherRecordId, LowerRecordId), deleted)
             .RecordId.Should().Be(LowerRecordId);
     }
 
@@ -397,7 +548,7 @@ public class DeduplicationReconcileTests : IDisposable
             [HigherRecordId] = new(new MatchCriteria(), IsDeleted: false, new(outsider, Closed.AddHours(1)))
         };
 
-        DuplicateMatching.PickSurvivor(rows, info).RecordId.Should().Be(HigherRecordId);
+        DuplicateMatching.PickSurvivor(RecordType.StateSpan, rows, info).RecordId.Should().Be(HigherRecordId);
     }
 
     [Fact]
@@ -418,9 +569,9 @@ public class DeduplicationReconcileTests : IDisposable
             [HigherRecordId] = new(new MatchCriteria(), IsDeleted: false, new(null, null))
         };
 
-        DuplicateMatching.PickSurvivor(rows, endedFirst).RecordId.Should().Be(
+        DuplicateMatching.PickSurvivor(RecordType.StateSpan, rows, endedFirst).RecordId.Should().Be(
             LowerRecordId, "a later planned end must not displace an earlier observed one");
-        DuplicateMatching.PickSurvivor(rows, stillRunning).RecordId.Should().Be(HigherRecordId);
+        DuplicateMatching.PickSurvivor(RecordType.StateSpan, rows, stillRunning).RecordId.Should().Be(HigherRecordId);
     }
 
     [Fact]
@@ -440,7 +591,7 @@ public class DeduplicationReconcileTests : IDisposable
             [HigherRecordId] = new(new MatchCriteria(), IsDeleted: true)
         };
 
-        DuplicateMatching.PickSurvivor(rows, info).RecordId.Should().Be(LowerRecordId);
+        DuplicateMatching.PickSurvivor(RecordType.StateSpan, rows, info).RecordId.Should().Be(LowerRecordId);
     }
 
     private static readonly DateTime Closed = new(2023, 11, 14, 23, 0, 0, DateTimeKind.Utc);
@@ -459,7 +610,7 @@ public class DeduplicationReconcileTests : IDisposable
             [HigherRecordId] = new(new MatchCriteria(), IsDeleted: true)
         };
 
-        DuplicateMatching.PickSurvivor(rows, info).RecordId.Should().Be(LowerRecordId);
+        DuplicateMatching.PickSurvivor(RecordType.StateSpan, rows, info).RecordId.Should().Be(LowerRecordId);
     }
 
     /// <summary>
@@ -1989,6 +2140,29 @@ public class DeduplicationReconcileTests : IDisposable
             DataSource = dataSource,
             DeletedAt = deletedAt
         });
+        await _context.SaveChangesAsync();
+        return id;
+    }
+
+    /// <summary>
+    /// Inserts a <see cref="DeviceEventEntity"/> for the test tenant, links it as a group of its own and
+    /// returns its id.
+    /// </summary>
+    private async Task<Guid> AddLinkedDeviceEvent(
+        DateTime timestamp, string dataSource, string eventType, bool inferred, DateTime? latestPossible = null)
+    {
+        var id = Guid.CreateVersion7();
+        _context.DeviceEvents.Add(new DeviceEventEntity
+        {
+            Id = id,
+            TenantId = TestTenantId,
+            EventType = eventType,
+            Timestamp = timestamp,
+            DataSource = dataSource,
+            IsInferred = inferred,
+            LatestPossibleMills = latestPossible?.ToMills(),
+        });
+        AddPrimaryLink(RecordType.DeviceEvent, id, timestamp.ToMills(), dataSource);
         await _context.SaveChangesAsync();
         return id;
     }

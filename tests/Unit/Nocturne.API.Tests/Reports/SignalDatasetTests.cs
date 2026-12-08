@@ -94,7 +94,7 @@ public class SignalDatasetTests
         DeviceEvent[] stored =
         [
             new DeviceEvent { Timestamp = To.AddDays(-2).UtcDateTime, EventType = DeviceEventType.SiteChange },
-            new DeviceEvent { Timestamp = To.AddDays(-1).UtcDateTime, EventType = DeviceEventType.SensorStart, DataSource = DataSources.SensorSessionInference },
+            new DeviceEvent { Timestamp = To.AddDays(-1).UtcDateTime, EventType = DeviceEventType.SensorStart, DataSource = DataSources.SensorSessionInference, IsInferred = true },
             new DeviceEvent { Timestamp = To.AddHours(-5).UtcDateTime, EventType = DeviceEventType.PumpSuspend },
             new DeviceEvent { Timestamp = To.AddHours(-4).UtcDateTime, EventType = DeviceEventType.ProfileSwitch },
         ];
@@ -119,6 +119,27 @@ public class SignalDatasetTests
         log.Datasets.Should().Equal("device_events");
         new DeviceEventsDataset().Validate(new DeviceEventsParameters { Groups = [ReportDeviceEventGroup.Pump, ReportDeviceEventGroup.Pump] })
             .Should().ContainSingle().Which.Field.Should().Be("groups");
+    }
+
+    [Fact]
+    public async Task A_change_estimated_from_a_level_says_so_and_that_its_time_is_approximate()
+    {
+        var events = new Mock<IDeviceEventRepository>();
+        DeviceEvent[] stored =
+        [
+            new DeviceEvent { Timestamp = To.AddDays(-2).UtcDateTime, EventType = DeviceEventType.ReservoirChange, IsInferred = true },
+            new DeviceEvent { Timestamp = To.AddDays(-1).UtcDateTime, EventType = DeviceEventType.PumpBatteryChange, IsInferred = true },
+        ];
+        events.Setup(e => e.GetOfTypesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<IReadOnlyCollection<DeviceEventType>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored);
+        var services = new ServiceCollection().AddSingleton(events.Object).BuildServiceProvider();
+
+        var result = await new DeviceEventsDataset().RunAsync(
+            Request(new DeviceEventsParameters(), services, new ReportReadLog(), TimeSpan.FromDays(7)), CancellationToken.None);
+
+        result.Rows.Select(r => (string)r["label"]!).Should().Equal(
+            "Reservoir change (estimated from the reservoir level, at an approximate time)",
+            "Pump battery change (estimated from the battery level, at an approximate time)");
     }
 
     [Fact]
