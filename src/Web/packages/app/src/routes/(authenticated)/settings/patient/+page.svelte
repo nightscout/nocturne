@@ -13,6 +13,7 @@
   import Globe from "@lucide/svelte/icons/globe";
   import Weight from "@lucide/svelte/icons/weight";
   import SettingsLinkCard from "#lib/components/settings/SettingsLinkCard.svelte";
+  import CarbAbsorptionRateCard from "#lib/components/patient/CarbAbsorptionRateCard.svelte";
   import type { SettingsLink } from "#lib/navigation/settings-navigation.svelte.js";
 
   const historyLinks: SettingsLink[] = [
@@ -115,6 +116,8 @@
       <PatientInsulinManager variant="dialog" />
     </Card.Content>
   </Card.Root>
+
+  <CarbAbsorptionRateCard />
 
   {#each historyLinks as link (link.href)}
     <SettingsLinkCard {link} />

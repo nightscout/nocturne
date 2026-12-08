@@ -153,6 +153,20 @@
 
 </script>
 
+{#snippet carbsHr(value: number | null | undefined)}
+  {#if value == null}
+    <p class="font-medium">Not set</p>
+    <a
+      class="text-xs underline underline-offset-2"
+      href="{resolve('/(authenticated)/settings/patient')}#carb-absorption-rate"
+    >
+      Set the carbs absorbed per hour
+    </a>
+  {:else}
+    <p class="font-medium">{value} g/hr</p>
+  {/if}
+{/snippet}
+
 <svelte:head>
   <title>Profile - Nocturne</title>
   <meta
@@ -427,9 +441,7 @@
               </div>
               <div class="space-y-1">
                 <span class="text-xs text-muted-foreground">Carbs/hr</span>
-                <p class="font-medium">
-                  {therapy.carbsHr ?? "-"} g/hr
-                </p>
+                {@render carbsHr(therapy.carbsHr)}
               </div>
             </div>
           </CardContent>
@@ -507,7 +519,7 @@
               </div>
               <div>
                 <span class="text-muted-foreground">Carbs/hr</span>
-                <p class="font-medium">{therapy.carbsHr ?? "-"} g/hr</p>
+                {@render carbsHr(therapy.carbsHr)}
               </div>
               <div>
                 <span class="text-muted-foreground">Delay</span>

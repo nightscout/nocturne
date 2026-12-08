@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { transformChartData } from "./transform";
-import { BasalDeliveryOrigin, DeviceEventType } from "./enums";
+import { BasalDeliveryOrigin, DeviceEventType, MissingTherapySetting } from "./enums";
 
 const noLimits = { maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0 };
 
@@ -34,6 +34,12 @@ describe("transformChartData", () => {
     expect(transformChartData({ ...noLimits, noInsulinActionTime: true }).noInsulinActionTime).toBe(true);
     expect(transformChartData({ ...noLimits, noInsulinActionTime: false }).noInsulinActionTime).toBe(false);
     expect(transformChartData(noLimits).noInsulinActionTime).toBe(false);
+  });
+
+  it("carries every setting the server says an unknown COB lacked, and none when it gives none", () => {
+    const missing = [MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate];
+    expect(transformChartData({ ...noLimits, cobMissingSettings: missing }).cobMissingSettings).toEqual(missing);
+    expect(transformChartData(noLimits).cobMissingSettings).toEqual([]);
   });
 
   it("keeps an unknown IOB or COB as null so the lane draws a gap, never 0", () => {

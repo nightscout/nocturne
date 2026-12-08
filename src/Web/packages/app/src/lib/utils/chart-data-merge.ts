@@ -1,4 +1,5 @@
 import { carbMarkerKey, hasId, type TransformedChartData } from '@nocturne/charts/core';
+import { missingInEither } from './missing-therapy-setting.js';
 
 // The greater of two values either half may lack.
 const highestOf = (a: number | null, b: number | null): number | null =>
@@ -133,6 +134,7 @@ export function mergeChartData(
 		minIob: Math.min(initial.minIob, historical.minIob),
 		maxCob: Math.max(initial.maxCob, historical.maxCob),
 		noInsulinActionTime: initial.noInsulinActionTime || historical.noInsulinActionTime,
+		cobMissingSettings: missingInEither(initial.cobMissingSettings, historical.cobMissingSettings),
 		maxBasalRate: Math.max(initial.maxBasalRate, historical.maxBasalRate),
 	};
 }
@@ -271,6 +273,9 @@ export function replaceWindow(
 		minIob: trough(recent.minIob, iobSeries.map((p) => p.value)),
 		maxCob: peak(recent.maxCob, cobSeries.map((p) => p.value)),
 		noInsulinActionTime: iobSeries.some((p) => p.value === null),
+		cobMissingSettings: cobSeries.some((p) => p.value === null)
+			? missingInEither(recent.cobMissingSettings, current.cobMissingSettings)
+			: [],
 		maxBasalRate: peak(recent.maxBasalRate, basalSeries.map((p) => Math.max(p.rate ?? 0, p.scheduledRate ?? 0))),
 	};
 }

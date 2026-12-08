@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.js";
+  import type { MissingTherapySetting } from "@nocturne/charts/core";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { BasalDeliveryOrigin } from "@nocturne/charts/core";
@@ -26,6 +28,7 @@
     iob?: number;
     noInsulinActionTime?: boolean;
     cob?: number;
+    cobMissingSettings?: readonly MissingTherapySetting[];
     basalRate?: number;
     scheduledBasalRate?: number;
     basalOrigin?: BasalDeliveryOrigin;
@@ -55,6 +58,7 @@
     iob,
     noInsulinActionTime = false,
     cob,
+    cobMissingSettings = [],
     basalRate,
     scheduledBasalRate,
     basalOrigin,
@@ -156,6 +160,11 @@
       {#if cob != null && cob > 0}
         <span class="text-muted-foreground">COB</span>
         <span class="font-medium">{cob.toFixed(0)} g</span>
+      {:else if cob == null && cobMissingSettings.length > 0}
+        <span class="text-muted-foreground">COB</span>
+        <span class="font-medium">
+          {missingSettingLabels(cobMissingSettings)}
+        </span>
       {/if}
 
       {#if basalDisplay}
