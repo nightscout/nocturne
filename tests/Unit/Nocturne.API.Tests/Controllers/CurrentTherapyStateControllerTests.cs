@@ -21,7 +21,6 @@ public class CurrentTherapyStateControllerTests
     private readonly Mock<IStateSpanService> _stateSpanService = new();
     private readonly Mock<ISensitivityResolver> _sensitivityResolver = new();
     private readonly Mock<IPumpSnapshotRepository> _pumpSnapshotRepository = new();
-    private readonly Mock<ITherapySettingsResolver> _therapySettingsResolver = new();
     private readonly Mock<ITargetRangeResolver> _targetRangeResolver = new();
     private readonly Mock<ITempBasalRepository> _tempBasals = new();
     private readonly Mock<IBolusRepository> _boluses = new();
@@ -43,7 +42,6 @@ public class CurrentTherapyStateControllerTests
             _stateSpanService.Object,
             _sensitivityResolver.Object,
             _pumpSnapshotRepository.Object,
-            _therapySettingsResolver.Object,
             _targetRangeResolver.Object,
             InsulinDeliveryReaders.Over(_tempBasals.Object, boluses: _boluses.Object, stateSpans: _suspensionStore.Object))
         {
@@ -123,9 +121,6 @@ public class CurrentTherapyStateControllerTests
     [Fact]
     public async Task GetCurrentTherapyState_CarriesTheFixedBandAndTheResolvedTargets()
     {
-        _therapySettingsResolver
-            .Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
         _targetRangeResolver
             .Setup(r => r.FindBGTargetRangeAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync((80.0, 160.0));
@@ -146,9 +141,6 @@ public class CurrentTherapyStateControllerTests
     [Fact]
     public async Task GetCurrentTherapyState_ProfileWithoutTargetSchedule_HasNoTargets()
     {
-        _therapySettingsResolver
-            .Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
         _targetRangeResolver
             .Setup(r => r.FindBGTargetRangeAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(((double Low, double High)?)null);
@@ -162,12 +154,8 @@ public class CurrentTherapyStateControllerTests
     }
 
     [Fact]
-    public async Task GetCurrentTherapyState_NoProfile_HasNoTargets()
+    public async Task GetCurrentTherapyState_NoTargetScheduleAtAll_HasNoTargets()
     {
-        _therapySettingsResolver
-            .Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
-
         var result = await _controller.GetCurrentTherapyState();
 
         var response = Assert.IsType<CurrentTherapyStateResponse>(
@@ -176,7 +164,6 @@ public class CurrentTherapyStateControllerTests
         response.Thresholds.GlucoseYMax.Should().Be(400);
         response.Thresholds.TargetLow.Should().BeNull();
         response.Thresholds.TargetHigh.Should().BeNull();
-        _targetRangeResolver.VerifyNoOtherCalls();
     }
 
     private static readonly DateTime Now = DateTime.UtcNow;

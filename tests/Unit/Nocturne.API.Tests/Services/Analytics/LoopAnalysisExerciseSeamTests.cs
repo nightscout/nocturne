@@ -111,7 +111,6 @@ public class LoopAnalysisExerciseSeamTests
             patientDeviceRepository: null!,
             targetRangeScheduleRepository: null!,
             therapyTimelineResolver: null!,
-            therapySettingsResolver: null!,
             activeProfileResolver: null!,
             basalSeriesBuilder: null!,
             basalSegmentService: null!,

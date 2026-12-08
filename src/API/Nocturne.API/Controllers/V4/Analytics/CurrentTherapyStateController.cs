@@ -28,7 +28,6 @@ public class CurrentTherapyStateController : ControllerBase
     private readonly IStateSpanService _stateSpanService;
     private readonly ISensitivityResolver _sensitivityResolver;
     private readonly IPumpSnapshotRepository _pumpSnapshotRepository;
-    private readonly ITherapySettingsResolver _therapySettingsResolver;
     private readonly ITargetRangeResolver _targetRangeResolver;
     private readonly InsulinDeliveryReader _insulinDelivery;
 
@@ -36,14 +35,12 @@ public class CurrentTherapyStateController : ControllerBase
         IStateSpanService stateSpanService,
         ISensitivityResolver sensitivityResolver,
         IPumpSnapshotRepository pumpSnapshotRepository,
-        ITherapySettingsResolver therapySettingsResolver,
         ITargetRangeResolver targetRangeResolver,
         InsulinDeliveryReader insulinDelivery)
     {
         _stateSpanService = stateSpanService;
         _sensitivityResolver = sensitivityResolver;
         _pumpSnapshotRepository = pumpSnapshotRepository;
-        _therapySettingsResolver = therapySettingsResolver;
         _targetRangeResolver = targetRangeResolver;
         _insulinDelivery = insulinDelivery;
     }
@@ -67,7 +64,6 @@ public class CurrentTherapyStateController : ControllerBase
         var latestPump = await _pumpSnapshotRepository.GetLatestAsync(asOf: null, cancellationToken);
         var thresholds = await ChartThresholdsBuilder.BuildAsync(
             _targetRangeResolver,
-            await _therapySettingsResolver.HasDataAsync(cancellationToken),
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             cancellationToken);
         return Ok(CurrentTherapyStateReadScopeGuard.Redact(

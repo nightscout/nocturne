@@ -66,7 +66,7 @@ public class LoopAnalysisServiceReadTests
             .ReturnsAsync([]);
     }
 
-    private LoopAnalysisService Service()
+    private LoopAnalysisService Service(ITargetRangeScheduleRepository? targetSchedules = null)
     {
         var profiles = new Mock<IActiveProfileResolver>();
         profiles
@@ -105,9 +105,8 @@ public class LoopAnalysisServiceReadTests
             pumpSnapshotRepository: Mock.Of<IPumpSnapshotRepository>(),
             stateSpanRepository: _spans.Object,
             patientDeviceRepository: _devices.Object,
-            targetRangeScheduleRepository: Mock.Of<ITargetRangeScheduleRepository>(),
+            targetRangeScheduleRepository: targetSchedules ?? Mock.Of<ITargetRangeScheduleRepository>(),
             therapyTimelineResolver: timeline.Object,
-            therapySettingsResolver: Mock.Of<ITherapySettingsResolver>(),
             activeProfileResolver: profiles.Object,
             basalSeriesBuilder: _series.Object,
             basalSegmentService: MockBasalSegments.None().Object,
@@ -436,6 +435,51 @@ public class LoopAnalysisServiceReadTests
 
         _sleep.Verify(s => s.GetSessionsAsync(From, To, null, null, int.MaxValue, 0, false, false, It.IsAny<CancellationToken>()),
             read ? Times.Once : Times.Never, "a capped read would drop sessions without saying so");
+    }
+
+    private static TargetRangeSchedule StoredTargets(double low, double high) => new()
+    {
+        ProfileName = "Default",
+        Timestamp = From.AddDays(-30),
+        Entries = [new TargetRangeEntry { Time = "00:00", TimeAsSeconds = 0, Low = low, High = high }],
+    };
+
+    [Fact]
+    public async Task TargetRanges_ReadAnActivationsTargets_WhateverTheTherapySettings()
+    {
+        var span = new ProfileSpan("Default", From.ToMills(), null, null, new ProfileActivationSnapshot
+        {
+            Targets = [new TargetRangeEntry { Time = "00:00", TimeAsSeconds = 0, Low = 90, High = 130 }],
+        });
+
+        var targetAt = await Service().TargetRangesAsync([span], [], Utc, To.ToMills(), CancellationToken.None);
+
+        targetAt(From.AddHours(3).ToMills()).Should().Be((90.0, 130.0));
+    }
+
+    [Fact]
+    public async Task TargetRanges_ReadTheStoredTargetSchedule_WhateverTheTherapySettings()
+    {
+        var schedules = new Mock<ITargetRangeScheduleRepository>();
+        schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([StoredTargets(85, 120)]);
+        var span = new ProfileSpan("Default", From.ToMills(), null, null);
+
+        var targetAt = await Service(schedules.Object).TargetRangesAsync([span], [], Utc, To.ToMills(), CancellationToken.None);
+
+        targetAt(From.AddHours(3).ToMills()).Should().Be((85.0, 120.0));
+    }
+
+    [Fact]
+    public async Task TargetRanges_WithNoTargetScheduleAnywhere_HaveNoTarget()
+    {
+        var schedules = new Mock<ITargetRangeScheduleRepository>();
+        schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        var span = new ProfileSpan("Default", From.ToMills(), null, null);
+
+        var targetAt = await Service(schedules.Object).TargetRangesAsync([span], [], Utc, To.ToMills(), CancellationToken.None);
+
+        targetAt(From.AddHours(3).ToMills()).Should().BeNull();
     }
 
     [Fact]
