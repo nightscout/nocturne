@@ -8,8 +8,9 @@ using Nocturne.Core.Contracts.Multitenancy;
 namespace Nocturne.Connectors.Core.Services;
 
 /// <summary>
-///     Runs one connector's sync: resolves the service, loads the tenant's config through
-///     <see cref="IConnectorConfigurationLoader{TConfig}"/>, and delegates.
+///     Runs one connector's sync: loads the tenant's config through
+///     <see cref="IConnectorConfigurationLoader{TConfig}"/>, refuses one the loader decided not to sync,
+///     and delegates to the service.
 /// </summary>
 public class ConnectorSyncExecutor<TService, TConfig> : IConnectorSyncExecutor
     where TService : class, IConnectorService<TConfig>
@@ -29,14 +30,10 @@ public class ConnectorSyncExecutor<TService, TConfig> : IConnectorSyncExecutor
         var loader = scopeProvider.GetRequiredService<IConnectorConfigurationLoader<TConfig>>();
 
         var config = await loader.LoadForTenantAsync(ct);
-        if (config.UnreadableAddresses.Count > 0)
+        if (!config.Enabled)
         {
-            return new SyncResult
-            {
-                Success = false,
-                Message = BaseConnectorConfiguration.UnreadableAddressMessage,
-                Errors = { BaseConnectorConfiguration.UnreadableAddressMessage },
-            };
+            var reason = config.NotSyncingReason ?? BaseConnectorConfiguration.TurnedOffMessage;
+            return new SyncResult { Success = false, Message = reason, Errors = { reason } };
         }
 
         var tenantId = scopeProvider.GetService<ITenantAccessor>()?.TenantId ?? Guid.Empty;

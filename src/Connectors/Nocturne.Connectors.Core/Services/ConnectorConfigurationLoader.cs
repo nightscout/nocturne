@@ -34,7 +34,7 @@ public class ConnectorConfigurationLoader<TConfig>(
                 // "configuration not found" health-state noise across all tenants. The secrets live
                 // on the same row, so there is nothing to read for them either.
                 config = ConnectorConfigurationReader<TConfig>.Seed(registration.Defaults, null);
-                config.Enabled = false;
+                config.StopSyncing(BaseConnectorConfiguration.NotConfiguredMessage);
                 return config;
             }
 
@@ -46,11 +46,14 @@ public class ConnectorConfigurationLoader<TConfig>(
                 "Failed to load database configuration for {ConnectorName}",
                 registration.ConnectorName);
             config ??= ConnectorConfigurationReader<TConfig>.Seed(registration.Defaults, null);
+            config.StopSyncing(BaseConnectorConfiguration.UnreadableConfigurationMessage);
+            await ReportNotSyncingAsync(BaseConnectorConfiguration.UnreadableConfigurationMessage, ct);
+            return config;
         }
 
         if (config.Enabled && config.UnreadableAddresses.Count > 0)
         {
-            config.Enabled = false;
+            config.StopSyncing(BaseConnectorConfiguration.UnreadableAddressMessage);
             await ReportNotSyncingAsync(BaseConnectorConfiguration.UnreadableAddressMessage, ct);
         }
 
@@ -68,14 +71,14 @@ public class ConnectorConfigurationLoader<TConfig>(
                 logger.LogDebug(
                     "{ConnectorName} is enabled but missing required configuration ({Missing}); skipping sync",
                     registration.ConnectorName, string.Join(", ", missing));
-                config.Enabled = false;
 
                 // The tenant turned this connector on, so silence is the wrong answer: skipping with
                 // only a debug log leaves it reporting healthy while it never syncs at all.
-                await ReportNotSyncingAsync(
+                var reason =
                     $"Not syncing: {string.Join(", ", missing)} {(missing.Count == 1 ? "is" : "are")} required "
-                    + "but not configured.",
-                    ct);
+                    + "but not configured.";
+                config.StopSyncing(reason);
+                await ReportNotSyncingAsync(reason, ct);
             }
         }
 

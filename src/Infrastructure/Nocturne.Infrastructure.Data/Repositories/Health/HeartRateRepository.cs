@@ -28,6 +28,12 @@ public sealed class HeartRateRepository
 
     protected override void Apply(HeartRateEntity entity, HeartRate model) => HeartRateMapper.UpdateEntity(entity, model);
 
+    protected override HeartRate ForUpdate(HeartRateEntity stored, HeartRate record)
+    {
+        record.Type ??= stored.Type;
+        return record;
+    }
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<HeartRate>> GetMinuteAveragesAsync(
         DateTime from, DateTime to, CancellationToken ct = default)

@@ -46,6 +46,12 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
 
     protected abstract void Apply(TEntity entity, TModel model);
 
+    /// <summary>
+    /// The record an update applies to <paramref name="stored"/>. A series whose v4 request cannot carry a stored field
+    /// fills it in here, so an update that never names it does not clear it.
+    /// </summary>
+    protected virtual TModel ForUpdate(TEntity stored, TModel record) => record;
+
     protected abstract IOrderedQueryable<TEntity> NewestFirst(IQueryable<TEntity> query);
 
     protected abstract IQueryable<TEntity> ObservedIn(IQueryable<TEntity> query, DateTime from, DateTime to);
@@ -238,7 +244,8 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
         if (entity is null)
             return null;
 
-        entity.EditKeepingSyncKey(() => Apply(entity, record));
+        var update = ForUpdate(entity, record);
+        entity.EditKeepingSyncKey(() => Apply(entity, update));
         await db.SaveChangesAsync(ct);
         return ToDomain(entity);
     }
