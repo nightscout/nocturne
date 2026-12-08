@@ -122,7 +122,15 @@ services:
 
 This setting applies to the whole instance. Enable it only if you trust everyone
 who can configure webhook URLs to reach private and loopback services from the
-API. The webhook address check rejects link-local addresses, including
+API. That includes site owners, who can use the webhook test endpoint. By
+default, signed-in users can create a site and become its owner.
+
+If you host sites for other people, leave private webhook destinations off, or
+set `Operator__AllowSelfServiceCreation: "false"` on `nocturne-api` to disable
+self-service site creation. With self-service creation off, enable private
+destinations only if you trust the owners of the sites you host.
+
+The webhook address check rejects link-local addresses, including
 `169.254.169.254`, and the EC2 IPv6 metadata address. Webhook delivery uses the
 API's proxy configuration and standard TLS validation.
 
