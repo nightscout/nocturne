@@ -21,12 +21,12 @@ public class GoogleHealthConfigurationLoaderTests
     [InlineData(true, null, "refresh", false, GoogleHealthConfigurationLoader.NotConnectedMessage)]
     [InlineData(true, "tenant.apps.googleusercontent.com", "refresh", false, GoogleHealthConfigurationLoader.NotConnectedMessage)]
     [InlineData(false, TestPlatform.ClientId, "refresh", false, GoogleHealthConfigurationLoader.NoClientMessage)]
-    public async Task A_tenant_that_is_on_syncs_only_while_it_holds_a_token_its_instance_client_issued(
+    public async Task A_tenant_syncs_only_while_it_holds_a_token_its_instance_client_issued(
         bool platformConfigured, string? sessionClientId, string refreshToken, bool enabled, string? reason)
     {
         var secrets = new Dictionary<string, string> { ["refreshToken"] = refreshToken };
         if (sessionClientId is not null) secrets["clientId"] = sessionClientId;
-        var loader = Loader(JsonDocument.Parse("""{"enabled":true}"""), secrets, platformConfigured);
+        var loader = Loader(JsonDocument.Parse("""{"enabled":false}"""), secrets, platformConfigured);
 
         var configuration = await loader.LoadForTenantAsync(default);
 
@@ -35,27 +35,18 @@ public class GoogleHealthConfigurationLoaderTests
     }
 
     [Fact]
-    public async Task A_tenant_the_person_turned_off_does_not_sync_whatever_its_grant()
+    public async Task A_manual_sync_runs_on_the_grant_whatever_enabled_flag_the_row_stored()
     {
         var loader = Loader(
             JsonDocument.Parse("""{"enabled":false}"""),
             new Dictionary<string, string> { ["refreshToken"] = "refresh", ["clientId"] = TestPlatform.ClientId },
             platformConfigured: true);
-
-        var configuration = await loader.LoadForTenantAsync(default);
-
-        configuration.Enabled.Should().BeFalse();
-        configuration.NotSyncingReason.Should().BeNull("the executor words a connector the person turned off");
-    }
-
-    [Fact]
-    public async Task A_manual_sync_of_a_tenant_the_person_turned_off_never_reaches_the_connector()
-    {
-        var loader = Loader(
-            JsonDocument.Parse("""{"enabled":false}"""),
-            new Dictionary<string, string> { ["refreshToken"] = "refresh", ["clientId"] = TestPlatform.ClientId },
-            platformConfigured: true);
-        var service = new Mock<IConnectorService<GoogleHealthConnectorConfiguration>>(MockBehavior.Strict);
+        var service = new Mock<IConnectorService<GoogleHealthConnectorConfiguration>>();
+        service
+            .Setup(s => s.SyncDataAsync(
+                It.IsAny<SyncRequest>(), It.IsAny<GoogleHealthConnectorConfiguration>(),
+                It.IsAny<CancellationToken>(), It.IsAny<ISyncProgressReporter?>()))
+            .ReturnsAsync(new SyncResult { Success = true });
         using var provider = new ServiceCollection()
             .AddSingleton<IConnectorConfigurationLoader<GoogleHealthConnectorConfiguration>>(loader)
             .AddSingleton(service.Object)
@@ -64,9 +55,10 @@ public class GoogleHealthConfigurationLoaderTests
         var result = await new ConnectorSyncExecutor<IConnectorService<GoogleHealthConnectorConfiguration>, GoogleHealthConnectorConfiguration>()
             .ExecuteSyncAsync(provider, new SyncRequest(), default);
 
-        result.Success.Should().BeFalse();
-        result.Message.Should().Be(BaseConnectorConfiguration.TurnedOffMessage);
-        service.VerifyNoOtherCalls();
+        result.Success.Should().BeTrue();
+        service.Verify(s => s.SyncDataAsync(
+            It.IsAny<SyncRequest>(), It.Is<GoogleHealthConnectorConfiguration>(c => c.Enabled),
+            It.IsAny<CancellationToken>(), It.IsAny<ISyncProgressReporter?>()), Times.Once);
     }
 
     [Fact]
@@ -79,17 +71,14 @@ public class GoogleHealthConfigurationLoaderTests
     }
 
     [Fact]
-    public async Task A_row_that_never_stored_an_enabled_flag_is_off_whatever_its_grant()
+    public async Task A_row_with_no_configuration_still_syncs_on_its_grant()
     {
         var loader = Loader(
             null,
             new Dictionary<string, string> { ["refreshToken"] = "refresh", ["clientId"] = TestPlatform.ClientId },
             platformConfigured: true);
 
-        var configuration = await loader.LoadForTenantAsync(default);
-
-        configuration.Enabled.Should().BeFalse();
-        configuration.NotSyncingReason.Should().BeNull();
+        (await loader.LoadForTenantAsync(default)).Enabled.Should().BeTrue();
     }
 
     [Fact]
