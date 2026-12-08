@@ -1,5 +1,5 @@
 import { resolve } from "$app/paths";
-import { MissingTherapySetting as ChartMissingTherapySetting } from "@nocturne/charts";
+import { MissingTherapySetting as ChartMissingTherapySetting } from "@nocturne/charts/core";
 import type {
   MissingTherapySetting,
   TherapyCalculation,
