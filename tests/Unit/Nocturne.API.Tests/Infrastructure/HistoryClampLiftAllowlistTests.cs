@@ -76,6 +76,24 @@ public class HistoryClampLiftAllowlistTests
         // Each glucose stream's first arrival feeds only replay's internal classification of readings as
         // live arrivals or imported history; no row of it reaches the caller.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SensorGlucoseRepository.cs: SensorGlucoseRepository.GetStreamFirstArrivalsAsync",
+        // A decomposer writes a re-sent record into its stored group whether or not the clamp hides it: the
+        // group's correlation id, kinds and held legacy ids, and a status's stored extras, decide only which
+        // group the record is written under, which kinds it drops and what it holds off. No row is answered.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/V4RepositoryBase.cs: V4RepositoryBase.GetCorrelationIdsByLegacyIdAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/V4RepositoryBase.cs: V4RepositoryBase.GetHeldLegacyIdsAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanLegacyKeys.cs: StateSpanLegacyKeys.GetHeldLegacyIdsAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetHeldLegacyIdsAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetStoredGroupRowsAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DeviceStatusExtrasRepository.cs: DeviceStatusExtrasRepository.FindStoredAsync",
+        // The client ids held under a re-sent treatment's synthetic and content ids decide only the id it is
+        // written under, and whether a user delete of its own record skips it; no row reaches the caller.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetHeldClientIdsAsync",
+        // A re-sent treatment drops the kinds it no longer writes under its own legacy ids; the ids of the
+        // hidden rows go only to the delete, which counts and names only the rows the clamp shows.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentTables.cs: DecomposedTreatmentTable.HiddenAsync",
+        // The meal endpoint writes its carbs into the group of the bolus its sync key holds; a hidden bolus's id
+        // is written, never answered.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/BolusRepository.cs: BolusRepository.GetCorrelationIdBySyncKeyAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/Deduplication/LinkedRecordTypes.cs: LinkedRecordTypes.LoadRecordInfoAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/Deduplication/LinkedRecordTypes.cs: LinkedRecordTypes.UnlinkedAsync",
     ];

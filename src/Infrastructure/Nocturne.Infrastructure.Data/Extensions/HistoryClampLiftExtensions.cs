@@ -37,7 +37,11 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// (<see cref="SoftDeleteRestoreExtensions"/>), which the index enforces over the whole tenant, and
 /// the first arrival of each glucose stream, which replay classifies readings by
 /// (<see cref="Repositories.V4.SensorGlucoseRepository.GetStreamFirstArrivalsAsync"/>), and whether
-/// write-back sent a record (<see cref="Repositories.V4.DecomposedTreatmentKeys.GetSentUpstreamAsync"/>). One lifted read
+/// write-back sent a record (<see cref="Repositories.V4.DecomposedTreatmentKeys.GetSentUpstreamAsync"/>), and the stored
+/// group a decomposer writes a re-sent record into: the correlation ids, kinds and legacy ids its rows hold and a
+/// status's stored extras (<see cref="Repositories.V4.V4RepositoryBase{TModel,TEntity}.GetCorrelationIdsByLegacyIdAsync"/>,
+/// <see cref="Repositories.V4.DecomposedTreatmentKeys.GetStoredGroupRowsAsync"/>,
+/// <see cref="Repositories.V4.DeviceStatusExtrasRepository.FindStoredAsync"/>). One lifted read
 /// returns a row the clamp hides: a retried clear of a do-not-disturb window the caller names by id, cleared before
 /// the clamp's window, answers with that window as the first clear did (<see cref="Repositories.DndWindowRepository"/>).
 /// <para>
@@ -53,7 +57,10 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// row the clamp hides keeps its correlation id (<see cref="Repositories.V4.KeptCorrelationIds"/>). A V4 insert's
 /// check of the legacy ids or correlation ids stored rows hold is lifted for the same reason, and so are the
 /// reads that agree with a lifted match: a sync key's recreation check and the stored times a sync-key upsert
-/// moves, which only key cache clears.
+/// moves, which only key cache clears. A treatment re-sent without a kind its stored rows hold drops those rows
+/// under its own legacy ids, hidden ones by id (<see cref="Repositories.V4.DecomposedTreatmentTable.SoftDeleteDroppedAsync"/>),
+/// and a meal's carbs join the group of the bolus its sync key holds, answered under the writer's own id when the
+/// clamp hides that bolus (<see cref="Repositories.V4.BolusRepository.GetCorrelationIdBySyncKeyAsync"/>).
 /// </para>
 /// <para>
 /// A user's delete or restore of a record the clamp shows its caller reaches every copy in the

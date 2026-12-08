@@ -26,14 +26,45 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     ];
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Reads with the history clamp lifted, as <see cref="V4RepositoryBase{TModel,TEntity}.GetHeldLegacyIdsAsync"/> does.
+    /// </remarks>
     public async Task<HeldLegacyIds> GetHeldLegacyIdsAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
-        return await HeldAsync(db, [.. legacyIds], ct);
+        HashSet<string> ids = [.. legacyIds];
+        return await db.WriteWithHistoryClampLiftedAsync(token => HeldAsync(db, ids, token), ct);
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<StoredGroupRow>?> GetStoredGroupRowsAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        if (!db.HistoryClamped)
+            return null;
+
+        if (legacyIds.Count == 0)
+            return [];
+
+        string[] ids = [.. legacyIds.Distinct(StringComparer.Ordinal)];
+        return await db.WriteWithHistoryClampLiftedAsync(
+            async token =>
+            {
+                var rows = new List<StoredGroupRow>();
+                foreach (var table in DecomposedTreatmentTables.All)
+                    rows.AddRange(await table.LiveUnderAsync(db, ids, token));
+                return rows;
+            },
+            ct);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Reads with the history clamp lifted, as <see cref="GetHeldLegacyIdsAsync"/> does: the rows decide only
+    /// the id a re-send is written under, and whether a user delete of its own record skips it.
+    /// </remarks>
     public async Task<IReadOnlyList<HeldClientIds>> GetHeldClientIdsAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
     {
@@ -42,6 +73,12 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
 
         await using var db = await contexts.CreateAsync(ct);
         HashSet<string> ids = [.. legacyIds];
+        return await db.WriteWithHistoryClampLiftedAsync(token => HeldClientIdsAsync(db, ids, token), ct);
+    }
+
+    private static async Task<List<HeldClientIds>> HeldClientIdsAsync(
+        NocturneDbContext db, HashSet<string> ids, CancellationToken ct)
+    {
         var held = new List<HeldClientIds>();
         foreach (var table in DecomposedTreatmentTables.All)
             held.AddRange(await table.HeldClientIdsAsync(db, ids, ct));
