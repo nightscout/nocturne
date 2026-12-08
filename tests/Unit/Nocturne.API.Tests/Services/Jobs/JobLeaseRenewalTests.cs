@@ -211,6 +211,37 @@ public class JobLeaseRenewalTests
     }
 
     [Fact]
+    public async Task A_failed_renewal_handled_as_the_lease_end_passes_tells_only_that_the_lease_ran_out()
+    {
+        var time = new AdvancingAfterARead();
+        var lease = Lease(time);
+        var ledger = new Mock<IJobLedger>();
+        ledger.Setup(l => l.ExtendLeaseAsync(lease, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .Returns<JobLease, DateTimeOffset, CancellationToken>((_, _, _) =>
+            {
+                time.AfterNextRead = () => time.Advance(LeaseLength);
+                return Task.FromException<bool>(new LedgerDown());
+            });
+        var troubles = new List<HoldTrouble>();
+        using var lost = new CancellationTokenSource();
+        using var stop = new CancellationTokenSource();
+        var renewing = JobLeaseRenewal.RunAsync(
+            ledger.Object, lease, time.GetUtcNow() + LeaseLength, Beat, LeaseLength, time,
+            (trouble, _) => troubles.Add(trouble), lost, stop.Token);
+
+        time.Advance(Beat);
+        await Task.Delay(QuietFor);
+
+        lost.IsCancellationRequested.Should().BeTrue();
+        troubles.Should().Equal(HoldTrouble.RanOut);
+        time.Advance(Beat);
+        await Task.Delay(QuietFor);
+        ledger.Verify(l => l.ExtendLeaseAsync(lease, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Once);
+        await stop.CancelAsync();
+        await renewing.WaitAsync(Patience);
+    }
+
+    [Fact]
     public async Task A_renewal_still_running_at_the_lease_end_loses_the_lease_before_the_call_returns()
     {
         var release = new TaskCompletionSource<bool>();
@@ -309,6 +340,25 @@ public class JobLeaseRenewalTests
 
     private static JobLease Lease(TimeProvider time) =>
         new(Guid.CreateVersion7(), "probe", null, null, 0, time.GetUtcNow(), "me:1");
+
+    /// <summary>A clock that, once asked, runs an action right after the next time it is read.</summary>
+    private sealed class AdvancingAfterARead : FakeTimeProvider
+    {
+        private Action? _after;
+
+        public Action? AfterNextRead
+        {
+            set => Volatile.Write(ref _after, value);
+        }
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            var now = base.GetUtcNow();
+            var after = Interlocked.Exchange(ref _after, null);
+            after?.Invoke();
+            return now;
+        }
+    }
 
     /// <summary>
     /// A renewal loop over a ledger that answers each extension with the next of its answers,
