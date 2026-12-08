@@ -637,7 +637,6 @@ public class TenantSetupMiddlewareTests : IDisposable
         var nextCalled = false;
         var (mw, ctx) = Build(onNext: () => nextCalled = true);
 
-        // Act
         await mw.InvokeAsync(ctx, _tenantAccessor, new TenantMembershipRepository(_dbFactory.AsNocturneFactory(), AccountLinkRoutes.Off), _noInstanceKey);
 
         ctx.Response.StatusCode.Should().Be(503);
