@@ -21,8 +21,8 @@ public static class TandemMapHelpers
     /// <summary>The key part that names <paramref name="ev"/> in a record id of <paramref name="pump"/>.</summary>
     public static string EventKey(TandemPumpKey pump, TandemPumpEvent ev) => pump.KeyOf(ev.SequenceGroup, ev.SeqNum);
 
-    /// <summary>The key part that names <paramref name="ev"/> in a record id that names the pump by other means.</summary>
-    public static string EventKey(TandemPumpEvent ev) => EventKey(ev.SequenceGroup, ev.SeqNum);
+    /// <summary>The key part that names <paramref name="number"/> (a sequence number, or a bolus id) within <paramref name="sequenceGroup"/> in a record id of <paramref name="pump"/>.</summary>
+    public static string EventKey(TandemPumpKey pump, long sequenceGroup, long number) => pump.KeyOf(sequenceGroup, number);
 
     /// <summary>
     /// The key part that names <paramref name="number"/> (a sequence number, or a bolus id) within

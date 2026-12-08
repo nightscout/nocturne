@@ -38,7 +38,7 @@ public sealed class TandemDeviceStatusMapper(ILogger logger, TandemPumpClock clo
             // A status is stored under its id across the tenant, and two pumps can write the same
             // sequence numbers, so the id names the pump (its assignment id) as well as the event. It stays
             // unqualified by the serial: a stored status already names the pump.
-            Id = LegacyIds.Of("devicestatus", pump.AssignmentId, TandemMapHelpers.EventKey(latest)),
+            Id = LegacyIds.Of("devicestatus", pump.AssignmentId, TandemMapHelpers.EventKey(latest.SequenceGroup, latest.SeqNum)),
             Device = TandemMapHelpers.Source,
             Mills = utc.ToMills(),
             CreatedAt = IsoTimestamp.Format(utc),
@@ -64,7 +64,7 @@ public sealed class TandemDeviceStatusMapper(ILogger logger, TandemPumpClock clo
     /// The id a status of <paramref name="dailyBasal"/> was stored under before its id named the pump.
     /// </summary>
     internal static string IdWithoutPump(TandemPumpEvent dailyBasal) =>
-        LegacyIds.Of("devicestatus", TandemMapHelpers.EventKey(dailyBasal));
+        LegacyIds.Of("devicestatus", TandemMapHelpers.EventKey(dailyBasal.SequenceGroup, dailyBasal.SeqNum));
 
     /// <summary>
     /// Battery charge percent from the MSB/LSB raw fields:

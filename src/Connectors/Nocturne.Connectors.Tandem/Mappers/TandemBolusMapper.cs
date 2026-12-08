@@ -48,7 +48,7 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
 
         foreach (var ((sequenceGroup, bolusNumber), group) in byId)
         {
-            var bolusKey = pump.KeyOf(sequenceGroup, bolusNumber);
+            var bolusKey = TandemMapHelpers.EventKey(pump, sequenceGroup, bolusNumber);
             if (!group.TryGetValue("LID_BOLUS_COMPLETED", out var completed))
                 continue;
 

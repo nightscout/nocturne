@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -367,7 +368,7 @@ public class TandemConnectorService
         var dailyStatuses = events
             .Where(e => TandemEventClasses.ForEvent(e) == TandemEventClass.DeviceStatus)
             .SelectMany(e => deviceStatus.Map([e]).Select(status =>
-                new TandemDailyStatus(status, time.ToUtc(e.RawTimestampSeconds), TandemDeviceStatusMapper.IdWithoutPump(e))))
+                new TandemDailyStatus(status, time.ToUtc(e.RawTimestampSeconds), pump.Qualifier is null ? TandemDeviceStatusMapper.IdWithoutPump(e) : null)))
             .ToList();
 
         return new TandemPumpHistory(
@@ -460,7 +461,14 @@ public class TandemConnectorService
     /// </remarks>
     private async Task<TandemPumpKey> PumpKeyAsync(TandemBffPump device, bool remember, CancellationToken cancellationToken)
     {
-        var owner = await VendorStateAsync<string>(TandemPumpKey.BareKeyOwnerStateKey, cancellationToken);
+        var stored = await VendorStateAsync<JsonNode>(TandemPumpKey.BareKeyOwnerStateKey, cancellationToken);
+        var owner = stored switch
+        {
+            null => null,
+            JsonValue value when value.TryGetValue<string>(out var id) => id,
+            _ => throw new InvalidOperationException(
+                "The stored owner of the bare keys is not a string, so the run cannot tell which pump owns them."),
+        };
         if (string.IsNullOrEmpty(owner))
         {
             owner = device.AssignmentId;

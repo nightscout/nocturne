@@ -799,6 +799,29 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     }
 
     [Fact]
+    public async Task A_snapshot_stored_under_the_bare_status_id_stays_when_the_re_date_follows_a_pump_that_does_not_own_it()
+    {
+        await SyncWithoutTheSetAsync();
+        var snapshot = (await RowsAsync("pump_snapshots")).Single();
+        var withoutPump = snapshot.LegacyId!.Replace("redate-assignment_", "", StringComparison.Ordinal);
+        await ExecuteAsync("UPDATE pump_snapshots SET legacy_id = @legacyId WHERE id = @id",
+            ("legacyId", withoutPump), ("id", snapshot.Id));
+        var state = new InMemoryConnectorStateStore();
+        state.Vendor[TandemPumpKey.BareKeyOwnerStateKey] = JsonValue.Create("another-assignment")!;
+        var publisher = new Mock<IConnectorPublisher>();
+        publisher.Setup(p => p.IsAvailable).Returns(true);
+        publisher.Setup(p => p.State).Returns(state);
+
+        var outcome = await RunRedateAsync(
+            new TandemRedateOptions(null, From, To, true), SetBackLog(withClockChange: true), publisher: publisher.Object);
+
+        outcome.Problem.Should().BeNull();
+        Table(outcome.Report!, "pump_snapshots").Changed.Should().Be(0);
+        (await RowsAsync("pump_snapshots")).Should().ContainSingle()
+            .Which.Should().Match<StoredRow>(r => r.Id == snapshot.Id && r.LegacyId == withoutPump && r.At == snapshot.At);
+    }
+
+    [Fact]
     public async Task A_block_stored_a_month_ahead_by_a_date_set_and_its_reverse_returns_to_its_day()
     {
         await SyncTheBlockAheadAsync();
