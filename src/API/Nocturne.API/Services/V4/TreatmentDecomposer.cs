@@ -2086,16 +2086,17 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         IEnumerable<string?> legacyIds, StoredRows stored, IReadOnlyDictionary<string, Guid> storedCorrelations,
         CancellationToken ct)
     {
+        // The first bolus row under each legacy id, as StoredUnder picks it from the shown rows.
         var bolusGroups = stored.Group
-            .Where(r => r.Model == typeof(V4Models.Bolus) && r.CorrelationId is not null)
-            .Select(r => (r.LegacyId, CorrelationId: r.CorrelationId!.Value))
-            .ToHashSet();
+            .Where(r => r.Model == typeof(V4Models.Bolus))
+            .GroupBy(r => r.LegacyId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First().CorrelationId, StringComparer.Ordinal);
         var paired = new Dictionary<string, Guid>(StringComparer.Ordinal);
         foreach (var legacyId in legacyIds)
         {
             if (legacyId is { } id
                 && storedCorrelations.TryGetValue(id, out var correlationId)
-                && bolusGroups.Contains((id, correlationId)))
+                && bolusGroups.GetValueOrDefault(id) == correlationId)
                 paired[id] = correlationId;
         }
 

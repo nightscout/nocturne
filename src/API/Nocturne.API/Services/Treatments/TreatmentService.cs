@@ -146,7 +146,8 @@ internal class TreatmentService : ITreatmentService
     /// The stored meal is found in a scope that reads as no one (<see cref="TenantJobScope"/>), and only the
     /// match decision reads it: the meal is written under its legacy id with the client ids it keeps
     /// (<see cref="TreatmentClientId.KeepStored"/>), as <see cref="UpdateV1TreatmentAsync"/> writes a shown
-    /// one, and answered as <see cref="HiddenMatchEcho"/> says.
+    /// one, and answered as <see cref="HiddenMatchEcho"/> says. A hidden meal stored without a legacy id is not
+    /// matched, so a clamped re-send of it is stored again.
     /// </remarks>
     public async Task<Treatment?> ReplaceHiddenSameEventAsync(
         Treatment treatment, CancellationToken cancellationToken = default)

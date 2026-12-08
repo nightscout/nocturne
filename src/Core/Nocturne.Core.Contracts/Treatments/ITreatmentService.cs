@@ -100,7 +100,8 @@ public interface ITreatmentService
     /// to, a meal <see cref="PreBolusSplit"/> changes, when the caller's history clamp hides it, so a
     /// clamped writer re-sending a meal without an id stores it once, as an unclamped one does. Answers
     /// what the replace served, or <see langword="null"/> when the caller is not clamped or no hidden
-    /// meal matches.
+    /// meal matches. Only a preBolus meal is matched; a hidden treatment of another type re-sent without an
+    /// id is stored again (#5305).
     /// </summary>
     Task<Treatment?> ReplaceHiddenSameEventAsync(Treatment treatment, CancellationToken cancellationToken = default);
 
