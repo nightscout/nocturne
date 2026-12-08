@@ -54,7 +54,7 @@ public class WriterBucketsTests(RlsCompletenessFixture fx)
         }
 
         var buckets = await new SourceOwnedDataRepository(contexts, SystemAuditContext.ForService("test"))
-            .WriterBucketsAsync(now.AddDays(-30), now.AddHours(-24), excludeDuplicates: false, CancellationToken.None);
+            .WriterBucketsAsync(now.AddDays(-30), now.AddHours(-24), shownOnly: false, CancellationToken.None);
 
         buckets.Should().HaveCount(5);
         var tokenGlucose = buckets.Single(b => b.DataType == SourceDataTypes.Glucose && b.WriterGrantId == token);
@@ -93,12 +93,42 @@ public class WriterBucketsTests(RlsCompletenessFixture fx)
         }
 
         var repository = new SourceOwnedDataRepository(contexts, SystemAuditContext.ForService("test"));
-        var all = await repository.WriterBucketsAsync(now.AddDays(-30), now.AddHours(-24), excludeDuplicates: false, CancellationToken.None);
-        var shown = await repository.WriterBucketsAsync(now.AddDays(-30), now.AddHours(-24), excludeDuplicates: true, CancellationToken.None);
+        var all = await repository.WriterBucketsAsync(now.AddDays(-30), now.AddHours(-24), shownOnly: false, CancellationToken.None);
+        var shown = await repository.WriterBucketsAsync(now.AddDays(-30), now.AddHours(-24), shownOnly: true, CancellationToken.None);
 
         all.Select(b => (b.DataType, b.Count)).Should().BeEquivalentTo(
             [(SourceDataTypes.Glucose, 2L), (SourceDataTypes.Boluses, 1L)]);
         shown.Select(b => (b.DataType, b.Count)).Should().BeEquivalentTo([(SourceDataTypes.Glucose, 1L)]);
+    }
+
+    [Fact]
+    public async Task Readings_of_a_secondary_stream_are_counted_only_when_asked_for()
+    {
+        var tenant = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+        await using (var conn = await fx.OpenMigratorConnectionAsync())
+            await conn.SeedTenantAsync(tenant, $"writer-secondary-{tenant:N}", "writer-buckets-secondary-test");
+
+        await using var provider = TenantReaderData.BuildProvider(fx.AppConnectionString);
+        await using var scope = provider.CreateAsyncScope();
+        TenantReaderData.Resolve(scope.ServiceProvider, tenant);
+        var contexts = scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>();
+
+        var secondary = Glucose(null, "xdrip", "xDrip-DexcomG6", now.AddHours(-2));
+        await using (var db = await contexts.CreateAsync())
+        {
+            db.SensorGlucose.AddRange(secondary, Glucose(null, "dexcom-connector", "Dexcom G6", now.AddHours(-2)));
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlAsync($"UPDATE sensor_glucose SET is_secondary_stream = true WHERE id = {secondary.Id}");
+        }
+
+        var repository = new SourceOwnedDataRepository(contexts, SystemAuditContext.ForService("test"));
+        var all = await repository.WriterBucketsAsync(now.AddDays(-30), now.AddHours(-24), shownOnly: false, CancellationToken.None);
+        var shown = await repository.WriterBucketsAsync(now.AddDays(-30), now.AddHours(-24), shownOnly: true, CancellationToken.None);
+
+        all.Select(b => b.DataSource).Should().BeEquivalentTo(["xdrip", "dexcom-connector"]);
+        shown.Select(b => b.DataSource).Should().Equal(
+            ["dexcom-connector"], "the canonical read drops a reading of a stream that lost its minutes to another");
     }
 
     private static SensorGlucoseEntity Glucose(Guid? writer, string? dataSource, string? device, DateTime at) =>

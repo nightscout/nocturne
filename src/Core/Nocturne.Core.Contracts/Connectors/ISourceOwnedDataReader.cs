@@ -27,15 +27,17 @@ public interface ISourceOwnedDataReader
 
     /// <summary>
     /// The rows of every table a connection is listed by, from <paramref name="windowStart"/> on,
-    /// one bucket per table, writer and pair of origin handles. With <paramref name="excludeDuplicates"/>, only
-    /// the rows a read shows: none that deduplication marked a copy of another.
+    /// one bucket per table, writer and pair of origin handles. With <paramref name="shownOnly"/>, only
+    /// the rows a read shows: none that deduplication marked a copy of another, and of sensor glucose only the
+    /// canonical stream's readings.
     /// </summary>
     Task<IReadOnlyList<WriterBucket>> WriterBucketsAsync(
-        DateTime windowStart, DateTime last24Hours, bool excludeDuplicates, CancellationToken ct);
+        DateTime windowStart, DateTime last24Hours, bool shownOnly, CancellationToken ct);
 
     /// <summary>
-    /// For every table deduplication links, the live groups with a primary from <paramref name="windowStart"/> on whose
-    /// primary is a stream named in <paramref name="relayStreams"/> (<see cref="StreamKey.Of"/>) and that hold a live copy
+    /// For every table deduplication links, the live groups whose primary is from <paramref name="windowStart"/> on, is a
+    /// row a read shows (<see cref="WriterBucketsAsync"/> with <c>shownOnly</c>) and is a stream named in
+    /// <paramref name="relayStreams"/> (<see cref="StreamKey.Of"/>), and that hold a live copy
     /// from a stream that is not: one credit per pair of streams, moving the primaries' count to the group's first
     /// linked such copy. It does not change what <see cref="WriterBucketsAsync"/> counts.
     /// </summary>
