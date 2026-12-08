@@ -1,6 +1,6 @@
 packages:
   - "packages/*"
-  # The watercolour library, a submodule of ryceg/water-ui.
+  # The watercolour library, ryceg/water-ui vendored as a git subtree.
   - "vendor/water-ui/packages/water-ui"
 
 enableGlobalVirtualStore: true
