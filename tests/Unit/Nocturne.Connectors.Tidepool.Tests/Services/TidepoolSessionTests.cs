@@ -166,7 +166,7 @@ public class TidepoolSessionTests
                 return Task.FromResult(Json("[]", HttpStatusCode.OK));
             }
 
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            throw new InvalidOperationException($"The fake serves no {path}.");
         }
 
         private static HttpResponseMessage Json(string body, HttpStatusCode status) =>
