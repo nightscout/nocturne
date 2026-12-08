@@ -9814,7 +9814,6 @@ msgstr "Minuten ohne Daten"
 #: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
 #: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
 #: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
 msgid "minutes"
 msgstr "Minuten"
 
@@ -9902,20 +9901,17 @@ msgstr "+ Hinzufügen"
 #~ msgid "Re-raise if Unacknowledged"
 #~ msgstr "Erneut auslösen, wenn nicht bestätigt"
 
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "Repeat alarm if not acknowledged"
-msgstr "Alarm wiederholen, wenn nicht bestätigt"
+#~ msgid "Repeat alarm if not acknowledged"
+#~ msgstr "Alarm wiederholen, wenn nicht bestätigt"
 
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "Re-raise every"
-msgstr "Erneut auslösen: alle"
+#~ msgid "Re-raise every"
+#~ msgstr "Erneut auslösen: alle"
 
 #~ msgid "Escalate Volume"
 #~ msgstr "Lautstärke erhöhen"
 
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "Get louder each time"
-msgstr "Jedes Mal lauter werden"
+#~ msgid "Get louder each time"
+#~ msgstr "Jedes Mal lauter werden"
 
 #~ msgid "Auto-extend snooze if trending in correct direction"
 #~ msgstr "Schlummern automatisch verlängern, wenn der Trend in die richtige Richtung geht"
@@ -36048,13 +36044,11 @@ msgstr "Schnelle Schlummeroptionen"
 msgid "<0/> Snooze settings"
 msgstr "<0/> Schlummereinstellungen"
 
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "Re-raise if unacknowledged"
-msgstr "Erneut auslösen, wenn nicht bestätigt"
+#~ msgid "Re-raise if unacknowledged"
+#~ msgstr "Erneut auslösen, wenn nicht bestätigt"
 
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "Escalate volume"
-msgstr "Lautstärke steigern"
+#~ msgid "Escalate volume"
+#~ msgstr "Lautstärke steigern"
 
 #: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
 msgid "Screen flash"
@@ -59088,4 +59082,8 @@ msgstr ""
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "The sync works, but the source sends no glucose readings. Make sure that sharing is on in the app for your sensor, then sync again. Nocturne gets the readings that the source still keeps."
+msgstr ""
+
+#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
+msgid "The alert rule sets how often an alert repeats. <0>Change the repeat in the alert rule</0>"
 msgstr ""
