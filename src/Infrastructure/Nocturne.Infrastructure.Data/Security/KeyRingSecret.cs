@@ -37,6 +37,11 @@ public sealed class KeyRingSecret
         + "Give it the value the key ring was encrypted with, then start Nocturne again. Nocturne does not make a "
         + "new key ring, because the stored TOTP secrets, sign-in provider (OIDC) client secrets and peer signing key are readable only with the old one.";
 
+    internal static string DamagedMessage =>
+        "A stored Data Protection key cannot be read because its text is damaged. "
+        + $"The cause is not {ServiceNames.ConfigKeys.DataProtectionKey}. Restore the database from a backup, "
+        + "or see the installation guide for the last-resort reset.";
+
     internal byte[] Seal(byte[] plaintext) => AesGcmSecretBox.Seal(Key, plaintext);
 
     internal byte[] Open(byte[] sealedValue) => AesGcmSecretBox.Open(Key, sealedValue);

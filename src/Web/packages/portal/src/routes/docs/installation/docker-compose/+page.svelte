@@ -486,8 +486,8 @@
         </ol>
     </details>
     <details class="mb-3">
-        <summary id="lose-data-protection-key" class={SUMMARY}>If you lose DATA_PROTECTION_KEY</summary>
-        <p class="text-muted-foreground mt-2 mb-4">
+        <summary class={SUMMARY}>If you lose DATA_PROTECTION_KEY</summary>
+        <p id="lose-data-protection-key" class="text-muted-foreground mt-2 mb-4">
             Nocturne does not start until you set the original value of
             <code class={CODE}>DATA_PROTECTION_KEY</code> again. You cannot recover it from the
             database.
@@ -522,9 +522,13 @@
                 without a code until they set it up again. Trusted devices are removed.
             </li>
             <li>
-                The client secrets of sign-in providers (OIDC) that Nocturne stores. In Nocturne, go
-                to Settings, Admin, Identity providers. Edit each provider and enter its client
-                secret again. Providers that you set in the configuration are not changed.
+                The client secrets of sign-in providers (OIDC) that Nocturne stores, and the providers
+                themselves: the reset turns them off. In Nocturne, go to Settings, Admin, Identity
+                providers. Edit each provider, enter its client secret again and turn it on. Until
+                then, people who sign in only through such a provider cannot sign in. If no
+                administrator can sign in another way, Nocturne starts in recovery mode, or shows
+                the setup page when no one has a working sign-in. Providers that you set in the
+                configuration are not changed.
             </li>
             <li>
                 The identity of this server to other servers that link to it. Nocturne makes a new

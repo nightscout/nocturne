@@ -105,12 +105,12 @@ Nocturne encrypts the keys that protect authenticator app secrets, sign-in provi
   1. Put a new value in `DATA_PROTECTION_KEY`, for example from `openssl rand -hex 32`.
   2. Stop the API. Keep PostgreSQL running.
   3. Connect to the database as the PostgreSQL superuser of the bundled container (`POSTGRES_USERNAME`, with the password `POSTGRES_PASSWORD`), or as `nocturne_migrator`, which owns the tables. Run this as one command, so that it runs in one transaction:
-     `DELETE FROM "DataProtectionKeys"; DELETE FROM totp_credentials; DELETE FROM trusted_devices; DELETE FROM peer_signing_keys`
+     `DELETE FROM "DataProtectionKeys"; DELETE FROM totp_credentials; DELETE FROM trusted_devices; DELETE FROM peer_signing_keys; UPDATE oidc_providers SET is_enabled = false WHERE client_secret_encrypted IS NOT NULL`
   4. Start the API. Nocturne makes new keys and encrypts them with the new value.
 
   The Docker Compose and Portainer installation guides give the exact commands. This loses:
   - Authenticator app setups. Each person who used an authenticator app signs in without a code until they set it up again. Trusted devices are removed.
-  - The client secrets of sign-in providers (OIDC) that Nocturne stores. In Nocturne, go to Settings, Admin, Identity providers, edit each provider and enter its client secret again. Providers set in the configuration are not changed.
+  - The client secrets of sign-in providers (OIDC) that Nocturne stores, and the providers themselves: the reset turns them off. In Nocturne, go to Settings, Admin, Identity providers, edit each provider, enter its client secret again and turn it on. Until then, people who sign in only through such a provider cannot sign in. If no administrator can sign in another way, Nocturne starts in recovery mode, or shows the setup page when no one has a working sign-in. Providers set in the configuration are not changed.
   - The identity of this server to other servers that link to it. Nocturne makes a new identity, and each of those servers must approve it again.
   - Guest-link sessions. Each guest needs a new guest link.
 - If `DATA_PROTECTION_KEY` is not set, these keys are not encrypted in the database. Nocturne writes a warning to the log at each start, and each platform administrator gets a notification. To encrypt them, set `DATA_PROTECTION_KEY` in `.env` and start Nocturne again, or run the install script again. When Nocturne starts, it encrypts the stored keys. Data that these keys protect stays readable.

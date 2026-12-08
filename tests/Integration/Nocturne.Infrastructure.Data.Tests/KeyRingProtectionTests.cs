@@ -117,7 +117,6 @@ public class KeyRingProtectionTests(KeyRingProtectionTests.Database database)
     [InlineData("(<sealed[^>]*>)[^<]*</sealed>", "$1AAAA</sealed>")]
     [InlineData("(<encryptedSecret[^>]*>).*?(</encryptedSecret>)", "$1$2")]
     [InlineData("(<encryptedSecret[^>]*>)(.*?)(</encryptedSecret>)", "$1$2$2$3")]
-    [InlineData("^<key", "not xml <key")]
     public async Task A_damaged_encrypted_key_stops_startup_as_a_wrong_secret_does(string pattern, string replacement)
     {
         Totp(Secret).Protect([9]);
@@ -133,6 +132,27 @@ public class KeyRingProtectionTests(KeyRingProtectionTests.Database database)
         var start = () => ProtectAsync(Secret);
 
         (await start.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*that is set*");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(Secret)]
+    public async Task A_stored_key_that_is_not_xml_stops_startup_as_damaged_whether_or_not_the_secret_is_set(string? secret)
+    {
+        Totp(Secret).Protect([9]);
+        await using (var db = await Provider(secret: null)
+            .GetRequiredService<IDbContextFactory<NocturneDbContext>>()
+            .CreateDbContextAsync())
+        {
+            var row = await db.DataProtectionKeys.SingleAsync();
+            row.Xml = "not xml " + row.Xml;
+            await db.SaveChangesAsync();
+        }
+
+        var start = () => ProtectAsync(secret);
+
+        (await start.Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("*text is damaged*The cause is not*");
     }
 
     private sealed record StoredKey(int Id, string? KeyId, string Xml);

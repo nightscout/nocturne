@@ -46,7 +46,7 @@ public static class KeyRingProtection
         await using var db = await contexts.CreateDbContextAsync(cancellationToken);
         var keys = (await db.DataProtectionKeys.ToListAsync(cancellationToken))
             .Where(row => !string.IsNullOrEmpty(row.Xml))
-            .Select(row => (Row: row, Element: Parse(row.Xml!, secret)))
+            .Select(row => (Row: row, Element: Parse(row.Xml!)))
             .ToList();
 
         var encryptedSecrets = keys.SelectMany(key => key.Element.Descendants(EncryptedSecretElementName)).ToList();
@@ -108,7 +108,7 @@ public static class KeyRingProtection
         return unencrypted.Count;
     }
 
-    private static XElement Parse(string xml, KeyRingSecret secret)
+    private static XElement Parse(string xml)
     {
         try
         {
@@ -116,8 +116,7 @@ public static class KeyRingProtection
         }
         catch (XmlException ex)
         {
-            throw new InvalidOperationException(
-                secret.IsConfigured ? KeyRingSecret.WrongSecretMessage : KeyRingSecret.NotSetMessage, ex);
+            throw new InvalidOperationException(KeyRingSecret.DamagedMessage, ex);
         }
     }
 
