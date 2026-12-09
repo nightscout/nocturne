@@ -3498,6 +3498,34 @@ public class TreatmentDecomposerTests : IDisposable
             Times.Once);
     }
 
+    [Theory]
+    [InlineData(60.0, true)]
+    [InlineData(null, false)]
+    public async Task DecomposeAsync_TemporaryTarget_KeepsOnlyADurationTheUploadSent(double? sent, bool kept)
+    {
+        var treatment = new Treatment
+        {
+            Id = "temptarget-duration",
+            EventType = "Temporary Target",
+            Mills = 1700000000000,
+            DurationOnWire = sent,
+            TargetTop = 80,
+            TargetBottom = 80,
+            EnteredBy = "AAPS"
+        };
+        StateSpan? written = null;
+        _stateSpanServiceMock
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
+            .Callback<StateSpan, CancellationToken>((span, _) => written = span)
+            .ReturnsAsync(new StateSpan { Id = "state-span-tt-2", Category = StateSpanCategory.TemporaryTarget });
+
+        await _decomposer.DecomposeOneAsync(treatment, WriteOrigin.Live);
+
+        written!.Metadata!.ContainsKey(StateSpanMetadataExtensions.UploadedDurationKey).Should().Be(kept);
+        if (kept)
+            written.Metadata![StateSpanMetadataExtensions.UploadedDurationKey].Should().Be(60.0);
+    }
+
     [Fact]
     public async Task DecomposeAsync_TemporaryTargetCancel_CreatesSpanWithCancelledState()
     {

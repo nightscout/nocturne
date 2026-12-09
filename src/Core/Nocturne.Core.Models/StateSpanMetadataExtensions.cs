@@ -41,6 +41,17 @@ public static class StateSpanMetadataExtensions
     public const string ProfileNameKey = "profileName";
 
     /// <summary>
+    /// The categories of the spans a treatment writes in place of a table row, in the order they are
+    /// served. A profile switch is a profile activation.
+    /// </summary>
+    public static IReadOnlyList<StateSpanCategory> TreatmentSpanCategories { get; } =
+    [
+        StateSpanCategory.Override,
+        StateSpanCategory.Exercise,
+        StateSpanCategory.TemporaryTarget,
+    ];
+
+    /// <summary>
     /// Metadata key for the <c>duration</c> in minutes an override, temporary target or profile switch
     /// was uploaded with, served verbatim as Nightscout does: an open-ended Loop override is uploaded
     /// with no duration and must be served with none, since NightscoutKit reads any numeric duration
@@ -55,6 +66,13 @@ public static class StateSpanMetadataExtensions
     /// </summary>
     public static double? UploadedDurationOf(Treatment treatment) =>
         treatment.DurationIsSent || treatment.DurationIsUploaded ? treatment.Duration : null;
+
+    /// <summary>Writes <see cref="UploadedDurationOf"/> under <see cref="UploadedDurationKey"/>, when there is one.</summary>
+    public static void KeepUploadedDuration(this IDictionary<string, object> metadata, Treatment treatment)
+    {
+        if (UploadedDurationOf(treatment) is { } duration)
+            metadata[UploadedDurationKey] = duration;
+    }
 
     /// <summary>
     /// Reads <paramref name="key"/> as a <see cref="decimal"/>; returns <see langword="null"/>

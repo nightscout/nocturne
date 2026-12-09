@@ -6,6 +6,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Helpers;
+using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Audit;
@@ -1393,8 +1394,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (treatment.OriginalDuration is { } originalDuration)
             metadata[ProfileSpanMetadata.OriginalDurationKey] = originalDuration;
 
-        if (StateSpanMetadataExtensions.UploadedDurationOf(treatment) is { } duration)
-            metadata[StateSpanMetadataExtensions.UploadedDurationKey] = duration;
+        metadata.KeepUploadedDuration(treatment);
 
         if (treatment.DurationInMilliseconds is { } durationMs)
             metadata[ProfileSpanMetadata.DurationInMillisecondsKey] = durationMs;
@@ -1450,8 +1450,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (!string.IsNullOrEmpty(treatment.DurationType))
             metadata["durationType"] = treatment.DurationType;
 
-        if (StateSpanMetadataExtensions.UploadedDurationOf(treatment) is { } duration)
-            metadata[StateSpanMetadataExtensions.UploadedDurationKey] = duration;
+        metadata.KeepUploadedDuration(treatment);
 
         if (IsTrioExercise(treatment))
         {
@@ -1478,8 +1477,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
         };
 
-        if (StateSpanMetadataExtensions.UploadedDurationOf(treatment) is { } duration)
-            metadata[StateSpanMetadataExtensions.UploadedDurationKey] = duration;
+        metadata.KeepUploadedDuration(treatment);
 
         AddServedTreatmentFields(metadata, treatment);
 
@@ -1495,8 +1493,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             && !string.Equals(eventType, TreatmentTypes.TemporaryTarget, StringComparison.Ordinal))
             metadata[LegacyTreatmentTables.UploadedEventTypeKey] = eventType;
 
-        if (StateSpanMetadataExtensions.UploadedDurationOf(treatment) is { } duration)
-            metadata[StateSpanMetadataExtensions.UploadedDurationKey] = duration;
+        metadata.KeepUploadedDuration(treatment);
 
         if (treatment.TargetTop.HasValue)
             metadata["targetTop"] = treatment.TargetTop.Value;
@@ -3066,7 +3063,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         var republish = new List<Treatment>();
         var spans = new List<Treatment>();
-        var baselines = new Dictionary<string, string>();
+        var byFingerprint = new RepublishByFingerprint();
         foreach (var treatment in identified)
         {
             var id = treatment.Id!;
@@ -3085,14 +3082,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 republish.Add(treatment);
             else if (!stamped.ContainsKey(id))
                 continue;
-            else if (prior.All(f => f is null))
-                baselines[id] = fingerprint;
-            else if (!prior.All(f => f == fingerprint))
+            else if (byFingerprint.ShouldWrite(id, prior, fingerprint))
                 (storedAsSpan ? spans : republish).Add(treatment);
         }
 
-        if (baselines.Count > 0)
-            await _keys.StampUnfingerprintedAsync(source, baselines, ct);
+        await byFingerprint.StampAsync(baselines => _keys.StampUnfingerprintedAsync(source, baselines, ct));
 
         return new TreatmentRepublish(republish, spans);
     }

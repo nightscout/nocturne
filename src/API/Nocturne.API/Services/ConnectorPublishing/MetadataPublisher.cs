@@ -272,36 +272,11 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         if (activities.Count == 0)
             return [];
 
-        var keys = activities.SelectMany(a => new[] { a.Id!, a.UpstreamIdentifier })
-            .OfType<string>().Where(k => k.Length > 0).ToHashSet(StringComparer.Ordinal);
-        var (held, deletedByUser) = await _activityKeys.GetHeldLegacyIdsAsync(keys, cancellationToken);
-        var stamped = await _activityKeys.GetFingerprintsFromSourceAsync(
-            source, [.. activities.Select(a => a.Id!).Where(held.Contains)], cancellationToken);
-
-        var selected = new List<Activity>();
-        var baselines = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var activity in activities)
-        {
-            var id = activity.Id!;
-            if (!held.Contains(id))
-            {
-                if (activity.UpstreamIdentifier is not { Length: > 0 } identifier || !held.Contains(identifier))
-                    selected.Add(activity);
-                continue;
-            }
-
-            if (deletedByUser.Contains(id) || !stamped.TryGetValue(id, out var prior))
-                continue;
-
-            var fingerprint = ActivityDecomposer.UpstreamFingerprint(activity);
-            if (prior.All(f => f is null))
-                baselines[id] = fingerprint;
-            else if (!prior.All(f => f == fingerprint))
-                selected.Add(activity);
-        }
-
-        await _activityKeys.StampUnfingerprintedAsync(source, baselines, cancellationToken);
-        return selected;
+        return await SelectByFingerprintAsync(
+            _activityKeys, source, activities, [], ActivityDecomposer.UpstreamFingerprint,
+            (activity, held) => activity.UpstreamIdentifier is not { Length: > 0 } identifier || !held.Contains(identifier),
+            alwaysWrite: null,
+            cancellationToken);
     }
 
     /// <inheritdoc />
