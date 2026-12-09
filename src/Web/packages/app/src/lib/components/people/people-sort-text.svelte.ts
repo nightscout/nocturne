@@ -83,6 +83,15 @@ export function sortColumnName(column: PeopleSortColumn, thresholds?: TenantRevi
   }
 }
 
+/** A sort as a menu names it: its column and direction. */
+export function sortLabel(sort: PeopleSort, thresholds?: TenantReviewThresholds): string {
+  if (sort.column === PeopleSortColumn.Name) {
+    return sort.direction === ASCENDING ? "Name, A to Z" : "Name, Z to A";
+  }
+  const name = sortColumnName(sort.column, thresholds);
+  return sort.direction === ASCENDING ? `${name}, lowest first` : `${name}, highest first`;
+}
+
 /** A sort as a select names it. No sort is the API's own order, which puts flagged people first where `flaggedFirst`. */
 export function sortChoiceLabel(
   choice: PeopleSort | null,
@@ -90,9 +99,5 @@ export function sortChoiceLabel(
   thresholds?: TenantReviewThresholds
 ): string {
   if (!choice) return flaggedFirst ? "Flagged first, then by name" : "By name";
-  const name = sortColumnName(choice.column, thresholds);
-  if (choice.column === PeopleSortColumn.Name) {
-    return choice.direction === ASCENDING ? "Name, A to Z" : "Name, Z to A";
-  }
-  return choice.direction === ASCENDING ? `${name}, lowest first` : `${name}, highest first`;
+  return sortLabel(choice, thresholds);
 }
