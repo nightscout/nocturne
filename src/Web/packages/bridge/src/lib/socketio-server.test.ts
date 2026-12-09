@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createServer } from 'http';
 import type { AddressInfo } from 'node:net';
-import { io as connectClient, type Socket as ClientSocket } from 'socket.io-client';
+import type { Socket as ClientSocket } from 'socket.io-client';
 import SocketIOServer, {
   isShareHost,
   isWrappedHost,
@@ -14,7 +14,7 @@ import SocketIOServer, {
 } from './socketio-server.js';
 import { signHandshakeTicket, signOverviewTicket, type RealtimeGrant } from './handshake-ticket.js';
 import MessageTranslator from './message-translator.js';
-import { socketDisconnected, socketEvent } from '../test-stubs/socket-events.js';
+import { connectClient, socketDisconnected, socketEvent } from '../test-stubs/socket-events.js';
 
 const SECRET = 'test-instance-key-0123456789';
 const TENANT_ID = '0198a3c4-7e21-7b10-9d2f-5c6e7f809a1b';
@@ -2229,7 +2229,6 @@ describe('SocketIOServer storage category fan-out', () => {
   async function overviewBrowser(port: number, tenantIds: string[]) {
     const client = connectClient(`http://127.0.0.1:${port}/overview`, {
       transports: ['websocket'],
-      forceNew: true,
       extraHeaders: { 'X-Forwarded-Host': 'nocturne.run' },
       auth: { token: signOverviewTicket(SECRET, 'nocturne.run', { subjectId: OVERVIEW_SUBJECT, tenantIds }) },
     });
@@ -2899,6 +2898,49 @@ describe.each([
   );
 });
 
+describe('a client on a port an earlier client connected to', () => {
+  const clients: ClientSocket[] = [];
+
+  afterEach(() => {
+    for (const client of clients.splice(0)) client.disconnect();
+  });
+
+  async function serverOn(port: number) {
+    const http = createServer();
+    const server = new SocketIOServer(http, {}, 'nocturne.run', null, SECRET);
+    await server.start();
+    await new Promise<void>((resolve) => http.listen(port, '127.0.0.1', resolve));
+    return { server, port: (http.address() as AddressInfo).port };
+  }
+
+  it('sends its own host, not the host of the earlier client', async () => {
+    const first = await serverOn(0);
+    const earlier = connectClient(`http://127.0.0.1:${first.port}/`, {
+      transports: ['websocket'],
+      reconnection: false,
+      extraHeaders: { 'X-Forwarded-Host': 'rhys.nocturne.run' },
+    });
+    clients.push(earlier);
+    await socketEvent(earlier, 'connect', 'connect_error');
+    earlier.disconnect();
+    await first.server.stop();
+
+    const second = await serverOn(first.port);
+    try {
+      const client = connectClient(`http://127.0.0.1:${second.port}/storage`, {
+        transports: ['websocket'],
+        reconnection: false,
+        extraHeaders: { 'X-Forwarded-Host': 'abc123.share.nocturne.run' },
+      });
+      clients.push(client);
+
+      expect(await refusal(client)).toBe(SHARE_REALTIME_UNSUPPORTED);
+    } finally {
+      await second.server.stop();
+    }
+  });
+});
+
 describe('SocketIOServer /overview namespace', () => {
   const clients: ClientSocket[] = [];
 
@@ -2922,7 +2964,6 @@ describe('SocketIOServer /overview namespace', () => {
     const client = connectClient(`http://127.0.0.1:${port}${namespace}`, {
       transports: ['websocket'],
       reconnection: false,
-      forceNew: true,
       extraHeaders: { 'X-Forwarded-Host': host },
       auth: { token },
     });
