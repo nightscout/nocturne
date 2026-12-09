@@ -330,6 +330,65 @@ describe("PeopleRoster sorting", () => {
   });
 });
 
+describe("PeopleRoster sort menu", () => {
+  const byGlucose = { column: PeopleSortColumn.Glucose, direction: PeopleSortDirection.Descending };
+  const byGri = { column: PeopleSortColumn.Gri, direction: PeopleSortDirection.Descending };
+
+  it("shows beside the headings at a wide container", async () => {
+    await page.viewport(1100, 900);
+    renderRoster(crowd(5), { onSort: () => {} });
+
+    await expect.element(page.getByTestId("people-sort")).toBeVisible();
+    await expect.element(page.getByTestId("people-column-labels")).toBeVisible();
+  });
+
+  it("stays in step with the headings through the three-step cycle", async () => {
+    await page.viewport(1100, 900);
+    let sort: PeopleSort | null = null;
+    const onSort = (next: PeopleSort | null) => {
+      sort = next;
+      void view.rerender({ sort, onSort });
+    };
+    const view = renderRoster(crowd(5), { sort, onSort });
+    const menu = page.getByTestId("people-sort");
+
+    await page.getByRole("button", { name: "Reservoir" }).click();
+    await expect.element(menu).toHaveTextContent("Reservoir, lowest first");
+
+    await menu.click();
+    await page.getByRole("option", { name: "Glucose, highest first" }).click();
+    await expect.element(menu).toHaveTextContent("Glucose, highest first");
+    expect(sort).toEqual(byGlucose);
+    expect(document.querySelectorAll("[role=columnheader][aria-sort]")).toHaveLength(1);
+
+    await menu.click();
+    await page.getByRole("option", { name: "Flagged first, then by name" }).click();
+    expect(sort).toBeNull();
+    expect(document.querySelectorAll("[role=columnheader][aria-sort]")).toHaveLength(0);
+  });
+
+  it("shows a saved view's sort that the lens does not list as the chosen item", async () => {
+    await page.viewport(1100, 900);
+    renderRoster(crowd(5), { sort: byGri, onSort: () => {} });
+
+    const menu = page.getByTestId("people-sort");
+    await expect.element(menu).toHaveTextContent("Glycemia Risk Index, highest first");
+    await menu.click();
+    await expect
+      .element(page.getByRole("option", { name: "Glycemia Risk Index, highest first" }))
+      .toHaveAttribute("aria-selected", "true");
+  });
+
+  it("offers only the sorts of the lens shown", async () => {
+    await page.viewport(1100, 900);
+    renderRoster(crowd(5), { onSort: () => {} });
+
+    await page.getByTestId("people-sort").click();
+    await expect.element(page.getByRole("option", { name: "Glucose, lowest first" })).toBeVisible();
+    expect(page.getByRole("option", { name: "Glycemia Risk Index, highest first" }).elements()).toHaveLength(0);
+  });
+});
+
 describe("a person's row", () => {
   const row = () => rowOf("person0");
 

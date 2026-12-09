@@ -433,7 +433,7 @@
   bind:this={root}
 >
   {#if onSort}
-    <div class="flex items-center gap-2 @2xl:hidden">
+    <div class="flex items-center gap-2">
       <Label for="people-sort" class="shrink-0">Sort</Label>
       <Select.Root
         type="single"
