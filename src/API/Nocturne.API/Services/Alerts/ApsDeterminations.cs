@@ -1,4 +1,3 @@
-using Nocturne.API.Services.V4;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -14,7 +13,7 @@ internal static class ApsDeterminations
 {
     /// <remarks>
     /// The carbohydrate is the <c>carbsReq</c> of the command the eventual glucose came from
-    /// (<see cref="ApsSnapshotCurves.StoredFreshestCommand"/>). oref leaves the key out when the
+    /// (<see cref="ApsStoredColumns.StoredFreshestCommand"/>). oref leaves the key out when the
     /// carbohydrate it needs is under its own threshold, or the low it foresees is too far ahead to
     /// act on, so a completed oref determination without it is 0. A command with no
     /// <c>eventualBG</c> is not one: oref's early returns (a noisy or calibrating sensor, old
@@ -30,7 +29,7 @@ internal static class ApsDeterminations
 
     private static decimal? CarbsRequired(ApsSnapshot snapshot) =>
         LoopHealthCalculator.IsOref(snapshot.AidAlgorithm)
-        && ApsSnapshotCurves.StoredFreshestCommand(snapshot) is { EventualBG: not null } command
+        && ApsStoredColumns.StoredFreshestCommand(snapshot) is { EventualBG: not null } command
             ? command.CarbsReq ?? 0
             : null;
 }
