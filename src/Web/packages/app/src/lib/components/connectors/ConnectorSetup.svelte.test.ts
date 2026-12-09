@@ -1,5 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
+import { page as pageState } from "$app/state";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
 /** When each query answers: the mocks read this, so a test can make one arrive after the others. */
@@ -27,6 +28,7 @@ const secretsSave = vi.hoisted(() => ({
   withSecretField: false,
   result: {} as { secretAlreadyInUse?: boolean; secretInUseStopsAt?: string },
 }));
+const status = vi.hoisted(() => ({ hasSecrets: false }));
 const grant = vi.hoisted(() => ({
   scopes: ["tenant.settings"] as string[],
   refusedAsDemoSubject: false,
@@ -44,7 +46,10 @@ vi.mock("#lib/api/generated/myPermissions.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/api/generated/configurations.generated.remote.js", () => ({
-  getAllConnectorStatus: () => ({ current: [], loading: false }),
+  getAllConnectorStatus: () => ({
+    current: [{ connectorName: "nightscout", hasSecrets: status.hasSecrets }],
+    loading: false,
+  }),
   getSchema: () => ({
     loading: false,
     current: {
@@ -153,6 +158,8 @@ describe("ConnectorSetup", () => {
     calls.failActivation = false;
     calls.refusal = undefined;
     calls.request = undefined;
+    status.hasSecrets = false;
+    pageState.data = {};
     grant.scopes = ["tenant.settings"];
     grant.refusedAsDemoSubject = false;
     capabilities.supportsHistoricalSync = true;
@@ -489,5 +496,33 @@ describe("ConnectorSetup", () => {
 
     await expect.element(page.getByText("Not supported", { exact: true })).toBeVisible();
     expect(page.getByText("A date range with no start date").elements()).toHaveLength(0);
+  });
+
+  describe("on a handed-off session", () => {
+    beforeEach(() => {
+      pageState.data = { isHandedOffSession: true };
+    });
+
+    it("shows the sign-in gate in place of save for a Nightscout connector with no stored secret", async () => {
+      render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+      await expect.element(page.getByTestId("sign-in-gate")).toBeVisible();
+      expect(page.getByRole("button", { name: "Save" }).elements()).toHaveLength(0);
+    });
+
+    it("shows the form when a secret is already stored", async () => {
+      status.hasSecrets = true;
+      render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+      await expect.element(page.getByRole("textbox").first()).toBeVisible();
+      expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
+    });
+  });
+
+  it("shows no gate for a Nightscout connector with no stored secret on an ordinary session", async () => {
+    render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+    await expect.element(page.getByRole("textbox").first()).toBeVisible();
+    expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
   });
 });

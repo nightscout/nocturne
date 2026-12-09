@@ -137,9 +137,21 @@
   $effect(() => onBusyChange?.(busy));
   $effect(() => () => onBusyChange?.(false));
 
+  /**
+   * Set when the form unmounts. A passkey result that lands after that still has its session
+   * cookies, which the server already issued, but must not run `onSuccess` or navigate: the
+   * visitor left, or a dialog reopened with a different form.
+   */
+  let destroyed = false;
+  $effect(() => () => {
+    destroyed = true;
+  });
+
   async function finishSignIn() {
+    if (destroyed) return;
     if (onSuccess) {
       await invalidateAll();
+      if (destroyed) return;
       onSuccess();
     } else {
       await goToReturnUrl(returnUrl, { refreshAll: true });

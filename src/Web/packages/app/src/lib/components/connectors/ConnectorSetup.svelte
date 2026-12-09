@@ -23,6 +23,8 @@
   import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
   import { describeSubmitError, errorFields } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
+  import SignInGate from "#lib/components/auth/SignInGate.svelte";
+  import { page } from "$app/state";
   import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
   import {
     Card,
@@ -243,6 +245,10 @@
     existingConfig?.isActive ?? connectorStatus?.isEnabled ?? false
   );
   const hasSecrets = $derived(connectorStatus?.hasSecrets ?? false);
+  /** The server adopts a Nightscout API secret as a credential, which a handed-off session may not do. */
+  const needsSignInForSecret = $derived(
+    page.data.isHandedOffSession === true && activeId?.toLowerCase() === "nightscout" && !hasSecrets
+  );
   const hasRuntimeConfig = $derived(
     schema && schema.properties && Object.keys(schema.properties).length > 0
   );
@@ -508,7 +514,9 @@
             </span>
           </p>
         {/if}
-        {#if seededConnectorId === activeId}
+        {#if needsSignInForSecret}
+          <SignInGate reason="Sign in again to connect Nightscout." />
+        {:else if seededConnectorId === activeId}
           <ConnectorConfigForm
             {schema}
             bind:configuration
