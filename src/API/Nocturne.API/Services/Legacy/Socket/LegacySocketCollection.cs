@@ -1,6 +1,10 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Nocturne.API.Configuration;
+using Nocturne.API.Helpers;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 
@@ -22,8 +26,8 @@ public interface ILegacySocketCollection
     string Name { get; }
 
     /// <summary>
-    /// The stored document <paramref name="id"/> names, whole, so a change to it saved by
-    /// <see cref="ReplaceAsync"/> keeps every field it does not name; or null when none is.
+    /// The stored document <paramref name="id"/> names as v1 reads serve it, for the checks a change to
+    /// it must pass; or null when none is.
     /// </summary>
     Task<JsonObject?> FindAsync(string id, CancellationToken cancellationToken);
 
@@ -35,10 +39,19 @@ public interface ILegacySocketCollection
     Task<IReadOnlyList<LegacySocketStored>> AddAsync(JsonObject document, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Replaces the stored document <paramref name="id"/> names with <paramref name="document"/>. False
-    /// when the domain refused the document.
+    /// The wire name the collection's document reads <paramref name="key"/> as, which an update's keys
+    /// are resolved to before anything reads them. A key the document does not know stays as sent.
     /// </summary>
-    Task<bool> ReplaceAsync(string id, JsonObject document, CancellationToken cancellationToken);
+    string WireName(string key);
+
+    /// <summary>
+    /// Sets the top-level fields <paramref name="set"/> holds and removes those <paramref name="unset"/>
+    /// names on the stored document <paramref name="id"/> names, all by wire name as <see cref="WireName"/>
+    /// resolves them. Every other field stays as stored,
+    /// including state its wire form does not carry. False when the domain refused the document.
+    /// </summary>
+    Task<bool> ChangeAsync(
+        string id, JsonObject set, IReadOnlyCollection<string> unset, CancellationToken cancellationToken);
 
     /// <summary>Deletes the document <paramref name="id"/> names as a user delete, as the v1 DELETE does.</summary>
     Task RemoveAsync(string id, CancellationToken cancellationToken);
@@ -83,9 +96,49 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
         Task.FromResult<IReadOnlyList<LegacySocketStored>?>(null);
 
     /// <summary>A document read as the collection's v1 endpoints read it, prepared as they prepare it.</summary>
-    protected virtual T Read(JsonObject document) =>
-        NightscoutJsonBody.ReadObject<T>(JsonSerializer.SerializeToElement(document))
-            ?? throw new JsonException($"A {Name} document read as null.");
+    protected T Read(JsonObject document) =>
+        Prepare(NightscoutJsonBody.ReadObject<T>(JsonSerializer.SerializeToElement(document))
+            ?? throw new JsonException($"A {Name} document read as null."));
+
+    /// <summary>The preparation the collection's v1 endpoints give a record they write.</summary>
+    protected virtual T Prepare(T record) => record;
+
+    /// <summary>The fields that give a document its time, a change to which moves it.</summary>
+    private static readonly IReadOnlySet<string> TimeFields = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "created_at", "mills", "date", "dateString", "utcOffset", "eventTime", "timestamp",
+    };
+
+    /// <summary>
+    /// What the collection's v1 write does to the fields <paramref name="named"/> names of
+    /// <paramref name="record"/> after the change, and only to them: <paramref name="retimed"/> when the
+    /// change named a time field. Nothing by default.
+    /// </summary>
+    protected virtual void PrepareChange(T record, IReadOnlyCollection<string> named, bool retimed)
+    {
+    }
+
+    /// <summary>Sanitizes the sanitizable properties of <paramref name="record"/> that <paramref name="named"/> names.</summary>
+    protected static void SanitizeNamed(
+        ProcessableDocumentBase record, IReadOnlyCollection<string> named, IDocumentProcessingService processing)
+    {
+        foreach (var (property, value) in record.GetSanitizableFields())
+        {
+            var wire = record.GetType().GetProperty(property)?.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? property;
+            if (named.Contains(wire))
+                record.SetSanitizedField(property, processing.SanitizeHtml(value));
+        }
+    }
+
+    /// <summary>
+    /// Settles the time of <paramref name="record"/> on the fields that give it, which a change to
+    /// them then moves, as upstream's <c>mills</c> is computed on load and never stored.
+    /// </summary>
+    protected virtual void Retime(T record)
+    {
+    }
+
+    public string WireName(string key) => JsonMergePatch.WireName<T>(key, NightscoutJsonBody.Options);
 
     public async Task<JsonObject?> FindAsync(string id, CancellationToken cancellationToken) =>
         await GetAsync(id, cancellationToken) is { } stored ? NightscoutJsonBody.ToBody(stored) : null;
@@ -110,9 +163,19 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
         return [.. (await CreateAsync(record, cancellationToken)).Select(Written)];
     }
 
-    public async Task<bool> ReplaceAsync(string id, JsonObject document, CancellationToken cancellationToken)
+    public async Task<bool> ChangeAsync(
+        string id, JsonObject set, IReadOnlyCollection<string> unset, CancellationToken cancellationToken)
     {
-        var record = Read(document);
+        if (await GetAsync(id, cancellationToken) is not { } record)
+            return true;
+
+        var named = set.Select(field => field.Key).ToList();
+        var retimed = named.Concat(unset).Any(TimeFields.Contains);
+        if (retimed)
+            Retime(record);
+        JsonMergePatch.ApplyInPlace(
+            record, JsonSerializer.SerializeToElement(set), unset: unset, options: NightscoutJsonBody.Options);
+        PrepareChange(record, named, retimed);
         SetId(record, id);
         return await UpdateAsync(id, record, cancellationToken);
     }

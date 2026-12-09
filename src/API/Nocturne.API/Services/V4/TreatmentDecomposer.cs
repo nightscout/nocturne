@@ -620,7 +620,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         model.DataSource = treatment.DataSource;
         model.Device = UploadedDevice(treatment);
         model.Origin = ProfileActivationSource.OriginOf(model.App, treatment.EnteredBy, treatment.OriginalProfileName);
-        if (!isEffective && model.RequestedDurationMs is > 0 and var duration)
+        if (isEffective)
+            return model;
+
+        // The metadata keeps only a duration a write sent; one set in code is still the switch's length.
+        model.RequestedDurationMs ??= treatment.Duration is > 0 and var minutes ? (long)Math.Round(minutes * 60_000) : null;
+        if (model.RequestedDurationMs is > 0 and var duration)
             model.EndTimestamp = start.AddMilliseconds(duration);
         return model;
     }
@@ -1388,7 +1393,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (treatment.OriginalDuration is { } originalDuration)
             metadata[ProfileSpanMetadata.OriginalDurationKey] = originalDuration;
 
-        if (treatment.Duration is { } duration)
+        if (StateSpanMetadataExtensions.UploadedDurationOf(treatment) is { } duration)
             metadata[StateSpanMetadataExtensions.UploadedDurationKey] = duration;
 
         if (treatment.DurationInMilliseconds is { } durationMs)
@@ -1445,7 +1450,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (!string.IsNullOrEmpty(treatment.DurationType))
             metadata["durationType"] = treatment.DurationType;
 
-        if (treatment.Duration is { } duration)
+        if (StateSpanMetadataExtensions.UploadedDurationOf(treatment) is { } duration)
             metadata[StateSpanMetadataExtensions.UploadedDurationKey] = duration;
 
         if (IsTrioExercise(treatment))
@@ -1473,7 +1478,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
         };
 
-        if (treatment.Duration is { } duration)
+        if (StateSpanMetadataExtensions.UploadedDurationOf(treatment) is { } duration)
             metadata[StateSpanMetadataExtensions.UploadedDurationKey] = duration;
 
         AddServedTreatmentFields(metadata, treatment);
@@ -1490,7 +1495,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             && !string.Equals(eventType, TreatmentTypes.TemporaryTarget, StringComparison.Ordinal))
             metadata[LegacyTreatmentTables.UploadedEventTypeKey] = eventType;
 
-        if (treatment.Duration is { } duration)
+        if (StateSpanMetadataExtensions.UploadedDurationOf(treatment) is { } duration)
             metadata[StateSpanMetadataExtensions.UploadedDurationKey] = duration;
 
         if (treatment.TargetTop.HasValue)

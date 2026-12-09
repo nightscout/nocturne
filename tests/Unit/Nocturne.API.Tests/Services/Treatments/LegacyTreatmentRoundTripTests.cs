@@ -401,7 +401,9 @@ public class LegacyTreatmentRoundTripTests : IDisposable
 
         TreatmentService.ApplyJsonPatch(stored, JsonDocument.Parse("""{"notes":"walk"}""").RootElement);
 
-        stored.Duration.Should().Be(5);
+        stored.DurationOnWire.Should().Be(5);
+        stored.DurationIsUploaded.Should().BeFalse();
+        TempBasalUploadedFields.UploadedDuration(TempBasalUploadedFields.Keep(null, stored)).Should().BeNull();
     }
 
     [Fact]

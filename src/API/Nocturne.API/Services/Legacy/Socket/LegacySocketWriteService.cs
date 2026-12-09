@@ -48,11 +48,10 @@ public sealed class LegacySocketWriteService(
         {
             LegacySocketEvent.DbAdd => await AddAsync(
                 collection, message.GetProperty("data"), permissions, cancellationToken),
-            LegacySocketEvent.DbUpdate => await UpdateAsync(
-                collection, id!, stored => LegacySocketUpdate.Set(stored, Object(message.GetProperty("data"))),
-                permissions, cancellationToken),
-            LegacySocketEvent.DbUpdateUnset => await UpdateAsync(
-                collection, id!, stored => Unset(stored, message.GetProperty("data")), permissions, cancellationToken),
+            LegacySocketEvent.DbUpdate => await SetAsync(
+                collection, id!, Object(message.GetProperty("data")), permissions, cancellationToken),
+            LegacySocketEvent.DbUpdateUnset => await UnsetAsync(
+                collection, id!, message.GetProperty("data"), permissions, cancellationToken),
             _ => await RemoveAsync(collection, id!, permissions, cancellationToken),
         };
     }
@@ -96,13 +95,60 @@ public sealed class LegacySocketWriteService(
     }
 
     /// <summary>
-    /// Changes the stored document <paramref name="id"/> names and saves it whole, or deletes it as the
-    /// user when the change marks it <c>isValid: false</c>, which is how AAPS deletes. Answers success
-    /// when nothing is stored under the id, as upstream's update by a filter that matches nothing does.
+    /// A <c>dbUpdate</c>, with each key resolved to the wire name the collection reads it as: of two
+    /// keys that differ only in case, the last one's value is the field's.
+    /// </summary>
+    private Task<JsonNode> SetAsync(
+        ILegacySocketCollection collection,
+        string id,
+        JsonObject data,
+        LegacySocketPermissions permissions,
+        CancellationToken cancellationToken)
+    {
+        var fields = new JsonObject();
+        foreach (var (path, value) in data)
+        {
+            var resolved = Resolve(collection, path);
+            fields.Remove(resolved);
+            fields[resolved] = value?.DeepClone();
+        }
+        return UpdateAsync(
+            collection, id, fields.Select(field => field.Key).ToList(),
+            stored => LegacySocketUpdate.Set(stored, fields), permissions, cancellationToken);
+    }
+
+    /// <summary>A <c>dbUpdateUnset</c>, with each path resolved as <see cref="SetAsync"/> resolves a key.</summary>
+    private Task<JsonNode> UnsetAsync(
+        ILegacySocketCollection collection,
+        string id,
+        JsonElement data,
+        LegacySocketPermissions permissions,
+        CancellationToken cancellationToken)
+    {
+        var paths = data.EnumerateObject().Select(field => Resolve(collection, field.Name)).Distinct(StringComparer.Ordinal)
+            .Where(name => !LegacySocketUpdate.ServerFields.Contains(name)).ToList();
+        return UpdateAsync(
+            collection, id, paths, stored => LegacySocketUpdate.Unset(stored, paths), permissions, cancellationToken);
+    }
+
+    /// <summary>The path with the top-level field it starts at resolved by the collection.</summary>
+    private static string Resolve(ILegacySocketCollection collection, string path)
+    {
+        var dot = path.IndexOf('.');
+        return dot < 0 ? collection.WireName(path) : collection.WireName(path[..dot]) + path[dot..];
+    }
+
+    /// <summary>
+    /// Changes the fields <paramref name="paths"/> name on the stored document <paramref name="id"/> names,
+    /// or deletes it as the user when the change marks it <c>isValid: false</c>, which is how AAPS
+    /// deletes. <paramref name="change"/> is checked against the document as v1 serves it; the stored
+    /// record then changes in the named fields alone. Answers success when nothing is stored under the
+    /// id, as upstream's update by a filter that matches nothing does.
     /// </summary>
     private async Task<JsonNode> UpdateAsync(
         ILegacySocketCollection collection,
         string id,
+        IReadOnlyList<string> paths,
         Func<JsonObject, bool> change,
         LegacySocketPermissions permissions,
         CancellationToken cancellationToken)
@@ -122,12 +168,21 @@ public sealed class LegacySocketWriteService(
         {
             if (removes)
                 await collection.RemoveAsync(id, cancellationToken);
-            else if (!await collection.ReplaceAsync(id, stored, cancellationToken))
-                return Result(UnableToUpdate);
+            else
+            {
+                var (set, unset) = LegacySocketUpdate.NamedBy(stored, paths);
+                if (!await collection.ChangeAsync(id, set, unset, cancellationToken))
+                    return Result(UnableToUpdate);
+            }
         }
         catch (JsonException ex)
         {
             logger.LogDebug(ex, "Classic socket update of {Collection} {Id} could not be read", collection.Name, id);
+            return Result(UnableToUpdate);
+        }
+        catch (ArgumentException ex) when (ex is not ArgumentNullException)
+        {
+            logger.LogDebug(ex, "Classic socket update of {Collection} {Id} was refused by the domain", collection.Name, id);
             return Result(UnableToUpdate);
         }
 
@@ -172,9 +227,6 @@ public sealed class LegacySocketWriteService(
         logger.LogDebug("Classic socket write to {Collection} refused beyond its write scope", collection.Name);
         return false;
     }
-
-    private static bool Unset(JsonObject stored, JsonElement fields) =>
-        LegacySocketUpdate.Unset(stored, fields.EnumerateObject().Select(field => field.Name));
 
     /// <summary>Upstream's <c>prepareDbAddDocument</c>: a treatment's event type, and every document's time.</summary>
     private void ApplyDefaults(string collection, JsonObject document)

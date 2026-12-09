@@ -2,6 +2,7 @@ using FluentAssertions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Nocturne.API.Helpers;
 using Xunit;
 
@@ -71,6 +72,221 @@ public class JsonMergePatchTests
         Patch(target, """{"name": "after"}""", (patched, _) => patched.Count = 9);
 
         target.Should().BeEquivalentTo(new { Name = "after", Count = 9 });
+    }
+
+    private sealed class Stateful
+    {
+        private double? _span;
+
+        [JsonPropertyName("name")]
+        public string? Name { get; set; }
+
+        [JsonIgnore]
+        public string? Hidden { get; set; }
+
+        [JsonIgnore]
+        public bool SpanIsSent { get; set; }
+
+        public double? DerivedSpan => _span ?? Name?.Length;
+
+        [JsonPropertyName("span")]
+        public double? SpanOnWire
+        {
+            get => DerivedSpan;
+            set
+            {
+                _span = value;
+                SpanIsSent = value is not null;
+            }
+        }
+
+        [JsonPropertyName("count")]
+        public int Count { get; set; }
+
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? Extra { get; set; }
+    }
+
+    private static Stateful Apply(Stateful target, string patch, params string[] unset)
+    {
+        using var body = JsonDocument.Parse(patch);
+        JsonMergePatch.ApplyInPlace(target, body.RootElement, unset: unset);
+        return target;
+    }
+
+    [Fact]
+    public void A_patch_keeps_the_state_the_wire_form_does_not_carry()
+    {
+        var target = new Stateful { Name = "abc", Hidden = "kept" };
+
+        Apply(target, """{"count":2}""");
+
+        (target.Hidden, target.SpanIsSent, target.DerivedSpan).Should().Be(("kept", false, 3.0));
+    }
+
+    [Fact]
+    public void A_patch_that_names_a_field_runs_its_setter_and_one_that_does_not_leaves_the_derived_value_derived()
+    {
+        var target = new Stateful { Name = "abc" };
+
+        Apply(target, """{"name":"abcdef"}""");
+        (target.SpanIsSent, target.DerivedSpan).Should().Be((false, 6.0));
+
+        Apply(target, """{"span":2}""");
+        (target.SpanIsSent, target.DerivedSpan).Should().Be((true, 2.0));
+    }
+
+    [Fact]
+    public void A_null_clears_the_field_and_the_value_derives_again()
+    {
+        var target = new Stateful { Name = "abc", SpanOnWire = 9 };
+
+        Apply(target, """{"span":null}""");
+
+        (target.SpanIsSent, target.DerivedSpan).Should().Be((false, 3.0));
+    }
+
+    [Fact]
+    public void An_unset_clears_a_property_to_its_default_and_removes_an_extension_field()
+    {
+        var target = new Stateful
+        {
+            Name = "abc",
+            Count = 4,
+            SpanOnWire = 9,
+            Extra = new() { ["free"] = JsonSerializer.SerializeToElement(1), ["kept"] = JsonSerializer.SerializeToElement(2) },
+        };
+
+        Apply(target, "{}", "name", "count", "span", "free", "absent");
+
+        (target.Name, target.Count, target.SpanIsSent).Should().Be((null, 0, false));
+        target.Extra!.Keys.Should().Equal("kept");
+    }
+
+    [Fact]
+    public void A_name_the_type_does_not_know_joins_its_extension_data()
+    {
+        var target = new Stateful { Extra = new() { ["kept"] = JsonSerializer.SerializeToElement(2) } };
+
+        Apply(target, """{"free":{"a":1}}""");
+
+        target.Extra!.Keys.Should().BeEquivalentTo("kept", "free");
+    }
+
+    [Fact]
+    public void A_patch_of_an_entry_keeps_the_mark_that_its_created_at_is_stored()
+    {
+        Entry Stored() => new() { Id = "e", Type = "sgv", Mills = 1780000000000, Sgv = 120, Mgdl = 120, CreatedAtIsStored = true };
+        var entry = Stored();
+        var before = Stored();
+
+        using var body = JsonDocument.Parse("""{"direction":"Flat"}""");
+        JsonMergePatch.ApplyInPlace(entry, body.RootElement);
+
+        entry.Should().BeEquivalentTo(before, options => options.Excluding(e => e.Direction).Excluding(e => e.DirectionEnum));
+        entry.Direction.Should().Be("Flat");
+    }
+
+    [Fact]
+    public void A_patch_of_a_settings_document_keeps_the_key_the_wire_form_does_not_carry()
+    {
+        var settings = new Settings { Key = "units", DocumentKey = JsonSerializer.SerializeToElement(7) };
+
+        using var body = JsonDocument.Parse("""{"extra":1}""");
+        JsonMergePatch.ApplyInPlace(settings, body.RootElement);
+
+        (settings.Key, settings.DocumentKey!.Value.GetInt32()).Should().Be(("units", 7));
+        settings.AdditionalProperties!.Keys.Should().Equal("extra");
+    }
+
+    private sealed class Flagged
+    {
+        [JsonPropertyName("key")]
+        public string? Key
+        {
+            get => _key;
+            set
+            {
+                _key = value;
+                HasKey = true;
+                Label = "keyed";
+            }
+        }
+
+        [JsonIgnore]
+        public string Label { get; set; } = "plain";
+
+        private string? _key;
+
+        [JsonIgnore]
+        public bool HasKey { get; private set; }
+
+        [JsonPropertyName("kind")]
+        public string Kind { get; set; } = "sgv";
+
+        [JsonPropertyName("limit")]
+        public int Limit { get; set; } = 5;
+
+        [JsonPropertyName("count")]
+        public int Count { get; set; }
+    }
+
+    [Fact]
+    public void An_unset_leaves_a_property_what_a_new_record_holds_and_undoes_what_its_setter_set()
+    {
+        var target = new Flagged { Key = "k", Kind = "mbg", Limit = 9 };
+
+        using var body = JsonDocument.Parse("{}");
+        JsonMergePatch.ApplyInPlace(target, body.RootElement, unset: ["key", "kind", "limit"]);
+
+        (target.Key, target.HasKey, target.Label, target.Kind, target.Limit).Should().Be((null, false, "plain", "sgv", 5));
+    }
+
+    [Theory]
+    [InlineData(false, "NAME", "NAME")]
+    [InlineData(true, "NAME", "name")]
+    [InlineData(true, "Extra", "Extra")]
+    [InlineData(true, "unknown", "unknown")]
+    public void A_key_resolves_to_its_wire_name_only_as_the_options_match_names(bool caseInsensitive, string key, string wire)
+    {
+        var options = new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = caseInsensitive,
+            TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver(),
+        };
+
+        JsonMergePatch.WireName<Stateful>(key, options).Should().Be(wire);
+    }
+
+    [Fact]
+    public void The_patch_is_read_with_the_options_it_is_given()
+    {
+        var target = new Flagged();
+        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true, NumberHandling = JsonNumberHandling.AllowReadingFromString };
+
+        using var body = JsonDocument.Parse("""{"LIMIT":"7"}""");
+        JsonMergePatch.ApplyInPlace(target, body.RootElement, options: options);
+
+        target.Limit.Should().Be(7);
+    }
+
+    [Fact]
+    public void The_options_resolver_still_shapes_how_the_patch_is_read()
+    {
+        var target = new Flagged();
+        var options = new JsonSerializerOptions
+        {
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver().WithAddedModifier(info =>
+            {
+                if (info.Type == typeof(Flagged))
+                    info.Properties.Remove(info.Properties.First(p => p.Name == "count"));
+            }),
+        };
+
+        using var body = JsonDocument.Parse("""{"count":4,"limit":8}""");
+        JsonMergePatch.ApplyInPlace(target, body.RootElement, options: options);
+
+        (target.Count, target.Limit).Should().Be((0, 8));
     }
 
     private static string Merge(string target, string patch)
