@@ -36,7 +36,8 @@ public class IobResult
 
     /// <summary>
     /// Insulin activity of the bolus and net basal insulin, scaled by insulin sensitivity; null while
-    /// <see cref="Iob"/> is unknown or no insulin sensitivity is set.
+    /// <see cref="Iob"/> is unknown or no insulin sensitivity is set. A device's own activity when it
+    /// reported one (OpenAPS), else null.
     /// </summary>
     public double? Activity { get; set; }
 

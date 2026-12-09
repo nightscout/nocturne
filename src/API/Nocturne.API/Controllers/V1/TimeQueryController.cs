@@ -145,13 +145,6 @@ public class TimeQueryController : ControllerBase
         {
             var pageSize = LegacyReadLimits.ZeroAsAbsent(count) ?? 10;
 
-            // Validate parameters
-            if (pageSize < 0)
-            {
-                _logger.LogWarning("Invalid count parameter: {Count}", count);
-                return BadRequest($"Count must be non-negative, got {count}");
-            }
-
             // Execute time-based query
             var entries = await _timeQueryService.ExecuteTimeQueryAsync(
                 prefix: prefix,
@@ -491,13 +484,6 @@ public class TimeQueryController : ControllerBase
         {
             var pageSize = LegacyReadLimits.ZeroAsAbsent(count) ?? 10;
 
-            // Validate parameters
-            if (pageSize < 0)
-            {
-                _logger.LogWarning("Invalid count parameter: {Count}", count);
-                return BadRequest($"Count must be non-negative, got {count}");
-            }
-
             if (string.IsNullOrWhiteSpace(storage) || string.IsNullOrWhiteSpace(field))
             {
                 _logger.LogWarning("Storage and field parameters are required");
@@ -510,7 +496,8 @@ public class TimeQueryController : ControllerBase
                 return BadRequest("Field must be a field name made of letters, digits, '_' and '.'");
             }
 
-            // Execute slice query
+            // NIGHTSCOUT-COMPAT: Nightscout 15.0.9 answers an empty list for entries/sgv, a slice on
+            // the sgv field. The slice serves the entries the request asks for.
             var entries = await _timeQueryService.ExecuteSliceQueryAsync(
                 storage: storage,
                 field: field,

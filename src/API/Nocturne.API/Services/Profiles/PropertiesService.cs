@@ -466,15 +466,20 @@ public class PropertiesService : IPropertiesService
             ["lastBolus"] = lastBolus is null
                 ? null
                 : ChartedTreatment(ddata, lastBolus, t => t.Mills == lastBolus.Mills && t.Insulin == lastBolus.Insulin),
-            // Legacy calcTotal reports zeros rather than nulls for the numeric parts.
-            ["basalIob"] = iobResult.BasalIob ?? 0,
             ["treatmentIob"] = iobResult.TreatmentIob ?? 0,
         };
-        if (iobResult.ReportedByDevice)
+        if (!iobResult.ReportedByDevice)
+        {
+            // Legacy calcTotal reports zeros rather than nulls for the numeric parts.
+            iob["basalIob"] = iobResult.BasalIob ?? 0;
+        }
+        else
         {
             if (iobResult.Device is { } device)
                 iob["device"] = device;
             iob["mills"] = iobResult.Mills;
+            if (iobResult.Source == "OpenAPS" && iobResult.BasalIob is { } deviceBasalIob)
+                iob["basaliob"] = deviceBasalIob;
         }
 
         properties["iob"] = iob;
@@ -898,7 +903,8 @@ public class PropertiesService : IPropertiesService
 
     /// <summary>
     /// Projects one sage entry. Nightscout sets <c>level</c> and <c>notification</c> only on the
-    /// entry named by <c>min</c>, and gives an entry with nothing found no other field.
+    /// entry named by <c>min</c>, and gives an entry with nothing found no other field but the <c>display</c> of the
+    /// one named by <c>min</c>.
     /// </summary>
     private static Dictionary<string, object?> ToSensorDictionary(DeviceAgeInfo age, bool isMin)
     {
@@ -913,6 +919,12 @@ public class PropertiesService : IPropertiesService
 
         if (!isMin)
             return result;
+
+        if (!age.Found)
+        {
+            // NIGHTSCOUT-COMPAT: Nightscout's trailing space.
+            result["display"] = "n/a ";
+        }
 
         result["level"] = age.Level;
         if (age.Notification is not null)

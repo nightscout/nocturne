@@ -8,9 +8,10 @@ namespace Nocturne.API.Tests.Integration.Parity;
 /// the status and body kind Nocturne answers with instead, so they stay tested.
 /// </summary>
 /// <remarks>
-/// Five kinds: Nightscout has no such route (A), Nightscout fails with a 500 (B), Nocturne
+/// Six kinds: Nightscout has no such route (A), Nightscout fails with a 500 (B), Nocturne
 /// accepts or validates input Nightscout treats otherwise, which is out of scope for #1746 (C),
-/// Nightscout answers a bug's output Nocturne does not reproduce (D), and Nightscout
+/// Nightscout answers a bug's output Nocturne does not reproduce (D), Nocturne answers
+/// deliberately otherwise, marked NIGHTSCOUT-COMPAT in source (E), and Nightscout
 /// calculates with a default Nocturne does not have (F).
 /// A difference that is a Nocturne bug belongs in <c>tests/quarantine.txt</c>, not here.
 /// </remarks>
@@ -35,10 +36,10 @@ public static class ParityDivergences
         "(B) Nightscout 15.0.9 answers 500 (Mongo Error) here.";
 
     private const string SliceEmptyList =
-        "(C) Nightscout 15.0.9 answers [] for this slice; Nocturne answers the entries it holds.";
+        "(E) NIGHTSCOUT-COMPAT departure: Nightscout 15.0.9 answers [] for entries/sgv, a slice on the sgv field; Nocturne serves the entries the request asks for.";
 
     private const string CountUnknownStorage =
-        "(C) Nocturne rejects an unknown storage (400) where Nightscout 15.0.9 counts entries instead (prep_storage in lib/api/entries/index.js).";
+        "(E) NIGHTSCOUT-COMPAT departure: Nightscout 15.0.9 counts entries for an unknown storage (prep_storage in lib/api/entries/index.js); Nocturne answers 400, because a storage it does not hold has nothing to count and the request is wrong.";
 
     private const string BasalNaN =
         "(D) Nightscout 15.0.9 speaks \"Your current basal is NaN units per hour and you have 0 units of insulin on board\" in the full status; Nocturne omits the basal sentence and says \"no insulin on board\" for zero.";
@@ -55,8 +56,11 @@ public static class ParityDivergences
     private const string SummaryHoursValidated =
         "(C) Nocturne rejects an invalid hours value (400) where Nightscout 15.0.9 answers an empty summary. Out of scope for #1746, behaviour unchanged.";
 
+    private const string BwpWizardError =
+        "(E) NIGHTSCOUT-COMPAT safety departure: on a bolus wizard error Nocturne omits bolusEstimateDisplay, outcomeDisplay, displayIOB, effectDisplay and displayLine from bwp, as the Pebble endpoint omits bwp and bwpo, where Nightscout 15.0.9 sends a \"BWP: 0U\" preview (lib/plugins/boluswizardpreview.js).";
+
     private const string NoInsulinActionTime =
-        "(F) Nightscout 15.0.9 reads insulin on board at a 3 hour DIA when no profile sets one; with no insulin action time, Nocturne leaves iob out and the bolus wizard reports the missing IOB, as Nightscout does with its iob plugin off.";
+        "(F) Nightscout 15.0.9 reads insulin on board at a 3 hour DIA when no profile sets one; with no insulin action time, Nocturne leaves iob out and the bolus wizard reports the missing IOB as a second error beside the missing profile, as Nightscout does with its iob plugin off, where Nightscout lists only the missing profile. The bwp display fields are omitted on that error too (E: see BwpWizardError).";
 
     /// <summary>A divergence: the test and request it applies to, and what Nocturne answers.</summary>
     /// <param name="Test">The test, as <c>{version}.{class}.{method}</c>.</param>
@@ -127,6 +131,9 @@ public static class ParityDivergences
         new("V2.NotificationsParityTests.PostNotification_Simple_ReturnsSameShape", "POST /api/v2/notifications", 200, JsonValueKind.Object, NoNightscoutRoute),
         new("V2.NotificationsParityTests.PostNotification_WithGroup_ReturnsSameShape", "POST /api/v2/notifications", 200, JsonValueKind.Object, NoNightscoutRoute),
         new("V2.NotificationsParityTests.PostNotification_WithPlugin_ReturnsSameShape", "POST /api/v2/notifications", 200, JsonValueKind.Object, NoNightscoutRoute),
+        new("V2.PropertiesParityTests.GetAllProperties_Empty_ReturnsSameShape", "GET /api/v2/properties", 200, JsonValueKind.Object, BwpWizardError),
+        new("V2.PropertiesParityTests.GetAllProperties_Pretty_ReturnsSameShape", "GET /api/v2/properties", 200, JsonValueKind.Object, BwpWizardError),
+        new("V2.PropertiesParityTests.GetSpecificProperty_EmptyPath_ReturnsSameShape", "GET /api/v2/properties/", 200, JsonValueKind.Object, BwpWizardError),
         new("V2.PropertiesParityTests.GetAllProperties_WithData_ReturnsSameShape", "GET /api/v2/properties", 200, JsonValueKind.Object, NoInsulinActionTime),
         new("V2.SummaryParityTests.GetSummary_InvalidHours_Negative_ReturnsSameShape", "GET /api/v2/summary", 400, JsonValueKind.Object, SummaryHoursValidated),
         new("V2.SummaryParityTests.GetSummary_InvalidHours_String_ReturnsSameShape", "GET /api/v2/summary", 400, JsonValueKind.Object, SummaryHoursValidated),

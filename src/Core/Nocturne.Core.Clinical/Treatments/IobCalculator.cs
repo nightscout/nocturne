@@ -462,7 +462,8 @@ public class IobCalculator(
             from: fromTime, to: toTime, device: null, source: null, limit: 1, offset: 0, descending: true, ct: ct))
             .Select(s => new DeviceReading(
                 s.Timestamp.ToMills(), DeviceSource.Aps, s.Iob, s.Cob, s.BolusIob, s.BasalIob,
-                s.AidAlgorithm == AidAlgorithm.Loop ? "Loop" : "OpenAPS", s.Device, ApsStoredColumns.IobMills(s)));
+                s.AidAlgorithm == AidAlgorithm.Loop ? "Loop" : "OpenAPS", s.Device, ApsStoredColumns.IobMills(s),
+                ApsStoredColumns.IobActivity(s)));
         var pump = (await pumpSnapshotRepo.GetAsync(
             from: fromTime, to: toTime, device: null, source: null, limit: 1, offset: 0, descending: true, ct: ct))
             .Select(s => DeviceReading.FromPump(new PumpIobPoint(s.Timestamp, s.Iob, s.BolusIob)) with { Device = s.Device });
@@ -475,6 +476,7 @@ public class IobCalculator(
             Iob = RoundToThreeDecimals(reading.Iob!.Value),
             BolusIob = reading.BolusIob,
             BasalIob = reading.BasalIob,
+            Activity = reading.Activity,
             Source = reading.Name,
             Device = reading.Device,
             Mills = reading.ReadingMills ?? reading.Mills,

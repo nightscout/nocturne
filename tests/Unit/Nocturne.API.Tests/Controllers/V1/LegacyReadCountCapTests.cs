@@ -154,17 +154,6 @@ public class LegacyReadCountCapTests
         observedCount.Should().Be(expected);
     }
 
-    [Fact]
-    public async Task Treatments_NegativeCount_ReturnsEmptyWithoutQuerying()
-    {
-        var treatmentService = new Mock<ITreatmentService>(MockBehavior.Strict);
-        var controller = CreateTreatmentsController(treatmentService.Object, new DefaultHttpContext());
-
-        var result = await controller.GetTreatments(count: -1);
-
-        result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeAssignableTo<Treatment[]>().Which.Should().BeEmpty();
-    }
-
     [Theory]
     [InlineData(null)]
     [InlineData("?find[eventType]=Meal Bolus")]
@@ -261,20 +250,6 @@ public class LegacyReadCountCapTests
         await controller.GetActivities(count: 0);
 
         observed.Should().Equal(AtMergedCap, AtMergedCap);
-    }
-
-    [Fact]
-    public async Task Activity_ReturnsEmptyWithoutReadingForANegativeCount()
-    {
-        var activityService = new Mock<IActivityService>(MockBehavior.Strict);
-        var controller = NewActivityController(activityService.Object);
-
-        var result = await controller.GetActivities(count: -1);
-
-        result.Result.Should().BeOfType<OkObjectResult>()
-            .Subject.Value.Should().BeAssignableTo<IEnumerable<Activity>>()
-            .Subject.Should().BeEmpty();
-        activityService.VerifyNoOtherCalls();
     }
 
     /// <summary>
@@ -409,10 +384,8 @@ public class LegacyReadCountCapTests
 
     [Theory]
     [InlineData(false, 0, 10)]
-    [InlineData(false, -1, 1)]
     [InlineData(true, 0, 10)]
-    [InlineData(true, -1, 1)]
-    public async Task Profile_ReadsTheDefaultPageForZeroAndOneProfileForANegativeCount(
+    public async Task Profile_ReadsTheDefaultPageForZero(
         bool history,
         int requested,
         int expected

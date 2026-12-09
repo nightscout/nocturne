@@ -203,6 +203,22 @@ public class PropertiesParityTests : ParityTestBase
         await AssertGetParityAsync("/api/v2/properties");
     }
 
+    /// <summary>
+    /// With a profile that sets the insulin action time, the iob and the bolus wizard calculate as
+    /// Nightscout does, so nothing is exempted: the divergence of
+    /// <see cref="GetAllProperties_WithData_ReturnsSameShape"/> is only the missing profile.
+    /// </summary>
+    [Fact]
+    public async Task GetAllProperties_WithDataAndAProfile_ReturnsSameShape()
+    {
+        await SeedProfileForTestAsync(flat: true);
+        await SeedEntrySequenceAsync(count: 5, startTime: Recently());
+        await SeedTreatmentsAsync(FreshBolus("Meal Bolus", 1.0));
+
+        await WaitForNightscoutReloadAsync("/api/v2/summary", sgvs: 5, treatments: 1);
+        await AssertGetParityAsync("/api/v2/properties");
+    }
+
     [Fact]
     public async Task GetAllProperties_Pretty_ReturnsSameShape()
     {
@@ -333,7 +349,7 @@ public class PropertiesParityTests : ParityTestBase
         await WaitForNightscoutBodyAsync(
             "/api/v2/properties/iob",
             body => body?["iob"]?["mills"] is not null);
-        await AssertGetParityAsync("/api/v2/properties/iob", GetComparisonOptions().WithExactFields("mills").WithIgnoredFields("basaliob", "activity"));
+        await AssertGetParityAsync("/api/v2/properties/iob", GetComparisonOptions().WithExactFields("mills").WithValueFields("activity"));
     }
 
     [Fact]

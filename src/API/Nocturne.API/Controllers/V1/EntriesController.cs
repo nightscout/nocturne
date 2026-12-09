@@ -266,10 +266,6 @@ public class EntriesController : ControllerBase
     )
     {
         count = LegacyReadLimits.ZeroAsAbsent(count);
-        if (count is < 0)
-        {
-            return [];
-        }
 
         // The raw query string keeps every find[...] parameter, which model binding would collapse.
         var queryString = (HttpContext?.Request?.QueryString.ToString() ?? string.Empty).TrimStart('?');
@@ -564,13 +560,9 @@ public class EntriesController : ControllerBase
         if (entry.Mgdl > 0)
             return true;
 
-        // Meaningful timestamp
+        // Mills reads the date and the dateString too, and is zero or negative for an epoch or
+        // earlier one, which is no usable time.
         if (entry.Mills > 0)
-            return true;
-        if (entry.Date.HasValue)
-            return true;
-        if (!string.IsNullOrEmpty(entry.DateString)
-            && entry.DateString != "1970-01-01T00:00:00.000Z")
             return true;
 
         // Non-sgv types with just a type specified (like calibrations)

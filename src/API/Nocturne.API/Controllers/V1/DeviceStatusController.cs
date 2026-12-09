@@ -75,11 +75,6 @@ public class DeviceStatusController : ControllerBase
         );
 
         var pageSize = LegacyReadLimits.ZeroAsAbsent(count) ?? 10;
-        if (pageSize < 0)
-        {
-            _logger.LogDebug("Returning empty array for count={Count}", count);
-            return Ok(Array.Empty<DeviceStatus>());
-        }
 
         // Normalize skip parameter (negative is not valid)
         if (skip < 0)
