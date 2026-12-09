@@ -113,8 +113,8 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
         foreach (var bolus in page)
         {
             var stored = JsonSerializer.Deserialize<TreatmentInsulinContext>(bolus.InsulinContextJson!)!;
-            var (context, step) = RepairContext(stored, insulins, InsulinRole.Bolus);
-            repaired += step;
+            var (context, linked, unmatched, cleared) = RepairContext(stored, insulins, InsulinRole.Bolus);
+            repaired += new Repaired(Linked: linked, Unmatched: unmatched, Cleared: cleared);
             if (context != stored)
                 bolus.InsulinContextJson = JsonSerializer.Serialize(context);
         }
@@ -123,18 +123,18 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
         return (page[^1].Id, repaired);
     }
 
-    private static (TreatmentInsulinContext Context, Repaired Step) RepairContext(
+    private static (TreatmentInsulinContext Context, int Linked, int Unmatched, int Cleared) RepairContext(
         TreatmentInsulinContext stored, IReadOnlyList<PatientInsulin> insulins, InsulinRole role)
     {
         if (stored is not { Dia: > 0, Peak: > 0 })
-            return (stored, default);
+            return (stored, 0, 0, 0);
 
         var context = ClearInventedCurve(stored);
         var cleared = context != stored ? 1 : 0;
         if (PatientInsulinLinker.Link(context, insulins, role) is { } link)
-            return (link, new Repaired(Cleared: cleared, Linked: 1));
+            return (link, 1, 0, cleared);
 
-        return (context, new Repaired(Cleared: cleared, Unmatched: context.NamesAnInsulin() ? 1 : 0));
+        return (context, 0, context.NamesAnInsulin() ? 1 : 0, cleared);
     }
 
     private static async Task<(Guid? Last, Repaired Repaired)> RepairActivationPageAsync(
@@ -159,9 +159,8 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
         {
             var snapshot = JsonNode.Parse(activation.SnapshotJson!)!;
             var stored = snapshot["Insulin"].Deserialize<TreatmentInsulinContext>()!;
-            var (context, step) = RepairContext(stored, insulins, InsulinRole.Basal);
-            repaired += new Repaired(
-                LinkedActivations: step.Linked, UnmatchedActivations: step.Unmatched, ClearedActivations: step.Cleared);
+            var (context, linked, unmatched, cleared) = RepairContext(stored, insulins, InsulinRole.Basal);
+            repaired += new Repaired(LinkedActivations: linked, UnmatchedActivations: unmatched, ClearedActivations: cleared);
             if (context != stored)
             {
                 snapshot["Insulin"] = JsonSerializer.SerializeToNode(context);
@@ -181,7 +180,7 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
         await run.Services.GetRequiredService<IRecordChangePublisher>().PublishWrittenAsync([typeof(Bolus), typeof(ProfileActivation)]);
         await run.Services.GetRequiredService<ITenantCache>().RemoveFamilyAsync(TenantCacheFamily.Statistics, ct);
         logger.LogInformation(
-            "Linked {Linked} AAPS bolus(es) and {LinkedActivations} profile switch(es) to a patient insulin and left {Unmatched} bolus(es) and {UnmatchedActivations} profile switch(es) unlinked, cleared the invented curve of {Cleared} bolus(es) and {Activations} profile switch(es) for tenant {TenantId}",
+            "Linked {Linked} AAPS bolus(es) and {LinkedActivations} profile switch(es) to a patient insulin and left {Unmatched} bolus(es) and {UnmatchedActivations} profile switch(es) unlinked, cleared the invented curve of {Cleared} bolus(es) and {ClearedActivations} profile switch(es) for tenant {TenantId}",
             total.Linked, total.LinkedActivations, total.Unmatched, total.UnmatchedActivations, total.Cleared, total.ClearedActivations, tenantId);
     }
 

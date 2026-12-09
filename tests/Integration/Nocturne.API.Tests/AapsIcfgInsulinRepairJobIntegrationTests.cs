@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Nocturne.Tests.Shared.Mocks;
 using Npgsql;
 using Xunit;
@@ -26,8 +27,8 @@ namespace Nocturne.API.Tests.Integration;
 
 /// <summary>
 /// The <c>aaps-icfg-insulin-repair-v2</c> job links the AAPS boluses stored with an <c>icfg</c> and no patient
-/// insulin to the insulin their label names, and clears the curve the legacy write invented for the
-/// <c>icfg</c> from them and from the AAPS profile switches that carry it.
+/// insulin to the insulin their label names, and links the AAPS profile switches that carry an <c>icfg</c> the
+/// same way, and clears the curve the legacy write invented for the <c>icfg</c> from both.
 /// </summary>
 [Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
@@ -270,6 +271,56 @@ public class AapsIcfgInsulinRepairJobIntegrationTests : ApiIntegrationTestBase
         var after = await BolusesAsync(ordered[0].Item2, ordered[1].Item2);
         after[ordered[0].Item2].InsulinId.Should().Be(Guid.Empty.ToString(), "the cursor had passed it");
         after[ordered[1].Item2].InsulinId.Should().Be(fiasp.Id.ToString());
+    }
+
+    [Fact]
+    public async Task A_run_that_only_links_a_profile_switch_announces_it_and_clears_the_statistics()
+    {
+        var other = await OtherTenantAsync();
+        var changes = new RecordingRecordChanges();
+        var cache = new Mock<ITenantCache>();
+        var aaps = NewId();
+        var name = "Fiasp-" + aaps;
+        await StoreAsync(other, ProfileSwitch(aaps, _at, "openaps://AndroidAPS", name));
+        var fiasp = await AddInsulinAsync(other, name, V4Models.InsulinRole.Both);
+
+        await RunJobAsync(other, services: new OverridingServices.Builder().With<IRecordChangePublisher>(changes).With(cache.Object));
+
+        (await ActivationInsulinsAsync(aaps))[aaps].InsulinId.Should().Be(fiasp.Id.ToString());
+        changes.Batches.Should().ContainSingle().Which.Changes.Select(c => c.RecordType)
+            .Should().Contain(typeof(V4Models.ProfileActivation));
+        cache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Statistics, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task The_counts_of_the_boluses_and_the_profile_switches_are_reported_apart()
+    {
+        var other = await OtherTenantAsync();
+        var (bolusLinked, bolusNone1, bolusNone2) = (NewId(), NewId(), NewId());
+        var (switchLinked1, switchLinked2, switchNone) = (NewId(), NewId(), NewId());
+        var name = "Fiasp-" + bolusLinked;
+        await StoreAsync(other,
+            Bolus(bolusLinked, "AAPS", name), Bolus(bolusNone1, "AAPS", "Mystery-" + bolusNone1), Bolus(bolusNone2, "AAPS", "Mystery-" + bolusNone2),
+            ProfileSwitch(switchLinked1, _at, "openaps://AndroidAPS", name),
+            ProfileSwitch(switchLinked2, _at.AddMinutes(10), "openaps://AndroidAPS", name),
+            ProfileSwitch(switchNone, _at.AddMinutes(20), "openaps://AndroidAPS", "Mystery-" + switchNone));
+        await AddInsulinAsync(other, name, V4Models.InsulinRole.Both);
+        await InventCurveAsync(bolusLinked);
+        await InventActivationCurveAsync(switchLinked1, switchLinked2);
+        var logger = new ListLogger<AapsIcfgInsulinRepairJob>();
+        var job = new AapsIcfgInsulinRepairJob(logger);
+
+        await using var scope = TenantJobScope.Open(Fixture.Services, other, JobScheduler.AuditEndpointOf(JobName));
+        (await job.RunAsync(new JobRun(other, null, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), default))
+            .Should().Be(JobOutcome.Done);
+
+        var counts = logger.Properties.Should().ContainSingle().Which;
+        counts["Linked"].Should().Be(1);
+        counts["Unmatched"].Should().Be(2);
+        counts["Cleared"].Should().Be(1);
+        counts["LinkedActivations"].Should().Be(2);
+        counts["UnmatchedActivations"].Should().Be(1);
+        counts["ClearedActivations"].Should().Be(2);
     }
 
     [Fact]
