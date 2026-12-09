@@ -18,7 +18,7 @@ import {
 
 /**
  * The profile is null until the server has picked it, or for good when that
- * read failed.
+ * read failed and no earlier alarm of the same urgency carried one.
  */
 export interface ActiveAlarm {
   event: AlarmEvent;
@@ -39,8 +39,8 @@ let flashInterval = $state<ReturnType<typeof setInterval> | null>(null);
 let triggerSequence = 0;
 
 /**
- * How long an alarm waits for its profile before it sounds with the generic
- * profile, so a stalled read cannot leave an alarm silent.
+ * How long an alarm waits for its profile before it treats the read as failed,
+ * so a stalled read cannot leave an alarm silent.
  */
 const PROFILE_READ_DEADLINE_MS = 5000;
 
@@ -74,8 +74,9 @@ export function urgencyOf(event: AlarmEvent): AlarmUrgency {
 
 /**
  * Show the overlay for a SignalR alarm event at once. The sound and flash start
- * when the server has picked the profile, or with the generic sound if the read
- * fails.
+ * when the server has picked the profile. If the read fails, the alarm sounds
+ * with the profile an alarm of the same urgency still on screen carried, else
+ * with the generic sound.
  */
 export async function trigger(event: AlarmEvent) {
   if (!browser) return;
