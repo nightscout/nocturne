@@ -31,10 +31,11 @@ public class AlertRuleRepository : IAlertRuleRepository
     /// staged on the unit and not saved: the owner saves it, through <c>AlertRuleRearm</c> when the
     /// change invalidates a re-arm hold, so the save and the hold's clear land in one transaction.
     /// A read tracks its rows, so a write on the same unit edits the rows it read in place: no row
-    /// is loaded twice, and only the columns the write changed are saved. A rule another writer
-    /// deleted since the read is still found on the unit, so a write to it returns true and the
-    /// owner's save fails with a <see cref="DbUpdateConcurrencyException"/>: the <c>false</c> a
-    /// write returns for a rule that is gone holds only for a repository that opens its own context.
+    /// is loaded twice, and only the columns the write changed are saved. A write to a rule another
+    /// writer deleted since the read finds it gone, as on a repository that opens its own context:
+    /// it returns <c>false</c> or null, changes nothing, and the unit forgets the rule. A rule
+    /// deleted after the write, before the owner's save, fails that save with a
+    /// <see cref="DbUpdateConcurrencyException"/>.
     /// </summary>
     public AlertRuleRepository(DbUnitOfWork unit, TimeProvider time)
     {
@@ -136,7 +137,6 @@ public class AlertRuleRepository : IAlertRuleRepository
     }
 
     /// <inheritdoc/>
-    /// <remarks>On a unit, a rule deleted since the unit's read: <see cref="AlertRuleRepository(DbUnitOfWork, TimeProvider)"/>.</remarks>
     public virtual async Task<bool> SetManagedFieldsAsync(Guid ruleId, AlertRuleManagedFields fields, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
@@ -462,13 +462,22 @@ public class AlertRuleRepository : IAlertRuleRepository
 
     /// <summary>
     /// The rule as tracked, from the context first so a rule this unit has staged is found, with its
-    /// channels loaded when asked for.
+    /// channels loaded when asked for. A rule the context tracked from a read is looked up again in
+    /// the database, so one deleted since is not found, and the context forgets it and its channels.
     /// </summary>
     private static async Task<AlertRuleEntity?> LoadAsync(
         NocturneDbContext db, Guid ruleId, bool withChannels, CancellationToken ct)
     {
-        var rule = db.AlertRules.Local.FirstOrDefault(r => r.Id == ruleId)
-            ?? await db.AlertRules.FirstOrDefaultAsync(r => r.Id == ruleId, ct);
+        var tracked = db.AlertRules.Local.FirstOrDefault(r => r.Id == ruleId);
+        if (tracked is not null
+            && db.Entry(tracked).State != EntityState.Added
+            && !await db.AlertRules.AsNoTracking().AnyAsync(r => r.Id == ruleId, ct))
+        {
+            Forget(db, tracked);
+            return null;
+        }
+
+        var rule = tracked ?? await db.AlertRules.FirstOrDefaultAsync(r => r.Id == ruleId, ct);
         if (rule is null || !withChannels)
             return rule;
 
@@ -476,6 +485,13 @@ public class AlertRuleRepository : IAlertRuleRepository
         if (!channels.IsLoaded && db.Entry(rule).State != EntityState.Added)
             await channels.LoadAsync(ct);
         return rule;
+    }
+
+    private static void Forget(NocturneDbContext db, AlertRuleEntity rule)
+    {
+        foreach (var channel in db.ChangeTracker.Entries<AlertRuleChannelEntity>().Where(e => e.Entity.AlertRuleId == rule.Id).ToList())
+            channel.State = EntityState.Detached;
+        db.Entry(rule).State = EntityState.Detached;
     }
 
     private static AlertRuleEntity NewEntity(Guid tenantId, NewAlertRule rule, DateTime now)

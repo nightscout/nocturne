@@ -11,9 +11,8 @@ namespace Nocturne.Core.Contracts.Alerts;
 /// <remarks>
 /// Every method runs as the scope's reader on its tenant, except <see cref="SetScopeClassAsync"/>,
 /// which pins the tenant it is given. A write that returns <c>false</c> or null found no such rule
-/// of the tenant and changed nothing, as called on a repository that opens its own context; on a unit of
-/// work, which tracks what it read, a rule deleted since is still found, as the implementation's unit
-/// constructor says.
+/// of the tenant and changed nothing, including a rule deleted since a caller's unit of work read it
+/// (the implementation's unit constructor says what the unit does with it).
 /// </remarks>
 public interface IAlertRuleRepository
 {

@@ -22,7 +22,7 @@ namespace Nocturne.API.Tests.Services.SetupHub;
 /// <summary>
 /// Saving the alert setup writes only the fields it owns of a starter rule it has read, on PostgreSQL
 /// under the runtime role and Row Level Security, so an edit another writer makes to the rest while the
-/// save runs is kept.
+/// save runs is kept, and a rule deleted meanwhile is skipped.
 /// </summary>
 [Trait("Category", "Integration")]
 public class AlertSetupServiceNarrowWritePostgresTests(AlertSetupServiceNarrowWritePostgresTests.Database database)
@@ -155,6 +155,22 @@ public class AlertSetupServiceNarrowWritePostgresTests(AlertSetupServiceNarrowWr
         (await db.Database
             .SqlQuery<bool>($"SELECT renotify = '{{\"interval_minutes\": 15}}'::jsonb AS \"Value\" FROM alert_rules WHERE id = {rule}")
             .SingleAsync()).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_rule_deleted_between_the_read_and_the_write_is_skipped_and_the_other_rules_are_saved()
+    {
+        var setup = await CreateAsync();
+        var urgent = await RuleOfAsync(setup.Tenant, StarterAlertKind.UrgentLow);
+        var low = await RuleOfAsync(setup.Tenant, StarterAlertKind.Low);
+        setup.Interleaving.Arm(() => PersonRepository(setup.Tenant).DeleteAsync(urgent, CancellationToken.None));
+
+        await setup.Service.SaveAsync(Caller, null, Request(65), CancellationToken.None);
+
+        setup.Interleaving.Fired.Should().BeTrue();
+        await using var read = Context(setup.Tenant);
+        (await read.AlertRules.AsNoTracking().AnyAsync(r => r.Id == urgent)).Should().BeFalse();
+        (await read.AlertRules.AsNoTracking().SingleAsync(r => r.Id == low)).ConditionParams.Should().Contain("65");
     }
 
     private async Task<(bool AllowThroughDnd, string? AutoResolveParams)> StoredAsync(Guid tenant, Guid rule)
