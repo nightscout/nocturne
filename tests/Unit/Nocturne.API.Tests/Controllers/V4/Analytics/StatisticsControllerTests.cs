@@ -3695,7 +3695,11 @@ public partial class StatisticsControllerTests
         days.Should().HaveCount(end.DayNumber - start.DayNumber + 1);
         days.Should().Contain(d => d.TotalReadings == 0, "the fixture leaves days empty");
         days.Should().Contain(d => d.TotalReadings > 0);
-        days.Should().BeEquivalentTo(expected, options => options.WithStrictOrdering());
+        // The per-day scan predates coverage; StatisticsServiceReportsTests pins it.
+        days.Should().BeEquivalentTo(expected, options => options
+            .WithStrictOrdering()
+            .Excluding(d => d.CoveragePercent)
+            .Excluding(d => d.IsLowCoverage));
     }
 
     [Fact]

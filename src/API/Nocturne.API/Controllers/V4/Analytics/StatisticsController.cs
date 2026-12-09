@@ -826,6 +826,29 @@ public class StatisticsController : ControllerBase
     }
 
     /// <summary>
+    /// The time in [<paramref name="startDate"/>, <paramref name="endDate"/>), up to now, that statistics leave out,
+    /// so a report can say how much of its period its figures do not use.
+    /// </summary>
+    /// <param name="startDate">Start of the period (inclusive, UTC).</param>
+    /// <param name="endDate">End of the period (exclusive, UTC).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    [HttpGet("excluded-time")]
+    [RequireScope(Scope.GlucoseRead)]
+    [RemoteQuery]
+    public async Task<ActionResult<ExcludedTimeSummary>> GetExcludedTime(
+        [FromQuery] DateTime startDate,
+        [FromQuery] DateTime endDate,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (this.RejectDateSpan(startDate, endDate) is { } overlong)
+            return overlong;
+
+        return Ok(await DataExclusionTime.SummariseAsync(
+            _stateSpanRepository, startDate.ToMills(), UntilMills(endDate), cancellationToken));
+    }
+
+    /// <summary>
     /// Pre-aggregated month-by-day statistics for the calendar punch-card view. Fetches glucose,
     /// boluses, carb intakes, and basal records in a single batch for
     /// <see cref="IStatisticsService.CalculatePunchCard"/> (no per-day round-trips). Without either
