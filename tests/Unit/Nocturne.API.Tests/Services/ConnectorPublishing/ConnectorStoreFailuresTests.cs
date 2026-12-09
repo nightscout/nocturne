@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
@@ -270,6 +271,21 @@ public class ConnectorStoreFailuresTests
         var held = () => connector.SaveRuntimeSecretsAsync("MyFitnessPal", []);
 
         (await held.Should().ThrowAsync<ConnectorStoreUnavailableException>()).Which.InnerException.Should().BeSameAs(failure);
+    }
+
+    [Fact]
+    public void The_configuration_guard_is_the_scopes_configuration_service()
+    {
+        var services = new ServiceCollection();
+        services.AddConnectorInfrastructure(new ConfigurationBuilder().Build());
+        services.RemoveAll<IConnectorConfigurationService>();
+        services.AddScoped<IConnectorConfigurationService>(_ =>
+            (ConnectorConfigurationService)RuntimeHelpers.GetUninitializedObject(typeof(ConnectorConfigurationService)));
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        scope.ServiceProvider.GetRequiredService<IConnectorConfigurationGuard>()
+            .Should().BeSameAs(scope.ServiceProvider.GetRequiredService<IConnectorConfigurationService>());
     }
 
     /// <summary>Built by the loader and the verifier from the view they hold; never resolved from the container.</summary>
