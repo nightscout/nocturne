@@ -109,23 +109,31 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
     private async Task<List<StateSpan>> OverrideSpansAsync() =>
         (await _spans.GetStateSpansAsync(category: StateSpanCategory.Override, descending: false)).ToList();
 
-    private Task<StateSpan> TreatmentOverrideAsync(int slot, string reason, double factor) =>
-        _spans.UpsertStateSpanAsync(new StateSpan
+    private Task<StateSpan> TreatmentOverrideAsync(int slot, string reason, double factor, int? endSlot = null)
+    {
+        var metadata = new Dictionary<string, object>
+        {
+            [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
+            ["reason"] = reason,
+            ["insulinNeedsScaleFactor"] = factor,
+            ["enteredBy"] = "Loop",
+        };
+        if (endSlot is { } last)
+            metadata[StateSpanMetadataExtensions.UploadedDurationKey] = (At(last) - At(slot)).TotalMinutes;
+        else
+            metadata["durationType"] = "indefinite";
+
+        return _spans.UpsertStateSpanAsync(new StateSpan
         {
             Category = StateSpanCategory.Override,
             State = OverrideState.Custom.ToString(),
             StartTimestamp = At(slot),
+            EndTimestamp = endSlot is { } end ? At(end) : null,
             Source = "Loop",
             OriginalId = $"treatment-{slot}",
-            Metadata = new Dictionary<string, object>
-            {
-                [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
-                ["reason"] = reason,
-                ["insulinNeedsScaleFactor"] = factor,
-                ["durationType"] = "indefinite",
-                ["enteredBy"] = "Loop",
-            },
+            Metadata = metadata,
         });
+    }
 
     [Fact]
     public async Task DecomposeAsync_IndefiniteOverride_IsOneOpenSpan()
@@ -530,14 +538,94 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
     }
 
     [Fact]
-    public async Task DecomposeAsync_InactiveSnapshot_EndsTreatmentOverride()
+    public async Task DecomposeAsync_InactiveSnapshot_EndsOnlyTheSnapshotSpanAndLeavesTreatmentOpen()
     {
         await TreatmentOverrideAsync(0, "N Night", 0.9);
 
         await DecomposeEachAsync([Snapshot(1, "Night", multiplier: 0.9), Snapshot(5, null)]);
 
         var spans = await OverrideSpansAsync();
-        spans.Should().OnlyContain(s => s.EndTimestamp == At(5));
+        spans.Single(s => s.Source == "Loop").EndTimestamp.Should().BeNull();
+        spans.Single(s => s.Source == "loop://iPhone").EndTimestamp.Should().Be(At(5));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DecomposeAsync_StatusesInsideAndPastTreatmentOverrideWithDeclaredEnd_LeaveItEndingThere(bool batch)
+    {
+        await TreatmentOverrideAsync(0, "N Night", 0.9, endSlot: 4);
+        var statuses = new List<DeviceStatus>
+        {
+            Snapshot(1, null), Snapshot(2, "Night", multiplier: 0.9), Snapshot(3, null),
+            Snapshot(5, null), Snapshot(6, "Night", multiplier: 0.9), Snapshot(7, null),
+        };
+
+        if (batch)
+            await _decomposer.DecomposeBatchAsync(statuses, null, WriteOrigin.Live);
+        else
+            await DecomposeEachAsync(statuses);
+
+        (await OverrideSpansAsync()).Single(s => s.Source == "Loop").EndTimestamp.Should().Be(At(4));
+    }
+
+    [Fact]
+    public async Task DecomposeAsync_FollowingTreatmentOverride_StillEndsThePreviousOne()
+    {
+        await TreatmentOverrideAsync(0, "N Night", 0.9);
+        await DecomposeEachAsync([Snapshot(1, null), Snapshot(2, null)]);
+
+        await TreatmentOverrideAsync(4, "E Exercise", 0.5);
+        await DecomposeEachAsync([Snapshot(5, null), Snapshot(6, null)]);
+
+        (await OverrideSpansAsync()).Where(s => s.Source == "Loop")
+            .Select(s => (s.StartTimestamp, s.EndTimestamp))
+            .Should().Equal((At(0), At(4)), (At(4), (DateTime?)null));
+    }
+
+    /// <summary>
+    /// Loop 3.15 reports <c>active: false</c> on every loop cycle while an override runs, and the
+    /// override only on a bolus decision (seen in production: Jogging at 21:03:53 for 90 minutes, an
+    /// inactive status at 21:03:54, Jogging with 1546 s left at 22:08:07). The treatment states its
+    /// own end, and Loop uploads it again with the actual duration when the override ends early.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DecomposeBatchAsync_InactiveLoopCycleInsideTreatmentOverrideWithDeclaredEnd_KeepsItsEnd(bool refold)
+    {
+        var start = At(0);
+        var declaredEnd = start.AddMinutes(90);
+        await _spans.UpsertStateSpanAsync(new StateSpan
+        {
+            Category = StateSpanCategory.Override,
+            State = OverrideState.Custom.ToString(),
+            StartTimestamp = start,
+            EndTimestamp = declaredEnd,
+            Source = "nightscout-connector",
+            OriginalId = "treatment-jogging",
+            Metadata = new Dictionary<string, object>
+            {
+                [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
+                ["reason"] = "Jogging",
+                ["insulinNeedsScaleFactor"] = 0.21,
+                [StateSpanMetadataExtensions.UploadedDurationKey] = 90,
+                ["enteredBy"] = "Loop",
+            },
+        });
+
+        var nextCycle = Snapshot(0, null);
+        nextCycle.Id = "ds-0-next-cycle";
+        nextCycle.Mills = new DateTimeOffset(start.AddSeconds(1)).ToUnixTimeMilliseconds();
+        var statuses = new List<DeviceStatus> { nextCycle, Snapshot(1, null), Snapshot(2, null), Snapshot(3, null) };
+
+        if (refold)
+            await _decomposer.DecomposeBatchAsync(statuses, null, WriteOrigin.Live);
+        else
+            await DecomposeEachAsync(statuses);
+
+        (await OverrideSpansAsync()).Should().ContainSingle(s => s.OriginalId == "treatment-jogging")
+            .Which.EndTimestamp.Should().Be(declaredEnd);
     }
 
     [Theory]
