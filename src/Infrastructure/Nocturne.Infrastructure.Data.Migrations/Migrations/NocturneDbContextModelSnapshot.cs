@@ -6116,6 +6116,9 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasDatabaseName("ix_state_spans_tenant_visible_start_id")
                         .HasFilter("deleted_at IS NULL AND NOT is_duplicate");
 
+                    b.HasIndex("TenantId", "SysUpdatedAt", "Id")
+                        .HasDatabaseName("ix_state_spans_tenant_history");
+
                     b.HasIndex("TenantId", "Category", "SysUpdatedAt", "Id")
                         .HasDatabaseName("ix_state_spans_tenant_category_sys_updated_at");
 
