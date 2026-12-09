@@ -43,6 +43,17 @@
   const grow = new Tween(0, { duration: 1800, easing: cubicInOut });
 
   const tilted = $derived(phase >= 2);
+  const view = $derived(
+    isometric({
+      rotate: tilted ? -22 : 0,
+      tilt: tilted ? 58 : 0,
+      motion: {
+        type: "tween",
+        duration: prefersReducedMotion.current ? 0 : 1600,
+        easing: cubicInOut,
+      },
+    })
+  );
 
   onMount(() => {
     if (!el) return;
@@ -76,14 +87,10 @@
     y="weekday"
     xScale={scaleBand().paddingInner(0.18)}
     yScale={scaleBand().paddingInner(0.18)}
-    z="tir"
+    z={(d: Column) => d.tir * grow.current}
     zDomain={[0, 1]}
-    zRange={[0, Math.max(0.01, 90 * grow.current)]}
-    view={isometric({
-      rotate: tilted ? -22 : 0,
-      tilt: tilted ? 58 : 0,
-      motion: { type: "tween", duration: prefersReducedMotion.current ? 0 : 1600, easing: cubicInOut },
-    })}
+    zRange={[0, 90]}
+    {view}
   >
     <Layer type="canvas">
       <Cell
