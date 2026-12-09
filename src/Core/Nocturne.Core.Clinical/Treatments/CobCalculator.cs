@@ -21,6 +21,7 @@ public class CobCalculator(
 {
     private const double LIVER_SENS_RATIO = 8.0;
     private const int DELAY_MINUTES = 20;
+    private const int MaxSnapshotsInWindow = 500;
 
     /// <inheritdoc />
     public async Task<CobResult?> CalculateTotalAsync(
@@ -401,7 +402,7 @@ public class CobCalculator(
 
     /// <summary>
     /// The device COB that holds at <paramref name="time"/> by <see cref="DeviceReadings.At"/>, read
-    /// from the newest APS snapshot in its window; a pump reports no COB. Null where the calculation holds.
+    /// from the APS snapshots of its window; a pump reports no COB. Null where the calculation holds.
     /// </summary>
     internal async Task<CobResult?> GetDeviceCobAsync(long time, bool live, CancellationToken ct = default)
     {
@@ -409,11 +410,13 @@ public class CobCalculator(
         var aps = (await apsSnapshotRepo.GetAsync(
             from: from.ToUtcDateTime(),
             to: to.ToUtcDateTime(),
-            device: null, source: null, limit: 1, offset: 0, descending: true, ct: ct))
+            device: null, source: null, limit: MaxSnapshotsInWindow, offset: 0, descending: true, ct: ct))
+            .Select(s => (Snapshot: s, Cob: ApsStoredColumns.DeviceCob(s)))
+            .Where(s => s.Cob is not null)
             .Select(s => new DeviceReading(
-                s.Timestamp.ToMills(), DeviceSource.Aps, s.Iob, s.Cob,
-                Name: s.AidAlgorithm == AidAlgorithm.Loop ? "Loop" : "OpenAPS", Device: s.Device,
-                ReadingMills: ApsStoredColumns.CobMills(s)));
+                s.Snapshot.Timestamp.ToMills(), DeviceSource.Aps, s.Snapshot.Iob, s.Cob!.Value.Cob,
+                Name: s.Snapshot.AidAlgorithm == AidAlgorithm.Loop ? "Loop" : "OpenAPS", Device: s.Snapshot.Device,
+                ReadingMills: s.Cob.Value.Mills));
 
         if (new DeviceReadings(aps, []).At(time, live).Cob is not { } reading)
             return null;

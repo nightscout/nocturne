@@ -51,13 +51,40 @@ public static class ApsStoredColumns
     }
 
     /// <summary>
-    /// Loop's <c>cob.timestamp</c>, or the freshest OpenAPS command's timestamp; null when the
-    /// snapshot stores neither as a time.
+    /// The COB <paramref name="aps"/> reports and when its device computed it, as Nightscout reads a
+    /// device status: Loop's <c>cob</c>, or the COB of the newer stored OpenAPS command that carries
+    /// one, <c>suggested</c> winning a tie. A command without a timestamp is dated by the status.
+    /// Null where there is no COB to report.
     /// </summary>
-    public static long? CobMills(ApsSnapshot aps) =>
-        ToMills(aps.AidAlgorithm == AidAlgorithm.Loop
-            ? Read<LoopStatus>(aps.LoopJson)?.Cob?.Timestamp
-            : StoredFreshestCommand(aps)?.Timestamp);
+    /// <remarks>
+    /// A snapshot that stores no OpenAPS command reports its <see cref="ApsSnapshot.Cob"/>, which a
+    /// native v4 upload sets with no command to carry it. A snapshot that stores a command reports
+    /// only the command's COB, so an <c>openaps.cob</c> beside commands that hold none is not read.
+    /// </remarks>
+    public static (double Cob, long Mills)? DeviceCob(ApsSnapshot aps)
+    {
+        var statusMills = aps.Timestamp.ToMills();
+        if (aps.AidAlgorithm == AidAlgorithm.Loop)
+            return aps.Cob is { } loopCob
+                ? (loopCob, ToMills(Read<LoopStatus>(aps.LoopJson)?.Cob?.Timestamp) ?? statusMills)
+                : null;
+
+        var suggested = Read<OpenApsSuggested>(aps.SuggestedJson);
+        var enacted = Read<OpenApsSuggested>(aps.EnactedJson);
+        if (suggested is null && enacted is null)
+            return aps.Cob is { } stored ? (stored, statusMills) : null;
+
+        (double Cob, long Mills)? Of(OpenApsSuggested? command) =>
+            command?.COB is { } cob ? (cob, ToMills(command.Timestamp) ?? statusMills) : null;
+
+        return (Of(enacted), Of(suggested)) switch
+        {
+            ({ } e, { } s) => e.Mills > s.Mills ? e : s,
+            ({ } e, null) => e,
+            (null, { } s) => s,
+            _ => null,
+        };
+    }
 
     /// <summary>
     /// Loop's <c>iob.timestamp</c>, or the <c>iob.time</c> of an OpenAPS status, else its <c>iob.timestamp</c>,

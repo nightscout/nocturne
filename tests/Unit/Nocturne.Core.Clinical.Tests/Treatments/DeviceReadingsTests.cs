@@ -73,6 +73,81 @@ public class DeviceReadingsTests
         Assert.Equal(12, device.Cob?.Cob);
     }
 
+    private static DeviceReading Aps(long statusMinutes, long? cobMinutes, double? cob) =>
+        new(Now + statusMinutes * Minute, DeviceSource.Aps, null, cob, ReadingMills: cobMinutes is { } m ? Now + m * Minute : null);
+
+    private static DeviceReadings OfReadings(params DeviceReading[] aps) => new(aps, []);
+
+    [Fact]
+    public void TheCob_ComesFromTheSnapshotWithTheLatestCobTime_NotTheLatestStatus()
+    {
+        var device = OfReadings(Aps(-1, -8, 11), Aps(-5, -5, 22)).At(Now, live: false);
+
+        Assert.Equal(22, device.Cob?.Cob);
+    }
+
+    [Fact]
+    public void TheCob_OfSnapshotsWithEqualCobTimes_ComesFromTheLaterStatus()
+    {
+        var device = OfReadings(Aps(-5, -6, 11), Aps(-3, -6, 22)).At(Now, live: false);
+
+        Assert.Equal(22, device.Cob?.Cob);
+    }
+
+    [Fact]
+    public void TheCob_SkipsANewerSnapshotThatReportsNone()
+    {
+        var device = OfReadings(Aps(-4, -4, 11), Aps(-1, -1, null)).At(Now, live: false);
+
+        Assert.Equal(11, device.Cob?.Cob);
+    }
+
+    [Fact]
+    public void TheCob_IsStatusDatedWhereTheSnapshotGivesNoCobTime()
+    {
+        var device = OfReadings(Aps(-9, null, 11), Aps(-1, -12, 22)).At(Now, live: false);
+
+        Assert.Equal(11, device.Cob?.Cob);
+    }
+
+    [Fact]
+    public void TheCob_CountsForTenMinutesFromItsOwnTime()
+    {
+        Assert.Equal(11, OfReadings(Aps(-1, -10, 11)).At(Now, live: false).Cob?.Cob);
+        Assert.Null(OfReadings(Aps(-1, -11, 11)).At(Now, live: false).Cob);
+    }
+
+    [Fact]
+    public void TheCobCutoff_DoesNotApplyToIob()
+    {
+        var reading = new DeviceReading(Now - 25 * Minute, DeviceSource.Aps, 1.5, 11);
+
+        var device = OfReadings(reading).At(Now, live: false);
+
+        Assert.Equal(1.5, device.Iob?.Iob);
+        Assert.Null(device.Cob);
+    }
+
+    [Fact]
+    public void TheCob_OfASnapshotOutsideTheWindow_IsNotChosenEvenWithAFreshCobTime()
+    {
+        Assert.Null(OfReadings(Aps(-31, -5, 11)).At(Now, live: false).Cob);
+    }
+
+    [Fact]
+    public void TheCob_OfASnapshotStampedExactlyAtTheWindowStart_Counts()
+    {
+        Assert.Equal(11, OfReadings(Aps(-30, -5, 11)).At(Now, live: false).Cob?.Cob);
+    }
+
+    [Fact]
+    public void TheCob_OfASnapshotStampedExactlyAtTheSkewAllowance_CountsForALiveInstant()
+    {
+        var skewMinutes = DeviceClockSkew.ToleranceMs / Minute;
+
+        Assert.Equal(11, OfReadings(Aps(skewMinutes, 0, 11)).At(Now, live: true).Cob?.Cob);
+    }
+
     [Fact]
     public void APumpReportingOnlyBolusIob_CountsItAsItsTotal()
     {

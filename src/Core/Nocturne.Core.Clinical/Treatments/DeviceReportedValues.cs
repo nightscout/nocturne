@@ -18,7 +18,9 @@ namespace Nocturne.Core.Clinical.Treatments;
 /// <para>
 /// IOB and COB are chosen apart: each takes the first source that reports it, the APS snapshot,
 /// then the pump snapshot, then the calculation. Of each source only the newest snapshot in the
-/// window counts. The window reaches <see cref="RecencyThresholdMs"/> back from the instant, and
+/// window counts, except for COB: it takes the snapshot that reports a COB with the latest COB time
+/// (<see cref="DeviceReading.ReadingMills"/>), and drops it once that time is more than
+/// <see cref="CobRecencyThresholdMs"/> before the instant, as Nightscout does. The window reaches <see cref="RecencyThresholdMs"/> back from the instant, and
 /// past it only for a live reading, the newest instant, where a snapshot stamped up to
 /// <see cref="DeviceClockSkew.ToleranceMs"/> later is the device's clock running ahead of the server's.
 /// At an instant already past, a later snapshot is later data.
@@ -30,6 +32,9 @@ public static class DeviceReportedValues
     /// How old a device snapshot may be and still be preferred over a locally-computed value.
     /// </summary>
     public const long RecencyThresholdMs = 30 * 60 * 1000;
+
+    /// <summary>How old a device COB may be, measured from when the device computed it, and still be preferred over the calculation.</summary>
+    public const long CobRecencyThresholdMs = 10 * 60 * 1000;
 
     /// <summary>The snapshots that count at <paramref name="at"/>, inclusive at both ends.</summary>
     public static (long From, long To) Window(long at, bool live) =>
@@ -103,9 +108,24 @@ public sealed class DeviceReadings
         var pump = Newest(_pump, from, to);
 
         DeviceReading? iob = aps?.Iob is not null ? aps : pump?.Iob is not null ? pump : null;
-        DeviceReading? cob = aps?.Cob is not null ? aps : pump?.Cob is not null ? pump : null;
+        DeviceReading? cob = NewestCob(_aps, from, to, at);
         return new DeviceIobCob(iob, cob);
     }
+
+    private static DeviceReading? NewestCob(DeviceReading[] readings, long from, long to, long at)
+    {
+        DeviceReading? best = null;
+        foreach (var reading in readings)
+        {
+            if (reading.Cob is null || reading.Mills < from || reading.Mills > to)
+                continue;
+            if (best is null || CobMills(reading) >= CobMills(best.Value))
+                best = reading;
+        }
+        return best is { } found && at - CobMills(found) <= DeviceReportedValues.CobRecencyThresholdMs ? found : null;
+    }
+
+    private static long CobMills(DeviceReading reading) => reading.ReadingMills ?? reading.Mills;
 
     private static DeviceReading? Newest(DeviceReading[] readings, long from, long to)
     {
