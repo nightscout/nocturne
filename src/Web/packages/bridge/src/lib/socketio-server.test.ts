@@ -2229,7 +2229,6 @@ describe('SocketIOServer storage category fan-out', () => {
   async function overviewBrowser(port: number, tenantIds: string[]) {
     const client = connectClient(`http://127.0.0.1:${port}/overview`, {
       transports: ['websocket'],
-      forceNew: true,
       extraHeaders: { 'X-Forwarded-Host': 'nocturne.run' },
       auth: { token: signOverviewTicket(SECRET, 'nocturne.run', { subjectId: OVERVIEW_SUBJECT, tenantIds }) },
     });
@@ -2965,7 +2964,6 @@ describe('SocketIOServer /overview namespace', () => {
     const client = connectClient(`http://127.0.0.1:${port}${namespace}`, {
       transports: ['websocket'],
       reconnection: false,
-      forceNew: true,
       extraHeaders: { 'X-Forwarded-Host': host },
       auth: { token },
     });

@@ -2,9 +2,9 @@ import { io, type ManagerOptions, type Socket as ClientSocket, type SocketOption
 
 export const SOCKET_EVENT_TIMEOUT_MS = 4000;
 
-/** A client on its own connection. socket.io-client reuses the engine connection of an earlier client to
- *  the same origin, and its request headers with it, and a test server that listens on port 0 can be given a
- *  port an earlier test used. */
+/** A client on its own connection. Without `forceNew`, socket.io-client joins the cached Manager of an earlier
+ *  client to the same origin and reopens with that client's request headers, and a test server that listens on
+ *  port 0 can be given a port an earlier test used. */
 export function connectClient(url: string, options: Partial<ManagerOptions & SocketOptions> = {}): ClientSocket {
   return io(url, { ...options, forceNew: true });
 }
