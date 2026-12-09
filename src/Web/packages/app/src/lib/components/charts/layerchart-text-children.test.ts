@@ -10,8 +10,10 @@ import { fileURLToPath } from "node:url";
  */
 
 const roots = [
-	fileURLToPath(new URL("../../../../src", import.meta.url)),
-	fileURLToPath(new URL("../../../../../charts/src", import.meta.url)),
+  fileURLToPath(new URL("../../../../src", import.meta.url)),
+  fileURLToPath(
+    new URL("../../../../node_modules/@nocturne/charts/src", import.meta.url)
+  ),
 ];
 
 function svelteFiles(dir: string): string[] {

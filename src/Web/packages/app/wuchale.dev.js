@@ -20,6 +20,12 @@ export const WUCHALE_CONFIG_PATH = join(wuchaleRoot, 'wuchale.config.js')
 const slashes = (/** @type {string} */ p) => p.replaceAll('\\', '/')
 
 /**
+ * The workspace package at `src/Web/locales`: the app imports the loaders
+ * through it.
+ */
+const TRANSLATIONS_PACKAGE = '@nocturne/translations/'
+
+/**
  * Gives a dev server a compiled catalogue that no other process writes.
  *
  * wuchale numbers messages in memory, per process, and writes the compiled catalogue to
@@ -29,10 +35,13 @@ const slashes = (/** @type {string} */ p) => p.replaceAll('\\', '/')
  * the file under it with its own numbering, and every page then showed other messages'
  * strings until the server restarted.
  *
- * Under `vite dev` this moves wuchale's localesDir to `locales/.dev/<pkg>` and resolves the
- * app's imports of the loaders and `data.js` in `locales/` to their copies there. The `.po`
- * files stay shared: their path is set apart from localesDir, and the dev server reloads them
- * when they change without renumbering.
+ * Under `vite dev` this moves wuchale's localesDir to `locales/.dev/<pkg>` and
+ * resolves the app's imports of the loaders and `data.js` in `locales/`, by a
+ * relative path or through `@nocturne/translations`, to their copies there. The
+ * string test only spares the resolver most imports; the directory an import
+ * resolves to decides. The `.po` files stay shared: their path is set apart
+ * from localesDir, and the dev server reloads them when they change without
+ * renumbering.
  *
  * Must come before `wuchale()`, which reads the config when Vite resolves it.
  *
@@ -53,7 +62,11 @@ export function privateDevCatalogue(pkg) {
             }
         },
         async resolveId(source, importer, options) {
-            if (!active || !importer || !source.includes('locales/')) {
+            if (
+                !active ||
+                !importer ||
+                !(source.includes('locales/') || source.startsWith(TRANSLATIONS_PACKAGE))
+            ) {
                 return null
             }
             const resolved = await this.resolve(source, importer, { ...options, skipSelf: true })
