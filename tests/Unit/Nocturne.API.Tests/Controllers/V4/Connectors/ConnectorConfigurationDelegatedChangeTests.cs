@@ -437,6 +437,15 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
         result.Result.Should().BeOfType<OkObjectResult>();
     }
 
+    [Fact]
+    public async Task Delegated_SettingAConnectorUpWithNothingStored_IsAccepted()
+    {
+        var result = await SaveAsync(AuthType.OAuthAccessToken, Nightscout, """{"url":"https://mine.example"}""");
+
+        result.Result.Should().BeOfType<OkObjectResult>();
+        (await StoredAsync(Nightscout)).Should().Contain("https://mine.example");
+    }
+
     // ---- helpers ----
 
     private async Task SeedAsync(string connector, string configuration, Dictionary<string, string> secrets)

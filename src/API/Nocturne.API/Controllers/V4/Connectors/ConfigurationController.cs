@@ -84,8 +84,8 @@ public class ConfigurationController : ControllerBase
     {
         _logger.LogDebug("Getting configuration for connector {ConnectorName}", connectorName);
 
-        var config = await _configService.GetConfigurationAsync(connectorName, ct);
-        if (config == null)
+        var stored = await _configService.GetStoredAsync(connectorName, ct);
+        if (stored is not { Response: var config })
         {
             return Problem(detail: $"No configuration found for connector '{connectorName}'", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
         }
@@ -93,7 +93,7 @@ public class ConfigurationController : ControllerBase
         config = await WithoutUnusableKeysAsync(connectorName, config, ct);
         config.Configuration = (await AddressesAsync(connectorName, ct)).Shown(config.Configuration);
         if (IsGuarded())
-            config.LockedKeys = await _configService.GetGuardedKeysAsync(connectorName, ct);
+            config.LockedKeys = _configService.GetGuardedKeys(connectorName, stored);
         return Ok(config);
     }
 
@@ -254,7 +254,8 @@ public class ConfigurationController : ControllerBase
         }
 
         var addresses = await AddressesAsync(connectorName, ct);
-        var unreadable = await _configService.GetUnreadableAddressesAsync(connectorName, ct);
+        var stored = await _configService.GetStoredAsync(connectorName, ct);
+        var unreadable = stored?.Unreadable ?? [];
         var keptUnreadable = addresses.Kept(configuration, unreadable.Select(address => address.Key).ToList());
         if (keptUnreadable.Where(addresses.IsRequired).ToList() is [_, ..] unreadableRequired)
         {
@@ -269,12 +270,12 @@ public class ConfigurationController : ControllerBase
 
         var carried = unreadable.Where(address => keptUnreadable.Contains(address.Key)).ToList();
 
-        configuration = addresses.WithStored(
-            configuration, (await _configService.GetConfigurationAsync(connectorName, ct))?.Configuration);
+        configuration = addresses.WithStored(configuration, stored?.Response.Configuration);
         if (ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName) is { } configType)
             configuration = ConnectorConfigurationBinder.WithHeaderValuesTrimmed(configType, configuration);
 
-        var validationErrors = await ValidateConfigurationAsync(connectorName, configuration, ct);
+        var validationErrors = await ValidateConfigurationAsync(
+            connectorName, configuration, new Lazy<Task<JsonDocument?>>(Task.FromResult(stored?.Response.Configuration)), ct);
         if (validationErrors.Count > 0)
         {
             _logger.LogWarning("Configuration validation failed for connector {ConnectorName}: {Errors}",
@@ -283,7 +284,7 @@ public class ConfigurationController : ControllerBase
         }
 
         if (IsGuarded()
-            && await _configService.GetGuardedRefusalsAsync(connectorName, configuration, ct) is [_, ..] refused)
+            && _configService.GetGuardedRefusals(connectorName, configuration, stored) is [_, ..] refused)
         {
             _logger.LogWarning("Refused a guarded change to {Fields} on connector {ConnectorName}",
                 string.Join(", ", refused), connectorName);
@@ -324,7 +325,7 @@ public class ConfigurationController : ControllerBase
 
     /// <summary>
     /// The problem code of a save that would keep a required stored address whose ciphertext does
-    /// not decrypt (<see cref="IConnectorConfigurationService.GetUnreadableAddressesAsync"/>).
+    /// not decrypt (<see cref="StoredConnectorConfiguration.Unreadable"/>).
     /// </summary>
     public const string AddressUnreadableCode = "connector_address_unreadable";
 
@@ -356,14 +357,11 @@ public class ConfigurationController : ControllerBase
     /// <paramref name="field"/>. A number stored before its property became a choice saves back
     /// unchanged, so the rest of the document stays editable.
     /// </summary>
-    private async Task<bool> IsStoredNumberAsync(string connectorName, string field, double value, CancellationToken ct)
-    {
-        var stored = await _configService.GetConfigurationAsync(connectorName, ct);
-        return stored?.Configuration is { RootElement: { ValueKind: JsonValueKind.Object } root }
+    private static bool IsStoredNumber(JsonDocument? stored, string field, double value) =>
+        stored is { RootElement: { ValueKind: JsonValueKind.Object } root }
             && root.TryGetProperty(field, out var current)
             && current.ValueKind == JsonValueKind.Number
             && current.GetDouble() == value;
-    }
 
     /// <summary>
     /// Each of <paramref name="values"/> the connector sends in a request header
@@ -392,10 +390,13 @@ public class ConfigurationController : ControllerBase
 
     /// <summary>
     /// Validates the configuration against the connector's schema, as each refused field and why.
+    /// <paramref name="stored"/> yields the stored configuration a number kept as stored is judged
+    /// against, and is awaited only when a number needs it.
     /// </summary>
     private async Task<List<(string Field, string Message)>> ValidateConfigurationAsync(
         string connectorName,
         JsonDocument configuration,
+        Lazy<Task<JsonDocument?>> stored,
         CancellationToken ct)
     {
         var errors = new List<(string Field, string Message)>();
@@ -503,7 +504,7 @@ public class ConfigurationController : ControllerBase
                     .Select(v => v.GetDouble())
                     .ToList();
                 if (validValues.Count > 0 && !validValues.Contains(actualValue)
-                    && !await IsStoredNumberAsync(connectorName, configProp.Name, actualValue, ct))
+                    && !IsStoredNumber(await stored.Value, configProp.Name, actualValue))
                 {
                     errors.Add((configProp.Name, $"Field '{configProp.Name}' value {actualValue} is not one of: {string.Join(", ", validValues)}"));
                 }
@@ -679,7 +680,9 @@ public class ConfigurationController : ControllerBase
         // one the connector acts on without the bounds its schema declares.
         if (request.Configuration is { } submitted)
         {
-            var validationErrors = await ValidateConfigurationAsync(connectorName, submitted, ct);
+            var stored = new Lazy<Task<JsonDocument?>>(
+                async () => (await _configService.GetStoredAsync(connectorName, ct))?.Response.Configuration);
+            var validationErrors = await ValidateConfigurationAsync(connectorName, submitted, stored, ct);
             if (validationErrors.Count > 0)
                 return ValidationRefusal(validationErrors);
         }

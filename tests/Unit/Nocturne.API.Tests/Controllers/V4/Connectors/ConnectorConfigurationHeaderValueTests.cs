@@ -181,9 +181,6 @@ public class ConnectorConfigurationHeaderValueTests
             .Setup(s => s.GetBoundKeysAsync(connector, It.IsAny<CancellationToken>()))
             .ReturnsAsync(ConnectorConfigurationBinder.BoundKeyTypes(typeof(NocturneRemoteConnectorConfiguration)));
         _configService
-            .Setup(s => s.GetUnreadableAddressesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
-        _configService
             .Setup(s => s.GetSchemaAsync(connector, It.IsAny<CancellationToken>()))
             .ReturnsAsync(JsonDocument.Parse("{}"));
         _configService

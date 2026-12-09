@@ -33,8 +33,8 @@ public class ConfigurationControllerNotFoundTests
     public async Task GetConfiguration_NothingStored_AnswersANotFoundTheWebAppCanRead()
     {
         _configService
-            .Setup(s => s.GetConfigurationAsync(Connector, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((ConnectorConfigurationResponse?)null);
+            .Setup(s => s.GetStoredAsync(Connector, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((StoredConnectorConfiguration?)null);
 
         var result = await BuildController().GetConfiguration(Connector, CancellationToken.None);
 

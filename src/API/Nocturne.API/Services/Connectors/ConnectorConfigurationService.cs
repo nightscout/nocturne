@@ -82,6 +82,12 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
     /// <inheritdoc />
     public async Task<ConnectorConfigurationResponse?> GetConfigurationAsync(
         string connectorName,
+        CancellationToken ct = default) =>
+        (await GetStoredAsync(connectorName, ct))?.Response;
+
+    /// <inheritdoc />
+    public async Task<StoredConnectorConfiguration?> GetStoredAsync(
+        string connectorName,
         CancellationToken ct = default)
     {
         var entity = await _configurations.FindAsync(connectorName, ct);
@@ -109,7 +115,11 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
             IsHealthy = entity.IsHealthy
         };
 
-        return response;
+        var ciphertexts = SecretMap.Parse(entity.EncryptedAddressesJson);
+        return new StoredConnectorConfiguration(
+            response,
+            unreadable.Select(key => new UnreadableAddress(key, ciphertexts[key])).ToList(),
+            !string.IsNullOrEmpty(entity.SecretsJson) && entity.SecretsJson != "{}");
     }
 
     /// <summary>
@@ -118,18 +128,6 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
     /// </summary>
     private JsonDocument ConfigurationOf(ConnectorConfigurationRecord entity) =>
         ConnectorAddressStore.Reveal(_encryptionService, entity.ConfigurationJson, entity.EncryptedAddressesJson, out _);
-
-    /// <inheritdoc />
-    public async Task<IReadOnlyList<UnreadableAddress>> GetUnreadableAddressesAsync(string connectorName, CancellationToken ct = default)
-    {
-        if (await _configurations.FindAsync(connectorName, ct) is not { } entity)
-            return [];
-
-        using var _ = ConnectorAddressStore.Reveal(
-            _encryptionService, entity.ConfigurationJson, entity.EncryptedAddressesJson, out var unreadable);
-        var ciphertexts = SecretMap.Parse(entity.EncryptedAddressesJson);
-        return unreadable.Select(key => new UnreadableAddress(key, ciphertexts[key])).ToList();
-    }
 
     /// <summary>
     /// Refuses a write from a demo tenant's shared visitor account.
@@ -209,43 +207,37 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<string>> GetGuardedRefusalsAsync(
+    public IReadOnlyList<string> GetGuardedRefusals(
         string connectorName,
         JsonDocument configuration,
-        CancellationToken ct = default)
+        StoredConnectorConfiguration? stored)
     {
-        if (await GuardStateAsync(connectorName, ct) is not var (baseline, stored, holdsStoredSecret))
+        if (GuardBaseline(connectorName) is not { } baseline)
             return [DelegatedConfigurationGuard.WholeConfiguration];
 
-        return DelegatedConfigurationGuard.RefusedKeys(baseline, stored, configuration, holdsStoredSecret);
+        return DelegatedConfigurationGuard.RefusedKeys(
+            baseline, stored?.Response.Configuration, configuration, stored?.HoldsStoredSecret ?? false);
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<string>> GetGuardedKeysAsync(string connectorName, CancellationToken ct = default)
+    public IReadOnlyList<string> GetGuardedKeys(string connectorName, StoredConnectorConfiguration? stored)
     {
-        if (await GuardStateAsync(connectorName, ct) is not var (baseline, stored, holdsStoredSecret))
+        if (GuardBaseline(connectorName) is not { } baseline)
             return [];
 
-        return DelegatedConfigurationGuard.LockedKeys(baseline, stored, holdsStoredSecret);
+        return DelegatedConfigurationGuard.LockedKeys(
+            baseline, stored?.Response.Configuration, stored?.HoldsStoredSecret ?? false);
     }
 
     /// <summary>
     /// What <see cref="DelegatedConfigurationGuard"/> judges a save against, or null for an unknown
-    /// connector. The documents are bound over the instance's own settings (<c>CONNECT_{NAME}_*</c>),
+    /// connector. The document is bound over the instance's own settings (<c>CONNECT_{NAME}_*</c>),
     /// as every tenant's connector is, so a secret or a record sink the instance turns on counts.
     /// </summary>
-    private async Task<(BaseConnectorConfiguration Baseline, JsonDocument? Stored, bool HoldsStoredSecret)?> GuardStateAsync(
-        string connectorName, CancellationToken ct)
-    {
-        var configType = ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName);
-        if (configType is null || InstanceBaseline(configType, connectorName) is not { } baseline)
-            return null;
-
-        var entity = await _configurations.FindAsync(connectorName, ct);
-        var stored = entity is null ? null : ConfigurationOf(entity);
-        var holdsStoredSecret = entity is not null && !string.IsNullOrEmpty(entity.SecretsJson) && entity.SecretsJson != "{}";
-        return (baseline, stored, holdsStoredSecret);
-    }
+    private BaseConnectorConfiguration? GuardBaseline(string connectorName) =>
+        ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName) is { } configType
+            ? InstanceBaseline(configType, connectorName)
+            : null;
 
     /// <inheritdoc />
     public async Task<ConnectorSecretsSaveResult> SaveSecretsAsync(
