@@ -25,12 +25,13 @@ public class SensorGlucoseDataExclusionPlanTests(RlsCompletenessFixture fx)
             Category == "DataExclusion" && !Deleted && !Duplicate && Start <= t && (End is null || End > t);
     }
 
-    public static TheoryData<string> Layouts => ["mixed", "open only", "none"];
+    public static TheoryData<string> Layouts => ["mixed", "open only", "open from before", "none"];
 
     /// <summary>
-    /// "mixed" holds an eight-day span ended ten days ago that two newer spans overlap, spans that meet end to
-    /// start, a span inside another that ends before it starts, an open span, and deleted, duplicate and other-category spans
-    /// over readings that stay in. The readings fall on span edges, every five minutes from a whole minute.
+    /// "mixed" holds a span from before the oldest reading that ends among them, an eight-day span ended ten days ago that
+    /// two newer spans overlap, spans that meet end to start, a span inside another that ends before it starts, an open
+    /// span, and deleted, duplicate and other-category spans over readings that stay in. "open from before" is one open
+    /// span from before the oldest reading. The readings fall on span edges, every five minutes from a whole minute.
     /// </summary>
     [Theory]
     [MemberData(nameof(Layouts))]
@@ -86,6 +87,7 @@ public class SensorGlucoseDataExclusionPlanTests(RlsCompletenessFixture fx)
     {
         "mixed" =>
         [
+            new("DataExclusion", "SensorError", anchor.AddDays(-25), anchor.AddDays(-19)),
             new("DataExclusion", "SensorError", anchor.AddDays(-18), anchor.AddDays(-10)),
             new("DataExclusion", "CompressionLow", anchor.AddDays(-17), anchor.AddDays(-16)),
             new("DataExclusion", "CompressionLow", anchor.AddDays(-11), anchor.AddDays(-9)),
@@ -98,6 +100,7 @@ public class SensorGlucoseDataExclusionPlanTests(RlsCompletenessFixture fx)
             new("TempBasal", "Active", anchor.AddDays(-6), anchor.AddDays(-5)),
         ],
         "open only" => [new("DataExclusion", "SensorError", anchor.AddDays(-1).AddMinutes(-3), null)],
+        "open from before" => [new("DataExclusion", "SensorError", anchor.AddDays(-25), null)],
         _ => [],
     };
 
