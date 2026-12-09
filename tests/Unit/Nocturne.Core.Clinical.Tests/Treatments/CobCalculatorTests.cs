@@ -95,6 +95,18 @@ public class CobCalculatorTests
         carbRatioEntries: new[] { new ScheduleEntry { TimeAsSeconds = 0, Value = CarbRatio } });
 
     [Fact]
+    public async Task CalculateFromTreatmentsAsync_WithNoCarbIntakes_IsAZeroCobThatIsNotDecaying()
+    {
+        var result = await _calculator.CalculateFromTreatmentsAsync([], null, null, PumpSuspensions.None, 1_000_000);
+
+        Assert.NotNull(result);
+        Assert.Equal(0, result.Cob);
+        Assert.Equal(0, result.DecayedBy);
+        Assert.Equal(0, result.IsDecaying);
+        Assert.Equal(0, result.RawCarbImpact);
+    }
+
+    [Fact]
     public async Task FromCarbIntakes_SnapshotOverload_MatchesAsyncPath_WhenNoDeviceSnapshots()
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();

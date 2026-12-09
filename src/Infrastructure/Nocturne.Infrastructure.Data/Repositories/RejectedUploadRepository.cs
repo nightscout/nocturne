@@ -102,5 +102,5 @@ public class RejectedUploadRepository(INocturneDbContextFactory contexts, IAudit
 
     /// <summary>The cut <see cref="Entities.FitToColumnAttribute"/> makes, which raw SQL bypasses.</summary>
     private static string? Fit(string? value) =>
-        value is { Length: > 256 } ? value[..(char.IsHighSurrogate(value[255]) ? 255 : 256)] : value;
+        value is null ? null : ColumnText.Fit(value, Entities.RejectedUploadEntity.SourceColumnLength);
 }

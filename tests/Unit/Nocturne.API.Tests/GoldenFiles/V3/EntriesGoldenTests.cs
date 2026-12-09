@@ -187,6 +187,24 @@ public class EntriesGoldenTests : GoldenFileTestBase
             .ScrubMembers("_id", "identifier", "lastModified", "mills", "date", "srvModified", "srvCreated", "sysTime", "created_at", "dateString");
     }
 
+    [Fact]
+    public async Task PostEntriesBulk_UnitsSentAsANumber_StoresEveryEntryOfTheBatch()
+    {
+        var batch = """
+            [
+              {"date":1768563315863,"sgv":100,"type":"sgv"},
+              {"date":1768563615863,"sgv":110,"type":"sgv","units":5}
+            ]
+            """;
+
+        var posted = await Client.PostAsync("/api/v3/entries/bulk", new StringContent(batch, System.Text.Encoding.UTF8, "application/json"));
+
+        posted.EnsureSuccessStatusCode();
+        var read = JsonNode.Parse(await Client.GetStringAsync("/api/v3/entries"))!["result"]!.AsArray();
+        read.Should().HaveCount(2);
+        read.Single(e => e!["sgv"]!.GetValue<double>() == 110)!["units"]!.GetValue<string>().Should().Be("5");
+    }
+
     #endregion
 
     #region POST then GET by identifier (AndroidAPS)
