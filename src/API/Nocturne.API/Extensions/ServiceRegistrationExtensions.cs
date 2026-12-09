@@ -1156,6 +1156,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<ProfileVersionsMovedJob>();
         services.AddScoped<ITreatmentDecomposer, TreatmentDecomposer>();
         services.AddScheduledJob<RetireInvalidTreatmentsJob>();
+        services.AddScheduledJob<RepairBatchCorrelationIdsJob>();
         services.AddScheduledJob<AapsIcfgInsulinRepairJob>();
         services.AddScoped<IDeviceStatusDecomposer, DeviceStatusDecomposer>();
         services.AddScheduledJob<ApsSnapshotCurvesJob>();
