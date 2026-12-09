@@ -161,7 +161,7 @@ public sealed class CorrelationIdRepair : ICorrelationIdRepair
             await using var db = await contexts.CreateAsync(ct);
             var sql = $$"""
                 SELECT id AS "Id", sys_updated_at AS "StampedAt", correlation_id AS "CorrelationId", legacy_id AS "LegacyId",
-                       {{timestamp}} AS "Timestamp", {{ConnectorWrittenRows.SqlPredicate(snapshot)}} AS "Connector"
+                       {{timestamp}} AS "Timestamp", {{ConnectorWrittenRows.SqlPredicate(table)}} AS "Connector"
                 FROM {{table}}
                 WHERE tenant_id = {0} AND correlation_id IS NOT NULL AND legacy_id IS NOT NULL
                   AND (sys_updated_at, id) > ({1}, {2})

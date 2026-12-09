@@ -316,6 +316,35 @@ public class RepairBatchCorrelationIdsJobIntegrationTests : ApiIntegrationTestBa
     }
 
     [Fact]
+    public async Task A_nocturne_remote_meter_glucose_batch_is_repaired_as_the_remotes_crawl_writes_none()
+    {
+        var (first, second) = (NewId(), NewId());
+        await StoreMeterReadingsAsync(first, second);
+        await ExecuteAsync("UPDATE meter_glucose SET data_source = 'nocturne-remote-connector' WHERE legacy_id = ANY (@ids)", ("ids", new[] { first, second }));
+        await ShareOneIdAsync(first, second);
+
+        (await RepairAsync(Main)).Batches.Should().Be(1);
+
+        (await CorrelationsAsync(first, second)).Select(r => r.CorrelationId).Distinct().Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Repaired_readings_are_stamped_again_too()
+    {
+        var (first, second) = (NewId(), NewId());
+        await StoreMeterReadingsAsync(first, second);
+        await ShareOneIdAsync(first, second);
+        var before = await StampsInAsync("meter_glucose", first, second);
+
+        await RunJobAsync(Main);
+
+        (await CorrelationsAsync(first, second)).Select(r => r.CorrelationId).Distinct().Should().HaveCount(2);
+        var after = await StampsInAsync("meter_glucose", first, second);
+        after[first].Should().BeAfter(before[first]);
+        after[second].Should().BeAfter(before[second]);
+    }
+
+    [Fact]
     public async Task Repaired_rows_are_stamped_again_so_history_clients_read_them_and_the_others_are_not()
     {
         var (first, second, alone) = (NewId(), NewId(), NewId());
@@ -487,6 +516,17 @@ public class RepairBatchCorrelationIdsJobIntegrationTests : ApiIntegrationTestBa
         await WithTenantScopeAsync(sp => sp.GetRequiredService<IMealReadService>()
             .GetMealsAsync(_at.UtcDateTime.AddHours(-1), _at.UtcDateTime.AddHours(4), null));
 
+    private Task StoreMeterReadingsAsync(string first, string second) =>
+        WithTenantScopeAsync(async sp =>
+        {
+            await sp.GetRequiredService<IEntryService>().CreateEntriesAsync(
+            [
+                new Entry { Id = first, Type = "mbg", Mbg = 100, Mills = _at.ToUnixTimeMilliseconds(), Device = "xDrip" },
+                new Entry { Id = second, Type = "mbg", Mbg = 110, Mills = _at.AddMinutes(5).ToUnixTimeMilliseconds(), Device = "xDrip" },
+            ]);
+            return true;
+        });
+
     /// <summary>Stamps every record under <paramref name="legacyIds"/> with one id, as a batch decomposer did.</summary>
     private async Task ShareOneIdAsync(params string[] legacyIds)
     {
@@ -506,8 +546,10 @@ public class RepairBatchCorrelationIdsJobIntegrationTests : ApiIntegrationTestBa
         return rows;
     }
 
-    private async Task<Dictionary<string, DateTime>> StampsAsync(params string[] legacyIds) =>
-        (await QueryAsync("SELECT legacy_id, sys_updated_at FROM boluses WHERE legacy_id = ANY (@ids)",
+    private Task<Dictionary<string, DateTime>> StampsAsync(params string[] legacyIds) => StampsInAsync("boluses", legacyIds);
+
+    private async Task<Dictionary<string, DateTime>> StampsInAsync(string table, params string[] legacyIds) =>
+        (await QueryAsync($"SELECT legacy_id, sys_updated_at FROM {table} WHERE legacy_id = ANY (@ids)",
             r => (r.GetString(0), r.GetDateTime(1)), ("ids", legacyIds))).ToDictionary(r => r.Item1, r => r.Item2);
 
     private async Task<List<Row>> ProfileCorrelationsAsync()

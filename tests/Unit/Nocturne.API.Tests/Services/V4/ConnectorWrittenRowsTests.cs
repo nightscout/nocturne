@@ -25,6 +25,17 @@ public class ConnectorWrittenRowsTests
         Registrations.Select(r => r.DataSourceId).Should().Contain(DataSources.NocturneRemoteConnector);
     }
 
+    [Theory]
+    [InlineData("sensor_glucose", true)]
+    [InlineData("notes", true)]
+    [InlineData("meter_glucose", false)]
+    [InlineData("calibrations", false)]
+    [InlineData("aps_snapshots", false)]
+    public void The_remote_data_source_counts_only_in_the_tables_its_crawl_writes(string table, bool counts)
+    {
+        ConnectorWrittenRows.SqlPredicate(table).Contains(DataSources.NocturneRemoteConnector).Should().Be(counts);
+    }
+
     [Fact]
     public void Every_connector_key_prefix_is_its_data_source_id_or_one_the_rule_lists()
     {
