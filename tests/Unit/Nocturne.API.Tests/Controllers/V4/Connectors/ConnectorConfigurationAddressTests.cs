@@ -375,7 +375,6 @@ public class ConnectorConfigurationAddressTests : IDisposable
         var saved = await Controller(AuthType.OAuthAccessToken, RoleSeeds.Owner, service)
             .SaveConfiguration(Nightscout, JsonDocument.Parse("""{"syncIntervalMinutes":10}"""), default);
 
-        saved.Result.Should().BeOfType<OkObjectResult>();
         SecretMap.Parse((await RowAsync()).EncryptedAddressesJson)["realtimeUrl"].Should().Be("previous-key:" + StoredRealtimeUrl);
         reads.Value.Should().Be(1);
         saved.Result.Should().BeOfType<OkObjectResult>()

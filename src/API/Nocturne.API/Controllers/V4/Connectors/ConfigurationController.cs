@@ -449,7 +449,6 @@ public class ConfigurationController : ControllerBase
             if (!schemaProperties.TryGetProperty(configProp.Name, out var propSchema))
             {
                 // Unknown property - could be a secret field or removed property
-                // Don't error, just skip validation for unknown fields
                 continue;
             }
 
