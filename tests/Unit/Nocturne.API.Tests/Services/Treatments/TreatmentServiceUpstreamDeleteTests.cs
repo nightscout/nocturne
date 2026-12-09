@@ -125,7 +125,7 @@ public class TreatmentServiceUpstreamDeleteTests
         var served = Served("a");
         _store.Setup(s => s.DeleteAsync("a", true, It.IsAny<CancellationToken>())).ReturnsAsync(new TreatmentDeletion(served, ["a"]));
         var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();
-        loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new UnreadableConfiguration());
+        loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new ConnectorStoreUnavailableException("The connection broke.", new UnreadableConfiguration()));
 
         (await Service(WriteBack(loader)).DeleteTreatmentAsync("a")).Should().BeTrue();
 
