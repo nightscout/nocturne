@@ -4435,6 +4435,7 @@ msgid "Manage"
 msgstr "Manage"
 
 #: src/lib/components/layout/SidebarNotifications.svelte
+#: src/routes/(authenticated)/notifications/+page.svelte
 msgid "No active notifications"
 msgstr "No active notifications"
 
@@ -53343,7 +53344,7 @@ msgstr "CV, coefficient of variation"
 #~ msgid "Wear, shown when under {0}"
 #~ msgstr "Wear, shown when under {0}"
 
-#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/PeopleSortMenu.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 msgid "Sort"
 msgstr "Sort"
@@ -59221,3 +59222,15 @@ msgstr "Target for time above {0} {1} is under {2}%."
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "<0/> The AGP report shows the times of day when highs occur most."
 msgstr "<0/> The AGP report shows the times of day when highs occur most."
+
+#: src/routes/(authenticated)/notifications/+page.svelte
+msgid "No active notifications or tracker alerts"
+msgstr "No active notifications or tracker alerts"
+
+#: src/routes/(authenticated)/notifications/+page.svelte
+msgid "<0/> Notifications"
+msgstr "<0/> Notifications"
+
+#: src/routes/(authenticated)/notifications/+page.svelte
+msgid "Messages from Nocturne"
+msgstr "Messages from Nocturne"
