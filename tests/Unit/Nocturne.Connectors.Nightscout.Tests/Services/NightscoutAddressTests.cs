@@ -168,7 +168,7 @@ public class NightscoutAddressTests
     [Theory]
     [InlineData("https://ns.example.com", "https://ns.example.com")]
     [InlineData("https://ns.example.com/api/v2/s3cr3t?token=synthetic-token", "https://ns.example.com/…")]
-    public void The_shown_base_is_the_connector_addresss(string configured, string expected) =>
+    public void The_shown_base_is_the_connector_address(string configured, string expected) =>
         NightscoutAddress.Resolve(configured).ShownBase.Should().Be(expected);
 
     [Fact]

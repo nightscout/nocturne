@@ -8,8 +8,8 @@ namespace Nocturne.Connectors.Nightscout.Services;
 ///     Nightscout serves under it. Every request to a site is built through this one model.
 /// </summary>
 /// <remarks>
-///     The credential-free members are those of <see cref="ConnectorAddress"/>: <see cref="Origin"/>,
-///     <see cref="ShownBase"/> and <see cref="ShownRequest"/>. <see cref="Base"/>, <see cref="SocketIoPath"/>,
+///     <see cref="Origin"/>, <see cref="ShownBase"/> and <see cref="ShownRequest"/> are free of
+///     credentials. <see cref="Base"/>, <see cref="SocketIoPath"/>,
 ///     <see cref="Query"/>, <see cref="Token"/> and <see cref="BaseUri"/> may each carry one: the path,
 ///     the query, or both.
 /// </remarks>

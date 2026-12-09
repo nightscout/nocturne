@@ -74,6 +74,10 @@ public class ConnectorAddressTests
     [InlineData("ftp://user@ns.example", "ftp://ns.example")]
     [InlineData("ftp://ns.example/a@b", "ftp://ns.example/a@b")]
     [InlineData("user:pass@not an address/nightscout", "not an address/nightscout")]
+    [InlineData("/user:pass@x", "/user:pass@x")]
+    [InlineData("/x", "/x")]
+    [InlineData("@ns.example/x", "https://ns.example/x")]
+    [InlineData("@host:abc/x", "host:abc/x")]
     [InlineData("", "")]
     public void Display_never_carries_a_query_user_info_or_fragment(string configured, string expected)
     {
@@ -102,6 +106,10 @@ public class ConnectorAddressTests
     [InlineData(@"https://ns.example.com\s3cr3t", "ns.example.com/…")]
     [InlineData(@"ns.example.com\s3cr3t", "ns.example.com/…")]
     [InlineData(@"ftp://ns.example.com\s3cr3t", "ns.example.com/…")]
+    [InlineData("?token=synthetic-token", "")]
+    [InlineData("/s3cr3t", "/…")]
+    [InlineData("://user:pass@ns.example.com/s3cr3t", "ns.example.com/…")]
+    [InlineData("://ns.example", "ns.example")]
     public void Shown_keeps_host_and_port_and_marks_any_path_without_showing_it(string configured, string expected)
     {
         var shown = ConnectorAddress.Shown(configured);
@@ -220,7 +228,7 @@ public class ConnectorAddressTests
     {
         var act = () => ConnectorAddress.Of(new Uri("/site", UriKind.Relative));
 
-        act.Should().Throw<ArgumentException>();
+        act.Should().Throw<ArgumentException>().WithMessage("The base address must be absolute.*");
     }
 
     [Theory]
