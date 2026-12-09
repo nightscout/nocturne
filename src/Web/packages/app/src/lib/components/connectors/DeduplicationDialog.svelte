@@ -11,6 +11,7 @@
   import {
     startDeduplicationJob,
     getJobStatus as getDeduplicationJobStatus,
+    getCurrentJobStatus,
     cancelJob as cancelDeduplicationJob,
   } from "#lib/api/generated/deduplications.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
@@ -55,6 +56,32 @@
       deduplicationStartTime = null;
     }
   }
+
+  async function adoptRunningJob() {
+    try {
+      const status = await fresh(getCurrentJobStatus());
+      if (
+        deduplicationJobId !== null ||
+        !status?.jobId ||
+        (status.state !== DeduplicationJobState.Pending &&
+          status.state !== DeduplicationJobState.Running)
+      ) {
+        return;
+      }
+      deduplicationJobId = status.jobId;
+      deduplicationStatus = status;
+      deduplicationStartTime = status.startedAt
+        ? new Date(status.startedAt)
+        : new Date();
+      isDeduplicating = true;
+    } catch (e) {
+      console.error("Failed to get the current deduplication job:", e);
+    }
+  }
+
+  $effect(() => {
+    if (open && deduplicationJobId === null) void adoptRunningJob();
+  });
 
   async function pollDeduplicationStatus() {
     if (!deduplicationJobId) return;
@@ -236,8 +263,8 @@
           {/if}
 
           <p class="text-xs text-muted-foreground">
-            You can close this dialog. The job will continue in the background,
-            and you will get a notification when it is done.
+            You can close this dialog. The job continues in the background. Open
+            this dialog again to see its progress.
           </p>
         </div>
       {:else}

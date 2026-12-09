@@ -39,7 +39,7 @@ public class DeduplicationController : ControllerBase
 
     /// <inheritdoc cref="IDeduplicationAdmin.StartRunAsync"/>
     [HttpPost("run")]
-    [RemoteCommand]
+    [RemoteCommand(Invalidates = ["GetCurrentJobStatus"])]
     [ProducesResponseType(typeof(DeduplicationJobResponse), 202)]
     [ProducesResponseType(500)]
     public async Task<ActionResult<DeduplicationJobResponse>> StartDeduplicationJob(
@@ -62,6 +62,21 @@ public class DeduplicationController : ControllerBase
         {
             return Problem(detail: ex.Message, statusCode: 403, title: "Forbidden");
         }
+    }
+
+    /// <inheritdoc cref="IDeduplicationAdmin.GetCurrentRunStatusAsync"/>
+    /// <returns>The status, or no content when the tenant has had no run.</returns>
+    [HttpGet("status")]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(DeduplicationJobStatus), 200)]
+    [ProducesResponseType(204)]
+    [ProducesResponseType(500)]
+    public async Task<ActionResult<DeduplicationJobStatus>> GetCurrentJobStatus(
+        CancellationToken cancellationToken = default)
+    {
+        var status = await _deduplication.GetCurrentRunStatusAsync(cancellationToken);
+
+        return status == null ? NoContent() : Ok(status);
     }
 
     /// <inheritdoc cref="IDeduplicationAdmin.GetRunStatusAsync"/>
@@ -88,7 +103,7 @@ public class DeduplicationController : ControllerBase
 
     /// <inheritdoc cref="IDeduplicationAdmin.CancelRunAsync"/>
     [HttpPost("cancel/{jobId:guid}")]
-    [RemoteCommand(Invalidates = ["GetJobStatus"])]
+    [RemoteCommand(Invalidates = ["GetJobStatus", "GetCurrentJobStatus"])]
     [ProducesResponseType(typeof(CancelJobResponse), 200)]
     [ProducesResponseType(404)]
     [ProducesResponseType(500)]
