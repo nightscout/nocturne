@@ -15,13 +15,13 @@ namespace Nocturne.API.Services.Identity;
 /// <summary>
 /// Removes a membership's direct reason with what it leaves behind: its roles and their audit rows,
 /// the subject's chat links to the tenant, every live grant of the subject on it, every live guest
-/// link the subject made, whoever the link's data owner is, and every live member invite the subject
-/// made. A member whose only reason is direct loses the membership; one who also holds a team's
-/// reason keeps it for that reason, and loses the rest all the same, since it was made under the
-/// direct membership. What the subject made and does not lose (<see cref="MemberCreations"/>) lasts
-/// as long as their access: a kept membership caps it at the end it keeps, and a membership that
-/// goes stops it at once when its direct reason had an end date, and leaves it otherwise, as a member
-/// who never had an end date made it to last.
+/// link the subject made, whoever the link's data owner is, every live member invite the subject
+/// made, and every live alert invite the subject made. A member whose only reason is direct loses the
+/// membership; one who also holds a team's reason keeps it for that reason, and loses the rest all
+/// the same, since it was made under the direct membership. What the subject made and does not lose
+/// (<see cref="MemberCreations"/>) lasts as long as their access: a kept membership caps it at the end
+/// it keeps, and a membership that goes stops it at once when its direct reason had an end date, and
+/// leaves it otherwise, as a member who never had an end date made it to last.
 /// </summary>
 /// <remarks>
 /// Chat identity directory rows are global and carry no membership join, so a link left behind

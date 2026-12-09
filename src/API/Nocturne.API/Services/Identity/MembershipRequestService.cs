@@ -351,12 +351,12 @@ public class MembershipRequestService : IMembershipRequestService
 
             foreach (var recipientSubjectId in membersToNotify)
             {
-                await _notificationService.CreateNotificationAsync(
+                await _notificationService.CreateNotificationUnlessActiveAsync(
                     recipientSubjectId.ToString(),
                     InAppNotificationType.MembershipRequested.ToWireString(),
                     $"Membership request from {subjectName}",
+                    requestId.ToString(),
                     subtitle: message,
-                    sourceId: requestId.ToString(),
                     cancellationToken: CancellationToken.None);
             }
         }

@@ -1391,7 +1391,7 @@ public class PasskeyControllerTests : IDisposable
         Assert.IsType<OkResult>(await CompleteAccessRequestAsync("Sam Smith"));
 
         var created = _notifications.Invocations
-            .Where(i => i.Method.Name == nameof(IInAppNotificationService.CreateNotificationAsync))
+            .Where(i => i.Method.Name == nameof(IInAppNotificationService.CreateNotificationUnlessActiveAsync))
             .ToList();
         created.Select(i => (string)i.Arguments[0]!).Should().Equal(owner.ToString());
         created.Select(i => (string)i.Arguments[1]!).Should().Equal("membership.requested");
@@ -1463,10 +1463,9 @@ public class PasskeyControllerTests : IDisposable
         var requestorId = await SeedPendingAccessRequestAsync("Sam Smith");
         StubRegistrationChallengeMintedFor(requestorId, PasskeyRegistrationFlow.AccessRequest);
         _notifications
-            .Setup(n => n.CreateNotificationAsync(
-                owner.ToString(), "membership.requested", It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
-                It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<string?>(), It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
+            .Setup(n => n.CreateNotificationUnlessActiveAsync(
+                owner.ToString(), "membership.requested", It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new DbUpdateException("the notification insert failed"));
 
@@ -1488,18 +1487,16 @@ public class PasskeyControllerTests : IDisposable
         using var disconnect = new CancellationTokenSource();
         _controller.HttpContext.RequestAborted = disconnect.Token;
         _notifications
-            .Setup(n => n.CreateNotificationAsync(
-                owner.ToString(), "membership.requested", It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
-                It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<string?>(), It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
+            .Setup(n => n.CreateNotificationUnlessActiveAsync(
+                owner.ToString(), "membership.requested", It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
-            .Returns((string _, string _, string _, NotificationCategory? _, NotificationUrgency? _, string? _,
-                string? _, string? _, string? _, List<NotificationActionDto>? _, ResolutionConditions? _,
-                Dictionary<string, object>? _, CancellationToken token) =>
+            .Returns((string _, string _, string _, string _, NotificationCategory? _, string? _,
+                string? _, Dictionary<string, object>? _, CancellationToken token) =>
             {
                 disconnect.Cancel();
                 token.ThrowIfCancellationRequested();
-                return Task.FromResult(new InAppNotificationDto());
+                return Task.FromResult(true);
             });
 
         Assert.IsType<OkResult>(await CompleteAccessRequestAsync("Sam Smith"));
