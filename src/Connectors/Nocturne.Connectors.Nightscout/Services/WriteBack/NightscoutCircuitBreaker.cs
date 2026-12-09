@@ -62,6 +62,16 @@ public class NightscoutCircuitBreaker(TimeProvider? timeProvider = null) : IConn
     public bool IsPaused(Guid tenantId, string fingerprint) =>
         _paused.TryGetValue(tenantId, out var pause) && pause.Fingerprint == fingerprint;
 
+    /// <summary>
+    /// Ends a pause held for another secret than the one the upstream just accepted a request with, so
+    /// health stops reporting a pause once writes go through again. A pause for this secret stands.
+    /// </summary>
+    public void ResumeUnlessPausedFor(Guid tenantId, string fingerprint)
+    {
+        if (_paused.TryGetValue(tenantId, out var pause) && pause.Fingerprint != fingerprint)
+            _paused.TryRemove(KeyValuePair.Create(tenantId, pause));
+    }
+
     /// <inheritdoc />
     public ConnectorWriteBackPause? Get(string connectorName, Guid tenantId) =>
         ConnectorNames.Canonical(connectorName) == ConnectorId && _paused.TryGetValue(tenantId, out var pause)

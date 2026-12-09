@@ -151,6 +151,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
             using var response = await _httpClient.SendAsync(request, ct);
             response.EnsureSuccessStatusCode();
             var body = await response.Content.ReadAsStringAsync(ct);
+            ResumeIfSecretChanged(config);
 
             // A read answered says nothing of whether writes land, so only a write resets the breaker.
             if (method != HttpMethod.Get)
@@ -172,6 +173,9 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
 
         return null;
     }
+
+    private void ResumeIfSecretChanged(NightscoutConnectorConfiguration config) =>
+        _circuitBreaker.ResumeUnlessPausedFor(_tenant.TenantId, NightscoutCircuitBreaker.Fingerprint(config.ApiSecret));
 
     private bool IsPausedFor(NightscoutConnectorConfiguration config) =>
         _circuitBreaker.IsPaused(_tenant.TenantId, NightscoutCircuitBreaker.Fingerprint(config.ApiSecret));
@@ -367,6 +371,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
             if (!response.IsSuccessStatusCode)
                 return new SendOutcome(await response.Content.ReadAsStringAsync(ct));
 
+            ResumeIfSecretChanged(config);
             _circuitBreaker.RecordSuccess();
             return new SendOutcome(null);
         }

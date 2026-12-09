@@ -178,21 +178,63 @@ public class NightscoutWriteBackUnauthorizedTests
                 WriteBackEnabled = true,
             });
         await newSecretSink.OnCreatedAsync(Entries());
-        await oldSecretSink.OnCreatedAsync(Entries());
 
         accepted.RequestCount.Should().Be(1);
         saved.RequestCount.Should().Be(1);
+        _breaker.Get("nightscout", Tenant).Should().BeNull("an accepted write shows the held secret works");
+    }
+
+    [Fact]
+    public async Task AReplicaThatNeverSawTheSave_StopsReportingAPauseOnceTheNewSecretWrites()
+    {
+        _config.ApiSecret = "old-secret-12345";
+        await CreateSink(new RecordingHttpMessageHandler(HttpStatusCode.Unauthorized)).OnCreatedAsync(Entries());
+        _breaker.Get("nightscout", Tenant).Should().Be(ConnectorWriteBackPause.ApiSecretRefused);
+
+        var accepted = new RecordingHttpMessageHandler();
+        await CreateSink(
+            accepted,
+            config: new NightscoutConnectorConfiguration
+            {
+                Url = _config.Url,
+                ApiSecret = "new-secret-12345",
+                WriteBackEnabled = true,
+            }).OnCreatedAsync(Entries());
+
+        accepted.RequestCount.Should().Be(1);
+        _breaker.Get("nightscout", Tenant).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task APauseForTheSecretHeld_IsNotEndedByAnAcceptanceForThatSameSecret()
+    {
+        _config.ApiSecret = "old-secret-12345";
+        await CreateSink(new RecordingHttpMessageHandler(HttpStatusCode.Unauthorized)).OnCreatedAsync(Entries());
+
+        _breaker.ResumeUnlessPausedFor(Tenant, NightscoutCircuitBreaker.Fingerprint("old-secret-12345"));
+
+        _breaker.Get("nightscout", Tenant).Should().NotBeNull();
     }
 
     [Fact]
     public async Task ATenantWhoseSecretChanged_WritesWhileAnotherTenantsPauseStands()
     {
+        _config.ApiSecret = "old-secret-12345";
+        await CreateSink(new RecordingHttpMessageHandler(HttpStatusCode.Unauthorized)).OnCreatedAsync(Entries());
         await CreateSink(new RecordingHttpMessageHandler(HttpStatusCode.Unauthorized), OtherTenant).OnCreatedAsync(Entries());
 
         var accepted = new RecordingHttpMessageHandler();
-        await CreateSink(accepted).OnCreatedAsync(Entries());
+        await CreateSink(
+            accepted,
+            config: new NightscoutConnectorConfiguration
+            {
+                Url = _config.Url,
+                ApiSecret = "new-secret-12345",
+                WriteBackEnabled = true,
+            }).OnCreatedAsync(Entries());
 
         accepted.RequestCount.Should().Be(1);
+        _breaker.Get("nightscout", Tenant).Should().BeNull();
         _breaker.Get("nightscout", OtherTenant).Should().NotBeNull();
     }
 
