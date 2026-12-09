@@ -1337,7 +1337,7 @@ public class ActivityServiceTests
         var sink = new Nocturne.Connectors.Nightscout.Services.WriteBack.NightscoutActivityWriteBackSink(
             new HttpClient(upstream),
             loader.Object,
-            new Nocturne.Connectors.Nightscout.Services.WriteBack.NightscoutCircuitBreaker(new Microsoft.Extensions.Time.Testing.FakeTimeProvider()),
+            new Nocturne.Connectors.Nightscout.Services.WriteBack.NightscoutCircuitBreaker(new Microsoft.Extensions.Time.Testing.FakeTimeProvider()), Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<Nocturne.Connectors.Nightscout.Services.WriteBack.NightscoutActivityWriteBackSink>.Instance);
 
         await sink.OnCreatedAsync(sleep);

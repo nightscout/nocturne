@@ -13,6 +13,11 @@ export type PropertyMeta = {
   optionLabels?: Record<string, string>;
   /** Stands in for `description` where the schema offers the property as a choice. */
   choiceDescription?: string;
+  /**
+   * The secret this property does nothing without, which the form says when the
+   * property is on and the secret is blank.
+   */
+  needsSecret?: string;
 };
 
 /**
@@ -386,6 +391,7 @@ export const connectorPropertyMeta = {
     label: 'Enable write-back',
     description: 'Allow writing data back to the source service',
     category: 'Advanced',
+    needsSecret: 'ApiSecret',
   },
   WriteBackBatchSize: {
     label: 'Write-back batch size',

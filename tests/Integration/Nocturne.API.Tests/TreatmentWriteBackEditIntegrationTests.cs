@@ -66,7 +66,7 @@ public class TreatmentWriteBackEditIntegrationTests(ApiIntegrationTestFixture fi
         var sink = new NightscoutTreatmentWriteBackSink(
             new HttpClient(upstream, disposeHandler: false),
             loader.Object,
-            new NightscoutCircuitBreaker(),
+            new NightscoutCircuitBreaker(), Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(),
             scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 

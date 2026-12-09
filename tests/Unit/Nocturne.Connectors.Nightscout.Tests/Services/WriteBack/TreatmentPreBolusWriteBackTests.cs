@@ -44,7 +44,7 @@ public class TreatmentPreBolusWriteBackTests
         return new NightscoutTreatmentWriteBackSink(
             new HttpClient(upstream) { BaseAddress = new Uri(_config.Url) },
             loader.Object,
-            new NightscoutCircuitBreaker(new FakeTimeProvider(DateTimeOffset.Parse(BolusTime, CultureInfo.InvariantCulture))),
+            new NightscoutCircuitBreaker(new FakeTimeProvider(DateTimeOffset.Parse(BolusTime, CultureInfo.InvariantCulture))), Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(),
             Mock.Of<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
     }

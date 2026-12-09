@@ -53,7 +53,7 @@ public class FoodServiceWriteBackEchoTests : IDisposable
         var sink = new NightscoutFoodWriteBackSink(
             new HttpClient(_upstream),
             loader.Object,
-            new NightscoutCircuitBreaker(new FakeTimeProvider()),
+            new NightscoutCircuitBreaker(new FakeTimeProvider()), Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(),
             NullLogger<NightscoutFoodWriteBackSink>.Instance);
 
         _service = new FoodService(

@@ -139,7 +139,7 @@ public class PreBolusWriteBackPullBackTests : IDisposable
         var sink = new NightscoutTreatmentWriteBackSink(
             new HttpClient(_upstream),
             loader.Object,
-            new NightscoutCircuitBreaker(new FakeTimeProvider()),
+            new NightscoutCircuitBreaker(new FakeTimeProvider()), Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(),
             Mock.Of<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 

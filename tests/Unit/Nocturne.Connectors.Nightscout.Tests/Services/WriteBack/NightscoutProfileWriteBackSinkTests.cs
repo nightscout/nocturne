@@ -35,7 +35,7 @@ public class NightscoutProfileWriteBackSinkTests
         return new NightscoutProfileWriteBackSink(
             new HttpClient(handler) { BaseAddress = new Uri(_config.Url) },
             loader.Object,
-            new NightscoutCircuitBreaker(new FakeTimeProvider(DateTimeOffset.Parse("2026-01-01T00:00:00Z", CultureInfo.InvariantCulture))),
+            new NightscoutCircuitBreaker(new FakeTimeProvider(DateTimeOffset.Parse("2026-01-01T00:00:00Z", CultureInfo.InvariantCulture))), Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(),
             NullLogger<NightscoutProfileWriteBackSink>.Instance);
     }
 

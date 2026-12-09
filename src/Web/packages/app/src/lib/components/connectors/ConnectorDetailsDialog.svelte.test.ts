@@ -3,7 +3,12 @@ import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { error } from "@sveltejs/kit";
 import { page as pageState } from "$app/state";
-import { ApiException, HistoryReachUnit, type SyncResult } from "@nocturne/api-client";
+import {
+  ApiException,
+  ConnectorWriteBackPause,
+  HistoryReachUnit,
+  type SyncResult,
+} from "@nocturne/api-client";
 import { SyncRequestSchema } from "@nocturne/api-client/schemas";
 
 let syncImpl: () => Promise<SyncResult>;
@@ -433,6 +438,71 @@ describe("ConnectorDetailsDialog", () => {
       await expect
         .element(page.getByText("A date range with no start date gets all of the history."))
         .toBeVisible();
+    });
+  });
+
+  describe("a paused write-back", () => {
+    function renderPaused(writeBackPause: ConnectorWriteBackPause | undefined) {
+      render(ConnectorDetailsDialog, {
+        props: {
+          open: true,
+          selectedConnector: {
+            id: "nightscout",
+            name: "Nightscout",
+            status: "Running",
+            state: "Running",
+            isHealthy: true,
+            writeBackPause,
+          },
+          selectedConnectorCapabilities: { supportsManualSync: true, supportsHistoricalSync: true },
+        },
+      });
+    }
+
+    it("says a blank secret is needed, and that reading still works", async () => {
+      renderPaused(ConnectorWriteBackPause.NeedsApiSecret);
+
+      await expect
+        .element(page.getByText("Write-back is paused", { exact: true }))
+        .toBeVisible();
+      await expect
+        .element(
+          page.getByText("because no API secret is set", { exact: false }),
+        )
+        .toBeVisible();
+      await expect
+        .element(
+          page.getByText("Reading from the source still works.", {
+            exact: false,
+          }),
+        )
+        .toBeVisible();
+      await expect.element(page.getByText("Healthy")).toBeVisible();
+    });
+
+    it("says a wrong secret was refused", async () => {
+      renderPaused(ConnectorWriteBackPause.ApiSecretRefused);
+
+      await expect
+        .element(
+          page.getByText("The source refused the API secret.", {
+            exact: false,
+          }),
+        )
+        .toBeVisible();
+      expect(
+        page
+          .getByText("because no API secret is set", { exact: false })
+          .elements(),
+      ).toHaveLength(0);
+    });
+
+    it("says nothing when write-back is not paused", async () => {
+      renderPaused(undefined);
+
+      expect(
+        page.getByText("Write-back is paused", { exact: true }).elements(),
+      ).toHaveLength(0);
     });
   });
 });

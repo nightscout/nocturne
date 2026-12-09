@@ -110,7 +110,7 @@ public class ConnectorAddressReadersTests : IDisposable
         var sink = new NightscoutEntryWriteBackSink(
             new HttpClient(handler) { BaseAddress = new Uri("https://mine.example/") },
             Loader(),
-            new NightscoutCircuitBreaker(),
+            new NightscoutCircuitBreaker(), Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(),
             NullLogger<NightscoutEntryWriteBackSink>.Instance);
 
         await sink.OnCreatedAsync(new Entry { Id = "1", Sgv = 120, DataSource = "nocturne" });

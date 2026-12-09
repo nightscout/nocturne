@@ -220,7 +220,7 @@ public class ConnectorDataStallTests
             new ConfigurationBuilder().Build(),
             dataSources.Object,
             connectorConfig.Object,
-            NullLogger<ConnectorHealthService>.Instance,
+            [], Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(), NullLogger<ConnectorHealthService>.Instance,
             new FakeTimeProvider(new DateTimeOffset(Now)));
 
         var statuses = await service.GetConnectorStatusesAsync();

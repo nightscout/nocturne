@@ -100,7 +100,7 @@ public class TreatmentServiceUpstreamDeleteTests
     }
 
     private static NightscoutTreatmentWriteBackSink WriteBack(Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>> loader) =>
-        new(new HttpClient(), loader.Object, new NightscoutCircuitBreaker(), new NeverSentUpstream(),
+        new(new HttpClient(), loader.Object, new NightscoutCircuitBreaker(), Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(), new NeverSentUpstream(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
     [Theory]

@@ -89,7 +89,7 @@ public class ConnectorHealthEnabledStateTests
             configuration,
             dataSources.Object,
             connectorConfig.Object,
-            NullLogger<ConnectorHealthService>.Instance,
+            [], Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(), NullLogger<ConnectorHealthService>.Instance,
             TimeProvider.System);
     }
 }

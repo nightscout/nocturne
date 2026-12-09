@@ -623,4 +623,57 @@ describe("ConnectorConfigForm", () => {
 			await vi.waitFor(() => expect(onSave).toHaveBeenCalled());
 		});
 	});
+
+	describe("write-back without a secret", () => {
+		const writeBackSchema = {
+			type: "object",
+			properties: {
+				ApiSecret: { type: "string", default: "" },
+				WriteBackEnabled: { type: "boolean", default: false },
+			},
+			secrets: ["ApiSecret"],
+		};
+
+		async function renderForm(
+			writeBackEnabled: boolean,
+			extra: { secrets?: Record<string, string>; hasSecrets?: boolean } = {},
+		) {
+			render(ConnectorConfigForm, {
+				props: {
+					storedConfiguration: {},
+					schema: writeBackSchema,
+					configuration: { WriteBackEnabled: writeBackEnabled },
+					onSave: vi.fn(),
+					...extra,
+				},
+			});
+			await page.getByText("Advanced").click();
+		}
+
+		it("says write-back needs a secret when it is on and the secret is blank", async () => {
+			await renderForm(true);
+
+			await expect
+				.element(page.getByText("Write-back needs an API secret.", { exact: false }))
+				.toBeVisible();
+		});
+
+		it("says nothing when write-back is off", async () => {
+			await renderForm(false);
+
+			expect(page.getByText("Write-back needs an API secret.", { exact: false }).elements()).toHaveLength(0);
+		});
+
+		it("says nothing when a secret is stored", async () => {
+			await renderForm(true, { hasSecrets: true });
+
+			expect(page.getByText("Write-back needs an API secret.", { exact: false }).elements()).toHaveLength(0);
+		});
+
+		it("says nothing once a secret is typed", async () => {
+			await renderForm(true, { secrets: { ApiSecret: "typed" } });
+
+			expect(page.getByText("Write-back needs an API secret.", { exact: false }).elements()).toHaveLength(0);
+		});
+	});
 });

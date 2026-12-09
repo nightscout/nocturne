@@ -43,7 +43,7 @@ public class ProfileWriteServiceWriteBackEchoTests
         var sink = new NightscoutProfileWriteBackSink(
             new HttpClient(_upstream),
             loader.Object,
-            new NightscoutCircuitBreaker(new FakeTimeProvider()),
+            new NightscoutCircuitBreaker(new FakeTimeProvider()), Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(),
             NullLogger<NightscoutProfileWriteBackSink>.Instance);
 
         return new ProfileWriteService(

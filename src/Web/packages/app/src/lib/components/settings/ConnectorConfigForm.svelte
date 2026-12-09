@@ -596,6 +596,16 @@
             </p>
           {/if}
           {@render envVarHint(propSchema["x-envVar"])}
+          {#if meta.needsSecret && schema.properties[meta.needsSecret] && getPropertyValue(propName) && !getSecretValue(meta.needsSecret) && !hasSecrets}
+            <p
+              class="text-sm text-warning"
+              data-testid="needs-secret-{propName}"
+            >
+              Write-back needs an API secret. Enter one in the {getPropertyMeta(
+                meta.needsSecret
+              ).label} field.
+            </p>
+          {/if}
         </div>
         <Switch
           class="shrink-0"
