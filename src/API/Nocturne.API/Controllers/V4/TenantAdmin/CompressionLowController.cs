@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Extensions;
 using Nocturne.API.Services.Caching;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles;
@@ -115,10 +116,7 @@ public class CompressionLowController : ControllerBase
         }
         catch (SettingsUnavailableException)
         {
-            return Problem(
-                detail: SettingsUnavailable,
-                statusCode: StatusCodes.Status503ServiceUnavailable,
-                title: "Settings Unavailable");
+            return this.SettingsUnavailableProblem(SettingsUnavailable);
         }
     }
 

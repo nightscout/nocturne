@@ -328,11 +328,14 @@ public sealed class SensorSessionInferenceService(
         return [.. events, .. inferred.Where(e => !known.Contains(e.Id))];
     }
 
-    /// <exception cref="InvalidOperationException">The setting could not be read: a pass that cannot tell
-    /// detection is off must not write starts the tenant meant to turn away.</exception>
+    /// <remarks>
+    /// A settings read that fails throws, so a pass that cannot tell detection is off does not write starts
+    /// the tenant meant to turn away.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">The service does not know the data quality section.</exception>
     private async Task<bool> DetectionEnabledAsync(CancellationToken ct)
         => (await uiSettings.GetSectionAsync<DataQualitySettings>(UISettingsSections.DataQuality, ct)
-                ?? throw new InvalidOperationException("The data quality settings could not be read."))
+                ?? throw new InvalidOperationException("The settings service does not know the data quality section."))
             .SensorChangeDetection.Enabled;
 
     /// <summary>

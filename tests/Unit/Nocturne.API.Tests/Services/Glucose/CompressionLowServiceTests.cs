@@ -1,8 +1,6 @@
 using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Tests.Shared.Infrastructure;
-using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using Nocturne.API.Services.BackgroundServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -12,11 +10,8 @@ using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Profiles;
-using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
-using Nocturne.Core.Models;
 using Npgsql;
-using Xunit;
 using Nocturne.Core.Contracts.Entries;
 
 namespace Nocturne.API.Tests.Services.Glucose;
@@ -69,8 +64,10 @@ public class CompressionLowServiceTests
     /// that failed leaves nothing to window on: serving entries from the default 23:00-07:00 window
     /// would present another tenant's night as this one's.
     /// </summary>
-    [Fact]
-    public async Task GetSuggestionWithEntriesAsync_failsRatherThanWindowingOnDefaultSleepHours()
+    [Theory]
+    [InlineData(typeof(StoreOutage))]
+    [InlineData(typeof(System.Text.Json.JsonException))]
+    public async Task GetSuggestionWithEntriesAsync_failsRatherThanWindowingOnDefaultSleepHours(Type failure)
     {
         var suggestion = PendingSuggestion(stillPendingAfterReview: 1);
         var entryService = new Mock<IEntryService>();
@@ -92,12 +89,10 @@ public class CompressionLowServiceTests
 
         var tenantAccessor = SettableTenantAccessor.Resolved(TenantId);
 
-        var options = new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .Options;
-        var context = new NocturneDbContext(options) { TenantId = TenantId };
-        var uiSettings = UISettingsServices.New(context.AsFactory());
-        await context.DisposeAsync();
+        var uiSettings = new Mock<IUISettingsService>();
+        uiSettings
+            .Setup(s => s.GetSettingsAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync((Exception)Activator.CreateInstance(failure)!);
 
         var sut = new CompressionLowService(
             _repository.Object,
@@ -106,7 +101,7 @@ public class CompressionLowServiceTests
             treatmentService.Object,
             _notificationService.Object,
             Mock.Of<ICompressionLowNightWindowResolver>(),
-            uiSettings,
+            uiSettings.Object,
             _tenantOwnerResolver.Object,
             tenantAccessor,
             TimeProvider.System,

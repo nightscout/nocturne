@@ -12,6 +12,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Repositories.Health;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Xunit;
@@ -61,6 +62,39 @@ public class ClampedV4RecordUpsertTests(RlsCompletenessFixture fx) : IAsyncLifet
         row.Mgdl.Should().Be(150);
         row.LegacyId.Should().Be("stored-legacy-id", "the row keeps the id it was first answered under");
         row.SysCreatedAt.Should().Be(StoredCreatedAt);
+    }
+
+    [Fact]
+    public async Task HealthSeries_StoredBeforeTheWindow_IsUpdatedAndAnnouncedOnce()
+    {
+        var timestamp = Truncated(DateTime.UtcNow.AddDays(-3));
+        await using (var owner = await OwnerAsync())
+        {
+            owner.HeartRates.Add(new HeartRateEntity
+            {
+                Id = Guid.CreateVersion7(),
+                Timestamp = timestamp,
+                Bpm = 60,
+                DataSource = "watch",
+                SyncIdentifier = "beat-1",
+            });
+            await owner.SaveChangesAsync();
+        }
+
+        var announced = new List<Type>();
+        var publisher = new Mock<IRecordChangePublisher>();
+        publisher
+            .Setup(p => p.PublishAsync(It.IsAny<RecordsChanged>(), It.IsAny<CancellationToken>()))
+            .Callback((RecordsChanged batch, CancellationToken _) => announced.AddRange(batch.Changes.Select(c => c.RecordType)))
+            .Returns(Task.CompletedTask);
+        await using var scope = ClampedScope();
+
+        await new HeartRateRepository(Factory(scope), TimeProvider.System, publisher.Object).UpsertAsync(
+            [new HeartRate { Timestamp = timestamp, Bpm = 90, DataSource = "watch", SyncIdentifier = "beat-1" }]);
+
+        announced.Should().Equal(typeof(HeartRate));
+        await using var check = await OwnerAsync();
+        (await check.HeartRates.AsNoTracking().SingleAsync(h => h.SyncIdentifier == "beat-1")).Bpm.Should().Be(90);
     }
 
     [Fact]

@@ -839,7 +839,7 @@ public class SensorSessionInferenceServiceTests
     }
 
     [Fact]
-    public async Task WithDetectionUnreadable_NoPassWritesAStart()
+    public async Task WithTheSectionUnknown_NoPassWritesAStart()
     {
         _settings
             .Setup(s => s.GetSectionAsync<DataQualitySettings>(UISettingsSections.DataQuality, It.IsAny<CancellationToken>()))
@@ -847,7 +847,7 @@ public class SensorSessionInferenceServiceTests
 
         var infer = () => _service.InferAsync(From, Now);
 
-        await infer.Should().ThrowAsync<InvalidOperationException>();
+        await infer.Should().ThrowAsync<InvalidOperationException>().WithMessage("*data quality section*");
         VerifyNoStartWritten();
     }
 

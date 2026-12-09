@@ -42,8 +42,7 @@ public sealed class CompressionLowDetectionJob(CompressionLowDetectionService de
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
         var now = run.StartedAt.UtcDateTime;
-        var settings = await run.Services.GetRequiredService<IUISettingsService>().GetSettingsAsync(ct)
-            ?? throw new InvalidOperationException("Could not read the tenant's UI settings.");
+        var settings = await run.Services.GetRequiredService<IUISettingsService>().GetSettingsAsync(ct);
         var sleepSchedule = settings.DataQuality.SleepSchedule;
         var zone = (await run.Services.GetRequiredService<ICompressionLowNightWindowResolver>()
             .ResolveAsync(DateOnly.FromDateTime(now.AddDays(-1)), sleepSchedule, ct))

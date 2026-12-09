@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
@@ -7,6 +8,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Glucose;
@@ -77,8 +79,16 @@ public class CompressionLowService : ICompressionLowService
         // The overnight window is cut from the tenant's own bedtime and wake time, and a null
         // return from this method already means "no such suggestion".
         // <see cref="SettingsUnavailableException"/>.
-        var settings = await _uiSettingsService.GetSettingsAsync(cancellationToken)
-            ?? throw new SettingsUnavailableException("UI settings");
+        UISettingsConfiguration settings;
+        try
+        {
+            settings = await _uiSettingsService.GetSettingsAsync(cancellationToken);
+        }
+        catch (Exception ex) when (SettingsReadFailure.Is(ex))
+        {
+            _logger.LogWarning(ex, "UI settings could not be read for suggestion {SuggestionId}", id);
+            throw new SettingsUnavailableException("UI settings", ex);
+        }
 
         var window = await _nightWindowResolver.ResolveAsync(
             suggestion.NightOf, settings.DataQuality.SleepSchedule, cancellationToken);

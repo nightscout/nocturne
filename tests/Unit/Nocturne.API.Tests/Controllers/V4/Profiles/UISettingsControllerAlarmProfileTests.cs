@@ -1,12 +1,13 @@
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
 using Nocturne.API.Controllers.V4.Profiles;
+using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data.Entities;
-using Xunit;
 using static Nocturne.API.Tests.Controllers.V4.Profiles.UISettingsControllerHarness;
 
 namespace Nocturne.API.Tests.Controllers.V4.Profiles;
@@ -128,15 +129,25 @@ public class UISettingsControllerAlarmProfileTests
         OkValue<UserAlarmConfiguration>(result.Result).Profiles.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task GetAlarmConfiguration_reports500_whenTheStoredConfigurationCannotBeRead()
+    [Theory]
+    [InlineData(typeof(StoreOutage))]
+    [InlineData(typeof(JsonException))]
+    public async Task GetAlarmConfiguration_reports500_whenTheStoredConfigurationCannotBeRead(Type failure)
     {
-        var controller = NewController(UnreadableAlarmConfiguration().Object);
+        var controller = NewController(UnreadableAlarmConfiguration((Exception)Activator.CreateInstance(failure)!).Object);
 
         var result = await controller.GetAlarmConfiguration();
 
         result.Result.Should().BeOfType<ObjectResult>()
             .Which.StatusCode.Should().Be(StatusCodes.Status500InternalServerError);
+    }
+
+    [Fact]
+    public async Task GetAlarmConfiguration_lets_aDefectEscape()
+    {
+        var controller = NewController(UnreadableAlarmConfiguration(new InvalidOperationException("defect")).Object);
+
+        await controller.Invoking(c => c.GetAlarmConfiguration()).Should().ThrowAsync<InvalidOperationException>();
     }
 
     [Fact]
@@ -180,16 +191,12 @@ public class UISettingsControllerAlarmProfileTests
         return config.Profiles;
     }
 
-    /// <summary>
-    /// A service whose alarm configuration read fails, which is the only way
-    /// <see cref="IUISettingsService.GetAlarmConfigurationAsync"/> yields null.
-    /// </summary>
-    private static Mock<IUISettingsService> UnreadableAlarmConfiguration()
+    private static Mock<IUISettingsService> UnreadableAlarmConfiguration(Exception failure)
     {
         var settingsService = new Mock<IUISettingsService>();
         settingsService
             .Setup(s => s.GetAlarmConfigurationAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync((UserAlarmConfiguration?)null);
+            .ThrowsAsync(failure);
 
         return settingsService;
     }

@@ -271,6 +271,16 @@ public static class HttpContextExtensions
     }
 
     /// <summary>
+    /// The 503 a read answers when the tenant's settings could not be read. The condition is transient, so
+    /// the caller is worth retrying.
+    /// </summary>
+    public static ObjectResult SettingsUnavailableProblem(this ControllerBase controller, string detail) =>
+        controller.Problem(
+            detail: detail,
+            statusCode: StatusCodes.Status503ServiceUnavailable,
+            title: "Settings Unavailable");
+
+    /// <summary>
     /// The 409 for a caller who holds no direct reason (<see cref="CallerGrantCeiling"/>), returned
     /// before anything is written.
     /// </summary>
