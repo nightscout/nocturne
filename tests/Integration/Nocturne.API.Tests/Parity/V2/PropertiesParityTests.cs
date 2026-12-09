@@ -60,15 +60,16 @@ public class PropertiesParityTests : ParityTestBase
 
     private static JsonObject LoopStatus(
         DateTimeOffset at, double? reservoir, int pumpBattery, bool failed,
-        string manufacturer = "Medtronic", string model = "723", JsonObject? loopOverride = null)
+        string manufacturer = "Medtronic", string model = "723", JsonObject? loopOverride = null,
+        TimeSpan readingAge = default)
     {
         var loop = new JsonObject
         {
             ["name"] = "Loop",
             ["version"] = "3.4.1",
             ["timestamp"] = Iso(at),
-            ["iob"] = new JsonObject { ["iob"] = 1.35, ["timestamp"] = Iso(at) },
-            ["cob"] = new JsonObject { ["cob"] = 12.4, ["timestamp"] = Iso(at) },
+            ["iob"] = new JsonObject { ["iob"] = 1.35, ["timestamp"] = Iso(at - readingAge) },
+            ["cob"] = new JsonObject { ["cob"] = 12.4, ["timestamp"] = Iso(at - readingAge) },
             ["predicted"] = new JsonObject
             {
                 ["startDate"] = Iso(at),
@@ -115,7 +116,8 @@ public class PropertiesParityTests : ParityTestBase
     }
 
     private static JsonObject OpenApsStatus(
-        DateTimeOffset at, double reservoir, bool? received, string device = "openaps://samsung SM-G973F")
+        DateTimeOffset at, double reservoir, bool? received, string device = "openaps://samsung SM-G973F",
+        TimeSpan commandAge = default, TimeSpan iobAge = default)
     {
         JsonObject Command(bool enacted)
         {
@@ -134,7 +136,7 @@ public class PropertiesParityTests : ParityTestBase
                 ["rate"] = 1.6,
                 ["duration"] = 30,
                 ["deliverAt"] = Iso(at),
-                ["timestamp"] = Iso(at),
+                ["timestamp"] = Iso(at - commandAge),
                 ["predBGs"] = new JsonObject
                 {
                     ["IOB"] = new JsonArray(156, 159, 161, 162),
@@ -156,7 +158,7 @@ public class PropertiesParityTests : ParityTestBase
                 ["basaliob"] = 0.31,
                 ["bolusiob"] = 0.9,
                 ["activity"] = 0.0123,
-                ["time"] = Iso(at),
+                ["time"] = Iso(at - iobAge),
             },
         };
         if (received is not null)
@@ -166,6 +168,7 @@ public class PropertiesParityTests : ParityTestBase
         {
             ["device"] = device,
             ["created_at"] = Iso(at),
+            ["mills"] = at.ToUnixTimeMilliseconds(),
             ["uploaderBattery"] = 71,
             ["pump"] = new JsonObject
             {
@@ -272,7 +275,7 @@ public class PropertiesParityTests : ParityTestBase
     /// <summary>
     /// With a current device COB, <c>cobTotal</c> in 15.0.9 adds the COB calculated from the treatments as
     /// the number <c>treatmentCOB</c>, once the profile has a sensitivity and a carb ratio and there are
-    /// treatments. A device COB's own <c>device</c> and <c>mills</c> are not part of this case.
+    /// treatments, and copies <c>device</c> and <c>mills</c> from the device status the COB came from.
     /// </summary>
     [Fact]
     public async Task GetSpecificProperty_Cob_WithADeviceCob_SendsTheTreatmentCobAsANumber()
@@ -289,7 +292,61 @@ public class PropertiesParityTests : ParityTestBase
         await WaitForNightscoutBodyAsync(
             "/api/v2/properties/cob",
             body => body?["cob"]?["treatmentCOB"]?.GetValue<double>() == 30);
-        await AssertGetParityAsync("/api/v2/properties/cob", GetComparisonOptions().WithIgnoredFields("device", "mills"));
+        await AssertGetParityAsync("/api/v2/properties/cob", GetComparisonOptions().WithExactFields("mills"));
+    }
+
+    /// <summary>
+    /// A device COB's <c>mills</c> is the time of the COB itself, which Loop uploads after the cycle
+    /// that computed it, not the time of the status.
+    /// </summary>
+    [Fact]
+    public async Task GetSpecificProperty_Cob_WithALoopCobComputedBeforeTheUpload_SendsTheCobTime()
+    {
+        await SeedRawDeviceStatusAsync(LoopStatus(
+            DateTimeOffset.UtcNow.AddMinutes(-1), reservoir: 50, pumpBattery: 75, failed: false,
+            readingAge: TimeSpan.FromMinutes(2)));
+
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/cob",
+            body => body?["cob"]?["mills"] is not null);
+        await AssertGetParityAsync("/api/v2/properties/cob", GetComparisonOptions().WithExactFields("mills"));
+    }
+
+    [Fact]
+    public async Task GetSpecificProperty_Cob_WithAnOpenApsCommandStampedBeforeTheUpload_SendsTheCommandTime()
+    {
+        await SeedRawDeviceStatusAsync(OpenApsStatus(
+            DateTimeOffset.UtcNow.AddMinutes(-1), reservoir: 120, received: true, commandAge: TimeSpan.FromMinutes(2)));
+
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/cob",
+            body => body?["cob"]?["mills"] is not null);
+        await AssertGetParityAsync("/api/v2/properties/cob", GetComparisonOptions().WithExactFields("mills"));
+    }
+
+    [Fact]
+    public async Task GetSpecificProperty_Iob_WithAnOpenApsIobComputedBeforeTheUpload_SendsTheIobTime()
+    {
+        await SeedRawDeviceStatusAsync(OpenApsStatus(
+            DateTimeOffset.UtcNow.AddMinutes(-1), reservoir: 120, received: true, iobAge: TimeSpan.FromMinutes(2)));
+
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/iob",
+            body => body?["iob"]?["mills"] is not null);
+        await AssertGetParityAsync("/api/v2/properties/iob", GetComparisonOptions().WithExactFields("mills").WithIgnoredFields("basaliob", "activity"));
+    }
+
+    [Fact]
+    public async Task GetSpecificProperty_Iob_WithALoopIobComputedBeforeTheUpload_SendsTheDeviceAndIobTime()
+    {
+        await SeedRawDeviceStatusAsync(LoopStatus(
+            DateTimeOffset.UtcNow.AddMinutes(-1), reservoir: 50, pumpBattery: 75, failed: false,
+            readingAge: TimeSpan.FromMinutes(2)));
+
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/iob",
+            body => body?["iob"]?["mills"] is not null);
+        await AssertGetParityAsync("/api/v2/properties/iob", GetComparisonOptions().WithExactFields("mills"));
     }
 
     /// <summary>

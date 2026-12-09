@@ -454,7 +454,7 @@ public class PropertiesService : IPropertiesService
 
         // NIGHTSCOUT-COMPAT: Nightscout derives iob and activity from boluses alone. Here both
         // include the net basal IOB of temp basals, as the chart does, so they can go negative.
-        properties["iob"] = new Dictionary<string, object?>
+        var iob = new Dictionary<string, object?>
         {
             ["iob"] = iobResult.Iob,
             ["display"] = iobResult.Display,
@@ -470,6 +470,14 @@ public class PropertiesService : IPropertiesService
             ["basalIob"] = iobResult.BasalIob ?? 0,
             ["treatmentIob"] = iobResult.TreatmentIob ?? 0,
         };
+        if (iobResult.ReportedByDevice)
+        {
+            if (iobResult.Device is { } device)
+                iob["device"] = device;
+            iob["mills"] = iobResult.Mills;
+        }
+
+        properties["iob"] = iob;
     }
 
     /// <summary>
@@ -486,6 +494,12 @@ public class PropertiesService : IPropertiesService
         cob["timestamp"] = now;
         cob["source"] = cobResult.Source ?? "Care Portal";
         cob["activity"] = null;
+        if (cobResult.ReportedByDevice)
+        {
+            if (cobResult.Device is { } device)
+                cob["device"] = device;
+            cob["mills"] = cobResult.Mills;
+        }
         if (treatmentCob is not null)
             cob["treatmentCOB"] = treatmentCob;
 

@@ -662,6 +662,99 @@ public class PropertiesServiceTests
     }
 
     [Fact]
+    public async Task GetAllPropertiesAsync_DeviceCob_SendsTheDeviceAndMillsItCameFrom()
+    {
+        var reported = new CobResult
+        {
+            Cob = 5,
+            ReportedByDevice = true,
+            Device = "loop://phone",
+            Mills = 1_700_000_000_000,
+        };
+
+        var cob = await PropertyReadingAsync("cob", new IobResult { Iob = 0 }, reported, new DData());
+
+        cob.GetProperty("device").GetString().Should().Be("loop://phone");
+        cob.GetProperty("mills").GetInt64().Should().Be(1_700_000_000_000);
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_CalculatedCob_HasNoDeviceOrMills()
+    {
+        var calculated = new CobResult
+        {
+            Cob = 5,
+            DecayedBy = 0,
+            IsDecaying = 0,
+            RawCarbImpact = 0,
+            Device = "loop://phone",
+            Mills = 1_700_000_000_000,
+        };
+
+        var cob = await PropertyReadingAsync("cob", new IobResult { Iob = 0 }, calculated, WithATreatment());
+
+        cob.GetProperty("cob").GetDouble().Should().Be(5);
+        cob.TryGetProperty("device", out _).Should().BeFalse();
+        cob.TryGetProperty("mills", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_DeviceCobWithNoDevice_LeavesTheDeviceKeyOut()
+    {
+        var reported = new CobResult { Cob = 5, ReportedByDevice = true, Mills = 1_700_000_000_000 };
+
+        var cob = await PropertyReadingAsync("cob", new IobResult { Iob = 0 }, reported, new DData());
+
+        cob.TryGetProperty("device", out _).Should().BeFalse();
+        cob.GetProperty("mills").GetInt64().Should().Be(1_700_000_000_000);
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_DeviceIob_SendsTheDeviceAndMillsItCameFrom()
+    {
+        var reported = new IobResult
+        {
+            Iob = 1.5,
+            ReportedByDevice = true,
+            Device = "loop://phone",
+            Mills = 1_700_000_000_000,
+        };
+
+        var iob = await PropertyReadingAsync("iob", reported, new CobResult(), new DData());
+
+        iob.GetProperty("device").GetString().Should().Be("loop://phone");
+        iob.GetProperty("mills").GetInt64().Should().Be(1_700_000_000_000);
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_DeviceIobWithNoDevice_LeavesTheDeviceKeyOut()
+    {
+        var reported = new IobResult { Iob = 1.5, ReportedByDevice = true, Mills = 1_700_000_000_000 };
+
+        var iob = await PropertyReadingAsync("iob", reported, new CobResult(), new DData());
+
+        iob.TryGetProperty("device", out _).Should().BeFalse();
+        iob.GetProperty("mills").GetInt64().Should().Be(1_700_000_000_000);
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_CalculatedIob_HasNoDeviceOrMills()
+    {
+        var calculated = new IobResult
+        {
+            Iob = 1.5,
+            Device = "loop://phone",
+            Mills = 1_700_000_000_000,
+        };
+
+        var iob = await PropertyReadingAsync("iob", calculated, new CobResult(), new DData());
+
+        iob.GetProperty("iob").GetDouble().Should().Be(1.5);
+        iob.TryGetProperty("device", out _).Should().BeFalse();
+        iob.TryGetProperty("mills", out _).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task GetAllPropertiesAsync_DeviceCob_SendsTheCobFromTheTreatmentsAsANumber()
     {
         SetTreatmentCob(12.5);
