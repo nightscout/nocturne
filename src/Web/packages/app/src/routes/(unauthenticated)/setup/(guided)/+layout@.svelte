@@ -15,11 +15,14 @@
   } from "#lib/api/generated/setupHubs.generated.remote.js";
   import { getPatientRelationship } from "#lib/api/generated/tenantSettings.generated.remote.js";
   import { SetupHubItemState, type SetupHubItemKey } from "#lib/api/index.js";
+  import { warmEngineWhenDue } from "#lib/engine-warm.svelte.js";
   import { patientVoice } from "#lib/onboarding/patient-voice.svelte.js";
   import { setupHubItems } from "#lib/setup-hub/items.svelte.js";
   import SetupChrome from "../SetupChrome.svelte";
 
   let { children } = $props();
+
+  warmEngineWhenDue();
 
   const key = $derived<SetupHubItemKey>(page.data.item);
   const view = $derived(setupHubItems()[key]);
