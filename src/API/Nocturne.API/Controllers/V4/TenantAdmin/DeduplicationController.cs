@@ -64,7 +64,10 @@ public class DeduplicationController : ControllerBase
         }
     }
 
-    /// <inheritdoc cref="IDeduplicationAdmin.GetCurrentRunStatusAsync"/>
+    /// <summary>
+    /// The tenant's current deduplication run, with a null run when it has had none, so a reopened
+    /// dialog can follow a run it did not start.
+    /// </summary>
     [HttpGet("status")]
     [RemoteQuery]
     [ProducesResponseType(typeof(CurrentDeduplicationRunResponse), 200)]

@@ -75,6 +75,7 @@
       }
       deduplicationJobId = status.jobId;
       deduplicationStatus = status;
+      cancelRequested = false;
       deduplicationStartTime = status.startedAt
         ? new Date(status.startedAt)
         : new Date();

@@ -132,6 +132,24 @@ describe("DeduplicationDialog polling the job", () => {
     expect(polls()).toBe(after);
   });
 
+  it("can cancel a run it finds after it canceled an earlier one", async () => {
+    const screen = await startJob();
+    await page.getByRole("button", { name: "Cancel job" }).click();
+    mocks.status.mockResolvedValue({ state: DeduplicationJobState.Cancelled });
+    await vi.advanceTimersByTimeAsync(2_000);
+    await expect.element(page.getByText("Job canceled")).toBeVisible();
+
+    await page.getByRole("button", { name: "Close", exact: true }).first().click();
+    mockRun({ jobId: "job-b", state: DeduplicationJobState.Running });
+    mocks.status.mockResolvedValue({ jobId: "job-b", state: DeduplicationJobState.Running });
+    await screen.rerender({ open: true });
+
+    const cancel = page.getByRole("button", { name: "Cancel job" });
+    await expect.element(cancel).toBeEnabled();
+    await cancel.click();
+    expect(mocks.cancel).toHaveBeenLastCalledWith("job-b");
+  });
+
   it("does not read the finished job's status while a second job is still being started", async () => {
     mocks.status.mockResolvedValueOnce({ state: DeduplicationJobState.Failed, result: { errorMessage: "No." } });
     await startJob();
