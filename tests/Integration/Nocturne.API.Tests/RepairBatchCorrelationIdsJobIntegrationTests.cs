@@ -329,7 +329,7 @@ public class RepairBatchCorrelationIdsJobIntegrationTests : ApiIntegrationTestBa
     }
 
     [Fact]
-    public async Task Repaired_readings_are_stamped_again_too()
+    public async Task Repaired_readings_keep_their_stamp_so_history_clients_do_not_download_them_again()
     {
         var (first, second) = (NewId(), NewId());
         await StoreMeterReadingsAsync(first, second);
@@ -340,8 +340,8 @@ public class RepairBatchCorrelationIdsJobIntegrationTests : ApiIntegrationTestBa
 
         (await CorrelationsAsync(first, second)).Select(r => r.CorrelationId).Distinct().Should().HaveCount(2);
         var after = await StampsInAsync("meter_glucose", first, second);
-        after[first].Should().BeAfter(before[first]);
-        after[second].Should().BeAfter(before[second]);
+        after[first].Should().Be(before[first]);
+        after[second].Should().Be(before[second]);
     }
 
     [Fact]

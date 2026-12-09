@@ -31,6 +31,11 @@ namespace Nocturne.Infrastructure.Data.Repositories.V4;
 /// or none do. Memory is about 44 bytes for each distinct correlation id of the tenant, and about 56 bytes
 /// plus a shared legacy id string for each row of a damaged batch.
 /// </para>
+/// <para>
+/// A rewrite moves <c>sys_updated_at</c>, so the row re-enters v3 history once, except on the <see cref="Readings"/>
+/// tables: no legacy document of a reading carries its correlation id, and a migrated tenant's whole glucose history is
+/// batch damage, which every v3 history client would download again for no change.
+/// </para>
 /// </remarks>
 public sealed class CorrelationIdRepair : ICorrelationIdRepair
 {
@@ -61,10 +66,15 @@ public sealed class CorrelationIdRepair : ICorrelationIdRepair
         typeof(ApsSnapshotEntity), typeof(PumpSnapshotEntity), typeof(UploaderSnapshotEntity),
     ];
 
+    private static readonly Type[] Readings =
+    [
+        typeof(SensorGlucoseEntity), typeof(MeterGlucoseEntity), typeof(CalibrationEntity),
+    ];
+
     private static readonly Type[] Keyed =
     [
         .. Snapshots,
-        typeof(SensorGlucoseEntity), typeof(MeterGlucoseEntity), typeof(CalibrationEntity),
+        .. Readings,
         typeof(BolusEntity), typeof(CarbIntakeEntity), typeof(BolusCalculationEntity),
         typeof(DeviceEventEntity), typeof(BGCheckEntity), typeof(NoteEntity), typeof(TempBasalEntity),
         typeof(ProfileActivationEntity),
@@ -201,7 +211,7 @@ public sealed class CorrelationIdRepair : ICorrelationIdRepair
             var inTable = page.Where(r => r.Table == i).ToList();
             if (inTable.Count == 0)
                 continue;
-            await RewriteAsync(db, tables[i], tenantId,
+            await RewriteAsync(db, tables[i], !Readings.Contains(Keyed[i]), tenantId,
                 [.. inTable.Select(r => r.Id)], [.. inTable.Select(r => r.CorrelationId)],
                 [.. inTable.Select(r => minted[(r.CorrelationId, r.LegacyId)])], ct);
         }
@@ -228,10 +238,10 @@ public sealed class CorrelationIdRepair : ICorrelationIdRepair
                 .Select(s => (s.Id, s.CorrelationId, newId)));
 
         if (movedReports.Count > 0)
-            await RewriteAsync(db, SensorStateTable, tenantId,
+            await RewriteAsync(db, SensorStateTable, stamp: true, tenantId,
                 [.. movedReports.Select(r => r.Id)], [.. movedReports.Select(r => r.OldId)], [.. movedReports.Select(r => r.NewId)], ct);
         if (moves.Count > 0)
-            await RewriteAsync(db, ExtrasTable, tenantId,
+            await RewriteAsync(db, ExtrasTable, stamp: true, tenantId,
                 [.. moves.Select(m => m.Extras.Id)], [.. moves.Select(m => m.Extras.CorrelationId)], [.. moves.Select(m => m.NewId)], ct);
 
         return new CorrelationIdRepairResult(
@@ -239,10 +249,11 @@ public sealed class CorrelationIdRepair : ICorrelationIdRepair
     }
 
     private static async Task RewriteAsync(
-        NocturneDbContext db, string table, Guid tenantId, Guid[] ids, Guid[] olds, Guid[] news, CancellationToken ct)
+        NocturneDbContext db, string table, bool stamp, Guid tenantId, Guid[] ids, Guid[] olds, Guid[] news, CancellationToken ct)
     {
+        var stamped = stamp ? ", sys_updated_at = now()" : "";
         var sql = $$"""
-            UPDATE {{table}} x SET correlation_id = m.new_id, sys_updated_at = now()
+            UPDATE {{table}} x SET correlation_id = m.new_id{{stamped}}
             FROM unnest({1}::uuid[], {2}::uuid[], {3}::uuid[]) AS m(id, old_id, new_id)
             WHERE x.tenant_id = {0} AND x.id = m.id AND x.correlation_id = m.old_id
             """;
