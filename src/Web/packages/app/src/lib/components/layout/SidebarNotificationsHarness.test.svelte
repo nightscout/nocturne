@@ -5,7 +5,7 @@
 
   let { notifications }: { notifications: InAppNotificationDto[] } = $props();
 
-  // Never initialized, so no socket opens; the notifications are set on it directly.
+  // The notifications are set on the store directly.
   const store = createTestRealtimeStore();
   // svelte-ignore state_referenced_locally
   store.inAppNotifications = notifications;

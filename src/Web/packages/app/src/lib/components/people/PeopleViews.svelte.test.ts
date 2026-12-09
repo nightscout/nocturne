@@ -1734,16 +1734,49 @@ describe("managing views", () => {
     );
     openAt("?lens=review&days=14");
     await expect.element(page.getByText("Amy")).toBeVisible();
-    const inToolbar = (await sortOptions()).slice(1);
+    const inToolbar = await sortOptions();
 
     await startNewView();
     await dialog().getByRole("radio", { name: "Review" }).click();
     await dialog().getByLabelText("Sort").click();
     await expect.element(page.getByRole("option").first()).toBeVisible();
-    const inEditor = itemNames("option").slice(1);
+    const inEditor = itemNames("option");
 
     expect(inToolbar).toContain("GMI, highest first");
     expect(inEditor).toEqual(inToolbar);
+  });
+
+  it("lists in the editor a sort its columns no longer offer, as the toolbar menu does", async () => {
+    state.review = makeReview(
+      PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug })))
+    );
+    openAt(
+      "?lens=review&days=14&sort=gmi.desc&cols=time-in-ranges.time-below.time-in-range-change.hourly-profile.cv.wear"
+    );
+    await expect.element(page.getByText("Amy")).toBeVisible();
+    const inToolbar = await sortOptions();
+    expect(inToolbar).toContain("GMI, highest first");
+    expect(inToolbar).not.toContain("GMI, lowest first");
+
+    await startNewView();
+    await dialog().getByRole("radio", { name: "Review" }).click();
+    await dialog().getByLabelText("Sort").click();
+    await page.getByRole("option", { name: "GMI, highest first" }).click();
+    await dialog().getByTestId("people-columns-menu").click();
+    await page.getByRole("menuitemcheckbox", { name: "GMI" }).click();
+    await userEvent.keyboard("{Escape}");
+    await expect
+      .element(page.getByRole("menuitemcheckbox", { name: "GMI" }))
+      .not.toBeInTheDocument();
+
+    const sort = dialog().getByLabelText("Sort");
+    await expect.element(sort).toHaveTextContent("GMI, highest first");
+    await sort.click();
+    await expect.element(page.getByRole("option").first()).toBeVisible();
+    expect(itemNames("option")).toEqual(inToolbar);
+    await expect
+      .element(page.getByRole("option", { name: "GMI, highest first" }))
+      .toHaveAttribute("aria-selected", "true");
   });
 
   it("makes a new view with a name, a search, a filter, the Review lens, a period and a sort, and lists it", async () => {

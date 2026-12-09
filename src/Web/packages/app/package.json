@@ -97,12 +97,12 @@
   "dependencies": {
     "@napi-rs/canvas": "^1.1.0",
     "@nocturne/api-client": "workspace:*",
-    "@nocturne/locales": "workspace:*",
     "@nocturne/bot": "workspace:*",
     "@nocturne/charts": "workspace:*",
     "@nocturne/bridge": "workspace:*",
     "@nocturne/cms": "workspace:*",
     "@nocturne/coach": "workspace:*",
+    "@nocturne/locales": "workspace:*",
     "@nocturne/ui": "workspace:*",
     "water-ui": "workspace:*",
     "@opentelemetry/api": "^1.9.1",

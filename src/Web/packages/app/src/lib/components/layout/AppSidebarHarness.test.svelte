@@ -19,7 +19,7 @@
     tenantTargets?: TenantSwitcherTarget[];
   } = $props();
 
-  // The glucose widget reads the store from context. Never initialized, so no socket opens.
+  // The glucose widget reads the store from context.
   const store = createTestRealtimeStore();
   store.chartThresholds = { glucoseYMax: 400 };
 </script>

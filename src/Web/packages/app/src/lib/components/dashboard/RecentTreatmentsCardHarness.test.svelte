@@ -5,7 +5,7 @@
 
   let { entries }: { entries: EntryRecord[] } = $props();
 
-  // The card and the entry dialog read the store from context. Never initialized, so no socket opens.
+  // The card and the entry dialog read the store from context.
   createTestRealtimeStore();
 </script>
 

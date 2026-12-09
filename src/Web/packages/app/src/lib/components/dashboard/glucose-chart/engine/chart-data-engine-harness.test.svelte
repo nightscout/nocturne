@@ -2,6 +2,7 @@
   // Test-only harness: the engine reads the realtime store out of context and
   // registers effects, both of which need a real component lifecycle. Hands the
   // engine back to the test.
+  import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { createTestRealtimeStore } from "#lib/test-stubs/test-realtime-store.js";
   import type { Entry } from "#lib/websocket/types.js";
   import { createChartDataEngine } from "./chart-data-engine.svelte";
@@ -12,7 +13,7 @@
     entries: Entry[];
     options: ChartDataEngineOptions;
     onengine: (engine: ChartDataView) => void;
-    onstore?: (store: ReturnType<typeof createTestRealtimeStore>) => void;
+    onstore?: (store: RealtimeStore) => void;
   }
 
   let { entries, options, onengine, onstore }: Props = $props();
