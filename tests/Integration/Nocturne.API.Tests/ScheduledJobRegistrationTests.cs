@@ -1,0 +1,96 @@
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Contracts.Jobs;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Nocturne.API.Tests.Integration;
+
+/// <summary>
+/// Every job the API schedules, by the name its ledger rows carry. A job whose registration is dropped never
+/// runs and fails no other test, and a renamed job starts over on every tenant, so either changes this list.
+/// </summary>
+[Collection(ApiIntegrationShards.Six)]
+[Trait("Category", "Integration")]
+public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
+    : ApiIntegrationTestBase(fixture, output)
+{
+    private const string ConnectorPollerPrefix = "connector:";
+
+    private static readonly (string Name, JobEnrolment Enrolment)[] Jobs =
+    [
+        ("aaps-icfg-insulin-repair", JobEnrolment.PerTenant),
+        ("alarm-reraise-into-renotify", JobEnrolment.PerTenant),
+        ("alert-rule-scope-class-backfill-v2", JobEnrolment.PerTenant),
+        ("alert-sweep", JobEnrolment.PerTenant),
+        ("aps-snapshot-curves-v2", JobEnrolment.PerTenant),
+        ("audit-retention", JobEnrolment.PerTenant),
+        ("compression-low-detection", JobEnrolment.PerTenant),
+        ("connector-address-encryption-backfill", JobEnrolment.PerTenant),
+        ("dedup-full-run", JobEnrolment.OnRequest),
+        ("dedup-reconciliation", JobEnrolment.PerTenant),
+        ("demo-sample-seed", JobEnrolment.OnRequest),
+        ("duplicate-flag-audit", JobEnrolment.PerTenant),
+        ("glucose-stream-recompute", JobEnrolment.PerTenant),
+        ("goal-judging", JobEnrolment.PerTenant),
+        ("membership-lapse", JobEnrolment.Platform),
+        ("migration-run", JobEnrolment.OnRequest),
+        ("notification-cleanup", JobEnrolment.PerTenant),
+        ("notification-resolution", JobEnrolment.PerTenant),
+        ("oauth-code-cleanup", JobEnrolment.PerTenant),
+        ("oauth-step-up-token-cleanup", JobEnrolment.Platform),
+        ("profile-versions-moved", JobEnrolment.OnRequest),
+        ("refold-carelink-pump-clock-spans", JobEnrolment.PerTenant),
+        ("refold-cut-short-pump-mode-spans", JobEnrolment.PerTenant),
+        ("refold-overlapping-pump-suspensions", JobEnrolment.PerTenant),
+        ("release-notices", JobEnrolment.Platform),
+        ("repair-batch-correlation-ids", JobEnrolment.OnRequest),
+        ("restore-cut-treatment-overrides", JobEnrolment.PerTenant),
+        ("retire-invalid-treatments", JobEnrolment.OnRequest),
+        ("sensor-session-inference", JobEnrolment.PerTenant),
+        ("sensor-session-inference-cleanup", JobEnrolment.PerTenant),
+        ("soft-delete-cleanup", JobEnrolment.PerTenant),
+        ("spent-passkey-challenge-cleanup", JobEnrolment.Platform),
+        ("temp-basal-origin-corroboration", JobEnrolment.PerTenant),
+        ("tracker-alert-rule-backfill", JobEnrolment.PerTenant),
+        ("trusted-device-cleanup", JobEnrolment.Platform),
+        ("wrapped-link-purge", JobEnrolment.PerTenant),
+    ];
+
+    /// <summary>One poller per installed connector whose configuration does not turn it off; the test host turns none off.</summary>
+    private static readonly string[] ConnectorPollers =
+    [
+        "carelink",
+        "dexcom",
+        "eversense",
+        "glooko",
+        "gluroo",
+        "googlehealth",
+        "librelinkup",
+        "myfitnesspal",
+        "mylife",
+        "nightscout",
+        "nocturneremote",
+        "tandem",
+        "tidepool",
+        "twiist",
+    ];
+
+    [Fact]
+    public void Each_job_is_registered_once_with_its_enrolment() =>
+        Registered().Where(j => !j.Name.StartsWith(ConnectorPollerPrefix, StringComparison.Ordinal))
+            .Should().BeEquivalentTo(Jobs);
+
+    [Fact]
+    public void Each_connector_not_turned_off_in_configuration_is_polled_by_one_job_per_tenant() =>
+        Registered().Where(j => j.Name.StartsWith(ConnectorPollerPrefix, StringComparison.Ordinal))
+            .Should().BeEquivalentTo(ConnectorPollers.Select(name => (ConnectorPollerPrefix + name, JobEnrolment.PerTenant)));
+
+    [Fact]
+    public void No_two_jobs_share_a_name() =>
+        Registered().Select(j => j.Name).Should().OnlyHaveUniqueItems();
+
+    private List<(string Name, JobEnrolment Enrolment)> Registered() =>
+        [.. Fixture.Services.GetServices<IScheduledJob>().Select(j => (j.Name, j.Enrolment))];
+}

@@ -56,6 +56,9 @@ internal static class PumpModeSpanRefold
     /// </summary>
     public const int MaxConcurrency = 2;
 
+    /// <summary>The most records a run of <see cref="RunAsync"/> folds again, unless a job sets fewer.</summary>
+    public const int InputsPerRun = 10_000;
+
     /// <summary>
     /// Moves <paramref name="start"/> back until no span before it reaches into the window and no span in it
     /// was opened by a record dated before it, then down to the minute.
@@ -78,6 +81,36 @@ internal static class PumpModeSpanRefold
     }
 
     public static int WholeMinutes(DateTime at) => (int)((at - DateTime.UnixEpoch).Ticks / TimeSpan.TicksPerMinute);
+
+    /// <summary>How long a run that <see cref="WaitForAsync"/> holds back waits.</summary>
+    public static readonly TimeSpan PendingRecheck = TimeSpan.FromMinutes(15);
+
+    /// <summary>
+    /// What the first run of a rebuild returns while any of <paramref name="jobs"/>, which rebuild the spans too,
+    /// is still to run for the tenant; null when none is.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="ConcurrencyGroup"/> caps runs per process, not per tenant, and the runs of two rebuilds of one
+    /// tenant can interleave: one's reset between the other's reset and folds deletes the rows those folds wrote,
+    /// and the user's edits are then carried from those rows. Each rebuild finishes once and is never due again,
+    /// so one that waits for the others runs alone once it starts. No rebuild may wait for one that waits for it.
+    /// </remarks>
+    public static async Task<JobOutcome?> WaitForAsync(
+        JobRun run, IReadOnlyList<string> jobs, ILogger logger, CancellationToken ct)
+    {
+        foreach (var job in jobs)
+        {
+            if (!await run.Services.GetRequiredService<IJobLedger>().IsPendingAsync(job, run.Tenant!.TenantId, ct))
+                continue;
+
+            logger.LogWarning(
+                "Pump-mode spans for tenant {TenantId} wait for {Job} to finish; checking again in {Recheck}",
+                run.Tenant.TenantId, job, PendingRecheck);
+            return JobOutcome.Resume(null, run.StartedAt + PendingRecheck);
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// One run of the rebuild of the window starting at <paramref name="startMinute"/>: the reset when

@@ -11,7 +11,6 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
-using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
 using Xunit.Abstractions;
@@ -152,11 +151,6 @@ public class RestoreCutTreatmentOverridesJobIntegrationTests(ApiIntegrationTestF
         spans["jogging"].End.Should().Be(Start.AddMinutes(90));
         spans["walk"].End.Should().Be(Start.AddHours(3).AddMinutes(45));
     }
-
-    [Fact]
-    public void The_job_is_registered_for_every_tenant() =>
-        Fixture.Services.GetServices<IScheduledJob>().Should().ContainSingle(j => j.Name == JobName)
-            .Which.Enrolment.Should().Be(JobEnrolment.PerTenant);
 
     private static Treatment Override(string id, DateTime at, double? minutes)
     {

@@ -30,7 +30,11 @@ public enum PumpModeLine
 /// </remarks>
 public static class PumpModeLines
 {
-    private const string Suspended = "suspended";
+    /// <summary>
+    /// The state of <see cref="PumpModeLine.Suspension"/> in lower case, which a query that cannot use
+    /// <see cref="On"/>, such as one in SQL, compares a state lowered to.
+    /// </summary>
+    public const string Suspended = "suspended";
 
     private static readonly Expression<Func<string?, bool>> OnSuspension =
         state => state != null && state.ToLower() == Suspended;

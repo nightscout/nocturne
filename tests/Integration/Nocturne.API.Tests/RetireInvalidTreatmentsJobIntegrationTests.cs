@@ -72,11 +72,6 @@ public class RetireInvalidTreatmentsJobIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public void The_job_the_migration_requests_is_registered() =>
-        Fixture.Services.GetServices<IScheduledJob>().Should().ContainSingle(j => j.Name == JobName)
-            .Which.Enrolment.Should().Be(JobEnrolment.OnRequest);
-
-    [Fact]
     public async Task A_second_run_deletes_nothing_more()
     {
         var invalid = NewId();
