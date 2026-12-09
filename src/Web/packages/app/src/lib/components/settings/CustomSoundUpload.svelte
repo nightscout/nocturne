@@ -166,7 +166,10 @@
     <Dialog
       bind:open={uploadDialogOpen}
       onOpenChange={(open) => {
-        if (open) uploadError = null;
+        if (!open) return;
+        uploadError = null;
+        selectedFile = null;
+        customName = "";
       }}
     >
       <DialogTrigger>

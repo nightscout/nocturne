@@ -184,6 +184,8 @@ let audioContext: AudioContext | null = null;
 let currentOscillator: OscillatorNode | null = null;
 let currentGainNode: GainNode | null = null;
 let stopRequested = false;
+// Names the playback that owns the shared stop, wake lock and vibration state.
+let playbackGeneration = 0;
 let wakeLock: WakeLockSentinel | null = null;
 let activeNotification: Notification | null = null;
 
@@ -438,6 +440,8 @@ export async function playAlarmSound(
   stopAlarmSound();
 
   stopRequested = false;
+  const playback = ++playbackGeneration;
+  const ended = () => stopRequested || playback !== playbackGeneration;
 
   // Request wake lock to prevent screen sleep during alarm
   if (options.preventSleep !== false) {
@@ -497,10 +501,10 @@ export async function playAlarmSound(
   }
 
     for (let loop = 0; loop < totalLoops; loop++) {
-      if (stopRequested) break;
+      if (ended()) break;
 
       for (const pattern of definition.patterns) {
-        if (stopRequested) break;
+        if (ended()) break;
         await playTone(ctx, gainNode, pattern, baseVolume);
       }
 
@@ -510,12 +514,14 @@ export async function playAlarmSound(
     }
   } finally {
     gainNode.disconnect();
-    currentGainNode = null;
-    stopRequested = false;
 
-    // Clean up native API resources
-    await releaseWakeLock();
-    stopVibration();
+    if (playback === playbackGeneration) {
+      currentGainNode = null;
+      stopRequested = false;
+
+      await releaseWakeLock();
+      stopVibration();
+    }
     // Note: We don't close notification here - let user dismiss it
   }
 }
@@ -916,7 +922,6 @@ async function validateAudioFile(dataUrl: string): Promise<void> {
 // ============================================================================
 
 let currentAudioElement: HTMLAudioElement | null = null;
-let customPlayback = 0;
 
 /**
  * Play a custom sound by its ID or data URL
@@ -929,7 +934,8 @@ export async function playCustomSound(
   stopAlarmSound();
 
   stopRequested = false;
-  const playback = ++customPlayback;
+  const playback = ++playbackGeneration;
+  const ended = () => stopRequested || playback !== playbackGeneration;
 
   // Get the data URL
   let dataUrl: string;
@@ -978,7 +984,7 @@ export async function playCustomSound(
     const volumeStep = (baseVolume - startVolume) / (ascendDuration / 100);
 
     const volumeInterval = setInterval(() => {
-      if (stopRequested || !currentAudioElement) {
+      if (ended() || !currentAudioElement) {
         clearInterval(volumeInterval);
         return;
       }
@@ -1002,7 +1008,7 @@ export async function playCustomSound(
 
       // Check periodically if stop was requested
       const checkStop = setInterval(() => {
-        if (stopRequested) {
+        if (ended()) {
           clearInterval(checkStop);
           resolve();
         }
@@ -1015,7 +1021,7 @@ export async function playCustomSound(
       currentAudioElement = null;
     }
 
-    if (playback === customPlayback) {
+    if (playback === playbackGeneration) {
       stopRequested = false;
 
       await releaseWakeLock();
