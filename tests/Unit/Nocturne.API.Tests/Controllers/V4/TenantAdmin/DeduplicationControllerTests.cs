@@ -23,8 +23,65 @@ public class DeduplicationControllerTests
 
         var result = await BuildController().StartDeduplicationJob();
 
-        result.Result.Should().BeOfType<ObjectResult>()
-            .Which.StatusCode.Should().Be(403);
+        var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(403);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Should().Match<ProblemDetails>(
+            p => p.Title == "Forbidden" && p.Detail == "history-limited");
+    }
+
+    [Fact]
+    public async Task GetCurrentJobStatus_Returns403WhenTheServiceRefusesAHistoryClampedCaller()
+    {
+        _deduplication
+            .Setup(s => s.GetCurrentRunStatusAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new UnauthorizedAccessException("history-limited"));
+
+        var result = await BuildController().GetCurrentJobStatus();
+
+        var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(403);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Should().Match<ProblemDetails>(
+            p => p.Title == "Forbidden" && p.Detail == "history-limited");
+    }
+
+    [Fact]
+    public async Task GetJobStatus_Returns403WhenTheServiceRefusesAHistoryClampedCaller()
+    {
+        _deduplication
+            .Setup(s => s.GetRunStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new UnauthorizedAccessException("history-limited"));
+
+        var result = await BuildController().GetJobStatus(Guid.CreateVersion7());
+
+        var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(403);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Should().Match<ProblemDetails>(
+            p => p.Title == "Forbidden" && p.Detail == "history-limited");
+    }
+
+    [Fact]
+    public async Task GetJobStatus_ReturnsTheRunWhenItIsTheTenantsLatest()
+    {
+        var status = new DeduplicationJobStatus { JobId = Guid.CreateVersion7(), State = DeduplicationJobState.Running };
+        _deduplication
+            .Setup(s => s.GetRunStatusAsync(status.JobId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(status);
+
+        var result = await BuildController().GetJobStatus(status.JobId);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(status);
+    }
+
+    [Fact]
+    public async Task GetJobStatus_Returns404WhenTheRunIsNotTheTenantsLatest()
+    {
+        _deduplication
+            .Setup(s => s.GetRunStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DeduplicationJobStatus?)null);
+
+        var result = await BuildController().GetJobStatus(Guid.CreateVersion7());
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(404);
     }
 
     [Fact]

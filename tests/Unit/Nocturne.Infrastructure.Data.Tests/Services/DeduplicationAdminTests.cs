@@ -74,6 +74,45 @@ public class DeduplicationAdminTests : IDisposable
     }
 
     [Fact]
+    public async Task BothStatusReadsRefuseAHistoryClampedCallerOfARunAnUnclampedCallerStarted()
+    {
+        var runId = await Admin().StartRunAsync();
+        var clamped = new CategoryReadContext();
+        clamped.ClampMemberHistory();
+        var admin = Admin(readContext: clamped);
+
+        var current = () => admin.GetCurrentRunStatusAsync();
+        var byId = () => admin.GetRunStatusAsync(runId);
+
+        await current.Should().ThrowAsync<UnauthorizedAccessException>().WithMessage("*history-limited*");
+        await byId.Should().ThrowAsync<UnauthorizedAccessException>().WithMessage("*history-limited*");
+    }
+
+    [Fact]
+    public async Task BothStatusReadsThrowWithoutTheCallersReadContext()
+    {
+        var admin = Admin(readContext: null);
+
+        var current = () => admin.GetCurrentRunStatusAsync();
+        var byId = () => admin.GetRunStatusAsync(Guid.CreateVersion7());
+
+        await current.Should().ThrowAsync<InvalidOperationException>().WithMessage("*read context*");
+        await byId.Should().ThrowAsync<InvalidOperationException>().WithMessage("*read context*");
+    }
+
+    [Fact]
+    public async Task BothStatusReadsThrowWithoutAResolvedTenant()
+    {
+        var admin = Admin(new SettableTenantAccessor(null));
+
+        var current = () => admin.GetCurrentRunStatusAsync();
+        var byId = () => admin.GetRunStatusAsync(Guid.CreateVersion7());
+
+        await current.Should().ThrowAsync<InvalidOperationException>().WithMessage("*without a resolved tenant*");
+        await byId.Should().ThrowAsync<InvalidOperationException>().WithMessage("*without a resolved tenant*");
+    }
+
+    [Fact]
     public async Task StartRunAsync_ReturnsTheRunStillPendingRatherThanASecondOne()
     {
         var admin = Admin();
