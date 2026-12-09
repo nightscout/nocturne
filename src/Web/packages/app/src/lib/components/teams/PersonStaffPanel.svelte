@@ -3,6 +3,7 @@
   it; a site's own decisions about a staff member are never named (TeamPersonStaffState).
 -->
 <script lang="ts">
+  import { untrack } from "svelte";
   import * as Sheet from "#lib/components/ui/sheet/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { getTeamPersonStaff } from "#lib/api/generated/teams.generated.remote.js";
@@ -24,6 +25,15 @@
   let { teamId, site }: Props = $props();
 
   const query = $derived(site.hasEnded ? null : getTeamPersonStaff({ teamId, tenantId: site.tenantId ?? "" }));
+
+  $effect(() => {
+    if (site.hasEnded) return;
+    void [teamId, site.tenantId];
+    untrack(() => {
+      if (query?.current !== undefined) void query.refresh().catch(() => {});
+    });
+  });
+
   const staff = $derived(query?.current?.staff ?? []);
   const sees = $derived(staff.filter((s) => s.state === PERSON_STAFF_SEES));
   const waits = $derived(staff.filter((s) => s.state === PERSON_STAFF_WAITS));
