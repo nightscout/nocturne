@@ -276,6 +276,29 @@ public class StatisticsServiceReportsTests
     }
 
     [Fact]
+    public void PunchCard_ADayCoveredExactlySeventyPercentIsNotLow()
+    {
+        var response = PunchCard(
+            Every(5, June1, 7), new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 1), now: June1.AddHours(10));
+
+        var day = response.Months.Single().Days.Single();
+        day.CoveragePercent.Should().Be(70);
+        day.IsLowCoverage.Should().BeFalse("the minimum is the least coverage that is enough");
+    }
+
+    [Fact]
+    public void PunchCard_ADayThatStartsNowHasNoCoverageYet()
+    {
+        var response = PunchCard(
+            Every(5, June1, 24), new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 2), now: June1.AddDays(1));
+
+        var days = response.Months.SelectMany(m => m.Days).OrderBy(d => d.Timestamp).ToList();
+        days[0].CoveragePercent.Should().Be(100);
+        days[1].CoveragePercent.Should().BeNull();
+        days[1].IsLowCoverage.Should().BeFalse();
+    }
+
+    [Fact]
     public void PunchCard_StopsWhenCancelled()
     {
         using var cts = new CancellationTokenSource();
