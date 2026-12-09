@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Configuration;
 
 namespace Nocturne.Core.Contracts.Treatments;
 
@@ -36,10 +37,12 @@ public interface IMealMatchingService
     /// <summary>
     /// Get suggested matches for pending food entries in a date range
     /// </summary>
+    /// <param name="settings">The tenant's matching settings, which decide what pairs: its window and tolerances.</param>
     /// <param name="from">Start of date range</param>
     /// <param name="to">End of date range</param>
+    /// <param name="ct">Cancellation token</param>
     /// <returns>List of suggested matches with scores</returns>
-    Task<IReadOnlyList<SuggestedMealMatchResult>> GetSuggestionsAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default);
+    Task<IReadOnlyList<SuggestedMealMatchResult>> GetSuggestionsAsync(MyFitnessPalMatchingSettings settings, DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default);
 }
 
 /// <summary>
