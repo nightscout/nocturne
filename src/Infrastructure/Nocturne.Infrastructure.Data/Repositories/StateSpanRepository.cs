@@ -409,49 +409,65 @@ public class StateSpanRepository : IStateSpanRepository
     /// <remarks>
     /// One recursive statement on PostgreSQL. Each link is found through the span that starts where the last
     /// one read starts and the pointer to it, both indexed equalities, where a link found by its end would
-    /// scan every span of the category per link. Its arrays are a batch's keys and ends, never as long as
-    /// the data, so it needs no <see cref="ArrayFilterPlans"/>. Elsewhere it reads every candidate and picks
-    /// them out by <see cref="KeyedOrEnding"/>.
+    /// scan every span of the category per link. The first suspension after each time is the first visible
+    /// span after it that is one, read in start order through <c>ix_state_spans_tenant_visible_start_id</c>.
+    /// Its arrays are a batch's keys, ends and times, never as long as the data, so it needs no
+    /// <see cref="ArrayFilterPlans"/>. Elsewhere it reads every candidate and picks them out by
+    /// <see cref="KeyedOrEnding"/>.
     /// </remarks>
     public async Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingAsync(
         StateSpanCategory category,
         IReadOnlyCollection<string> originalIds,
         IReadOnlyCollection<DateTime> endingAt,
+        IReadOnlyCollection<DateTime> firstSuspensionAfter,
         CancellationToken cancellationToken = default)
     {
-        if (originalIds.Count == 0 && endingAt.Count == 0)
+        if (originalIds.Count == 0 && endingAt.Count == 0 && firstSuspensionAfter.Count == 0)
             return [];
 
         DateTime? first = endingAt.Count == 0 ? null : endingAt.Min();
         DateTime? last = endingAt.Count == 0 ? null : endingAt.Max();
+        DateTime? from = endingAt.Concat(firstSuspensionAfter).Select(t => (DateTime?)t).Min();
         await using var db = await _contexts.CreateAsync(cancellationToken);
         if (!db.Database.IsNpgsql())
         {
             var candidates = await FoldRows(db, category)
-                .Where(s => (s.LegacyId != null && originalIds.Contains(s.LegacyId)) || s.StartTimestamp >= first)
+                .Where(s => (s.LegacyId != null && originalIds.Contains(s.LegacyId)) || s.StartTimestamp >= from)
                 .ToListAsync(cancellationToken);
             var superseders = await db.SupersedersAsync(candidates, cancellationToken);
-            return [.. KeyedOrEnding(candidates, superseders, originalIds, endingAt).Select(StateSpanMapper.ToDomainModel)];
+            return [.. KeyedOrEnding(candidates, superseders, originalIds, endingAt, firstSuspensionAfter)
+                .Select(StateSpanMapper.ToDomainModel)];
         }
 
         var keys = originalIds.Distinct().ToArray();
         var ends = endingAt.Distinct().ToArray();
+        var after = firstSuspensionAfter.Distinct().ToArray();
         var tenant = db.TenantId;
         var categoryName = category.ToString();
         var chain = db.StateSpans.FromSql($"""
             SELECT * FROM state_spans WHERE id IN (
-                WITH RECURSIVE chain AS (
+                WITH RECURSIVE seed AS (
                     SELECT s.id, s.start_timestamp FROM state_spans s
                     WHERE s.tenant_id = {tenant} AND s.category = {categoryName} AND s.deleted_at IS NULL
                       AND (s.original_id = ANY({keys})
                         OR (s.end_timestamp = ANY({ends})
                           AND s.start_timestamp >= {first}::timestamptz AND s.start_timestamp <= {last}::timestamptz))
                     UNION
+                    SELECT f.id, f.start_timestamp FROM unnest({after}::timestamptz[]) a(at)
+                    CROSS JOIN LATERAL (
+                        SELECT s.id, s.start_timestamp FROM state_spans s
+                        WHERE s.tenant_id = {tenant} AND s.deleted_at IS NULL AND NOT s.is_duplicate
+                          AND s.start_timestamp > a.at AND s.category = {categoryName} AND lower(s.state) = 'suspended'
+                        ORDER BY s.start_timestamp, s.id
+                        LIMIT 1) f),
+                chain AS (
+                    SELECT id, start_timestamp FROM seed
+                    UNION
                     SELECT s.id, s.start_timestamp FROM chain c
                     JOIN state_spans x ON x.tenant_id = {tenant} AND x.start_timestamp = c.start_timestamp
                     JOIN state_spans s ON s.tenant_id = {tenant} AND s.superseded_by_id = x.id AND s.end_timestamp = c.start_timestamp
                     WHERE s.category = {categoryName} AND s.deleted_at IS NULL
-                      AND s.start_timestamp >= {first}::timestamptz)
+                      AND s.start_timestamp >= {from}::timestamptz)
                 SELECT id FROM chain)
             """);
         var rows = await FoldRows(db, category, chain).ToListAsync(cancellationToken);
@@ -473,28 +489,37 @@ public class StateSpanRepository : IStateSpanRepository
 
     /// <summary>
     /// The spans of <paramref name="spans"/> that <see cref="GetStateSpansKeyedOrEndingAsync"/> reads, from
-    /// the live spans of its category: the keyed and ending ones, and in turn each one the store ended
-    /// where one of those starts (<see cref="StateSpanSupersessionExtensions.SupersededEnd(StateSpanEntity, IReadOnlyDictionary{Guid, StateSpanEntity})"/>).
+    /// the live spans of its category: the keyed and ending ones, the first suspension after each time asked
+    /// that is not duplicate-flagged, and in turn each one the store ended where one of those starts
+    /// (<see cref="StateSpanSupersessionExtensions.SupersededEnd(StateSpanEntity, IReadOnlyDictionary{Guid, StateSpanEntity})"/>).
     /// </summary>
     /// <param name="spans">The live spans of the category.</param>
     /// <param name="superseders">The spans those name, deleted or not, by id.</param>
     /// <param name="originalIds">The keys asked.</param>
     /// <param name="endingAt">The ends asked.</param>
+    /// <param name="firstSuspensionAfter">The times after each of which the first suspension is asked.</param>
     internal static List<StateSpanEntity> KeyedOrEnding(
         IReadOnlyCollection<StateSpanEntity> spans, IReadOnlyDictionary<Guid, StateSpanEntity> superseders,
-        IReadOnlyCollection<string> originalIds, IReadOnlyCollection<DateTime> endingAt)
+        IReadOnlyCollection<string> originalIds, IReadOnlyCollection<DateTime> endingAt,
+        IReadOnlyCollection<DateTime> firstSuspensionAfter)
     {
         DateTime? first = endingAt.Count == 0 ? null : endingAt.Min();
         DateTime? last = endingAt.Count == 0 ? null : endingAt.Max();
+        DateTime? from = endingAt.Concat(firstSuspensionAfter).Select(t => (DateTime?)t).Min();
+        var suspensions = spans.Where(s => !s.IsDuplicate && PumpModeLines.IsSuspension(s.State))
+            .OrderBy(s => s.StartTimestamp).ThenBy(s => s.Id)
+            .ToList();
         var read = spans
             .Where(s => (s.LegacyId is { } key && originalIds.Contains(key))
                 || (s.EndTimestamp is { } end && endingAt.Contains(end) && s.StartTimestamp >= first && s.StartTimestamp <= last))
+            .Concat(firstSuspensionAfter.Select(at => suspensions.FirstOrDefault(s => s.StartTimestamp > at)).OfType<StateSpanEntity>())
+            .Distinct()
             .ToList();
         for (var i = 0; i < read.Count; i++)
         {
             var start = read[i].StartTimestamp;
             read.AddRange(spans.Where(s => StateSpanSupersessionExtensions.SupersededEnd(s, superseders) == start
-                && s.StartTimestamp >= first && !read.Contains(s)));
+                && s.StartTimestamp >= from && !read.Contains(s)));
         }
 
         return read;

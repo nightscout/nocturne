@@ -157,8 +157,9 @@ public class StateSpanService : IStateSpanService
         StateSpanCategory category,
         IReadOnlyCollection<string> originalIds,
         IReadOnlyCollection<DateTime> endingAt,
+        IReadOnlyCollection<DateTime> firstSuspensionAfter,
         CancellationToken cancellationToken = default)
-        => _repository.GetStateSpansKeyedOrEndingAsync(category, originalIds, endingAt, cancellationToken);
+        => _repository.GetStateSpansKeyedOrEndingAsync(category, originalIds, endingAt, firstSuspensionAfter, cancellationToken);
 
     /// <inheritdoc />
     public async Task<bool> DeleteStateSpanAsync(

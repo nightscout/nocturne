@@ -133,14 +133,18 @@ public interface IStateSpanRepository
 
     /// <summary>
     /// The live spans of <paramref name="category"/> stored under any of <paramref name="originalIds"/>, or
-    /// ending at any of <paramref name="endingAt"/> and starting no earlier than the first of them, and in turn
-    /// each one the store ended where a span read starts (it ends at the start of the span it names) that starts no
-    /// earlier than that first end, in one query. The spans a fold reads, so duplicate-flagged spans are included.
+    /// ending at any of <paramref name="endingAt"/> and starting no earlier than the first of them, or the first
+    /// suspension (<see cref="PumpModeLines"/>), open or ended, that starts after each of
+    /// <paramref name="firstSuspensionAfter"/>, and in turn each one the store ended where a span read starts (it
+    /// ends at the start of the span it names) that starts no earlier than the first of those ends and times, in
+    /// one query. The spans a fold reads, so duplicate-flagged spans are included, except as the first suspension
+    /// after a time: a duplicate starts within the dedup window of the visible span it copies, found in its place.
     /// </summary>
     Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingAsync(
         StateSpanCategory category,
         IReadOnlyCollection<string> originalIds,
         IReadOnlyCollection<DateTime> endingAt,
+        IReadOnlyCollection<DateTime> firstSuspensionAfter,
         CancellationToken cancellationToken = default);
 
     /// <returns>The updated <see cref="StateSpan"/>, or <c>null</c> if not found.</returns>
