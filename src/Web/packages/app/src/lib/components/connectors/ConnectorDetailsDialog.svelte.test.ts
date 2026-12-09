@@ -442,19 +442,28 @@ describe("ConnectorDetailsDialog", () => {
   });
 
   describe("a paused write-back", () => {
-    function renderPaused(writeBackPause: ConnectorWriteBackPause | undefined) {
+    function renderPaused(
+      writeBackPause: ConnectorWriteBackPause | undefined,
+      health: { state: string; isHealthy: boolean } = {
+        state: "Running",
+        isHealthy: true,
+      }
+    ) {
       render(ConnectorDetailsDialog, {
         props: {
           open: true,
           selectedConnector: {
             id: "nightscout",
             name: "Nightscout",
-            status: "Running",
-            state: "Running",
-            isHealthy: true,
+            status: health.state,
+            state: health.state,
+            isHealthy: health.isHealthy,
             writeBackPause,
           },
-          selectedConnectorCapabilities: { supportsManualSync: true, supportsHistoricalSync: true },
+          selectedConnectorCapabilities: {
+            supportsManualSync: true,
+            supportsHistoricalSync: true,
+          },
         },
       });
     }
@@ -467,17 +476,33 @@ describe("ConnectorDetailsDialog", () => {
         .toBeVisible();
       await expect
         .element(
-          page.getByText("because no API secret is set", { exact: false }),
+          page.getByText("because no API secret is set", { exact: false })
         )
         .toBeVisible();
       await expect
         .element(
           page.getByText("Reading from the source still works.", {
             exact: false,
-          }),
+          })
         )
         .toBeVisible();
       await expect.element(page.getByText("Healthy")).toBeVisible();
+    });
+
+    it("does not say reading works when the connector is in error", async () => {
+      renderPaused(ConnectorWriteBackPause.NeedsApiSecret, {
+        state: "Error",
+        isHealthy: false,
+      });
+
+      await expect
+        .element(page.getByText("Write-back is paused", { exact: true }))
+        .toBeVisible();
+      expect(
+        page
+          .getByText("Reading from the source still works.", { exact: false })
+          .elements()
+      ).toHaveLength(0);
     });
 
     it("says a wrong secret was refused", async () => {
@@ -487,21 +512,22 @@ describe("ConnectorDetailsDialog", () => {
         .element(
           page.getByText("The source refused the API secret.", {
             exact: false,
-          }),
+          })
         )
         .toBeVisible();
       expect(
         page
           .getByText("because no API secret is set", { exact: false })
-          .elements(),
+          .elements()
       ).toHaveLength(0);
     });
 
     it("says nothing when write-back is not paused", async () => {
       renderPaused(undefined);
 
+      await expect.element(page.getByText("Healthy")).toBeVisible();
       expect(
-        page.getByText("Write-back is paused", { exact: true }).elements(),
+        page.getByText("Write-back is paused", { exact: true }).elements()
       ).toHaveLength(0);
     });
   });

@@ -10,6 +10,7 @@ using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -63,7 +64,8 @@ public class NightscoutWriteBackSinkTests
         return new NightscoutEntryWriteBackSink(
             httpClient,
             loader ?? CreateLoader(_config).Object,
-            Breaker, Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(),
+            Breaker,
+            Mock.Of<ITenantAccessor>(),
             NullLogger<NightscoutEntryWriteBackSink>.Instance);
     }
 
@@ -576,7 +578,8 @@ public class NightscoutWriteBackSinkTests
         var sut = new NightscoutDeviceStatusWriteBackSink(
             new HttpClient(handler),
             CreateLoader(_config).Object,
-            Breaker, Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(),
+            Breaker,
+            Mock.Of<ITenantAccessor>(),
             NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance);
 
         await sut.OnCreatedAsync(new[] { new DeviceStatus { Id = id, Device = "loop" } });
@@ -593,7 +596,7 @@ public class NightscoutWriteBackSinkTests
         new HttpClient(handler),
         CreateLoader(_config).Object,
         Breaker,
-        Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(),
+        Mock.Of<ITenantAccessor>(),
         Mock.Of<IWriteBackSentRecords>(),
         NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
@@ -913,7 +916,7 @@ public class NightscoutWriteBackSinkTests
 
         handler.Methods.Should().ContainSingle().Which.Should().Be(HttpMethod.Get);
         Breaker.IsOpen.Should().BeFalse();
-        Breaker.IsPaused(Guid.Empty).Should().BeTrue();
+        Breaker.IsPaused(Guid.Empty, NightscoutCircuitBreaker.Fingerprint(_config.ApiSecret)).Should().BeTrue();
     }
 
     [Fact]
@@ -952,7 +955,8 @@ public class NightscoutWriteBackSinkTests
         var sut = new NightscoutDeviceStatusWriteBackSink(
             new HttpClient(handler),
             CreateLoader(_config).Object,
-            Breaker, Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(),
+            Breaker,
+            Mock.Of<ITenantAccessor>(),
             NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance);
 
         await sut.OnCreatedAsync(new[]
@@ -987,7 +991,7 @@ public class NightscoutWriteBackSinkTests
                         ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
                         : null,
         };
-        var sut = new AfterWrittenRecordingSink(new HttpClient(handler), CreateLoader(_config).Object, Breaker, Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>());
+        var sut = new AfterWrittenRecordingSink(new HttpClient(handler), CreateLoader(_config).Object, Breaker, Mock.Of<ITenantAccessor>());
 
         await sut.OnCreatedAsync(new[]
         {
@@ -1026,7 +1030,8 @@ public class NightscoutWriteBackSinkTests
         var sut = new NightscoutDeviceStatusWriteBackSink(
             new HttpClient(handler),
             CreateLoader(_config).Object,
-            Breaker, Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(),
+            Breaker,
+            Mock.Of<ITenantAccessor>(),
             NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance);
 
         await sut.OnCreatedAsync(new[] { new DeviceStatus { Id = "a", Device = "loop" }, new DeviceStatus { Id = "b", Device = "loop" } });

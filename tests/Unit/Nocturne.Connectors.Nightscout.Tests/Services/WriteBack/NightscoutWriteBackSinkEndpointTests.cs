@@ -10,6 +10,7 @@ using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Xunit;
@@ -54,22 +55,22 @@ public class NightscoutWriteBackSinkEndpointTests
         => new(handler) { BaseAddress = new Uri(_config.Url) };
 
     private NightscoutEntryWriteBackSink EntrySink(RecordingHttpMessageHandler h, NightscoutConnectorConfiguration? c = null)
-        => new(Client(h), LoaderFor(c ?? _config), _breaker, Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(), NullLogger<NightscoutEntryWriteBackSink>.Instance);
+        => new(Client(h), LoaderFor(c ?? _config), _breaker, Mock.Of<ITenantAccessor>(), NullLogger<NightscoutEntryWriteBackSink>.Instance);
 
     private NightscoutTreatmentWriteBackSink TreatmentSink(RecordingHttpMessageHandler h)
-        => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(), Mock.Of<IWriteBackSentRecords>(), NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
+        => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentRecords>(), NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
     private NightscoutDeviceStatusWriteBackSink DeviceStatusSink(RecordingHttpMessageHandler h)
-        => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(), NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance);
+        => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<ITenantAccessor>(), NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance);
 
     private NightscoutProfileWriteBackSink ProfileSink(RecordingHttpMessageHandler h)
-        => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(), NullLogger<NightscoutProfileWriteBackSink>.Instance);
+        => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<ITenantAccessor>(), NullLogger<NightscoutProfileWriteBackSink>.Instance);
 
     private NightscoutFoodWriteBackSink FoodSink(RecordingHttpMessageHandler h)
-        => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(), NullLogger<NightscoutFoodWriteBackSink>.Instance);
+        => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<ITenantAccessor>(), NullLogger<NightscoutFoodWriteBackSink>.Instance);
 
     private NightscoutActivityWriteBackSink ActivitySink(RecordingHttpMessageHandler h)
-        => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(), NullLogger<NightscoutActivityWriteBackSink>.Instance);
+        => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<ITenantAccessor>(), NullLogger<NightscoutActivityWriteBackSink>.Instance);
 
     /// <summary>
     /// A tenant may store a bare host, and one whose name opens with the scheme's letters must
@@ -163,7 +164,7 @@ public class NightscoutWriteBackSinkEndpointTests
             InnerHandler = handler,
         };
         var sink = new NightscoutEntryWriteBackSink(
-            new HttpClient(guard), LoaderFor(config), _breaker, Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(), NullLogger<NightscoutEntryWriteBackSink>.Instance);
+            new HttpClient(guard), LoaderFor(config), _breaker, Mock.Of<ITenantAccessor>(), NullLogger<NightscoutEntryWriteBackSink>.Instance);
 
         await sink.OnCreatedAsync(new Entry { Id = "1", Sgv = 120, DataSource = "nocturne" });
 

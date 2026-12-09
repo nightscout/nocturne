@@ -127,6 +127,9 @@ public class ConnectorStatusInfo
 
     public bool HasSecrets { get; set; }
 
+    /// <summary>The names of the secrets that hold a stored value; never the values.</summary>
+    public IReadOnlyList<string> StoredSecrets { get; set; } = [];
+
     public DateTimeOffset? LastModified { get; set; }
 }
 

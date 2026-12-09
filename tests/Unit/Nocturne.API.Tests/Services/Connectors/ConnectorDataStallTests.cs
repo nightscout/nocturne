@@ -8,6 +8,7 @@ using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Services;
 using Xunit;
@@ -220,7 +221,9 @@ public class ConnectorDataStallTests
             new ConfigurationBuilder().Build(),
             dataSources.Object,
             connectorConfig.Object,
-            [], Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(), NullLogger<ConnectorHealthService>.Instance,
+            [],
+            Mock.Of<ITenantAccessor>(),
+            NullLogger<ConnectorHealthService>.Instance,
             new FakeTimeProvider(new DateTimeOffset(Now)));
 
         var statuses = await service.GetConnectorStatusesAsync();

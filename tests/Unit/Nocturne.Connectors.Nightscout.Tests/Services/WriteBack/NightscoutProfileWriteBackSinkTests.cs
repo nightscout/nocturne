@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Xunit;
 
@@ -35,7 +36,8 @@ public class NightscoutProfileWriteBackSinkTests
         return new NightscoutProfileWriteBackSink(
             new HttpClient(handler) { BaseAddress = new Uri(_config.Url) },
             loader.Object,
-            new NightscoutCircuitBreaker(new FakeTimeProvider(DateTimeOffset.Parse("2026-01-01T00:00:00Z", CultureInfo.InvariantCulture))), Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(),
+            new NightscoutCircuitBreaker(new FakeTimeProvider(DateTimeOffset.Parse("2026-01-01T00:00:00Z", CultureInfo.InvariantCulture))),
+            Mock.Of<ITenantAccessor>(),
             NullLogger<NightscoutProfileWriteBackSink>.Instance);
     }
 

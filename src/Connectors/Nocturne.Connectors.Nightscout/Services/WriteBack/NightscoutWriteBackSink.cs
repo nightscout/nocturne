@@ -141,7 +141,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     protected async Task<string?> ExchangeAsync(
         NightscoutConnectorConfiguration config, HttpMethod method, string pathAndQuery, CancellationToken ct)
     {
-        if (_circuitBreaker.IsPaused(_tenant.TenantId))
+        if (IsPausedFor(config))
             return null;
 
         try
@@ -173,17 +173,20 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         return null;
     }
 
+    private bool IsPausedFor(NightscoutConnectorConfiguration config) =>
+        _circuitBreaker.IsPaused(_tenant.TenantId, NightscoutCircuitBreaker.Fingerprint(config.ApiSecret));
+
     /// <summary>
-    /// Stops write-back for the tenant until its configuration is saved: the upstream refused the
-    /// credential, and sending the next write with the same one would be refused as well. The refusal
-    /// is not a failure of the upstream, so the circuit breaker does not count it.
+    /// Stops write-back for the tenant while it holds the secret the upstream refused: sending the next
+    /// write with the same one would be refused as well. The refusal is not a failure of the upstream,
+    /// so the circuit breaker does not count it.
     /// </summary>
     private void PauseForRefusedCredential(NightscoutConnectorConfiguration config, HttpMethod method)
     {
         var reason = NightscoutConnectorService.ApiSecretHeaderValue(config.ApiSecret) is null
             ? ConnectorWriteBackPause.NeedsApiSecret
             : ConnectorWriteBackPause.ApiSecretRefused;
-        _circuitBreaker.Pause(_tenant.TenantId, reason);
+        _circuitBreaker.Pause(_tenant.TenantId, reason, NightscoutCircuitBreaker.Fingerprint(config.ApiSecret));
         _logger.LogWarning(
             "Nightscout refused {Method} {Endpoint} with 401; write-back is paused ({Reason})",
             method, Endpoint, reason);
@@ -215,7 +218,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         if (!config.WriteBackEnabled)
             return null;
 
-        if (_circuitBreaker.IsPaused(_tenant.TenantId))
+        if (IsPausedFor(config))
         {
             _logger.LogDebug("Nightscout write-back is paused, skipping {Endpoint}", Endpoint);
             return null;
@@ -346,7 +349,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         JsonSerializerOptions? options,
         CancellationToken ct)
     {
-        if (_circuitBreaker.IsPaused(_tenant.TenantId))
+        if (IsPausedFor(config))
             return null;
 
         try

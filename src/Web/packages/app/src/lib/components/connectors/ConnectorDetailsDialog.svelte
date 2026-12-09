@@ -308,9 +308,12 @@
               {:else}
                 The source refused the API secret.
               {/if}
-              Reading from the source still works. Nocturne does not send the records
-              it saves while write-back is paused. Save the connector settings with
-              the correct API secret to start write-back again.
+              {#if selectedConnector.isHealthy}
+                Reading from the source still works.
+              {/if}
+              Nocturne does not send the records it saves while write-back is paused.
+              Save the connector settings with the correct API secret to start write-back
+              again.
             </p>
           </div>
         {/if}

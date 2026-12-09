@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Configuration;
 
@@ -9,8 +10,9 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// Shared circuit breaker for all Nightscout write-back sinks.
 /// Opens after consecutive failures and stays open for a recovery period
 /// to avoid hammering an unavailable Nightscout instance. It also holds the tenants whose write-back
-/// the upstream refused with a 401: a refusal that waiting cannot clear, so those stay paused until
-/// the tenant saves the connector's configuration.
+/// the upstream refused with a 401: a refusal that waiting cannot clear. A pause holds only for the
+/// secret that was refused, so a changed secret writes at once, and a save of the connector's
+/// configuration ends it.
 /// Registered as singleton — all fields must be thread-safe.
 /// </summary>
 /// <param name="timeProvider">
@@ -22,7 +24,7 @@ public class NightscoutCircuitBreaker(TimeProvider? timeProvider = null) : IConn
     private const string ConnectorId = "nightscout";
 
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
-    private readonly ConcurrentDictionary<Guid, ConnectorWriteBackPause> _paused = new();
+    private readonly ConcurrentDictionary<Guid, Refusal> _paused = new();
     private long _consecutiveFailures;
     private long _openedAtTicks;
     private const int FailureThreshold = 5;
@@ -44,14 +46,26 @@ public class NightscoutCircuitBreaker(TimeProvider? timeProvider = null) : IConn
         Interlocked.Increment(ref _consecutiveFailures);
     }
 
-    public void Pause(Guid tenantId, ConnectorWriteBackPause reason) => _paused[tenantId] = reason;
+    private readonly record struct Refusal(ConnectorWriteBackPause Reason, string Fingerprint);
 
-    public bool IsPaused(Guid tenantId) => _paused.ContainsKey(tenantId);
+    /// <summary>
+    /// Names the secret a refusal is held against without keeping it: the <c>api-secret</c> header value
+    /// is itself the credential Nightscout accepts, so only a hash of it is stored. A blank secret is "".
+    /// </summary>
+    public static string Fingerprint(string? apiSecret) =>
+        NightscoutConnectorService.ApiSecretHeaderValue(apiSecret) is { } header ? HashUtils.Sha256Hex(header) : "";
+
+    public void Pause(Guid tenantId, ConnectorWriteBackPause reason, string fingerprint) =>
+        _paused[tenantId] = new Refusal(reason, fingerprint);
+
+    /// <returns>Whether the tenant's write-back is paused for the secret with <paramref name="fingerprint"/>.</returns>
+    public bool IsPaused(Guid tenantId, string fingerprint) =>
+        _paused.TryGetValue(tenantId, out var pause) && pause.Fingerprint == fingerprint;
 
     /// <inheritdoc />
     public ConnectorWriteBackPause? Get(string connectorName, Guid tenantId) =>
-        ConnectorNames.Canonical(connectorName) == ConnectorId && _paused.TryGetValue(tenantId, out var reason)
-            ? reason
+        ConnectorNames.Canonical(connectorName) == ConnectorId && _paused.TryGetValue(tenantId, out var pause)
+            ? pause.Reason
             : null;
 
     /// <inheritdoc />

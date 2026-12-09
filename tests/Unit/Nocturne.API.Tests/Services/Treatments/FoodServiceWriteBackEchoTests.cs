@@ -8,6 +8,7 @@ using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Legacy;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Interceptors;
@@ -53,7 +54,8 @@ public class FoodServiceWriteBackEchoTests : IDisposable
         var sink = new NightscoutFoodWriteBackSink(
             new HttpClient(_upstream),
             loader.Object,
-            new NightscoutCircuitBreaker(new FakeTimeProvider()), Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(),
+            new NightscoutCircuitBreaker(new FakeTimeProvider()),
+            Mock.Of<ITenantAccessor>(),
             NullLogger<NightscoutFoodWriteBackSink>.Instance);
 
         _service = new FoodService(

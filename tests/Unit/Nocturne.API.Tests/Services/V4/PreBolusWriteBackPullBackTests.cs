@@ -11,6 +11,7 @@ using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
@@ -139,7 +140,8 @@ public class PreBolusWriteBackPullBackTests : IDisposable
         var sink = new NightscoutTreatmentWriteBackSink(
             new HttpClient(_upstream),
             loader.Object,
-            new NightscoutCircuitBreaker(new FakeTimeProvider()), Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(),
+            new NightscoutCircuitBreaker(new FakeTimeProvider()),
+            Mock.Of<ITenantAccessor>(),
             Mock.Of<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 

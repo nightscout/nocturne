@@ -52,6 +52,8 @@
     effectiveConfig?: Record<string, unknown> | null;
     /** Whether secrets are configured (from API) */
     hasSecrets?: boolean;
+    /** The names of the secrets that hold a stored value (from API) */
+    storedSecrets?: readonly string[];
     /** Whether to show the .env variable name hints. False for non-platform-admin users. */
     showEnvVarHints?: boolean;
     /** Names the save, for a form whose save also starts something. The save is then the form's one large action. */
@@ -89,6 +91,7 @@
     secrets = $bindable({}),
     effectiveConfig = null,
     hasSecrets = false,
+    storedSecrets = [],
     showEnvVarHints = true,
     saveLabel,
     lockedKeys = [],
@@ -366,6 +369,26 @@
     return propSchema.enum?.find((option) => String(option) === selected) ?? selected;
   }
 
+  /**
+   * Whether a property that is on needs a secret that is neither stored nor
+   * typed.
+   */
+  function lacksNeededSecret(
+    propName: string,
+    propSchema: JsonSchemaProperty
+  ): boolean {
+    const needed = propSchema["x-needsSecret"];
+    return (
+      needed !== undefined &&
+      needed in schema.properties &&
+      Boolean(getPropertyValue(propName)) &&
+      !getSecretValue(needed) &&
+      !storedSecrets.some(
+        (stored) => stored.toLowerCase() === needed.toLowerCase()
+      )
+    );
+  }
+
   function getSecretValue(propName: string): string {
     return secrets[propName] ?? "";
   }
@@ -596,13 +619,13 @@
             </p>
           {/if}
           {@render envVarHint(propSchema["x-envVar"])}
-          {#if meta.needsSecret && schema.properties[meta.needsSecret] && getPropertyValue(propName) && !getSecretValue(meta.needsSecret) && !hasSecrets}
+          {#if lacksNeededSecret(propName, propSchema)}
             <p
               class="text-sm text-warning"
               data-testid="needs-secret-{propName}"
             >
               Write-back needs an API secret. Enter one in the {getPropertyMeta(
-                meta.needsSecret
+                propSchema["x-needsSecret"] ?? ""
               ).label} field.
             </p>
           {/if}

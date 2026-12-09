@@ -14,6 +14,7 @@ using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -110,7 +111,8 @@ public class ConnectorAddressReadersTests : IDisposable
         var sink = new NightscoutEntryWriteBackSink(
             new HttpClient(handler) { BaseAddress = new Uri("https://mine.example/") },
             Loader(),
-            new NightscoutCircuitBreaker(), Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(),
+            new NightscoutCircuitBreaker(),
+            Mock.Of<ITenantAccessor>(),
             NullLogger<NightscoutEntryWriteBackSink>.Instance);
 
         await sink.OnCreatedAsync(new Entry { Id = "1", Sgv = 120, DataSource = "nocturne" });
