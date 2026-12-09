@@ -27,7 +27,7 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 internal static class StateSpanSupersessionExtensions
 {
     /// <summary>What a span was written with.</summary>
-    internal readonly record struct WrittenEnd(DateTime? End, Guid? SupersededById, DateTime UpdatedAt);
+    internal readonly record struct WrittenEnd(DateTime? End, Guid? SupersededById, DateTime StampedAt);
 
     /// <summary>Why the spans <see cref="ReopenSupersededAsync"/> releases from no longer end them.</summary>
     public enum ReleaseCause
@@ -147,7 +147,7 @@ internal static class StateSpanSupersessionExtensions
                         s =>
                         {
                             set(s);
-                            s.SetProperty(e => e.UpdatedAt, touchedAt);
+                            s.SetProperty(e => e.UpdatedAt, touchedAt).SetProperty(e => e.SysUpdatedAt, touchedAt);
                         },
                         token);
                 }
@@ -580,7 +580,8 @@ internal static class StateSpanSupersessionExtensions
     {
         Set(entry.Property(e => e.EndTimestamp), written.End);
         Set(entry.Property(e => e.SupersededById), written.SupersededById);
-        Set(entry.Property(e => e.UpdatedAt), written.UpdatedAt);
+        Set(entry.Property(e => e.UpdatedAt), written.StampedAt);
+        Set(entry.Property(e => e.SysUpdatedAt), written.StampedAt);
 
         static void Set<T>(PropertyEntry<StateSpanEntity, T> property, T value)
         {
@@ -648,7 +649,8 @@ internal static class StateSpanSupersessionExtensions
             s => s
                 .SetProperty(e => e.EndTimestamp, e => ends[Array.IndexOf(ids, e.Id)])
                 .SetProperty(e => e.SupersededById, e => pointers[Array.IndexOf(ids, e.Id)])
-                .SetProperty(e => e.UpdatedAt, touchedAt),
+                .SetProperty(e => e.UpdatedAt, touchedAt)
+                .SetProperty(e => e.SysUpdatedAt, touchedAt),
             ct);
         return moves.ToDictionary(m => m.Id, m => new WrittenEnd(m.Target.Item1, m.Target.Item2, touchedAt));
     }

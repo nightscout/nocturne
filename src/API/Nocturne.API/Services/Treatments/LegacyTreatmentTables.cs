@@ -434,8 +434,8 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
 
 /// <summary>
 /// The <see cref="StateSpan"/>s of one category that <see cref="TreatmentDecomposer"/> wrote from a
-/// legacy treatment, read back as that treatment. Their <see cref="StateSpanEntity.UpdatedAt"/> is the
-/// modification stamp a history read pages on.
+/// legacy treatment, read back as that treatment. Their <see cref="StateSpanEntity.SysUpdatedAt"/> is the
+/// modification stamp a history read pages on; <see cref="StateSpanEntity.UpdatedAt"/> is the edit time a person sees.
 /// </summary>
 internal sealed class LegacyStateSpanTable(
     StateSpanCategory category,
@@ -486,7 +486,7 @@ internal sealed class LegacyStateSpanTable(
         Rows(context).InWindow(s => s.StartTimestamp, from, to);
 
     internal FetchedRecord Fetched(StateSpanEntity span) =>
-        new(this, span, span.Id, span.CreatedAt, span.UpdatedAt, span.DeletedAt is not null);
+        new(this, span, span.Id, span.CreatedAt, span.SysUpdatedAt, span.DeletedAt is not null);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<FetchedRecord>> InRangeAsync(
@@ -544,7 +544,7 @@ internal sealed class LegacyStateSpanTable(
         var spans = await HistoryPage.GetAsync(
             context,
             Served(context.StateSpans.IncludingDeleted().AsNoTracking()).ExcludeDuplicatesKeepingDeleted(),
-            s => s.UpdatedAt, s => s.Id, cursorMills, limit, logger, RecordType, ct);
+            s => s.SysUpdatedAt, s => s.Id, cursorMills, limit, logger, RecordType, ct);
 
         return spans.Select(Fetched).ToList();
     }

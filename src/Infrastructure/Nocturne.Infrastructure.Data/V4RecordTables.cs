@@ -87,7 +87,7 @@ internal static class V4RecordTables
             .WithDeduplication(table => new DeduplicatedTable<StateSpanEntity>(
                 RecordType.StateSpan, table, s => s.CreatedAt, MatchCriteriaMapper.From,
                 s => new SpanEnd(s.SupersededById, s.EndTimestamp),
-                DuplicateGroupPrimaries.ById, touch: null,
+                DuplicateGroupPrimaries.ById, DuplicateGroupPrimaries.Touch,
                 s => new StreamRow { Id = s.Id, DataSource = null, Device = s.Source, At = s.StartTimestamp })),
         TimeSeries<ProfileActivationEntity>(SourceDataTypes.StateSpans, typeof(ProfileActivation), V4RecordKind.StateSpan, db => db.ProfileActivations, discovered: false),
         TimeSeries<HeartRateEntity>(SourceDataTypes.HeartRate, typeof(HeartRate), V4RecordKind.Activity, db => db.HeartRates),
