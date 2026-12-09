@@ -231,6 +231,7 @@ public partial class TenantOverviewReviewTests
 
         harness.MostAtOnce.Should().BeInRange(2, 8, "people are read several at a time, and never more than eight");
         review.People.Should().HaveCount(Crowd);
+        review.People.Select(p => p.TenantId).Should().Equal(people, "people keep the order they were given though their reads finish out of order");
         var byMean = review.People.OrderBy(p => meanOf[p.TenantId]).ToList();
         byMean.Select(p => p.Statistics!.Gmi).Should().BeInAscendingOrder().And.OnlyHaveUniqueItems(
             "each person's figures come from their own readings");
@@ -489,6 +490,28 @@ public partial class TenantOverviewReviewTests
         sparseStatistics.CgmActivePercent.Should().BeLessThan(TenantReviewThresholds.ConsensusSufficientWear);
         sparseStatistics.LowWear.Should().BeTrue();
         review.People.Single(p => p.TenantId == worn).Statistics!.LowWear.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_period_worn_exactly_to_the_consensus_mark_is_not_low_wear()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var tenantId = SeedMembership(options, subjectId, "at-the-mark", ReportReader);
+        var harness = new Harness(options);
+        var wornMinutes = (int)(14 * 24 * 60 * TenantReviewThresholds.ConsensusSufficientWear / 100);
+        harness.Series[tenantId] = (from, to) => to == Now
+            ? Enumerable.Range(0, wornMinutes)
+                .Select(minute => new SensorGlucose { Mgdl = 120, Timestamp = from.AddMinutes(minute) })
+                .ToList()
+            : [];
+
+        var review = await harness.Service.GetReviewAsync(
+            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+
+        var statistics = review.People.Single().Statistics!;
+        statistics.CgmActivePercent.Should().Be(TenantReviewThresholds.ConsensusSufficientWear);
+        statistics.LowWear.Should().BeFalse();
     }
 
     [Theory]

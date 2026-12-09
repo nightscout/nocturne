@@ -9,8 +9,10 @@ namespace Nocturne.API.Services.Analytics;
 
 /// <summary>
 /// The glucose figures a person's review states, as <see cref="RangeAnalyticsReader.ReadAsync"/> and
-/// <see cref="PeriodComparisonCalculator"/> give them for the same readings: each is null where the period has no
-/// readings.
+/// <see cref="PeriodComparisonCalculator"/> give them for the same readings: each figure is null where the period has no
+/// readings. <see cref="TimeInRange"/> holds the bands unrounded; <see cref="Gmi"/>, <see cref="CoefficientOfVariation"/>,
+/// <see cref="Gri"/>, <see cref="CgmActivePercent"/>, <see cref="PreviousTimeInRange"/> and <see cref="TimeInRangeChange"/>
+/// are rounded to the place <see cref="PeriodComparisonCalculator"/> states them at.
 /// </summary>
 /// <param name="Population">The target group the figures are measured against.</param>
 /// <param name="TimeInRange">The period's time in each band.</param>
