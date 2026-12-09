@@ -14,7 +14,6 @@ import SocketIOServer, {
 } from './socketio-server.js';
 import { signHandshakeTicket, signOverviewTicket, type RealtimeGrant } from './handshake-ticket.js';
 import MessageTranslator from './message-translator.js';
-import { LEGACY_DELTA_WINDOW_MS } from './legacy-delta.js';
 import { socketDisconnected, socketEvent } from '../test-stubs/socket-events.js';
 
 const SECRET = 'test-instance-key-0123456789';
@@ -596,18 +595,29 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     const authorized: unknown = await client.emitWithAck('authorize', { client: 'LoopFollow', history: 1, ...authorize });
     events.push('ack');
     received = updates;
-    return { client, initialUpdates, updates, events, authorized, disconnected };
+    /** Resolves once `count` deltas have arrived, in the order the server sent them. */
+    const deltasArrived = async (count: number) => {
+      while (updates.length < count) await socketEvent(client, 'dataUpdate');
+    };
+    return { client, initialUpdates, updates, events, authorized, disconnected, deltasArrived };
   }
-
-  const settle = (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms));
-  const pastDeltaWindow = () => settle(LEGACY_DELTA_WINDOW_MS + 150);
 
   const DDATA = { sgvs: [{ _id: 'e1', sgv: 120, mills: 1000 }], treatments: [], devicestatus: [], food: [] };
 
-  /** Answers the admission with `grant`, and each other API path from `reads` (a status alone for a refusal). */
-  function admitting(grant: Record<string, unknown>, reads: Record<string, unknown> = { '/api/v2/ddata': DDATA }) {
+  /**
+   * Answers the admission with `grant` (or `grantsByToken` for the token that has one), and each other API path
+   * from `reads` (a status alone for a refusal).
+   */
+  function admitting(
+    grant: Record<string, unknown>,
+    reads: Record<string, unknown> = { '/api/v2/ddata': DDATA },
+    grantsByToken: Record<string, Record<string, unknown>> = {},
+  ) {
     const fetchMock = vi.fn((url: URL) => {
-      const body = url.pathname === '/api/v4/me/realtime-admission' ? grant : reads[url.pathname];
+      const body =
+        url.pathname === '/api/v4/me/realtime-admission'
+          ? (grantsByToken[url.searchParams.get('token') ?? ''] ?? grant)
+          : reads[url.pathname];
       if (typeof body === 'number') return Promise.resolve({ ok: false, status: body });
       if (body === undefined) return Promise.resolve({ ok: false, status: 404 });
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(structuredClone(body)) });
@@ -636,7 +646,6 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     server.setRelayState('rhys', true);
 
     const { events, authorized } = await loopFollow(port, TOKEN);
-    await settle();
 
     expect(authorized).toEqual({ read: true, write: true, write_treatment: true });
     expect(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get('token')).toBe(TOKEN);
@@ -650,13 +659,13 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     server.setRelayState('rhys', true);
     const relay = new MessageTranslator(server, 'rhys');
 
-    const { updates } = await loopFollow(port, TOKEN);
+    const { updates, deltasArrived } = await loopFollow(port, TOKEN);
     relay.handleStorageCreate({ colName: 'entries', doc: { _id: 'e2', type: 'sgv', sgv: 124, date: 2000 } });
     relay.handleStorageCreate({ colName: 'entries', doc: { _id: 'e1', type: 'sgv', sgv: 120, date: 1000 } });
     relay.handleStorageCreate({ colName: 'glucose', recordType: 'sensorGlucose', doc: { id: 'g1' } });
     relay.handleStorageCreate({ colName: 'devicestatus', doc: { _id: 'd1', mills: 2000 } });
     relay.handleStorageUpdate({ colName: 'treatments', doc: { _id: 't1', eventType: 'Carb Correction', mills: 2000 } });
-    await pastDeltaWindow();
+    await deltasArrived(3);
 
     expect(updates).toEqual([
       {
@@ -678,10 +687,10 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     server.setRelayState('rhys', true);
     const relay = new MessageTranslator(server, 'rhys');
 
-    const { updates } = await loopFollow(port, TOKEN);
+    const { updates, deltasArrived } = await loopFollow(port, TOKEN);
     relay.handleStorageCreate({ colName: 'care', recordType: 'bolus', doc: { id: 'b1' } });
     relay.handleStorageCreate({ colName: 'device', recordType: 'apsSnapshot', doc: { id: 'a1' } });
-    await pastDeltaWindow();
+    await deltasArrived(2);
 
     expect(updates).toEqual([
       { delta: true, treatments: [] },
@@ -695,11 +704,15 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     const { server, port } = await listening();
     server.setRelayState('rhys', true);
 
-    const { updates } = await loopFollow(port, TOKEN);
-    new MessageTranslator(server, 'rhys').handleDataUpdate([{ _id: 'e1', sgv: 120, date: 1000 }]);
-    await settle();
+    const { updates, deltasArrived } = await loopFollow(port, TOKEN);
+    const relay = new MessageTranslator(server, 'rhys');
+    relay.handleDataUpdate([{ _id: 'e1', sgv: 120, date: 1000 }]);
+    relay.handleStorageCreate({ colName: 'entries', doc: { _id: 'e2', type: 'sgv', sgv: 124, date: 2000 } });
+    await deltasArrived(1);
 
-    expect(updates).toEqual([]);
+    expect(updates).toEqual([
+      { delta: true, sgvs: [{ _id: 'e2', type: 'sgv', sgv: 124, date: 2000, mills: 2000, mgdl: 124 }] },
+    ]);
     await server.stop();
   });
 
@@ -707,12 +720,14 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     admitting(FULL_GRANT);
     const { server, port } = await listening();
 
-    const { events } = await loopFollow(port, TOKEN);
-    await settle();
+    const { client, events, deltasArrived } = await loopFollow(port, TOKEN);
     expect(events).not.toContain('connected');
 
+    const connected = socketEvent(client, 'connected');
     server.setRelayState('rhys', true);
-    await settle();
+    await connected;
+    new MessageTranslator(server, 'rhys').handleStorageCreate({ colName: 'entries', doc: { _id: 'e1', sgv: 120, date: 1000 } });
+    await deltasArrived(1);
     expect(events.filter((event) => event === 'connected')).toHaveLength(1);
     await server.stop();
   });
@@ -731,13 +746,17 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
   });
 
   it('is not told a history-clamped credential is connected, and sends it no delta', async () => {
-    admitting({ ...FULL_GRANT, historyClamped: true });
+    const READER = 'loopfollow-b1b2b3b4b5b6b7b8';
+    admitting({ ...FULL_GRANT, historyClamped: true }, undefined, { [READER]: FULL_GRANT });
     const { server, port } = await listening();
     server.setRelayState('rhys', true);
 
-    const { events, updates, authorized } = await loopFollow(port, TOKEN);
+    const { events, updates, authorized, disconnected } = await loopFollow(port, TOKEN);
+    const reader = await loopFollow(port, READER);
     new MessageTranslator(server, 'rhys').handleStorageCreate({ colName: 'entries', doc: { _id: 'e1', sgv: 120, date: 1000 } });
-    await pastDeltaWindow();
+    await reader.deltasArrived(1);
+    server.disconnectTenant('rhys');
+    await disconnected;
 
     expect(authorized).toEqual(expect.objectContaining({ read: true }));
     expect(events).not.toContain('connected');
@@ -751,10 +770,10 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     server.setRelayState('rhys', true);
     const relay = new MessageTranslator(server, 'rhys');
 
-    const { updates } = await loopFollow(port, TOKEN);
+    const { updates, deltasArrived } = await loopFollow(port, TOKEN);
     relay.handleStorageCreate({ colName: 'treatments', doc: { _id: 't1', mills: 1000 } });
     relay.handleStorageCreate({ colName: 'entries', doc: { _id: 'm1', type: 'mbg', mbg: 99, date: 1000 } });
-    await pastDeltaWindow();
+    await deltasArrived(1);
 
     expect(updates).toEqual([
       { delta: true, mbgs: [{ _id: 'm1', type: 'mbg', mbg: 99, date: 1000, mills: 1000, mgdl: 99 }] },
@@ -780,8 +799,6 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
 
     client.emit('authorize', { client: 'LoopFollow', history: 1 }, ack);
     await disconnected;
-    new MessageTranslator(server, 'rhys').handleStorageCreate({ colName: 'entries', doc: { _id: 'e1', sgv: 120, date: 1000 } });
-    await pastDeltaWindow();
 
     expect(ack).not.toHaveBeenCalled();
     expect(client.connected).toBe(false);
@@ -794,9 +811,9 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     const { server, port } = await listening();
     server.setRelayState('rhys', true);
 
-    const { authorized, initialUpdates, updates } = await loopFollow(port, TOKEN);
+    const { authorized, initialUpdates, updates, deltasArrived } = await loopFollow(port, TOKEN);
     new MessageTranslator(server, 'rhys').handleStorageCreate({ colName: 'entries', doc: { _id: 'e1', type: 'sgv', sgv: 120, date: 1000 } });
-    await pastDeltaWindow();
+    await deltasArrived(1);
 
     expect(authorized).toEqual({ read: false, write: false, write_treatment: false });
     expect(initialUpdates).toEqual([]);
@@ -876,11 +893,11 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     server.setRelayState('rhys', true);
     const relay = new MessageTranslator(server, 'rhys');
 
-    const { updates } = await loopFollow(port, TOKEN);
+    const { updates, deltasArrived } = await loopFollow(port, TOKEN);
     relay.handleStorageCreate({ colName: 'food', doc: { _id: 'f1', name: 'Toast', carbs: 15 } });
     relay.handleStorageUpdate({ colName: 'food', doc: { _id: 'f2', name: 'Rice', carbs: 40 } });
     relay.handleStorageDelete({ colName: 'food', identifier: 'f3', doc: { _id: 'f3' } });
-    await pastDeltaWindow();
+    await deltasArrived(1);
 
     expect(updates).toEqual([
       {
@@ -900,11 +917,15 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     const { server, port } = await listening();
     server.setRelayState('rhys', true);
 
-    const { updates } = await loopFollow(port, TOKEN);
-    new MessageTranslator(server, 'rhys').handleStorageCreate({ colName: 'food', doc: { _id: 'f1' } });
-    await pastDeltaWindow();
+    const { updates, deltasArrived } = await loopFollow(port, TOKEN);
+    const relay = new MessageTranslator(server, 'rhys');
+    relay.handleStorageCreate({ colName: 'food', doc: { _id: 'f1' } });
+    relay.handleStorageCreate({ colName: 'entries', doc: { _id: 'e1', type: 'sgv', sgv: 120, date: 1000 } });
+    await deltasArrived(1);
 
-    expect(updates).toEqual([]);
+    expect(updates).toEqual([
+      { delta: true, sgvs: [{ _id: 'e1', type: 'sgv', sgv: 120, date: 1000, mills: 1000, mgdl: 120 }] },
+    ]);
     await server.stop();
   });
 });
