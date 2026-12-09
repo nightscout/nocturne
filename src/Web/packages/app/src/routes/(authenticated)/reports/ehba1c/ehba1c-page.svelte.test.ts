@@ -169,13 +169,17 @@ describe("eHbA1c chart tooltips", () => {
     if (!matrix) throw new Error("eHbA1c curve is not positioned in the chart");
     const screenLineStart = new DOMPoint(lineStart.x, lineStart.y).matrixTransform(matrix);
 
-    const markers = await page.getByTestId("lab-marker").elements();
-    const beforeHistoryMarker = markers.find((marker) =>
-      marker
-        .querySelector("title")
-        ?.textContent?.includes("Before glucose history")
-    ) as SVGPolygonElement | undefined;
-    if (!beforeHistoryMarker) throw new Error("Pre-history lab marker is not rendered");
+    const beforeHistory = () =>
+      page
+        .getByTestId("lab-marker")
+        .elements()
+        .find((marker) =>
+          marker
+            .querySelector("title")
+            ?.textContent?.includes("Before glucose history")
+        ) as SVGPolygonElement | undefined;
+    await expect.poll(beforeHistory).toBeDefined();
+    const beforeHistoryMarker = beforeHistory()!;
     const markerBounds = beforeHistoryMarker.getBoundingClientRect();
 
     expect(screenLineStart.x).toBeGreaterThan(markerBounds.right);
@@ -291,10 +295,15 @@ describe("lab result day", () => {
 
       expect(createLab).toHaveBeenCalledWith(expect.objectContaining({ measuredAt: "2025-01-04" }));
       await expect.element(page.getByText(longDate(2025, 1, 4), { exact: true })).toBeVisible();
-      const markerTitles = (await page.getByTestId("lab-marker").elements()).map(
-        (marker) => marker.querySelector("title")?.textContent ?? ""
-      );
-      expect(markerTitles.some((title) => title.includes(longDate(2025, 1, 4)))).toBe(true);
+      await expect
+        .poll(() =>
+          page
+            .getByTestId("lab-marker")
+            .elements()
+            .map((marker) => marker.querySelector("title")?.textContent ?? "")
+            .some((title) => title.includes(longDate(2025, 1, 4)))
+        )
+        .toBe(true);
     }
   );
 });
