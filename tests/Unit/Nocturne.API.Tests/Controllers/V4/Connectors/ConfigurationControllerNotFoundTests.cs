@@ -24,7 +24,7 @@ public class ConfigurationControllerNotFoundTests
     private readonly Mock<IConnectorConfigurationService> _configService = new();
 
     private ConfigurationController BuildController() =>
-        new(_configService.Object, NullLogger<ConfigurationController>.Instance)
+        new(_configService.Object, Mock.Of<IConnectorConfigurationGuard>(), NullLogger<ConfigurationController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

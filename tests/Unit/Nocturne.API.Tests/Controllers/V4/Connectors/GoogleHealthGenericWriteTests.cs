@@ -156,7 +156,7 @@ public class GoogleHealthGenericWriteTests
     }
 
     private static ConfigurationController NewController(Mock<IConnectorConfigurationService> service) =>
-        new(service.Object, NullLogger<ConfigurationController>.Instance)
+        new(service.Object, Mock.Of<IConnectorConfigurationGuard>(), NullLogger<ConfigurationController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
             ProblemDetailsFactory = new EchoingProblemDetailsFactory(),

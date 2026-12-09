@@ -185,20 +185,6 @@ public interface IConnectorConfigurationService
         CancellationToken ct = default);
 
     /// <summary>
-    /// The keys of <paramref name="configuration"/> a guarded caller (a delegated credential, or a
-    /// caller who may not change the site's settings) may not save over <paramref name="stored"/>: a
-    /// changed destination while the connector holds a secret, or a property that sends the tenant's
-    /// records out turned on. The whole configuration is refused when the connector is unknown.
-    /// </summary>
-    IReadOnlyList<string> GetGuardedRefusals(string connectorName, JsonDocument configuration, StoredConnectorConfiguration? stored);
-
-    /// <summary>
-    /// The keys of <paramref name="stored"/> a guarded caller may not change, whatever they save
-    /// (<c>DelegatedConfigurationGuard.LockedKeys</c>). Empty for an unknown connector.
-    /// </summary>
-    IReadOnlyList<string> GetGuardedKeys(string connectorName, StoredConnectorConfiguration stored);
-
-    /// <summary>
     /// The top-level keys a connector's configuration type binds, secrets and sync toggles
     /// included, each with its property type, or null when the connector or its type is unknown.
     /// The enabled flag is in the map only as <c>enabled</c>; <see cref="ConnectorEnabledKey"/>

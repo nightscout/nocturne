@@ -652,7 +652,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
         httpContext.Items["GrantedScopes"] = MemberScopeResolver.Resolve(
             new HashSet<string>(RoleSeeds.Permissions[role]), AuthType.SessionCookie, new HashSet<string>());
 
-        return new ConfigurationController(service ?? _service, _logger)
+        return new ConfigurationController(service ?? _service, (service ?? _service) as IConnectorConfigurationGuard ?? Mock.Of<IConnectorConfigurationGuard>(), _logger)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
             ProblemDetailsFactory = new EchoingProblemDetailsFactory(),

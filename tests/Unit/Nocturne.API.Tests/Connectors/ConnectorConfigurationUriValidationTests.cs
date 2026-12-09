@@ -74,7 +74,7 @@ public class ConnectorConfigurationUriValidationTests
             .ReturnsAsync(new ConnectorConfigurationResponse());
 
         var controller = new ConfigurationController(
-            configService.Object, NullLogger<ConfigurationController>.Instance)
+            configService.Object, Mock.Of<IConnectorConfigurationGuard>(), NullLogger<ConfigurationController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

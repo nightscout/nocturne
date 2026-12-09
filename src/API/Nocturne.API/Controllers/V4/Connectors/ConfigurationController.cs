@@ -49,18 +49,22 @@ namespace Nocturne.API.Controllers.V4.Connectors;
 public class ConfigurationController : ControllerBase
 {
     private readonly IConnectorConfigurationService _configService;
+    private readonly IConnectorConfigurationGuard _guard;
     private readonly ILogger<ConfigurationController> _logger;
 
     /// <summary>
     /// Initializes a new instance of <see cref="ConfigurationController"/>.
     /// </summary>
     /// <param name="configService">Service for connector configuration storage and retrieval.</param>
+    /// <param name="guard">Judges what a guarded caller may save over a stored configuration.</param>
     /// <param name="logger">Logger instance.</param>
     public ConfigurationController(
         IConnectorConfigurationService configService,
+        IConnectorConfigurationGuard guard,
         ILogger<ConfigurationController> logger)
     {
         _configService = configService;
+        _guard = guard;
         _logger = logger;
     }
 
@@ -90,7 +94,7 @@ public class ConfigurationController : ControllerBase
             return Problem(detail: $"No configuration found for connector '{connectorName}'", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
         }
 
-        var lockedKeys = IsGuarded() ? _configService.GetGuardedKeys(connectorName, stored) : [];
+        var lockedKeys = IsGuarded() ? _guard.GetGuardedKeys(connectorName, stored) : [];
         config = await WithoutUnusableKeysAsync(connectorName, config, ct);
         config.Configuration = (await AddressesAsync(connectorName, ct)).Shown(config.Configuration);
         config.LockedKeys = lockedKeys;
@@ -284,7 +288,7 @@ public class ConfigurationController : ControllerBase
         }
 
         if (IsGuarded()
-            && _configService.GetGuardedRefusals(connectorName, configuration, stored) is [_, ..] refused)
+            && _guard.GetGuardedRefusals(connectorName, configuration, stored) is [_, ..] refused)
         {
             _logger.LogWarning("Refused a guarded change to {Fields} on connector {ConnectorName}",
                 string.Join(", ", refused), connectorName);

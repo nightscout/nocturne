@@ -209,7 +209,7 @@ public class ConnectorConfigurationHeaderValueTests
         };
         httpContext.Items["GrantedScopes"] = (IReadOnlySet<string>)new HashSet<string> { Scope.FullAccess };
 
-        return new ConfigurationController(_configService.Object, _logger)
+        return new ConfigurationController(_configService.Object, Mock.Of<IConnectorConfigurationGuard>(), _logger)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };

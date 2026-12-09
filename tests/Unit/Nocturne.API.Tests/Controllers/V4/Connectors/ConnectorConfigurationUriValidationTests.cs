@@ -89,7 +89,7 @@ public class ConnectorConfigurationUriValidationTests
             .ReturnsAsync(new ConnectorConfigurationResponse { ConnectorName = ConnectorName });
 
         var controller = new ConfigurationController(
-            service.Object, NullLogger<ConfigurationController>.Instance)
+            service.Object, Mock.Of<IConnectorConfigurationGuard>(), NullLogger<ConfigurationController>.Instance)
         {
             // SaveConfiguration reads User.Identity for the audit field.
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },

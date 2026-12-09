@@ -72,7 +72,7 @@ public class ConnectorEnabledFlagValidationTests
         IConnectorConfigurationService service, string body)
     {
         var controller = new ConfigurationController(
-            service, NullLogger<ConfigurationController>.Instance)
+            service, service as IConnectorConfigurationGuard ?? Mock.Of<IConnectorConfigurationGuard>(), NullLogger<ConfigurationController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

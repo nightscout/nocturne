@@ -23,7 +23,7 @@ namespace Nocturne.API.Services.Connectors;
 /// <see cref="ISecretEncryptionService"/>, apart from the runtime configuration.
 /// </summary>
 /// <seealso cref="IConnectorConfigurationService"/>
-public class ConnectorConfigurationService : IConnectorConfigurationService
+public class ConnectorConfigurationService : IConnectorConfigurationService, IConnectorConfigurationGuard
 {
     private readonly IConnectorConfigurationRepository _configurations;
     private readonly ISubjectRepository _subjects;
