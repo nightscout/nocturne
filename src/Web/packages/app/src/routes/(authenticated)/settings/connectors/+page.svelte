@@ -57,6 +57,7 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { toast } from "svelte-sonner";
+  import type { SyncRequestInput } from "@nocturne/api-client/schemas";
   import type { SyncProgressEvent } from "#lib/websocket/types.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { createTerminalRunTracker } from "./terminal-run-tracker";
@@ -363,7 +364,7 @@
 
   async function runManualSync(
     connectorIds: string[],
-    request: { from?: string; to?: string }
+    request: SyncRequestInput
   ) {
     if (isManualSyncing) return;
 
@@ -372,6 +373,7 @@
     manualSyncConnectorIds = connectorIds;
     manualSyncResults = null;
     showDetailDialog = false;
+    showConnectorDialog = false;
     showManualSyncDialog = true;
 
     const results: Record<string, SyncResult> = {};
@@ -404,13 +406,11 @@
   async function triggerManualSync() {
     isSyncingAll = true;
     try {
-      const to = new Date();
-      const from = new Date(to.getTime() - 30 * 24 * 60 * 60 * 1000);
       await runManualSync(
         connectorStatuses.flatMap((c) =>
           c.isEnabled !== false && c.id ? [c.id] : []
         ),
-        { from: from.toISOString(), to: to.toISOString() }
+        {}
       );
     } finally {
       isSyncingAll = false;
@@ -802,5 +802,7 @@
   bind:open={showConnectorDialog}
   selectedConnector={selectedConnectorStatus}
   {selectedConnectorCapabilities}
-  onSyncComplete={loadConnectorStatuses}
+  manualSyncRunning={isManualSyncing}
+  syncing={isSyncing(selectedConnection)}
+  onSync={(connectorId, request) => runManualSync([connectorId], request)}
 />

@@ -45,6 +45,7 @@
   import ConnectionStatusLabel from "./ConnectionStatusLabel.svelte";
   import ConnectionTime from "./ConnectionTime.svelte";
   import DeleteRecordsConfirmDialog from "./DeleteRecordsConfirmDialog.svelte";
+  import SyncRunningNote from "./SyncRunningNote.svelte";
   import { plural } from "#lib/utils/plural.js";
 
   let {
@@ -608,9 +609,7 @@
                 Sync now
               </Button>
               {#if manualSyncRunning && !quickSyncing && !syncing}
-                <p class="w-full text-xs text-muted-foreground">
-                  Another sync is running. Wait for it to end.
-                </p>
+                <SyncRunningNote />
               {/if}
             {/if}
             {#if onConnectorDetails}

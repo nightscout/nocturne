@@ -1,38 +1,38 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { error } from "@sveltejs/kit";
 import { page as pageState } from "$app/state";
-import { ApiException, HistoryReachUnit, type SyncResult } from "@nocturne/api-client";
+import { HistoryReachUnit, SyncDataType } from "@nocturne/api-client";
 import { SyncRequestSchema } from "@nocturne/api-client/schemas";
 
-let syncImpl: () => Promise<SyncResult>;
-let sentRequest: unknown;
+import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";
+import ConnectorDetailsDialog from "./ConnectorDetailsDialog.svelte";
 
-vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
-  triggerConnectorSync: (payload: { request: unknown }) => {
-    sentRequest = payload.request;
-    return syncImpl();
-  },
-}));
+// The dialog uses Tooltip.Root, whose provider the app layout supplies.
+function renderIn(options: { props: Record<string, unknown> }) {
+  return render(WithTooltipProvider, {
+    props: { component: ConnectorDetailsDialog, componentProps: options.props },
+  });
+}
 
-// The dialog uses Tooltip.Root, whose provider the app layout supplies; the wrapper stands in for it.
-import ConnectorDetailsDialog from "./connector-details-dialog-test-wrapper.svelte";
+const onSync = vi.fn();
 
-const FALLBACK = "We could not start the sync. Try again.";
-
-async function syncing(
-  impl: () => Promise<SyncResult>,
-  onSyncComplete?: () => Promise<void>
+function renderDialog(
+  props: {
+    manualSyncRunning?: boolean;
+    syncing?: boolean;
+    supportsHistoricalSync?: boolean;
+    id?: string;
+  } = {}
 ) {
-  syncImpl = impl;
-
-  render(ConnectorDetailsDialog, {
+  renderIn({
     props: {
       open: true,
-      onSyncComplete,
+      onSync,
+      manualSyncRunning: props.manualSyncRunning,
+      syncing: props.syncing,
       selectedConnector: {
-        id: "nightscout",
+        id: props.id ?? "nightscout",
         name: "Nightscout",
         status: "Active",
         state: "Configured",
@@ -40,26 +40,22 @@ async function syncing(
       },
       selectedConnectorCapabilities: {
         supportsManualSync: true,
-        supportsHistoricalSync: true,
+        supportsHistoricalSync: props.supportsHistoricalSync ?? true,
       },
     },
   });
-
-  await page.getByRole("button", { name: "Sync a date range" }).click();
 }
-
-const syncReturning = (result: SyncResult) => syncing(async () => result);
 
 describe("ConnectorDetailsDialog", () => {
   beforeEach(() => {
-    sentRequest = undefined;
+    onSync.mockClear();
     pageState.data = { effectivePermissions: ["tenant.settings"] };
   });
 
   it("hides the manual sync controls from a viewer", async () => {
     pageState.data = { effectivePermissions: ["glucose.read"] };
 
-    render(ConnectorDetailsDialog, {
+    renderIn({
       props: {
         open: true,
         selectedConnector: {
@@ -83,7 +79,7 @@ describe("ConnectorDetailsDialog", () => {
   });
 
   it("offers the manual sync controls to a member holding tenant.settings", async () => {
-    render(ConnectorDetailsDialog, {
+    renderIn({
       props: {
         open: true,
         selectedConnector: {
@@ -106,7 +102,7 @@ describe("ConnectorDetailsDialog", () => {
   });
 
   it("says a stalled connector brings no new readings, and still offers a sync", async () => {
-    render(ConnectorDetailsDialog, {
+    renderIn({
       props: {
         open: true,
         selectedConnector: {
@@ -137,7 +133,7 @@ describe("ConnectorDetailsDialog", () => {
   it("offers the manual sync controls to a caretaker, who sets up data sources", async () => {
     pageState.data = { effectivePermissions: ["glucose.read", "treatments.readwrite", "connectors.readwrite"] };
 
-    render(ConnectorDetailsDialog, {
+    renderIn({
       props: {
         open: true,
         selectedConnector: {
@@ -162,7 +158,7 @@ describe("ConnectorDetailsDialog", () => {
   it("offers the manual sync controls to an owner holding the wildcard scope", async () => {
     pageState.data = { effectivePermissions: ["*"] };
 
-    render(ConnectorDetailsDialog, {
+    renderIn({
       props: {
         open: true,
         selectedConnector: {
@@ -184,198 +180,154 @@ describe("ConnectorDetailsDialog", () => {
       .toBeVisible();
   });
 
-  it("reports the count a failed sync still landed", async () => {
-    await syncReturning({
-      success: false,
-      message: "Failed to sync Notes: the source refused the request",
-      errors: ["Failed to sync Notes: the source refused the request"],
-      itemsSynced: { Glucose: 288, Boluses: 12 },
-    });
-
-    await expect
-      .element(
-        page.getByText("Failed to sync Notes: the source refused the request")
-      )
-      .toBeVisible();
-    await expect.element(page.getByText("(300 items)")).toBeVisible();
-  });
-
-  it("reports a zero count for a failed sync that landed nothing", async () => {
-    await syncReturning({
-      success: false,
-      message: "Sync failed while fetching data",
-      errors: ["Failed to fetch Glucose"],
-      itemsSynced: { Glucose: 0 },
-    });
-
-    await expect.element(page.getByText("(0 items)")).toBeVisible();
-  });
-
-  it("reports the count a successful sync landed", async () => {
-    await syncReturning({
-      success: true,
-      message: "",
-      errors: [],
-      itemsSynced: { Glucose: 288 },
-    });
-
-    await expect.element(page.getByText("(288 items)")).toBeVisible();
-  });
-
-  // A re-sync of records the user deleted fetches them and writes none. Showing only the
-  // fetched count would present that as a clean success.
-  it("says how many records were skipped because the user had deleted them", async () => {
-    await syncReturning({
-      success: true,
-      message: "",
-      errors: [],
-      itemsSynced: { Glucose: 4210 },
-      itemsSkipped: 412,
-    });
-
-    await expect
-      .element(page.getByText(/412 records were not added again/))
-      .toBeVisible();
-  });
-
-  // A refused record was answered but not stored; without the count the sync reads as clean.
-  it("says how many records could not be stored and where they are kept", async () => {
-    await syncReturning({
-      success: true,
-      message: "",
-      errors: [],
-      itemsSynced: { Boluses: 40 },
-      itemsRefused: 2,
-    });
-
-    await expect
-      .element(page.getByText(/2 records could not be stored/))
-      .toBeVisible();
-    await expect
-      .element(page.getByRole("link", { name: "Rejected uploads" }))
-      .toBeVisible();
-  });
-
-  it("mentions no skipped records when nothing was skipped", async () => {
-    await syncReturning({
-      success: true,
-      message: "",
-      errors: [],
-      itemsSynced: { Glucose: 288 },
-      itemsSkipped: 0,
-    });
-
-    await expect.element(page.getByText("(288 items)")).toBeVisible();
-    await expect
-      .element(page.getByText(/because you had deleted/))
-      .not.toBeInTheDocument();
-  });
-
-  it("shows the server's reason when the sync was refused", async () => {
-    await syncing(async () =>
-      error(409, "A sync for this connector is already running.")
-    );
-
-    await expect
-      .element(page.getByText("A sync for this connector is already running."))
-      .toBeInTheDocument();
-  });
-
-  it("keeps a server fault behind the dialog's own wording", async () => {
-    await syncing(async () => error(500, "npgsql: connection reset"));
-
-    await expect.element(page.getByText(FALLBACK)).toBeInTheDocument();
-    expect(page.getByText("npgsql: connection reset").elements()).toHaveLength(
-      0
-    );
-  });
-
-  /**
-   * The generated client's own rejection is an `Error`, so rendering a caught
-   * `message` reads as safe and is not: it is boilerplate the client wrote, and
-   * a body it could not parse arrives as a `SyntaxError` quoting the body.
-   */
-  it("keeps the generated client's own error text out of the panel", async () => {
-    await syncing(async () => {
-      throw new ApiException(
-        "An unexpected server error occurred.",
-        500,
-        "<html><body>502 Bad Gateway</body></html>",
-        {},
-        null
-      );
-    });
-
-    await expect.element(page.getByText(FALLBACK)).toBeInTheDocument();
-    expect(
-      page.getByText("An unexpected server error occurred.").elements()
-    ).toHaveLength(0);
-    expect(
-      page.getByText("502 Bad Gateway", { exact: false }).elements()
-    ).toHaveLength(0);
-  });
-
-  it("keeps an unparsable response body out of the panel", async () => {
-    await syncing(async () => {
-      JSON.parse("<html><body>502 Bad Gateway</body></html>");
-      throw new Error("unreachable");
-    });
-
-    await expect.element(page.getByText(FALLBACK)).toBeInTheDocument();
-    expect(
-      page.getByText("502 Bad Gateway", { exact: false }).elements()
-    ).toHaveLength(0);
-  });
-
   /** The command validates its payload against this schema before it syncs. */
-  it("sends a range the command's schema accepts", async () => {
-    await syncReturning({
-      success: true,
-      message: "",
-      errors: [],
-      itemsSynced: { Glucose: 1 },
-    });
+  it("passes a range the command's schema accepts", async () => {
+    renderDialog();
 
-    const parsed = SyncRequestSchema.safeParse(sentRequest);
+    await page.getByRole("button", { name: "Sync a date range" }).click();
 
-    expect(parsed.error?.issues ?? []).toEqual([]);
-    expect(sentRequest).toMatchObject({
+    expect(onSync).toHaveBeenCalledTimes(1);
+    const [connectorId, request] = onSync.mock.calls[0];
+    expect(connectorId).toBe("nightscout");
+    expect(SyncRequestSchema.safeParse(request).error?.issues ?? []).toEqual(
+      []
+    );
+    expect(request).toMatchObject({
       from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       to: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
     });
+    expect(request).not.toHaveProperty("dataTypes");
   });
 
-  it("keeps a refresh the caller could not finish out of the sync's result", async () => {
-    const logged: unknown[] = [];
-    vi.spyOn(console, "error").mockImplementation((...args) =>
-      logged.push(args.join(" "))
-    );
+  it("passes the range the person chose", async () => {
+    renderDialog();
 
-    let calls = 0;
-    await syncing(
-      async () => ({
-        success: true,
-        message: "",
-        errors: [],
-        itemsSynced: { Glucose: 288 },
-      }),
-      async () => {
-        calls += 1;
-        throw error(500, "npgsql: connection reset");
-      }
+    await page.getByLabelText("From").fill("2026-01-02T03:04");
+    await page.getByLabelText("To").fill("2026-01-05T06:07");
+    await page.getByRole("button", { name: "Sync a date range" }).click();
+
+    expect(onSync).toHaveBeenCalledWith("nightscout", {
+      from: new Date("2026-01-02T03:04").toISOString(),
+      to: new Date("2026-01-05T06:07").toISOString(),
+    });
+  });
+
+  it("passes an empty request for a connector with no historical sync", async () => {
+    renderDialog({ supportsHistoricalSync: false });
+
+    await page.getByRole("button", { name: "Sync recent data" }).click();
+
+    expect(onSync).toHaveBeenCalledWith("nightscout", {});
+  });
+
+  it("passes the range and only food as the data type for a food download", async () => {
+    renderDialog({ id: "myfitnesspal" });
+
+    await page
+      .getByRole("button", { name: "Download food definitions" })
+      .click();
+
+    expect(onSync).toHaveBeenCalledTimes(1);
+    const [connectorId, request] = onSync.mock.calls[0];
+    expect(connectorId).toBe("myfitnesspal");
+    expect(SyncRequestSchema.safeParse(request).error?.issues ?? []).toEqual(
+      []
     );
+    expect(request.dataTypes).toEqual([SyncDataType.Food]);
+    expect(request.from).toEqual(expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/));
+    expect(request.to).toEqual(expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/));
+  });
+
+  it("disables both sync buttons while a manual sync runs, and says why", async () => {
+    renderDialog({ manualSyncRunning: true, id: "myfitnesspal" });
 
     await expect
-      .element(page.getByText("Sync initiated successfully"))
-      .toBeInTheDocument();
-    await expect.element(page.getByText("(288 items)")).toBeVisible();
-    expect(page.getByText(FALLBACK).elements()).toHaveLength(0);
-    expect(calls).toBe(1);
-    expect(logged.join(" ")).toContain(
-      "Failed to refresh after a connector sync"
-    );
+      .element(page.getByRole("button", { name: "Sync a date range" }))
+      .toBeDisabled();
+    await expect
+      .element(page.getByRole("button", { name: "Download food definitions" }))
+      .toBeDisabled();
+    await expect
+      .element(page.getByText("Another sync is running. Wait for it to end."))
+      .toBeVisible();
+  });
 
-    vi.restoreAllMocks();
+  it("disables both sync buttons while a run of this connector is in progress, and says why", async () => {
+    renderDialog({ syncing: true, id: "myfitnesspal" });
+
+    await expect
+      .element(page.getByRole("button", { name: "Sync a date range" }))
+      .toBeDisabled();
+    await expect
+      .element(page.getByRole("button", { name: "Download food definitions" }))
+      .toBeDisabled();
+    await expect
+      .element(page.getByText("Another sync is running. Wait for it to end."))
+      .toBeVisible();
+  });
+
+  it("shows the reason once, above both sync sections", async () => {
+    renderDialog({ manualSyncRunning: true, id: "myfitnesspal" });
+
+    await expect
+      .element(page.getByText("Another sync is running. Wait for it to end."))
+      .toBeVisible();
+    expect(
+      page.getByText("Another sync is running. Wait for it to end.").elements()
+    ).toHaveLength(1);
+  });
+
+  it.each(["From", "To"])(
+    "disables both sync buttons, with the reason, while the %s date is empty",
+    async (label) => {
+      renderDialog({ id: "myfitnesspal" });
+
+      await page.getByLabelText(label).fill("");
+
+      await expect
+        .element(page.getByRole("button", { name: "Sync a date range" }))
+        .toBeDisabled();
+      await expect
+        .element(
+          page.getByRole("button", { name: "Download food definitions" })
+        )
+        .toBeDisabled();
+      await expect
+        .element(page.getByText("Enter a start date and an end date."))
+        .toBeVisible();
+      expect(onSync).not.toHaveBeenCalled();
+    }
+  );
+
+  it("enables the sync buttons again once the date is entered", async () => {
+    renderDialog({ id: "myfitnesspal" });
+    await page.getByLabelText("From").fill("");
+
+    await page.getByLabelText("From").fill("2026-01-02T03:04");
+
+    await expect
+      .element(page.getByRole("button", { name: "Sync a date range" }))
+      .toBeEnabled();
+    await expect
+      .element(page.getByRole("button", { name: "Download food definitions" }))
+      .toBeEnabled();
+    expect(
+      page.getByText("Enter a start date and an end date.").elements()
+    ).toHaveLength(0);
+  });
+
+  it("enables the sync buttons and gives no reason when no manual sync runs", async () => {
+    renderDialog({ id: "myfitnesspal" });
+
+    await expect
+      .element(page.getByRole("button", { name: "Sync a date range" }))
+      .toBeEnabled();
+    await expect
+      .element(page.getByRole("button", { name: "Download food definitions" }))
+      .toBeEnabled();
+    expect(
+      page.getByText("Another sync is running. Wait for it to end.").elements()
+    ).toHaveLength(0);
   });
 
   describe("history reach", () => {
@@ -383,7 +335,7 @@ describe("ConnectorDetailsDialog", () => {
       supportsHistoricalSync: boolean,
       historyReach: { unit: HistoryReachUnit; amount: number }
     ) {
-      render(ConnectorDetailsDialog, {
+      renderIn({
         props: {
           open: true,
           selectedConnector: {
