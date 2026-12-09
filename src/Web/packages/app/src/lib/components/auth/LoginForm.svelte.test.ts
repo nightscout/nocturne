@@ -33,7 +33,10 @@ vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", async () => ({
   setAuthCookies: () => signIn.setAuthCookies(),
   signInWithAuthenticator: {
     pending: 0,
-    enhance: () => ({}),
+    enhance: (callback: unknown) => {
+      signIn.authenticatorEnhance = callback as typeof signIn.authenticatorEnhance;
+      return {};
+    },
     fields: (await import("#lib/test-stubs/remote-resource.js")).remoteFormFields(),
   },
   signInWithRecoveryCode: {
@@ -66,6 +69,9 @@ const signIn = vi.hoisted(() => {
     setAuthCookies: vi.fn(async (): Promise<unknown> => ({ success: true })),
     goToReturnUrl: vi.fn(async (_url: string, _options?: unknown) => {}),
     invalidateAll: vi.fn(async () => {}),
+    authenticatorEnhance: undefined as
+      | undefined
+      | ((args: { submit: () => Promise<boolean> }) => Promise<void>),
     autofillAvailable: false,
     beforeAssertion: undefined as undefined | ((conditional: boolean) => Promise<void>),
   };
@@ -594,6 +600,107 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
     form.unmount();
 
     expect(lastBusy(onBusyChange)).toBe(false);
+  });
+
+  describe("when the form is destroyed before a passkey result lands", () => {
+    beforeEach(() => {
+      signIn.setAuthCookies.mockClear();
+      signIn.goToReturnUrl.mockClear();
+      signIn.invalidateAll.mockClear();
+    });
+
+    it("sets the cookies but neither calls onSuccess nor navigates, from the explicit button", async () => {
+      const request = hold<Record<string, unknown>>();
+      signIn.loginComplete.mockImplementation(() => request.promise);
+      const onSuccess = vi.fn();
+      const form = render(LoginForm, { props: { onSuccess } });
+      await page.getByRole("button", { name: "Sign in with passkey" }).click();
+      await vi.waitFor(() => expect(signIn.loginComplete).toHaveBeenCalled());
+
+      form.unmount();
+      request.release({ success: true, accessToken: "t" });
+
+      await vi.waitFor(() => expect(signIn.setAuthCookies).toHaveBeenCalled());
+      await nextMacrotask();
+      expect(onSuccess).not.toHaveBeenCalled();
+      expect(signIn.goToReturnUrl).not.toHaveBeenCalled();
+    });
+
+    it("does not navigate when there is no onSuccess, from the explicit button", async () => {
+      const request = hold<Record<string, unknown>>();
+      signIn.loginComplete.mockImplementation(() => request.promise);
+      const form = render(LoginForm, { props: { returnUrl: "/reports" } });
+      await page.getByRole("button", { name: "Sign in with passkey" }).click();
+      await vi.waitFor(() => expect(signIn.loginComplete).toHaveBeenCalled());
+
+      form.unmount();
+      request.release({ success: true, accessToken: "t" });
+
+      await vi.waitFor(() => expect(signIn.setAuthCookies).toHaveBeenCalled());
+      await nextMacrotask();
+      expect(signIn.goToReturnUrl).not.toHaveBeenCalled();
+    });
+
+    it("sets the cookies but neither calls onSuccess nor navigates, from the autofill dropdown", async () => {
+      signIn.autofillAvailable = true;
+      const request = hold<Record<string, unknown>>();
+      signIn.loginComplete.mockImplementation(() => request.promise);
+      const onSuccess = vi.fn();
+      const form = render(LoginForm, { props: { onSuccess } });
+      await page.getByRole("button", { name: "Sign in with username" }).click();
+      await vi.waitFor(() => expect(signIn.loginComplete).toHaveBeenCalled());
+
+      form.unmount();
+      request.release({ success: true, accessToken: "t" });
+
+      await vi.waitFor(() => expect(signIn.setAuthCookies).toHaveBeenCalled());
+      await nextMacrotask();
+      expect(onSuccess).not.toHaveBeenCalled();
+      expect(signIn.goToReturnUrl).not.toHaveBeenCalled();
+    });
+
+    it("does not call onSuccess when an invalidateAll that was pending finishes after the form is destroyed", async () => {
+      signIn.loginComplete.mockImplementation(async () => ({ success: true, accessToken: "t" }));
+      const refresh = hold<void>();
+      signIn.invalidateAll.mockImplementationOnce(() => refresh.promise);
+      const onSuccess = vi.fn();
+      const form = render(LoginForm, { props: { onSuccess } });
+      await page.getByRole("button", { name: "Sign in with passkey" }).click();
+      await vi.waitFor(() => expect(signIn.invalidateAll).toHaveBeenCalled());
+
+      form.unmount();
+      refresh.release();
+
+      await nextMacrotask();
+      expect(onSuccess).not.toHaveBeenCalled();
+    });
+
+    it("does not call onSuccess when the authenticator code lands after the form is destroyed", async () => {
+      const submitted = hold<boolean>();
+      const onSuccess = vi.fn();
+      const form = render(LoginForm, { props: { pendingStepUpToken: "step-up-token", onSuccess } });
+      await expect.element(page.getByTestId("authenticator-step")).toBeVisible();
+      const pending = signIn.authenticatorEnhance!({ submit: () => submitted.promise });
+
+      form.unmount();
+      submitted.release(true);
+      await pending;
+
+      expect(onSuccess).not.toHaveBeenCalled();
+    });
+
+    it("still finishes the sign-in when the form is still there", async () => {
+      const request = hold<Record<string, unknown>>();
+      signIn.loginComplete.mockImplementation(() => request.promise);
+      const onSuccess = vi.fn();
+      render(LoginForm, { props: { onSuccess } });
+      await page.getByRole("button", { name: "Sign in with passkey" }).click();
+      await vi.waitFor(() => expect(signIn.loginComplete).toHaveBeenCalled());
+
+      request.release({ success: true, accessToken: "t" });
+
+      await vi.waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    });
   });
 
   it("is not left locked when the dialog is closed from outside and opened again", async () => {
