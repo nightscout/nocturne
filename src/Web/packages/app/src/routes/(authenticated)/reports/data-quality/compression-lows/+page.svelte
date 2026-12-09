@@ -26,6 +26,7 @@
 	} from '#lib/api/generated/compressionLows.generated.remote.js';
 	import { contextResource } from '#lib/hooks/resource-context.svelte.js';
 	import ReportGlucoseChart from '#lib/components/reports/ReportGlucoseChart.svelte';
+	import SelectedRange from '#lib/components/reports/SelectedRange.svelte';
 	import Check from '@lucide/svelte/icons/check';
 	import X from '@lucide/svelte/icons/x';
 	import Clock from '@lucide/svelte/icons/clock';
@@ -557,19 +558,12 @@
 								</dl>
 
 								{#if brushDomain}
-									<div class="mb-6 border-b border-border pb-4">
-										<p class="text-sm text-muted-foreground">
-											{isPending ? 'Selected range' : 'Marked range'}
-										</p>
-										<p class="font-medium tabular-nums">
-											{time(brushDomain[0])} - {time(brushDomain[1])}
-										</p>
-										{#if isPending && canReviewSuggestions}
-											<p class="text-sm text-muted-foreground print:hidden">
-												Drag the handles on the chart to adjust
-											</p>
-										{/if}
-									</div>
+									<SelectedRange
+										class="mb-6 border-b border-border pb-4"
+										domain={brushDomain}
+										label={isPending ? 'Selected range' : 'Marked range'}
+										adjustable={isPending && canReviewSuggestions}
+									/>
 								{/if}
 
 								{#if isBulkMode && canReviewSuggestions}
