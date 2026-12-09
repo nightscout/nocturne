@@ -1767,8 +1767,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
         var heldBy = new Dictionary<string, Guid>(StringComparer.Ordinal);
         foreach (var holder in holders)
-            if (SoftDeleteDedupExtensions.SyncKey(holder.DataSource, holder.SyncIdentifier) is { } key)
-                heldBy.TryAdd(key, holder.Id);
+            heldBy.TryAdd(SoftDeleteDedupExtensions.SyncKey(holder.DataSource, holder.SyncIdentifier)!, holder.Id);
 
         foreach (var (entity, stored) in moved)
         {
