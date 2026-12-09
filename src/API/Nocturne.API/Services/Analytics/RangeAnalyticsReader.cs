@@ -131,8 +131,7 @@ public sealed class RangeAnalyticsReader(
     /// <remarks>
     /// <paramref name="boluses"/> and <paramref name="carbs"/> fill only
     /// <see cref="ExtendedGlucoseAnalytics.TreatmentSummary"/>, which is null without them; no glucose
-    /// figure reads them. With <paramref name="figuresOnly"/> only the figures of
-    /// <see cref="ExtendedAnalysisConfig.GlucoseFiguresOnly"/> are computed, for a caller that reads no more.
+    /// figure reads them.
     /// </remarks>
     public ExtendedGlucoseAnalytics Analyse(
         IEnumerable<SensorGlucose> entries,
@@ -141,8 +140,7 @@ public sealed class RangeAnalyticsReader(
         DiabetesPopulation population,
         TenantClock clock,
         IEnumerable<Bolus>? boluses = null,
-        IEnumerable<CarbIntake>? carbs = null,
-        bool figuresOnly = false) =>
+        IEnumerable<CarbIntake>? carbs = null) =>
         clock.Annotate(
             statisticsService.AnalyzeGlucoseDataExtended(
                 entries,
@@ -152,13 +150,6 @@ public sealed class RangeAnalyticsReader(
                 startUtc,
                 endUtc,
                 population,
-                figuresOnly
-                    ? new ExtendedAnalysisConfig
-                    {
-                        Thresholds = statisticsService.HourlyBandThresholds(population),
-                        GlucoseFiguresOnly = true,
-                    }
-                    : null,
                 timeZone: clock.Zone),
             StatisticsService.WindowDays(startUtc, endUtc, clock.Zone));
 

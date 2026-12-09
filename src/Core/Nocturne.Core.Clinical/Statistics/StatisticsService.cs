@@ -669,6 +669,28 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         DiabetesPopulation population = TargetGroups.Default,
         ExtendedAnalysisConfig? config = null,
         TimeZoneInfo? timeZone = null
+    ) => AnalyzeExtended(entries, boluses, carbIntakes, windowDays, startDate, endDate, population, config, timeZone, figuresOnly: false);
+
+    public ExtendedGlucoseAnalytics AnalyzeGlucoseFigures(
+        IEnumerable<SensorGlucose> entries,
+        int windowDays,
+        DateTime? startDate,
+        DateTime? endDate,
+        DiabetesPopulation population,
+        TimeZoneInfo? timeZone
+    ) => AnalyzeExtended(entries, [], [], windowDays, startDate, endDate, population, config: null, timeZone, figuresOnly: true);
+
+    private ExtendedGlucoseAnalytics AnalyzeExtended(
+        IEnumerable<SensorGlucose> entries,
+        IEnumerable<Bolus> boluses,
+        IEnumerable<CarbIntake> carbIntakes,
+        int windowDays,
+        DateTime? startDate,
+        DateTime? endDate,
+        DiabetesPopulation population,
+        ExtendedAnalysisConfig? config,
+        TimeZoneInfo? timeZone,
+        bool figuresOnly
     )
     {
         var entriesList = entries.ToList();
@@ -676,7 +698,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var carbIntakesList = carbIntakes.ToList();
 
         // Get base analytics
-        var baseAnalytics = AnalyzeGlucoseData(
+        var baseAnalytics = AnalyzeGlucose(
             entriesList,
             bolusesList,
             carbIntakesList,
@@ -684,7 +706,9 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             config ?? ConfigForPopulation(population),
             startDate,
             endDate,
-            timeZone: timeZone
+            deviceEvents: null,
+            timeZone,
+            figuresOnly
         );
 
         // Calculate GMI
@@ -693,12 +717,11 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         // Calculate GRI
         var gri = CalculateGRI(baseAnalytics.TimeInRange);
 
-        var figuresOnly = config?.GlucoseFiguresOnly == true;
         var clinicalAssessment = figuresOnly ? new ClinicalTargetAssessment() : AssessAgainstTargets(baseAnalytics, population);
         var dataSufficiency = figuresOnly ? new DataSufficiencyAssessment() : AssessDataSufficiency(entriesList, windowDays, timeZone: timeZone);
 
         TreatmentSummary? treatmentSummary = null;
-        if (!figuresOnly && (bolusesList.Any() || carbIntakesList.Any()))
+        if (bolusesList.Any() || carbIntakesList.Any())
         {
             treatmentSummary = CalculateTreatmentSummary(bolusesList, carbIntakesList, dayCount: windowDays);
         }
@@ -847,10 +870,10 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var valuesList = values.Where(IsPlausibleReading).ToList();
         var entriesList = entries.Where(IsPlausibleReading).ToList();
 
-        if (valuesList.Count < 2)
+        if (CalculateSpread(valuesList) is not { } spread)
             return null;
 
-        var (mean, standardDeviation, coefficientOfVariation) = Spread(valuesList);
+        var mean = valuesList.Average();
 
         var mage = CalculateMAGE(valuesList);
         var conga = CalculateCONGA(valuesList, 2);
@@ -867,8 +890,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         return new GlycemicVariability
         {
-            CoefficientOfVariation = ScaledRounding.Round(coefficientOfVariation, 1),
-            StandardDeviation = ScaledRounding.Round(standardDeviation, 1),
+            CoefficientOfVariation = spread.CoefficientOfVariation,
+            StandardDeviation = spread.StandardDeviation,
             MeanAmplitudeGlycemicExcursions = ScaledRounding.Round(mage, 1),
             ContinuousOverlappingNetGlycemicAction = ScaledRounding.Round(conga, 1),
             AverageDailyRiskRange = adrr is { } risk ? ScaledRounding.Round(risk, 1) : null,
@@ -885,27 +908,22 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         };
     }
 
-    private static (double Mean, double StandardDeviation, double CoefficientOfVariation) Spread(IReadOnlyList<double> plausible)
-    {
-        var mean = plausible.Average();
-        var standardDeviation = GlucoseStatistics.StandardDeviation(plausible, mean);
-        return (mean, standardDeviation, standardDeviation / mean * 100);
-    }
-
     /// <summary>
-    /// The coefficient of variation and standard deviation <see cref="CalculateGlycemicVariability"/> gives, with
-    /// none of its other metrics.
+    /// The coefficient of variation and standard deviation of the plausible readings among <paramref name="values"/>,
+    /// each to one place, and none of the other metrics of <see cref="CalculateGlycemicVariability"/>, whose floor of two
+    /// readings they share. Null below it.
     /// </summary>
-    private static GlycemicVariability? CalculateSpreadOnly(IEnumerable<double> values)
+    private static GlycemicVariability? CalculateSpread(IEnumerable<double> values)
     {
         var plausible = values.Where(IsPlausibleReading).ToList();
         if (plausible.Count < 2)
             return null;
 
-        var (_, standardDeviation, coefficientOfVariation) = Spread(plausible);
+        var mean = plausible.Average();
+        var standardDeviation = GlucoseStatistics.StandardDeviation(plausible, mean);
         return new GlycemicVariability
         {
-            CoefficientOfVariation = ScaledRounding.Round(coefficientOfVariation, 1),
+            CoefficientOfVariation = ScaledRounding.Round(standardDeviation / mean * 100, 1),
             StandardDeviation = ScaledRounding.Round(standardDeviation, 1),
         };
     }
@@ -3409,6 +3427,19 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         DateTime? endDate = null,
         IEnumerable<DeviceEvent>? deviceEvents = null,
         TimeZoneInfo? timeZone = null
+    ) => AnalyzeGlucose(entries, boluses, carbIntakes, windowDays, config, startDate, endDate, deviceEvents, timeZone, figuresOnly: false);
+
+    private GlucoseAnalytics AnalyzeGlucose(
+        IEnumerable<SensorGlucose> entries,
+        IEnumerable<Bolus> boluses,
+        IEnumerable<CarbIntake> carbIntakes,
+        int windowDays,
+        ExtendedAnalysisConfig? config,
+        DateTime? startDate,
+        DateTime? endDate,
+        IEnumerable<DeviceEvent>? deviceEvents,
+        TimeZoneInfo? timeZone,
+        bool figuresOnly
     )
     {
         config ??= new ExtendedAnalysisConfig();
@@ -3434,8 +3465,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         var basicStats = CalculateBasicStats(glucoseValues);
         var timeInRange = CalculateTimeInRange(sortedEntries, config.Thresholds);
-        var glycemicVariability = config.GlucoseFiguresOnly
-            ? CalculateSpreadOnly(glucoseValues)
+        var glycemicVariability = figuresOnly
+            ? CalculateSpread(glucoseValues)
             : CalculateGlycemicVariability(glucoseValues, sortedEntries, timeZone);
         var dataQuality = AssessDataQuality(sortedEntries, startDate, endDate, deviceEvents);
 

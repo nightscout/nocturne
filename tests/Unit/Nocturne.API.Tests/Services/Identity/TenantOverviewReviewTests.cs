@@ -24,7 +24,6 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
 using static Nocturne.API.Tests.Services.Identity.TenantOverviewTestKit;
 
 namespace Nocturne.API.Tests.Services.Identity;
@@ -203,8 +202,38 @@ public partial class TenantOverviewReviewTests
             subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         review.People.Single().Statistics.Should().NotBeNull();
-        harness.UntouchedRepositories.Should().NotBeEmpty().And.AllSatisfy(r => r.Invocations.Should().BeEmpty());
+        harness.ResolvedUntouched.Should().BeEmpty();
+        harness.ClampsSeen.Should().NotBeEmpty().And.OnlyContain(clamped => !clamped, "a review reads the person's whole history");
         harness.Reads.Should().HaveCount(2, "the period and the one before it are one read each");
+    }
+
+    [Fact]
+    public async Task People_are_read_several_at_a_time_never_more_than_eight_and_each_person_keeps_their_own_figures()
+    {
+        const int Crowd = 40;
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var people = Enumerable.Range(0, Crowd)
+            .Select(i => SeedMembership(options, subjectId, $"person-{i:00}", ReportReader))
+            .ToArray();
+        var harness = new Harness(options);
+        var meanOf = new Dictionary<Guid, double>();
+        for (var i = 0; i < Crowd; i++)
+        {
+            var mean = 100 + 6.0 * i;
+            meanOf[people[i]] = mean;
+            harness.Series[people[i]] = (from, to) => Harness.ByUtcHour(from, to, _ => mean);
+            harness.ReadDelays[people[i]] = TimeSpan.FromMilliseconds(5 + 4 * (Crowd - i) % 23);
+        }
+
+        var review = await harness.Service.GetReviewAsync(
+            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+
+        harness.MostAtOnce.Should().BeInRange(2, 8, "people are read several at a time, and never more than eight");
+        review.People.Should().HaveCount(Crowd);
+        var byMean = review.People.OrderBy(p => meanOf[p.TenantId]).ToList();
+        byMean.Select(p => p.Statistics!.Gmi).Should().BeInAscendingOrder().And.OnlyHaveUniqueItems(
+            "each person's figures come from their own readings");
     }
 
     [Fact]
@@ -580,8 +609,24 @@ public partial class TenantOverviewReviewTests
         public List<(Guid Tenant, DateTime From, DateTime To)> Reads { get; } = [];
         public Guid? Failing { get; init; }
 
-        /// <summary>The repositories the review has no reason to read: any call to one throws.</summary>
-        public List<Mock> UntouchedRepositories { get; } = [];
+        /// <summary>How long each person's reads take, for those listed; <see cref="MostAtOnce"/> counts the reads in flight.</summary>
+        public Dictionary<Guid, TimeSpan> ReadDelays { get; } = [];
+        public int MostAtOnce { get; private set; }
+
+        /// <summary>Whether the reader of each read was clamped to the last day.</summary>
+        public List<bool> ClampsSeen { get; } = [];
+        private int _reading;
+
+        /// <summary>The services the review has no reason to read that were resolved; each is a strict mock, so any call to one throws.</summary>
+        public List<Type> ResolvedUntouched { get; } = [];
+
+        private void AddUntouched<T>(IServiceCollection services) where T : class =>
+            services.AddScoped(_ =>
+            {
+                lock (ResolvedUntouched)
+                    ResolvedUntouched.Add(typeof(T));
+                return new Mock<T>(MockBehavior.Strict).Object;
+            });
 
         public Dictionary<Guid, DiabetesPopulation> Groups { get; } = new();
 
@@ -625,6 +670,7 @@ public partial class TenantOverviewReviewTests
             services.AddScoped<ISensorGlucoseRepository>(sp =>
             {
                 var tenantId = sp.GetRequiredService<ITenantAccessor>().TenantId;
+                var category = sp.GetRequiredService<ICategoryReadContext>();
                 var glucose = new Mock<ISensorGlucoseRepository>();
                 glucose
                     .Setup(r => r.GetForAnalyticsAsync(
@@ -632,50 +678,37 @@ public partial class TenantOverviewReviewTests
                         It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<DateTime?>(),
                         It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>(),
                         It.IsAny<GlucoseStreams>()))
-                    .Returns((DateTime? from, DateTime? to, string? _, string? _, int _, int _, bool _,
+                    .Returns(async (DateTime? from, DateTime? to, string? _, string? _, int _, int _, bool _,
                         DateTime? _, Guid? _, CancellationToken _, Guid? _, GlucoseStreams _) =>
                     {
                         lock (Reads)
+                        {
                             Reads.Add((tenantId, from!.Value, to!.Value));
+                            ClampsSeen.Add(category.IsHistoryClamped);
+                        }
+                        if (ReadDelays.TryGetValue(tenantId, out var delay))
+                        {
+                            lock (Reads)
+                                MostAtOnce = Math.Max(MostAtOnce, ++_reading);
+                            await Task.Delay(delay);
+                            lock (Reads)
+                                _reading--;
+                        }
+
                         if (tenantId == Failing)
-                            return Task.FromException<IEnumerable<SensorGlucose>>(new InvalidOperationException("boom"));
+                            throw new InvalidOperationException("boom");
                         var readings = Series.TryGetValue(tenantId, out var series)
                             ? series(from.Value, to.Value)
                             : [];
-                        return Task.FromResult<IEnumerable<SensorGlucose>>(readings);
+                        return (IEnumerable<SensorGlucose>)readings;
                     });
                 return glucose.Object;
             });
-            services.AddScoped(sp =>
-            {
-                Mock<T> Untouched<T>() where T : class
-                {
-                    var mock = new Mock<T>(MockBehavior.Strict);
-                    UntouchedRepositories.Add(mock);
-                    return mock;
-                }
-
-                return new RangeAnalyticsReader(
-                    sp.GetRequiredService<ISensorGlucoseRepository>(),
-                    Untouched<IBolusRepository>().Object,
-                    Untouched<ICarbIntakeRepository>().Object,
-                    Untouched<IPatientDeviceRepository>().Object,
-                    statistics,
-                    sp.GetRequiredService<TenantClockResolver>(),
-                    Untouched<IActiveProfileResolver>().Object,
-                    Untouched<ITargetRangeScheduleRepository>().Object,
-                    new InsulinDeliveryReader(
-                        Untouched<IBolusRepository>().Object,
-                        Untouched<ICarbIntakeRepository>().Object,
-                        Untouched<ITempBasalRepository>().Object,
-                        Untouched<IBasalInjectionRepository>().Object,
-                        MockStateSpans.Empty().Object,
-                        MockBasalSegments.None().Object,
-                        statistics,
-                        TimeProvider.System),
-                    TimeProvider.System,
-                    NullLogger<RangeAnalyticsReader>.Instance);
-            });
+            AddUntouched<IBolusRepository>(services);
+            AddUntouched<ICarbIntakeRepository>(services);
+            AddUntouched<IPatientDeviceRepository>(services);
+            AddUntouched<ITargetRangeScheduleRepository>(services);
+            AddUntouched<IActiveProfileResolver>(services);
             services.AddScoped(sp => new TenantClockResolver(
                 therapy.Object, sp.GetRequiredService<ICategoryReadContext>(),
                 new ShareClockDouble(therapy.Object), Mock.Of<ILogger<TenantClockResolver>>()));

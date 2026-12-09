@@ -4,7 +4,7 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.Core.Clinical.Tests.Statistics;
 
 /// <summary>
-/// <see cref="ExtendedAnalysisConfig.GlucoseFiguresOnly"/> leaves out the metrics a review does not state and changes
+/// <see cref="StatisticsService.AnalyzeGlucoseFigures"/> leaves out the metrics a review does not state and changes
 /// none of those it does.
 /// </summary>
 public class GlucoseFiguresOnlyTests
@@ -24,13 +24,11 @@ public class GlucoseFiguresOnlyTests
             })
             .ToList();
 
-    private ExtendedGlucoseAnalytics Analyse(List<SensorGlucose> readings, bool figuresOnly, DiabetesPopulation population)
-    {
-        var config = figuresOnly
-            ? new ExtendedAnalysisConfig { Thresholds = _sut.HourlyBandThresholds(population), GlucoseFiguresOnly = true }
-            : null;
-        return _sut.AnalyzeGlucoseDataExtended(readings, [], [], 14, Start, End, population, config, TimeZoneInfo.Utc);
-    }
+    private ExtendedGlucoseAnalytics Full(List<SensorGlucose> readings, DiabetesPopulation population) =>
+        _sut.AnalyzeGlucoseDataExtended(readings, [], [], 14, Start, End, population, null, TimeZoneInfo.Utc);
+
+    private ExtendedGlucoseAnalytics Figures(List<SensorGlucose> readings, DiabetesPopulation population) =>
+        _sut.AnalyzeGlucoseFigures(readings, 14, Start, End, population, TimeZoneInfo.Utc);
 
     [Theory]
     [InlineData(14, 0, DiabetesPopulation.Type1Adult)]
@@ -43,8 +41,8 @@ public class GlucoseFiguresOnlyTests
     {
         var readings = Readings(days, gapEvery);
 
-        var full = Analyse(readings, figuresOnly: false, population);
-        var lean = Analyse(readings, figuresOnly: true, population);
+        var full = Full(readings, population);
+        var lean = Figures(readings, population);
 
         lean.TimeInRange.Should().BeEquivalentTo(full.TimeInRange);
         lean.BasicStats.Should().BeEquivalentTo(full.BasicStats);
@@ -52,56 +50,60 @@ public class GlucoseFiguresOnlyTests
         lean.GRI.Should().BeEquivalentTo(full.GRI);
         lean.DataQuality.Should().BeEquivalentTo(full.DataQuality);
         lean.Reliability.Should().BeEquivalentTo(full.Reliability);
-        lean.GlycemicVariability?.CoefficientOfVariation.Should().Be(full.GlycemicVariability?.CoefficientOfVariation);
-        lean.GlycemicVariability?.StandardDeviation.Should().Be(full.GlycemicVariability?.StandardDeviation);
+        (lean.GlycemicVariability is null).Should().Be(full.GlycemicVariability is null);
+        if (full.GlycemicVariability is { } variability)
+        {
+            lean.GlycemicVariability!.CoefficientOfVariation.Should().Be(variability.CoefficientOfVariation);
+            lean.GlycemicVariability.StandardDeviation.Should().Be(variability.StandardDeviation);
+        }
+    }
+
+    [Fact]
+    public void The_full_analysis_computes_every_variability_metric_and_assessment()
+    {
+        var full = Full(Readings(14), TargetGroups.Default);
+
+        full.GlycemicVariability!.MeanAmplitudeGlycemicExcursions.Should().BeGreaterThan(0);
+        full.DataSufficiency.DaysWithData.Should().BeGreaterThan(0);
+        full.ClinicalAssessment.Should().NotBeEquivalentTo(new ClinicalTargetAssessment());
+    }
+
+    [Fact]
+    public void The_full_analysis_summarises_treatments_and_the_figures_never_do()
+    {
+        var bolus = new Bolus { Timestamp = Start, Insulin = 2 };
+
+        _sut.AnalyzeGlucoseDataExtended(
+            Readings(14), [bolus], [], 14, Start, End, TargetGroups.Default, null, TimeZoneInfo.Utc)
+            .TreatmentSummary.Should().NotBeNull();
+        Figures(Readings(14), TargetGroups.Default).TreatmentSummary.Should().BeNull();
+    }
+
+    [Fact]
+    public void The_base_analysis_computes_every_variability_metric()
+    {
+        var analytics = _sut.AnalyzeGlucoseData(Readings(14), [], [], 14, null, Start, End, null, TimeZoneInfo.Utc);
+
+        analytics.GlycemicVariability!.MeanAmplitudeGlycemicExcursions.Should().BeGreaterThan(0);
     }
 
     [Fact]
     public void The_other_variability_metrics_and_assessments_are_not_computed()
     {
-        var lean = Analyse(Readings(14), figuresOnly: true, TargetGroups.Default);
+        var lean = Figures(Readings(14), TargetGroups.Default);
 
         lean.GlycemicVariability.Should().NotBeNull();
         lean.GlycemicVariability!.MeanAmplitudeGlycemicExcursions.Should().Be(0);
         lean.GlycemicVariability.JIndex.Should().Be(0);
         lean.DataSufficiency.DaysWithData.Should().Be(0);
-    }
-
-    [Fact]
-    public void Without_the_flag_every_assessment_and_variability_metric_is_computed()
-    {
-        var readings = Readings(14);
-        var bolus = new Bolus { Timestamp = Start, Insulin = 2 };
-
-        var full = _sut.AnalyzeGlucoseDataExtended(
-            readings, [bolus], [], 14, Start, End, TargetGroups.Default, null, TimeZoneInfo.Utc);
-
-        full.GlycemicVariability!.MeanAmplitudeGlycemicExcursions.Should().BeGreaterThan(0);
-        full.DataSufficiency.DaysWithData.Should().BeGreaterThan(0);
-        full.ClinicalAssessment.Should().NotBeEquivalentTo(new ClinicalTargetAssessment());
-        full.TreatmentSummary.Should().NotBeNull();
-    }
-
-    [Fact]
-    public void The_flag_leaves_out_the_clinical_assessment_and_the_treatment_summary_whatever_is_given()
-    {
-        var config = new ExtendedAnalysisConfig { GlucoseFiguresOnly = true };
-
-        var lean = _sut.AnalyzeGlucoseDataExtended(
-            Readings(14), [new Bolus { Timestamp = Start, Insulin = 2 }], [new CarbIntake { Timestamp = Start, Carbs = 20 }],
-            14, Start, End, TargetGroups.Default, config, TimeZoneInfo.Utc);
-
         lean.ClinicalAssessment.Should().BeEquivalentTo(new ClinicalTargetAssessment());
-        lean.TreatmentSummary.Should().BeNull();
     }
 
     [Fact]
     public void Two_readings_are_enough_for_the_coefficient_of_variation_and_one_is_not()
     {
-        var config = new ExtendedAnalysisConfig { GlucoseFiguresOnly = true };
-
-        ExtendedGlucoseAnalytics Of(int count) => _sut.AnalyzeGlucoseDataExtended(
-            Readings(1).Take(count).ToList(), [], [], 1, Start, Start.AddDays(1), TargetGroups.Default, config, TimeZoneInfo.Utc);
+        ExtendedGlucoseAnalytics Of(int count) => _sut.AnalyzeGlucoseFigures(
+            Readings(1).Take(count).ToList(), 1, Start, Start.AddDays(1), TargetGroups.Default, TimeZoneInfo.Utc);
 
         Of(2).GlycemicVariability.Should().NotBeNull();
         Of(1).GlycemicVariability.Should().BeNull();

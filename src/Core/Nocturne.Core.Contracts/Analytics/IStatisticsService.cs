@@ -109,6 +109,21 @@ public interface IStatisticsService
         TimeZoneInfo? timeZone = null
     );
 
+    /// <summary>
+    /// <see cref="AnalyzeGlucoseDataExtended"/> for the figures a review states and no more: time in range (and so GRI),
+    /// GMI, the mean and basic statistics, data quality, reliability, and of the variability metrics only the coefficient
+    /// of variation and standard deviation. Every other field is left at its default, not computed, so a caller reads
+    /// only those. Judged against the band edges of <paramref name="population"/>.
+    /// </summary>
+    ExtendedGlucoseAnalytics AnalyzeGlucoseFigures(
+        IEnumerable<SensorGlucose> entries,
+        int windowDays,
+        DateTime? startDate,
+        DateTime? endDate,
+        DiabetesPopulation population,
+        TimeZoneInfo? timeZone
+    );
+
     // Glycemic Variability
 
     /// <summary>

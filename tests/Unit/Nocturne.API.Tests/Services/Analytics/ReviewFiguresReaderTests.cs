@@ -24,19 +24,13 @@ public class ReviewFiguresReaderTests
     private static readonly DateTime From = To.AddDays(-14);
     private static readonly DateTime PreviousFrom = From.AddDays(-14);
 
-    private static readonly IReadOnlySet<PeriodComparisonMetric> ReviewMetrics = new HashSet<PeriodComparisonMetric>
-    {
-        PeriodComparisonMetric.TirTarget,
-        PeriodComparisonMetric.Gmi,
-        PeriodComparisonMetric.Cv,
-        PeriodComparisonMetric.Gri,
-        PeriodComparisonMetric.CgmActivePercent,
-    };
-
     [Fact]
     public async Task The_figures_equal_the_full_read_of_both_periods_when_the_previous_period_is_reliable()
     {
-        await AssertSameFiguresAsync(Series(current: 3, previous: 1));
+        var read = await AssertSameFiguresAsync(Series(current: 3, previous: 1));
+
+        read.PreviousIsReliable.Should().BeTrue();
+        read.Figures.TimeInRangeChange.Should().NotBeNull();
     }
 
     [Fact]
@@ -45,6 +39,7 @@ public class ReviewFiguresReaderTests
         var figures = await AssertSameFiguresAsync(Series(current: 3, previous: 1, previousDays: 2));
 
         figures.PreviousIsReliable.Should().BeFalse();
+        figures.Figures.TimeInRangeChange.Should().BeNull();
     }
 
     [Fact]
@@ -53,7 +48,8 @@ public class ReviewFiguresReaderTests
         var figures = await AssertSameFiguresAsync(Series(current: 3, previous: 1, previousDays: 0));
 
         figures.PreviousIsReliable.Should().BeFalse();
-        figures.Comparison.PeriodA.HasData.Should().BeFalse();
+        figures.Figures.PreviousTimeInRange.Should().BeNull();
+        figures.Figures.TimeInRangeChange.Should().BeNull();
     }
 
     [Fact]
@@ -68,7 +64,7 @@ public class ReviewFiguresReaderTests
         await AssertSameFiguresAsync(Series(current: 3, previous: 1), DiabetesPopulation.Elderly);
     }
 
-    private static async Task<ReviewFigures> AssertSameFiguresAsync(
+    private static async Task<(ReviewFigures Figures, bool PreviousIsReliable)> AssertSameFiguresAsync(
         Func<DateTime, DateTime, IReadOnlyList<SensorGlucose>> series,
         DiabetesPopulation population = TargetGroups.Default)
     {
@@ -121,7 +117,7 @@ public class ReviewFiguresReaderTests
             TimeProvider.System,
             NullLogger<RangeAnalyticsReader>.Instance);
         var lean = new ReviewFiguresReader(
-            provider.GetRequiredService<ScopeConnection>(), records.Object, glucose.Object, clock, range, statistics);
+            provider.GetRequiredService<ScopeConnection>(), records.Object, glucose.Object, clock, statistics);
 
         var figures = await lean.ReadAsync(From, To, PreviousFrom, CancellationToken.None);
 
@@ -130,25 +126,25 @@ public class ReviewFiguresReaderTests
         var noInsulin = new InsulinDeliveryStatistics();
         var expected = PeriodComparisonCalculator.Build(new(previous, noInsulin), new(current, noInsulin), GlucoseUnit.MgDl);
 
-        figures.Population.Should().Be(population);
-        figures.Current.Analysis.TimeInRange.Percentages.Should().BeEquivalentTo(current.Analysis.TimeInRange.Percentages);
-        figures.Current.Analysis.Reliability.Should().BeEquivalentTo(current.Analysis.Reliability);
-        figures.Current.AveragedStats.Should().BeEquivalentTo(current.AveragedStats);
-        figures.Comparison.PeriodA.Should().BeEquivalentTo(expected.PeriodA);
-        figures.Comparison.PeriodB.Should().BeEquivalentTo(expected.PeriodB);
-        figures.Comparison.Metrics.Where(m => ReviewMetrics.Contains(m.Metric)).Should()
-            .BeEquivalentTo(expected.Metrics.Where(m => ReviewMetrics.Contains(m.Metric)))
-            .And.HaveCount(ReviewMetrics.Count);
-        figures.PreviousIsReliable.Should().Be(previous.Analysis.Reliability?.MeetsReliabilityCriteria == true);
-        if (figures.Current.Analysis.BasicStats.Count > 0)
-        {
-            figures.Current.Analysis.GlycemicVariability!.MeanAmplitudeGlycemicExcursions.Should().Be(0, "only the figures the review states are computed");
-            figures.Current.Analysis.DataSufficiency.DaysWithData.Should().Be(0);
-        }
+        PeriodComparisonCalculator.PeriodFigures Of(ReportAnalysisResult read) => new(read, noInsulin);
+        double? Expected(PeriodComparisonMetric metric) =>
+            PeriodComparisonCalculator.Value(Of(current), metric, GlucoseUnit.MgDl);
 
-        figures.Comparison.Metrics.Where(m => m.Metric == PeriodComparisonMetric.Mage && m.ValueA is not null)
-            .Should().AllSatisfy(m => m.ValueA.Should().Be(0, "the previous period is analysed on the same figures"));
-        return figures;
+        figures.Population.Should().Be(population);
+        figures.TimeInRange.Should().BeEquivalentTo(expected.PeriodB.TimeInRange);
+        figures.Gmi.Should().Be(Expected(PeriodComparisonMetric.Gmi));
+        figures.CoefficientOfVariation.Should().Be(Expected(PeriodComparisonMetric.Cv));
+        figures.Gri.Should().Be(Expected(PeriodComparisonMetric.Gri));
+        figures.CgmActivePercent.Should().Be(Expected(PeriodComparisonMetric.CgmActivePercent));
+        figures.Reliability.Should().BeEquivalentTo(current.Analysis.Reliability);
+        figures.HourlyStats.Should().BeEquivalentTo(current.AveragedStats);
+        figures.PreviousTimeInRange.Should().Be(
+            PeriodComparisonCalculator.Value(Of(previous), PeriodComparisonMetric.TirTarget, GlucoseUnit.MgDl));
+        figures.PreviousReliability.Should().BeEquivalentTo(previous.Analysis.Reliability);
+        var previousIsReliable = previous.Analysis.Reliability?.MeetsReliabilityCriteria == true;
+        figures.TimeInRangeChange.Should().Be(
+            previousIsReliable ? expected.Metrics.Single(m => m.Metric == PeriodComparisonMetric.TirTarget).Delta : null);
+        return (figures, previousIsReliable);
     }
 
     private static Func<DateTime, DateTime, IReadOnlyList<SensorGlucose>> Series(

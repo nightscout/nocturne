@@ -46,9 +46,10 @@ public partial class TenantOverviewService : ITenantOverviewService
     private const int PersonEntryLimit = 10;
 
     /// <summary>
-    /// The most people one overview read reads at once. Each holds one pool connection for their read
-    /// (<see cref="ReadPersonAsync"/>), so one read holds at most this many of the pool's connections (100 by default): a
-    /// dozen viewers reading at once still leave room for every other request.
+    /// The most people one overview or review read reads at once. Each holds one pool connection for their read
+    /// (<see cref="ReadPersonAsync"/> for the overview, <see cref="ReviewFiguresReader"/> for the review), so one read
+    /// holds at most this many of the pool's connections (100 by default): a dozen viewers reading at once still leave
+    /// room for every other request.
     /// </summary>
     private const int PeopleReadAtOnce = 8;
 
@@ -184,15 +185,12 @@ public partial class TenantOverviewService : ITenantOverviewService
         bool goals,
         CancellationToken ct)
     {
-        var caller = TenantReader.Of(_scope);
-        var scopes = _scope.GetRequiredService<IServiceScopeFactory>();
         var people = new PersonRead?[glucoseReadTenants.Count];
         try
         {
-            await Parallel.ForEachAsync(
-                Enumerable.Range(0, people.Length),
-                new ParallelOptions { MaxDegreeOfParallelism = PeopleReadAtOnce, CancellationToken = ct },
-                async (i, token) =>
+            await ReadPeopleAsync(
+                people.Length,
+                async (i, caller, scopes, token) =>
                 {
                     var readable = glucoseReadTenants[i];
                     var access = ItemAccess.Of(readable, credentialLimitTo24Hours, goals);
@@ -200,7 +198,8 @@ public partial class TenantOverviewService : ITenantOverviewService
                         readable.Tenant,
                         () => ReadPersonInScopeAsync(scopes, caller, readable.Tenant, access, token),
                         () => null);
-                });
+                },
+                ct);
 
             var items = new List<(TenantOverviewItem, bool)>(people.Length);
             for (var i = 0; i < people.Length; i++)
@@ -231,6 +230,25 @@ public partial class TenantOverviewService : ITenantOverviewService
                     await person.Scope.DisposeAsync();
             }
         }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="read"/> for each of <paramref name="count"/> people <see cref="PeopleReadAtOnce"/> at a time.
+    /// The caller's reader and the scope factory are captured once, so no body reads the request's scope: each opens
+    /// its person's scope from them (<see cref="TenantJobScope.OpenFor(IServiceProvider, TenantReader, string)"/>) and
+    /// writes its result at its own index.
+    /// </summary>
+    private async Task ReadPeopleAsync(
+        int count,
+        Func<int, TenantReader, IServiceScopeFactory, CancellationToken, ValueTask> read,
+        CancellationToken ct)
+    {
+        var caller = TenantReader.Of(_scope);
+        var scopes = _scope.GetRequiredService<IServiceScopeFactory>();
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, count),
+            new ParallelOptions { MaxDegreeOfParallelism = PeopleReadAtOnce, CancellationToken = ct },
+            (i, token) => read(i, caller, scopes, token));
     }
 
     /// <summary>
@@ -338,10 +356,9 @@ public partial class TenantOverviewService : ITenantOverviewService
         var previousFrom = from.AddDays(-days);
 
         var people = new TenantReviewPerson[glucoseReadTenants.Count];
-        await Parallel.ForEachAsync(
-            Enumerable.Range(0, people.Length),
-            new ParallelOptions { MaxDegreeOfParallelism = PeopleReadAtOnce, CancellationToken = ct },
-            async (i, token) =>
+        await ReadPeopleAsync(
+            people.Length,
+            async (i, caller, scopes, token) =>
             {
                 var (tenant, allowed, membershipLimitTo24Hours, effectivePermissions) = glucoseReadTenants[i];
 
@@ -361,10 +378,11 @@ public partial class TenantOverviewService : ITenantOverviewService
                 {
                     people[i] = await TryBuildAsync(
                         tenant,
-                        async () => Person(null, await BuildReviewStatisticsAsync(tenant, days, from, to, previousFrom, token)),
+                        async () => Person(null, await BuildReviewStatisticsAsync(scopes, caller, tenant, days, from, to, previousFrom, token)),
                         () => Person(TenantReviewUnavailable.Failed, null));
                 }
-            });
+            },
+            ct);
 
         return new TenantReviewResponse(
             from, to, previousFrom, from, [.. people], 0, SharedThresholds(people), TenantReviewThresholds.ConsensusSufficientWear);
@@ -408,9 +426,10 @@ public partial class TenantOverviewService : ITenantOverviewService
     }
 
     private async Task<TenantReviewStatistics> BuildReviewStatisticsAsync(
-        TenantRecord tenant, int days, DateTime from, DateTime to, DateTime previousFrom, CancellationToken ct)
+        IServiceScopeFactory scopes, TenantReader caller, TenantRecord tenant, int days, DateTime from, DateTime to,
+        DateTime previousFrom, CancellationToken ct)
     {
-        await using var scope = OpenTenantScope(tenant, historyClamped: false);
+        await using var scope = TenantJobScope.OpenFor(scopes, PersonReader(caller, tenant, historyClamped: false), AuditEndpoint);
         var services = scope.ServiceProvider;
 
         return await services.GetRequiredService<ITenantCache>().GetOrSetAsync(
@@ -424,32 +443,25 @@ public partial class TenantOverviewService : ITenantOverviewService
         IServiceProvider services, DateTime from, DateTime to, DateTime previousFrom, CancellationToken ct)
     {
         var figures = await services.GetRequiredService<ReviewFiguresReader>().ReadAsync(from, to, previousFrom, ct);
-        var (population, current, comparison, previousIsReliable) = figures;
-        var thresholds = ThresholdsOf(population);
-
-        double? Figure(PeriodComparisonMetric metric) =>
-            comparison.Metrics.Single(m => m.Metric == metric).ValueB;
-
-        var timeInRange = comparison.Metrics.Single(m => m.Metric == PeriodComparisonMetric.TirTarget);
-        var bands = comparison.PeriodB.TimeInRange;
-        var wear = Figure(PeriodComparisonMetric.CgmActivePercent);
+        var thresholds = ThresholdsOf(figures.Population);
+        var bands = figures.TimeInRange;
 
         return new TenantReviewStatistics(
             bands,
-            Figure(PeriodComparisonMetric.Gmi),
-            Figure(PeriodComparisonMetric.Cv),
-            wear,
-            current.Analysis.Reliability,
-            previousIsReliable ? timeInRange.Delta : null,
-            population == TargetGroups.Default ? null : population,
+            figures.Gmi,
+            figures.CoefficientOfVariation,
+            figures.CgmActivePercent,
+            figures.Reliability,
+            figures.TimeInRangeChange,
+            figures.Population == TargetGroups.Default ? null : figures.Population,
             thresholds,
             bands is null ? null : BandFigure(bands.BelowRange),
             bands is null ? null : BandFigure(bands.VeryLow),
             bands is null ? null : BandFigure(bands.AboveRange),
             bands is null ? null : BandFigure(bands.VeryHigh),
-            Figure(PeriodComparisonMetric.Gri),
-            bands is null ? null : HourlyProfileOf([.. current.AveragedStats], thresholds.Low),
-            wear < TenantReviewThresholds.ConsensusSufficientWear);
+            figures.Gri,
+            bands is null ? null : HourlyProfileOf([.. figures.HourlyStats], thresholds.Low),
+            figures.CgmActivePercent < TenantReviewThresholds.ConsensusSufficientWear);
     }
 
     /// <summary>

@@ -673,13 +673,6 @@ public class ExtendedAnalysisConfig
     /// Units for glucose values (mg/dl or mmol/l)
     /// </summary>
     public string Units { get; set; } = "mg/dl";
-
-    /// <summary>
-    /// Compute only the figures a review states: time in range, GMI, GRI, the mean, data quality and reliability, and
-    /// of the variability metrics only the coefficient of variation and standard deviation. Everything else stays at
-    /// its default, so a caller that reads anything more must not set this.
-    /// </summary>
-    public bool GlucoseFiguresOnly { get; set; }
 }
 
 public class DataQuality

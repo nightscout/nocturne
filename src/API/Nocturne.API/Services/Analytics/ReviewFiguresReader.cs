@@ -7,34 +7,54 @@ using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Analytics;
 
-/// <summary>The figures a person's review states, and the comparison with the period before that gives its change.</summary>
+/// <summary>
+/// The glucose figures a person's review states, as <see cref="RangeAnalyticsReader.ReadAsync"/> and
+/// <see cref="PeriodComparisonCalculator"/> give them for the same readings: each is null where the period has no
+/// readings.
+/// </summary>
 /// <param name="Population">The target group the figures are measured against.</param>
-/// <param name="Current">The period's analysis and hourly averages, with only the figures of <see cref="ExtendedAnalysisConfig.GlucoseFiguresOnly"/>.</param>
-/// <param name="Comparison">The previous period (A) against the period (B), with no insulin.</param>
-/// <param name="PreviousIsReliable">Whether the previous period meets <see cref="StatisticReliability.MeetsReliabilityCriteria"/>.</param>
+/// <param name="TimeInRange">The period's time in each band.</param>
+/// <param name="Gmi">The period's glucose management indicator, as <see cref="PeriodComparisonMetric.Gmi"/> states it.</param>
+/// <param name="CoefficientOfVariation">The period's coefficient of variation, as <see cref="PeriodComparisonMetric.Cv"/> states it.</param>
+/// <param name="Gri">The period's glycemia risk index, as <see cref="PeriodComparisonMetric.Gri"/> states it.</param>
+/// <param name="CgmActivePercent">The share of the period the sensor delivered readings, as <see cref="PeriodComparisonMetric.CgmActivePercent"/> states it.</param>
+/// <param name="Reliability">Whether the period holds enough days of readings.</param>
+/// <param name="HourlyStats">The period's readings by hour of the day.</param>
+/// <param name="PreviousTimeInRange">The previous period's time in the target range, as <see cref="PeriodComparisonMetric.TirTarget"/> states it.</param>
+/// <param name="PreviousReliability">Whether the previous period holds enough days of readings.</param>
+/// <param name="TimeInRangeChange">
+/// The period's time in the target range less the previous period's, in points, as
+/// <see cref="PeriodComparisonCalculator"/> rounds it; null when the previous period is not reliable.
+/// </param>
 public sealed record ReviewFigures(
     DiabetesPopulation Population,
-    ReportAnalysisResult Current,
-    PeriodComparison Comparison,
-    bool PreviousIsReliable);
+    TimeInRangePercentages? TimeInRange,
+    double? Gmi,
+    double? CoefficientOfVariation,
+    double? Gri,
+    double? CgmActivePercent,
+    StatisticReliability? Reliability,
+    IReadOnlyList<AveragedStats> HourlyStats,
+    double? PreviousTimeInRange,
+    StatisticReliability? PreviousReliability,
+    double? TimeInRangeChange);
 
 /// <summary>
-/// The glucose figures of a person's review: what <see cref="RangeAnalyticsReader.ReadAsync"/> gives for the period and
-/// for the period before it, from only the reads those figures need.
+/// The glucose figures of a person's review: <see cref="ReviewFigures"/> of the period and the period before it, from
+/// only the reads those figures need. The one computation of them, for the review and for any flag fact on the same
+/// figures, so the two cannot disagree.
 /// </summary>
 /// <remarks>
 /// Every read runs in turn on the one connection the scope holds (<see cref="ScopeConnection"/>), so the scope must
 /// come from <see cref="TenantJobScope"/>. The previous period feeds only its time in range and reliability, but both
 /// are measured over its readings by the same calculators as the period's, so it reads those readings and no more.
-/// Both periods are analysed with <see cref="ExtendedAnalysisConfig.GlucoseFiguresOnly"/>, so only the figures the
-/// review states are computed.
+/// Both periods are analysed by <see cref="IStatisticsService.AnalyzeGlucoseFigures"/>, which computes only these figures.
 /// </remarks>
 public sealed class ReviewFiguresReader(
     ScopeConnection scopeConnection,
     IPatientRecordRepository patientRecords,
     ISensorGlucoseRepository sensorGlucoseRepository,
     TenantClockResolver tenantClock,
-    RangeAnalyticsReader rangeAnalytics,
     IStatisticsService statisticsService)
 {
     public async Task<ReviewFigures> ReadAsync(DateTime from, DateTime to, DateTime previousFrom, CancellationToken ct)
@@ -51,21 +71,38 @@ public sealed class ReviewFiguresReader(
         var entries = (await RangeAnalyticsReader.ReadGlucoseAsync(sensorGlucoseRepository, fromUtc, toUtc, ct)).ToList();
         var previousEntries = (await RangeAnalyticsReader.ReadGlucoseAsync(sensorGlucoseRepository, previousFromUtc, fromUtc, ct)).ToList();
 
-        var current = new ReportAnalysisResult
-        {
-            Analysis = rangeAnalytics.Analyse(entries, fromUtc, toUtc, population, clock, figuresOnly: true),
-            AveragedStats = statisticsService.CalculateAveragedStats(entries, clock.Zone, population).ToList(),
-            TimeZoneUnavailableReason = clock.Reason,
-        };
-        var previous = new ReportAnalysisResult
-        {
-            Analysis = rangeAnalytics.Analyse(previousEntries, previousFromUtc, fromUtc, population, clock, figuresOnly: true),
-            TimeZoneUnavailableReason = clock.Reason,
-        };
+        var current = Analyse(entries, fromUtc, toUtc, population, clock);
+        current.AveragedStats = statisticsService.CalculateAveragedStats(entries, clock.Zone, population).ToList();
+        var previous = Analyse(previousEntries, previousFromUtc, fromUtc, population, clock);
 
         // The review states no insulin figure, so an empty delivery stands in for the read.
         var noInsulin = new InsulinDeliveryStatistics();
         var comparison = PeriodComparisonCalculator.Build(new(previous, noInsulin), new(current, noInsulin), GlucoseUnit.MgDl);
-        return new ReviewFigures(population, current, comparison, previous.Analysis.Reliability?.MeetsReliabilityCriteria == true);
+
+        double? Figure(PeriodComparisonMetric metric) => PeriodComparisonCalculator.Value(new(current, noInsulin), metric, GlucoseUnit.MgDl);
+
+        var previousReliability = previous.Analysis.Reliability;
+        return new ReviewFigures(
+            population,
+            comparison.PeriodB.TimeInRange,
+            Figure(PeriodComparisonMetric.Gmi),
+            Figure(PeriodComparisonMetric.Cv),
+            Figure(PeriodComparisonMetric.Gri),
+            Figure(PeriodComparisonMetric.CgmActivePercent),
+            current.Analysis.Reliability,
+            current.AveragedStats.ToList(),
+            PeriodComparisonCalculator.Value(new(previous, noInsulin), PeriodComparisonMetric.TirTarget, GlucoseUnit.MgDl),
+            previousReliability,
+            previousReliability?.MeetsReliabilityCriteria == true
+                ? comparison.Metrics.Single(m => m.Metric == PeriodComparisonMetric.TirTarget).Delta
+                : null);
     }
+
+    private ReportAnalysisResult Analyse(
+        List<SensorGlucose> entries, DateTime startUtc, DateTime endUtc, DiabetesPopulation population, TenantClock clock) =>
+        new()
+        {
+            Analysis = statisticsService.AnalyzeGlucoseFigures(
+                entries, StatisticsService.WindowDays(startUtc, endUtc), startUtc, endUtc, population, clock.Zone),
+        };
 }
