@@ -61,8 +61,9 @@ public sealed class DeduplicationAdmin(
     /// <summary>
     /// A run reads the tenant's whole history and the scheduler's scope is not clamped, and a run's totals
     /// are aggregate counts over it that RLS does not clamp (<c>dedup_reconcile_state</c> is unclamped), so
-    /// the caller's own clamp is the only gate. Without a tenant the job's scope would read no rows and
-    /// report a vacuous success.
+    /// the caller's own clamp is the only gate. The clamp is checked before anything is read, so a clamped
+    /// caller is refused the same whether or not a run exists. Without a tenant a started run's scope would
+    /// read no rows and report a vacuous success.
     /// </summary>
     private void RequireUnclampedCaller()
     {

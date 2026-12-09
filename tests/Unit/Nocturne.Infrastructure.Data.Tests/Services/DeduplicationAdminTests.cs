@@ -89,6 +89,20 @@ public class DeduplicationAdminTests : IDisposable
     }
 
     [Fact]
+    public async Task BothStatusReadsRefuseAHistoryClampedCallerTheSameWhenNoRunExists()
+    {
+        var clamped = new CategoryReadContext();
+        clamped.ClampMemberHistory();
+        var admin = Admin(readContext: clamped);
+
+        var current = () => admin.GetCurrentRunStatusAsync();
+        var byId = () => admin.GetRunStatusAsync(Guid.NewGuid());
+
+        await current.Should().ThrowAsync<UnauthorizedAccessException>().WithMessage("*history-limited*");
+        await byId.Should().ThrowAsync<UnauthorizedAccessException>().WithMessage("*history-limited*");
+    }
+
+    [Fact]
     public async Task BothStatusReadsThrowWithoutTheCallersReadContext()
     {
         var admin = Admin(readContext: null);
