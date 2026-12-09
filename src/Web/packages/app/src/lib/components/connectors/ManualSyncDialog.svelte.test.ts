@@ -76,6 +76,117 @@ describe("ManualSyncDialog", () => {
     await expect.element(page.getByText("40ms")).toBeVisible();
   });
 
+  it("reports the count a failed sync still landed", async () => {
+    renderDialog({
+      dexcom: {
+        success: false,
+        message: "Failed to sync Notes: the source refused the request",
+        errors: ["Failed to sync Notes: the source refused the request"],
+        itemsSynced: { Glucose: 288, Boluses: 12 },
+      },
+    });
+
+    await expect
+      .element(
+        page.getByText("Failed to sync Notes: the source refused the request")
+      )
+      .toBeVisible();
+    await expect.element(page.getByText("300 items synced")).toBeVisible();
+  });
+
+  it("reports a zero count for a failed sync that landed nothing", async () => {
+    renderDialog({
+      dexcom: {
+        success: false,
+        message: "Sync failed while fetching data",
+        errors: ["Failed to fetch Glucose"],
+        itemsSynced: { Glucose: 0 },
+      },
+    });
+
+    await expect.element(page.getByText("0 items synced")).toBeVisible();
+  });
+
+  it("reports the count a successful sync landed", async () => {
+    renderDialog({
+      dexcom: { success: true, errors: [], itemsSynced: { Glucose: 288 } },
+    });
+
+    await expect.element(page.getByText("288 items synced")).toBeVisible();
+  });
+
+  it("reports the count of each connector on its own line", async () => {
+    renderDialog({
+      dexcom: { success: true, itemsSynced: { Glucose: 288 } },
+      libre: { success: true, itemsSynced: { Glucose: 5 } },
+    });
+
+    await expect.element(page.getByText("288 items synced")).toBeVisible();
+    await expect.element(page.getByText("5 items synced")).toBeVisible();
+  });
+
+  it("states no count for a result that carries none", async () => {
+    renderDialog({ dexcom: { success: true } });
+
+    await expect.element(page.getByText("Dexcom Share")).toBeVisible();
+    await expect
+      .element(page.getByText(/items? synced/))
+      .not.toBeInTheDocument();
+  });
+
+  // A re-sync of records the user deleted fetches them and writes none. Showing only the
+  // fetched count would present that as a clean success.
+  it("says how many records were skipped because the user had deleted them", async () => {
+    renderDialog({
+      dexcom: {
+        success: true,
+        itemsSynced: { Glucose: 4210 },
+        itemsSkipped: 412,
+      },
+    });
+
+    await expect
+      .element(page.getByText(/412 records were not added again/))
+      .toBeVisible();
+  });
+
+  // A refused record was answered but not stored; without the count the sync reads as clean.
+  it("says how many records could not be stored and where they are kept", async () => {
+    renderDialog({
+      dexcom: {
+        success: true,
+        itemsSynced: { Boluses: 40 },
+        itemsRefused: 2,
+      },
+    });
+
+    await expect
+      .element(page.getByText(/2 records could not be stored/))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "Rejected uploads" }))
+      .toBeVisible();
+  });
+
+  it("mentions no skipped records when nothing was skipped", async () => {
+    renderDialog({
+      dexcom: {
+        success: true,
+        itemsSynced: { Glucose: 288 },
+        itemsSkipped: 0,
+        itemsRefused: 0,
+      },
+    });
+
+    await expect.element(page.getByText("288 items synced")).toBeVisible();
+    await expect
+      .element(page.getByText(/because you had deleted/))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByText(/could not be stored/))
+      .not.toBeInTheDocument();
+  });
+
   it("says there is nothing to sync when no connectors ran", async () => {
     renderDialog({});
 

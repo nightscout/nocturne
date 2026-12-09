@@ -2,20 +2,23 @@
   import * as Tooltip from "#lib/components/ui/tooltip/index.js";
   import ConnectorDetailsDialog from "./ConnectorDetailsDialog.svelte";
   import type { ConnectorCapabilities } from "@nocturne/api-client";
+  import type { SyncRequestInput } from "@nocturne/api-client/schemas";
   import type { ConnectorStatusWithDescription } from "./ConnectorDetailsDialog.svelte";
 
   interface Props {
     open?: boolean;
     selectedConnector: ConnectorStatusWithDescription | null;
     selectedConnectorCapabilities: ConnectorCapabilities | null;
-    onSyncComplete?: () => Promise<void>;
+    manualSyncRunning?: boolean;
+    onSync?: (connectorId: string, request: SyncRequestInput) => void;
   }
 
   let {
     open = $bindable(false),
     selectedConnector,
     selectedConnectorCapabilities,
-    onSyncComplete,
+    manualSyncRunning = false,
+    onSync = () => {},
   }: Props = $props();
 </script>
 
@@ -24,6 +27,7 @@
     bind:open
     {selectedConnector}
     {selectedConnectorCapabilities}
-    {onSyncComplete}
+    {manualSyncRunning}
+    {onSync}
   />
 </Tooltip.Provider>
