@@ -105,7 +105,6 @@ public interface IStatisticsService
         DateTime? startDate,
         DateTime? endDate,
         DiabetesPopulation population = TargetGroups.Default,
-        ExtendedAnalysisConfig? config = null,
         TimeZoneInfo? timeZone = null
     );
 
@@ -368,7 +367,7 @@ public interface IStatisticsService
     /// <param name="entries">Glucose readings.</param>
     /// <param name="boluses">Manual boluses.</param>
     /// <param name="carbIntakes">Carb intakes.</param>
-    /// <param name="config">Analysis options; null for the defaults.</param>
+    /// <param name="population">The target group whose range the time in range is judged by.</param>
     /// <param name="startDate">UTC; null is the first reading.</param>
     /// <param name="endDate">UTC; null is the last reading.</param>
     GlucoseAnalytics AnalyzeGlucoseData(
@@ -376,7 +375,7 @@ public interface IStatisticsService
         IEnumerable<Bolus> boluses,
         IEnumerable<CarbIntake> carbIntakes,
         int windowDays,
-        ExtendedAnalysisConfig? config = null,
+        DiabetesPopulation population = TargetGroups.Default,
         DateTime? startDate = null,
         DateTime? endDate = null,
         IEnumerable<DeviceEvent>? deviceEvents = null,

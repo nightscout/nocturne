@@ -541,6 +541,7 @@ internal sealed class EventResponseDataset : ReportDataset<EventResponseParamete
         if (!ran)
             return;
         log.Record(ReportReadCategory.Glucose, 0);
+        RecordMaskReads(log);
         var events = report.Primary.Events.Concat(report.Comparison?.Events ?? []).ToList();
         foreach (var anchor in report.Definition.Cohorts.Select(c => c.Anchor).Distinct())
         {

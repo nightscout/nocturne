@@ -207,7 +207,7 @@ public partial class LoopAnalysisDatasetTests
 
         EventResponseDataset.RecordReads(log, report, ran: true, readFoodNames: false);
 
-        log.Datasets.Should().Equal("glucose", "treatments");
+        log.Datasets.Should().Equal("glucose", ReportReadCategory.StateSpans, ReportReadCategory.DataExclusions, ReportReadCategory.PumpModes, ReportReadCategory.ExerciseMarks, "treatments");
         log.RecordCount.Should().Be(0, "a low start is read off readings, which are not counted");
     }
 

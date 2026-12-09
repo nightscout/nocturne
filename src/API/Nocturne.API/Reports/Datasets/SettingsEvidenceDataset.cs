@@ -108,6 +108,7 @@ internal sealed class SettingsEvidenceDataset : ReportDataset<SettingsEvidencePa
             request.ReadLog.Record(ReportReadCategory.Glucose, 0);
             request.ReadLog.Record(ReportReadCategory.Treatments, 0);
             request.ReadLog.Record(ReportReadCategory.Profiles, 0);
+            RecordMaskReads(request.ReadLog);
         }
 
         return new ReportDatasetOutput

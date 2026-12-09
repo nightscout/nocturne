@@ -120,6 +120,7 @@ internal sealed class DailyProfileDataset : ReportDataset<DailyProfileParameters
             return DayFilterWithheld("Daily profile", dayFilter);
         var resolved = await ResolveAsync(request, parameters, null, cancellationToken);
         var service = request.Services.GetRequiredService<ILoopAnalysisService>();
+        var ran = resolved.Filter is not null && resolved.Zone is not null;
         var report = resolved.Filter is { } filter && resolved.Zone is { } zone
             ? dayFilter is null
                 ? await service.GetDailyProfileAsync(filter, zone, cancellationToken)
@@ -150,6 +151,8 @@ internal sealed class DailyProfileDataset : ReportDataset<DailyProfileParameters
         var readings = report.Primary.Slots.Sum(s => s.Glucose?.N ?? 0);
         if (readings > 0)
             request.ReadLog.Record(ReportReadCategory.Glucose, readings);
+        if (ran)
+            RecordMaskReads(request.ReadLog);
         if (dayFilter is not null && report.Primary.DaySelection is not null)
             RecordDayFilterRead(request.ReadLog, dayFilter, spans: 0, marks: 0);
         if (report.Primary.Days.Count > 0)

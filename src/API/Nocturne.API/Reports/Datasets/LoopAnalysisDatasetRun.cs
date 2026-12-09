@@ -68,6 +68,25 @@ internal static class LoopAnalysisDatasetRun
     public static T Serve<T>(LoopAnalysisRequest resolved, T response, ReportDatasetRequest request) where T : LoopAnalysisResponse =>
         Serve(resolved, response, request.GrantedScopes);
 
+    /// <summary>
+    /// Records what a Loop Analysis run that reached the service loaded for its masks, whether or not the
+    /// caller's scopes then withhold a series: the state span categories of
+    /// <see cref="LoopAnalysisService.MaskCategories"/> and the marked exercise adjustments.
+    /// </summary>
+    internal static void RecordMaskReads(ReportReadLog log)
+    {
+        foreach (var category in LoopAnalysisService.MaskCategories)
+            log.Record(MaskReadOf(category), 0);
+        log.Record(ReportReadCategory.ExerciseMarks, 0);
+    }
+
+    private static string MaskReadOf(StateSpanCategory category) => category switch
+    {
+        StateSpanCategory.DataExclusion => ReportReadCategory.DataExclusions,
+        StateSpanCategory.PumpMode => ReportReadCategory.PumpModes,
+        _ => ReportReadCategory.StateSpans,
+    };
+
     public static T Serve<T>(LoopAnalysisRequest resolved, T response, IReadOnlySet<string> grantedScopes) where T : LoopAnalysisResponse =>
         LoopAnalysisReadScopeGuard.Redact(resolved.Fill(response), grantedScopes);
 
