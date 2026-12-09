@@ -44,7 +44,7 @@ public interface IInAppNotificationService
     /// Creates a notification unless the user already has an active one of
     /// <paramref name="type"/> and <paramref name="sourceId"/>; concurrent callers create one.
     /// </summary>
-    /// <returns>Whether a notification was created.</returns>
+    /// <returns>Whether a notification was created: not when one stood, nor when a person it names is gone.</returns>
     Task<bool> CreateNotificationUnlessActiveAsync(
         string userId,
         string type,

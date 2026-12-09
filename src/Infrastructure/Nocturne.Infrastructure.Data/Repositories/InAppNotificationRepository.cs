@@ -92,6 +92,11 @@ public class InAppNotificationRepository : IInAppNotificationRepository
         CancellationToken cancellationToken = default
     )
     {
+        if (NotificationSubjectNaming.Pointers.ContainsKey(notification.Type))
+            throw new ArgumentException(
+                $"A '{notification.Type}' notice names a person, so it is filed with {nameof(CreateUnlessActiveAsync)}, which holds them against their deletion.",
+                nameof(notification));
+
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var entity = InAppNotificationMapper.ToEntity(notification);
         entity.Id = Guid.CreateVersion7();
@@ -116,6 +121,8 @@ public class InAppNotificationRepository : IInAppNotificationRepository
         {
             await db.LockForTransactionAsync(
                 SourceLockClass, $"{db.TenantId}|{notification.UserId}|{notification.Type}|{notification.SourceId}", token);
+            if (!await NoticeNamedSubjects.HoldAsync(db, notification, token))
+                return null;
             if (await db.InAppNotifications.AnyAsync(
                     n => n.UserId == notification.UserId
                          && n.Type == notification.Type
