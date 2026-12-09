@@ -517,7 +517,7 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
         };
 
         var posted = await PostJsonAsync("/api/v1/entries", payload);
-        posted.EnsureSuccessStatusCode();
+        await posted.ShouldSucceedAsync();
         using var body = System.Text.Json.JsonDocument.Parse(await posted.Content.ReadAsStringAsync());
         var id = body.RootElement[0].GetProperty("_id").GetString();
 
@@ -547,7 +547,7 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
         };
 
         var posted = await PostJsonAsync("/api/v1/entries", payload);
-        posted.EnsureSuccessStatusCode();
+        await posted.ShouldSucceedAsync();
         using var body = JsonDocument.Parse(await posted.Content.ReadAsStringAsync());
         var id = body.RootElement[0].GetProperty("_id").GetString();
 
@@ -588,7 +588,7 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
         };
 
         var posted = await PostJsonAsync("/api/v1/entries", payload);
-        posted.EnsureSuccessStatusCode();
+        await posted.ShouldSucceedAsync();
         using var body = JsonDocument.Parse(await posted.Content.ReadAsStringAsync());
         var id = body.RootElement[0].GetProperty("_id").GetString();
 
@@ -621,10 +621,10 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
     {
         var trusted = await PostJsonAsync("/api/v1/entries",
             new { date = 1768563315863L, device = "xDrip-DexcomG7", sgv = 100, type = "sgv" });
-        trusted.EnsureSuccessStatusCode();
+        await trusted.ShouldSucceedAsync();
         var invalid = await PostJsonAsync("/api/v1/entries",
             new { date = 1768563615863L, device = "xDrip-DexcomG7", sgv = 40, type = "sgv", quality = "invalid" });
-        invalid.EnsureSuccessStatusCode();
+        await invalid.ShouldSucceedAsync();
         using var body = JsonDocument.Parse(await invalid.Content.ReadAsStringAsync());
         var id = body.RootElement[0].GetProperty("_id").GetString();
 
@@ -647,7 +647,7 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
     {
         var posted = await PostJsonAsync("/api/v1/entries", new { date = 1768563315863L, sgv = 100, type = "sgv", quality = 1, sensorStatus = 2 });
 
-        posted.EnsureSuccessStatusCode();
+        await posted.ShouldSucceedAsync();
         var read = JsonNode.Parse(await Client.GetStringAsync("/api/v1/entries"))!.AsArray().Single()!;
         read["sgv"]!.GetValue<double>().Should().Be(100);
         read["quality"]!.GetValue<string>().Should().Be("1");
@@ -666,7 +666,7 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
             sensorStatus = new[] { "warmup" },
         });
 
-        posted.EnsureSuccessStatusCode();
+        await posted.ShouldSucceedAsync();
         var read = JsonNode.Parse(await Client.GetStringAsync("/api/v1/entries"))!.AsArray().Single()!;
         read["sgv"]!.GetValue<double>().Should().Be(100);
         read["quality"].Should().BeNull();
