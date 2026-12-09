@@ -1,6 +1,5 @@
 using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Alerts.Native;
-using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Repositories;
 
@@ -11,7 +10,6 @@ namespace Nocturne.API.Services.V4;
 /// <see cref="CutShortPumpModeSpan"/>, stored before the store let a span ending at its own start end
 /// nothing, on.
 /// </summary>
-/// <remarks>The first run finds the window; the runs after it are <see cref="PumpModeSpanRefold.RunAsync"/>.</remarks>
 internal sealed class RefoldCutShortPumpModeSpansJob(
     ILogger<RefoldCutShortPumpModeSpansJob> logger, int inputsPerRun = RefoldCutShortPumpModeSpansJob.InputsPerRun)
     : IScheduledJob
@@ -38,19 +36,8 @@ internal sealed class RefoldCutShortPumpModeSpansJob(
 
     public string ConcurrencyGroup => PumpModeSpanRefold.ConcurrencyGroup;
 
-    public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
-    {
-        if (run.Cursor is { Page: { } startMinute } cursor)
-            return await PumpModeSpanRefold.RunAsync(
-                run, startMinute, cursor.At, PumpFoldSpans.Suspensions, moveEndsWithStarts: false, inputsPerRun, logger, ct);
-
-        var store = run.Services.GetRequiredService<IStateSpanRepository>();
-        var first = await store.GetFirstCutShortPumpSuspensionAsync(AheadBy, ct);
-        if (first is null)
-            return JobOutcome.Done;
-
-        var start = await PumpModeSpanRefold.WindowStartAsync(
-            store, run.Services.GetRequiredService<IDeviceStatusService>(), first.Start, PumpFoldSpans.Suspensions, ct);
-        return JobOutcome.Resume(new JobCursor(Page: PumpModeSpanRefold.WholeMinutes(start)), run.StartedAt);
-    }
+    public Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct) =>
+        PumpModeSpanRefold.RebuildSuspensionsFromAsync(
+            run, async (store, token) => (await store.GetFirstCutShortPumpSuspensionAsync(AheadBy, token))?.Start,
+            waitFor: [], inputsPerRun, logger, ct);
 }

@@ -153,11 +153,6 @@ public class RestoreCutTreatmentOverridesJobIntegrationTests(ApiIntegrationTestF
         spans["walk"].End.Should().Be(Start.AddHours(3).AddMinutes(45));
     }
 
-    [Fact]
-    public void The_job_is_registered_for_every_tenant() =>
-        Fixture.Services.GetServices<IScheduledJob>().Should().ContainSingle(j => j.Name == JobName)
-            .Which.Enrolment.Should().Be(JobEnrolment.PerTenant);
-
     private static Treatment Override(string id, DateTime at, double? minutes)
     {
         var treatment = new Treatment

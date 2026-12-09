@@ -79,6 +79,61 @@ internal static class PumpModeSpanRefold
 
     public static int WholeMinutes(DateTime at) => (int)((at - DateTime.UnixEpoch).Ticks / TimeSpan.TicksPerMinute);
 
+    /// <summary>How long a run that <see cref="WaitForAsync"/> holds back waits.</summary>
+    public static readonly TimeSpan PendingRecheck = TimeSpan.FromMinutes(15);
+
+    /// <summary>
+    /// What the first run of a rebuild returns while any of <paramref name="jobs"/>, which rebuild the spans too,
+    /// is still to run for the tenant; null when none is.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="ConcurrencyGroup"/> caps runs per process, not per tenant, and the runs of two rebuilds of one
+    /// tenant can interleave: one's reset between the other's reset and folds deletes the rows those folds wrote,
+    /// and the user's edits are then carried from those rows. Each rebuild finishes once and is never due again,
+    /// so one that waits for the others runs alone once it starts. No rebuild may wait for one that waits for it.
+    /// </remarks>
+    public static async Task<JobOutcome?> WaitForAsync(
+        JobRun run, IReadOnlyList<string> jobs, ILogger logger, CancellationToken ct)
+    {
+        foreach (var job in jobs)
+        {
+            if (!await run.Services.GetRequiredService<IJobLedger>().IsPendingAsync(job, run.Tenant!.TenantId, ct))
+                continue;
+
+            logger.LogWarning(
+                "Pump-mode spans for tenant {TenantId} wait for {Job} to finish; checking again in {Recheck}",
+                run.Tenant.TenantId, job, PendingRecheck);
+            return JobOutcome.Resume(null, run.StartedAt + PendingRecheck);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// One run of a job that rebuilds the suspensions from the start of the span <paramref name="first"/> finds.
+    /// The first run finds the window (<see cref="WindowStartAsync"/>) once none of <paramref name="waitFor"/> is
+    /// still to run (<see cref="WaitForAsync"/>), or is done when it finds no span; the runs after it are
+    /// <see cref="RunAsync"/>.
+    /// </summary>
+    public static async Task<JobOutcome> RebuildSuspensionsFromAsync(
+        JobRun run, Func<IStateSpanRepository, CancellationToken, Task<DateTime?>> first, IReadOnlyList<string> waitFor,
+        int inputsPerRun, ILogger logger, CancellationToken ct)
+    {
+        if (run.Cursor is { Page: { } startMinute } cursor)
+            return await RunAsync(
+                run, startMinute, cursor.At, PumpFoldSpans.Suspensions, moveEndsWithStarts: false, inputsPerRun, logger, ct);
+
+        var store = run.Services.GetRequiredService<IStateSpanRepository>();
+        if (await first(store, ct) is not { } from)
+            return JobOutcome.Done;
+        if (await WaitForAsync(run, waitFor, logger, ct) is { } wait)
+            return wait;
+
+        var start = await WindowStartAsync(
+            store, run.Services.GetRequiredService<IDeviceStatusService>(), from, PumpFoldSpans.Suspensions, ct);
+        return JobOutcome.Resume(new JobCursor(Page: WholeMinutes(start)), run.StartedAt);
+    }
+
     /// <summary>
     /// One run of the rebuild of the window starting at <paramref name="startMinute"/>: the reset when
     /// <paramref name="at"/> is unset, else the fold of the uploads stored after it.

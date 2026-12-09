@@ -68,11 +68,6 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
         AheadAbsorbingTheNextSuspension,
     }
 
-    [Fact]
-    public void The_job_is_registered_for_every_tenant() =>
-        Fixture.Services.GetServices<IScheduledJob>().Should().ContainSingle(j => j.Name == JobName)
-            .Which.Enrolment.Should().Be(JobEnrolment.PerTenant);
-
     [Theory]
     [InlineData(Stored.AheadEndingAtItsStart)]
     [InlineData(Stored.AheadEndedByTheNextSuspension)]

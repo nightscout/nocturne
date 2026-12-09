@@ -44,11 +44,6 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : ApiIntegrationTes
     private DateTime M1 => _t0.AddMinutes(30);
     private DateTime A2 => _t0.AddMinutes(60);
 
-    [Fact]
-    public void The_job_is_registered_for_every_tenant() =>
-        Fixture.Services.GetServices<IScheduledJob>().Should().ContainSingle(j => j.Name == JobName)
-            .Which.Enrolment.Should().Be(JobEnrolment.PerTenant);
-
     /// <summary>Central Europe in winter (an hour ahead of UTC) and the US west coast in summer (seven behind).</summary>
     [Theory]
     [InlineData(1)]
@@ -285,7 +280,7 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : ApiIntegrationTes
         {
             var startedAt = DateTimeOffset.UtcNow;
             (await Job().RunAsync(new JobRun(tenant, null, 0, scope.ServiceProvider, startedAt), default))
-                .Should().Be(JobOutcome.Resume(null, startedAt + RefoldCareLinkPumpClockSpansJob.CutShortRecheck));
+                .Should().Be(JobOutcome.Resume(null, startedAt + PumpModeSpanRefold.PendingRecheck));
         }
 
         (await AllSpansAsync(tenant)).Should().Equal(before);

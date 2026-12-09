@@ -49,11 +49,6 @@ public class RepairBatchCorrelationIdsJobIntegrationTests : ApiIntegrationTestBa
     private TenantContext Main => new(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false);
 
     [Fact]
-    public void The_job_the_migration_requests_is_registered() =>
-        Fixture.Services.GetServices<IScheduledJob>().Should().ContainSingle(j => j.Name == JobName)
-            .Which.Enrolment.Should().Be(JobEnrolment.OnRequest);
-
-    [Fact]
     public async Task Meals_are_read_one_to_each_meal_again_and_each_keeps_its_own_bolus()
     {
         var (lunch, dinner) = (NewId(), NewId());

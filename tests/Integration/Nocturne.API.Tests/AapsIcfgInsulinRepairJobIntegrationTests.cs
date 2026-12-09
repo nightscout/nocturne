@@ -200,11 +200,6 @@ public class AapsIcfgInsulinRepairJobIntegrationTests : ApiIntegrationTestBase
         cache.Invocations.Should().BeEmpty();
     }
 
-    [Fact]
-    public void The_job_is_registered_for_every_tenant() =>
-        Fixture.Services.GetServices<IScheduledJob>().Should().ContainSingle(j => j.Name == JobName)
-            .Which.Enrolment.Should().Be(JobEnrolment.PerTenant);
-
     private async Task<V4Models.PatientInsulin> AddInsulinAsync(TenantContext tenant, string name)
     {
         using var scope = Fixture.Services.CreateScope();

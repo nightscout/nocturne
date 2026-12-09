@@ -82,7 +82,7 @@ public class RefoldCareLinkPumpClockSpansJobTests
         Pending(true);
 
         (await RunAsync(cursor: null)).Should().Be(
-            JobOutcome.Resume(null, new DateTimeOffset(Now) + RefoldCareLinkPumpClockSpansJob.CutShortRecheck));
+            JobOutcome.Resume(null, new DateTimeOffset(Now) + PumpModeSpanRefold.PendingRecheck));
 
         _calls.Should().BeEmpty();
         _logger.Verify(
