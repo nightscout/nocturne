@@ -982,7 +982,10 @@ public class CareLinkConnectorServiceTests
 
         fixture.ConfigService.Verify(s => s.SaveRuntimeSecretsAsync(
             "CareLink",
-            It.Is<Dictionary<string, string>>(secrets => secrets["refresh_token"] == "rotated-refresh-token"),
+            It.Is<Dictionary<string, string>>(secrets => secrets["refresh_token"] == "rotated-refresh-token"
+                && secrets["client_id"] == CareLinkFakeHandler.ClientId
+                && secrets["token_url"] == CareLinkFakeHandler.TokenUrl
+                && secrets["audience"] == CareLinkFakeHandler.Audience),
             It.IsAny<CancellationToken>()), Times.Once);
         fixture.ConfigService.Verify(s => s.SaveSecretsAsync(
             It.IsAny<string>(), It.IsAny<Dictionary<string, string>>(),

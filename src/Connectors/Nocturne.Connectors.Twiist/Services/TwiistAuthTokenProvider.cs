@@ -1,12 +1,16 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Models;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 
 namespace Nocturne.Connectors.Twiist.Services;
@@ -22,11 +26,18 @@ public class TwiistAuthTokenProvider(
     ITenantAccessor tenantAccessor,
     ILogger<TwiistAuthTokenProvider> logger,
     IRetryDelayStrategy retryDelayStrategy,
+    [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService configService,
     TimeProvider? timeProvider = null)
     : AuthTokenProviderBase<TwiistConnectorConfiguration>(
         httpClient, tokenCache, serverResolver, tenantAccessor, logger, retryDelayStrategy)
 {
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+
+    /// <summary>
+    ///     The refresh token Cognito last refused, per tenant. The run's configuration still holds it,
+    ///     so a second sign-in in the same run must not send it again.
+    /// </summary>
+    private readonly ConcurrentDictionary<Guid, string> _refused = new();
 
     /// <summary>
     /// Cognito access tokens typically expire in 1 hour. Refresh 5 minutes early.
@@ -38,9 +49,11 @@ public class TwiistAuthTokenProvider(
     {
         var maxRetries = LoginAttempts(config);
 
-        // Read refresh token from previously cached session metadata
-        var cached = await _tokenCache.GetAsync(ConnectorName, _tenantAccessor.TenantId);
-        var refreshToken = cached?.Metadata?.GetValueOrDefault("RefreshToken");
+        // The cache has already dropped the expired session, so the token that outlives it is the stored secret.
+        var refreshToken = AccountBoundRefreshToken.For(
+            config.Username, config.RefreshToken, config.RefreshTokenUsername);
+        if (refreshToken != null && _refused.TryGetValue(_tenantAccessor.TenantId, out var refused) && refused == refreshToken)
+            refreshToken = null;
 
         var accessToken = await ExecuteWithRetryAsync(
             async attempt =>
@@ -54,11 +67,18 @@ public class TwiistAuthTokenProvider(
                 // Try refresh token first if we have one
                 if (!string.IsNullOrEmpty(refreshToken))
                 {
-                    var refreshResult = await TryRefreshTokenAsync(refreshToken, cancellationToken);
-                    if (refreshResult != null)
-                        return (refreshResult, false);
+                    var refresh = await TryRefreshTokenAsync(refreshToken, cancellationToken);
+                    if (refresh.AccessToken != null)
+                    {
+                        if (!string.IsNullOrEmpty(refresh.RefreshToken))
+                            refreshToken = refresh.RefreshToken;
+                        return (refresh.AccessToken, false);
+                    }
 
-                    _logger.LogInformation("Refresh token expired, falling back to password auth");
+                    if (refresh.Refused)
+                        await ForgetRefusedTokenAsync(refreshToken, cancellationToken);
+
+                    _logger.LogInformation("Refresh token could not be used, falling back to password auth");
                     refreshToken = null;
                 }
 
@@ -69,8 +89,7 @@ public class TwiistAuthTokenProvider(
                 if (loginAccessToken == null)
                     return (null, false);
 
-                if (!string.IsNullOrEmpty(loginRefreshToken))
-                    refreshToken = loginRefreshToken;
+                refreshToken = loginRefreshToken;
 
                 return (loginAccessToken, false);
             },
@@ -120,7 +139,27 @@ public class TwiistAuthTokenProvider(
         return (result.AuthenticationResult.AccessToken, result.AuthenticationResult.RefreshToken);
     }
 
-    private async Task<string?> TryRefreshTokenAsync(string refreshToken, CancellationToken cancellationToken)
+    /// <summary>
+    ///     Cognito answered a wrong or revoked refresh token with 400 <c>NotAuthorizedException</c>,
+    ///     which <see cref="PostCognitoAsync"/> carries as 401. A failure that says nothing about the
+    ///     token (a 5xx, a transport fault) is not a refusal.
+    /// </summary>
+    private readonly record struct RefreshAttempt(string? AccessToken, string? RefreshToken, bool Refused);
+
+    private async Task ForgetRefusedTokenAsync(string refusedToken, CancellationToken cancellationToken)
+    {
+        _refused[_tenantAccessor.TenantId] = refusedToken;
+        if (await AccountBoundRefreshToken.ClearIfStoredAsync(
+                configService,
+                ConnectorName,
+                TwiistConnectorConfiguration.RefreshTokenSecretKey,
+                refusedToken,
+                _logger,
+                cancellationToken))
+            _logger.LogInformation("Cleared the Twiist refresh token Cognito refused");
+    }
+
+    private async Task<RefreshAttempt> TryRefreshTokenAsync(string refreshToken, CancellationToken cancellationToken)
     {
         var body = JsonSerializer.Serialize(new
         {
@@ -135,11 +174,13 @@ public class TwiistAuthTokenProvider(
         try
         {
             var result = await PostCognitoAsync(body, cancellationToken);
-            return result?.AuthenticationResult?.AccessToken;
+            return result?.AuthenticationResult is { AccessToken: { Length: > 0 } accessToken }
+                ? new RefreshAttempt(accessToken, result.AuthenticationResult.RefreshToken, false)
+                : new RefreshAttempt(null, null, false);
         }
         catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
-            return null;
+            return new RefreshAttempt(null, null, ex.StatusCode == HttpStatusCode.Unauthorized);
         }
     }
 
