@@ -29,6 +29,7 @@
   const excluded = $derived(query?.current);
   const minutes = $derived(excluded?.minutes ?? 0);
   // A span that exists never reads "0m", as formatElapsedDuration words it.
+  // @wc-include
   const duration = $derived(
     minutes < 1 ? "< 1m" : formatMinutesDuration(minutes)
   );
