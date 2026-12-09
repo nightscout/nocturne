@@ -281,19 +281,41 @@ describe("the sort", () => {
     expect(shownOf(nowView, {}).query.sort).toEqual(glucose);
   });
 
+  it("lets each lens sort by the name and every sort its columns own", () => {
+    expect([...SORT_COLUMNS.now].sort()).toEqual(
+      [
+        PeopleSortColumn.Name,
+        PeopleSortColumn.Glucose,
+        PeopleSortColumn.ReadingAge,
+        PeopleSortColumn.Alerts,
+        PeopleSortColumn.Reservoir,
+        PeopleSortColumn.PumpBattery,
+        PeopleSortColumn.Iob,
+        PeopleSortColumn.Cob,
+      ].sort()
+    );
+    expect(SORT_COLUMNS.review).toContain(PeopleSortColumn.Name);
+    expect(SORT_COLUMNS.review).not.toContain(PeopleSortColumn.Glucose);
+  });
+
   it("orders the Review lens by the review only under a sort by a review figure", () => {
-    expect(SORT_COLUMNS.review.filter((column) => isReviewSort({ column, direction: PeopleSortDirection.Ascending }))).toEqual([
-      PeopleSortColumn.TimeInRange,
-      PeopleSortColumn.TimeInRangeChange,
-      PeopleSortColumn.Gmi,
-      PeopleSortColumn.Cv,
-      PeopleSortColumn.Wear,
-      PeopleSortColumn.TimeBelow,
-      PeopleSortColumn.TimeVeryLow,
-      PeopleSortColumn.TimeAbove,
-      PeopleSortColumn.TimeVeryHigh,
-      PeopleSortColumn.Gri,
-    ]);
+    const reviewSorts = SORT_COLUMNS.review.filter((column) =>
+      isReviewSort({ column, direction: PeopleSortDirection.Ascending })
+    );
+    expect([...reviewSorts].sort()).toEqual(
+      [
+        PeopleSortColumn.TimeInRange,
+        PeopleSortColumn.TimeInRangeChange,
+        PeopleSortColumn.Gmi,
+        PeopleSortColumn.Cv,
+        PeopleSortColumn.Wear,
+        PeopleSortColumn.TimeBelow,
+        PeopleSortColumn.TimeVeryLow,
+        PeopleSortColumn.TimeAbove,
+        PeopleSortColumn.TimeVeryHigh,
+        PeopleSortColumn.Gri,
+      ].sort()
+    );
     expect(isReviewSort({ column: PeopleSortColumn.Name, direction: PeopleSortDirection.Ascending })).toBe(false);
     expect(isReviewSort(null)).toBe(false);
   });

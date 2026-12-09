@@ -3,7 +3,7 @@ import { render } from "svelte/server";
 import Harness from "#lib/test-fixtures/A1cPreferencesProbe.svelte";
 import { loadLocales, runWithLocale } from "wuchale/load-utils/server";
 import * as main from "../../../../../locales/main.loader.server.svelte.js";
-import supportedLocales from "../../../../../supportedLocales.json";
+import supportedLocales from "@nocturne/locales";
 
 describe("A1c preferences under the production translation transform", () => {
   beforeAll(async () => {

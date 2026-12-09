@@ -6,7 +6,7 @@
   import type { PeopleColumn, PeopleSort, TenantReviewThresholds } from "@nocturne/api-client";
   import { Label } from "#lib/components/ui/label/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
-  import { headingSorts } from "./people-columns.js";
+  import { sortChoices } from "./people-columns.js";
   import { decodeSort, encodeSort } from "./people-query.js";
   import { sortChoiceLabel } from "./people-sort-text.svelte.js";
 
@@ -26,11 +26,7 @@
 
   const id = $props.id();
 
-  const choices = $derived.by(() => {
-    const listed = headingSorts(columns);
-    const kept = sort && !listed.some((choice) => encodeSort(choice) === encodeSort(sort)) ? [sort] : [];
-    return [null, ...kept, ...listed];
-  });
+  const choices = $derived(sortChoices(columns, sort));
 
   const label = (choice: PeopleSort | null) => sortChoiceLabel(choice, flaggedFirst, thresholds);
 </script>

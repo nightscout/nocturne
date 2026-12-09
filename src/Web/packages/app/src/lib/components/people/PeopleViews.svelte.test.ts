@@ -1728,6 +1728,24 @@ describe("managing views", () => {
     await expect.element(dialog().getByRole("textbox", { name: "Name" })).toHaveFocus();
   }
 
+  it("offers in the editor's Sort what the toolbar menu offers", async () => {
+    state.review = makeReview(
+      PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug })))
+    );
+    openAt("?lens=review&days=14");
+    await expect.element(page.getByText("Amy")).toBeVisible();
+    const inToolbar = (await sortOptions()).slice(1);
+
+    await startNewView();
+    await dialog().getByRole("radio", { name: "Review" }).click();
+    await dialog().getByLabelText("Sort").click();
+    await expect.element(page.getByRole("option").first()).toBeVisible();
+    const inEditor = itemNames("option").slice(1);
+
+    expect(inToolbar).toContain("GMI, highest first");
+    expect(inEditor).toEqual(inToolbar);
+  });
+
   it("makes a new view with a name, a search, a filter, the Review lens, a period and a sort, and lists it", async () => {
     calls.create.mockImplementation(async () => {
       const created = { ...fortnight, view: { ...fortnight.view, id: CREATED, name: "Paeds review", position: 2 } };

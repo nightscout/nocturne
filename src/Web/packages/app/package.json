@@ -97,6 +97,7 @@
   "dependencies": {
     "@napi-rs/canvas": "^1.1.0",
     "@nocturne/api-client": "workspace:*",
+    "@nocturne/locales": "workspace:*",
     "@nocturne/bot": "workspace:*",
     "@nocturne/charts": "workspace:*",
     "@nocturne/bridge": "workspace:*",
