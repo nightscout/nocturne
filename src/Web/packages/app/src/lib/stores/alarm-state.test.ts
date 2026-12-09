@@ -1,12 +1,4 @@
-import {
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AlarmUrgency,
   type AlarmProfileConfiguration,
@@ -132,6 +124,37 @@ describe("alarm-state", () => {
     expect(mocks.play).toHaveBeenCalledWith("alarm-default", { volume: 100 });
     expect(alarmState.getActiveAlarm()?.event).toEqual(urgentEvent);
     expect(console.error).toHaveBeenCalled();
+  });
+
+  it("sounds the generic alarm when the read does not answer within the deadline", async () => {
+    mocks.read.mockReturnValue(new Promise(() => {}));
+
+    const pending = alarmState.trigger(urgentEvent);
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(mocks.play).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await pending;
+
+    expect(mocks.play).toHaveBeenCalledTimes(1);
+    expect(mocks.play).toHaveBeenCalledWith("alarm-default", { volume: 100 });
+    expect(alarmState.getActiveAlarm()?.profile).toBeNull();
+    alarmState.dismiss();
+    vi.advanceTimersByTime(15 * 60_000 - 1);
+    expect(alarmState.getIsSnoozed()).toBe(true);
+  });
+
+  it("ignores an answer that arrives after the deadline", async () => {
+    let arrive: (p: AlarmProfileConfiguration) => void = () => {};
+    mocks.read.mockReturnValue(new Promise((resolve) => (arrive = resolve)));
+    const pending = alarmState.trigger(urgentEvent);
+    await vi.advanceTimersByTimeAsync(5000);
+    await pending;
+
+    arrive(profile());
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(mocks.play).toHaveBeenCalledTimes(1);
+    expect(alarmState.getActiveAlarm()?.profile).toBeNull();
   });
 
   it("plays nothing for a profile whose audio is off", async () => {

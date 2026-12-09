@@ -10,6 +10,7 @@
 import { browser } from "$app/env";
 import { playAlarmSound, stopAlarmSound } from "#lib/audio/alarm-sounds.js";
 import type { AlarmEvent } from "#lib/websocket/types.js";
+import { getEffectiveAlarmProfile } from "#lib/api/generated/uiSettings.generated.remote.js";
 import {
   AlarmUrgency,
   type AlarmProfileConfiguration,
@@ -37,24 +38,30 @@ let isFlashing = $state(false);
 let flashInterval = $state<ReturnType<typeof setInterval> | null>(null);
 let triggerSequence = 0;
 
-let remoteQueriesLoad: Promise<
-  typeof import("#lib/api/generated/uiSettings.generated.remote.js")
-> | null = null;
-
 /**
- * Loaded on the first alarm: the generated module needs SvelteKit's server
- * runtime, which a node test of any store that imports this one lacks. One load
- * is shared by alarms that overlap, and a failed one is retried.
+ * How long an alarm waits for its profile before it sounds with the generic
+ * profile, so a stalled read cannot leave an alarm silent.
  */
-function remoteQueries() {
-  remoteQueriesLoad ??=
-    import("#lib/api/generated/uiSettings.generated.remote.js").catch(
-      (error) => {
-        remoteQueriesLoad = null;
-        throw error;
-      }
+const PROFILE_READ_DEADLINE_MS = 5000;
+
+async function readProfile(
+  urgency: AlarmUrgency
+): Promise<AlarmProfileConfiguration | null> {
+  // The answer depends on the time of day and on settings saved since, so a cached one is stale.
+  const query = getEffectiveAlarmProfile({ urgency });
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    deadline = setTimeout(
+      () => reject(new Error("The alarm profile read timed out")),
+      PROFILE_READ_DEADLINE_MS
     );
-  return remoteQueriesLoad;
+  });
+  try {
+    await Promise.race([query.refresh(), timeout]);
+    return query.current ?? null;
+  } finally {
+    clearTimeout(deadline);
+  }
 }
 
 /**
@@ -93,11 +100,7 @@ export async function trigger(event: AlarmEvent) {
 
   let profile: AlarmProfileConfiguration | null = null;
   try {
-    const { getEffectiveAlarmProfile } = await remoteQueries();
-    // The answer depends on the time of day and on settings saved since, so a cached one is stale.
-    const query = getEffectiveAlarmProfile({ urgency });
-    await query.refresh();
-    profile = query.current ?? null;
+    profile = await readProfile(urgency);
   } catch (error) {
     console.error(
       "The alarm profile could not be read; playing the generic alarm sound",

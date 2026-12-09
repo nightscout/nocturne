@@ -84,7 +84,7 @@
   />
 {/if}
 
-{#if activeAlarm && !isEmergencyView}
+{#if activeAlarm && !(isEmergencyView && activeAlarm.profile)}
   <AlarmActiveView
     event={activeAlarm.event}
     profile={activeAlarm.profile}
