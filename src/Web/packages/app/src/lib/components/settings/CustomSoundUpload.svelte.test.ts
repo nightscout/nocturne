@@ -283,10 +283,15 @@ describe("CustomSoundUpload", () => {
           get src() {
             return this.#src;
           }
+          #interrupt: ((reason: DOMException) => void) | null = null;
           play() {
-            return Promise.resolve();
+            return new Promise<void>((_resolve, reject) => {
+              this.#interrupt = reject;
+            });
           }
-          pause() {}
+          pause() {
+            this.#interrupt?.(new DOMException("interrupted", "AbortError"));
+          }
         }
       );
 
@@ -308,6 +313,7 @@ describe("CustomSoundUpload", () => {
         page.getByRole("button", { name: `Play ${second}` }).elements()
       ).toHaveLength(0);
       expect(vibrate.mock.calls.at(-1)?.[0]).not.toBe(0);
+      expect(page.getByRole("alert").elements()).toHaveLength(0);
     },
     2 * PROBE_TIMEOUT_MS
   );

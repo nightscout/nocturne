@@ -296,31 +296,38 @@ export function canPreventSleep(): boolean {
 /**
  * Request a wake lock to prevent the screen from sleeping
  */
-async function requestWakeLock(): Promise<void> {
+async function requestWakeLock(): Promise<WakeLockSentinel | null> {
   // Runs before the first tone, so no wake lock failure may stop the alarm.
   try {
-    wakeLock = await requestScreenWakeLock();
+    return await requestScreenWakeLock();
   } catch (err) {
     console.debug('Wake lock request failed:', err);
-    return;
+    return null;
   }
-  wakeLock?.addEventListener('release', () => {
-    wakeLock = null;
+}
+
+function holdWakeLock(lock: WakeLockSentinel | null): void {
+  wakeLock = lock;
+  lock?.addEventListener("release", () => {
+    if (wakeLock === lock) wakeLock = null;
   });
+}
+
+async function dropWakeLock(lock: WakeLockSentinel | null): Promise<void> {
+  if (!lock) return;
+  try {
+    await lock.release();
+  } catch {
+    // A lock the browser has already released rejects; nothing is left to release.
+  }
+  if (wakeLock === lock) wakeLock = null;
 }
 
 /**
  * Release the wake lock
  */
-async function releaseWakeLock(): Promise<void> {
-  if (wakeLock) {
-    try {
-      await wakeLock.release();
-    } catch {
-      // Ignore errors
-    }
-    wakeLock = null;
-  }
+function releaseWakeLock(): Promise<void> {
+  return dropWakeLock(wakeLock);
 }
 
 /**
@@ -444,8 +451,11 @@ export async function playAlarmSound(
   const ended = () => stopRequested || playback !== playbackGeneration;
 
   // Request wake lock to prevent screen sleep during alarm
+  let lock: WakeLockSentinel | null = null;
   if (options.preventSleep !== false) {
-    await requestWakeLock();
+    lock = await requestWakeLock();
+    if (ended()) return dropWakeLock(lock);
+    holdWakeLock(lock);
   }
 
   // Show system notification if requested
@@ -466,6 +476,7 @@ export async function playAlarmSound(
   const ctx = getAudioContext();
 
   await resumeAudio(ctx);
+  if (ended()) return dropWakeLock(lock);
 
   const gainNode = ctx.createGain();
   currentGainNode = gainNode;
@@ -943,6 +954,7 @@ export async function playCustomSound(
     dataUrl = soundIdOrUrl;
   } else {
     const sound = await getCustomSound(soundIdOrUrl);
+    if (ended()) return;
     if (!sound) {
       throw new Error(`Custom sound not found: ${soundIdOrUrl}`);
     }
@@ -951,7 +963,9 @@ export async function playCustomSound(
 
   // Request wake lock
   if (options.preventSleep !== false) {
-    await requestWakeLock();
+    const lock = await requestWakeLock();
+    if (ended()) return dropWakeLock(lock);
+    holdWakeLock(lock);
   }
 
   // Show notification if requested
@@ -998,8 +1012,14 @@ export async function playCustomSound(
   }
 
   // Play the audio
+  let checkStop: ReturnType<typeof setInterval> | undefined;
   try {
-    await audio.play();
+    try {
+      await audio.play();
+    } catch (err) {
+      if (ended()) return;
+      throw err;
+    }
 
     // Wait for it to finish or be stopped
     await new Promise<void>((resolve) => {
@@ -1007,7 +1027,7 @@ export async function playCustomSound(
       audio.onerror = () => resolve();
 
       // Check periodically if stop was requested
-      const checkStop = setInterval(() => {
+      checkStop = setInterval(() => {
         if (ended()) {
           clearInterval(checkStop);
           resolve();
@@ -1015,6 +1035,7 @@ export async function playCustomSound(
       }, 100);
     });
   } finally {
+    clearInterval(checkStop);
     if (currentAudioElement === audio) {
       audio.pause();
       audio.src = '';

@@ -82,11 +82,13 @@ describe("asCanonicalCustomSound", () => {
 
 class FakeAudioContext {
   static oscillators = 0;
+  static gains = 0;
   state = "running";
   currentTime = 0;
   destination = {};
   resume = async () => {};
   createGain = () => ({
+    made: ++FakeAudioContext.gains,
     gain: { setValueAtTime() {}, linearRampToValueAtTime() {} },
     connect() {},
     disconnect() {},
@@ -121,11 +123,12 @@ const CUSTOM = "data:audio/wav;base64,AAAA";
 
 async function loadPlayer() {
   FakeAudio.instances = [];
-  const vibrate = vi.fn(() => true);
+  const vibrate = vi.fn((_pattern: VibratePattern) => true);
   const locks: {
     release: ReturnType<typeof vi.fn>;
     addEventListener: () => void;
   }[] = [];
+  const gate: { request?: Promise<void>; release?: Promise<void> } = {};
   vi.resetModules();
   vi.useFakeTimers();
   vi.stubGlobal("window", { AudioContext: FakeAudioContext });
@@ -134,7 +137,13 @@ async function loadPlayer() {
     vibrate,
     wakeLock: {
       request: async () => {
-        const lock = { release: vi.fn(async () => {}), addEventListener() {} };
+        await gate.request;
+        const lock = {
+          release: vi.fn(async () => {
+            await gate.release;
+          }),
+          addEventListener() {},
+        };
         locks.push(lock);
         return lock;
       },
@@ -144,7 +153,7 @@ async function loadPlayer() {
   const flush = () => vi.advanceTimersByTimeAsync(10);
   const stoppedVibration = () =>
     vibrate.mock.calls.some(([pattern]) => pattern === 0);
-  return { ...player, vibrate, locks, flush, stoppedVibration };
+  return { ...player, vibrate, locks, gate, flush, stoppedVibration };
 }
 
 describe("playback ownership of the wake lock and vibration", () => {
@@ -198,6 +207,49 @@ describe("playback ownership of the wake lock and vibration", () => {
     await vi.advanceTimersByTimeAsync(10_000);
 
     expect(FakeAudioContext.oscillators).toBe(afterNewerEnded);
+  });
+
+  it("starts nothing and takes no wake lock for a playback a newer one superseded while its wake lock request was pending", async () => {
+    const p = await loadPlayer();
+    let grant!: () => void;
+    p.gate.request = new Promise<void>((resolve) => (grant = resolve));
+    void p.playAlarmSound("alarm-urgent");
+    await p.flush();
+    p.gate.request = undefined;
+    void p.playAlarmSound("alarm-urgent", { minDurationSeconds: 60 });
+    await p.flush();
+    const newerLock = p.locks[p.locks.length - 1];
+    const gainsBefore = FakeAudioContext.gains;
+    p.vibrate.mockClear();
+
+    grant();
+    await p.flush();
+
+    expect(p.vibrate).not.toHaveBeenCalled();
+    expect(FakeAudioContext.gains).toBe(gainsBefore);
+    expect(p.locks).toHaveLength(2);
+    const staleLock = p.locks[1];
+    expect(staleLock).not.toBe(newerLock);
+    expect(staleLock.release).toHaveBeenCalled();
+    expect(newerLock.release).not.toHaveBeenCalled();
+  });
+
+  it("releases the newer playback's wake lock when it ends, though the older lock's release settles after the newer lock is held", async () => {
+    const p = await loadPlayer();
+    void p.playAlarmSound("alarm-urgent");
+    await p.flush();
+    let settle!: () => void;
+    p.gate.release = new Promise<void>((resolve) => (settle = resolve));
+    void p.playAlarmSound("alarm-urgent", { minDurationSeconds: 5 });
+    await p.flush();
+    const newerLock = p.locks[p.locks.length - 1];
+    p.gate.release = undefined;
+
+    settle();
+    await p.flush();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(newerLock.release).toHaveBeenCalled();
   });
 
   it("releases the wake lock and stops the vibration when the current alarm ends", async () => {
