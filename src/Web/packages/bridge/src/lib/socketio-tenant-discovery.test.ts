@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createServer } from 'http';
 import type { AddressInfo } from 'node:net';
-import { io as connectClient, type Socket as ClientSocket } from 'socket.io-client';
+import type { Socket as ClientSocket } from 'socket.io-client';
 import SocketIOServer from './socketio-server.js';
 import { signHandshakeTicket, type RealtimeGrant } from './handshake-ticket.js';
-import { socketConnected } from '../test-stubs/socket-events.js';
+import { connectClient, socketConnected } from '../test-stubs/socket-events.js';
 
 const SECRET = 'test-instance-key-0123456789';
 const TENANT_ID = '0198a3c4-7e21-7b10-9d2f-5c6e7f809a1b';

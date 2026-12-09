@@ -1,6 +1,13 @@
-import type { Socket as ClientSocket } from 'socket.io-client';
+import { io, type ManagerOptions, type Socket as ClientSocket, type SocketOptions } from 'socket.io-client';
 
 export const SOCKET_EVENT_TIMEOUT_MS = 4000;
+
+/** A client on its own connection. socket.io-client reuses the engine connection of an earlier client to
+ *  the same origin, and its request headers with it, and a test server that listens on port 0 can be given a
+ *  port an earlier test used. */
+export function connectClient(url: string, options: Partial<ManagerOptions & SocketOptions> = {}): ClientSocket {
+  return io(url, { ...options, forceNew: true });
+}
 
 /** The first of `events` the client receives; rejects, naming them, when none arrives within SOCKET_EVENT_TIMEOUT_MS. */
 export function socketEvent(client: ClientSocket, ...events: string[]): Promise<{ event: string; args: unknown[] }> {
