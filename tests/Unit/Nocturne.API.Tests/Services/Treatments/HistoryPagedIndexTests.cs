@@ -44,7 +44,7 @@ public class HistoryPagedIndexTests
     }
 
     /// <summary>
-    /// The projection's state-span tables page <c>state_spans</c> on <c>updated_at</c> within one
+    /// The projection's state-span tables page <c>state_spans</c> on <c>sys_updated_at</c> within one
     /// category, so their index leads with the category after the tenant.
     /// </summary>
     [Fact]
@@ -55,17 +55,17 @@ public class HistoryPagedIndexTests
         var indexes = Model().FindEntityType(typeof(StateSpanEntity))!.GetIndexes();
 
         indexes.Should().ContainSingle(index =>
-            index.GetDatabaseName() == "ix_state_spans_tenant_category_updated_at"
+            index.GetDatabaseName() == "ix_state_spans_tenant_category_sys_updated_at"
             && index.Properties.Select(p => p.Name).SequenceEqual(new[]
             {
                 nameof(StateSpanEntity.TenantId),
                 nameof(StateSpanEntity.Category),
-                nameof(StateSpanEntity.UpdatedAt),
+                nameof(StateSpanEntity.SysUpdatedAt),
                 nameof(StateSpanEntity.Id),
             })
             && !index.IsUnique
             && (index.IsDescending == null || !index.IsDescending.Contains(true))
-            && index.GetFilter() == "deleted_at IS NULL");
+            && index.GetFilter() == null);
     }
 
     /// <summary>The tables the devicestatus anchor pages for v3 history.</summary>

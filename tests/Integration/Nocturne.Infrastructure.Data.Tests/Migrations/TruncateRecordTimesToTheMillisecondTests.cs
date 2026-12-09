@@ -17,6 +17,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
 {
     private const string PriorMigration = "20261127173536_AddPeopleViews";
+    private const string Migration = "20261127213350_TruncateRecordTimesToTheMillisecond";
 
     private static readonly Guid TenantA = Guid.Parse("a1111111-1111-7111-8111-111111111111");
     private static readonly Guid TenantB = Guid.Parse("b2222222-2222-7222-8222-222222222222");
@@ -61,7 +62,7 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         VersionsBefore = await VersionsAsync();
 
         await using (var context = new NocturneDbContext(TestContexts.MigrationsOptions(_migrator)))
-            await context.GetService<IMigrator>().MigrateAsync();
+            await context.GetService<IMigrator>().MigrateAsync(Migration);
         StaleAfterUp = await StaleAsync();
         NotAtWholeAfterUp = await NotAtWholeAsync();
         VersionsAfterUp = await VersionsAsync();
@@ -89,6 +90,8 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("device_events", "is_inferred", "boolean NOT NULL DEFAULT false"),
         ("device_events", "latest_possible_mills", "bigint"),
         ("device_events", "inference_hidden", "boolean NOT NULL DEFAULT false"),
+        ("state_spans", "sys_created_at", "timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP"),
+        ("state_spans", "sys_updated_at", "timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP"),
     ];
 
     /// <summary>

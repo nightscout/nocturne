@@ -40,12 +40,11 @@ internal sealed class StateSpanEntityConfiguration : IEntityTypeConfiguration<St
             .HasDatabaseName("ix_state_spans_tenant_source_category_start")
             .IsDescending(false, false, false, true);
 
-        // HistoryPage's (updated_at, id) order for the legacy treatment projection's state-span
-        // categories, as the sys_updated_at history index serves the V4 record tables.
+        // HistoryPage's (sys_updated_at, id) order for the legacy treatment projection's state-span
+        // categories, as the history index serves the V4 record tables.
         entity
-            .HasIndex(s => new { s.TenantId, s.Category, s.UpdatedAt, s.Id })
-            .HasDatabaseName("ix_state_spans_tenant_category_updated_at")
-            .HasFilter("deleted_at IS NULL");
+            .HasIndex(s => new { s.TenantId, s.Category, s.SysUpdatedAt, s.Id })
+            .HasDatabaseName("ix_state_spans_tenant_category_sys_updated_at");
 
         entity
             .HasIndex(s => new { s.TenantId, s.SupersededById })

@@ -13,6 +13,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -140,6 +141,31 @@ public class StateSpanRepositoryTests : IDisposable
         _context.Dispose();
         _db.Dispose();
         GC.SuppressFinalize(this);
+    }
+
+    [Fact]
+    public async Task AcceptWrittenEnds_SettlesBothStampsOfATrackedSpanAsStored()
+    {
+        var start = DateTime.UtcNow.AddHours(-3);
+        var span = new StateSpanEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TestTenantId, Category = "Override", State = "Custom", StartTimestamp = start,
+        };
+        _context.StateSpans.Add(span);
+        await _context.SaveChangesAsync();
+        var stored = DateTime.UtcNow.AddHours(1);
+
+        _context.AcceptWrittenEnds(
+            new Dictionary<Guid, StateSpanSupersessionExtensions.WrittenEnd>
+            {
+                [span.Id] = new(start.AddHours(1), null, stored),
+            },
+            [span]);
+
+        span.UpdatedAt.Should().Be(stored);
+        span.SysUpdatedAt.Should().Be(stored);
+        span.EndTimestamp.Should().Be(start.AddHours(1));
+        _context.Entry(span).State.Should().Be(Microsoft.EntityFrameworkCore.EntityState.Unchanged);
     }
 
     [Fact]
