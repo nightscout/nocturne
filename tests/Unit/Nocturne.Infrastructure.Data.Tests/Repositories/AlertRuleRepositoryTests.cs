@@ -571,6 +571,30 @@ public class AlertRuleRepositoryTests
         await act.Should().ThrowAsync<InvalidOperationException>();
     }
 
+    [Fact]
+    public async Task OverAUnitAWriteToARuleDeletedSinceTheReadFindsNothingAndTheUnitForgetsOnlyThatRule()
+    {
+        await using var seed = Db();
+        var gone = await Repository(seed).CreateAsync(
+            new NewAlertRule(Low(), [new AlertRuleChannelWrite(ChannelType.InApp, "g", null, null, null)], ManagedBy: "tracker:1"), CancellationToken.None);
+        var kept = await Repository(seed).CreateAsync(
+            new NewAlertRule(Low() with { Name = "Kept" }, [new AlertRuleChannelWrite(ChannelType.InApp, "k", null, null, null)], ManagedBy: "tracker:1"), CancellationToken.None);
+        await using var unit = await DbUnitOfWork.OpenAsync(new TestNocturneDbContextFactory(seed));
+        var repo = new AlertRuleRepository(unit, _clock);
+        await repo.GetManagedRulesAsync("tracker:1", CancellationToken.None);
+        await using (var other = Db())
+        {
+            other.AlertRules.Remove(await other.AlertRules.SingleAsync(r => r.Id == gone));
+            await other.SaveChangesAsync();
+        }
+
+        (await repo.SetManagedFieldsAsync(gone, new AlertRuleManagedFields(IsEnabled: false), CancellationToken.None)).Should().BeFalse();
+        (await repo.ReplaceChannelsAsync(gone, [], null, CancellationToken.None)).Should().BeFalse();
+
+        unit.Context.ChangeTracker.Entries<AlertRuleEntity>().Should().ContainSingle().Which.Entity.Id.Should().Be(kept);
+        unit.Context.ChangeTracker.Entries<AlertRuleChannelEntity>().Should().ContainSingle().Which.Entity.AlertRuleId.Should().Be(kept);
+        (await repo.SetManagedFieldsAsync(kept, new AlertRuleManagedFields(Name: "Renamed"), CancellationToken.None)).Should().BeTrue();
+    }
 
     [Fact]
     public async Task SetManagedFieldsStampsTheEnabledTimeWhenItTurnsTheRuleOnAndNotWhenItLeavesItOn()
