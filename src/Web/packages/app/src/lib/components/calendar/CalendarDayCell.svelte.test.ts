@@ -134,3 +134,21 @@ describe("CalendarDayCell profile day domain", () => {
 		expect(right).toBeCloseTo(plotWidth * (2 / 24), 0);
 	});
 });
+
+describe("CalendarDayCell summary", () => {
+  it("gives a day with data a text summary of its figures, for a screen reader", () => {
+    const { container } = renderCell(dayWithData(72.4), false);
+
+    const summary = container.querySelector("[data-testid='chart-summary']");
+    expect(summary?.className).toContain("sr-only");
+    expect(summary?.textContent).toContain("in range 72.4%");
+    expect(summary?.textContent).toContain("low 4.0%");
+    expect(summary?.textContent).toContain("mg/dL");
+  });
+
+  it("gives a day without data no summary", () => {
+    const { container } = renderCell({ empty: true, dayNumber: 3 }, false);
+
+    expect(container.querySelector("[data-testid='chart-summary']")).toBeNull();
+  });
+});

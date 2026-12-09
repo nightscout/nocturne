@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Entry } from "#lib/websocket/types.js";
+import { GlucoseStatus } from "@nocturne/api-client";
 import { resolveChartThresholds } from "@nocturne/charts/core";
 import { clockGlucoseSourceOf } from "./realtime-store.svelte";
 
@@ -23,6 +24,24 @@ function storeWith(entries: Entry[]): ClockSourceStore {
     chartThresholds: null,
   };
 }
+
+describe("clockGlucoseSourceOf status", () => {
+  it("asks for the range of the newest reading's time", () => {
+    const store = storeWith([{ mills: MILLS, sgv: 120 } as Entry]);
+    const asked: (number | undefined)[] = [];
+    const source = clockGlucoseSourceOf(store, (mills) => {
+      asked.push(mills);
+      return GlucoseStatus.High;
+    });
+
+    expect(source.status).toBe(GlucoseStatus.High);
+    expect(asked).toEqual([MILLS]);
+  });
+
+  it("has no status when nothing gives one", () => {
+    expect(clockGlucoseSourceOf(storeWith([])).status).toBeUndefined();
+  });
+});
 
 describe("clockGlucoseSourceOf", () => {
   it("has no reading, age or delta when the store holds no entries", () => {

@@ -49,6 +49,7 @@
   import Clock from "@lucide/svelte/icons/clock";
   import Dumbbell from "@lucide/svelte/icons/dumbbell";
   import Pill from "@lucide/svelte/icons/pill";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import {
     formatInsight,
     getInsightTypeFromKey,
@@ -109,6 +110,20 @@
     info: Lightbulb,
     action: TrendingUp,
   };
+
+  /** Built per call so wuchale reads them in the current locale. */
+  function typeLabel(type: NonNullable<InsightType>): string {
+    switch (type) {
+      case "success":
+        return "Strength";
+      case "warning":
+        return "Needs attention";
+      case "action":
+        return "Suggested action";
+      default:
+        return "Information";
+    }
+  }
 
   const categoryIcons = {
     pattern: Clock,
@@ -184,6 +199,7 @@
             </div>
             <div class="min-w-0 flex-1 space-y-1.5">
               <div class="flex flex-wrap items-center gap-2">
+                <ChartSummary text={typeLabel(insight.type)} />
                 <h4 class="text-sm font-semibold text-foreground">
                   {insight.title}
                 </h4>

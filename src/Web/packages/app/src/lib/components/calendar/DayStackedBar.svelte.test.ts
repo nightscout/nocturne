@@ -42,3 +42,15 @@ describe("DayStackedBar", () => {
 		]);
 	});
 });
+
+describe("DayStackedBar summary", () => {
+	it("gives the bar its percentages as text, short enough to read for every day of a month", () => {
+		const { container } = render(DayStackedBar, { ...props, onclick: vi.fn() });
+
+		const summary = container.querySelector("[data-testid='chart-summary']");
+		expect(summary?.className).toContain("sr-only");
+		expect(summary?.textContent).toBe(
+			"Time in range for the day: in range 50%, high 20%, very high 15%, low 10%, very low 5%.",
+		);
+	});
+});

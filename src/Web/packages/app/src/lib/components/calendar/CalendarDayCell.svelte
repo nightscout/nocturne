@@ -5,6 +5,7 @@
   import { TrackerCategoryIcon } from "#lib/components/icons/index.js";
   import DayStackedBar from "#lib/components/calendar/DayStackedBar.svelte";
   import DayGlucoseProfile from "#lib/components/calendar/DayGlucoseProfile.svelte";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import TrackerPopoverContent from "#lib/components/calendar/TrackerPopoverContent.svelte";
   import { TrackerCategory } from "#lib/api/index.js";
   import type { TrackerInstanceDto, TrackerDefinitionDto, PunchCardDay } from "#lib/api/index.js";
@@ -116,6 +117,12 @@
   });
 </script>
 
+{#snippet daySummary(figures: NonNullable<typeof stats>)}
+  <ChartSummary
+    text={`${formatCalendarDate(figures.date, formatLocale(), { weekday: "long", month: "short", day: "numeric" })}: very high ${figures.veryHighPercent.toFixed(1)}%, high ${figures.highPercent.toFixed(1)}%, in range ${figures.inRangePercent.toFixed(1)}%, low ${figures.lowPercent.toFixed(1)}%, very low ${figures.veryLowPercent.toFixed(1)}% of readings. Average glucose ${formatGlucoseValue(figures.averageGlucose, units)} ${unitLabel}.`}
+  />
+{/snippet}
+
 {#snippet dayNumber(value: number | string | undefined, strong: boolean)}
   <span
     class={cn(
@@ -175,6 +182,7 @@
 <div class={getCellClasses(day)}>
   {#if stats && stats.totalReadings > 0}
     {@render dayNumber(getCalendarDayNumber(stats.date), true)}
+    {@render daySummary(stats)}
     {@render trackerIcons()}
 
     <!-- Show chart based on view mode -->

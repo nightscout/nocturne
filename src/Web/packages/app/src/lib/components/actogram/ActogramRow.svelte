@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import { Chart, Svg, Spline, Circle, Text, Tooltip } from "layerchart";
   import { scaleTime } from "d3-scale";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import { timeScale } from "#lib/components/charts/scale-guards.js";
   import { curveMonotoneX } from "d3";
   import type { ChartThresholds } from "@nocturne/charts/core";
@@ -21,6 +22,7 @@
     type GlucosePoint,
     type RowDataPoint,
     resolveTargetRange,
+    formatActogramDay,
   } from "./actogram";
 
   interface Props {
@@ -59,6 +61,9 @@
 </script>
 
 <div class="h-(--row-h)" style:--row-h="{height}px">
+  <ChartSummary
+    text={`${formatActogramDay(day)}: ${data.length} marks and ${bgData.length} glucose readings.`}
+  />
   <Chart
     data={bgChartData}
     x="time"

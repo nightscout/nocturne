@@ -45,8 +45,14 @@ describe("MobileHeader", () => {
   it("shows the current reading", async () => {
     render(Harness);
 
-    await expect.element(page.getByText("123")).toBeVisible();
+    await expect.element(page.getByText("123", { exact: true })).toBeVisible();
     expect(page.getByText("Connection error").elements()).toHaveLength(0);
+  });
+
+  it("speaks the reading and its direction in words", async () => {
+    render(Harness);
+
+    await expect.element(page.getByRole("status")).toHaveTextContent("123 mg/dL, trend stable");
   });
 
   it("says the connection failed in place of the reading age", async () => {

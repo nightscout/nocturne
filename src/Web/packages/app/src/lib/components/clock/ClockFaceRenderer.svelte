@@ -44,6 +44,8 @@
   } from "#lib/components/clock/screensaver-math.js";
   import ScreensaverPulse from "#lib/components/clock/ScreensaverPulse.svelte";
   import { isClockReadingStale } from "#lib/components/clock/staleness.js";
+  import { currentGlucoseStatus } from "#lib/stores/current-glucose-status.svelte.js";
+  import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
 
   interface Props {
     config: ClockFaceConfig;
@@ -55,6 +57,8 @@
     class?: string;
     /** Enable bouncing screensaver mode. Only honour from fullscreen views. */
     screensaver?: boolean;
+    /** Speak the reading politely when it changes. Only the screen a person watches does. */
+    announce?: boolean;
     /** Set in the editor, where an element that shows nothing is named so it can be selected. */
     editor?: ClockFaceEditor;
   }
@@ -65,12 +69,13 @@
     showCharts = true,
     class: className = "",
     screensaver = false,
+    announce = false,
     editor,
   }: Props = $props();
 
   // Live glucose source: the realtime store in authenticated previews, or the
   // polling PublicClockStore on an anonymous public clock link.
-  const glucose = getClockGlucoseSource();
+  const glucose = getClockGlucoseSource(currentGlucoseStatus);
   // Everything else the elements show: IOB, COB, basal, forecast, time in range, trackers, charts.
   const faceData = getClockFaceDataSource();
 
@@ -86,6 +91,15 @@
       config?.settings?.staleMinutes,
       lastUpdated,
       currentTime.getTime()
+    )
+  );
+
+  // Held back until the server has classified the reading, so the range is spoken with the value.
+  const readingText = $derived(
+    glucoseReadingText(
+      { value: currentBG, direction, status: glucose.status },
+      faceUnits(config?.settings),
+      !isStale && glucose.status !== undefined
     )
   );
 
@@ -314,11 +328,23 @@
       >
         {value}
       </span>
+      {#if element.type === "sg" && readingText.rangeLabel}
+        <span
+          data-testid="clock-range-label"
+          class="font-semibold leading-none"
+          style="font-size: {elementSize(element) * scale * 0.3}px; color: {getElementColor(element, currentBG, glucose.thresholds)};"
+        >
+          {readingText.rangeLabel}
+        </span>
+      {/if}
     {/if}
   {/if}
 {/snippet}
 
 {#snippet body()}
+  {#if announce}
+    <span role="status" aria-live="polite" aria-atomic="true" class="sr-only">{readingText.announcement}</span>
+  {/if}
   <!-- Background overlay for image opacity -->
   {#if config?.settings?.backgroundImage}
     <div

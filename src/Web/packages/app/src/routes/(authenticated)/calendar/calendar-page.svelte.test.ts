@@ -32,7 +32,12 @@ const punchCard = {
           entries: [],
         },
       ],
-      summary: { dayCount: 1, totalReadings: 288, inRangePercent: 80, avgGlucose: 140 },
+      summary: {
+        dayCount: 1,
+        totalReadings: 288,
+        inRangePercent: 80,
+        avgGlucose: 140,
+      },
     },
   ],
 };
@@ -58,7 +63,9 @@ describe("calendar page", () => {
     render(CalendarPage, {});
 
     await expect.element(page.getByText("Avg TIR")).toBeVisible();
-    await expect.element(page.getByText("80.0%")).toBeVisible();
+    await expect
+      .element(page.getByText("80.0%", { exact: true }))
+      .toBeVisible();
   });
 
   it.each([360, 412])(
@@ -96,7 +103,11 @@ describe("calendar page", () => {
         render(CalendarPage, {});
         await expect.element(page.getByText("Avg TIR")).toBeVisible();
         await expect
-          .element(page.getByRole("radio", { name: viewMode === "tir" ? "TIR" : "Profile" }))
+          .element(
+            page.getByRole("radio", {
+              name: viewMode === "tir" ? "TIR" : "Profile",
+            })
+          )
           .toHaveAttribute("aria-checked", "true");
         const dayNumber = page
           .getByText("1", { exact: true })

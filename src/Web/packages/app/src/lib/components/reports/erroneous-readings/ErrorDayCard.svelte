@@ -11,8 +11,10 @@
   import ReportGlucoseChart from "#lib/components/reports/ReportGlucoseChart.svelte";
   import { BgCheckMarkers, BgCheckSwatch } from "@nocturne/charts";
   import EpisodeBands from "./EpisodeBands.svelte";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import { daySummary } from "./days.svelte";
   import { minutes } from "./format";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     day: ErroneousReadingsDay;
@@ -84,6 +86,9 @@
   </CardHeader>
   <CardContent>
     {#if expanded}
+      <ChartSummary
+        text={`Glucose chart for the day with ${plural(spans.length, ["# shaded sensor error episode", "# shaded sensor error episodes"])}.`}
+      />
       <ReportGlucoseChart
         from={new Date(day.fromMills ?? 0)}
         to={new Date(day.toMills ?? 0)}

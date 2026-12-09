@@ -5,6 +5,7 @@
   import type { AveragedStats, GlycemicThresholds } from "#lib/api/index.js";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import { hourlyBandSeries } from "./hourly-bands";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
 
   interface Props {
     averagedStats?: AveragedStats[];
@@ -62,6 +63,9 @@
 
 <div class="w-full">
   {#if hasData}
+    <ChartSummary
+      text={`Stacked area chart of the share of readings in each glucose range for each hour of the day, as percentages. Ranges: ${chartSeries.map((s) => s.label).join(", ")}.`}
+    />
     <div class="h-[350px] w-full">
       <AreaChart
         data={chartData}

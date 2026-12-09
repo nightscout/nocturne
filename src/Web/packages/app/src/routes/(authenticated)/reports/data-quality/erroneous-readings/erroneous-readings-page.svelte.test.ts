@@ -120,6 +120,16 @@ describe("erroneous readings page", () => {
     await expect.element(page.getByText("Finger stick", { exact: true }).first()).toBeVisible();
   });
 
+  it("says in text how many sensor error episodes the day's chart shades", async () => {
+    show([day("2026-10-22", [episode(thursday, 8, 200, 260), episode(thursday + 60 * minute, 4, 210, 240)])]);
+
+    render(ErroneousReadingsPage);
+
+    await expect
+      .element(page.getByTestId("chart-summary"))
+      .toHaveTextContent("Glucose chart for the day with 2 shaded sensor error episodes.");
+  });
+
   it("draws one day's chart at a time, the newest first", async () => {
     show([day("2026-10-22", [episode(thursday, 8, 200, 260)]), day("2026-10-19", [episode(monday, 17, 45, 88)])]);
 
