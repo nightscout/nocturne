@@ -78,7 +78,7 @@ public class TwiistAuthTokenProvider(
                     if (refresh.Refused)
                         await ForgetRefusedTokenAsync(refreshToken, cancellationToken);
 
-                    _logger.LogInformation("Refresh token expired, falling back to password auth");
+                    _logger.LogInformation("Refresh token could not be used, falling back to password auth");
                     refreshToken = null;
                 }
 
@@ -149,9 +149,11 @@ public class TwiistAuthTokenProvider(
     private async Task ForgetRefusedTokenAsync(string refusedToken, CancellationToken cancellationToken)
     {
         _refused[_tenantAccessor.TenantId] = refusedToken;
-        if (await configService.TryPersistSecretsAsync(
+        if (await AccountBoundRefreshToken.ClearIfStoredAsync(
+                configService,
                 ConnectorName,
-                AccountBoundRefreshToken.Updates(TwiistConnectorConfiguration.RefreshTokenSecretKey, null, null),
+                TwiistConnectorConfiguration.RefreshTokenSecretKey,
+                refusedToken,
                 _logger,
                 cancellationToken))
             _logger.LogInformation("Cleared the Twiist refresh token Cognito refused");

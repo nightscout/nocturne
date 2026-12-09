@@ -184,6 +184,41 @@ public class TwiistRefreshTokenTests
         handler.Requests.Count(r => r.Body.Contains("REFRESH_TOKEN_AUTH")).Should().Be(1);
     }
 
+    [Fact]
+    public async Task ARefusalDoesNotClearATokenSavedAfterTheRunLoadedItsConfiguration()
+    {
+        var store = new TwiistSecretStore(new()
+        {
+            [TwiistConnectorConfiguration.RefreshTokenSecretKey] = "newer-refresh",
+            [AccountBoundRefreshToken.UsernameKey] = "someone@example.com",
+        });
+        var handler = Cognito(refresh: Refused(), login: Ok("login-access", "login-refresh"));
+        var (provider, _) = ProviderFor(handler, store);
+
+        await provider.GetValidTokenAsync(ConfigWith("refused-refresh"), CancellationToken.None);
+
+        store.Saved.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ARefreshAnsweredWithNoTokensFallsBackToThePasswordAndKeepsTheStoredToken()
+    {
+        var store = new TwiistSecretStore(new()
+        {
+            [TwiistConnectorConfiguration.RefreshTokenSecretKey] = "stored-refresh",
+            [AccountBoundRefreshToken.UsernameKey] = "someone@example.com",
+        });
+        var handler = Cognito(
+            refresh: () => FakeHttpHandler.Json("{}"),
+            login: Ok("login-access", "login-refresh"));
+        var (provider, _) = ProviderFor(handler, store);
+
+        var token = await provider.GetValidTokenAsync(ConfigWith("stored-refresh"), CancellationToken.None);
+
+        token.Should().Be("login-access");
+        store.Saved.Should().BeEmpty();
+    }
+
     private static TwiistConnectorConfiguration ConfigWith(string? refreshToken) => new()
     {
         Username = "someone@example.com",

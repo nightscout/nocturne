@@ -1,3 +1,7 @@
+using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Core.Contracts.Connectors;
+
 namespace Nocturne.Connectors.Core.Extensions;
 
 /// <summary>
@@ -20,6 +24,36 @@ public static class AccountBoundRefreshToken
         && string.Equals(username, tokenUsername, StringComparison.OrdinalIgnoreCase)
             ? token
             : null;
+
+    /// <summary>
+    ///     Removes the stored token and its username only while the store still holds
+    ///     <paramref name="refusedToken"/>, so a token saved after the run loaded its configuration
+    ///     is not cleared by a refusal of the older one.
+    /// </summary>
+    /// <returns>True when the stored secrets changed and were saved.</returns>
+    public static async Task<bool> ClearIfStoredAsync(
+        IConnectorConfigurationService configService,
+        string connectorName,
+        string tokenKey,
+        string refusedToken,
+        ILogger logger,
+        CancellationToken ct)
+    {
+        try
+        {
+            var stored = await configService.GetSecretsAsync(connectorName, ct);
+            if (stored.GetValueOrDefault(tokenKey) != refusedToken)
+                return false;
+        }
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, ct))
+        {
+            logger.LogWarning(ex, "Failed to read {ConnectorName} secrets", connectorName);
+            return false;
+        }
+
+        return await configService.TryPersistSecretsAsync(
+            connectorName, Updates(tokenKey, null, null), logger, ct);
+    }
 
     /// <summary>
     ///     The secrets to merge so the token and its username are written together. A missing token
