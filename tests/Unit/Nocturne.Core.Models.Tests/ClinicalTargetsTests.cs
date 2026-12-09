@@ -7,8 +7,6 @@ public class ClinicalTargetsTests
 {
     [Theory]
     [InlineData(DiabetesPopulation.Type1Adult, 154d, 8.6d, 7d)]
-    [InlineData(DiabetesPopulation.Type2Adult, 154d, 8.6d, 7d)]
-    [InlineData(DiabetesPopulation.Type1Pediatric, 154d, 8.6d, 7d)]
     [InlineData(DiabetesPopulation.Elderly, null, null, null)]
     [InlineData(DiabetesPopulation.Pregnancy, null, null, null)]
     [InlineData(DiabetesPopulation.PregnancyType1, null, null, null)]
@@ -59,11 +57,31 @@ public class ClinicalTargetsTests
         TargetGroups.Choices.Should().Contain(TargetGroups.Default);
     }
 
-    [Theory]
-    [InlineData(DiabetesPopulation.Type2Adult)]
-    [InlineData(DiabetesPopulation.Type1Pediatric)]
-    public void TheAdultAndPaediatricPopulationsAreJudgedAsTheDefaultGroup(DiabetesPopulation population)
+    [Fact]
+    public void ChoicesHoldEveryDefinedPopulationExactlyOnce()
     {
-        ClinicalTargets.ForPopulation(population).Should().BeEquivalentTo(ClinicalTargets.ForPopulation(TargetGroups.Default));
+        TargetGroups.Choices.Should().BeEquivalentTo(Enum.GetValues<DiabetesPopulation>());
+    }
+
+    [Theory]
+    [InlineData(DiabetesPopulation.Type1Adult, 0)]
+    [InlineData(DiabetesPopulation.Elderly, 3)]
+    [InlineData(DiabetesPopulation.Pregnancy, 4)]
+    [InlineData(DiabetesPopulation.PregnancyType1, 5)]
+    public void EachPopulationKeepsTheNumberStoredAndSentOnTheWire(DiabetesPopulation population, int number)
+    {
+        ((int)population).Should().Be(number);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(99)]
+    [InlineData(-1)]
+    public void APopulationThatIsNotDefinedIsRefusedAndNotJudgedAsTheDefaultGroup(int population)
+    {
+        var act = () => ClinicalTargets.ForPopulation((DiabetesPopulation)population);
+
+        act.Should().Throw<ArgumentOutOfRangeException>();
     }
 }

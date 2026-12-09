@@ -61,8 +61,8 @@ public class PatientTargetGroupTests
     }
 
     [Theory]
-    [InlineData(DiabetesPopulation.Type2Adult)]
-    [InlineData(DiabetesPopulation.Type1Pediatric)]
+    [InlineData((DiabetesPopulation)1)]
+    [InlineData((DiabetesPopulation)2)]
     [InlineData((DiabetesPopulation)99)]
     public async Task A_group_a_person_cannot_choose_is_refused_and_nothing_is_stored(DiabetesPopulation group)
     {

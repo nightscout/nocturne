@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -547,7 +548,7 @@ public class StatisticsController : ControllerBase
     /// <summary>
     /// Get clinical targets for a specific diabetes population
     /// </summary>
-    /// <param name="population">Population type (Type1Adult, Type2Adult, Elderly, Pregnancy, etc.)</param>
+    /// <param name="population">Population type: Type1Adult (0), Elderly (3), Pregnancy (4) or PregnancyType1 (5), by name or number</param>
     /// <returns>Clinical targets for the specified population</returns>
     [HttpGet("clinical-targets/{population}")]
     [RequireScope(Scope.ReportsRead)]
@@ -1152,6 +1153,7 @@ public class ExtendedGlucoseAnalyticsRequest
     /// <summary>
     /// Diabetes population type for clinical target assessment; the person's target group when null
     /// </summary>
+    [EnumDataType(typeof(DiabetesPopulation))]
     public DiabetesPopulation? Population { get; set; }
 
     /// <summary>
@@ -1205,6 +1207,7 @@ public class ClinicalAssessmentRequest
     /// <summary>
     /// Diabetes population type for clinical target assessment; the person's target group when null
     /// </summary>
+    [EnumDataType(typeof(DiabetesPopulation))]
     public DiabetesPopulation? Population { get; set; }
 }
 

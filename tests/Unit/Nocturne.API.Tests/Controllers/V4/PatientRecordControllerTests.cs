@@ -148,10 +148,10 @@ public class PatientRecordControllerTests
     [Fact]
     public async Task SetTargetGroup_AGroupThePersonCannotChoose_IsA400AndKeepsTheCache()
     {
-        _recordRepo.Setup(r => r.SetTargetGroupAsync(DiabetesPopulation.Type2Adult, It.IsAny<CancellationToken>()))
+        _recordRepo.Setup(r => r.SetTargetGroupAsync((DiabetesPopulation)2, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new ArgumentException("not a choice"));
 
-        var result = await _controller.SetTargetGroup(new TargetGroupSetting { Group = DiabetesPopulation.Type2Adult }, CancellationToken.None);
+        var result = await _controller.SetTargetGroup(new TargetGroupSetting { Group = (DiabetesPopulation)2 }, CancellationToken.None);
 
         result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
         _tenantCache.Verify(c => c.RemoveFamilyAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
