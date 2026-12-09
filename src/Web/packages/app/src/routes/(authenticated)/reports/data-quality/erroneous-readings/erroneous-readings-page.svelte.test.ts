@@ -272,6 +272,11 @@ describe("erroneous readings page", () => {
       )
       .toBeVisible();
     await expect
+      .element(page.getByTestId("chart-summary"))
+      .toHaveTextContent(
+        "Glucose chart for the day with 1 shaded sensor error episode. 1 marked period is shaded."
+      );
+    await expect
       .element(page.getByText("30 min", { exact: true }).first())
       .toBeVisible();
 

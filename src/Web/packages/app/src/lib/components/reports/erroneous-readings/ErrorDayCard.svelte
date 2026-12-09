@@ -96,6 +96,7 @@
   const hasMarks = $derived(
     episodes.some((e) => e.kind === ErroneousEpisodeKind.Marked)
   );
+  const markBands = $derived(spans.filter((s) => s.marked).length);
 
   /**
    * The first sensor episode of the day, else an hour in the middle of the day
@@ -220,7 +221,7 @@
   <CardContent>
     {#if expanded}
       <ChartSummary
-        text={`Glucose chart for the day with ${plural(spans.length, ["# shaded sensor error episode", "# shaded sensor error episodes"])}.`}
+        text={`Glucose chart for the day with ${plural(spans.length - markBands, ["# shaded sensor error episode", "# shaded sensor error episodes"])}.${markBands > 0 ? ` ${plural(markBands, ["# marked period is shaded.", "# marked periods are shaded."])}` : ""}`}
       />
       <ReportGlucoseChart
         from={new Date(day.fromMills ?? 0)}
