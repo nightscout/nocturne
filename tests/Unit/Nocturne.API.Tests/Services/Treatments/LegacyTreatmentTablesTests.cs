@@ -32,17 +32,19 @@ public class LegacyTreatmentTablesTests
     [Fact]
     public void TheSpanBackedTreatmentCategoriesAreTheOverrideExerciseAndTemporaryTargetSpans()
     {
-        StateSpanMetadataExtensions.TreatmentSpanCategories.Should().Equal(
+        StateSpanCategories.TreatmentSpans.Should().Equal(
             StateSpanCategory.Override, StateSpanCategory.Exercise, StateSpanCategory.TemporaryTarget);
     }
 
     [Fact]
     public void EverySpanBackedTreatmentCategoryHasOneLegacyTableAndOneKeyName()
     {
+        LegacyTreatmentTables.StateSpanTableDefinitions.Select(table => table.Category)
+            .Should().BeEquivalentTo(StateSpanCategories.TreatmentSpans, "a definition outside the list is never served");
         LegacyTreatmentTables.StateSpanTables.Select(table => table.Category)
-            .Should().Equal(StateSpanMetadataExtensions.TreatmentSpanCategories);
+            .Should().Equal(StateSpanCategories.TreatmentSpans);
         DecomposedTreatmentKeys.TreatmentSpanCategories
-            .Should().Equal(StateSpanMetadataExtensions.TreatmentSpanCategories.Select(c => c.ToString()));
+            .Should().Equal(StateSpanCategories.TreatmentSpans.Select(c => c.ToString()));
     }
 
     [Theory]

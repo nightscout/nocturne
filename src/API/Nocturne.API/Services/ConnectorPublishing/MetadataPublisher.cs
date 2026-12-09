@@ -259,12 +259,9 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     }
 
     /// <summary>
-    /// The activities of <paramref name="activities"/> to write. One nothing holds is written, unless it
-    /// is a write-back copy returning under the <see cref="ProcessableDocumentBase.UpstreamIdentifier"/>
-    /// of a held record. One <paramref name="source"/> holds is written when its fingerprint differs
-    /// from the one its rows carry, so an edit made in Nocturne survives until the source changes the
-    /// activity. Rows that carry none take the activity as it stands: they are stamped here, not
-    /// written. An activity only another source holds, or one the user deleted, is not written.
+    /// The activities of <paramref name="activities"/> to write, by <see cref="ConnectorPublisherBase.SelectByFingerprintAsync{TRecord}"/>.
+    /// One nothing holds is written, unless it is a write-back copy returning under the
+    /// <see cref="ProcessableDocumentBase.UpstreamIdentifier"/> of a held record.
     /// </summary>
     private async Task<List<Activity>> SelectForRepublishAsync(
         List<Activity> activities, string source, CancellationToken cancellationToken)

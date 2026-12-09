@@ -3029,12 +3029,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <remarks>
     /// A connector's rows carry the <see cref="UpstreamFingerprint"/> of the document they were last
     /// written from (<see cref="UpstreamFingerprintScope"/>). A stored treatment is decomposed again
-    /// unless every row this source holds under its id carries the current fingerprint. An edit made
-    /// in Nocturne therefore survives until the source itself changes the record, and then the
-    /// source wins. When none of the rows carries a fingerprint, the record is taken as it stands:
-    /// stamped here, not overwritten. That covers rows stored before fingerprints and rows another
-    /// uploader restated. A record this source holds no rows of is neither stamped nor decomposed
-    /// again. A treatment the user deleted stays deleted.
+    /// by <see cref="RepublishByFingerprint"/>'s rule. A record this source holds no rows of is neither
+    /// stamped nor decomposed again. A treatment the user deleted stays deleted.
     /// <para>
     /// A stored treatment <see cref="CanRepublish"/> refuses is not decomposed again: an override, a
     /// temporary target, a pump suspend or resume. Of those, an override or temporary

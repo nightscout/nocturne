@@ -41,17 +41,6 @@ public static class StateSpanMetadataExtensions
     public const string ProfileNameKey = "profileName";
 
     /// <summary>
-    /// The categories of the spans a treatment writes in place of a table row, in the order they are
-    /// served. A profile switch is a profile activation.
-    /// </summary>
-    public static IReadOnlyList<StateSpanCategory> TreatmentSpanCategories { get; } =
-    [
-        StateSpanCategory.Override,
-        StateSpanCategory.Exercise,
-        StateSpanCategory.TemporaryTarget,
-    ];
-
-    /// <summary>
     /// Metadata key for the <c>duration</c> in minutes an override, temporary target or profile switch
     /// was uploaded with, served verbatim as Nightscout does: an open-ended Loop override is uploaded
     /// with no duration and must be served with none, since NightscoutKit reads any numeric duration

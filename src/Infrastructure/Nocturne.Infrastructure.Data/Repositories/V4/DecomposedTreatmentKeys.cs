@@ -14,9 +14,9 @@ namespace Nocturne.Infrastructure.Data.Repositories.V4;
 /// </summary>
 public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, TimeProvider time) : IDecomposedTreatmentKeys
 {
-    /// <summary><see cref="StateSpanMetadataExtensions.TreatmentSpanCategories"/> by name, as the span rows store them.</summary>
+    /// <summary><see cref="StateSpanCategories.TreatmentSpans"/> by name, as the span rows store them.</summary>
     public static IReadOnlyList<string> TreatmentSpanCategories { get; } =
-        [.. StateSpanMetadataExtensions.TreatmentSpanCategories.Select(category => category.ToString())];
+        [.. StateSpanCategories.TreatmentSpans.Select(category => category.ToString())];
 
     /// <inheritdoc />
     /// <remarks>

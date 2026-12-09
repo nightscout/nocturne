@@ -105,15 +105,12 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
     }
 
     /// <summary>
-    /// The entries of <paramref name="entries"/> to write. One nothing holds is written, unless it is
-    /// <c>isValid: false</c>, or a write-back copy returning under the
-    /// <see cref="ProcessableDocumentBase.UpstreamIdentifier"/> of a held record or under the 24-hex
-    /// prefix a held uuid legacy id is written back as
-    /// (<see cref="ILegacyKeyedRepository{TRecord}.ResolveUuidLegacyIdsAsync"/>). One
-    /// <paramref name="source"/> holds is written when it is <c>isValid: false</c>, or when its
-    /// fingerprint differs from the one its rows carry, so an edit made in Nocturne survives until the
-    /// source changes the entry. Rows that carry none take the entry as it stands: they are stamped
-    /// here, not written. An entry only another source holds, or one the user deleted, is not written.
+    /// The entries of <paramref name="entries"/> to write, by <see cref="ConnectorPublisherBase.SelectByFingerprintAsync{TRecord}"/>.
+    /// One nothing holds is written, unless it is <c>isValid: false</c>, or a write-back copy returning
+    /// under the <see cref="ProcessableDocumentBase.UpstreamIdentifier"/> of a held record or under the
+    /// 24-hex prefix a held uuid legacy id is written back as
+    /// (<see cref="ILegacyKeyedRepository{TRecord}.ResolveUuidLegacyIdsAsync"/>). One <paramref name="source"/>
+    /// holds is written when it is <c>isValid: false</c>, whatever its fingerprint.
     /// </summary>
     private async Task<List<Entry>> SelectForRepublishAsync(
         List<Entry> entries, string source, CancellationToken cancellationToken)
