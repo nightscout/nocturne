@@ -147,6 +147,8 @@
     destroyed = true;
   });
 
+  const finishCodeSignIn = () => (destroyed ? undefined : onSuccess?.());
+
   async function finishSignIn() {
     if (destroyed) return;
     if (onSuccess) {
@@ -496,7 +498,7 @@
       <form
         class="space-y-3"
         {...signInWithRecoveryCode.enhance(async ({ submit }) => {
-          await recovery.run(submit, onSuccess);
+          await recovery.run(submit, finishCodeSignIn);
         })}
       >
         <FormError issues={recovery.error} focusOnShow />
@@ -577,7 +579,7 @@
         class="space-y-3"
         data-testid="authenticator-step"
         {...signInWithAuthenticator.enhance(async ({ submit }) => {
-          await authenticator.run(submit, onSuccess);
+          await authenticator.run(submit, finishCodeSignIn);
         })}
       >
         <input {...signInWithAuthenticator.fields.returnUrl.as("hidden", returnUrl)} />

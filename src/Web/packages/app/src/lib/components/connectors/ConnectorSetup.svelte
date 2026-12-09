@@ -245,9 +245,19 @@
     existingConfig?.isActive ?? connectorStatus?.isEnabled ?? false
   );
   const hasSecrets = $derived(connectorStatus?.hasSecrets ?? false);
-  /** The server adopts a Nightscout API secret as a credential, which a handed-off session may not do. */
+  const handedOffNightscout = $derived(
+    page.data.isHandedOffSession === true && activeId?.toLowerCase() === "nightscout"
+  );
+  /**
+   * The server adopts a Nightscout API secret as a credential, which a handed-off session may not
+   * do. A status that has not answered, or failed, is unknown: the form stays and the server's
+   * refusal is the backstop.
+   */
   const needsSignInForSecret = $derived(
-    page.data.isHandedOffSession === true && activeId?.toLowerCase() === "nightscout" && !hasSecrets
+    handedOffNightscout && statusQuery?.current !== undefined && !hasSecrets
+  );
+  const waitingForStatus = $derived(
+    handedOffNightscout && statusQuery?.current === undefined && statusQuery?.loading === true
   );
   const hasRuntimeConfig = $derived(
     schema && schema.properties && Object.keys(schema.properties).length > 0
@@ -516,6 +526,8 @@
         {/if}
         {#if needsSignInForSecret}
           <SignInGate reason="Sign in again to connect Nightscout." />
+        {:else if waitingForStatus}
+          <SettingsPageSkeleton cardCount={1} />
         {:else if seededConnectorId === activeId}
           <ConnectorConfigForm
             {schema}

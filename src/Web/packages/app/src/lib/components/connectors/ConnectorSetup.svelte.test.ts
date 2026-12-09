@@ -4,7 +4,9 @@ import { page as pageState } from "$app/state";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
 /** When each query answers: the mocks read this, so a test can make one arrive after the others. */
-const loads = $state({ permissions: true, configuration: "loaded" as "loaded" | "loading" | 404 | 500 });
+const loads = $state({ permissions: true, configuration: "loaded" as "loaded" | "loading" | 404 | 500,
+  status: "answered" as "answered" | "loading" | "failed",
+});
 
 const calls = vi.hoisted(() => ({
   saved: 0,
@@ -47,8 +49,17 @@ vi.mock("#lib/api/generated/myPermissions.generated.remote.js", () => ({
 
 vi.mock("#lib/api/generated/configurations.generated.remote.js", () => ({
   getAllConnectorStatus: () => ({
-    current: [{ connectorName: "nightscout", hasSecrets: status.hasSecrets }],
-    loading: false,
+    get current() {
+      return loads.status === "answered"
+        ? [{ connectorName: "nightscout", hasSecrets: status.hasSecrets }]
+        : undefined;
+    },
+    get loading() {
+      return loads.status === "loading";
+    },
+    get error() {
+      return loads.status === "failed" ? { status: 500, message: "Internal Error" } : undefined;
+    },
   }),
   getSchema: () => ({
     loading: false,
@@ -171,6 +182,7 @@ describe("ConnectorSetup", () => {
     stored.noDefaults = false;
     loads.permissions = true;
     loads.configuration = "loaded";
+    loads.status = "answered";
     secretsSave.result = {};
     secretsSave.withSecretField = false;
   });
@@ -507,7 +519,28 @@ describe("ConnectorSetup", () => {
       render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
 
       await expect.element(page.getByTestId("sign-in-gate")).toBeVisible();
+      expect(page.getByRole("textbox").elements()).toHaveLength(0);
       expect(page.getByRole("button", { name: "Save" }).elements()).toHaveLength(0);
+    });
+
+    it("shows neither the gate nor the form until the status answers", async () => {
+      loads.status = "loading";
+      render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
+      expect(page.getByRole("textbox").elements()).toHaveLength(0);
+
+      loads.status = "answered";
+      await expect.element(page.getByTestId("sign-in-gate")).toBeVisible();
+    });
+
+    it("shows the form when the status failed, so the person is not stuck", async () => {
+      loads.status = "failed";
+      render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+      await expect.element(page.getByRole("textbox").first()).toBeVisible();
+      expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
     });
 
     it("shows the form when a secret is already stored", async () => {
