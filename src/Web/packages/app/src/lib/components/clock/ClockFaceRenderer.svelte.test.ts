@@ -457,9 +457,9 @@ describe("ClockFaceRenderer live reading", () => {
     expect(page.getByTestId("clock-range-label").elements()).toHaveLength(0);
   });
 
-  it("says nothing of a stale reading", async () => {
-    render(Harness, {
-      config,
+  it("says nothing of a stale reading, and paints no range for it", async () => {
+    const { container } = render(Harness, {
+      config: { ...config, settings: { ...config.settings, bgColor: true } },
       glucose: {
         ...fresh(GlucoseStatus.High),
         lastUpdated: Date.now() - 60 * 60_000,
@@ -469,6 +469,13 @@ describe("ClockFaceRenderer live reading", () => {
 
     await expect.element(page.getByRole("status")).toHaveTextContent("");
     expect(page.getByTestId("clock-range-label").elements()).toHaveLength(0);
+    const value = page.getByText("142 mg/dL", { exact: true });
+    expect(getComputedStyle(value.element()).color).toBe(
+      cssColor("--muted-foreground")
+    );
+    expect(getComputedStyle(container.firstElementChild!).backgroundColor).toBe(
+      cssColor("--background")
+    );
   });
 
   it("holds no live region on a face that is only a preview", async () => {

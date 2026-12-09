@@ -5,7 +5,6 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
-using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Glucose;
@@ -43,16 +42,16 @@ public interface IGlucoseStatusClassifier
 public static class GlucoseStatusClassifierExtensions
 {
     /// <summary>
-    /// Classifies a reading against the thresholds the reader may see: the tenant's rules for a reader that holds
-    /// <see cref="Scope.AlertsRead"/>, which governs <c>alert_rules</c>, and is not a public share; otherwise
-    /// <see cref="IGlucoseStatusClassifier.Defaults"/>, so the status tells nothing of where the rules sit.
-    /// Null when the classification fails, so the reading is served without its status rather than not at all.
+    /// Classifies a reading against the thresholds the reader may see: the tenant's rules when the caller says
+    /// its reader <paramref name="mayReadAlertRules"/> and the reader is not a public share, which never may;
+    /// otherwise <see cref="IGlucoseStatusClassifier.Defaults"/>, so the status tells nothing of where the rules
+    /// sit. Null when the classification fails, so the reading is served without its status rather than not at all.
     /// </summary>
     public static async Task<GlucoseStatus?> ClassifyForReaderAsync(
         this IGlucoseStatusClassifier classifier,
         IAlertRepository alertRepository,
         ICategoryReadContext reader,
-        IReadOnlySet<string> heldScopes,
+        bool mayReadAlertRules,
         double? mgdl,
         DateTime readingTimestamp,
         DateTime nowUtc,
@@ -61,7 +60,7 @@ public static class GlucoseStatusClassifierExtensions
     {
         try
         {
-            var thresholds = reader.IsShare || !Scope.Satisfies(heldScopes, Scope.AlertsRead)
+            var thresholds = reader.IsShare || !mayReadAlertRules
                 ? classifier.Defaults
                 : classifier.ResolveThresholds(await alertRepository.GetEnabledRulesAsync(cancellationToken));
             return classifier.Classify(mgdl, readingTimestamp, lastReadingAt: null, thresholds, nowUtc);

@@ -70,7 +70,7 @@ public class ClockFacesController : ControllerBase
     /// <param name="members">Reads what a face's owner may give, which bounds what the face serves.</param>
     /// <param name="tenant">The host's tenant.</param>
     /// <param name="statusClassifier">Classifies the newest reading, as the summary does.</param>
-    /// <param name="alertRepository">Reads the tenant's threshold rules, for a face whose owner may give <c>alerts.read</c>.</param>
+    /// <param name="alertRepository">Reads the tenant's threshold rules, for a face that reads <c>alerts.read</c> and whose owner may still give it.</param>
     /// <param name="categoryReadContext">Says whether the read is a public share, which classifies against the defaults.</param>
     /// <param name="timeProvider">The clock the classifier measures staleness against.</param>
     /// <param name="logger">Logger instance.</param>
@@ -188,8 +188,9 @@ public class ClockFacesController : ControllerBase
         }
 
         var newest = readings[0];
+        var mayReadAlertRules = Scope.Satisfies(ClockFaceReadScopes.Served(clockFace.Config, held), Scope.AlertsRead);
         var status = await _statusClassifier.ClassifyForReaderAsync(
-            _alertRepository, _categoryReadContext, held, newest.Mgdl, newest.Timestamp,
+            _alertRepository, _categoryReadContext, mayReadAlertRules, newest.Mgdl, newest.Timestamp,
             _time.GetUtcNow().UtcDateTime, _logger, HttpContext.RequestAborted);
 
         var dtos = readings.Select(r => new ClockGlucoseDto

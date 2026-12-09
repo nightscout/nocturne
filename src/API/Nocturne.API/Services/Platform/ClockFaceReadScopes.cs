@@ -140,6 +140,13 @@ public static class ClockFaceReadScopes
         };
     }
 
+    /// <summary>
+    /// The scopes the face reads that its owner, holding <paramref name="held"/>, may still give: what
+    /// anyone holding the face's link reads under.
+    /// </summary>
+    public static IReadOnlySet<string> Served(ClockFaceConfig? config, IReadOnlySet<string> held) =>
+        Of(config).Select(r => r.Scope).Where(scope => Scope.Satisfies(held, scope)).ToHashSet();
+
     /// <summary>Whether a reader holding <paramref name="held"/> may be served the element.</summary>
     public static bool Allows(IReadOnlySet<string> held, ClockElement element) =>
         Of(element).All(r => Scope.Satisfies(held, r.Scope));

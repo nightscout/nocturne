@@ -27,7 +27,11 @@ const alertSettings = [
   "Let viewers snooze alerts",
 ];
 
-function show(props: { settings?: ClockSettings; parts?: ClockPartAccessDto[] }) {
+function show(props: {
+  settings?: ClockSettings;
+  parts?: ClockPartAccessDto[];
+  savedSettings?: ClockSettings;
+}) {
   const onSettingsChange = vi.fn();
   render(DisplaySettings, {
     settings: props.settings ?? settings,
@@ -37,6 +41,7 @@ function show(props: { settings?: ClockSettings; parts?: ClockPartAccessDto[] })
     onSettingsChange,
     onReset: () => {},
     parts: props.parts,
+    savedSettings: props.savedSettings,
   });
   return onSettingsChange;
 }
@@ -174,6 +179,29 @@ describe("DisplaySettings: a member who may not give alerts.read", () => {
         allowSnooze: false,
       })
     );
+  });
+
+  it("lets the member turn back on a setting the saved face has on, before saving", async () => {
+    const saved = { ...settings, showAlerts: true, allowMarkSeen: true };
+    const onSettingsChange = show({
+      settings: { ...saved, allowMarkSeen: false },
+      savedSettings: saved,
+      parts: cannotReadAlerts(),
+    });
+
+    const markSeen = page.getByRole("checkbox", {
+      name: "Let viewers mark alerts as seen",
+    });
+    await expect.element(markSeen).toBeEnabled();
+    await markSeen.click();
+    expect(onSettingsChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ allowMarkSeen: true })
+    );
+    await expect
+      .element(
+        page.getByRole("checkbox", { name: "Let viewers snooze alerts" })
+      )
+      .toBeDisabled();
   });
 
   it("lets a member who may give alerts.read turn alerts on", async () => {

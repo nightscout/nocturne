@@ -83,7 +83,7 @@ public class WidgetSummaryServiceBasalInjectionTests
             time,
             NullLogger<WidgetSummaryService>.Instance);
 
-        return (await service.GetSummaryAsync(new HashSet<string>())).BasalInjection;
+        return (await service.GetSummaryAsync()).BasalInjection;
     }
 
     [Fact]

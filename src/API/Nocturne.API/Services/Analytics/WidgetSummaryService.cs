@@ -76,7 +76,6 @@ public class WidgetSummaryService : IWidgetSummaryService
 
     /// <inheritdoc />
     public async Task<V4SummaryResponse> GetSummaryAsync(
-        IReadOnlySet<string> grantedScopes,
         int hours = 0,
         bool includePredictions = false,
         CancellationToken cancellationToken = default
@@ -96,7 +95,7 @@ public class WidgetSummaryService : IWidgetSummaryService
 
         // Process glucose readings
         ProcessGlucoseReadings(response, entries, hours, currentTime);
-        await ClassifyCurrentReadingAsync(response, grantedScopes, currentTime, cancellationToken);
+        await ClassifyCurrentReadingAsync(response, currentTime, cancellationToken);
 
         // Calculate IOB and COB using v4 types
         await CalculateIobCobAsync(response, cancellationToken);
@@ -154,7 +153,6 @@ public class WidgetSummaryService : IWidgetSummaryService
 
     private async Task ClassifyCurrentReadingAsync(
         V4SummaryResponse response,
-        IReadOnlySet<string> grantedScopes,
         long currentTime,
         CancellationToken cancellationToken
     )
@@ -164,10 +162,11 @@ public class WidgetSummaryService : IWidgetSummaryService
             return;
         }
 
+        // Every member classifies against the tenant's rules, as the People page and the status settings do.
         current.Status = await _statusClassifier.ClassifyForReaderAsync(
             _alertRepository,
             _categoryReadContext,
-            grantedScopes,
+            mayReadAlertRules: true,
             current.Sgv,
             current.Mills.ToUtcDateTime(),
             currentTime.ToUtcDateTime(),

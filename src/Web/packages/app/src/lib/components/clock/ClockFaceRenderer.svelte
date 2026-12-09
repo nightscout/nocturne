@@ -97,9 +97,12 @@
     )
   );
 
+  // A stale reading has no range, so neither its colours nor its text claim one.
+  const faceStatus = $derived(isStale ? undefined : glucose.status);
+
   const readingText = $derived(
     glucoseReadingText(
-      { value: currentBG, direction, status: glucose.status },
+      { value: currentBG, direction, status: faceStatus },
       faceUnits(config?.settings),
       !isStale
     )
@@ -120,7 +123,7 @@
   });
 
   const bgStyle = $derived(
-    clockBackgroundStyle(config?.settings, glucose.status, "var(--background)")
+    clockBackgroundStyle(config?.settings, faceStatus, "var(--background)")
   );
 
   const overlayOpacity = $derived(
@@ -276,7 +279,7 @@
 {#snippet placeholder(element: ClockElement)}
   <span
     class="leading-none italic opacity-60"
-    style={buildStyleString(element, glucose.status, scale)}
+    style={buildStyleString(element, faceStatus, scale)}
   >
     {elementInfo(element.type)?.name ?? element.type}
   </span>
@@ -301,12 +304,8 @@
     {@const customCss = buildCustomCssString(element)}
     <div
       class="flex items-center"
-      style="color: {getElementColor(
-        element,
-        glucose.status
-      )}; opacity: {element.style?.opacity ?? 1.0};{customCss
-        ? ` ${customCss}`
-        : ''}"
+      style="color: {getElementColor(element, faceStatus)}; opacity: {element
+        .style?.opacity ?? 1.0};{customCss ? ` ${customCss}` : ''}"
     >
       <TrendArrow {direction} {size} />
     </div>
@@ -320,13 +319,11 @@
         {trackers}
         show={element.show}
         size={elementSize(element) * scale}
-        class="{getFontClass(element.style?.font)} {getFontWeightClass(element.style?.fontWeight)}"
-        style="color: {getElementColor(
-          element,
-          glucose.status
-        )}; opacity: {element.style?.opacity ?? 1.0};{customCss
-          ? ` ${customCss}`
-          : ''}"
+        class="{getFontClass(element.style?.font)} {getFontWeightClass(
+          element.style?.fontWeight
+        )}"
+        style="color: {getElementColor(element, faceStatus)}; opacity: {element
+          .style?.opacity ?? 1.0};{customCss ? ` ${customCss}` : ''}"
       />
     {/if}
   {:else}
@@ -336,7 +333,7 @@
     {:else}
       <span
         class="leading-none tabular-nums {getFontClass(element.style?.font)} {getFontWeightClass(element.style?.fontWeight)} {isStale && element.type === 'sg' ? 'line-through opacity-60' : ''}"
-        style={buildStyleString(element, glucose.status, scale)}
+        style={buildStyleString(element, faceStatus, scale)}
       >
         {value}
       </span>
@@ -346,7 +343,7 @@
           class="font-semibold leading-none"
           style="font-size: {elementSize(element) *
             scale *
-            0.3}px; color: {getElementColor(element, glucose.status)};"
+            0.3}px; color: {getElementColor(element, faceStatus)};"
         >
           {readingText.rangeLabel}
         </span>

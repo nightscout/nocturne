@@ -28,6 +28,8 @@
     onReset: () => void;
     /** What the caller may put on a face, as the API reports it; undefined until it answers. */
     parts?: readonly ClockPartAccessDto[];
+    /** The settings of the face as last saved; undefined until it loads. */
+    savedSettings?: ClockSettings;
   }
 
   let {
@@ -38,6 +40,7 @@
     onSettingsChange,
     onReset,
     parts,
+    savedSettings,
   }: Props = $props();
 
   type AlertSetting =
@@ -53,11 +56,11 @@
   }
 
   // A setting the face has on can always be turned off, even by a member who could not turn it on.
+  // One the saved face has on can be turned back on before saving, as the API keeps it.
   function settingDisabled(key: AlertSetting): boolean {
     const needsAlertsShown = key !== "showAlerts" && !settings.showAlerts;
-    return (
-      needsAlertsShown || (!settings[key] && !canAdd(parts, "settings", key))
-    );
+    const kept = settings[key] || savedSettings?.[key];
+    return needsAlertsShown || (!kept && !canAdd(parts, "settings", key));
   }
 
   const snoozeMinutes = $derived(clockSnoozeMinutes(parts));

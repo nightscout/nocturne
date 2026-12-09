@@ -491,8 +491,9 @@ public class ClockGlucoseDto
     public string? DataSource { get; set; }
 
     /// <summary>
-    /// The server's classification of the newest reading: against the tenant's thresholds when the face's
-    /// owner may give <c>alerts.read</c>, otherwise against the defaults. Null on the older reading, and when
+    /// The server's classification of the newest reading: against the tenant's thresholds when the face itself
+    /// reads <c>alerts.read</c> (it shows alerts or trackers) and its owner may still give it, otherwise against
+    /// the defaults. A read on a public share host always gets the defaults. Null on the older reading, and when
     /// the reading could not be classified.
     /// </summary>
     public GlucoseStatus? Status { get; set; }
