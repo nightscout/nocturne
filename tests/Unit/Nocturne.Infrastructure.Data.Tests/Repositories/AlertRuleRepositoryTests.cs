@@ -168,8 +168,8 @@ public class AlertRuleRepositoryTests
             CancellationToken.None);
         _clock.Advance(TimeSpan.FromHours(1));
         var fields = new AlertRuleManagedFields(
-            "Renamed", new ManagedDescription("other"), AlertConditionType.TrackerAge, "{\"minutes\":5}", RuleScopeClass.Undirected,
-            AlertRuleSeverity.Critical, "repaired");
+            "Renamed", new ManagedText("other"), AlertConditionType.TrackerAge, "{\"minutes\":5}", RuleScopeClass.Undirected,
+            AlertRuleSeverity.Critical, new ManagedText("repaired"));
 
         (await repo.SetManagedFieldsAsync(id, fields, CancellationToken.None)).Should().BeTrue();
 
@@ -192,19 +192,19 @@ public class AlertRuleRepositoryTests
         await using var db = Db();
         var repo = Repository(db);
         var id = await repo.CreateAsync(new NewAlertRule(Low(), []), CancellationToken.None);
-        var keep = new AlertRuleManagedFields("n", null, AlertConditionType.Threshold, "{}", RuleScopeClass.Low, AlertRuleSeverity.Info, null);
+        var keep = new AlertRuleManagedFields("n", null, AlertConditionType.Threshold, "{}", RuleScopeClass.Low, AlertRuleSeverity.Info, new ManagedText(null));
 
         await repo.SetManagedFieldsAsync(id, keep, CancellationToken.None);
         await using (var check = Db())
             (await check.AlertRules.SingleAsync(r => r.Id == id)).Description.Should().Be("desc");
 
-        await repo.SetManagedFieldsAsync(id, keep with { Description = new ManagedDescription(null) }, CancellationToken.None);
+        await repo.SetManagedFieldsAsync(id, keep with { Description = new ManagedText(null) }, CancellationToken.None);
         await using (var check = Db())
             (await check.AlertRules.SingleAsync(r => r.Id == id)).Description.Should().BeNull();
     }
 
     [Fact]
-    public async Task DisableTurnsTheRuleOffAndSetsTheReasonWritingNothingElse()
+    public async Task TurningTheRuleOffThroughSetManagedFieldsSetsTheReasonWritingNothingElse()
     {
         await using var db = Db();
         var repo = Repository(db);
@@ -213,7 +213,7 @@ public class AlertRuleRepositoryTests
             CancellationToken.None);
         _clock.Advance(TimeSpan.FromHours(1));
 
-        (await repo.DisableAsync(id, "repaired", CancellationToken.None)).Should().BeTrue();
+        (await repo.SetManagedFieldsAsync(id, new AlertRuleManagedFields(IsEnabled: false, ReviewReason: new ManagedText("repaired")), CancellationToken.None)).Should().BeTrue();
 
         await using var check = Db();
         var stored = await check.AlertRules.SingleAsync(r => r.Id == id);
@@ -231,7 +231,6 @@ public class AlertRuleRepositoryTests
         var fields = new AlertRuleManagedFields("n", null, AlertConditionType.TrackerAge, "{}", RuleScopeClass.Undirected, AlertRuleSeverity.Info, null);
 
         (await repo.SetManagedFieldsAsync(Guid.NewGuid(), fields, CancellationToken.None)).Should().BeFalse();
-        (await repo.DisableAsync(Guid.NewGuid(), null, CancellationToken.None)).Should().BeFalse();
     }
 
     [Fact]
@@ -570,5 +569,23 @@ public class AlertRuleRepositoryTests
             Tenant, RuleScopeClass.Low, [new ClassifiedRule(Guid.NewGuid(), AlertConditionType.Threshold, "{}")], CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+
+    [Fact]
+    public async Task SetManagedFieldsStampsTheEnabledTimeWhenItTurnsTheRuleOnAndNotWhenItLeavesItOn()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+        var id = await repo.CreateAsync(new NewAlertRule(Low() with { IsEnabled = false }, []), CancellationToken.None);
+        _clock.Advance(TimeSpan.FromHours(1));
+
+        await repo.SetManagedFieldsAsync(id, new AlertRuleManagedFields(IsEnabled: true), CancellationToken.None);
+        _clock.Advance(TimeSpan.FromHours(1));
+        await repo.SetManagedFieldsAsync(id, new AlertRuleManagedFields(IsEnabled: true), CancellationToken.None);
+
+        await using var check = Db();
+        var stored = await check.AlertRules.SingleAsync(r => r.Id == id);
+        (stored.IsEnabled, stored.EnabledAt).Should().Be((true, Now.UtcDateTime.AddHours(1)));
     }
 }

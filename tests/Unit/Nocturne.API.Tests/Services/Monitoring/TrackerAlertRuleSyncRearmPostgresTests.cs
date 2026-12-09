@@ -427,7 +427,7 @@ public class TrackerAlertRuleSyncRearmPostgresTests(TrackerAlertRuleSyncRearmPos
         var stored = (await onUnit.GetManagedRulesAsync(tag, default))[setup.Rule];
         await PersonRepository(setup.Tenant).DeleteAsync(setup.Rule, default);
 
-        (await onUnit.DisableAsync(setup.Rule, null, default)).Should().BeTrue();
+        (await onUnit.SetManagedFieldsAsync(setup.Rule, new AlertRuleManagedFields(IsEnabled: false), default)).Should().BeTrue();
         var save = () => unit.Context.SaveChangesAsync();
 
         stored.Should().NotBeNull();

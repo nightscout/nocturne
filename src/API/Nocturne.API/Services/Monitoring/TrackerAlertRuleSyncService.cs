@@ -287,7 +287,10 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
             {
                 if (rule.IsEnabled)
                     disabled.Add(ruleId);
-                await rules.DisableAsync(ruleId, AlertRuleWrite.Of(rule).ReviewReasonToStore, ct);
+                await rules.SetManagedFieldsAsync(
+                    ruleId,
+                    AlertRuleManagedFields.StandInsOf(rule) with { IsEnabled = false, ConditionType = null, Severity = null },
+                    ct);
                 _logger.LogWarning(
                     "Managed rule {RuleId} ('{RuleName}') is referenced by alert_state rule(s) {ReferencingIds}; disabled instead of deleted",
                     ruleId, rule.Rule.Name, string.Join(", ", referencing));

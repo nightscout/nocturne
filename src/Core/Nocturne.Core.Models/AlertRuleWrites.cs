@@ -3,8 +3,9 @@ using Nocturne.Core.Models.Alerts;
 namespace Nocturne.Core.Models;
 
 /// <summary>
-/// The fields of a stored <see cref="AlertRule"/> a writer sets. A writer that changes some of them
-/// starts from <see cref="Of"/>, so the rest keep their stored values.
+/// The fields of a stored <see cref="AlertRule"/> a writer sets, every one of them. A writer that sets
+/// only some, and is not the rule's owner looking, writes <see cref="AlertRuleManagedFields"/>
+/// through <c>SetManagedFieldsAsync</c>, so a change another writer made to the rest is kept.
 /// </summary>
 /// <param name="ConditionParams">
 /// The body as stored. A writer whose tree is JSON-equal to the stored one passes the stored text,
@@ -78,7 +79,7 @@ public sealed record AlertRuleWrite(
 
     /// <summary>The fields a managing feature's sync owns, with the review reason this write stores.</summary>
     public AlertRuleManagedFields ManagedFields() =>
-        new(Name, new ManagedDescription(Description), ConditionType, ConditionParams, ScopeClass, Severity, ReviewReasonToStore);
+        new(Name, new ManagedText(Description), ConditionType, ConditionParams, ScopeClass, Severity, new ManagedText(ReviewReasonToStore));
 
     /// <summary>The stand-ins <see cref="Of"/> copied; null for a write built from a request.</summary>
     private StandIns? CopiedStandIns { get; init; }
@@ -98,30 +99,53 @@ public sealed record AlertRuleWrite(
 }
 
 /// <summary>
-/// The fields a feature that manages a rule's condition sets on it on every sync. Everything else on
+/// The fields a writer that is not the rule's owner looking sets on a stored rule: a managing
+/// feature's sync, the setup hub. A field left null is not written, so the stored value stays and
+/// a change another writer made to it since the caller read the rule is kept. Everything else on
 /// the rule belongs to its owner and is not named here.
 /// </summary>
 /// <param name="Name">The rule's name.</param>
-/// <param name="Description">
-/// The description the sync sets, a <see cref="ManagedDescription"/> whose text may be null to clear
-/// it; null when the sync does not own the description, which keeps the stored one.
-/// </param>
+/// <param name="Description">The description to store; its text may be null to clear it.</param>
 /// <param name="ConditionType">The condition's type.</param>
 /// <param name="ConditionParams">The condition body, as <see cref="AlertRuleWrite.ConditionParams"/>.</param>
 /// <param name="ScopeClass">The rule's scope class.</param>
 /// <param name="Severity">The rule's severity.</param>
-/// <param name="ReviewReason">The reason to store, as <see cref="AlertRuleWrite.ReviewReasonToStore"/> gives it.</param>
+/// <param name="ReviewReason">The reason to store, as <see cref="AlertRuleWrite.ReviewReasonToStore"/> gives it; its text may be null to clear it.</param>
+/// <param name="IsEnabled">Whether the rule is on. Turning it on stamps the enabled time.</param>
+/// <param name="AllowThroughDnd">Whether the rule sounds through Do Not Disturb.</param>
+/// <param name="AutoResolveParams">The resolve condition body.</param>
 public sealed record AlertRuleManagedFields(
-    string Name,
-    ManagedDescription? Description,
-    AlertConditionType ConditionType,
-    string ConditionParams,
-    RuleScopeClass ScopeClass,
-    AlertRuleSeverity Severity,
-    string? ReviewReason);
+    string? Name = null,
+    ManagedText? Description = null,
+    AlertConditionType? ConditionType = null,
+    string? ConditionParams = null,
+    RuleScopeClass? ScopeClass = null,
+    AlertRuleSeverity? Severity = null,
+    ManagedText? ReviewReason = null,
+    bool? IsEnabled = null,
+    bool? AllowThroughDnd = null,
+    string? AutoResolveParams = null)
+{
+    /// <summary>
+    /// What a writer that keeps the rule <paramref name="read"/> in use must also store: the columns
+    /// the read showed a stand-in for, and the review reason that says so, so the rule stays evaluable
+    /// and the owner is told. Empty for a rule read with no stand-in, whose columns stay unwritten.
+    /// A writer that takes the rule out of use stores only the reason: the stored values stay
+    /// unreadable, which is what the reason says.
+    /// </summary>
+    public static AlertRuleManagedFields StandInsOf(AlertRuleRecord read)
+    {
+        if (read.Unreadable == AlertRuleUnreadableValues.None)
+            return new AlertRuleManagedFields();
+        return new AlertRuleManagedFields(
+            ConditionType: read.Unreadable.HasFlag(AlertRuleUnreadableValues.ConditionType) ? read.Rule.ConditionType : null,
+            Severity: read.Unreadable.HasFlag(AlertRuleUnreadableValues.Severity) ? read.Rule.Severity : null,
+            ReviewReason: new ManagedText(AlertRuleWrite.Of(read).ReviewReasonToStore));
+    }
+}
 
-/// <summary>A description a sync sets; its <paramref name="Text"/> may be null, which clears the stored one.</summary>
-public sealed record ManagedDescription(string? Text);
+/// <summary>A text a writer sets; its <paramref name="Text"/> may be null, which clears the stored one.</summary>
+public sealed record ManagedText(string? Text);
 
 /// <summary>
 /// A rule to store, with the channels it starts with and the tags that say whose it is. The tags

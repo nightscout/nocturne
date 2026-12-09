@@ -146,34 +146,31 @@ public class AlertRuleRepository : IAlertRuleRepository
         if (entity is null)
             return false;
 
-        entity.Name = fields.Name;
+        if (fields.Name is { } name)
+            entity.Name = name;
         if (fields.Description is { } description)
             entity.Description = description.Text;
-        entity.ConditionType = fields.ConditionType;
-        entity.ConditionParams = fields.ConditionParams;
-        entity.ScopeClass = fields.ScopeClass;
-        entity.Severity = fields.Severity;
-        entity.ReviewReason = fields.ReviewReason;
-        entity.UpdatedAt = Now;
-        await SaveAsync(db, ct);
-        return true;
-    }
+        if (fields.ConditionType is { } conditionType)
+            entity.ConditionType = conditionType;
+        if (fields.ConditionParams is { } conditionParams)
+            entity.ConditionParams = conditionParams;
+        if (fields.ScopeClass is { } scopeClass)
+            entity.ScopeClass = scopeClass;
+        if (fields.Severity is { } severity)
+            entity.Severity = severity;
+        if (fields.ReviewReason is { } reviewReason)
+            entity.ReviewReason = reviewReason.Text;
+        if (fields.AllowThroughDnd is { } allowThroughDnd)
+            entity.AllowThroughDnd = allowThroughDnd;
+        if (fields.AutoResolveParams is { } autoResolveParams)
+            entity.AutoResolveParams = autoResolveParams;
+        if (fields.IsEnabled is { } isEnabled)
+        {
+            var wasEnabled = entity.IsEnabled;
+            entity.IsEnabled = isEnabled;
+            StampEnabled(entity, wasEnabled, Now);
+        }
 
-    /// <inheritdoc/>
-    /// <remarks>On a unit, a rule deleted since the unit's read: <see cref="AlertRuleRepository(DbUnitOfWork, TimeProvider)"/>.</remarks>
-    public virtual async Task<bool> DisableAsync(Guid ruleId, string? reviewReason, CancellationToken ct)
-    {
-        await using var lease = await OpenAsync(ct);
-        var db = lease.Context;
-
-        var entity = await LoadAsync(db, ruleId, withChannels: false, ct);
-        if (entity is null)
-            return false;
-
-        var wasEnabled = entity.IsEnabled;
-        entity.IsEnabled = false;
-        StampEnabled(entity, wasEnabled, Now);
-        entity.ReviewReason = reviewReason;
         entity.UpdatedAt = Now;
         await SaveAsync(db, ct);
         return true;
