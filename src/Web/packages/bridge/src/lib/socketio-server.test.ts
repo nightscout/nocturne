@@ -720,12 +720,14 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     admitting(FULL_GRANT);
     const { server, port } = await listening();
 
-    const { client, events } = await loopFollow(port, TOKEN);
+    const { client, events, deltasArrived } = await loopFollow(port, TOKEN);
     expect(events).not.toContain('connected');
 
     const connected = socketEvent(client, 'connected');
     server.setRelayState('rhys', true);
     await connected;
+    new MessageTranslator(server, 'rhys').handleStorageCreate({ colName: 'entries', doc: { _id: 'e1', sgv: 120, date: 1000 } });
+    await deltasArrived(1);
     expect(events.filter((event) => event === 'connected')).toHaveLength(1);
     await server.stop();
   });
@@ -797,7 +799,6 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
 
     client.emit('authorize', { client: 'LoopFollow', history: 1 }, ack);
     await disconnected;
-    new MessageTranslator(server, 'rhys').handleStorageCreate({ colName: 'entries', doc: { _id: 'e1', sgv: 120, date: 1000 } });
 
     expect(ack).not.toHaveBeenCalled();
     expect(client.connected).toBe(false);
