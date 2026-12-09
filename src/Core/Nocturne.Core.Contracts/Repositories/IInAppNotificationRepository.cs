@@ -23,7 +23,6 @@ public interface IInAppNotificationRepository
 
     /// <summary>Stores <paramref name="notification"/> under a new id, created now.</summary>
     /// <returns>The notification as stored.</returns>
-    /// <exception cref="ArgumentException">The type names a person (<see cref="NotificationSubjectNaming"/>), which <see cref="CreateUnlessActiveAsync"/> files.</exception>
     Task<InAppNotification> CreateAsync(
         InAppNotification notification,
         CancellationToken cancellationToken = default);
@@ -44,6 +43,7 @@ public interface IInAppNotificationRepository
     /// or not, and stores <paramref name="notifications"/> as they are, ids and timestamps kept, in one
     /// transaction. An unaudited hard delete, for the sample-data seeder's idempotent re-seed only.
     /// </summary>
+    /// <exception cref="ArgumentException">A notification's type names a person (<see cref="NotificationSubjectNaming"/>), which only <see cref="CreateUnlessActiveAsync"/> files.</exception>
     Task ReplaceBySourceAsync(
         string userId,
         string source,

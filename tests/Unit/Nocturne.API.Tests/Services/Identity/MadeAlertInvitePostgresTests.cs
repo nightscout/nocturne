@@ -9,7 +9,6 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
-using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
@@ -179,14 +178,55 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
     }
 
     [Fact]
-    public async Task ARefusedRemovalDeletesNoAlertInvite()
+    public async Task ARefusedRemovalStagesNoAlertInviteDeletionAndLeavesTheInviteStanding()
     {
         var s = await SeedAsync("refused");
         var made = await AlertInviteAsync(s, s.Owner);
 
-        (await TenantService(Contexts(s.Tenant, s.Owner)).RemoveMemberAsync(s.Tenant, s.Owner)).Ok.Should().BeFalse();
+        await using (var unit = await DbUnitOfWork.OpenForTenantAsync(Contexts(s.Tenant), s.Tenant))
+        {
+            var members = new TenantMembershipRepository(unit, AccountLinkRoutes.Off);
+            var lastOwner = (await members.FindMemberAsync(s.Tenant, s.Owner, Ct))!;
+            await unit.CommitAsync(async ct =>
+            {
+                var (outcome, _) = await MembershipRemoval.StageAsync(
+                    unit, members, Revocation(), s.Tenant, lastOwner, MembershipEndHow.Removed, Now.UtcDateTime, ct);
 
-        (await StoredInvitesAsync(s)).Should().Contain(made, "the last owner cannot be removed, so what they made stays");
+                outcome.Should().NotBe(OwnerGuardedChange.Changed);
+                unit.Context.ChangeTracker.Entries<AlertInviteEntity>()
+                    .Should().NotContain(e => e.State == EntityState.Deleted, "a refused removal takes back what it staged");
+                await unit.Context.SaveChangesAsync(ct);
+            });
+        }
+
+        (await StoredInvitesAsync(s)).Should().Contain(made);
+    }
+
+    [Fact]
+    public async Task SettingAMembersAccessEndCapsTheExpiryOfTheLiveAlertInvitesTheyMadeAndNoOthers()
+    {
+        var s = await SeedAsync("cap");
+        var end = Now.UtcDateTime.AddDays(2);
+        var longLived = await AlertInviteAsync(s, s.Maker);
+        var soonerAnyway = await AlertInviteAsync(s, s.Maker, expiresIn: TimeSpan.FromHours(1));
+        var redeemed = await AlertInviteAsync(s, s.Maker, used: true);
+        var others = await AlertInviteAsync(s, s.Other);
+        var memberId = (await new TenantMembershipRepository(Contexts(s.Tenant), AccountLinkRoutes.Off).FindMemberAsync(s.Tenant, s.Maker, Ct))!.Id;
+
+        (await TenantService(Contexts(s.Tenant, s.Owner)).SetMemberAccessEndAsync(s.Tenant, memberId, end, Now.UtcDateTime))
+            .Should().Be(OwnerGuardedChange.Changed);
+
+        var expiries = await ExpiriesAsync(s);
+        expiries[longLived].Should().Be(end);
+        expiries[soonerAnyway].Should().Be(Now.UtcDateTime.AddHours(1), "a cap only lowers");
+        expiries[redeemed].Should().Be(Now.UtcDateTime.AddDays(7));
+        expiries[others].Should().Be(Now.UtcDateTime.AddDays(7));
+    }
+
+    private async Task<Dictionary<Guid, DateTime>> ExpiriesAsync(Seeded s)
+    {
+        await using var db = Context(s.Tenant);
+        return await db.AlertInvites.AsNoTracking().ToDictionaryAsync(i => i.Id, i => i.ExpiresAt, Ct);
     }
 
     [Fact]

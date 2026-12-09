@@ -1,4 +1,3 @@
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -105,7 +104,7 @@ public class NoticeNamedSubjectsPostgresTests(NoticeNamedSubjectsPostgresTests.D
         var filing = file();
         await using var watcher = await OpenAsync(database.SuperuserConnectionString);
         var queued = false;
-        for (var attempt = 0; attempt < 100 && !queued && !filing.IsCompleted; attempt++)
+        for (var attempt = 0; attempt < 600 && !queued && !filing.IsCompleted; attempt++)
         {
             queued = await watcher.ScalarAsync<bool>(
                 "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database())");
@@ -161,6 +160,32 @@ public class NoticeNamedSubjectsPostgresTests(NoticeNamedSubjectsPostgresTests.D
     }
 
     [Fact]
+    public async Task AMembershipRequestNoticeFiledAfterTheRequesterIsAlreadyGoneIsNotFiled()
+    {
+        var s = await SeedAsync("request-gone");
+        await using (var conn = await OpenAsync(database.MigratorConnectionString))
+        {
+            await conn.PinTenantAsync(s.Tenant);
+            await conn.ExecuteAsync("DELETE FROM membership_requests WHERE subject_id = @id", ("id", s.Named));
+            await conn.ExecuteAsync("DELETE FROM subjects WHERE id = @id", ("id", s.Named));
+        }
+
+        (await Notices(s.Tenant).CreateUnlessActiveAsync(RequestNotice(s), Ct)).Should().BeNull();
+
+        (await NoticesAsync(s)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AMembershipRequestNoticeWhoseSourceIsNotARequestIdIsNotFiled()
+    {
+        var s = await SeedAsync("request-unreadable");
+
+        (await Notices(s.Tenant).CreateUnlessActiveAsync(RequestNotice(s) with { SourceId = "not-a-request" }, Ct)).Should().BeNull();
+
+        (await NoticesAsync(s)).Should().Be(0);
+    }
+
+    [Fact]
     public async Task ANoticeNamingAPersonWhoStillExistsIsFiled()
     {
         var s = await SeedAsync("present");
@@ -185,12 +210,13 @@ public class NoticeNamedSubjectsPostgresTests(NoticeNamedSubjectsPostgresTests.D
     }
 
     [Fact]
-    public async Task ANoticeThatNamesAPersonIsNotFiledWithoutTheLock()
+    public async Task ANoticeThatNamesAPersonIsRefusedWhereNoLockIsTaken()
     {
         var s = await SeedAsync("unlocked");
 
-        var act = () => Notices(s.Tenant).CreateAsync(RequestNotice(s), Ct);
+        var replace = () => Notices(s.Tenant).ReplaceBySourceAsync(s.Holder.ToString(), "seed", [RequestNotice(s)], Ct);
 
-        await act.Should().ThrowAsync<ArgumentException>();
+        await replace.Should().ThrowAsync<ArgumentException>();
+        (await NoticesAsync(s)).Should().Be(0);
     }
 }

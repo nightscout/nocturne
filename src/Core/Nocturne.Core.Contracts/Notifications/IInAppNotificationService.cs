@@ -24,6 +24,10 @@ public interface IInAppNotificationService
     /// <param name="actions">Optional list of available actions</param>
     /// <param name="resolutionConditions">Optional automatic resolution conditions</param>
     /// <param name="metadata">Optional notification-specific metadata</param>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="type"/> names a person (<see cref="NotificationSubjectNaming"/>), which
+    /// <see cref="CreateNotificationUnlessActiveAsync"/> files.
+    /// </exception>
     Task<InAppNotificationDto> CreateNotificationAsync(
         string userId,
         string type,

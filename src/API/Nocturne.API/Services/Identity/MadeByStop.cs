@@ -10,8 +10,9 @@ namespace Nocturne.API.Services.Identity;
 
 /// <summary>
 /// Stops, on one tenant unit, what a subject made there: every live guest link they made, whoever the
-/// link's data owner is, every live public year-in-review link they made, every live member invite
-/// they made, each audited, and every live alert invite they made, which is deleted, and when asked, the device credentials and alert channels they made
+/// link's data owner is, every live public year-in-review link they made and every live member invite
+/// they made, each audited, every live alert invite they made, which is deleted without an audit row,
+/// and, when asked, the device credentials and alert channels they made
 /// (<see cref="MemberCreations"/>). It also stops the typed channels others made that point at the
 /// subject's chat links (<see cref="MemberCreations.StopTypedDestinationsLinkedToAsync"/>).
 /// <see cref="MembershipRemoval"/> and <see cref="SubjectDeletion"/> both stop them through it.
