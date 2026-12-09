@@ -6,7 +6,7 @@
   import type {
     AlarmProfileConfiguration,
     EmergencyContactConfig,
-  } from "#lib/types/alarm-profile.js";
+  } from "#lib/api/index.js";
 
   interface Props {
     profile: AlarmProfileConfiguration;
@@ -34,7 +34,7 @@
       </div>
 
       <p class="text-2xl font-medium leading-relaxed max-w-xl mx-auto">
-        {profile.visual.emergencyInstructions ||
+        {profile.visual?.emergencyInstructions ||
           "Contact one of the following people immediately."}
       </p>
     </div>

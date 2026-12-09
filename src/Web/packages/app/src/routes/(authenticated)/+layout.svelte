@@ -22,7 +22,7 @@
   import type { LayoutData } from "./$types";
   import { getTitleFaviconService } from "#lib/services/title-favicon-service.svelte.js";
   import { getDefaultSettings } from "#lib/components/settings/constants.js";
-  import type { AlarmVisualSettings } from "#lib/types/alarm-profile.js";
+  import type { AlarmVisualSettings } from "#lib/api/index.js";
   import type { TitleFaviconSettings } from "#lib/stores/serverSettings.js";
   import { browser, dev } from "$app/env";
   import { invalidate } from "$app/navigation";
