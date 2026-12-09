@@ -224,3 +224,73 @@ describe("GlucoseValueIndicator background", () => {
     await expect.element(page.getByTestId("wash")).not.toBeInTheDocument();
   });
 });
+
+describe("GlucoseValueIndicator announcement", () => {
+  const inRange = getGlucoseTileVariant(GlucoseStatus.InRange);
+
+  it("holds a polite live region that speaks the announcement", async () => {
+    render(GlucoseValueIndicator, {
+      displayValue: 170,
+      variant: inRange,
+      announcement: "170 mg/dL, trend rising, In range",
+    });
+
+    const region = page.getByRole("status");
+    await expect.element(region).toHaveTextContent("170 mg/dL, trend rising, In range");
+    await expect.element(region).toHaveAttribute("aria-live", "polite");
+  });
+
+  it("holds no live region when the caller gives no announcement", async () => {
+    render(GlucoseValueIndicator, { displayValue: 170, variant: inRange });
+
+    await expect.element(page.getByText("170")).toBeVisible();
+    expect(page.getByRole("status").elements()).toHaveLength(0);
+  });
+
+  it("changes the live region only when the announcement changes", async () => {
+    const view = render(GlucoseValueIndicator, {
+      displayValue: 170,
+      variant: inRange,
+      announcement: "170 mg/dL, trend rising, In range",
+    });
+    const region = page.getByRole("status").element();
+    const writes: MutationRecord[] = [];
+    const watcher = new MutationObserver((records) => writes.push(...records));
+    watcher.observe(region, { childList: true, characterData: true, subtree: true });
+
+    await view.rerender({ isStale: true });
+    await tick();
+    watcher.takeRecords().forEach((record) => writes.push(record));
+    expect(writes).toHaveLength(0);
+
+    await view.rerender({ displayValue: 185, announcement: "185 mg/dL, trend rising, High" });
+    await expect.element(page.getByRole("status")).toHaveTextContent("185 mg/dL, trend rising, High");
+    watcher.disconnect();
+  });
+
+  it("keeps the live region through loading, so the first reading is spoken", async () => {
+    const view = render(GlucoseValueIndicator, { displayValue: "—", isLoading: true, announcement: "" });
+    const region = page.getByRole("status").element();
+
+    await view.rerender({
+      displayValue: 170,
+      isLoading: false,
+      announcement: "170 mg/dL, trend stable, In range",
+    });
+
+    expect(page.getByRole("status").element()).toBe(region);
+    await expect.element(page.getByRole("status")).toHaveTextContent("170 mg/dL, trend stable, In range");
+  });
+
+  it.each(["Low", "In range", "High"])("shows the range %s as text beside the value", async (label) => {
+    render(GlucoseValueIndicator, { displayValue: 170, variant: inRange, rangeLabel: label });
+
+    await expect.element(page.getByText(label, { exact: true })).toBeVisible();
+  });
+
+  it("shows no range text without a label", async () => {
+    render(GlucoseValueIndicator, { displayValue: 170, variant: inRange });
+
+    expect(page.getByText("In range").elements()).toHaveLength(0);
+  });
+});

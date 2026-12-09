@@ -67,7 +67,7 @@ describe("calendar page", () => {
     render(CalendarPage, {});
 
     await expect.element(page.getByText("Avg TIR")).toBeVisible();
-    await expect.element(page.getByText("80.0%")).toBeVisible();
+    await expect.element(page.getByText("80.0%", { exact: true })).toBeVisible();
   });
 
   it("re-reads the tracker history when a tracker completes", async () => {

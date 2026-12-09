@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import { StackedBar, type StackedBarSegment } from "@nocturne/charts";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import { bgRange } from "#lib/utils/formatting.js";
   import type { TimeInRangePercentages } from "@nocturne/api-client";
 
@@ -24,6 +25,8 @@
     keyOnScreen?: boolean;
     /** Compact mode - smaller text and tighter spacing */
     compact?: boolean;
+    /** Add the screen reader summary; off where the caller already names the bar (default: true) */
+    summary?: boolean;
     /** Draw the tight range inside in-range (default: true) */
     tightRange?: boolean;
     /**
@@ -53,6 +56,7 @@
     showLabels = true,
     keyOnScreen = false,
     compact = false,
+    summary = true,
     tightRange = true,
     personalRange,
   }: Props = $props();
@@ -90,6 +94,11 @@
 </script>
 
 <div class={vertical ? "flex h-full w-full flex-col" : "w-full"}>
+  {#if summary}
+    <ChartSummary
+      text={`Time in each glucose range: ${segments.map((s) => `${s.label} ${Math.round(s.value)}%`).join(", ")}.`}
+    />
+  {/if}
   <StackedBar
     {segments}
     {orientation}

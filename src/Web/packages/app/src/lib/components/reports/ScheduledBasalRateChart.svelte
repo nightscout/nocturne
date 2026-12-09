@@ -2,6 +2,7 @@
   import type { ScheduleEntry } from "@nocturne/api-client";
   import { AreaChart } from "layerchart";
   import { curveStepAfter } from "d3";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
 
   interface Props {
     entries: ScheduleEntry[];
@@ -52,6 +53,7 @@
 </script>
 
 {#if hasData}
+  <ChartSummary text="Step chart of the scheduled basal rate across the day, in units per hour." />
   <AreaChart
     data={chartData}
     x="hour"

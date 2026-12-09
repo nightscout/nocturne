@@ -37,6 +37,8 @@
   import Clock from "@lucide/svelte/icons/clock";
   import { displayedGlucose } from "#lib/stores/current-glucose-status.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
+  import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
+  import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
   import { trackUnwashedFill } from "./glucose-tile-wash-state.svelte";
   import { stillArtwork } from "#lib/watercolour-deferral.svelte.js";
   import { showsCurrentGlucoseWidget } from "./top-widget-ids";
@@ -95,6 +97,12 @@
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
 
   const isLoading = $derived(value === null && !realtimeStore.currentReadingLoaded);
+  // The mobile header speaks the reading below this width, so the dashboard stays silent there.
+  const isMobile = new IsMobile();
+  const readingText = $derived(
+    glucoseReadingText(glucose, units, !isLoading && !isStale && !isDisconnected)
+  );
+  const announcement = $derived(isMobile.current ? "" : readingText.announcement);
   // Over the flat range fill, so the tile reads the same until it arrives.
   const tileWash = stillArtwork(() => import("./GlucoseTileWash.svelte"));
   trackUnwashedFill(() => ({
@@ -193,6 +201,10 @@
           <span class="ns-current-bg tabular-nums">{isLoading ? "---" : displayCurrentBG}</span>
           <span class="ns-direction" aria-hidden="true">{arrow}</span>
         </div>
+        <span role="status" aria-live="polite" aria-atomic="true" class="sr-only">{announcement}</span>
+        {#if readingText.rangeLabel}
+          <div class="text-xl font-semibold">{readingText.rangeLabel}</div>
+        {/if}
         <div class="ns-major-pills">
           <span data-pill-flip class="contents">
             <StatusPill
@@ -303,6 +315,8 @@
           {isDisconnected}
           {statusText}
           {statusTooltip}
+          rangeLabel={readingText.rangeLabel}
+          {announcement}
           size="lg"
           background={tileWash.component ? rangeWash : undefined}
         />
