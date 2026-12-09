@@ -9,9 +9,11 @@ namespace Nocturne.API.Services.V4;
 /// carb to bolus pairing, Linked Records and the devicestatus projection read each record alone.
 /// </summary>
 /// <remarks>
-/// Its rows come from the migration that found the tenants, so it enrols no tenant itself. A second run
-/// finds nothing to repair. A device status extras row that no status, or more than one, owns by
-/// timestamp stays where it is and is counted in the log.
+/// The migration that requests it makes a row due for every tenant, so it enrols no tenant itself. A tenant
+/// with nothing to repair costs it one read of its record tables. A second run finds nothing to repair. A
+/// shared id any of whose records a connector wrote is left alone, since a connector links a meal's halves
+/// that way. A device status extras row that no status, or more than one, owns by timestamp stays where it is
+/// and is counted in the log. Its reads are heavy, so one tenant runs at a time.
 /// </remarks>
 internal sealed class RepairBatchCorrelationIdsJob(ILogger<RepairBatchCorrelationIdsJob> logger) : IScheduledJob
 {
@@ -22,14 +24,16 @@ internal sealed class RepairBatchCorrelationIdsJob(ILogger<RepairBatchCorrelatio
 
     public JobEnrolment Enrolment => JobEnrolment.OnRequest;
 
+    public int MaxConcurrency => 1;
+
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
         var result = await run.Services.GetRequiredService<ICorrelationIdRepair>().RepairAsync(ct);
         logger.LogInformation(
             "Gave {Records} source records of {Batches} shared correlation ids their own for tenant {TenantId}; "
-            + "moved {Moved} extras rows, left {Orphans} with no owner and {Ambiguous} with several",
+            + "moved {Moved} extras rows and {Reports} sensor state reports, left {Orphans} extras rows with no owner and {Ambiguous} with several",
             result.SourceRecords, result.Batches, run.Tenant!.TenantId,
-            result.ExtrasMoved, result.ExtrasWithoutOwner, result.ExtrasWithSeveralOwners);
+            result.ExtrasMoved, result.SensorStateReportsMoved, result.ExtrasWithoutOwner, result.ExtrasWithSeveralOwners);
         return JobOutcome.Done;
     }
 }
