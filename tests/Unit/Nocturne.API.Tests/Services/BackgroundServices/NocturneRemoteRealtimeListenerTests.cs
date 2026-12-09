@@ -162,7 +162,7 @@ public class NocturneRemoteRealtimeListenerTests
     }
 
     [Fact]
-    public async Task StartRealtimeListenersAsync_CancelledLoadingTheConfiguration_IsNotLoggedAsAFailedLoad()
+    public async Task StartRealtimeListenersAsync_CancelledLoadingTheConfiguration_Propagates()
     {
         using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
         using var cts = new CancellationTokenSource();
@@ -174,9 +174,11 @@ public class NocturneRemoteRealtimeListenerTests
         });
         var sut = NewService(serviceProvider, logger);
 
-        await InvokeStartRealtimeListenersAsync(sut, cts.Token);
+        var start = () => InvokeStartRealtimeListenersAsync(sut, cts.Token);
 
+        await start.Should().ThrowAsync<OperationCanceledException>();
         logger.Entries.Should().NotContain(e => e.Message.Contains("Failed to load NocturneRemote config"));
+        logger.Entries.Should().NotContain(e => e.Message.Contains("Unexpected error starting real-time listener"));
     }
 
     /// <summary>
@@ -234,7 +236,30 @@ public class NocturneRemoteRealtimeListenerTests
 
         logger.Entries.Should().Contain(e =>
             e.Message.Contains("Failed to connect SignalR")
-            && e.Message.Contains("https://127.0.0.1:9/hubs/data"));
+            && e.Message.Contains("127.0.0.1:9/…"));
+    }
+
+    [Fact]
+    public async Task StartRealtimeListenersAsync_AFailedConnection_LogsOnlyTheHostOfTheAddress()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+
+        var config = new NocturneRemoteConnectorConfiguration
+        {
+            Enabled = true,
+            Url = "https://synthetic-user:synthetic-pass@127.0.0.1:9/synthetic-secret-path",
+            AccessToken = "test-token",
+        };
+
+        var logger = new ListLogger<NocturneRemoteConnectorBackgroundService>();
+        var serviceProvider = BuildServiceProvider(db, config);
+        var sut = NewService(serviceProvider, logger);
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        var failure = logger.Entries.Should().ContainSingle(e => e.Message.Contains("Failed to connect SignalR")).Subject;
+        failure.Message.Should().Contain("at 127.0.0.1:9/…,");
+        failure.Message.Should().NotContain("synthetic-user").And.NotContain("synthetic-pass").And.NotContain("synthetic-secret-path");
     }
 
     /// <summary>
