@@ -551,6 +551,7 @@ msgstr "Verifizierungscode"
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/profile/ProfileSwitchDialog.svelte
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 #: src/lib/components/reports/loop-analysis/ExerciseAdjustmentChoice.svelte
 #: src/lib/components/schedule/GlucoseScheduleEditor.svelte
 #: src/lib/components/settings/ApiTokenCreateDialog.svelte
@@ -904,6 +905,7 @@ msgstr "Erstellen"
 #: src/lib/components/meals/MealBolusDialog.svelte
 #: src/lib/components/patient/CarbAbsorptionRateCard.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 #: src/lib/components/reports/loop-analysis/ExerciseAdjustmentChoice.svelte
 #: src/lib/components/schedule/GlucoseScheduleEditor.svelte
 #: src/lib/components/settings/GlucoseSourceDefaultsDialog.svelte
@@ -2405,7 +2407,6 @@ msgid "Connector health and data metrics"
 msgstr "Connector-Status und Datenmetriken"
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "<0/> Syncing..."
 msgstr "<0/> Wird synchronisiert..."
 
@@ -2520,16 +2521,12 @@ msgstr "Von"
 msgid "To"
 msgstr "Bis"
 
-#. 0: Object.values(items).reduce((a, b) => (a || 0) + (b || 0), 0)
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "({0} items)"
-msgstr "({0} Elemente)"
+#~ msgid "({0} items)"
+#~ msgstr "({0} Elemente)"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "<0/> Sync initiated successfully <1/>"
-msgstr "<0/> Synchronisierung erfolgreich gestartet <1/>"
+#~ msgid "<0/> Sync initiated successfully <1/>"
+#~ msgstr "<0/> Synchronisierung erfolgreich gestartet <1/>"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 #: src/lib/components/connectors/ManualSyncDialog.svelte
 #: src/lib/utils/sync-messages.svelte.ts
 msgid "Sync failed"
@@ -2541,20 +2538,15 @@ msgstr "Synchronisierung fehlgeschlagen"
 #~ msgid "Food Definitions"
 #~ msgstr "Lebensmitteldefinitionen"
 
-#. 0: foodOnlySyncResult.itemsSynced.Food
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "({0} foods imported)"
-msgstr "({0} Lebensmittel importiert)"
+#~ msgid "({0} foods imported)"
+#~ msgstr "({0} Lebensmittel importiert)"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "<0/> Food sync completed <1/>"
-msgstr "<0/> Lebensmittel-Synchronisierung abgeschlossen <1/>"
+#~ msgid "<0/> Food sync completed <1/>"
+#~ msgstr "<0/> Lebensmittel-Synchronisierung abgeschlossen <1/>"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "Food sync failed"
-msgstr "Lebensmittel-Synchronisierung fehlgeschlagen"
+#~ msgid "Food sync failed"
+#~ msgstr "Lebensmittel-Synchronisierung fehlgeschlagen"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 #: src/routes/(authenticated)/settings/connectors/[connector]/RepullHistoryCard.svelte
 msgid "<0/> Downloading..."
 msgstr "<0/> Wird heruntergeladen ..."
@@ -13714,7 +13706,7 @@ msgstr "Erholung (Min.)"
 #~ msgid "Exclusion Range"
 #~ msgstr "Ausschlussbereich"
 
-#: src/routes/(authenticated)/reports/data-quality/compression-lows/+page.svelte
+#: src/lib/components/reports/SelectedRange.svelte
 msgid "Drag the handles on the chart to adjust"
 msgstr "Ziehe die Griffe im Diagramm, um anzupassen"
 
@@ -29251,13 +29243,11 @@ msgstr "Füge unten den gesamten Inhalt ein. Du musst ihn nicht kürzen."
 msgid "{0}Your refresh token is stored. Syncing uses it automatically."
 msgstr "{0}Dein Aktualisierungstoken ist gespeichert. Es wird bei der Synchronisierung automatisch verwendet."
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "We could not start the sync. Try again."
-msgstr "Die Synchronisierung konnte nicht gestartet werden. Versuche es erneut."
+#~ msgid "We could not start the sync. Try again."
+#~ msgstr "Die Synchronisierung konnte nicht gestartet werden. Versuche es erneut."
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "We could not download the food data. Try again."
-msgstr "Die Lebensmitteldaten konnten nicht heruntergeladen werden. Versuche es erneut."
+#~ msgid "We could not download the food data. Try again."
+#~ msgstr "Die Lebensmitteldaten konnten nicht heruntergeladen werden. Versuche es erneut."
 
 #: src/lib/components/connectors/DeduplicationDialog.svelte
 msgid "Deduplication canceled"
@@ -42029,6 +42019,7 @@ msgid "No custom reports. <0/>"
 msgstr "Keine benutzerdefinierten Berichte. <0/>"
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 #: src/routes/(authenticated)/reports/custom/+page.svelte
 msgid "Actions"
 msgstr "Aktionen"
@@ -43693,6 +43684,7 @@ msgid "Pick both periods."
 msgstr "Wähle beide Zeiträume."
 
 #: src/lib/components/reports/custom/workspace/undo.svelte.ts
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "Undo"
 msgstr "Rückgängig"
 
@@ -44205,6 +44197,7 @@ msgid "Settings against the data"
 msgstr "Einstellungen im Vergleich zu den Daten"
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "Marked periods"
 msgstr "Markierte Zeiträume"
 
@@ -54478,6 +54471,7 @@ msgstr "Das geltende Ziel ({0}) wird zu den vergangenen Zielen verschoben. Sein 
 msgid "{0}h {1}m"
 msgstr "{0}h {1}m"
 
+#: src/lib/components/reports/ExcludedTimeNotice.svelte
 #: src/lib/utils/duration.svelte.ts
 msgid "< 1m"
 msgstr "< 1m"
@@ -58786,9 +58780,8 @@ msgstr ""
 msgid "Error loading erroneous readings"
 msgstr ""
 
-#: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
-msgid "Readings that the sensor marked as not reliable. Nocturne keeps these readings. It does not use them for time in range, averages, GMI, or alerts."
-msgstr ""
+#~ msgid "Readings that the sensor marked as not reliable. Nocturne keeps these readings. It does not use them for time in range, averages, GMI, or alerts."
+#~ msgstr ""
 
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "Uncertain readings"
@@ -59107,10 +59100,8 @@ msgstr ""
 msgid "{0}: {1} marks and {2} glucose readings."
 msgstr ""
 
-#. 0: dateLabel; 1: figures.veryHighPercent.toFixed(1); 2: figures.highPercent.toFixed(1); 3: figures.inRangePercent.toFixed(1); 4: figures.lowPercent.toFixed(1); 5: figures.veryLowPercent.toFixed(1); 6: formatGlucoseValue(figures.averageGlucose, units); 7: unitLabel
-#: src/lib/components/calendar/CalendarDayCell.svelte
-msgid "{0}: very high {1}%, high {2}%, in range {3}%, low {4}%, very low {5}% of readings. Average glucose {6} {7}."
-msgstr ""
+#~ msgid "{0}: very high {1}%, high {2}%, in range {3}%, low {4}%, very low {5}% of readings. Average glucose {6} {7}."
+#~ msgstr ""
 
 #. 0: date
 #. 0: date
@@ -59205,10 +59196,8 @@ msgid_plural "# shaded sensor error episodes"
 msgstr[0] ""
 msgstr[1] ""
 
-#. 0: plural(spans.length, ["# shaded sensor error episode", "# shaded sensor error episodes"])
-#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
-msgid "Glucose chart for the day with {0}."
-msgstr ""
+#~ msgid "Glucose chart for the day with {0}."
+#~ msgstr ""
 
 #. 0: bgLabel(); 1: shares
 #: src/lib/components/reports/hourly-patterns/HourBandStrip.svelte
@@ -59258,7 +59247,7 @@ msgid_plural "# overrides with an exercise word in the name are cleared and do n
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+#: src/lib/components/connectors/SyncRunningNote.svelte
 msgid "Another sync is running. Wait for it to end."
 msgstr ""
 
@@ -59280,4 +59269,133 @@ msgstr ""
 
 #: src/lib/components/connectors/ManualSyncDialog.svelte
 msgid "Waiting..."
+msgstr ""
+
+#: src/lib/test-stubs/ReportChartBrush.test-stub.svelte
+msgid "Stub: brush 2 to 3"
+msgstr ""
+
+#: src/lib/test-stubs/ReportChartBrush.test-stub.svelte
+msgid "Stub: brush 2 to end"
+msgstr ""
+
+#. 0: Math.floor(percent)
+#: src/lib/components/calendar/CalendarDayCell.svelte
+msgid "Not much data: the readings cover {0}% of the day, so the figures for this day are less certain."
+msgstr ""
+
+#. 0: dateLabel; 1: figures.veryHighPercent.toFixed(1); 2: figures.highPercent.toFixed(1); 3: figures.inRangePercent.toFixed(1); 4: figures.lowPercent.toFixed(1); 5: figures.veryLowPercent.toFixed(1); 6: formatGlucoseValue(figures.averageGlucose, units); 7: unitLabel; 8: figures.lowCoverage ? ` ${lowCoverageText(figures.coveragePercent)}` \\: ""
+#: src/lib/components/calendar/CalendarDayCell.svelte
+msgid "{0}: very high {1}%, high {2}%, in range {3}%, low {4}%, very low {5}% of readings. Average glucose {6} {7}.{8}"
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "Enter a start date and an end date."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorSetup.svelte
+msgid "Sign in again to connect Nightscout."
+msgstr ""
+
+#: src/lib/components/connectors/ManualSyncDialog.svelte
+msgid "# item synced"
+msgid_plural "# items synced"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/ExcludedTimeNotice.svelte
+msgid "One part of the period has readings that a person or the sensor marked as not accurate."
+msgid_plural "# parts of the period have readings that a person or the sensor marked as not accurate."
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: plural(excluded.periods ?? 0, [ "One part of the period has readings that a person or the sensor marked as not accurate.", "# parts of the period have readings that a person or the sensor marked as not accurate.", ])
+#: src/lib/components/reports/ExcludedTimeNotice.svelte
+msgid "{0} The figures in this report do not use these readings. Nocturne keeps them. <0>See data quality</0>"
+msgstr ""
+
+#. 0: duration
+#: src/lib/components/reports/ExcludedTimeNotice.svelte
+msgid "Statistics do not use {0} of this report period"
+msgstr ""
+
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+msgid "Not used in statistics"
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "To mark a period, you must have the glucose.readwrite permission."
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "The mark is removed."
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "Mark a period"
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "# marked period is shaded."
+msgid_plural "# marked periods are shaded."
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: plural(sensorBands, ["# shaded sensor error episode", "# shaded sensor error episodes"]); 1: markBands > 0 ? ` ${plural(markBands, ["# marked period is shaded.", "# marked periods are shaded."])}` \\: ""
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "Glucose chart for the day with {0}.{1}"
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "<0/> Marked as not accurate"
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "Marked period"
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "Period to mark"
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "Mark as not accurate"
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "The period must not end after the current time. Move the end handle to the left."
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "Statistics, including the time in range on the dashboard, do not use the readings in a marked period. Nocturne keeps the readings. Alerts and the glucose chart still use them."
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "Marked as not accurate"
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "Change the marked period"
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "Remove the mark"
+msgstr ""
+
+#: src/lib/components/reports/erroneous-readings/days.svelte.ts
+msgid "# marked period"
+msgid_plural "# marked periods"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
+msgid "Readings that the sensor marked as not reliable. Nocturne keeps these readings. It does not use them for time in range, averages, GMI, or alerts. This page also shows the periods that a person marked as not accurate. Statistics do not use the readings in a marked period, but alerts still use them."
+msgstr ""
+
+#: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
+msgid "Day to mark"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
+msgid "If the sensor readings were not accurate in a period, mark the period. Statistics then do not use its readings. Select a day that is not in the list, or use Mark a period on a day below."
 msgstr ""
