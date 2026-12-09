@@ -13,21 +13,18 @@ public class DataExclusionTimeTests
     {
         var readings = new[] { Reading(First.AddMinutes(20)), Reading(First), Reading(First.AddMinutes(40)), Reading(First.AddMinutes(10)) };
         var spans = new Mock<IStateSpanRepository>();
-        (DateTime? From, DateTime? To) asked = default;
-        spans.Setup(s => s.GetByCategories(It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .Callback((IEnumerable<StateSpanCategory> _, DateTime? from, DateTime? to, CancellationToken _) => asked = (from, to))
-            .ReturnsAsync(new Dictionary<StateSpanCategory, List<StateSpan>>
-            {
-                [StateSpanCategory.DataExclusion] =
-                [
-                    new StateSpan { Category = StateSpanCategory.DataExclusion, StartTimestamp = First.AddMinutes(10), EndTimestamp = First.AddMinutes(20) },
-                    new StateSpan { Category = StateSpanCategory.DataExclusion, StartTimestamp = First.AddMinutes(40) },
-                ],
-            });
+        (DateTime From, DateTime To) asked = default;
+        spans.Setup(s => s.GetDataExclusionsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Callback((DateTime from, DateTime to, CancellationToken _) => asked = (from, to))
+            .ReturnsAsync(
+            [
+                new StateSpan { Category = StateSpanCategory.DataExclusion, StartTimestamp = First.AddMinutes(10), EndTimestamp = First.AddMinutes(20) },
+                new StateSpan { Category = StateSpanCategory.DataExclusion, StartTimestamp = First.AddMinutes(40) },
+            ]);
 
         var excluded = await DataExclusionTime.ReadAsync(spans.Object, readings, CancellationToken.None);
 
-        asked.Should().Be(((DateTime?)First, (DateTime?)First.AddMinutes(40)));
+        asked.Should().Be((First, First.AddMinutes(40)));
         readings.Where(r => excluded.Contains(r.Mills)).Select(r => r.Timestamp)
             .Should().BeEquivalentTo([First.AddMinutes(10), First.AddMinutes(40)], "a span covers its start and not its end, and an open span runs on");
     }

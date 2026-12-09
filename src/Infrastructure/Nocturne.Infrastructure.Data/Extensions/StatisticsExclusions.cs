@@ -66,8 +66,8 @@ public sealed class StatisticsExclusions
     /// The spans that cover some time. A span that ends before it starts covers none, and counted would cancel
     /// another span's start.
     /// </summary>
-    private static IQueryable<StateSpanEntity> Live(IQueryable<StateSpanEntity> spans) =>
-        spans.ExcludeDuplicates().Where(s => s.Category == DataExclusion && s.DeletedAt == null
+    internal static IQueryable<StateSpanEntity> Live(IQueryable<StateSpanEntity> spans) =>
+        spans.ExcludeDuplicates().Where(s => s.Category == DataExclusion
             && (s.EndTimestamp == null || s.EndTimestamp > s.StartTimestamp));
 
     /// <summary>How many of the ascending <paramref name="bounds"/> are at or before <paramref name="timestamp"/> (<c>width_bucket</c>).</summary>

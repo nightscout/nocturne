@@ -78,8 +78,11 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
             {
                 spans.StateSpans.Add(new StateSpanEntity
                 {
-                    Id = Guid.CreateVersion7(), Category = nameof(StateSpanCategory.DataExclusion), State = nameof(DataExclusionState.SensorError),
-                    StartTimestamp = At.AddMinutes(-1), EndTimestamp = At.AddMinutes(1),
+                    Id = Guid.CreateVersion7(),
+                    Category = nameof(StateSpanCategory.DataExclusion),
+                    State = nameof(DataExclusionState.SensorError),
+                    StartTimestamp = At.AddMinutes(-1),
+                    EndTimestamp = At.AddMinutes(1),
                 });
                 await spans.SaveChangesAsync();
             }
@@ -287,11 +290,11 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
 
     [Theory]
     [MemberData(nameof(SensorSources))]
-    public async Task A_sensor_source_does_not_count_a_reading_under_a_data_exclusion(string source)
+    public async Task A_sensor_source_counts_a_reading_under_a_data_exclusion(string source)
     {
         var at = database.At;
 
-        (await AnyInAsync(database.Excluded, source, at.AddHours(-1), at.AddHours(1))).Should().BeFalse();
+        (await AnyInAsync(database.Excluded, source, at.AddHours(-1), at.AddHours(1))).Should().BeTrue();
     }
 
     private async Task<bool> AnyInAsync(Guid tenant, string source, DateTime from, DateTime to)

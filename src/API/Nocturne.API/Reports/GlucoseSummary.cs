@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 using Nocturne.API.Extensions;
-using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -10,7 +9,7 @@ namespace Nocturne.API.Reports;
 
 /// <summary>
 /// The full text of a glucose series panel: every figure the chart draws, in words. The figures come from
-/// <see cref="IStatisticsService"/>, the calculators the reports use.
+/// <see cref="IStatisticsService"/>, the calculators the reports use, over the readings statistics use.
 /// </summary>
 internal static class GlucoseSummary
 {
@@ -37,13 +36,13 @@ internal static class GlucoseSummary
     }
 
     /// <summary>
-    /// The text for <paramref name="data"/>'s glucose, its figures over the readings outside
-    /// <paramref name="exclusions"/>. <paramref name="omittedFields"/> names the fields left out because the
+    /// The text for a panel's glucose: its figures over <paramref name="readings"/>, the readings statistics use, against
+    /// the chart's <paramref name="thresholds"/>. <paramref name="omittedFields"/> names the fields left out because the
     /// token cannot read them.
     /// </summary>
     public static string Build(
-        DashboardChartData data,
-        IntervalSet exclusions,
+        ChartThresholdsDto thresholds,
+        IReadOnlyCollection<SensorGlucose> readings,
         IStatisticsService statistics,
         bool useMmol,
         DateTimeOffset from,
@@ -58,16 +57,15 @@ internal static class GlucoseSummary
             $"Glucose from {ReportFacts.Window(from, to, clock)}");
         text.Append(".").Append('\n');
 
-        var counted = Counted(data, exclusions);
-        var basic = statistics.CalculateBasicStats(counted.Select(r => r.Sgv));
+        var basic = statistics.CalculateBasicStats(readings.Select(r => r.Mgdl));
         if (basic.Count == 0)
         {
             text.Append("No glucose readings in this period.").Append('\n');
         }
         else
         {
-            var thresholds = Thresholds(data.Thresholds);
-            var tir = statistics.CalculateTimeInRange(Readings(counted), thresholds);
+            var cuts = Thresholds(thresholds);
+            var tir = statistics.CalculateTimeInRange(readings, cuts);
             var below = tir.Percentages.VeryLow + tir.Percentages.Low;
             var above = tir.Percentages.High + tir.Percentages.VeryHigh;
 
@@ -76,7 +74,7 @@ internal static class GlucoseSummary
                 $"Min {Format(basic.Min, useMmol)}, max {Format(basic.Max, useMmol)}, "
                 + $"mean {Format(basic.Mean, useMmol)} {units}.").Append('\n');
             text.Append(CultureInfo.InvariantCulture,
-                $"Time in range ({Format(thresholds.TargetBottom, useMmol)}-{Format(thresholds.TargetTop, useMmol)} {units}): "
+                $"Time in range ({Format(cuts.TargetBottom, useMmol)}-{Format(cuts.TargetTop, useMmol)} {units}): "
                 + $"{Percent(tir.Percentages.Target)}%. Below: {Percent(below)}%. Above: {Percent(above)}%.").Append('\n');
             text.Append(CultureInfo.InvariantCulture,
                 $"Lows (episodes below range): {tir.Episodes.BelowRange}. Highs (episodes above range): {tir.Episodes.AboveRange}.")
@@ -91,21 +89,20 @@ internal static class GlucoseSummary
 
     /// <summary>
     /// The figures a glucose panel prints (time in range, below, above, mean, lowest, highest), its
-    /// sentence (the episodes) and its range line, over the readings outside <paramref name="exclusions"/>.
+    /// sentence (the episodes) and its range line, over the readings <see cref="Build"/> reads.
     /// </summary>
     public static (IReadOnlyList<Reports.ReportFact> Facts, string Sentence, string Context) Facts(
-        DashboardChartData data, IntervalSet exclusions, IStatisticsService statistics, bool useMmol, DateTimeOffset from,
-        DateTimeOffset to, ReportClock? clock = null)
+        ChartThresholdsDto thresholds, IReadOnlyCollection<SensorGlucose> readings, IStatisticsService statistics, bool useMmol,
+        DateTimeOffset from, DateTimeOffset to, ReportClock? clock = null)
     {
-        var counted = Counted(data, exclusions);
-        var basic = statistics.CalculateBasicStats(counted.Select(r => r.Sgv));
+        var basic = statistics.CalculateBasicStats(readings.Select(r => r.Mgdl));
         var context = $"{Reports.ReportFacts.Window(from, to, clock)}. {Reports.ReportFacts.Plural(basic.Count, "reading")}.";
         if (basic.Count == 0)
             return ([], "No glucose readings in this period.", context);
 
-        var thresholds = Thresholds(data.Thresholds);
-        var tir = statistics.CalculateTimeInRange(Readings(counted), thresholds);
-        var range = $"{Format(thresholds.TargetBottom, useMmol)}-{Format(thresholds.TargetTop, useMmol)} {Reports.ReportFacts.GlucoseUnit(useMmol)}";
+        var cuts = Thresholds(thresholds);
+        var tir = statistics.CalculateTimeInRange(readings, cuts);
+        var range = $"{Format(cuts.TargetBottom, useMmol)}-{Format(cuts.TargetTop, useMmol)} {Reports.ReportFacts.GlucoseUnit(useMmol)}";
         Reports.ReportFact[] facts =
         [
             Reports.ReportFacts.Percent("In range", Math.Round(tir.Percentages.Target), range),
@@ -118,17 +115,6 @@ internal static class GlucoseSummary
         var sentence = $"{Reports.ReportFacts.Plural(tir.Episodes.BelowRange, "episode")} below range and {tir.Episodes.AboveRange} above it.";
         return (facts, sentence, context);
     }
-
-    private static List<GlucosePointDto> Counted(DashboardChartData data, IntervalSet exclusions) =>
-        [.. data.GlucoseData.Where(r => !exclusions.Contains(r.Time))];
-
-    /// <summary>The chart's readings as the calculators read them.</summary>
-    private static IEnumerable<SensorGlucose> Readings(IEnumerable<GlucosePointDto> points) =>
-        points.Select(r => new SensorGlucose
-        {
-            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(r.Time).UtcDateTime,
-            Mgdl = r.Sgv,
-        });
 
     internal static string Format(double mgdl, bool useMmol) =>
         ReportGlucose.Scale(mgdl, useMmol).ToString(useMmol ? "0.0" : "0", CultureInfo.InvariantCulture);

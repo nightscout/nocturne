@@ -2,7 +2,6 @@ using System.Text.Json;
 using Nocturne.API.Authorization;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
-using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.LoopAnalysis;
@@ -31,7 +30,7 @@ public class Phase6ReviewTests
     [Fact]
     public void A_glucose_sentence_states_the_episodes()
     {
-        var (facts, sentence, context) = GlucoseSummary.Facts(Chart(), IntervalSet.Empty, new StatisticsService(TimeProvider.System), false, From, From.AddHours(1));
+        var (facts, sentence, context) = GlucoseSummary.Facts(Chart().Thresholds, [.. Chart().GlucoseData.Select(p => new Nocturne.Core.Models.V4.SensorGlucose { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(p.Time).UtcDateTime, Mgdl = p.Sgv })], new StatisticsService(TimeProvider.System), false, From, From.AddHours(1));
 
         sentence.Should().Be("0 episodes below range and 0 above it.");
         facts.Select(f => f.Label).Should().Contain("In range");

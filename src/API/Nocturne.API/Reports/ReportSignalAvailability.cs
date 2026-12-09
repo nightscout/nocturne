@@ -51,7 +51,7 @@ internal sealed record ReportDataSource(
 internal static class ReportDataSources
 {
     public static readonly ReportDataSource SensorGlucose = new("sensorGlucose", [Scope.GlucoseRead],
-        async (db, _, from, to, _, ct) => await (await CanonicalAsync(db, ct)).AnyAsync(e => e.Timestamp >= from && e.Timestamp < to, ct));
+        (db, _, from, to, _, ct) => Canonical(db).AnyAsync(e => e.Timestamp >= from && e.Timestamp < to, ct));
 
     public static readonly ReportDataSource BgChecks = new("bgChecks", [Scope.GlucoseRead],
         (db, _, from, to, _, ct) => db.BGChecks.AnyAsync(e => e.Timestamp >= from && e.Timestamp < to, ct));
@@ -152,10 +152,10 @@ internal static class ReportDataSources
         (_, r, from, to, _, ct) => r.Dnd.AnyOverlappingAsync(from, to, ct));
 
     public static readonly ReportDataSource SensorTrendRates = new("sensorTrendRates", [Scope.GlucoseRead],
-        async (db, _, from, to, _, ct) => await (await CanonicalAsync(db, ct)).AnyAsync(e => e.Timestamp >= from && e.Timestamp < to && e.TrendRate != null, ct));
+        (db, _, from, to, _, ct) => Canonical(db).AnyAsync(e => e.Timestamp >= from && e.Timestamp < to && e.TrendRate != null, ct));
 
     public static readonly ReportDataSource SensorNoise = new("sensorNoise", [Scope.GlucoseRead],
-        async (db, _, from, to, _, ct) => await (await CanonicalAsync(db, ct)).AnyAsync(e => e.Timestamp >= from && e.Timestamp < to && e.Noise != null, ct));
+        (db, _, from, to, _, ct) => Canonical(db).AnyAsync(e => e.Timestamp >= from && e.Timestamp < to && e.Noise != null, ct));
 
     public static readonly ReportDataSource MeterGlucose = new("meterGlucose", [Scope.GlucoseRead],
         (db, _, from, to, _, ct) => db.MeterGlucose.AnyAsync(e => e.Timestamp >= from && e.Timestamp < to, ct));
@@ -169,10 +169,12 @@ internal static class ReportDataSources
                 .AnyAsync(ct);
         });
 
-    /// <summary>The sensor readings a report reads: the canonical stream's, as <see cref="Datasets.ReportRunCache.GlucoseAsync"/> asks for them.</summary>
-    private static async Task<IQueryable<SensorGlucoseEntity>> CanonicalAsync(NocturneDbContext db, CancellationToken ct) =>
-        db.SensorGlucose.ExcludeDuplicates().Where(e => !e.IsSecondaryStream)
-            .CountedInStatistics(await StatisticsExclusions.ReadAsync(db, ct));
+    /// <summary>
+    /// The trusted readings of the canonical stream. Time under a data exclusion span still counts:
+    /// the chart draws those readings, so a signal over them has data.
+    /// </summary>
+    private static IQueryable<SensorGlucoseEntity> Canonical(NocturneDbContext db) =>
+        db.SensorGlucose.ExcludeDuplicates().Where(e => !e.IsSecondaryStream).Trusted();
 
     private static ReportDataSource DeviceEventsOf(string id, ReportDeviceEventGroup group)
     {

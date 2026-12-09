@@ -371,7 +371,6 @@ public class DataOverviewService : IDataOverviewService
         const int minimumReadings = 72;
 
         var (startUtc, endUtc) = LocalYearBoundsUtc(year, tz);
-        var exclusions = await StatisticsExclusions.ReadAsync(context, cancellationToken);
 
         // --- Collect glucose readings by month (CGM + meter) ---
         var allGlucoseByMonth = new Dictionary<int, List<(DateTime Timestamp, double Mgdl)>>();
@@ -379,12 +378,12 @@ public class DataOverviewService : IDataOverviewService
         // A failed SensorGlucose query withholds every period, for the reason given on
         // <see cref="GetEHbA1cTimelineAsync"/>.
         var sensorRead = await AccumulateMonthlyReadingsAsync(
-            context.SensorGlucose
+            async () => context.SensorGlucose
                 .Where(e => e.Timestamp >= startUtc && e.Timestamp < endUtc)
                 .Where(e => e.Mgdl > 0 && !double.IsNaN(e.Mgdl))
                 .Where(e => !hasFilter || dataSources!.Contains(e.DataSource!))
                 .ExcludeDuplicates()
-                .CountedInStatistics(exclusions)
+                .CountedInStatistics(await StatisticsExclusions.ReadAsync(context, cancellationToken))
                 .Select(e => new { e.Timestamp, e.Mgdl }),
             r => r.Timestamp, r => (r.Timestamp, r.Mgdl), allGlucoseByMonth, tz,
             "Failed to collect SensorGlucose for GRI year {Year}", year, cancellationToken, reads, YearMetricSource.Sensor);
@@ -393,11 +392,11 @@ public class DataOverviewService : IDataOverviewService
 
         // MeterGlucose (finger sticks)
         await AccumulateMonthlyReadingsAsync(
-            context.MeterGlucose
+            () => Task.FromResult(context.MeterGlucose
                 .Where(e => e.Timestamp >= startUtc && e.Timestamp < endUtc)
                 .Where(e => e.Mgdl > 0 && !double.IsNaN(e.Mgdl))
                 .Where(e => !hasFilter || dataSources!.Contains(e.DataSource!))
-                .Select(e => new { e.Timestamp, e.Mgdl }),
+                .Select(e => new { e.Timestamp, e.Mgdl })),
             r => r.Timestamp, r => (r.Timestamp, r.Mgdl), allGlucoseByMonth, tz,
             "Failed to collect MeterGlucose for GRI year {Year}", year, cancellationToken, reads, YearMetricSource.Meter);
 
@@ -785,11 +784,11 @@ public class DataOverviewService : IDataOverviewService
     }
 
     /// <summary>
-    /// Materializes a timestamped/valued query and appends each reading to its month's bucket.
-    /// A query failure is logged, leaves the accumulator untouched and returns false.
+    /// Builds and materializes a timestamped/valued query and appends each reading to its month's bucket.
+    /// A failure to build or run the query is logged, leaves the accumulator untouched and returns false.
     /// </summary>
     private async Task<bool> AccumulateMonthlyReadingsAsync<T>(
-        IQueryable<T> query,
+        Func<Task<IQueryable<T>>> query,
         Func<T, DateTime> timestampSelector,
         Func<T, (DateTime Timestamp, double Mgdl)> readingSelector,
         Dictionary<int, List<(DateTime Timestamp, double Mgdl)>> readingsByMonth,
@@ -802,7 +801,7 @@ public class DataOverviewService : IDataOverviewService
     {
         try
         {
-            var rows = await query.ReadMetricRowsAsync(reads, source, cancellationToken);
+            var rows = await (await query()).ReadMetricRowsAsync(reads, source, cancellationToken);
             foreach (var row in rows)
             {
                 var month = TimestampToMonth(timestampSelector(row), tz);

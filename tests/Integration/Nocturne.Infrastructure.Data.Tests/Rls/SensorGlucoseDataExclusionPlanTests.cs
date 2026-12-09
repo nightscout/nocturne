@@ -46,18 +46,20 @@ public class SensorGlucoseDataExclusionPlanTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
         await using var ctx = Context(conn, tenant);
 
-        var expected = Enumerable.Range(1, Readings)
-            .Select(g => anchor.AddMinutes(-5 * g))
-            .Count(t => !spans.Any(s => s.Covers(t)));
+        var times = Enumerable.Range(1, Readings).Select(g => anchor.AddMinutes(-5 * g)).ToList();
+        var expected = times.Count(t => !spans.Any(s => s.Covers(t)));
 
         var read = await Repository(ctx).GetForAnalyticsAsync(
             anchor.AddDays(-30), anchor.AddMinutes(1), null, null, limit: Readings * 2);
         var counts = await Repository(ctx).CountByPatientDeviceAsync(anchor.AddDays(-30), anchor.AddMinutes(1));
         var lookedUp = await ctx.SensorGlucose.CountedInStatistics(StatisticsExclusions.Over(ctx.StateSpans)).CountAsync();
+        var held = await SpanRepository(ctx).GetDataExclusionsAsync(times[^1], times[0]);
+        var heldInMemory = times.Count(t => !held.Any(s => s.StartTimestamp <= t && (s.EndTimestamp is null || s.EndTimestamp > t)));
 
         read.Should().HaveCount(expected);
         counts.Sum(c => c.Count).Should().Be(expected);
         lookedUp.Should().Be(expected);
+        heldInMemory.Should().Be(expected, "posted readings leave out the same spans");
     }
 
     [Fact]
@@ -136,6 +138,13 @@ public class SensorGlucoseDataExclusionPlanTests(RlsCompletenessFixture fx)
             new Mock<IDuplicateLinker>().Object,
             new Mock<IAuditContext>().Object,
             NullLogger<SensorGlucoseRepository>.Instance);
+
+    private static StateSpanRepository SpanRepository(NocturneDbContext ctx) =>
+        new(
+            new TestNocturneDbContextFactory(ctx),
+            new Mock<IDuplicateLinker>().Object,
+            new Mock<IAuditContext>().Object,
+            NullLogger<StateSpanRepository>.Instance);
 
     private static DateTime Minute(DateTime at) =>
         new(at.Year, at.Month, at.Day, at.Hour, at.Minute, 0, DateTimeKind.Utc);

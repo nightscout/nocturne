@@ -2,9 +2,12 @@ using System.Net;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Services.Wrapped;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Clinical.Wrapped;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -45,13 +48,16 @@ public class StatisticsDataExclusionIntegrationTests(ApiIntegrationTestFixture f
         _owner = AuthTestHelpers.CreateTenantBearerClient(
             Fixture, slug!, AuthTestHelpers.GetBaseDomain(ApiClient), await AuthTestHelpers.IssueSessionTokenAsync(Fixture, subject));
 
-        await WithTenantScopeAsync(async services =>
+        // The zone comes from a profile, which the fixture empties after each test; a patient record's zone would
+        // outlive it and move the next test's days.
+        (await _owner.PostAsJsonAsync("/api/v1/profile", new
         {
-            var patients = services.GetRequiredService<IPatientRecordRepository>();
-            var patient = await patients.GetOrCreateAsync();
-            patient.Timezone = "UTC";
-            return await patients.UpdateAsync(patient, WriteOrigin.Live);
-        });
+            defaultProfile = "Default",
+            startDate = "2024-01-01T00:00:00.000Z",
+            mills = new DateTimeOffset(2024, 1, 1, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds(),
+            units = "mg/dl",
+            store = new Dictionary<string, object> { ["Default"] = new { dia = 4, timezone = "UTC", units = "mg/dl" } },
+        })).EnsureSuccessStatusCode();
 
         var entries = Enumerable.Range(1, 2 * Kept)
             .Select(i => new { type = "sgv", sgv = i <= Kept ? InRange : FalseLow, date = At(i).ToUnixTimeMilliseconds() })
@@ -157,8 +163,48 @@ public class StatisticsDataExclusionIntegrationTests(ApiIntegrationTestFixture f
 
         gri.Should().NotBeEmpty().And.OnlyContain(p => p.GetProperty("averageGlucoseMgdl").GetDouble() == InRange);
         daily.Should().NotBeEmpty().And.OnlyContain(d => d.GetProperty("averageGlucoseMgdl").GetDouble() == InRange);
-        eA1c.Should().NotBeEmpty();
-        eA1c.Select(p => p.GetProperty("estimatedA1cPercent").GetDouble()).Distinct().Should().ContainSingle();
+        eA1c.Should().NotBeEmpty().And.OnlyContain(p =>
+            p.GetProperty("weightedAverageGlucoseMgdl").GetDouble() == InRange
+            && p.GetProperty("estimatedA1cPercent").GetDouble() == ScaledRounding.Round(GlucoseStatistics.EstimatedA1C(InRange), 2));
+    }
+
+    [Fact]
+    public async Task A_night_of_sleep_leaves_out_the_excluded_readings()
+    {
+        var session = await WithTenantScopeAsync(services => services.GetRequiredService<ISleepService>().UpsertSessionAsync(new SleepSession
+        {
+            StartTime = At(2 * Kept + 1).UtcDateTime,
+            EndTime = _now.UtcDateTime,
+            Type = SleepSessionType.Overnight,
+            DetectionMethod = SleepDetectionMethod.Manual,
+            Source = SleepSource.Manual,
+            DurationMs = (long)(_now - At(2 * Kept + 1)).TotalMilliseconds,
+            TotalSleepMs = (long)(_now - At(2 * Kept + 1)).TotalMilliseconds,
+        }));
+
+        var tir = (await GetAsync($"/api/v4/sleep/report/single-night/{session.Id}")).GetProperty("overnightTir");
+
+        tir.GetProperty("meanBg").GetInt32().Should().Be((int)InRange);
+        (tir.GetProperty("veryLowPct").GetDouble() + tir.GetProperty("lowPct").GetDouble()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task The_year_in_review_reads_no_excluded_reading()
+    {
+        var today = DateOnly.FromDateTime(_now.UtcDateTime);
+        var request = new WrappedReadRequest(
+            At(2 * Kept + 1).UtcDateTime, _now.UtcDateTime, new WrappedWindow(today.AddDays(-1), today), TimeZoneInfo.Utc,
+            new WrappedAccess(Glucose: true, Treatments: false, Devices: false, Steps: false, HeartRate: false, Sleep: false,
+                Alerts: false, Therapy: false, Members: false),
+            ViewerSubjectId: null);
+
+        var sources = await WithTenantScopeAsync(services =>
+            services.GetRequiredService<WrappedDataReader>().ReadAsync(request, CancellationToken.None));
+
+        sources.Glucose.Should().HaveCount(Kept).And.OnlyContain(r => r.Mgdl == InRange);
+        sources.FirstReadingUtc.Should().Be(
+            DateTimeOffset.FromUnixTimeMilliseconds(At(2 * Kept).ToUnixTimeMilliseconds()).UtcDateTime,
+            "the first reading is a date, not a statistic");
     }
 
     [Fact]
