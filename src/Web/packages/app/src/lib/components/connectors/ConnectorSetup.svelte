@@ -250,8 +250,8 @@
   );
   /**
    * The server adopts a Nightscout API secret as a credential, which a handed-off session may not
-   * do. A status that has not answered, or failed, is unknown: the form stays and the server's
-   * refusal is the backstop.
+   * do. A status still loading shows a skeleton; a failed status is unknown, so the form stays and
+   * the server's refusal is the backstop.
    */
   const needsSignInForSecret = $derived(
     handedOffNightscout && statusQuery?.current !== undefined && !hasSecrets
