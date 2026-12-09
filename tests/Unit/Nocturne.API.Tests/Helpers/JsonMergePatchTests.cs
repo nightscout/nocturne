@@ -242,6 +242,22 @@ public class JsonMergePatchTests
         (target.Key, target.HasKey, target.Label, target.Kind, target.Limit).Should().Be((null, false, "plain", "sgv", 5));
     }
 
+    [Theory]
+    [InlineData(false, "NAME", "NAME")]
+    [InlineData(true, "NAME", "name")]
+    [InlineData(true, "Extra", "Extra")]
+    [InlineData(true, "unknown", "unknown")]
+    public void A_key_resolves_to_its_wire_name_only_as_the_options_match_names(bool caseInsensitive, string key, string wire)
+    {
+        var options = new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = caseInsensitive,
+            TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver(),
+        };
+
+        JsonMergePatch.WireName<Stateful>(key, options).Should().Be(wire);
+    }
+
     [Fact]
     public void The_patch_is_read_with_the_options_it_is_given()
     {
