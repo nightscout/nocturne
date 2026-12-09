@@ -31,6 +31,7 @@
   import { Badge } from "#lib/components/ui/badge/index.js";
   import SettingsPageSkeleton from "#lib/components/settings/SettingsPageSkeleton.svelte";
   import Plus from "@lucide/svelte/icons/plus";
+  import Volume2 from "@lucide/svelte/icons/volume-2";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import Check from "@lucide/svelte/icons/check";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
@@ -182,13 +183,16 @@
         <p class="text-sm text-muted-foreground">Rules that decide when, how, and where you are notified.</p>
       </div>
     </div>
-    {#if canManageAlerts}
-      <div class="flex items-center gap-2">
+    <div class="flex items-center gap-2">
+      <Button variant="outline" href={resolve("alerts/sounds")}>
+        <Volume2 class="h-4 w-4 mr-2" /> Sounds
+      </Button>
+      {#if canManageAlerts}
         <Button onclick={newRule}>
           <Plus class="h-4 w-4 mr-2" /> New alert
         </Button>
-      </div>
-    {/if}
+      {/if}
+    </div>
   </div>
 
   <svelte:boundary>
