@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 // The page opens on the current month, so the data is dated in it.
@@ -41,14 +41,14 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
   getPunchCardData: () => remoteQuery(() => punchCard),
 }));
 
-const history = vi.hoisted(() => ({ query: undefined as { refresh: () => unknown } | undefined }));
+const history = vi.hoisted(() => ({ refresh: undefined as MockInstance | undefined }));
 
 vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
   getDefinitions: () => remoteQuery(() => []),
   getActiveInstances: () => remoteQuery(() => [sensorChange]),
   getInstanceHistory: () => {
     const query = remoteQuery(() => []);
-    history.query = query;
+    history.refresh = vi.spyOn(query, "refresh");
     return query;
   },
   completeInstance: remoteCommand(() => Promise.resolve()),
@@ -80,12 +80,12 @@ describe("calendar page", () => {
       },
     });
     await expect.element(page.getByText("Avg TIR")).toBeVisible();
-    const refresh = vi.spyOn(history.query!, "refresh");
+    expect(history.refresh).not.toHaveBeenCalled();
 
     store.trackerHistoryRevision++;
     flushSync();
 
-    await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(history.refresh).toHaveBeenCalledOnce());
   });
 
   it.each([360, 412])(

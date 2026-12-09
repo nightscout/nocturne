@@ -1,8 +1,9 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { flushSync } from "svelte";
 import {
+  InAppNotificationType,
   NotificationUrgency,
   type InAppNotificationDto,
 } from "@nocturne/api-client";
@@ -11,7 +12,7 @@ import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const server = vi.hoisted(() => ({
   executed: [] as string[],
-  history: undefined as { refresh: () => unknown } | undefined,
+  refresh: undefined as MockInstance | undefined,
 }));
 
 vi.mock("#lib/api/generated/notifications.generated.remote.js", () => ({
@@ -26,7 +27,7 @@ vi.mock("#lib/api/generated/notifications.generated.remote.js", () => ({
 vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
   getInstanceHistory: () => {
     const query = remoteQuery(() => []);
-    server.history = query;
+    server.refresh = vi.spyOn(query, "refresh");
     return query;
   },
 }));
@@ -94,10 +95,36 @@ describe("notifications page", () => {
     );
   });
 
+  it("opens the meal match review dialog from the page", async () => {
+    show((store) => {
+      store.inAppNotifications = [
+        {
+          id: "n3",
+          type: InAppNotificationType.MealMatchingSuggestedMatch,
+          urgency: NotificationUrgency.Info,
+          title: "Meal match found",
+          createdAt: now,
+          sourceId: "food-1",
+          metadata: { carbIntakeId: "carb-1", foodEntryCarbs: 40 },
+          actions: [{ actionId: "review", label: "Review" }],
+        },
+      ];
+    });
+
+    const dialog = page.getByRole("dialog");
+    expect(dialog.elements()).toHaveLength(0);
+
+    await page.getByRole("button", { name: "Review", exact: true }).click();
+
+    await expect.element(dialog).toBeVisible();
+    await expect.element(dialog.getByText("When did you eat this, and how much?")).toBeVisible();
+  });
+
   it("shows the page empty state only when both sections are empty", async () => {
     show(() => {});
     await expect.element(page.getByText("No active notifications or tracker alerts")).toBeVisible();
-    await expect.element(page.getByText("No active tracker alerts")).toBeVisible();
+    expect(page.getByText("No active notifications", { exact: true }).elements()).toHaveLength(0);
+    expect(page.getByText("No active tracker alerts").elements()).toHaveLength(0);
   });
 
   it("keeps the page empty state off when only the trackers section is empty", async () => {
@@ -116,11 +143,11 @@ describe("notifications page", () => {
       store = s;
     });
     await expect.element(page.getByText("No history yet")).toBeVisible();
-    const refresh = vi.spyOn(server.history!, "refresh");
+    expect(server.refresh).not.toHaveBeenCalled();
 
     store.trackerHistoryRevision++;
     flushSync();
 
-    await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(server.refresh).toHaveBeenCalledOnce());
   });
 });

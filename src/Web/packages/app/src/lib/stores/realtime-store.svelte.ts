@@ -953,6 +953,7 @@ export class RealtimeStore {
     this.trackersApplied = read;
     this.trackerDefinitions = definitions;
     this.trackerInstances = instances;
+    this.trackerHistoryRevision++;
   }
 
   /**

@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { toast } from "svelte-sonner";
 import { flushSync } from "svelte";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
@@ -32,7 +32,7 @@ const presets: TrackerPresetDto[] = [
 
 const server = vi.hoisted(() => ({
   deleteAnswer: (): Promise<unknown> => Promise.resolve(),
-  history: undefined as { refresh: () => unknown } | undefined,
+  refresh: undefined as MockInstance | undefined,
 }));
 
 vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
@@ -40,7 +40,7 @@ vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
   getActiveInstances: () => remoteQuery(() => active),
   getInstanceHistory: () => {
     const query = remoteQuery(() => history);
-    server.history = query;
+    server.refresh = vi.spyOn(query, "refresh");
     return query;
   },
   getPresets: () => remoteQuery(() => presets),
@@ -109,12 +109,12 @@ describe("trackers settings page", () => {
       },
     });
     await expect.element(page.getByText("Pod active")).toBeVisible();
-    const refresh = vi.spyOn(server.history!, "refresh");
+    expect(server.refresh).not.toHaveBeenCalled();
 
     store.trackerHistoryRevision++;
     flushSync();
 
-    await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(server.refresh).toHaveBeenCalledOnce());
   });
 
   it("puts the definition and what went with it back when the server refuses", async () => {

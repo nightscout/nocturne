@@ -210,13 +210,12 @@
   <div class="space-y-6">
     {#if totalActiveCount === 0}
       <EmptyState art="confirmation-mark" title="No active notifications or tracker alerts" />
-    {/if}
-
+    {:else}
     <Card>
       <CardHeader>
         <CardTitle class="flex items-center gap-2">
           <Bell class="h-5 w-5 text-muted-foreground" />
-          Notices
+          Notifications
         </CardTitle>
         <CardDescription>
           Messages from Nocturne
@@ -308,6 +307,8 @@
         {/if}
       </CardContent>
     </Card>
+
+    {/if}
 
     <!-- History Section -->
     <Card>
