@@ -272,6 +272,8 @@ export class RealtimeStore {
   deviceStatuses = $state.raw<DeviceStatus[]>([]);
   profile = $state<ProfileSummary | null>(null);
   trackerInstances = $state.raw<TrackerInstanceDto[]>([]);
+  /** Bumped when a realtime tracker Complete or Delete changes what the history lists. */
+  trackerHistoryRevision = $state(0);
   trackerDefinitions = $state.raw<TrackerDefinitionDto[]>([]);
   /** The legacy consumable ages no tracker covers; empty for a reader the server shows none. */
   legacyFallbacks = $state.raw<LegacyFallbackDto[]>([]);
@@ -951,6 +953,7 @@ export class RealtimeStore {
     this.trackersApplied = read;
     this.trackerDefinitions = definitions;
     this.trackerInstances = instances;
+    this.trackerHistoryRevision++;
   }
 
   /**
@@ -1021,6 +1024,7 @@ export class RealtimeStore {
       case TrackerRealtimeAction.Delete:
         // Remove from active instances
         this.trackerInstances = this.trackerInstances.filter((i) => i.id !== instance.id);
+        this.trackerHistoryRevision++;
         if (action === TrackerRealtimeAction.Complete) {
           toast.success(`Tracker completed: ${instance.definitionName}`);
         }

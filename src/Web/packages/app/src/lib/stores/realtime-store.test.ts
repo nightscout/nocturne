@@ -100,6 +100,7 @@ type TestStore = StoreInternals &
   Pick<
     RealtimeStore,
     | "connectionUnavailable"
+    | "trackerHistoryRevision"
     | "connectionPresentation"
     | "currentReservoir"
     | "chartThresholds"
@@ -205,6 +206,19 @@ describe("RealtimeStore connection presentation", () => {
     };
     return { store, show: () => flip("visible"), hide: () => flip("hidden") };
   }
+
+  it("bumps the tracker history revision when the page becomes visible again", async () => {
+    const { store, hide, show } = await onPage();
+    hide();
+    expect(store.trackerHistoryRevision).toBe(0);
+
+    show();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(store.trackerHistoryRevision).toBe(1);
+
+    store.destroy();
+  });
 
   it("waits before presenting a foreground disconnect and clears it on reconnect", async () => {
     const store = makeStore();
@@ -1224,6 +1238,24 @@ describe("RealtimeStore tracker updates", () => {
 
     store.destroy();
   });
+
+  it.each([TrackerRealtimeAction.Complete, TrackerRealtimeAction.Delete])(
+    "bumps the history revision on %s only",
+    (action) => {
+      const store = makeStore();
+      store.trackerInstances = [trackerInstance("site")];
+      expect(store.trackerHistoryRevision).toBe(0);
+
+      emit(store, { action: TrackerRealtimeAction.Ack, instance: trackerInstance("site") });
+      emit(store, { action: TrackerRealtimeAction.Create, instance: trackerInstance("sensor") });
+      expect(store.trackerHistoryRevision).toBe(0);
+
+      emit(store, { action, instance: trackerInstance("site") });
+      expect(store.trackerHistoryRevision).toBe(1);
+
+      store.destroy();
+    }
+  );
 });
 
 describe("RealtimeStore tracker definition updates", () => {
@@ -1277,6 +1309,19 @@ describe("RealtimeStore tracker definition updates", () => {
     await settled();
 
     expect(store.trackerInstances).toEqual([]);
+
+    store.destroy();
+  });
+
+  it("bumps the history revision when a definition update re-reads the trackers", async () => {
+    const store = makeStore();
+    api.getTrackerDefinitions.mockResolvedValue([definition("site")]);
+    api.getActiveTrackerInstances.mockResolvedValue([]);
+
+    emit(store, "site");
+    await settled();
+
+    expect(store.trackerHistoryRevision).toBe(1);
 
     store.destroy();
   });
@@ -1582,6 +1627,25 @@ describe("RealtimeStore legacy fallbacks", () => {
 
     expect(store.trackerDefinitions.map((d) => d.id)).toEqual(["site"]);
     expect(store.legacyFallbacks.map((f) => f.kind)).toEqual([LegacyConsumableKind.Sensor]);
+
+    store.destroy();
+  });
+
+  it("bumps the history revision on a reconnection, not on the first connect", async () => {
+    const store = makeStore();
+    api.emptyPage.mockResolvedValue({ data: [] });
+    api.getCurrentTherapyState.mockResolvedValue({ reservoir: null });
+    api.apsGetAll.mockResolvedValue({ data: [] });
+    const info: ConnectionInfo = { clientId: "socket", serverTime: "", version: "" };
+
+    store.websocketClient.eventHandlers.connect?.(info);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.trackerHistoryRevision).toBe(0);
+
+    store.websocketClient.eventHandlers.connect?.(info);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(store.trackerHistoryRevision).toBe(1);
 
     store.destroy();
   });
