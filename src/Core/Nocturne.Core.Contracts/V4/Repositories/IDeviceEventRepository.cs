@@ -139,6 +139,15 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
         CancellationToken ct = default);
 
     /// <summary>
+    /// The first event of <paramref name="eventType"/> that <see cref="GetDecomposedArrivalsAsync"/> reads dated
+    /// after each of <paramref name="after"/>, other than those of <paramref name="except"/>, in one query. Given
+    /// <paramref name="storedBy"/>, only the events the server stored by then are read.
+    /// </summary>
+    Task<IReadOnlyList<DeviceEvent>> GetFirstDecomposedAfterAsync(
+        DeviceEventType eventType, IReadOnlyCollection<DateTime> after, IReadOnlyCollection<Guid> except,
+        DateTime? storedBy = null, CancellationToken ct = default);
+
+    /// <summary>
     /// Runs the reactions a live delete through this repository runs, for one that went around it: the
     /// <paramref name="deleted"/> events, then the copies <paramref name="promoted"/> in their place.
     /// </summary>

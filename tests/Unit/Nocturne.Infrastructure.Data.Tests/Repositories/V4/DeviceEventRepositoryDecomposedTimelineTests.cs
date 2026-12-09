@@ -98,14 +98,48 @@ public class DeviceEventRepositoryDecomposedTimelineTests : IDisposable
         arrivals.Select(a => a.LegacyId).Should().Equal("from");
     }
 
-    private void Seed(
+    /// <summary>
+    /// The first resume after each time asked, strictly after it, other than those left out, of those stored by a
+    /// time when one is given, and of the ones a treatment was decomposed into.
+    /// </summary>
+    [Fact]
+    public async Task TheFirstResumeRead_ReadsTheFirstDecomposedResumeAfterEachTime()
+    {
+        Seed("suspend", 5);
+        Seed("site-change", 6, DeviceEventType.SiteChange);
+        Seed("no-correlation", 7, DeviceEventType.PumpResume, correlated: false);
+        Seed("", 8, DeviceEventType.PumpResume);
+        var left = Seed("left-out", 9, DeviceEventType.PumpResume);
+        Seed("first", 10, DeviceEventType.PumpResume);
+        Seed("second", 20, DeviceEventType.PumpResume);
+        Seed("stored-later", 15, DeviceEventType.PumpResume, storedAfter: TimeSpan.FromHours(1));
+
+        var read = await _repo.GetFirstDecomposedAfterAsync(
+            DeviceEventType.PumpResume, [T0, T0.AddMinutes(10), T0.AddMinutes(10), T0.AddMinutes(30)], [left], storedBy: T0);
+
+        read.Select(e => e.LegacyId).Should().BeEquivalentTo(["first", "second"]);
+        (await _repo.GetFirstDecomposedAfterAsync(DeviceEventType.PumpResume, [], [])).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TheFirstResumeRead_OfResumesDatedTogether_ReadsTheLowerId()
+    {
+        var ids = new[] { Seed("a", 10, DeviceEventType.PumpResume), Seed("b", 10, DeviceEventType.PumpResume) };
+
+        var read = await _repo.GetFirstDecomposedAfterAsync(DeviceEventType.PumpResume, [T0], []);
+
+        read.Should().ContainSingle().Which.Id.Should().Be(ids.Min());
+    }
+
+    private Guid Seed(
         string? legacyId, int minutes, DeviceEventType type = DeviceEventType.PumpSuspend, bool correlated = true,
         TimeSpan? storedAfter = null)
     {
         _clock.SetUtcNow(new DateTimeOffset(T0 + (storedAfter ?? TimeSpan.Zero)));
+        var id = Guid.CreateVersion7();
         _context.DeviceEvents.Add(new DeviceEventEntity
         {
-            Id = Guid.CreateVersion7(),
+            Id = id,
             TenantId = TenantId,
             Timestamp = T0.AddMinutes(minutes),
             EventType = type.ToString(),
@@ -113,5 +147,6 @@ public class DeviceEventRepositoryDecomposedTimelineTests : IDisposable
             CorrelationId = correlated ? Guid.NewGuid() : null,
         });
         _context.SaveChanges();
+        return id;
     }
 }

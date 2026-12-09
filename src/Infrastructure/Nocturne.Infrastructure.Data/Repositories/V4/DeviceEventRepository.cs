@@ -217,6 +217,54 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         return [.. entities.Select(DeviceEventMapper.ToDomainModel)];
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// On PostgreSQL each time reads forward from it through <c>ix_device_events_tenant_event_type_timestamp</c> to
+    /// the first such event, one lateral probe per time in one plan, however many times are asked. The ids left out
+    /// can be as many as a backfill's events, so the probe is planned for its arrays (<see cref="ArrayFilterPlans"/>).
+    /// Elsewhere it reads every candidate and picks them out.
+    /// </remarks>
+    public async Task<IReadOnlyList<DeviceEvent>> GetFirstDecomposedAfterAsync(
+        DeviceEventType eventType, IReadOnlyCollection<DateTime> after, IReadOnlyCollection<Guid> except,
+        DateTime? storedBy = null, CancellationToken ct = default)
+    {
+        if (after.Count == 0)
+            return [];
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var times = after.Distinct().ToArray();
+        var excluded = except.Distinct().ToArray();
+        if (!ctx.Database.IsNpgsql())
+        {
+            var events = Decomposed(ctx, [eventType]).Where(e => !excluded.Contains(e.Id));
+            if (storedBy is { } by)
+                events = events.Where(e => e.SysCreatedAt <= by);
+            var candidates = (await events.ToListAsync(ct)).OrderBy(e => e.Timestamp).ThenBy(e => e.Id).ToList();
+            return [.. times.Select(at => candidates.FirstOrDefault(e => e.Timestamp > at)).OfType<DeviceEventEntity>()
+                .DistinctBy(e => e.Id).Select(DeviceEventMapper.ToDomainModel)];
+        }
+
+        var tenant = ctx.TenantId;
+        var type = eventType.ToString();
+        var entities = await ctx.ExecuteInTransactionAsync(async token =>
+        {
+            await ctx.PlanForEachArrayAsync(Math.Max(times.Length, excluded.Length), token);
+            return await ctx.DeviceEvents.FromSql($"""
+                SELECT * FROM device_events WHERE id IN (
+                    SELECT f.id FROM unnest({times}::timestamptz[]) a(at)
+                    CROSS JOIN LATERAL (
+                        SELECT e.id FROM device_events e
+                        WHERE e.tenant_id = {tenant} AND e.event_type = {type} AND e."timestamp" > a.at
+                          AND e.deleted_at IS NULL AND e.correlation_id IS NOT NULL AND e.legacy_id <> ''
+                          AND NOT (e.id = ANY({excluded}))
+                          AND ({storedBy}::timestamptz IS NULL OR e.sys_created_at <= {storedBy}::timestamptz)
+                        ORDER BY e."timestamp", e.id
+                        LIMIT 1) f)
+                """).AsNoTracking().ToListAsync(token);
+        }, ct: ct);
+        return [.. entities.Select(DeviceEventMapper.ToDomainModel)];
+    }
+
     /// <summary>The live events of <paramref name="eventTypes"/> a treatment was decomposed into, hidden copies included.</summary>
     private static IQueryable<DeviceEventEntity> Decomposed(NocturneDbContext ctx, IReadOnlyCollection<DeviceEventType> eventTypes)
     {

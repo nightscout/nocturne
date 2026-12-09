@@ -165,14 +165,23 @@ internal static class PumpModeSpanClock
             ? EndAt(span, transition, opener)
             : null;
 
+    /// <summary>Whether <paramref name="span"/> is a suspension that has ended.</summary>
+    public static bool EndedSuspension(StateSpan span) =>
+        span.EndTimestamp is not null && PumpModeLines.IsSuspension(span.State);
+
     /// <summary>
     /// Whether the span a transition opens at <paramref name="opensAt"/> would start inside <paramref name="span"/>,
-    /// or at its start, when a transition its source dated after this one opened that span: an older transition
-    /// opens nothing inside a newer span of its line, open or ended. One that opens before the newer span starts
-    /// is not inside it.
+    /// or at its start, when a transition its source dated after this one opened that span, or when the span is
+    /// an ended suspension, whichever opened it: an older transition opens nothing inside a newer span of its
+    /// line, open or ended, and no suspend opens a suspension over one that already ended. One that opens before
+    /// the span starts is not inside it. Nor is a suspend dated within <see cref="DuplicateMatchingWindow.Width"/>
+    /// of an ended suspension's start: it is another uploader's copy of the suspend that opened it, which opens
+    /// its own span for the linker to link, so the suspension stays reported while either source keeps it.
     /// </summary>
     public static bool Inside(StateSpan span, DateTime opensAt, Transition transition, Transition? opener) =>
-        SentBefore(transition, opener) && span.StartTimestamp <= opensAt
+        (SentBefore(transition, opener)
+            || (EndedSuspension(span) && opensAt - span.StartTimestamp > DuplicateMatchingWindow.Width))
+        && span.StartTimestamp <= opensAt
         && (span.EndTimestamp is null || span.EndTimestamp > opensAt);
 
     /// <summary>
@@ -219,7 +228,7 @@ internal static class PumpModeSpanClock
     /// When a transition took effect, apart from the pump's time: when its source dated it, and no later than
     /// its arrival; its arrival when its source's time gives no order; none when the store has not stamped it.
     /// </summary>
-    private static DateTime? TookEffect(Transition transition) =>
+    public static DateTime? TookEffect(Transition transition) =>
         Stamped(transition.ArrivedAt) is { } arrived
             ? TimeBounds.Earlier(arrived, Sent(transition))
             : null;

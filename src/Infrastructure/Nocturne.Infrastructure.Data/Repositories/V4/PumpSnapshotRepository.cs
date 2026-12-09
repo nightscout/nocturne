@@ -5,6 +5,7 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Core.Contracts.V4;
@@ -71,6 +72,52 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
             .Concat(snapshots
                 .Where(e => e.Timestamp == snapshots.Where(p => p.Timestamp > through).Min(p => (DateTime?)p.Timestamp)))
             .ToListAsync(ct);
+        return [.. entities.Select(PumpSnapshotMapper.ToDomainModel)];
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// On PostgreSQL each time reads forward from it through <c>ix_pump_snapshots_tenant_timestamp_id</c> to the
+    /// first snapshot that is not suspended, one lateral probe per time in one plan, however many times are asked.
+    /// The ids left out can be as many as a backfill's snapshots, so the probe is planned for its arrays
+    /// (<see cref="ArrayFilterPlans"/>). Elsewhere it reads every candidate and picks them out.
+    /// </remarks>
+    public async Task<IReadOnlyList<PumpSnapshot>> GetFirstDeliveringAfterAsync(
+        IReadOnlyCollection<DateTime> after, IReadOnlyCollection<Guid> except, DateTime? storedBy = null,
+        CancellationToken ct = default)
+    {
+        if (after.Count == 0)
+            return [];
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var times = after.Distinct().ToArray();
+        var excluded = except.Distinct().ToArray();
+        if (!ctx.Database.IsNpgsql())
+        {
+            var delivering = ctx.PumpSnapshots.AsNoTracking().Where(e => e.Suspended != true && !excluded.Contains(e.Id));
+            if (storedBy is { } by)
+                delivering = delivering.Where(e => e.SysCreatedAt <= by);
+            var candidates = (await delivering.ToListAsync(ct)).OrderBy(e => e.Timestamp).ThenBy(e => e.Id).ToList();
+            return [.. times.Select(at => candidates.FirstOrDefault(e => e.Timestamp > at)).OfType<PumpSnapshotEntity>()
+                .DistinctBy(e => e.Id).Select(PumpSnapshotMapper.ToDomainModel)];
+        }
+
+        var tenant = ctx.TenantId;
+        var entities = await ctx.ExecuteInTransactionAsync(async token =>
+        {
+            await ctx.PlanForEachArrayAsync(Math.Max(times.Length, excluded.Length), token);
+            return await ctx.PumpSnapshots.FromSql($"""
+                SELECT * FROM pump_snapshots WHERE id IN (
+                    SELECT f.id FROM unnest({times}::timestamptz[]) a(at)
+                    CROSS JOIN LATERAL (
+                        SELECT p.id FROM pump_snapshots p
+                        WHERE p.tenant_id = {tenant} AND p.deleted_at IS NULL AND p."timestamp" > a.at
+                          AND p.suspended IS DISTINCT FROM true AND NOT (p.id = ANY({excluded}))
+                          AND ({storedBy}::timestamptz IS NULL OR p.sys_created_at <= {storedBy}::timestamptz)
+                        ORDER BY p."timestamp", p.id
+                        LIMIT 1) f)
+                """).AsNoTracking().ToListAsync(token);
+        }, ct: ct);
         return [.. entities.Select(PumpSnapshotMapper.ToDomainModel)];
     }
 
