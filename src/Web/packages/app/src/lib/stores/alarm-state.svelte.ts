@@ -7,17 +7,28 @@
 // below bails out when `browser` is false. Keep that guard on anything new — a
 // server-side write here would show one tenant's alarm to whoever else was
 // mid-render.
-import { browser } from '$app/env';
-import { playAlarmSound, stopAlarmSound } from '#lib/audio/alarm-sounds.js';
-import type { AlarmEvent } from '#lib/websocket/types.js';
-import { createDefaultAlarmProfile } from '#lib/types/alarm-profile.js';
-import { AlarmTriggerType, type AlarmProfileConfiguration } from '#lib/api/index.js';
+import { browser } from "$app/env";
+import { playAlarmSound, stopAlarmSound } from "#lib/audio/alarm-sounds.js";
+import type { AlarmEvent } from "#lib/websocket/types.js";
+import { getEffectiveAlarmProfile } from "#lib/api/generated/uiSettings.generated.remote.js";
+import {
+  AlarmUrgency,
+  type AlarmProfileConfiguration,
+} from "#lib/api/index.js";
 
+/**
+ * The profile is null until the server has picked it, or for good when that
+ * read failed.
+ */
 export interface ActiveAlarm {
-	event: AlarmEvent;
-	profile: AlarmProfileConfiguration;
-	triggeredAt: number;
+  event: AlarmEvent;
+  profile: AlarmProfileConfiguration | null;
+  triggeredAt: number;
 }
+
+const FAILED_READ_SOUND_ID = "alarm-default";
+const FAILED_READ_VOLUME = 100;
+const FAILED_READ_SNOOZE_MINUTES = 15;
 
 let activeAlarm = $state<ActiveAlarm | null>(null);
 let isSnoozed = $state(false);
@@ -25,134 +36,138 @@ let snoozeUntil = $state<number | null>(null);
 let snoozeTimer = $state<ReturnType<typeof setTimeout> | null>(null);
 let isFlashing = $state(false);
 let flashInterval = $state<ReturnType<typeof setInterval> | null>(null);
+let triggerSequence = 0;
 
-/**
- * Resolve an AlarmEvent level to the best matching user alarm profile.
- */
-function resolveProfile(
-	event: AlarmEvent,
-	profiles: AlarmProfileConfiguration[]
-): AlarmProfileConfiguration {
-	const levelMap: Record<string, string[]> = {
-		urgent: ['UrgentLow', 'UrgentHigh'],
-		warn: ['Low', 'High'],
-		warning: ['Low', 'High'],
-	};
-
-	const candidates = levelMap[event.level] ?? ['Low'];
-	const match = profiles.find(
-		(p) => p.enabled && p.alarmType !== undefined && candidates.includes(p.alarmType)
-	);
-	if (match) return match;
-
-	// Fall back to a sensible default profile
-	const isUrgent = event.level === 'urgent';
-	return createDefaultAlarmProfile(isUrgent ? AlarmTriggerType.UrgentLow : AlarmTriggerType.Low);
+function urgencyOf(event: AlarmEvent): AlarmUrgency {
+  return event.level === "urgent" ? AlarmUrgency.Urgent : AlarmUrgency.Warning;
 }
 
 /**
- * Trigger an alarm from a SignalR alarm event.
- * Pass the user's alarm profiles so we resolve the right sound/visual settings.
+ * Show the overlay for a SignalR alarm event at once. The sound and flash start
+ * when the server has picked the profile, or with the generic sound if the read
+ * fails.
  */
-export function trigger(event: AlarmEvent, profiles: AlarmProfileConfiguration[] = []) {
-	if (!browser) return;
-	if (isSnoozed && snoozeUntil && Date.now() < snoozeUntil) {
-		return;
-	}
+export async function trigger(event: AlarmEvent) {
+  if (!browser) return;
+  if (isSnoozed && snoozeUntil && Date.now() < snoozeUntil) {
+    return;
+  }
 
-	isSnoozed = false;
-	snoozeUntil = null;
+  isSnoozed = false;
+  snoozeUntil = null;
 
-	const profile = resolveProfile(event, profiles);
-	activeAlarm = { event, profile, triggeredAt: Date.now() };
+  const sequence = ++triggerSequence;
+  activeAlarm = {
+    event,
+    profile: activeAlarm?.profile ?? null,
+    triggeredAt: Date.now(),
+  };
 
-	if (profile.audio?.enabled) {
-		playAlarmSound(profile.audio.soundId ?? 'alarm-default', {
-			volume: profile.audio.maxVolume,
-			ascending: profile.audio.ascendingVolume,
-			startVolume: profile.audio.startVolume,
-			ascendDurationSeconds: profile.audio.ascendDurationSeconds,
-			vibrate: profile.vibration?.enabled,
-		});
-	}
+  let profile: AlarmProfileConfiguration | null = null;
+  try {
+    // The answer depends on the time of day and on settings saved since, so a cached one is stale.
+    const query = getEffectiveAlarmProfile({ urgency: urgencyOf(event) });
+    await query.refresh();
+    profile = query.current ?? null;
+  } catch (error) {
+    console.error(
+      "The alarm profile could not be read; playing the generic alarm sound",
+      error
+    );
+  }
+  if (sequence !== triggerSequence || !activeAlarm) return;
 
-	startFlashing(profile);
+  activeAlarm = { event, profile, triggeredAt: activeAlarm.triggeredAt };
+
+  if (!profile) {
+    playAlarmSound(FAILED_READ_SOUND_ID, { volume: FAILED_READ_VOLUME });
+    return;
+  }
+
+  if (profile.audio?.enabled) {
+    playAlarmSound(profile.audio.soundId ?? FAILED_READ_SOUND_ID, {
+      volume: profile.audio.maxVolume,
+      ascending: profile.audio.ascendingVolume,
+      startVolume: profile.audio.startVolume,
+      ascendDurationSeconds: profile.audio.ascendDurationSeconds,
+      vibrate: profile.vibration?.enabled,
+    });
+  }
+
+  startFlashing(profile);
 }
 
+/**
+ * Silence the alarm for the profile's default snooze, so continuing alarm
+ * events do not re-trigger it.
+ */
 export function dismiss() {
-	if (!browser) return;
-	const defaultMinutes = activeAlarm?.profile.snooze?.defaultMinutes ?? 15;
-	stopAlarmSound();
-	stopFlashing();
-	activeAlarm = null;
-
-	// Apply the default snooze period so continuous alarm events
-	// from the server don't immediately re-trigger the alarm.
-	isSnoozed = true;
-	snoozeUntil = Date.now() + defaultMinutes * 60 * 1000;
-
-	if (snoozeTimer) clearTimeout(snoozeTimer);
-	snoozeTimer = setTimeout(() => {
-		isSnoozed = false;
-		snoozeUntil = null;
-		snoozeTimer = null;
-	}, defaultMinutes * 60 * 1000);
+  snooze();
 }
 
-export function snooze(minutes: number) {
-	if (!browser) return;
-	stopAlarmSound();
-	stopFlashing();
-	activeAlarm = null;
-	isSnoozed = true;
-	snoozeUntil = Date.now() + minutes * 60 * 1000;
+export function snooze(minutes?: number) {
+  if (!browser) return;
+  const snoozeMinutes =
+    minutes ??
+    activeAlarm?.profile?.snooze?.defaultMinutes ??
+    FAILED_READ_SNOOZE_MINUTES;
+  triggerSequence++;
+  stopAlarmSound();
+  stopFlashing();
+  activeAlarm = null;
+  isSnoozed = true;
+  snoozeUntil = Date.now() + snoozeMinutes * 60 * 1000;
 
-	if (snoozeTimer) clearTimeout(snoozeTimer);
-	snoozeTimer = setTimeout(() => {
-		isSnoozed = false;
-		snoozeUntil = null;
-		snoozeTimer = null;
-	}, minutes * 60 * 1000);
+  if (snoozeTimer) clearTimeout(snoozeTimer);
+  snoozeTimer = setTimeout(
+    () => {
+      isSnoozed = false;
+      snoozeUntil = null;
+      snoozeTimer = null;
+    },
+    snoozeMinutes * 60 * 1000
+  );
 }
 
 export function clear() {
-	if (!browser) return;
-	stopAlarmSound();
-	stopFlashing();
-	activeAlarm = null;
-	isSnoozed = false;
-	snoozeUntil = null;
-	if (snoozeTimer) {
-		clearTimeout(snoozeTimer);
-		snoozeTimer = null;
-	}
+  if (!browser) return;
+  triggerSequence++;
+  stopAlarmSound();
+  stopFlashing();
+  activeAlarm = null;
+  isSnoozed = false;
+  snoozeUntil = null;
+  if (snoozeTimer) {
+    clearTimeout(snoozeTimer);
+    snoozeTimer = null;
+  }
 }
 
 function startFlashing(profile: AlarmProfileConfiguration) {
-	stopFlashing();
-	if (profile.visual?.screenFlash) {
-		flashInterval = setInterval(() => {
-			isFlashing = !isFlashing;
-		}, profile.visual.flashIntervalMs ?? 1000);
-	}
+  stopFlashing();
+  if (profile.visual?.screenFlash) {
+    flashInterval = setInterval(() => {
+      isFlashing = !isFlashing;
+    }, profile.visual.flashIntervalMs ?? 1000);
+  }
 }
 
 function stopFlashing() {
-	if (flashInterval) {
-		clearInterval(flashInterval);
-		flashInterval = null;
-	}
-	isFlashing = false;
+  if (flashInterval) {
+    clearInterval(flashInterval);
+    flashInterval = null;
+  }
+  isFlashing = false;
 }
 
 export function getActiveAlarm(): ActiveAlarm | null {
-	return activeAlarm;
+  return activeAlarm;
 }
 
 export function getIsSnoozed(): boolean {
-	return isSnoozed;
+  return isSnoozed;
 }
 
 export function getIsFlashing(): boolean {
-	return isFlashing;
+  return isFlashing;
 }

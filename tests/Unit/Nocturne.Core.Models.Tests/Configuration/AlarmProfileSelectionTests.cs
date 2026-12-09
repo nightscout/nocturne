@@ -1,0 +1,313 @@
+using FluentAssertions;
+using Nocturne.Core.Models.Configuration;
+using Xunit;
+
+namespace Nocturne.Core.Models.Tests.Configuration;
+
+[Trait("Category", "Unit")]
+public class AlarmProfileSelectionTests
+{
+    private static readonly TimeZoneInfo Brisbane = TimeZoneInfo.CreateCustomTimeZone("tenant", TimeSpan.FromHours(10), "tenant", "tenant");
+
+    // 2026-12-09 is a Wednesday (day 3).
+    private static DateTimeOffset UtcAt(int hour, int minute = 0, int day = 9) =>
+        new(2026, 12, day, hour, minute, 0, TimeSpan.Zero);
+
+    private static AlarmProfileConfiguration Profile(
+        string id,
+        AlarmTriggerType type,
+        int order = 0,
+        bool enabled = true,
+        AlarmScheduleSettings? schedule = null) =>
+        new()
+        {
+            Id = id,
+            AlarmType = type,
+            DisplayOrder = order,
+            Enabled = enabled,
+            Schedule = schedule ?? new AlarmScheduleSettings(),
+        };
+
+    private static AlarmScheduleSettings Schedule(string start, string end, List<int>? days = null, string? zone = null) =>
+        new()
+        {
+            Enabled = true,
+            ActiveRanges = [new TimeRange { StartTime = start, EndTime = end }],
+            ActiveDays = days,
+            Timezone = zone,
+        };
+
+    private static string Pick(AlarmUrgency urgency, DateTimeOffset now, TimeZoneInfo? zone, params AlarmProfileConfiguration[] profiles) =>
+        AlarmProfileSelection.Effective(profiles, urgency, now, zone).Id;
+
+    [Fact]
+    public void TheFirstEnabledProfileByDisplayOrderWins()
+    {
+        Pick(
+            AlarmUrgency.Urgent,
+            UtcAt(12),
+            null,
+            Profile("later", AlarmTriggerType.UrgentLow, order: 5),
+            Profile("first", AlarmTriggerType.UrgentHigh, order: 1),
+            Profile("middle", AlarmTriggerType.UrgentLow, order: 3)
+        ).Should().Be("first");
+    }
+
+    [Fact]
+    public void ADisabledProfileIsSkipped()
+    {
+        Pick(
+            AlarmUrgency.Warning,
+            UtcAt(12),
+            null,
+            Profile("off", AlarmTriggerType.Low, order: 0, enabled: false),
+            Profile("on", AlarmTriggerType.High, order: 1)
+        ).Should().Be("on");
+    }
+
+    [Theory]
+    [InlineData(AlarmUrgency.Urgent, "urgent")]
+    [InlineData(AlarmUrgency.Warning, "warning")]
+    public void OnlyAProfileOfTheUrgencyCounts(AlarmUrgency urgency, string expected)
+    {
+        Pick(
+            urgency,
+            UtcAt(12),
+            null,
+            Profile("rising", AlarmTriggerType.RisingFast, order: 0),
+            Profile("custom", AlarmTriggerType.Custom, order: 0),
+            Profile("urgent", AlarmTriggerType.UrgentLow, order: 1),
+            Profile("warning", AlarmTriggerType.High, order: 2)
+        ).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(AlarmUrgency.Urgent, AlarmTriggerType.UrgentLow)]
+    [InlineData(AlarmUrgency.Warning, AlarmTriggerType.Low)]
+    public void WithNoMatchTheGenericProfileOfTheUrgencyIsUsed(AlarmUrgency urgency, AlarmTriggerType expected)
+    {
+        var picked = AlarmProfileSelection.Effective(
+            [Profile("wrong", urgency == AlarmUrgency.Urgent ? AlarmTriggerType.High : AlarmTriggerType.UrgentHigh)],
+            urgency,
+            UtcAt(12),
+            null);
+
+        picked.Should().BeEquivalentTo(AlarmProfileConfiguration.DefaultFor(expected));
+    }
+
+    [Fact]
+    public void NoProfilesAtAllFallsBackToo()
+    {
+        AlarmProfileSelection.Effective(null, AlarmUrgency.Urgent, UtcAt(12), null)
+            .AlarmType.Should().Be(AlarmTriggerType.UrgentLow);
+    }
+
+    [Fact]
+    public void ADisabledScheduleIsAlwaysActive()
+    {
+        var schedule = Schedule("01:00", "02:00");
+        schedule.Enabled = false;
+
+        Pick(AlarmUrgency.Urgent, UtcAt(12), null, Profile("p", AlarmTriggerType.UrgentLow, schedule: schedule)).Should().Be("p");
+    }
+
+    [Theory]
+    [InlineData(1, 59, "default-urgentlow")]
+    [InlineData(2, 0, "p")]
+    [InlineData(2, 30, "p")]
+    [InlineData(3, 0, "p")]
+    [InlineData(3, 1, "default-urgentlow")]
+    public void AScheduleRangeIsReadInTheTenantZoneAndIncludesItsEnds(int utcHour, int minute, string expected)
+    {
+        // The tenant is at UTC+10, so 02:00 UTC is noon there and the range is 12:00 to 13:00.
+        Pick(
+            AlarmUrgency.Urgent,
+            UtcAt(utcHour, minute),
+            Brisbane,
+            Profile("p", AlarmTriggerType.UrgentLow, schedule: Schedule("12:00", "13:00"))
+        ).Should().Be(expected);
+    }
+
+    [Fact]
+    public void AScheduleWithoutAZoneAndATenantWithoutOneReadsUtc()
+    {
+        Pick(AlarmUrgency.Urgent, UtcAt(12), null, Profile("p", AlarmTriggerType.UrgentLow, schedule: Schedule("12:00", "13:00")))
+            .Should().Be("p");
+    }
+
+    [Fact]
+    public void AScheduleOwnZoneBeatsTheTenantZone()
+    {
+        var schedule = Schedule("12:00", "13:00", zone: "UTC");
+
+        Pick(AlarmUrgency.Urgent, UtcAt(12, 30), Brisbane, Profile("p", AlarmTriggerType.UrgentLow, schedule: schedule)).Should().Be("p");
+        Pick(AlarmUrgency.Urgent, UtcAt(2, 30), Brisbane, Profile("p", AlarmTriggerType.UrgentLow, schedule: schedule)).Should().NotBe("p");
+    }
+
+    [Theory]
+    [InlineData(22, 0, true)]
+    [InlineData(23, 30, true)]
+    [InlineData(0, 0, true)]
+    [InlineData(6, 0, true)]
+    [InlineData(6, 1, false)]
+    [InlineData(12, 0, false)]
+    [InlineData(21, 59, false)]
+    public void ARangeThatCrossesMidnightIsActiveOnBothSides(int hour, int minute, bool active)
+    {
+        var picked = Pick(AlarmUrgency.Urgent, UtcAt(hour, minute), null, Profile("night", AlarmTriggerType.UrgentLow, schedule: Schedule("22:00", "06:00")));
+
+        (picked == "night").Should().Be(active);
+    }
+
+    [Fact]
+    public void ActiveDaysAreMatchedToTheLocalDay()
+    {
+        var schedule = Schedule("00:00", "23:59", days: [3]);
+
+        Pick(AlarmUrgency.Urgent, UtcAt(12, day: 9), null, Profile("p", AlarmTriggerType.UrgentLow, schedule: schedule)).Should().Be("p");
+        Pick(AlarmUrgency.Urgent, UtcAt(12, day: 10), null, Profile("p", AlarmTriggerType.UrgentLow, schedule: schedule)).Should().NotBe("p");
+    }
+
+    [Fact]
+    public void ADayInTheTenantZoneIsNotTheUtcDay()
+    {
+        var schedule = Schedule("00:00", "23:59", days: [4]);
+
+        // 20:00 UTC on Wednesday is 06:00 Thursday at UTC+10.
+        Pick(AlarmUrgency.Urgent, UtcAt(20), Brisbane, Profile("p", AlarmTriggerType.UrgentLow, schedule: schedule)).Should().Be("p");
+    }
+
+    [Fact]
+    public void TheAfterMidnightPartOfARangeBelongsToTheDayItStartedOn()
+    {
+        var schedule = Schedule("22:00", "06:00", days: [3]);
+        var profile = Profile("p", AlarmTriggerType.UrgentLow, schedule: schedule);
+
+        Pick(AlarmUrgency.Urgent, UtcAt(23, day: 9), null, profile).Should().Be("p");
+        Pick(AlarmUrgency.Urgent, UtcAt(3, day: 10), null, profile).Should().Be("p");
+        Pick(AlarmUrgency.Urgent, UtcAt(3, day: 9), null, profile).Should().NotBe("p");
+        Pick(AlarmUrgency.Urgent, UtcAt(23, day: 10), null, profile).Should().NotBe("p");
+    }
+
+    [Fact]
+    public void AnEnabledScheduleWithNoUsableRangeIsNeverActive()
+    {
+        var empty = new AlarmScheduleSettings { Enabled = true };
+        var broken = Schedule("soon", "later");
+
+        Pick(AlarmUrgency.Urgent, UtcAt(12), null,
+            Profile("empty", AlarmTriggerType.UrgentLow, 0, schedule: empty),
+            Profile("broken", AlarmTriggerType.UrgentLow, 1, schedule: broken))
+            .Should().Be("default-urgentlow");
+    }
+
+    [Fact]
+    public void AProfileOutOfScheduleLetsALaterOneWin()
+    {
+        Pick(
+            AlarmUrgency.Urgent,
+            UtcAt(12),
+            null,
+            Profile("night", AlarmTriggerType.UrgentLow, 0, schedule: Schedule("22:00", "06:00")),
+            Profile("always", AlarmTriggerType.UrgentLow, 1)
+        ).Should().Be("always");
+    }
+
+    [Theory]
+    [InlineData(AlarmTriggerType.UrgentLow, 55, "alarm-urgent", 5, AlarmPriority.Critical, true)]
+    [InlineData(AlarmTriggerType.UrgentHigh, 250, "alarm-urgent", 15, AlarmPriority.Critical, true)]
+    [InlineData(AlarmTriggerType.Low, 70, "alarm-low", 15, AlarmPriority.High, false)]
+    [InlineData(AlarmTriggerType.High, 180, "alarm-high", 30, AlarmPriority.Normal, false)]
+    public void TheGenericProfileCarriesTheTypeDefaults(
+        AlarmTriggerType type, int threshold, string sound, int snooze, AlarmPriority priority, bool urgent)
+    {
+        var profile = AlarmProfileConfiguration.DefaultFor(type);
+
+        profile.AlarmType.Should().Be(type);
+        profile.Threshold.Should().Be(threshold);
+        profile.Audio.SoundId.Should().Be(sound);
+        profile.Snooze.DefaultMinutes.Should().Be(snooze);
+        profile.Priority.Should().Be(priority);
+        profile.Visual.ScreenFlash.Should().Be(urgent);
+        profile.Visual.ShowEmergencyContacts.Should().Be(urgent);
+        profile.OverrideQuietHours.Should().Be(urgent);
+        profile.Enabled.Should().BeTrue();
+    }
+
+    [Fact]
+    public void AForecastLowProfileCarriesItsLeadTime()
+    {
+        AlarmProfileConfiguration.DefaultFor(AlarmTriggerType.ForecastLow).ForecastLeadTimeMinutes.Should().Be(30);
+        AlarmProfileConfiguration.DefaultFor(AlarmTriggerType.High).ForecastLeadTimeMinutes.Should().BeNull();
+    }
+
+    [Fact]
+    public void ARangeOfASingleMinuteIsOnlyThatMinute()
+    {
+        var profile = Profile("p", AlarmTriggerType.UrgentLow, schedule: Schedule("12:00", "12:00"));
+
+        Pick(AlarmUrgency.Urgent, UtcAt(12), null, profile).Should().Be("p");
+        Pick(AlarmUrgency.Urgent, UtcAt(13), null, profile).Should().NotBe("p");
+    }
+
+    [Fact]
+    public void AnEmptyActiveDaysListMeansEveryDay()
+    {
+        Pick(AlarmUrgency.Urgent, UtcAt(12), null, Profile("p", AlarmTriggerType.UrgentLow, schedule: Schedule("00:00", "23:59", days: [])))
+            .Should().Be("p");
+    }
+
+    [Fact]
+    public void TheLastMinuteOfAMidnightRangeStillBelongsToTheDayItStartedOn()
+    {
+        var profile = Profile("p", AlarmTriggerType.UrgentLow, schedule: Schedule("22:00", "06:00", days: [3]));
+
+        Pick(AlarmUrgency.Urgent, UtcAt(6, day: 10), null, profile).Should().Be("p");
+    }
+
+    [Fact]
+    public void ARangeWithAnUnreadableEndIsNotReadAsMidnight()
+    {
+        Pick(AlarmUrgency.Urgent, UtcAt(0), null, Profile("p", AlarmTriggerType.UrgentLow, schedule: Schedule("00:00", "later")))
+            .Should().NotBe("p");
+        Pick(AlarmUrgency.Urgent, UtcAt(0), null, Profile("p", AlarmTriggerType.UrgentLow, schedule: Schedule("soon", "00:00")))
+            .Should().NotBe("p");
+    }
+
+    [Theory]
+    [InlineData(12, 20, false)]
+    [InlineData(12, 40, true)]
+    [InlineData(12, 50, false)]
+    public void MinutesCountInARange(int hour, int minute, bool active)
+    {
+        var picked = Pick(AlarmUrgency.Urgent, UtcAt(hour, minute), null, Profile("p", AlarmTriggerType.UrgentLow, schedule: Schedule("12:30", "12:45")));
+
+        (picked == "p").Should().Be(active);
+    }
+
+    [Theory]
+    [InlineData(AlarmTriggerType.High, "default-high", "High", "Above target range", 180, "alarm-high", "var(--glucose-high)", 30, AlarmPriority.Normal)]
+    [InlineData(AlarmTriggerType.Low, "default-low", "Low", "Below target range", 70, "alarm-low", "var(--glucose-low)", 15, AlarmPriority.High)]
+    [InlineData(AlarmTriggerType.UrgentHigh, "default-urgenthigh", "Urgent High", "Critical high glucose alert", 250, "alarm-urgent", "var(--glucose-very-high)", 15, AlarmPriority.Critical)]
+    [InlineData(AlarmTriggerType.UrgentLow, "default-urgentlow", "Urgent Low", "Critical low glucose alert", 55, "alarm-urgent", "var(--glucose-very-high)", 5, AlarmPriority.Critical)]
+    [InlineData(AlarmTriggerType.RisingFast, "default-risingfast", "Rising Fast", "Glucose rising rapidly", 3, "alert", "var(--glucose-high)", 30, AlarmPriority.Normal)]
+    [InlineData(AlarmTriggerType.FallingFast, "default-fallingfast", "Falling Fast", "Glucose falling rapidly", 3, "alert", "var(--primary)", 15, AlarmPriority.High)]
+    [InlineData(AlarmTriggerType.StaleData, "default-staledata", "Stale Data", "No new readings received", 15, "alert", "var(--muted-foreground)", 30, AlarmPriority.Normal)]
+    [InlineData(AlarmTriggerType.ForecastLow, "default-forecastlow", "Forecast Low", "Predicted to go low soon", 80, "alarm-low", "var(--glucose-low)", 15, AlarmPriority.High)]
+    [InlineData(AlarmTriggerType.Custom, "default-custom", "Custom Alarm", "Custom glucose range alert", 100, "alarm-default", "var(--primary)", 30, AlarmPriority.Normal)]
+    public void EveryTypeHasItsOwnGenericProfile(
+        AlarmTriggerType type, string id, string name, string description, int threshold,
+        string sound, string flashColor, int snooze, AlarmPriority priority)
+    {
+        var profile = AlarmProfileConfiguration.DefaultFor(type);
+
+        profile.Id.Should().Be(id);
+        profile.Name.Should().Be(name);
+        profile.Description.Should().Be(description);
+        profile.Threshold.Should().Be(threshold);
+        profile.Audio.SoundId.Should().Be(sound);
+        profile.Visual.FlashColor.Should().Be(flashColor);
+        profile.Snooze.DefaultMinutes.Should().Be(snooze);
+        profile.Priority.Should().Be(priority);
+    }
+}

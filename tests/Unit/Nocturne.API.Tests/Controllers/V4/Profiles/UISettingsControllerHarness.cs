@@ -8,14 +8,17 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V4.Profiles;
+using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Core.Contracts.Profiles;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Controllers.V4.Profiles;
@@ -85,8 +88,35 @@ internal static class UISettingsControllerHarness
         IDemoModeService demoMode,
         IHttpClientFactory httpClientFactory,
         params string[] grantedScopes
+    ) => NewController(settingsService, demoMode, httpClientFactory, TimeProvider.System, null, grantedScopes);
+
+    /// <summary>
+    /// A controller whose clock reads <paramref name="now"/> and whose tenant is in the zone
+    /// <paramref name="zoneId"/>.
+    /// </summary>
+    internal static UISettingsController NewControllerAt(
+        IUISettingsService settingsService,
+        DateTimeOffset now,
+        string? zoneId = null,
+        params string[] grantedScopes
+    ) => NewController(settingsService, DemoMode(false), Mock.Of<IHttpClientFactory>(), new FixedTime(now), zoneId, grantedScopes);
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private static UISettingsController NewController(
+        IUISettingsService settingsService,
+        IDemoModeService demoMode,
+        IHttpClientFactory httpClientFactory,
+        TimeProvider time,
+        string? zoneId,
+        string[] grantedScopes
     )
     {
+        var therapy = new Mock<ITherapySettingsResolver>();
+        therapy.Setup(t => t.GetTimezoneAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync(zoneId);
         var services = new ServiceCollection();
         services.AddControllers();
 
@@ -103,7 +133,14 @@ internal static class UISettingsControllerHarness
                 TimeProvider.System,
                 NullLogger<DemoUISettingsProxy>.Instance
             ),
-            settingsService
+            settingsService,
+            new TenantClockResolver(
+                therapy.Object,
+                new CategoryReadContext(),
+                Mock.Of<IShareClockReader>(),
+                NullLogger<TenantClockResolver>.Instance
+            ),
+            time
         )
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },

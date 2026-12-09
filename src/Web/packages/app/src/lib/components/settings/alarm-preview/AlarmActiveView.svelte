@@ -2,14 +2,12 @@
   import AlertCircle from "@lucide/svelte/icons/circle-alert";
   import Clock from "@lucide/svelte/icons/clock";
   import { Button } from "#lib/components/ui/button/index.js";
-  import {
-    AlarmTriggerType,
-    type AlarmProfileConfiguration,
-  } from "#lib/api/index.js";
-  import { bg } from "#lib/utils/formatting.js";
+  import type { AlarmProfileConfiguration } from "#lib/api/index.js";
+  import type { AlarmEvent } from "#lib/websocket/types.js";
 
   interface Props {
-    profile: AlarmProfileConfiguration;
+    event: AlarmEvent;
+    profile: AlarmProfileConfiguration | null;
     isFlashing: boolean;
     showEmergencyButton?: boolean;
     onSnooze: (minutes?: number) => void;
@@ -18,6 +16,7 @@
   }
 
   let {
+    event,
     profile,
     isFlashing,
     showEmergencyButton = false,
@@ -28,10 +27,10 @@
 </script>
 
 <!-- Screen flash overlay -->
-{#if isFlashing && profile.visual?.screenFlash}
+{#if isFlashing && profile?.visual?.screenFlash}
   <div
     class="fixed inset-0 z-100 pointer-events-none bg-(--flash-color) opacity-30 transition-opacity duration-100"
-    style:--flash-color={profile.visual?.flashColor}
+    style:--flash-color={profile?.visual?.flashColor}
   ></div>
 {/if}
 
@@ -48,23 +47,15 @@
         class="flex items-center justify-center gap-2 text-xl font-bold uppercase tracking-wider opacity-90 animate-pulse"
       >
         <AlertCircle class="h-6 w-6" />
-        <span>Alarm: {profile.name}</span>
+        <span>{event.title || "Alarm"}</span>
         <AlertCircle class="h-6 w-6" />
       </div>
 
-      {#if profile.threshold !== undefined}
+      {#if event.message}
         <div class="text-6xl font-black tracking-tighter">
-          {profile.alarmType === AlarmTriggerType.StaleData
-            ? `${profile.threshold}m`
-            : bg(profile.threshold)}
+          {event.message}
         </div>
       {/if}
-
-      <div class="text-lg font-medium opacity-80">
-        {profile.alarmType === AlarmTriggerType.StaleData
-          ? "No data received"
-          : "Glucose alert"}
-      </div>
 
       {#if showEmergencyButton}
         <div class="mt-4 animate-in zoom-in duration-300">
@@ -85,9 +76,9 @@
   <div
     class="flex-1 flex flex-col justify-end pb-12 container mx-auto max-w-lg px-4 gap-4"
   >
-    {#if profile.snooze?.options?.length}
+    {#if profile?.snooze?.options?.length}
       <div class="grid grid-cols-2 gap-3">
-        {#each profile.snooze?.options ?? [] as minutes, i (i)}
+        {#each profile?.snooze?.options ?? [] as minutes, i (i)}
           <Button
             variant="secondary"
             size="xl"

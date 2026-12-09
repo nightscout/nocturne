@@ -891,7 +891,7 @@ export class RealtimeStore {
     const toastMethod = isUrgent ? "error" : "warning";
 
     // Trigger full-screen alarm overlay and sound
-    alarmState.trigger(event);
+    void alarmState.trigger(event);
 
     // Keep toast as secondary notification
     toast[toastMethod](event.message || "Glucose alarm", {
