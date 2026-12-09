@@ -14,6 +14,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -36,12 +37,14 @@ public class WidgetSummaryServiceStatusTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
 
+    private static readonly IReadOnlySet<string> ReadsAlerts = new HashSet<string> { Scope.GlucoseRead, Scope.AlertsRead };
+
     [Fact]
     public async Task Current_isClassifiedAgainstTheTenantsThresholdRules()
     {
         SeedThresholdRule(">", 140, AlertRuleSeverity.Warning);
 
-        var summary = await NewService(Reading(170, minutesAgo: 2)).GetSummaryAsync();
+        var summary = await NewService(Reading(170, minutesAgo: 2)).GetSummaryAsync(ReadsAlerts);
 
         summary.Current!.Status.Should().Be(GlucoseStatus.High,
             "the tenant's above-140 rule, not the configured 180 default, bounds the range");
@@ -53,15 +56,27 @@ public class WidgetSummaryServiceStatusTests
         SeedThresholdRule(">", 140, AlertRuleSeverity.Warning);
 
         var summary = await NewService(failingContext: false, isShare: true, Reading(170, minutesAgo: 2))
-            .GetSummaryAsync();
+            .GetSummaryAsync(ReadsAlerts);
 
         summary.Current!.Status.Should().Be(GlucoseStatus.InRange);
     }
 
     [Fact]
+    public async Task Current_forACallerWithoutAlertsRead_isClassifiedAgainstTheDefaultsWhateverRulesExist()
+    {
+        SeedThresholdRule(">", 140, AlertRuleSeverity.Warning);
+
+        var summary = await NewService(Reading(170, minutesAgo: 2))
+            .GetSummaryAsync(new HashSet<string> { Scope.GlucoseRead });
+
+        summary.Current!.Status.Should().Be(GlucoseStatus.InRange,
+            "a caller that may not read alert_rules learns nothing of where the tenant's rules sit");
+    }
+
+    [Fact]
     public async Task Current_withNoRules_isClassifiedAgainstTheConfiguredDefaults()
     {
-        var summary = await NewService(Reading(170, minutesAgo: 2)).GetSummaryAsync();
+        var summary = await NewService(Reading(170, minutesAgo: 2)).GetSummaryAsync(ReadsAlerts);
 
         summary.Current!.Status.Should().Be(GlucoseStatus.InRange);
     }
@@ -69,7 +84,7 @@ public class WidgetSummaryServiceStatusTests
     [Fact]
     public async Task Current_olderThanTheStaleWindow_isStale()
     {
-        var summary = await NewService(Reading(40, minutesAgo: 30)).GetSummaryAsync();
+        var summary = await NewService(Reading(40, minutesAgo: 30)).GetSummaryAsync(ReadsAlerts);
 
         summary.Current!.Status.Should().Be(GlucoseStatus.Stale);
     }
@@ -78,7 +93,7 @@ public class WidgetSummaryServiceStatusTests
     public async Task History_carriesNoStatus()
     {
         var summary = await NewService(Reading(120, minutesAgo: 1), Reading(110, minutesAgo: 6))
-            .GetSummaryAsync(hours: 1);
+            .GetSummaryAsync(ReadsAlerts, hours: 1);
 
         summary.History.Should().ContainSingle().Which.Status.Should().BeNull();
     }
@@ -88,7 +103,7 @@ public class WidgetSummaryServiceStatusTests
     {
         var summary = await NewService(
                 failingContext: true, isShare: false, Reading(120, minutesAgo: 1))
-            .GetSummaryAsync();
+            .GetSummaryAsync(ReadsAlerts);
 
         summary.Current.Should().NotBeNull();
         summary.Current!.Status.Should().BeNull();
@@ -112,7 +127,7 @@ public class WidgetSummaryServiceStatusTests
         };
 
         var summary = await NewService(meter, newestSgv, Reading(118, minutesAgo: 8))
-            .GetSummaryAsync(hours: 1);
+            .GetSummaryAsync(ReadsAlerts, hours: 1);
 
         summary.Current!.Mills.Should().Be(newestSgv.Mills);
         summary.Current.Sgv.Should().Be(130);

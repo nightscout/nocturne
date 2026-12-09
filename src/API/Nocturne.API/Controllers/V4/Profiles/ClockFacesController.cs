@@ -70,7 +70,7 @@ public class ClockFacesController : ControllerBase
     /// <param name="members">Reads what a face's owner may give, which bounds what the face serves.</param>
     /// <param name="tenant">The host's tenant.</param>
     /// <param name="statusClassifier">Classifies the newest reading, as the summary does.</param>
-    /// <param name="alertRepository">Reads the tenant's threshold rules for the classifier.</param>
+    /// <param name="alertRepository">Reads the tenant's threshold rules, for a face whose owner may give <c>alerts.read</c>.</param>
     /// <param name="categoryReadContext">Says whether the read is a public share, which classifies against the defaults.</param>
     /// <param name="timeProvider">The clock the classifier measures staleness against.</param>
     /// <param name="logger">Logger instance.</param>
@@ -187,11 +187,10 @@ public class ClockFacesController : ControllerBase
             return [];
         }
 
-        var thresholds = await _statusClassifier.ResolveForReaderAsync(
-            _alertRepository, _categoryReadContext, HttpContext.RequestAborted);
         var newest = readings[0];
-        var status = _statusClassifier.Classify(
-            newest.Mgdl, newest.Timestamp, lastReadingAt: null, thresholds, _time.GetUtcNow().UtcDateTime);
+        var status = await _statusClassifier.ClassifyForReaderAsync(
+            _alertRepository, _categoryReadContext, held, newest.Mgdl, newest.Timestamp,
+            _time.GetUtcNow().UtcDateTime, _logger, HttpContext.RequestAborted);
 
         var dtos = readings.Select(r => new ClockGlucoseDto
         {

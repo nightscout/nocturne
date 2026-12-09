@@ -491,8 +491,9 @@ public class ClockGlucoseDto
     public string? DataSource { get; set; }
 
     /// <summary>
-    /// The server's classification of the newest reading against the tenant's thresholds, as the
-    /// summary classifies it. Null on the older reading.
+    /// The server's classification of the newest reading: against the tenant's thresholds when the face's
+    /// owner may give <c>alerts.read</c>, otherwise against the defaults. Null on the older reading, and when
+    /// the reading could not be classified.
     /// </summary>
     public GlucoseStatus? Status { get; set; }
 }

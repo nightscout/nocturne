@@ -155,7 +155,7 @@ public class WidgetSummaryServiceIobCobTests
             .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("boom"));
 
-        var summary = await NewService(reader.Object).GetSummaryAsync();
+        var summary = await NewService(reader.Object).GetSummaryAsync(new HashSet<string>());
 
         summary.Iob.Should().Be(0);
         summary.IobKnown.Should().BeFalse();
@@ -177,7 +177,7 @@ public class WidgetSummaryServiceIobCobTests
         reader
             .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(reading);
-        return NewService(reader.Object).GetSummaryAsync();
+        return NewService(reader.Object).GetSummaryAsync(new HashSet<string>());
     }
 
     private WidgetSummaryService NewService(IIobCobReader iobCobReader)

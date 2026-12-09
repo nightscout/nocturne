@@ -2,7 +2,6 @@ import { render } from "vitest-browser-svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { ClockFaceConfig } from "#lib/api/index.js";
 import type { ClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
-import { resolveChartThresholds } from "@nocturne/charts/core";
 import Harness from "./ClockFaceRendererHarness.test.svelte";
 
 const mathStub = vi.hoisted(() => ({ hits: 1 }));
@@ -34,7 +33,6 @@ const glucose: ClockGlucoseSource = {
   direction: "Flat",
   lastUpdated: Date.now(),
   demoMode: false,
-  thresholds: resolveChartThresholds(),
 };
 
 describe("ClockFaceRenderer corner pulse", () => {

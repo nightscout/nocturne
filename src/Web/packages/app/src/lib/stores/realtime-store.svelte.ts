@@ -1629,8 +1629,6 @@ export interface ClockGlucoseSource {
   readonly demoMode: boolean;
   /** The server's range for the reading, absent until it has classified it. */
   readonly status?: GlucoseStatus;
-  /** The shared fallbacks when the source has no tenant thresholds, as the public clock has none. */
-  readonly thresholds: ChartThresholds;
 }
 
 /**
@@ -1656,7 +1654,7 @@ export function glucoseDelta(
 export function clockGlucoseSourceOf(
   store: Pick<
     RealtimeStore,
-    "currentEntry" | "previousEntry" | "direction" | "demoMode" | "chartThresholds"
+    "currentEntry" | "previousEntry" | "direction" | "demoMode"
   >,
   statusOf?: (mills: number | undefined) => GlucoseStatus | undefined
 ): ClockGlucoseSource {
@@ -1684,9 +1682,6 @@ export function clockGlucoseSourceOf(
     get status() {
       return statusOf?.(store.currentEntry?.mills);
     },
-    get thresholds() {
-      return resolveChartThresholds(store.chartThresholds);
-    },
   };
 }
 
@@ -1699,9 +1694,10 @@ export function setClockGlucoseSource(source: ClockGlucoseSource): void {
 
 /**
  * Get the clock's glucose source. Prefers an explicitly-provided
- * {@link ClockGlucoseSource} (public clock); falls back to the realtime store
- * so authenticated clock previews keep working unchanged. `statusOf` gives the
- * fallback source the server's range for a reading; a provided source carries its own.
+ * {@link ClockGlucoseSource} (public clock); falls back to the realtime store so
+ * authenticated clock previews keep working unchanged. `statusOf` gives the
+ * fallback source the server's range for a reading; a provided source carries
+ * its own.
  */
 export function getClockGlucoseSource(
   statusOf?: (mills: number | undefined) => GlucoseStatus | undefined

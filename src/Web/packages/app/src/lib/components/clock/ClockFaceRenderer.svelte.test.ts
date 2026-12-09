@@ -12,11 +12,9 @@ import { page } from "vitest/browser";
 import type { ClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
 import { chartLineColorMode, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { formatLocale } from "#lib/utils/formatting.js";
-import { resolveChartThresholds, transformChartData } from "@nocturne/charts/core";
+import { transformChartData } from "@nocturne/charts/core";
 import type { ClockFaceDataSource } from "./clock-face-data.svelte";
 import Harness from "./ClockFaceRendererHarness.test.svelte";
-
-const WHITE = "rgb(255, 255, 255)";
 
 const SITE = "0196c3a0-0000-7000-8000-000000000001";
 const SENSOR = "0196c3a0-0000-7000-8000-000000000002";
@@ -84,7 +82,6 @@ const reading: ClockGlucoseSource = {
   direction: "Flat",
   lastUpdated: Date.now() - 7 * 60_000,
   demoMode: false,
-  thresholds: resolveChartThresholds(),
 };
 
 const noReading: ClockGlucoseSource = {
@@ -93,7 +90,6 @@ const noReading: ClockGlucoseSource = {
   direction: "",
   lastUpdated: null,
   demoMode: false,
-  thresholds: resolveChartThresholds(),
 };
 
 /** Computed value of a CSS variable in the dark theme every face is drawn in. */
@@ -141,32 +137,40 @@ function face(
 }
 
 describe("ClockFaceRenderer", () => {
-  it("shows a placeholder in no glucose colour when there is no reading", () => {
+  it("shows a placeholder in the neutral colour when there is no reading", () => {
     const { text, glucoseColor } = face(noReading);
 
     expect(text).toContain("--");
     expect(text).not.toMatch(/\d/);
-    expect(glucoseColor("--")).toBe(WHITE);
+    expect(glucoseColor("--")).toBe(cssColor("--muted-foreground"));
   });
 
-  it("shows the reading in its glucose colour", () => {
-    const { text, glucoseColor } = face(reading);
+  it("shows the reading in the colour of the server's range", () => {
+    const { text, glucoseColor } = face({
+      ...reading,
+      status: GlucoseStatus.Low,
+    });
 
     expect(text).toContain("55 mg/dL");
     expect(text).toContain(sevenMinutesAgo);
-    expect(glucoseColor("55 mg/dL")).not.toBe(WHITE);
+    expect(glucoseColor("55 mg/dL")).toBe(cssColor("--glucose-low"));
   });
 
-  it("colours the reading by the tenant's thresholds when the source carries them", () => {
+  it("colours the reading by the server's range, not by its value", () => {
     const at75 = { ...reading, currentBG: 75 };
-    const fallbackColor = face(at75).glucoseColor("75 mg/dL");
-    const tenantColor = face({
-      ...at75,
-      thresholds: { ...resolveChartThresholds(), low: 80, high: 160 },
-    }).glucoseColor("75 mg/dL");
 
-    expect(fallbackColor).toBe(cssColor("--glucose-in-range"));
-    expect(tenantColor).toBe(cssColor("--glucose-low"));
+    expect(
+      face({ ...at75, status: GlucoseStatus.High }).glucoseColor("75 mg/dL")
+    ).toBe(cssColor("--glucose-high"));
+    expect(
+      face({ ...at75, status: GlucoseStatus.InRange }).glucoseColor("75 mg/dL")
+    ).toBe(cssColor("--glucose-in-range"));
+  });
+
+  it("shows a reading the server has not classified in the neutral colour", () => {
+    expect(face(reading).glucoseColor("55 mg/dL")).toBe(
+      cssColor("--muted-foreground")
+    );
   });
 
   it("renders in the face's units, not the viewer's", () => {
@@ -266,10 +270,13 @@ describe("ClockFaceRenderer", () => {
 
   it("does not paint the whole face with a colour nothing reported", () => {
     const glucoseColored = { ...config, settings: { bgColor: true } };
-    const low = cssColor("--glucose-low");
+    const fallback = cssColor("--background");
 
-    expect(face(reading, glucoseColored).background).toBe(low);
-    expect(face(noReading, glucoseColored).background).not.toBe(low);
+    expect(
+      face({ ...reading, status: GlucoseStatus.Low }, glucoseColored).background
+    ).toBe(cssColor("--glucose-low"));
+    expect(face(reading, glucoseColored).background).toBe(fallback);
+    expect(face(noReading, glucoseColored).background).toBe(fallback);
   });
 
   it("shows the tracker the element names, with its time left", () => {
@@ -314,7 +321,8 @@ describe("ClockFaceRenderer", () => {
 
     expect(background).toBe(cssColor("--background"));
     expect(luminance(background)).toBeLessThan(0.05);
-    expect(luminance(glucoseColor("--"))).toBeGreaterThan(0.9);
+    expect(glucoseColor("--")).toBe(cssColor("--muted-foreground"));
+    expect(luminance(glucoseColor("--"))).toBeGreaterThan(0.3);
   });
 
   it("draws the face the screen shows in the editor, with the editor's controls around it", () => {
@@ -419,17 +427,28 @@ describe("ClockFaceRenderer live reading", () => {
   });
 
   it.each([
-    [GlucoseStatus.Low, "Low"],
-    [GlucoseStatus.InRange, "In range"],
-    [GlucoseStatus.High, "High"],
-  ])("speaks the reading with its %s range and shows the range as text", async (status, label) => {
-    render(Harness, { config, glucose: fresh(status), announce: true });
+    [GlucoseStatus.UrgentLow, "Very low", "--glucose-very-low"],
+    [GlucoseStatus.Low, "Low", "--glucose-low"],
+    [GlucoseStatus.InRange, "In range", "--glucose-in-range"],
+    [GlucoseStatus.High, "High", "--glucose-high"],
+    [GlucoseStatus.UrgentHigh, "Very high", "--glucose-very-high"],
+  ])(
+    "speaks the reading with its %s range and shows the range as text in the range's colour",
+    async (status, label, color) => {
+      render(Harness, { config, glucose: fresh(status), announce: true });
 
-    await expect
-      .element(page.getByRole("status"))
-      .toHaveTextContent(`142 mg/dL, trend stable, ${label}`);
-    await expect.element(page.getByTestId("clock-range-label")).toHaveTextContent(label);
-  });
+      await expect
+        .element(page.getByRole("status"))
+        .toHaveTextContent(`142 mg/dL, trend stable, ${label}`);
+      const rangeLabel = page.getByTestId("clock-range-label");
+      await expect.element(rangeLabel).toHaveTextContent(label);
+      expect(getComputedStyle(rangeLabel.element()).color).toBe(
+        cssColor(color)
+      );
+      const value = page.getByText("142 mg/dL", { exact: true });
+      expect(getComputedStyle(value.element()).color).toBe(cssColor(color));
+    }
+  );
 
   it("waits for the server to classify the reading before speaking it", async () => {
     render(Harness, { config, glucose: fresh(undefined), announce: true });
@@ -441,7 +460,10 @@ describe("ClockFaceRenderer live reading", () => {
   it("says nothing of a stale reading", async () => {
     render(Harness, {
       config,
-      glucose: { ...fresh(GlucoseStatus.High), lastUpdated: Date.now() - 60 * 60_000 },
+      glucose: {
+        ...fresh(GlucoseStatus.High),
+        lastUpdated: Date.now() - 60 * 60_000,
+      },
       announce: true,
     });
 

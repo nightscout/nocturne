@@ -49,3 +49,14 @@ export function getGlucoseTileVariant(
 ): GlucoseTileVariant {
   return lookup(tileVariants, status);
 }
+
+/**
+ * The colour a status fills its tile with, for a surface coloured inline.
+ * Undefined for the neutral fill, which each surface draws its own way.
+ */
+export function getGlucoseStatusColor(
+  status: GlucoseStatus | undefined
+): string | undefined {
+  const variant = getGlucoseTileVariant(status);
+  return variant === "neutral" ? undefined : `var(--glucose-${variant})`;
+}

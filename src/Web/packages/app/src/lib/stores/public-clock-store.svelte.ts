@@ -20,7 +20,6 @@ import { toPredictionData } from "#lib/api/prediction-data.js";
 import { isFaceNotFound, MISSING_AFTER_MS, MISSING_POLL_INTERVAL_MS } from "./clock-face-not-found.js";
 import { untrack } from "svelte";
 import {
-  resolveChartThresholds,
   transformChartData,
   type PredictionData,
   type TransformedChartData,
@@ -95,7 +94,6 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
   direction = $derived(this.readings[0]?.direction ?? "");
   lastUpdated = $derived(this.readings[0]?.mills ?? null);
   status = $derived(this.readings[0]?.status);
-  thresholds = resolveChartThresholds();
   demoMode = $derived(this.readings.some((r) => r.dataSource === "demo-service"));
 
   bgDelta = $derived(

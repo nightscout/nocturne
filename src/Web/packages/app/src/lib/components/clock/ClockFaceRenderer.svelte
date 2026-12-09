@@ -57,7 +57,10 @@
     class?: string;
     /** Enable bouncing screensaver mode. Only honour from fullscreen views. */
     screensaver?: boolean;
-    /** Speak the reading politely when it changes. Only the screen a person watches does. */
+    /**
+     * Speak the reading politely when it changes. Only the screen a person
+     * watches does.
+     */
     announce?: boolean;
     /** Set in the editor, where an element that shows nothing is named so it can be selected. */
     editor?: ClockFaceEditor;
@@ -94,12 +97,11 @@
     )
   );
 
-  // Held back until the server has classified the reading, so the range is spoken with the value.
   const readingText = $derived(
     glucoseReadingText(
       { value: currentBG, direction, status: glucose.status },
       faceUnits(config?.settings),
-      !isStale && glucose.status !== undefined
+      !isStale
     )
   );
 
@@ -118,7 +120,7 @@
   });
 
   const bgStyle = $derived(
-    clockBackgroundStyle(config?.settings, currentBG, "var(--background)", glucose.thresholds)
+    clockBackgroundStyle(config?.settings, glucose.status, "var(--background)")
   );
 
   const overlayOpacity = $derived(
@@ -274,7 +276,7 @@
 {#snippet placeholder(element: ClockElement)}
   <span
     class="leading-none italic opacity-60"
-    style={buildStyleString(element, currentBG, scale, glucose.thresholds)}
+    style={buildStyleString(element, glucose.status, scale)}
   >
     {elementInfo(element.type)?.name ?? element.type}
   </span>
@@ -299,7 +301,12 @@
     {@const customCss = buildCustomCssString(element)}
     <div
       class="flex items-center"
-      style="color: {getElementColor(element, currentBG, glucose.thresholds)}; opacity: {element.style?.opacity ?? 1.0};{customCss ? ` ${customCss}` : ''}"
+      style="color: {getElementColor(
+        element,
+        glucose.status
+      )}; opacity: {element.style?.opacity ?? 1.0};{customCss
+        ? ` ${customCss}`
+        : ''}"
     >
       <TrendArrow {direction} {size} />
     </div>
@@ -314,7 +321,12 @@
         show={element.show}
         size={elementSize(element) * scale}
         class="{getFontClass(element.style?.font)} {getFontWeightClass(element.style?.fontWeight)}"
-        style="color: {getElementColor(element, currentBG, glucose.thresholds)}; opacity: {element.style?.opacity ?? 1.0};{customCss ? ` ${customCss}` : ''}"
+        style="color: {getElementColor(
+          element,
+          glucose.status
+        )}; opacity: {element.style?.opacity ?? 1.0};{customCss
+          ? ` ${customCss}`
+          : ''}"
       />
     {/if}
   {:else}
@@ -324,7 +336,7 @@
     {:else}
       <span
         class="leading-none tabular-nums {getFontClass(element.style?.font)} {getFontWeightClass(element.style?.fontWeight)} {isStale && element.type === 'sg' ? 'line-through opacity-60' : ''}"
-        style={buildStyleString(element, currentBG, scale, glucose.thresholds)}
+        style={buildStyleString(element, glucose.status, scale)}
       >
         {value}
       </span>
@@ -332,7 +344,9 @@
         <span
           data-testid="clock-range-label"
           class="font-semibold leading-none"
-          style="font-size: {elementSize(element) * scale * 0.3}px; color: {getElementColor(element, currentBG, glucose.thresholds)};"
+          style="font-size: {elementSize(element) *
+            scale *
+            0.3}px; color: {getElementColor(element, glucose.status)};"
         >
           {readingText.rangeLabel}
         </span>
@@ -343,7 +357,9 @@
 
 {#snippet body()}
   {#if announce}
-    <span role="status" aria-live="polite" aria-atomic="true" class="sr-only">{readingText.announcement}</span>
+    <span role="status" aria-live="polite" aria-atomic="true" class="sr-only">
+      {readingText.announcement}
+    </span>
   {/if}
   <!-- Background overlay for image opacity -->
   {#if config?.settings?.backgroundImage}

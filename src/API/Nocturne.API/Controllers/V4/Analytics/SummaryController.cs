@@ -85,13 +85,15 @@ public class SummaryController : ControllerBase
             includePredictions
         );
 
+        var grantedScopes = HttpContext.GetGrantedScopes();
         var summary = await _widgetSummaryService.GetSummaryAsync(
+            grantedScopes,
             hours,
             includePredictions,
             HttpContext.RequestAborted
         );
 
-        var redacted = WidgetSummaryReadScopeGuard.Redact(summary, HttpContext.GetGrantedScopes());
+        var redacted = WidgetSummaryReadScopeGuard.Redact(summary, grantedScopes);
         if (!TrackerReadAccess.Allows(HttpContext))
             redacted.Trackers = [];
 

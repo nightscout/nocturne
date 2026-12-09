@@ -465,7 +465,7 @@ public class TotalIobAgreementTests
             Mock.Of<ICategoryReadContext>(),
             TimeProvider.System, NullLogger<WidgetSummaryService>.Instance);
 
-        var summary = await service.GetSummaryAsync();
+        var summary = await service.GetSummaryAsync(new HashSet<string>());
 
         return summary.Iob;
     }

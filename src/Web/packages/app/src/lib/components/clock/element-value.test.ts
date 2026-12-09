@@ -9,7 +9,6 @@ import type {
   GlucoseUnits,
   TimeFormat,
 } from "#lib/stores/appearance-store.svelte.js";
-import { resolveChartThresholds } from "@nocturne/charts/core";
 import type { ClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
 
 // formatting.ts pulls in appearance-store, which pulls in mode-watcher (no node
@@ -42,7 +41,6 @@ const glucose = {
   direction: "Flat",
   lastUpdated: now.getTime() - 7 * 60_000,
   demoMode: false,
-  thresholds: resolveChartThresholds(),
 };
 
 /**
@@ -55,7 +53,6 @@ const noReading = {
   direction: "",
   lastUpdated: null,
   demoMode: false,
-  thresholds: resolveChartThresholds(),
 };
 
 const el = (element: ClockElement): ClockElement => element;

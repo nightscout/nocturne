@@ -76,6 +76,7 @@ public class WidgetSummaryService : IWidgetSummaryService
 
     /// <inheritdoc />
     public async Task<V4SummaryResponse> GetSummaryAsync(
+        IReadOnlySet<string> grantedScopes,
         int hours = 0,
         bool includePredictions = false,
         CancellationToken cancellationToken = default
@@ -95,7 +96,7 @@ public class WidgetSummaryService : IWidgetSummaryService
 
         // Process glucose readings
         ProcessGlucoseReadings(response, entries, hours, currentTime);
-        await ClassifyCurrentReadingAsync(response, currentTime, cancellationToken);
+        await ClassifyCurrentReadingAsync(response, grantedScopes, currentTime, cancellationToken);
 
         // Calculate IOB and COB using v4 types
         await CalculateIobCobAsync(response, cancellationToken);
@@ -153,6 +154,7 @@ public class WidgetSummaryService : IWidgetSummaryService
 
     private async Task ClassifyCurrentReadingAsync(
         V4SummaryResponse response,
+        IReadOnlySet<string> grantedScopes,
         long currentTime,
         CancellationToken cancellationToken
     )
@@ -162,21 +164,15 @@ public class WidgetSummaryService : IWidgetSummaryService
             return;
         }
 
-        try
-        {
-            var thresholds = await _statusClassifier.ResolveForReaderAsync(
-                _alertRepository, _categoryReadContext, cancellationToken);
-            current.Status = _statusClassifier.Classify(
-                current.Sgv,
-                current.Mills.ToUtcDateTime(),
-                lastReadingAt: null,
-                thresholds,
-                currentTime.ToUtcDateTime());
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogWarning(ex, "Error classifying current glucose for widget summary");
-        }
+        current.Status = await _statusClassifier.ClassifyForReaderAsync(
+            _alertRepository,
+            _categoryReadContext,
+            grantedScopes,
+            current.Sgv,
+            current.Mills.ToUtcDateTime(),
+            currentTime.ToUtcDateTime(),
+            _logger,
+            cancellationToken);
     }
 
     /// <summary>
