@@ -248,13 +248,15 @@ public class TreatmentEditKeyTests : IDisposable
         (await ServedEnteredByAsync()).Should().Be(servedBefore);
     }
 
-    [Fact]
-    public async Task A_patch_that_cannot_be_applied_leaves_a_V4_clients_row_unkeyed()
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("null")]
+    public async Task A_patch_that_cannot_be_applied_leaves_a_V4_clients_row_unkeyed(string patch)
     {
         var row = await SeedTempBasalAsync();
 
         var act = () => _service.PatchTreatmentAsync(
-            MongoObjectId.FromGuid(row.Id), JsonSerializer.Deserialize<JsonElement>("[]"));
+            MongoObjectId.FromGuid(row.Id), JsonSerializer.Deserialize<JsonElement>(patch));
 
         await act.Should().ThrowAsync<JsonException>();
         (await StoredLegacyIdAsync(row.Id)).Should().BeNull();

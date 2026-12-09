@@ -149,6 +149,9 @@ internal static class JsonMergePatch
         JsonSerializerOptions? options = null)
         where T : class
     {
+        if (patch.ValueKind != JsonValueKind.Object)
+            throw new JsonException("The patch is not an object.");
+
         var plan = NamedFields<T>.PlanFor(options ?? JsonSerializerOptions.Default);
         plan.Set(target, patch);
         foreach (var name in unset ?? [])

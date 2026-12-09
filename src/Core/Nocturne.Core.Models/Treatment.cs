@@ -269,7 +269,7 @@ public class Treatment : ProcessableDocumentBase
     public bool HasSetDuration => _duration.HasValue;
 
     /// <summary>
-    /// True when <see cref="Duration"/> is the value the uploader sent, which is then served exactly as
+    /// True when <see cref="Duration"/> was read back as the stored uploaded value, which is then served exactly as
     /// Nightscout serves it, fraction included, whoever reads it. Any other duration is computed here
     /// and serves whole: AAPS parses <c>duration</c> as a Long and throws on a fraction, so Nocturne
     /// adds none of its own.
