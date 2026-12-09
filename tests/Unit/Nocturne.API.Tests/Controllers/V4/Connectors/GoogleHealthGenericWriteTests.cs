@@ -43,9 +43,6 @@ public class GoogleHealthGenericWriteTests
         service
             .Setup(s => s.GetBoundKeysAsync("Dexcom", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, Type> { ["enabled"] = typeof(bool) });
-        service
-            .Setup(s => s.GetUnreadableAddressesAsync("Dexcom", It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
 
         var result = await SaveAsync(service, "Dexcom", """{"enabled":false}""");
 
@@ -159,7 +156,7 @@ public class GoogleHealthGenericWriteTests
     }
 
     private static ConfigurationController NewController(Mock<IConnectorConfigurationService> service) =>
-        new(service.Object, NullLogger<ConfigurationController>.Instance)
+        new(service.Object, Mock.Of<IConnectorConfigurationGuard>(), NullLogger<ConfigurationController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
             ProblemDetailsFactory = new EchoingProblemDetailsFactory(),
