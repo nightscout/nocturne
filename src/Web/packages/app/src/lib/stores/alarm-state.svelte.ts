@@ -108,10 +108,7 @@ export async function trigger(event: AlarmEvent) {
   }
   if (sequence !== triggerSequence || !activeAlarm) return;
 
-  if (!read && activeAlarm.profile) {
-    activeAlarm = { ...activeAlarm, event };
-    return;
-  }
+  if (!read) profile = activeAlarm.profile;
 
   activeAlarm = { event, profile, triggeredAt: activeAlarm.triggeredAt };
 
@@ -133,7 +130,10 @@ export async function trigger(event: AlarmEvent) {
   startFlashing(profile);
 }
 
-/** Resolves only when the sound has played every loop, so a caller does not wait on it. */
+/**
+ * Resolves only when the sound has played every loop; a rejection is logged,
+ * never thrown.
+ */
 async function playSound(
   soundId: string,
   options: Parameters<typeof playAlarmSound>[1]

@@ -143,7 +143,7 @@ describe("alarm-state", () => {
     expect(alarmState.getIsSnoozed()).toBe(true);
   });
 
-  it("keeps the playing profile when the re-read of a continuing alarm does not answer", async () => {
+  it("sounds the carried profile again when the re-read of a continuing alarm does not answer", async () => {
     mocks.read.mockResolvedValueOnce(profile());
     await alarmState.trigger(urgentEvent);
     mocks.play.mockClear();
@@ -154,10 +154,17 @@ describe("alarm-state", () => {
     await pending;
 
     expect(alarmState.getActiveAlarm()?.profile?.id).toBe("night-low");
-    expect(mocks.play).not.toHaveBeenCalled();
+    expect(mocks.play).toHaveBeenCalledTimes(1);
+    expect(mocks.play).toHaveBeenCalledWith("my-sound", {
+      volume: 60,
+      ascending: true,
+      startVolume: 10,
+      ascendDurationSeconds: 20,
+      vibrate: false,
+    });
   });
 
-  it("keeps the playing profile when the re-read of a continuing alarm fails", async () => {
+  it("sounds the carried profile again when the re-read of a continuing alarm fails", async () => {
     mocks.read.mockResolvedValueOnce(profile());
     await alarmState.trigger(urgentEvent);
     mocks.play.mockClear();
@@ -166,7 +173,14 @@ describe("alarm-state", () => {
     await alarmState.trigger(urgentEvent);
 
     expect(alarmState.getActiveAlarm()?.profile?.id).toBe("night-low");
-    expect(mocks.play).not.toHaveBeenCalled();
+    expect(mocks.play).toHaveBeenCalledTimes(1);
+    expect(mocks.play).toHaveBeenCalledWith("my-sound", {
+      volume: 60,
+      ascending: true,
+      startVolume: 10,
+      ascendDurationSeconds: 20,
+      vibrate: false,
+    });
   });
 
   it("does not throw when the sound cannot be played", async () => {
