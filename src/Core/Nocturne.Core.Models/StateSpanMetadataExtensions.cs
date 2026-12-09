@@ -49,12 +49,12 @@ public static class StateSpanMetadataExtensions
     public const string UploadedDurationKey = "duration";
 
     /// <summary>
-    /// The duration a write sent for <paramref name="treatment"/>, or null when it holds one a read
-    /// computed or that derives from insulin and rate: only a duration a write sent is kept as uploaded,
-    /// since a computed one serves whole and must follow its span.
+    /// The duration a write sent for <paramref name="treatment"/>, now or when it was stored, or null when
+    /// it holds one a read computed or that derives from insulin and rate: only a duration a write sent is
+    /// kept as uploaded, since a computed one serves whole and must follow its span.
     /// </summary>
     public static double? UploadedDurationOf(Treatment treatment) =>
-        treatment.DurationIsUploaded ? treatment.Duration : null;
+        treatment.DurationIsSent || treatment.DurationIsUploaded ? treatment.Duration : null;
 
     /// <summary>
     /// Reads <paramref name="key"/> as a <see cref="decimal"/>; returns <see langword="null"/>

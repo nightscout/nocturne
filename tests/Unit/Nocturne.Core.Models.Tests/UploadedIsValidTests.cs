@@ -34,10 +34,15 @@ public class UploadedIsValidTests
         var computed = new Treatment { Duration = 4.5 };
         var cleared = System.Text.Json.JsonSerializer.Deserialize<Treatment>("""{"duration":4.5}""")!;
         cleared.DurationOnWire = null;
+        var stored = new Treatment { Duration = 4.5, DurationIsUploaded = true };
+        var storedThenCleared = new Treatment { Duration = 4.5, DurationIsUploaded = true };
+        storedThenCleared.DurationOnWire = null;
 
         TempBasalUploadedFields.UploadedDuration(TempBasalUploadedFields.Keep(null, sent)).Should().Be(4.5);
         TempBasalUploadedFields.UploadedDuration(TempBasalUploadedFields.Keep(null, computed)).Should().BeNull();
         TempBasalUploadedFields.UploadedDuration(TempBasalUploadedFields.Keep(null, cleared)).Should().BeNull();
+        TempBasalUploadedFields.UploadedDuration(TempBasalUploadedFields.Keep(null, stored)).Should().Be(4.5);
+        TempBasalUploadedFields.UploadedDuration(TempBasalUploadedFields.Keep(null, storedThenCleared)).Should().BeNull();
     }
 
     [Theory]

@@ -256,7 +256,7 @@ public class TreatmentEditKeyTests : IDisposable
         var act = () => _service.PatchTreatmentAsync(
             MongoObjectId.FromGuid(row.Id), JsonSerializer.Deserialize<JsonElement>("[]"));
 
-        await act.Should().ThrowAsync<InvalidOperationException>();
+        await act.Should().ThrowAsync<JsonException>();
         (await StoredLegacyIdAsync(row.Id)).Should().BeNull();
         _decomposer.Verify(d => d.DecomposeBatchAsync(
             It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(),

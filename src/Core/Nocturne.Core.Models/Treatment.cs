@@ -278,8 +278,17 @@ public class Treatment : ProcessableDocumentBase
     public bool DurationIsUploaded { get; set; }
 
     /// <summary>
-    /// The wire form of <see cref="Duration"/>. Setting it is a write sending a duration, so it sets
-    /// <see cref="Duration"/> and marks it <see cref="DurationIsUploaded"/>; null derives it again.
+    /// True when a write sent <see cref="Duration"/> through <see cref="DurationOnWire"/>, so it is
+    /// stored as uploaded. Code that sets <see cref="Duration"/> sends none. A sent duration serves whole
+    /// until it is read back as <see cref="DurationIsUploaded"/>, so a record read from JSON and served
+    /// again before it is stored adds no fraction.
+    /// </summary>
+    [JsonIgnore]
+    public bool DurationIsSent { get; private set; }
+
+    /// <summary>
+    /// The wire form of <see cref="Duration"/>. Setting it is a write sending a duration
+    /// (<see cref="DurationIsSent"/>); null derives it again, whatever was uploaded.
     /// </summary>
     [JsonPropertyName("duration")]
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
@@ -290,7 +299,8 @@ public class Treatment : ProcessableDocumentBase
         set
         {
             Duration = value;
-            DurationIsUploaded = value is not null;
+            DurationIsSent = value is not null;
+            DurationIsUploaded &= value is not null;
         }
     }
 

@@ -138,7 +138,9 @@ internal static class JsonMergePatch
     /// The record is changed field by field, so a value the serializer cannot read leaves the fields
     /// before it changed.
     /// </remarks>
-    /// <exception cref="JsonException">A named field's value cannot be read as its property's type.</exception>
+    /// <exception cref="JsonException">
+    /// The patch is not an object, or a named field's value cannot be read as its property's type.
+    /// </exception>
     public static void ApplyInPlace<T>(
         T target,
         JsonElement patch,
