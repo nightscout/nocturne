@@ -41,7 +41,7 @@ describe("AlarmActiveView", () => {
   });
 
   it("shows the title alone when the event has no message", async () => {
-    render(AlarmActiveView, {
+    const { container } = render(AlarmActiveView, {
       event: { level: "warn", title: "Low" },
       profile: null,
       ...handlers(),
@@ -52,5 +52,6 @@ describe("AlarmActiveView", () => {
       .element(page.getByRole("button", { name: "Dismiss alarm" }))
       .toBeVisible();
     await expect.element(page.getByText(/^Snooze/)).not.toBeInTheDocument();
+    expect(container.querySelector(".text-6xl")).toBeNull();
   });
 });

@@ -10,7 +10,6 @@
 import { browser } from "$app/env";
 import { playAlarmSound, stopAlarmSound } from "#lib/audio/alarm-sounds.js";
 import type { AlarmEvent } from "#lib/websocket/types.js";
-import { getEffectiveAlarmProfile } from "#lib/api/generated/uiSettings.generated.remote.js";
 import {
   AlarmUrgency,
   type AlarmProfileConfiguration,
@@ -38,7 +37,31 @@ let isFlashing = $state(false);
 let flashInterval = $state<ReturnType<typeof setInterval> | null>(null);
 let triggerSequence = 0;
 
-function urgencyOf(event: AlarmEvent): AlarmUrgency {
+let remoteQueriesLoad: Promise<
+  typeof import("#lib/api/generated/uiSettings.generated.remote.js")
+> | null = null;
+
+/**
+ * Loaded on the first alarm: the generated module needs SvelteKit's server
+ * runtime, which a node test of any store that imports this one lacks. One load
+ * is shared by alarms that overlap, and a failed one is retried.
+ */
+function remoteQueries() {
+  remoteQueriesLoad ??=
+    import("#lib/api/generated/uiSettings.generated.remote.js").catch(
+      (error) => {
+        remoteQueriesLoad = null;
+        throw error;
+      }
+    );
+  return remoteQueriesLoad;
+}
+
+/**
+ * The urgency the bridge's level string stands for; the one place the web
+ * translates it.
+ */
+export function urgencyOf(event: AlarmEvent): AlarmUrgency {
   return event.level === "urgent" ? AlarmUrgency.Urgent : AlarmUrgency.Warning;
 }
 
@@ -57,16 +80,22 @@ export async function trigger(event: AlarmEvent) {
   snoozeUntil = null;
 
   const sequence = ++triggerSequence;
+  const urgency = urgencyOf(event);
+  const previous = activeAlarm;
   activeAlarm = {
     event,
-    profile: activeAlarm?.profile ?? null,
+    profile:
+      previous && urgencyOf(previous.event) === urgency
+        ? previous.profile
+        : null,
     triggeredAt: Date.now(),
   };
 
   let profile: AlarmProfileConfiguration | null = null;
   try {
+    const { getEffectiveAlarmProfile } = await remoteQueries();
     // The answer depends on the time of day and on settings saved since, so a cached one is stale.
-    const query = getEffectiveAlarmProfile({ urgency: urgencyOf(event) });
+    const query = getEffectiveAlarmProfile({ urgency });
     await query.refresh();
     profile = query.current ?? null;
   } catch (error) {

@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
@@ -403,7 +404,7 @@ public class UISettingsController : ControllerBase, IWriteScopedController
     [ProducesResponseType(typeof(AlarmProfileConfiguration), 200)]
     [ProducesResponseType(500)]
     public async Task<ActionResult<AlarmProfileConfiguration>> GetEffectiveAlarmProfile(
-        [FromQuery] AlarmUrgency urgency,
+        [FromQuery, BindRequired] AlarmUrgency urgency,
         CancellationToken cancellationToken = default
     )
     {
@@ -564,37 +565,53 @@ public class UISettingsController : ControllerBase, IWriteScopedController
         {
             Profiles =
             [
-                DemoProfile("default-urgent-low", AlarmTriggerType.UrgentLow, 0, "Critical low glucose alarm", 0, 50, 100, 30, true),
-                DemoProfile("default-low", AlarmTriggerType.Low, 1, "Low glucose warning", 5, 20, 80, 30, false),
-                DemoProfile("default-high", AlarmTriggerType.High, 2, "High glucose warning", 15, 20, 70, 30, false),
-                DemoProfile("default-urgent-high", AlarmTriggerType.UrgentHigh, 3, "Critical high glucose alarm", 10, 40, 100, 45, true, AlarmPriority.High),
+                DemoProfile(AlarmTriggerType.UrgentLow, p =>
+                {
+                    p.Id = "default-urgent-low";
+                    p.Description = "Critical low glucose alarm";
+                    p.DisplayOrder = 0;
+                    p.PersistenceMinutes = 0;
+                    p.Audio.AscendingVolume = true;
+                    p.Audio.StartVolume = 50;
+                }),
+                DemoProfile(AlarmTriggerType.Low, p =>
+                {
+                    p.Id = "default-low";
+                    p.Description = "Low glucose warning";
+                    p.DisplayOrder = 1;
+                    p.PersistenceMinutes = 5;
+                    p.Audio.MaxVolume = 80;
+                }),
+                DemoProfile(AlarmTriggerType.High, p =>
+                {
+                    p.Id = "default-high";
+                    p.Description = "High glucose warning";
+                    p.DisplayOrder = 2;
+                    p.PersistenceMinutes = 15;
+                    p.Audio.MaxVolume = 70;
+                }),
+                DemoProfile(AlarmTriggerType.UrgentHigh, p =>
+                {
+                    p.Id = "default-urgent-high";
+                    p.Description = "Critical high glucose alarm";
+                    p.DisplayOrder = 3;
+                    p.PersistenceMinutes = 10;
+                    p.Priority = AlarmPriority.High;
+                    p.Audio.AscendingVolume = true;
+                    p.Audio.StartVolume = 40;
+                    p.Audio.AscendDurationSeconds = 45;
+                }),
             ],
         };
     }
 
     private static AlarmProfileConfiguration DemoProfile(
-        string id,
         AlarmTriggerType type,
-        int order,
-        string description,
-        int persistenceMinutes,
-        int startVolume,
-        int maxVolume,
-        int ascendSeconds,
-        bool ascending,
-        AlarmPriority? priority = null
+        Action<AlarmProfileConfiguration> sample
     )
     {
         var profile = AlarmProfileConfiguration.DefaultFor(type);
-        profile.Id = id;
-        profile.Description = description;
-        profile.DisplayOrder = order;
-        profile.PersistenceMinutes = persistenceMinutes;
-        profile.Priority = priority ?? profile.Priority;
-        profile.Audio.AscendingVolume = ascending;
-        profile.Audio.StartVolume = startVolume;
-        profile.Audio.MaxVolume = maxVolume;
-        profile.Audio.AscendDurationSeconds = ascendSeconds;
+        sample(profile);
         return profile;
     }
 

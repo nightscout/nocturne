@@ -106,6 +106,13 @@ public class UISettingsControllerDemoModeTests
                 ("default-low", "Low glucose warning", 1, 5, AlarmPriority.High, false, 20, 80, 30),
                 ("default-high", "High glucose warning", 2, 15, AlarmPriority.Normal, false, 20, 70, 30),
                 ("default-urgent-high", "Critical high glucose alarm", 3, 10, AlarmPriority.High, true, 40, 100, 45));
+
+        config.Profiles.Select(p => (p.Id, p.OverrideQuietHours, p.Visual.ScreenFlash, p.Visual.ShowEmergencyContacts, p.Visual.FlashColor, p.Snooze.DefaultMinutes))
+            .Should().Equal(
+                ("default-urgent-low", true, true, true, "var(--glucose-very-high)", 5),
+                ("default-low", false, false, false, "var(--glucose-low)", 15),
+                ("default-high", false, false, false, "var(--glucose-high)", 30),
+                ("default-urgent-high", true, true, true, "var(--glucose-very-high)", 15));
     }
 
     [Fact]

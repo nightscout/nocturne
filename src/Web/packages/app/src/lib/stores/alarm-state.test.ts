@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   AlarmUrgency,
   type AlarmProfileConfiguration,
@@ -182,5 +190,214 @@ describe("alarm-state", () => {
 
     expect(mocks.read).not.toHaveBeenCalled();
     expect(alarmState.getActiveAlarm()).toBeNull();
+  });
+
+  describe("while the profile is being read", () => {
+    const held = () => {
+      let arrive: (p: AlarmProfileConfiguration) => void = () => {};
+      const read = new Promise<AlarmProfileConfiguration>(
+        (resolve) => (arrive = resolve)
+      );
+      return { read, arrive: (p: AlarmProfileConfiguration) => arrive(p) };
+    };
+
+    it("keeps the previous profile for a new alarm of the same urgency", async () => {
+      mocks.read.mockResolvedValueOnce(profile());
+      await alarmState.trigger(urgentEvent);
+      const second = held();
+      mocks.read.mockReturnValueOnce(second.read);
+
+      const pending = alarmState.trigger(urgentEvent);
+
+      expect(alarmState.getActiveAlarm()?.profile?.id).toBe("night-low");
+      alarmState.dismiss();
+      vi.advanceTimersByTime(7 * 60_000 - 1);
+      expect(alarmState.getIsSnoozed()).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(alarmState.getIsSnoozed()).toBe(false);
+      second.arrive(profile());
+      await pending;
+    });
+
+    it("drops the previous profile for a new alarm of the other urgency", async () => {
+      mocks.read.mockResolvedValueOnce(profile());
+      await alarmState.trigger(urgentEvent);
+      const second = held();
+      mocks.read.mockReturnValueOnce(second.read);
+
+      const pending = alarmState.trigger({ level: "warn", title: "Low" });
+
+      expect(alarmState.getActiveAlarm()?.profile).toBeNull();
+      alarmState.dismiss();
+      vi.advanceTimersByTime(15 * 60_000 - 1);
+      expect(alarmState.getIsSnoozed()).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(alarmState.getIsSnoozed()).toBe(false);
+      second.arrive(profile());
+      await pending;
+    });
+
+    it("ignores the profile of an earlier alarm that is read after a later one", async () => {
+      const first = held();
+      const second = held();
+      mocks.read
+        .mockReturnValueOnce(first.read)
+        .mockReturnValueOnce(second.read);
+      const a = alarmState.trigger(urgentEvent);
+      const b = alarmState.trigger({ level: "warn", title: "Low" });
+
+      second.arrive(
+        profile({ id: "warning", audio: { enabled: true, soundId: "b-sound" } })
+      );
+      await b;
+      first.arrive(
+        profile({ id: "urgent", audio: { enabled: true, soundId: "a-sound" } })
+      );
+      await a;
+
+      expect(alarmState.getActiveAlarm()?.profile?.id).toBe("warning");
+      expect(alarmState.getActiveAlarm()?.event.level).toBe("warn");
+      expect(mocks.play).toHaveBeenCalledTimes(1);
+      expect(mocks.play.mock.calls[0][0]).toBe("b-sound");
+    });
+  });
+
+  it("reads the bridge level as an urgency", () => {
+    expect(alarmState.urgencyOf({ level: "urgent" })).toBe(AlarmUrgency.Urgent);
+    expect(alarmState.urgencyOf({ level: "warn" })).toBe(AlarmUrgency.Warning);
+    expect(alarmState.urgencyOf({ level: "warning" })).toBe(
+      AlarmUrgency.Warning
+    );
+  });
+
+  it("snoozes for the minutes given and silences the alarm", async () => {
+    mocks.read.mockResolvedValue(profile());
+    await alarmState.trigger(urgentEvent);
+
+    alarmState.snooze(10);
+
+    expect(mocks.stop).toHaveBeenCalled();
+    expect(alarmState.getActiveAlarm()).toBeNull();
+    vi.advanceTimersByTime(10 * 60_000 - 1);
+    expect(alarmState.getIsSnoozed()).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(alarmState.getIsSnoozed()).toBe(false);
+  });
+
+  it("holds a snooze until its end even when the timer has not fired", async () => {
+    mocks.read.mockResolvedValue(profile());
+    await alarmState.trigger(urgentEvent);
+    alarmState.snooze(10);
+    mocks.read.mockClear();
+
+    vi.setSystemTime(Date.now() + 10 * 60_000 - 1);
+    await alarmState.trigger(urgentEvent);
+    expect(mocks.read).not.toHaveBeenCalled();
+
+    vi.setSystemTime(Date.now() + 1);
+    await alarmState.trigger(urgentEvent);
+    expect(mocks.read).toHaveBeenCalledTimes(1);
+    expect(alarmState.getIsSnoozed()).toBe(false);
+    expect(alarmState.getActiveAlarm()).not.toBeNull();
+  });
+
+  it("clears the alarm, its sound and any snooze, and drops a profile still being read", async () => {
+    mocks.read.mockResolvedValue(profile());
+    await alarmState.trigger(urgentEvent);
+    alarmState.dismiss();
+    expect(alarmState.getIsSnoozed()).toBe(true);
+    mocks.stop.mockClear();
+
+    alarmState.clear();
+
+    expect(mocks.stop).toHaveBeenCalled();
+    expect(alarmState.getIsSnoozed()).toBe(false);
+    expect(alarmState.getActiveAlarm()).toBeNull();
+
+    let arrive: (p: AlarmProfileConfiguration) => void = () => {};
+    mocks.read.mockReturnValueOnce(
+      new Promise((resolve) => (arrive = resolve))
+    );
+    mocks.play.mockClear();
+    const pending = alarmState.trigger(urgentEvent);
+    alarmState.clear();
+    arrive(profile());
+    await pending;
+    expect(mocks.play).not.toHaveBeenCalled();
+    expect(alarmState.getActiveAlarm()).toBeNull();
+  });
+
+  it("vibrates when the profile asks, and falls back to the generic sound id", async () => {
+    mocks.read.mockResolvedValue(
+      profile({
+        audio: { enabled: true, maxVolume: 40 },
+        vibration: { enabled: true },
+      })
+    );
+
+    await alarmState.trigger(urgentEvent);
+
+    expect(mocks.play).toHaveBeenCalledWith(
+      "alarm-default",
+      expect.objectContaining({ volume: 40, vibrate: true })
+    );
+  });
+
+  describe("screen flash", () => {
+    it("toggles at the profile's interval until the alarm is dismissed", async () => {
+      mocks.read.mockResolvedValue(
+        profile({ visual: { screenFlash: true, flashIntervalMs: 500 } })
+      );
+      await alarmState.trigger(urgentEvent);
+
+      expect(alarmState.getIsFlashing()).toBe(false);
+      vi.advanceTimersByTime(500);
+      expect(alarmState.getIsFlashing()).toBe(true);
+      vi.advanceTimersByTime(500);
+      expect(alarmState.getIsFlashing()).toBe(false);
+      vi.advanceTimersByTime(500);
+      expect(alarmState.getIsFlashing()).toBe(true);
+
+      alarmState.dismiss();
+
+      expect(alarmState.getIsFlashing()).toBe(false);
+      vi.advanceTimersByTime(5000);
+      expect(alarmState.getIsFlashing()).toBe(false);
+    });
+
+    it("toggles every second when the profile gives no interval", async () => {
+      mocks.read.mockResolvedValue(profile({ visual: { screenFlash: true } }));
+      await alarmState.trigger(urgentEvent);
+
+      vi.advanceTimersByTime(999);
+      expect(alarmState.getIsFlashing()).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(alarmState.getIsFlashing()).toBe(true);
+    });
+
+    it("never flashes for a profile without screen flash", async () => {
+      mocks.read.mockResolvedValue(
+        profile({ visual: { screenFlash: false, flashIntervalMs: 500 } })
+      );
+      await alarmState.trigger(urgentEvent);
+
+      vi.advanceTimersByTime(5000);
+
+      expect(alarmState.getIsFlashing()).toBe(false);
+    });
+
+    it("stops flashing when the alarm is cleared", async () => {
+      mocks.read.mockResolvedValue(
+        profile({ visual: { screenFlash: true, flashIntervalMs: 500 } })
+      );
+      await alarmState.trigger(urgentEvent);
+      vi.advanceTimersByTime(500);
+
+      alarmState.clear();
+
+      expect(alarmState.getIsFlashing()).toBe(false);
+      vi.advanceTimersByTime(500);
+      expect(alarmState.getIsFlashing()).toBe(false);
+    });
   });
 });
