@@ -318,7 +318,7 @@ async function dropWakeLock(lock: WakeLockSentinel | null): Promise<void> {
   try {
     await lock.release();
   } catch {
-    // A lock the browser has already released rejects; nothing is left to release.
+    // An alarm must not fail because a wake lock could not be released.
   }
   if (wakeLock === lock) wakeLock = null;
 }

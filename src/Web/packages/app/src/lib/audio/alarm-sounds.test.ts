@@ -83,10 +83,15 @@ describe("asCanonicalCustomSound", () => {
 class FakeAudioContext {
   static oscillators = 0;
   static gains = 0;
-  state = "running";
+  static resumeGate: Promise<void> | undefined;
+  get state() {
+    return FakeAudioContext.resumeGate ? "suspended" : "running";
+  }
   currentTime = 0;
   destination = {};
-  resume = async () => {};
+  resume = async () => {
+    await FakeAudioContext.resumeGate;
+  };
   createGain = () => ({
     made: ++FakeAudioContext.gains,
     gain: { setValueAtTime() {}, linearRampToValueAtTime() {} },
@@ -123,6 +128,7 @@ const CUSTOM = "data:audio/wav;base64,AAAA";
 
 async function loadPlayer() {
   FakeAudio.instances = [];
+  FakeAudioContext.resumeGate = undefined;
   const vibrate = vi.fn((_pattern: VibratePattern) => true);
   const locks: {
     release: ReturnType<typeof vi.fn>;
@@ -231,6 +237,77 @@ describe("playback ownership of the wake lock and vibration", () => {
     const staleLock = p.locks[1];
     expect(staleLock).not.toBe(newerLock);
     expect(staleLock.release).toHaveBeenCalled();
+    expect(newerLock.release).not.toHaveBeenCalled();
+  });
+
+  it("makes no sound for a built-in playback a newer one superseded while its audio was resuming", async () => {
+    const p = await loadPlayer();
+    let resumed!: () => void;
+    FakeAudioContext.resumeGate = new Promise<void>(
+      (resolve) => (resumed = resolve)
+    );
+    const older = p.playAlarmSound("alarm-urgent", { preventSleep: false });
+    await p.flush();
+    FakeAudioContext.resumeGate = undefined;
+    void p.playAlarmSound("alarm-urgent", {
+      preventSleep: false,
+      minDurationSeconds: 60,
+    });
+    await p.flush();
+    const gainsBefore = FakeAudioContext.gains;
+
+    resumed();
+    await older;
+
+    expect(FakeAudioContext.gains).toBe(gainsBefore);
+  });
+
+  it("takes no wake lock and makes no sound for a custom playback a newer one superseded while its sound was loading", async () => {
+    const p = await loadPlayer();
+    const opening: { onerror?: () => void; error?: unknown }[] = [];
+    vi.stubGlobal("indexedDB", {
+      open: () => {
+        const request: { onerror?: () => void; error?: unknown } = {};
+        opening.push(request);
+        return request;
+      },
+    });
+    vi.stubGlobal("localStorage", {
+      getItem: () =>
+        JSON.stringify([
+          { id: "custom-a", name: "A", fileName: "a.wav", dataUrl: CUSTOM },
+        ]),
+    });
+    const older = p.playCustomSound("custom-a");
+    await p.flush();
+    void p.playAlarmSound("alarm-urgent", { minDurationSeconds: 60 });
+    await p.flush();
+    expect(p.locks).toHaveLength(1);
+
+    opening[0].onerror?.();
+    await older;
+
+    expect(p.locks).toHaveLength(1);
+    expect(FakeAudio.instances).toHaveLength(0);
+  });
+
+  it("makes no sound for a custom playback a newer one superseded while its wake lock request was pending", async () => {
+    const p = await loadPlayer();
+    let grant!: () => void;
+    p.gate.request = new Promise<void>((resolve) => (grant = resolve));
+    const older = p.playCustomSound(CUSTOM);
+    await p.flush();
+    p.gate.request = undefined;
+    void p.playAlarmSound("alarm-urgent", { minDurationSeconds: 60 });
+    await p.flush();
+    const newerLock = p.locks[p.locks.length - 1];
+
+    grant();
+    await older;
+
+    expect(FakeAudio.instances).toHaveLength(0);
+    const staleLock = p.locks.find((lock) => lock !== newerLock);
+    expect(staleLock?.release).toHaveBeenCalled();
     expect(newerLock.release).not.toHaveBeenCalled();
   });
 
