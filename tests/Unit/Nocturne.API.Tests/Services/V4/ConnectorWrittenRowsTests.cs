@@ -19,10 +19,10 @@ public class ConnectorWrittenRowsTests
         .ToList();
 
     [Fact]
-    public void Every_connector_data_source_id_ends_with_the_suffix_the_rule_reads()
+    public void The_data_source_the_rule_reads_is_a_registered_connectors()
     {
         Registrations.Should().NotBeEmpty();
-        Registrations.Select(r => r.DataSourceId).Should().OnlyContain(id => id.EndsWith(ConnectorWrittenRows.DataSourceSuffix, StringComparison.Ordinal));
+        Registrations.Select(r => r.DataSourceId).Should().Contain(DataSources.NocturneRemoteConnector);
     }
 
     [Fact]

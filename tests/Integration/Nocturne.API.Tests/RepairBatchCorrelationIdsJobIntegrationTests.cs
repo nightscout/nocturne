@@ -233,26 +233,19 @@ public class RepairBatchCorrelationIdsJobIntegrationTests : ApiIntegrationTestBa
     }
 
     [Theory]
-    [InlineData("tconnectsync-connector", "k_")]
-    [InlineData(null, "tandem_")]
-    public async Task A_connectors_meal_stays_one_meal_with_its_bolus(string? dataSource, string prefix)
+    [InlineData("tandem_", null)]
+    [InlineData("", "nocturne-remote-connector")]
+    public async Task A_connectors_meal_stays_one_meal_with_its_bolus(string prefix, string? dataSource)
     {
         var (key, other) = (NewId(), NewId());
         await StoreAsync(Main, Meal(key, _at, carbs: 30, insulin: 3), Meal(other, _at.AddMinutes(60), carbs: 50, insulin: 5));
-        await ExecuteAsync("UPDATE boluses SET legacy_id = @prefix || 'bolus_' || legacy_id, data_source = @source WHERE legacy_id = @id",
-            ("prefix", prefix), ("source", (object?)dataSource ?? DBNull.Value), ("id", key));
-        await ExecuteAsync("UPDATE carb_intakes SET legacy_id = @prefix || 'carb_' || legacy_id, data_source = @source WHERE legacy_id = @id",
-            ("prefix", prefix), ("source", (object?)dataSource ?? DBNull.Value), ("id", key));
-        await ExecuteAsync("UPDATE bolus_calculations SET legacy_id = @prefix || 'boluscalc_' || legacy_id, data_source = @source WHERE legacy_id = @id",
-            ("prefix", prefix), ("source", (object?)dataSource ?? DBNull.Value), ("id", key));
-        var connectorIds = await QueryAsync(
-            """
-            SELECT legacy_id FROM boluses WHERE legacy_id LIKE '%' || @id
-            UNION ALL SELECT legacy_id FROM carb_intakes WHERE legacy_id LIKE '%' || @id
-            UNION ALL SELECT legacy_id FROM bolus_calculations WHERE legacy_id LIKE '%' || @id
-            """, r => r.GetString(0), ("id", key));
-        connectorIds.Should().HaveCountGreaterThan(1).And.OnlyHaveUniqueItems("the halves of a connector's meal have keys of their own");
-        await ShareOneIdAsync([.. connectorIds]);
+        string Linked(string kind) => prefix.Length > 0 ? $"{prefix}{kind}_{key}" : Guid.NewGuid().ToString();
+        string[] linked = [Linked("bolus"), Linked("carb"), Linked("boluscalc")];
+        foreach (var (table, legacyId) in new[] { ("boluses", linked[0]), ("carb_intakes", linked[1]), ("bolus_calculations", linked[2]) })
+            await ExecuteAsync($"UPDATE {table} SET legacy_id = @new, data_source = @source WHERE legacy_id = @id",
+                ("new", legacyId), ("source", (object?)dataSource ?? DBNull.Value), ("id", key));
+        await ShareOneIdAsync(linked);
+        (await CorrelationsAsync(linked)).Select(r => r.LegacyId).Distinct().Should().HaveCountGreaterThan(1, "the halves of the meal have keys of their own");
         var before = await SnapshotAsync();
 
         var result = await RepairAsync(Main);
@@ -265,17 +258,77 @@ public class RepairBatchCorrelationIdsJobIntegrationTests : ApiIntegrationTestBa
     }
 
     [Fact]
-    public async Task A_batch_with_one_connector_record_is_left_whole()
+    public async Task A_batch_with_one_record_keyed_through_a_connector_is_left_whole()
     {
         var (first, second) = (NewId(), NewId());
         await StoreAsync(Main, Meal(first, _at, carbs: 30, insulin: 3), Meal(second, _at.AddMinutes(60), carbs: 50, insulin: 5));
-        await ExecuteAsync("UPDATE carb_intakes SET data_source = 'dexcom-connector' WHERE legacy_id = @id", ("id", second));
-        await ShareOneIdAsync(first, second);
+        await ExecuteAsync("UPDATE carb_intakes SET legacy_id = 'glooko_' || legacy_id WHERE legacy_id = @id", ("id", second));
+        await ShareOneIdAsync(first, second, "glooko_" + second);
         var before = await SnapshotAsync();
 
         (await RepairAsync(Main)).Batches.Should().Be(0);
 
         (await SnapshotAsync()).Should().Equal(before);
+    }
+
+    [Fact]
+    public async Task A_nightscout_connectors_batches_are_repaired_whatever_their_data_source()
+    {
+        var (reading, secondReading, meal, secondMeal, status, secondStatus) = (NewId(), NewId(), NewId(), NewId(), NewId(), NewId());
+        await WithTenantScopeAsync(async sp =>
+        {
+            await sp.GetRequiredService<IEntryService>().CreateEntriesAsync(
+            [
+                new Entry { Id = reading, Type = "sgv", Sgv = 110, Mills = _at.ToUnixTimeMilliseconds(), Device = "xDrip" },
+                new Entry { Id = secondReading, Type = "sgv", Sgv = 120, Mills = _at.AddMinutes(5).ToUnixTimeMilliseconds(), Device = "xDrip" },
+            ]);
+            return true;
+        });
+        await StoreAsync(Main, Meal(meal, _at, carbs: 30, insulin: 3), Meal(secondMeal, _at.AddMinutes(60), carbs: 50, insulin: 5));
+        await StoreStatusesAsync("nightscout-connector", (status, _at), (secondStatus, _at.AddMinutes(5)));
+        string[][] groups = [[reading, secondReading], [meal, secondMeal], [status, secondStatus]];
+        foreach (var group in groups)
+        {
+            await ShareOneIdAsync(group);
+            foreach (var table in RepairedTables)
+                await ExecuteAsync($"UPDATE {table} SET data_source = 'nightscout-connector' WHERE legacy_id = ANY (@ids)", ("ids", group));
+        }
+
+        var result = await RepairAsync(Main);
+
+        result.Batches.Should().Be(3);
+        foreach (var group in groups)
+            (await CorrelationsAsync(group)).GroupBy(r => r.LegacyId).Select(g => g.Select(r => r.CorrelationId).Distinct().Single())
+                .Distinct().Should().HaveCount(2);
+        (await MealsAsync()).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task The_snapshots_the_nocturne_remote_connector_wrote_under_one_id_are_repaired()
+    {
+        var (first, second) = (NewId(), NewId());
+        await StoreStatusesAsync("nocturne-remote-connector", (first, _at), (second, _at.AddMinutes(5)));
+        await ShareOneIdAsync(first, second);
+
+        (await RepairAsync(Main)).Batches.Should().Be(1);
+
+        (await CorrelationsAsync(first, second)).Select(r => r.CorrelationId).Distinct().Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Repaired_rows_are_stamped_again_so_history_clients_read_them_and_the_others_are_not()
+    {
+        var (first, second, alone) = (NewId(), NewId(), NewId());
+        await StoreAsync(Main, Meal(first, _at, carbs: 30, insulin: 3), Meal(second, _at.AddMinutes(30), carbs: 50, insulin: 5), Meal(alone, _at.AddMinutes(60), carbs: 5, insulin: 1));
+        await ShareOneIdAsync(first, second);
+        var before = await StampsAsync(first, second, alone);
+
+        await RunJobAsync(Main);
+
+        var after = await StampsAsync(first, second, alone);
+        after[first].Should().BeAfter(before[first]);
+        after[second].Should().BeAfter(before[second]);
+        after[alone].Should().Be(before[alone]);
     }
 
     [Fact]
@@ -379,7 +432,10 @@ public class RepairBatchCorrelationIdsJobIntegrationTests : ApiIntegrationTestBa
         TargetHigh = [new() { Time = "00:00", Value = 120 }],
     };
 
-    private async Task StoreStatusesAsync(params (string Id, DateTimeOffset At)[] statuses) =>
+    private Task StoreStatusesAsync(params (string Id, DateTimeOffset At)[] statuses) =>
+        StoreStatusesAsync("nightscout-api-import", statuses);
+
+    private async Task StoreStatusesAsync(string source, params (string Id, DateTimeOffset At)[] statuses) =>
         await WithTenantScopeAsync(async sp =>
         {
             await sp.GetRequiredService<IDeviceStatusService>().CreateDeviceStatusesAsync(
@@ -393,7 +449,7 @@ public class RepairBatchCorrelationIdsJobIntegrationTests : ApiIntegrationTestBa
                     Pump = new PumpStatus { Reservoir = 100 + 10 * i },
                     Uploader = new UploaderStatus { Battery = 90 - 10 * i },
                 })],
-                source: "nightscout-api-import");
+                source: source);
             return true;
         });
 
@@ -449,6 +505,10 @@ public class RepairBatchCorrelationIdsJobIntegrationTests : ApiIntegrationTestBa
                 r => new Row(r.GetString(0), r.GetString(1), r.GetGuid(2)), ("ids", legacyIds)));
         return rows;
     }
+
+    private async Task<Dictionary<string, DateTime>> StampsAsync(params string[] legacyIds) =>
+        (await QueryAsync("SELECT legacy_id, sys_updated_at FROM boluses WHERE legacy_id = ANY (@ids)",
+            r => (r.GetString(0), r.GetDateTime(1)), ("ids", legacyIds))).ToDictionary(r => r.Item1, r => r.Item2);
 
     private async Task<List<Row>> ProfileCorrelationsAsync()
     {

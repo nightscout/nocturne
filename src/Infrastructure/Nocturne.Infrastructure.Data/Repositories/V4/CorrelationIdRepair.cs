@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
@@ -27,8 +28,8 @@ namespace Nocturne.Infrastructure.Data.Repositories.V4;
 /// <see cref="DefaultRowsPerRead"/> rows a statement. A first walk finds the shared ids and a second collects their
 /// rows, so no statement reads a tenant's history at once. Each repair covers whole batches, in one
 /// transaction, and updates rows by primary key: the rows of a batch in different tables get the same new id
-/// or none do. Memory is about 40 bytes for each distinct correlation id of the tenant, and the rows of the
-/// shared ones.
+/// or none do. Memory is about 44 bytes for each distinct correlation id of the tenant, and about 56 bytes
+/// plus a shared legacy id string for each row of a damaged batch.
 /// </para>
 /// </remarks>
 public sealed class CorrelationIdRepair : ICorrelationIdRepair
@@ -85,22 +86,26 @@ public sealed class CorrelationIdRepair : ICorrelationIdRepair
             return new CorrelationIdRepairResult(0, 0, 0, 0, 0, 0);
 
         List<StoredRow> rows = [];
+        Dictionary<string, string> legacyIds = [];
         for (var i = 0; i < tables.Length; i++)
         {
             var index = i;
-            await ReadAsync(tables[i], index < Snapshots.Length ? "\"timestamp\"" : "sys_updated_at", row =>
+            await ReadAsync(tables[i], index < Snapshots.Length, row =>
             {
-                if (batches.Contains(row.CorrelationId))
-                    rows.Add(new StoredRow(index, row.Id, row.CorrelationId, row.LegacyId, row.Timestamp));
+                if (!batches.Contains(row.CorrelationId))
+                    return;
+                ref var shared = ref CollectionsMarshal.GetValueRefOrAddDefault(legacyIds, row.LegacyId, out _);
+                shared ??= row.LegacyId;
+                rows.Add(new StoredRow(index, row.Id, row.CorrelationId, shared, row.Timestamp));
             }, ct);
         }
 
-        var sensorStates = await ReadSensorStatesAsync(batches, ct);
+        rows.Sort((a, b) => a.CorrelationId.CompareTo(b.CorrelationId));
         var total = new CorrelationIdRepairResult(0, 0, 0, 0, 0, 0);
         foreach (var page in PagesOf(rows))
         {
             await using var db = await contexts.CreateAsync(ct);
-            total += await db.ExecuteInTransactionAsync(token => RepairPageAsync(db, tables, page, sensorStates, token), ct: ct);
+            total += await db.ExecuteInTransactionAsync(token => RepairPageAsync(db, tables, page, token), ct: ct);
         }
 
         return total;
@@ -109,51 +114,54 @@ public sealed class CorrelationIdRepair : ICorrelationIdRepair
     private async Task<HashSet<Guid>> FindBatchesAsync(string[] tables, CancellationToken ct)
     {
         var seen = new Dictionary<Guid, Seen>();
-        foreach (var table in tables)
-            await ReadAsync(table, "sys_updated_at", row => Note(seen, row), ct);
+        for (var i = 0; i < tables.Length; i++)
+            await ReadAsync(tables[i], i < Snapshots.Length, row => Note(seen, row), ct);
         return [.. seen.Where(s => s.Value.IsBatchDamage).Select(s => s.Key)];
     }
 
     private static void Note(Dictionary<Guid, Seen> seen, PageRow row)
     {
         var hash = HashOf(row.LegacyId);
-        ref var entry = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(seen, row.CorrelationId, out var exists);
+        ref var entry = ref CollectionsMarshal.GetValueRefOrAddDefault(seen, row.CorrelationId, out var exists);
         entry = exists ? entry.With(hash, row.Connector) : new Seen(hash, row.Connector, false);
     }
 
     private static ulong HashOf(string legacyId) =>
         BinaryPrimitives.ReadUInt64LittleEndian(SHA1.HashData(Encoding.UTF8.GetBytes(legacyId)));
 
-    /// <summary>Whole batches, in the order read, until a page holds <see cref="DefaultRowsPerRepair"/> rows; a batch larger than that is a page of its own.</summary>
+    /// <summary>
+    /// Whole batches of <paramref name="rows"/>, which are sorted by correlation id, until a page holds
+    /// <see cref="DefaultRowsPerRepair"/> rows; a batch larger than that is a page of its own.
+    /// </summary>
     private IEnumerable<List<StoredRow>> PagesOf(List<StoredRow> rows)
     {
-        var page = new List<StoredRow>();
-        foreach (var batch in rows.GroupBy(r => r.CorrelationId))
+        var start = 0;
+        for (var end = 1; end <= rows.Count; end++)
         {
-            page.AddRange(batch);
-            if (page.Count < rowsPerRepair)
+            if (end < rows.Count && rows[end].CorrelationId == rows[end - 1].CorrelationId)
                 continue;
-            yield return page;
-            page = [];
+            if (end - start < rowsPerRepair && end < rows.Count)
+                continue;
+            yield return rows.GetRange(start, end - start);
+            start = end;
         }
-
-        if (page.Count > 0)
-            yield return page;
     }
 
     /// <summary>
-    /// Reads every row of <paramref name="table"/> with both keys, a page at a time. <paramref name="timestamp"/>
-    /// is the column read as the row's time: only a snapshot's owns an extras row, and the other tables name theirs apart.
+    /// Reads every row of <paramref name="table"/> with both keys, a page at a time. The row's time is its
+    /// <c>timestamp</c> for a <paramref name="snapshot"/> table, whose rows own an extras row, and the stamp for the
+    /// others, which name theirs apart.
     /// </summary>
-    private async Task ReadAsync(string table, string timestamp, Action<PageRow> each, CancellationToken ct)
+    private async Task ReadAsync(string table, bool snapshot, Action<PageRow> each, CancellationToken ct)
     {
+        var timestamp = snapshot ? "\"timestamp\"" : "sys_updated_at";
         var after = (At: DateTime.MinValue.ToUniversalTime(), Id: Guid.Empty);
         while (true)
         {
             await using var db = await contexts.CreateAsync(ct);
             var sql = $$"""
                 SELECT id AS "Id", sys_updated_at AS "StampedAt", correlation_id AS "CorrelationId", legacy_id AS "LegacyId",
-                       {{timestamp}} AS "Timestamp", {{ConnectorWrittenRows.SqlPredicate()}} AS "Connector"
+                       {{timestamp}} AS "Timestamp", {{ConnectorWrittenRows.SqlPredicate(snapshot)}} AS "Connector"
                 FROM {{table}}
                 WHERE tenant_id = {0} AND correlation_id IS NOT NULL AND legacy_id IS NOT NULL
                   AND (sys_updated_at, id) > ({1}, {2})
@@ -169,18 +177,8 @@ public sealed class CorrelationIdRepair : ICorrelationIdRepair
         }
     }
 
-    private async Task<List<TimedRow>> ReadSensorStatesAsync(HashSet<Guid> batches, CancellationToken ct)
-    {
-        await using var db = await contexts.CreateAsync(ct);
-        var sql = $$"""
-            SELECT id AS "Id", correlation_id AS "CorrelationId", "timestamp" AS "Timestamp"
-            FROM {{SensorStateTable}} WHERE tenant_id = {0} AND correlation_id IS NOT NULL
-            """;
-        return [.. (await db.Database.SqlQueryRaw<TimedRow>(sql, db.TenantId).ToListAsync(ct)).Where(r => batches.Contains(r.CorrelationId))];
-    }
-
     private static async Task<CorrelationIdRepairResult> RepairPageAsync(
-        NocturneDbContext db, string[] tables, List<StoredRow> page, List<TimedRow> sensorStates, CancellationToken ct)
+        NocturneDbContext db, string[] tables, List<StoredRow> page, CancellationToken ct)
     {
         var tenantId = db.TenantId;
         Guid[] olds = [.. page.Select(r => r.CorrelationId).Distinct()];
@@ -191,6 +189,11 @@ public sealed class CorrelationIdRepair : ICorrelationIdRepair
             FROM {{ExtrasTable}} WHERE tenant_id = {0} AND correlation_id = ANY({1})
             """;
         var extras = await db.Database.SqlQueryRaw<TimedRow>(extrasSql, tenantId, olds).ToListAsync(ct);
+        var sensorStatesSql = $$"""
+            SELECT id AS "Id", correlation_id AS "CorrelationId", "timestamp" AS "Timestamp"
+            FROM {{SensorStateTable}} WHERE tenant_id = {0} AND correlation_id = ANY({1})
+            """;
+        var sensorStates = await db.Database.SqlQueryRaw<TimedRow>(sensorStatesSql, tenantId, olds).ToListAsync(ct);
 
         var minted = page.Select(r => (r.CorrelationId, r.LegacyId)).Distinct().ToDictionary(p => p, _ => Guid.CreateVersion7());
         for (var i = 0; i < tables.Length; i++)
@@ -239,7 +242,7 @@ public sealed class CorrelationIdRepair : ICorrelationIdRepair
         NocturneDbContext db, string table, Guid tenantId, Guid[] ids, Guid[] olds, Guid[] news, CancellationToken ct)
     {
         var sql = $$"""
-            UPDATE {{table}} x SET correlation_id = m.new_id
+            UPDATE {{table}} x SET correlation_id = m.new_id, sys_updated_at = now()
             FROM unnest({1}::uuid[], {2}::uuid[], {3}::uuid[]) AS m(id, old_id, new_id)
             WHERE x.tenant_id = {0} AND x.id = m.id AND x.correlation_id = m.old_id
             """;
@@ -259,7 +262,7 @@ public sealed class CorrelationIdRepair : ICorrelationIdRepair
 
     private sealed record PageRow(Guid Id, DateTime StampedAt, Guid CorrelationId, string LegacyId, DateTime Timestamp, bool Connector);
 
-    private sealed record StoredRow(int Table, Guid Id, Guid CorrelationId, string LegacyId, DateTime Timestamp);
+    private readonly record struct StoredRow(int Table, Guid Id, Guid CorrelationId, string LegacyId, DateTime Timestamp);
 
     private sealed record TimedRow(Guid Id, Guid CorrelationId, DateTime Timestamp);
 }

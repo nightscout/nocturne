@@ -1,31 +1,40 @@
 namespace Nocturne.Core.Constants;
 
 /// <summary>
-/// How a stored record tells that a connector wrote it: a data source ending in
-/// <see cref="DataSourceSuffix"/>, or a legacy id that starts with the prefix the connector builds its keys from
-/// (its declared <c>LegacyIdPrefix</c>, which is its data source id when none is declared).
+/// How a stored record tells that it is linked to its correlation id on purpose by the connector that wrote it,
+/// and so is no batch damage: its legacy id starts with a prefix built through <c>ConnectorLegacyIds</c>
+/// (Glooko, MyLife, Tandem and Tidepool pair a meal's halves that way), or the Nocturne Remote connector
+/// wrote it through its V4 crawl, which keeps the remote's correlation id and each row's id as its legacy id.
 /// </summary>
 /// <remarks>
-/// A connector stores the halves of one meal under one correlation id and different legacy ids, so records
-/// of one correlation id with different legacy ids are linked on purpose when a connector wrote any of them.
+/// A data source ending in <c>-connector</c> is no sign: the Nightscout connector, and the Nocturne Remote
+/// connector's device statuses, feed the legacy batch decomposers under such a source and keep Mongo ids as
+/// legacy ids, so their batch-wide ids are damage. The Nocturne Remote data source counts only outside the
+/// snapshot tables, which come from its legacy batch path.
 /// </remarks>
 public static class ConnectorWrittenRows
 {
-    /// <summary>What every connector data source id ends with.</summary>
-    public const string DataSourceSuffix = "-connector";
-
     /// <summary>
     /// The legacy id prefixes connectors declare, which differ from their data source ids. A connector that
-    /// declares none keys its records by its data source id, which ends in <see cref="DataSourceSuffix"/>.
+    /// declares none keys its records by its data source id, which ends in <c>-connector</c>.
     /// </summary>
     public static readonly IReadOnlyList<string> DeclaredLegacyIdPrefixes =
         ["carelink", "dexcom", "eversense", "libre", "glooko", "mylife", "tandem", "tidepool", "twiist"];
 
+    /// <summary>The SQL condition, over a legacy id column, that holds for a key built through <c>ConnectorLegacyIds</c>.</summary>
+    public static string SqlKeyPrefixPredicate(string legacyIdColumn = "legacy_id") =>
+        $"coalesce({legacyIdColumn} ~ '^([a-z0-9-]+-connector|{string.Join('|', DeclaredLegacyIdPrefixes)})_', false)";
+
+    /// <summary>The SQL condition, over a data source column, that holds for a row of the Nocturne Remote connector's V4 crawl.</summary>
+    public static string SqlRemoteDataSourcePredicate(string dataSourceColumn = "data_source") =>
+        $"coalesce({dataSourceColumn} = '{DataSources.NocturneRemoteConnector}', false)";
+
     /// <summary>
-    /// The SQL condition, over a table's data source and legacy id columns, that holds for a record a connector
-    /// wrote. Both columns are plain snake_case identifiers.
+    /// The SQL condition that holds for a row linked on purpose. <paramref name="snapshotTable"/> is true for
+    /// the device status snapshot tables, where only the key prefix counts.
     /// </summary>
-    public static string SqlPredicate(string dataSourceColumn = "data_source", string legacyIdColumn = "legacy_id") =>
-        $"(coalesce({dataSourceColumn} LIKE '%{DataSourceSuffix}', false) "
-        + $"OR coalesce({legacyIdColumn} ~ '^([a-z0-9-]+{DataSourceSuffix}|{string.Join('|', DeclaredLegacyIdPrefixes)})_', false))";
+    public static string SqlPredicate(bool snapshotTable, string dataSourceColumn = "data_source", string legacyIdColumn = "legacy_id") =>
+        snapshotTable
+            ? SqlKeyPrefixPredicate(legacyIdColumn)
+            : $"({SqlKeyPrefixPredicate(legacyIdColumn)} OR {SqlRemoteDataSourcePredicate(dataSourceColumn)})";
 }
