@@ -143,6 +143,41 @@ describe("alarm-state", () => {
     expect(alarmState.getIsSnoozed()).toBe(true);
   });
 
+  it("keeps the playing profile when the re-read of a continuing alarm does not answer", async () => {
+    mocks.read.mockResolvedValueOnce(profile());
+    await alarmState.trigger(urgentEvent);
+    mocks.play.mockClear();
+    mocks.read.mockReturnValue(new Promise(() => {}));
+
+    const pending = alarmState.trigger(urgentEvent);
+    await vi.advanceTimersByTimeAsync(5000);
+    await pending;
+
+    expect(alarmState.getActiveAlarm()?.profile?.id).toBe("night-low");
+    expect(mocks.play).not.toHaveBeenCalled();
+  });
+
+  it("keeps the playing profile when the re-read of a continuing alarm fails", async () => {
+    mocks.read.mockResolvedValueOnce(profile());
+    await alarmState.trigger(urgentEvent);
+    mocks.play.mockClear();
+    mocks.read.mockRejectedValue(new Error("offline"));
+
+    await alarmState.trigger(urgentEvent);
+
+    expect(alarmState.getActiveAlarm()?.profile?.id).toBe("night-low");
+    expect(mocks.play).not.toHaveBeenCalled();
+  });
+
+  it("does not throw when the sound cannot be played", async () => {
+    mocks.read.mockResolvedValue(profile());
+    mocks.play.mockRejectedValue(new Error("audio context"));
+
+    await expect(alarmState.trigger(urgentEvent)).resolves.toBeUndefined();
+
+    expect(console.error).toHaveBeenCalled();
+  });
+
   it("ignores an answer that arrives after the deadline", async () => {
     let arrive: (p: AlarmProfileConfiguration) => void = () => {};
     mocks.read.mockReturnValue(new Promise((resolve) => (arrive = resolve)));
@@ -386,6 +421,17 @@ describe("alarm-state", () => {
       expect(alarmState.getIsFlashing()).toBe(false);
       vi.advanceTimersByTime(5000);
       expect(alarmState.getIsFlashing()).toBe(false);
+    });
+
+    it("starts while the sound is still playing", async () => {
+      mocks.play.mockReturnValue(new Promise(() => {}));
+      mocks.read.mockResolvedValue(
+        profile({ visual: { screenFlash: true, flashIntervalMs: 500 } })
+      );
+      await alarmState.trigger(urgentEvent);
+
+      vi.advanceTimersByTime(500);
+      expect(alarmState.getIsFlashing()).toBe(true);
     });
 
     it("toggles every second when the profile gives no interval", async () => {

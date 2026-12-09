@@ -99,25 +99,29 @@ export async function trigger(event: AlarmEvent) {
   };
 
   let profile: AlarmProfileConfiguration | null = null;
+  let read = true;
   try {
     profile = await readProfile(urgency);
   } catch (error) {
-    console.error(
-      "The alarm profile could not be read; playing the generic alarm sound",
-      error
-    );
+    read = false;
+    console.error("The alarm profile could not be read", error);
   }
   if (sequence !== triggerSequence || !activeAlarm) return;
+
+  if (!read && activeAlarm.profile) {
+    activeAlarm = { ...activeAlarm, event };
+    return;
+  }
 
   activeAlarm = { event, profile, triggeredAt: activeAlarm.triggeredAt };
 
   if (!profile) {
-    playAlarmSound(FAILED_READ_SOUND_ID, { volume: FAILED_READ_VOLUME });
+    void playSound(FAILED_READ_SOUND_ID, { volume: FAILED_READ_VOLUME });
     return;
   }
 
   if (profile.audio?.enabled) {
-    playAlarmSound(profile.audio.soundId ?? FAILED_READ_SOUND_ID, {
+    void playSound(profile.audio.soundId ?? FAILED_READ_SOUND_ID, {
       volume: profile.audio.maxVolume,
       ascending: profile.audio.ascendingVolume,
       startVolume: profile.audio.startVolume,
@@ -127,6 +131,18 @@ export async function trigger(event: AlarmEvent) {
   }
 
   startFlashing(profile);
+}
+
+/** Resolves only when the sound has played every loop, so a caller does not wait on it. */
+async function playSound(
+  soundId: string,
+  options: Parameters<typeof playAlarmSound>[1]
+) {
+  try {
+    await playAlarmSound(soundId, options);
+  } catch (error) {
+    console.error("The alarm sound could not be played", error);
+  }
 }
 
 /**
