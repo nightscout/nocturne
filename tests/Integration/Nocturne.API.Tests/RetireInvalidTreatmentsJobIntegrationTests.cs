@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Services.Jobs;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -269,7 +270,7 @@ public class RetireInvalidTreatmentsJobIntegrationTests : ApiIntegrationTestBase
     /// <summary>The job as the scheduler runs it: in a scope opened for the tenant, reading as no one.</summary>
     private async Task RunJobAsync(TenantContext tenant)
     {
-        await using var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}");
+        await using var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(JobName));
         var job = scope.ServiceProvider.GetServices<IScheduledJob>().Single(j => j.Name == JobName);
         (await job.RunAsync(new JobRun(tenant, null, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), default))
             .Should().Be(JobOutcome.Done);

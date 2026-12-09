@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -20,7 +21,9 @@ namespace Nocturne.API.Services.Alerts;
 /// (<see cref="AcknowledgeExcursionAsync"/>), which decides between acknowledging for everyone
 /// and muting for the caller. Acknowledgement halts escalation but does not close the
 /// excursion; hysteresis still runs. The engine decides each acknowledgement
-/// (<see cref="ExcursionLifecycle"/>); a mute and the instances' status stay with the host.
+/// (<see cref="ExcursionLifecycle"/>); a mute and the instances' status stay with the host. A committed
+/// acknowledgement is announced (<see cref="IRecordChangePublisher"/>) as <see cref="AlertExcursion"/>,
+/// naming no record; a mute is not, since no alert fact reads it.
 /// </summary>
 /// <seealso cref="IAlertAcknowledgementService"/>
 /// <seealso cref="ISignalRBroadcastService"/>
@@ -31,7 +34,8 @@ internal sealed class AlertAcknowledgementService(
     IEngineAlarmRelay alarmRelay,
     ExcursionLifecycle lifecycle,
     ILogger<AlertAcknowledgementService> logger,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    IRecordChangePublisher? changes = null)
     : IAlertAcknowledgementService
 {
     /// <summary>
@@ -120,6 +124,7 @@ internal sealed class AlertAcknowledgementService(
 
         if (newlyAcknowledged.Count > 0)
         {
+            await changes.PublishWrittenAsync([typeof(AlertExcursion)]);
             await broadcastService.BroadcastAlertAcknowledgedAsync(new AlertAcknowledgedEvent
             {
                 TenantId = tenantId,
@@ -195,6 +200,8 @@ internal sealed class AlertAcknowledgementService(
             logger.LogDebug(ex, "Excursion {ExcursionId} was acknowledged by a concurrent request", excursionId);
             return AlertAcknowledgementOutcome.Acknowledged;
         }
+
+        await changes.PublishWrittenAsync([typeof(AlertExcursion)]);
 
         await alarmRelay.ClearIfQuietAsync([excursionId], ct);
 

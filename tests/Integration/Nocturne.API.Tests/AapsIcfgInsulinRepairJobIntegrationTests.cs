@@ -5,7 +5,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Caching;
+using Nocturne.API.Services.Jobs;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
@@ -13,6 +15,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 using Npgsql;
 using Xunit;
 using Xunit.Abstractions;
@@ -143,7 +146,7 @@ public class AapsIcfgInsulinRepairJobIntegrationTests : ApiIntegrationTestBase
         JobOutcome outcome;
         do
         {
-            await using var scope = TenantJobScope.Open(Fixture.Services, Main, $"job:{JobName}");
+            await using var scope = TenantJobScope.Open(Fixture.Services, Main, JobScheduler.AuditEndpointOf(JobName));
             outcome = await job.RunAsync(new JobRun(Main, cursor, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), default);
             cursor = (outcome as JobOutcome.Resumed)?.Cursor;
         }
@@ -174,27 +177,26 @@ public class AapsIcfgInsulinRepairJobIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task A_run_that_repairs_rows_clears_the_caches_that_serve_them_and_one_that_repairs_none_does_not()
+    public async Task A_run_that_repairs_rows_announces_them_and_clears_the_statistics_and_one_that_repairs_none_does_not()
     {
-        var invalidation = new Mock<ILegacyReadCacheInvalidation>();
+        var changes = new RecordingRecordChanges();
         var cache = new Mock<ITenantCache>();
         var (bolus, aaps) = (NewId(), NewId());
         await StoreAsync(Main, Bolus(bolus, "AAPS", "Fiasp-" + bolus), ProfileSwitch(aaps, _at, "openaps://AndroidAPS"));
         await InventCurveAsync(bolus);
         await InventActivationCurveAsync(aaps);
 
-        await RunJobAsync(Main, services: new OverridingServices.Builder().With(invalidation.Object).With(cache.Object));
+        await RunJobAsync(Main, services: new OverridingServices.Builder().With<IRecordChangePublisher>(changes).With(cache.Object));
 
-        invalidation.Verify(
-            i => i.WrittenAsync(It.Is<IReadOnlyCollection<Type>>(t => t.Contains(typeof(V4Models.Bolus)) && t.Contains(typeof(V4Models.ProfileActivation)))),
-            Times.Once);
+        changes.Batches.Should().ContainSingle().Which.Changes.Select(c => c.RecordType)
+            .Should().BeEquivalentTo([typeof(V4Models.Bolus), typeof(V4Models.ProfileActivation)]);
         cache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Statistics, It.IsAny<CancellationToken>()), Times.Once);
 
-        invalidation.Invocations.Clear();
+        changes.Clear();
         cache.Invocations.Clear();
-        await RunJobAsync(Main, services: new OverridingServices.Builder().With(invalidation.Object).With(cache.Object));
+        await RunJobAsync(Main, services: new OverridingServices.Builder().With<IRecordChangePublisher>(changes).With(cache.Object));
 
-        invalidation.Invocations.Should().BeEmpty();
+        changes.Batches.Should().BeEmpty();
         cache.Invocations.Should().BeEmpty();
     }
 
@@ -271,7 +273,7 @@ public class AapsIcfgInsulinRepairJobIntegrationTests : ApiIntegrationTestBase
 
     private async Task RunJobAsync(TenantContext tenant, JobCursor? cursor = null, OverridingServices.Builder? services = null)
     {
-        await using var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}");
+        await using var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(JobName));
         var job = scope.ServiceProvider.GetServices<IScheduledJob>().Single(j => j.Name == JobName);
         var provider = services?.On(scope.ServiceProvider) ?? scope.ServiceProvider;
         (await job.RunAsync(new JobRun(tenant, cursor, 0, provider, DateTimeOffset.UtcNow), default))

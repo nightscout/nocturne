@@ -1286,9 +1286,16 @@ reading (§4), so a backfilled earlier reading can change that rate and leave th
 when the backfill's evaluation is lost, a `rate_of_change` or `trend` rule over the derived rate
 waits for the next reading. A wall-clock rule is evaluated by the sweep as §5.1 and §5.3 say.
 
-Some writes do not announce, and their facts' rules are evaluated only by the next reading and,
-when wall-clock, by the sweep: state spans, trackers, sleep sessions, alert instances and Do
-Not Disturb are written by stores outside the V4 repositories.
+State spans, trackers, sleep sessions and Do Not Disturb windows are written by stores outside
+the V4 repositories, and each of their writes announces its record type once it has committed: a
+write, delete, purge or retire on its own context after its save, and one run on a caller's unit
+once the unit's owner commits. An alert excursion an evaluation opens or closes announces too, and
+evaluates nothing: the record-change subscriber hands no write made in the scope of an evaluation or
+of the sweep to the scheduler, so the engine never evaluates its own writes. A person's
+acknowledgement announces its excursion and evaluates the rules that read `active_alerts`. The
+engine's other alert writes announce nothing: a notice excursion, an owed close and a test fire. So
+beside an acknowledgement, a rule that reads `active_alerts` is evaluated by the next reading and,
+when wall-clock, by the sweep.
 
 ### 5.3 Next change
 
@@ -1358,8 +1365,8 @@ does not report it.
 
 The backend's sweep waits for it only for a wall-clock rule every fact of which (§5.2) has an
 announcing write for every write that moves it and does not move with the clock: `glucose`,
-`aps`, `uploader`, `transmitter`, `sensor_state`, `aps_determination` and `device_ages`
-(`ContextFactWrites.SweepMayWaitFor`). `aps_determination` moves with an APS snapshot write, which
+`aps`, `uploader`, `transmitter`, `sensor_state`, `aps_determination`, `device_ages` and
+`glucose_series` (`ContextFactWrites.SweepMayWaitFor`). `aps_determination` moves with an APS snapshot write, which
 announces itself; it goes stale at an instant the engine reports as a next change, so it does not
 move with the clock. `device_ages` moves with a device event written, deleted or restored, and with
 deduplication changing which copy of a site change or sensor start reads show, each of which
@@ -1387,8 +1394,10 @@ Every other wall-clock rule keeps the 30 s cadence:
   `latest_glucose` reads only `glucose` and `sensor_state` for it. A target rule that is not
   wall-clock is, like a `glucose_bucket` rule, evaluated at the next reading after a boundary
   (§5.1).
-- `state_spans`, `trackers`, `sleep`, `active_alerts` and `do_not_disturb` have writes that do not
-  announce (§5.2).
+- `state_spans`, `trackers`, `sleep` and `do_not_disturb` announce every write (§5.2) and move with
+  the clock: a span, a run, a session or a window ends, and one recorded ahead starts, at an instant
+  the context does not carry, so the engine reports no next change for it.
+- `active_alerts` has writes that do not announce, and the ones that do evaluate nothing (§5.2).
 
 A held evaluation (§6.4) records its next change like any other: the value is read from the
 state the evaluation left, which is the state it found with its hold's start, and it is keyed by

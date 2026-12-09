@@ -46,6 +46,9 @@ public sealed class JobScheduler : BackgroundService
 
     private const int MaxErrorLength = 2000;
 
+    /// <summary>The audit endpoint a run of the job named <paramref name="jobName"/> writes as.</summary>
+    internal static string AuditEndpointOf(string jobName) => $"job:{jobName}";
+
     private readonly Dictionary<string, IScheduledJob> _jobs;
     private readonly IJobLedger _ledger;
     private readonly IServiceProvider _root;
@@ -237,7 +240,7 @@ public sealed class JobScheduler : BackgroundService
             Exception? thrown = null;
             try
             {
-                await using var scope = TenantJobScope.Open(_root, lease.Tenant, $"job:{job.Name}");
+                await using var scope = TenantJobScope.Open(_root, lease.Tenant, AuditEndpointOf(job.Name));
                 result = await job.RunAsync(
                     new JobRun(lease.Tenant, lease.Cursor, lease.Attempts, scope.ServiceProvider, startedAt),
                     running.Token);

@@ -2,8 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Caching;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Jobs;
-using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
@@ -168,7 +168,7 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
         if (total.Linked + total.Cleared + total.ClearedActivations == 0)
             return;
 
-        await run.Services.GetRequiredService<ILegacyReadCacheInvalidation>().WrittenAsync([typeof(Bolus), typeof(ProfileActivation)]);
+        await run.Services.GetRequiredService<IRecordChangePublisher>().PublishWrittenAsync([typeof(Bolus), typeof(ProfileActivation)]);
         await run.Services.GetRequiredService<ITenantCache>().RemoveFamilyAsync(TenantCacheFamily.Statistics, ct);
         logger.LogInformation(
             "Linked {Linked} AAPS bolus(es) to a patient insulin and left {Unmatched} unlinked, cleared the invented curve of {Cleared} bolus(es) and {Activations} profile switch(es) for tenant {TenantId}",

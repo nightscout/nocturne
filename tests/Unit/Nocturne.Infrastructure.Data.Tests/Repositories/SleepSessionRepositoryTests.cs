@@ -5,6 +5,7 @@ using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
@@ -18,13 +19,15 @@ public class SleepSessionRepositoryTests : IDisposable
 
     private readonly NocturneDbContext _context;
     private readonly SleepSessionRepository _repository;
+    private readonly ReadAtPublishRecordChanges<int> _changes;
 
     public SleepSessionRepositoryTests()
     {
         var dbName = $"sleep_session_tests_{Guid.NewGuid()}";
         _context = TestDbContextFactory.CreateInMemoryContext(dbName);
         _context.TenantId = TenantA;
-        _repository = new SleepSessionRepository(new TestNocturneDbContextFactory(_context));
+        _changes = new ReadAtPublishRecordChanges<int>(() => _repository.CountSessionsAsync());
+        _repository = new SleepSessionRepository(new TestNocturneDbContextFactory(_context), changes: _changes);
     }
 
     public void Dispose()
@@ -371,6 +374,7 @@ public class SleepSessionRepositoryTests : IDisposable
 
         var count = await _repository.CountSessionsAsync();
         count.Should().Be(1);
+        AnnouncedSessionCounts.Should().Equal([1], "the session is saved before it is announced");
     }
 
     [Fact]
@@ -616,6 +620,7 @@ public class SleepSessionRepositoryTests : IDisposable
 
         var result = await _repository.UpdateSessionAsync(entity.Id, updated);
 
+        AnnouncedSessionCounts.Should().Equal(1);
         result.Should().NotBeNull();
         result!.Id.Should().Be(entity.Id.ToString());
         result.SleepScore.Should().Be(90);
@@ -642,6 +647,7 @@ public class SleepSessionRepositoryTests : IDisposable
         var result = await _repository.UpdateSessionAsync(Guid.CreateVersion7(), session);
 
         result.Should().BeNull();
+        AnnouncedSessionCounts.Should().BeEmpty();
     }
 
     // --- DeleteSessionAsync ---
@@ -652,6 +658,7 @@ public class SleepSessionRepositoryTests : IDisposable
         var result = await _repository.DeleteSessionAsync(Guid.CreateVersion7());
 
         result.Should().BeFalse();
+        AnnouncedSessionCounts.Should().BeEmpty();
     }
 
     [Fact]
@@ -680,6 +687,7 @@ public class SleepSessionRepositoryTests : IDisposable
         var result = await _repository.DeleteSessionAsync(entity.Id);
 
         result.Should().BeTrue();
+        AnnouncedSessionCounts.Should().Equal([0], "the delete is saved before it is announced");
 
         var count = await _repository.CountSessionsAsync();
         count.Should().Be(0);
@@ -732,6 +740,8 @@ public class SleepSessionRepositoryTests : IDisposable
             .Which.DeletedAt.Should().BeNull();
     }
 
+    private IReadOnlyList<int> AnnouncedSessionCounts => _changes.ReadsAtEachPublishOf(typeof(SleepSession));
+
     private string SleepSessionsTable => _context.Model.FindEntityType(typeof(SleepSessionEntity))!.GetTableName()!;
 
     private async Task BlockAsync(string table, string kind, string key, SleepSource source = SleepSource.Fitbit)
@@ -758,6 +768,7 @@ public class SleepSessionRepositoryTests : IDisposable
 
         await upsert.Should().ThrowAsync<RecreationBlockedException>();
         (await _repository.CountSessionsAsync()).Should().Be(0);
+        AnnouncedSessionCounts.Should().BeEmpty();
     }
 
     [Fact]
