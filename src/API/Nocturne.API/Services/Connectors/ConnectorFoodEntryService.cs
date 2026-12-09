@@ -6,9 +6,8 @@ using Nocturne.Infrastructure.Data;
 namespace Nocturne.API.Services.Connectors;
 
 /// <summary>
-/// Imports food entries sourced from connectors (e.g. MyFitnessPal) and deduplicates them against
-/// the existing food catalogue via <see cref="IMealMatchingService"/>. New food entries are created
-/// for unmatched items; matched items are linked to the canonical food record.
+/// Stores food entries sourced from connectors (e.g. MyFitnessPal), raises meal match suggestions for
+/// them through <see cref="IMealMatchingService"/>, and deletes the entries the source no longer has, withdrawing their suggestions.
 /// </summary>
 /// <seealso cref="IConnectorFoodEntryService"/>
 public class ConnectorFoodEntryService : IConnectorFoodEntryService
@@ -60,7 +59,7 @@ public class ConnectorFoodEntryService : IConnectorFoodEntryService
             catch (Exception ex) when (StoreFailure.Is(ex))
             {
                 _logger.LogError(ex, "Failed to process food entries for meal matching");
-                // The entries are already stored, so a matching failure does not fail the import.
+                // The entries are already stored, so a store failure in matching does not fail the import.
             }
         }
 

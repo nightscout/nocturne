@@ -195,8 +195,6 @@ public class MealMatchingServiceTests
             .Setup(r => r.GetByIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ids.Select(Entry).ToList());
 
-        // Before this was guarded, one failed notification abandoned the rest of the batch, so
-        // matching silently stopped partway through.
         FailNotificationFor(ids[0], Mock.Of<DbException>());
 
         await NewService().ProcessNewFoodEntriesAsync(UserId, ids);
