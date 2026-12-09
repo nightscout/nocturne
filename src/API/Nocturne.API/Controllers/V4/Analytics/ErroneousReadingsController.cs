@@ -29,10 +29,15 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 [Produces("application/json")]
 [RequireScope(Scope.GlucoseRead, Scope.TreatmentsRead)]
 public class ErroneousReadingsController(
-    IErroneousReadingsService erroneousReadings, IDataExclusionService dataExclusions) : ControllerBase
+    IErroneousReadingsService erroneousReadings, IDataExclusionService dataExclusions, TimeProvider time) : ControllerBase
 {
     private const string MarkSource = "erroneous-readings";
-    private const string EmptyPeriod = "The end of the period must be after its start.";
+
+    /// <summary>
+    /// How far past now a mark may end, for a browser clock a little ahead. Readings that arrive later inside a mark
+    /// would be left out of statistics without anyone having seen them.
+    /// </summary>
+    private static readonly TimeSpan ClockSkew = TimeSpan.FromMinutes(5);
 
     /// <summary>
     /// List the sensor-error episodes that start in a UTC window.
@@ -86,8 +91,8 @@ public class ErroneousReadingsController(
     public async Task<ActionResult<StateSpan>> CreateMark(
         [FromBody] DataExclusionMarkRequest request, CancellationToken cancellationToken = default)
     {
-        if (request.EndMills <= request.StartMills)
-            return this.BadRequestProblem(EmptyPeriod);
+        if (Refusal(request) is { } refusal)
+            return this.BadRequestProblem(refusal);
 
         var mark = await dataExclusions.MarkAsync(
             DataExclusionState.UserMarked, request.StartMills, request.EndMills, MarkSource,
@@ -112,8 +117,8 @@ public class ErroneousReadingsController(
     public async Task<ActionResult<StateSpan>> UpdateMark(
         string id, [FromBody] DataExclusionMarkRequest request, CancellationToken cancellationToken = default)
     {
-        if (request.EndMills <= request.StartMills)
-            return this.BadRequestProblem(EmptyPeriod);
+        if (Refusal(request) is { } refusal)
+            return this.BadRequestProblem(refusal);
 
         var mark = await dataExclusions.UpdateMarkAsync(id, request.StartMills, request.EndMills, cancellationToken);
         return mark is null ? NotFound() : Ok(mark);
@@ -132,4 +137,11 @@ public class ErroneousReadingsController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteMark(string id, CancellationToken cancellationToken = default) =>
         await dataExclusions.DeleteMarkAsync(id, cancellationToken) ? NoContent() : NotFound();
+
+    private string? Refusal(DataExclusionMarkRequest request) =>
+        request.EndMills <= request.StartMills
+            ? "The end of the period must be after its start."
+            : request.EndMills > (time.GetUtcNow() + ClockSkew).ToUnixTimeMilliseconds()
+                ? "The period must not end after the current time."
+                : null;
 }

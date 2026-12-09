@@ -1,8 +1,6 @@
-using FluentAssertions;
 using Moq;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Models;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Glucose;
@@ -94,7 +92,9 @@ public class DataExclusionServiceTests
     {
         _spans.Setup(s => s.GetStateSpanByIdAsync("m", It.IsAny<CancellationToken>())).ReturnsAsync(new StateSpan
         {
-            Id = "m", Category = StateSpanCategory.Override, State = nameof(DataExclusionState.UserMarked),
+            Id = "m",
+            Category = StateSpanCategory.Override,
+            State = nameof(DataExclusionState.UserMarked),
         });
 
         (await _service.DeleteMarkAsync("m")).Should().BeFalse();

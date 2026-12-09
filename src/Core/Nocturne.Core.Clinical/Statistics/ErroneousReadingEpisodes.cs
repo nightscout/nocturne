@@ -89,6 +89,7 @@ public static class ErroneousReadingEpisodes
                 StartMills = s.StartMills,
                 EndMills = s.EndMills,
                 Source = s.Source,
+                ExcludedMinutes = ScaledRounding.Round((double)((s.EndMills ?? toMills) - s.StartMills) / MinuteMs, 1),
             }));
         episodes.AddRange(notes
             .Where(IsTrioSensorStateNote)
@@ -129,10 +130,23 @@ public static class ErroneousReadingEpisodes
                     .Where(i => sorted[i].Quality == SensorGlucoseQuality.Invalid)
                     .Sum(i => minutes[i]), 1),
                 Marks = marks.Count,
-                MarkedMinutes = ScaledRounding.Round(
-                    (double)marks.Sum(m => (m.EndMills ?? toMills) - m.StartMills) / MinuteMs, 1),
+                MarkedMinutes = ScaledRounding.Round((double)CoveredMills(marks, toMills) / MinuteMs, 1),
             },
         };
+    }
+
+    /// <summary>The time the marks cover together, so an overlap counts once, as statistics leave it out once.</summary>
+    private static long CoveredMills(IEnumerable<ErroneousReadingEpisode> marks, long toMills)
+    {
+        long covered = 0, reached = long.MinValue;
+        foreach (var (start, end) in marks.Select(m => (m.StartMills, End: m.EndMills ?? toMills)).OrderBy(m => m.StartMills))
+        {
+            var from = Math.Max(start, reached);
+            if (end > from)
+                covered += end - from;
+            reached = Math.Max(reached, end);
+        }
+        return covered;
     }
 
     /// <summary>The local day <paramref name="date"/> in <paramref name="zone"/> (UTC when null), as a day of <see cref="Build"/> starts.</summary>

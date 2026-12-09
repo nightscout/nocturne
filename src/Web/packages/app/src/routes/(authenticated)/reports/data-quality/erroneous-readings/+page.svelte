@@ -104,8 +104,11 @@
           <TriangleAlert class="h-5 w-5 text-primary" />
         </div>
         <p class="text-muted-foreground">
-          Readings that the sensor marked as not reliable. Nocturne keeps these readings. It does
-          not use them for time in range, averages, GMI, or alerts.
+          Readings that the sensor marked as not reliable. Nocturne keeps these
+          readings. It does not use them for time in range, averages, GMI, or
+          alerts. This page also shows the periods that a person marked as not
+          accurate. Statistics do not use the readings in a marked period, but
+          alerts still use them.
         </p>
       </div>
     </div>

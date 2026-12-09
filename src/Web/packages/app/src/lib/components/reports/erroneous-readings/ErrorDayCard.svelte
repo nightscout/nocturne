@@ -83,28 +83,55 @@
       day: "numeric",
     })
   );
+  /**
+   * A mark by its id; any other episode by its kind and start, and its place
+   * for two that start together.
+   */
+  function episodeKey(e: ErroneousReadingEpisode, index: number): string {
+    return e.kind === ErroneousEpisodeKind.Marked && e.id
+      ? `mark-${e.id}`
+      : `${e.kind}-${e.startMills}-${index}`;
+  }
+
+  const marks = $derived(
+    episodes.filter((e) => e.kind === ErroneousEpisodeKind.Marked)
+  );
+  const hasMarks = $derived(marks.length > 0);
+  // The API sends a null id on an episode that is not a mark, so only a mark's
+  // own id leaves its band out while the handles move it.
   const spans = $derived(
     episodes
-      .filter((e) => !(editing && e.id === editing.id))
-      .map((e) => ({
-        key: `${e.kind}-${e.startMills}`,
+      .map((e, index) => ({ e, key: episodeKey(e, index) }))
+      .filter(({ e }) => !(editing?.id != null && e.id === editing.id))
+      .map(({ e, key }) => ({
+        key,
         from: e.startMills ?? 0,
         to: e.endMills ?? e.startMills ?? 0,
         marked: e.kind === ErroneousEpisodeKind.Marked,
       }))
   );
-  const hasMarks = $derived(
-    episodes.some((e) => e.kind === ErroneousEpisodeKind.Marked)
-  );
   const markBands = $derived(spans.filter((s) => s.marked).length);
+  const sensorBands = $derived(spans.length - markBands);
+  const endsInFuture = $derived(
+    editing != null && editing.domain[1].getTime() > Date.now()
+  );
+
+  function marked(at: number): boolean {
+    return marks.some(
+      (m) => (m.startMills ?? 0) <= at && at < (m.endMills ?? Infinity)
+    );
+  }
 
   /**
-   * The first sensor episode of the day, else an hour in the middle of the day
-   * so far.
+   * The first sensor episode of the day that no mark covers yet, else an hour
+   * in the middle of the day so far.
    */
   function firstPeriod(): [Date, Date] {
     const first = episodes.find(
-      (e) => e.kind !== ErroneousEpisodeKind.Marked && e.startMills != null
+      (e) =>
+        e.kind !== ErroneousEpisodeKind.Marked &&
+        e.startMills != null &&
+        !marked(e.startMills)
     );
     if (first?.startMills != null) {
       const end = Math.max(
@@ -150,17 +177,42 @@
     }
   }
 
-  async function remove(id: string) {
+  async function remove(mark: ErroneousReadingEpisode & { id: string }) {
     saving = true;
     try {
-      await deleteMark(id);
-      if (editing?.id === id) editing = null;
+      await deleteMark(mark.id);
+      if (editing?.id === mark.id) editing = null;
       onMarksChanged?.();
+      offerUndo(mark);
     } catch (err) {
       toast.error(permissionGatedMutationError(err, NEEDS_GLUCOSE_READWRITE));
     } finally {
       saving = false;
     }
+  }
+
+  /** Says the mark is removed, with an Undo that marks the same period again. */
+  function offerUndo(mark: ErroneousReadingEpisode) {
+    const request = {
+      startMills: mark.startMills ?? 0,
+      endMills: mark.endMills ?? mark.startMills ?? 0,
+    };
+    toast("The mark is removed.", {
+      duration: 10_000,
+      action: {
+        label: "Undo",
+        onClick: async () => {
+          try {
+            await createMark(request);
+            onMarksChanged?.();
+          } catch (err) {
+            toast.error(
+              permissionGatedMutationError(err, NEEDS_GLUCOSE_READWRITE)
+            );
+          }
+        },
+      },
+    });
   }
 
   function period(episode: ErroneousReadingEpisode): string {
@@ -173,14 +225,6 @@
     const { minMgdl: low, maxMgdl: high } = episode;
     if (low == null || high == null) return "-";
     return low === high ? String(bg(low)) : `${bg(low)}–${bg(high)}`;
-  }
-
-  function markedMinutes(episode: ErroneousReadingEpisode): number {
-    return (
-      ((episode.endMills ?? episode.startMills ?? 0) -
-        (episode.startMills ?? 0)) /
-      MINUTE_MS
-    );
   }
 
   function withoutReadings(episode: ErroneousReadingEpisode): string {
@@ -221,7 +265,7 @@
   <CardContent>
     {#if expanded}
       <ChartSummary
-        text={`Glucose chart for the day with ${plural(spans.length - markBands, ["# shaded sensor error episode", "# shaded sensor error episodes"])}.${markBands > 0 ? ` ${plural(markBands, ["# marked period is shaded.", "# marked periods are shaded."])}` : ""}`}
+        text={`Glucose chart for the day with ${plural(sensorBands, ["# shaded sensor error episode", "# shaded sensor error episodes"])}.${markBands > 0 ? ` ${plural(markBands, ["# marked period is shaded.", "# marked periods are shaded."])}` : ""}`}
       />
       <ReportGlucoseChart
         from={new Date(day.fromMills ?? 0)}
@@ -242,7 +286,7 @@
           <BgCheckMarkers outlined />
         {/snippet}
         {#snippet key()}
-          {#if episodes.length > 0}
+          {#if sensorBands > 0}
             <span class="flex items-center gap-1">
               <svg class="h-3 w-3" viewBox="0 0 12 12" aria-hidden="true">
                 <rect width="12" height="12" class="fill-muted-foreground/15" />
@@ -280,14 +324,21 @@
             >
               Cancel
             </Button>
-            <Button size="sm" disabled={saving} onclick={save}>
+            <Button size="sm" disabled={saving || endsInFuture} onclick={save}>
               {editing.id ? "Save" : "Mark as not accurate"}
             </Button>
           </div>
         </div>
+        {#if endsInFuture}
+          <p class="mt-2 text-sm text-destructive print:hidden">
+            The period must not end after the current time. Move the end handle
+            to the left.
+          </p>
+        {/if}
         <p class="mt-2 text-sm text-muted-foreground print:hidden">
-          Statistics do not use the readings in a marked period. Nocturne keeps
-          the readings, and alerts and the dashboard still use them.
+          Statistics, including the time in range on the dashboard, do not use
+          the readings in a marked period. Nocturne keeps the readings. Alerts
+          and the glucose chart still use them.
         </p>
       {/if}
     {/if}
@@ -309,7 +360,7 @@
           </Table.Row>
         </Table.Header>
         <Table.Body>
-          {#each episodes as episode (`${episode.kind}-${episode.startMills}`)}
+          {#each episodes as episode, index (episodeKey(episode, index))}
             <Table.Row>
               <Table.Cell class="tabular-nums">{period(episode)}</Table.Cell>
               {#if episode.kind === ErroneousEpisodeKind.Readings}
@@ -324,7 +375,7 @@
                   Marked as not accurate
                 </Table.Cell>
                 <Table.Cell class="text-right tabular-nums">
-                  {minutes(markedMinutes(episode))}
+                  {minutes(episode.excludedMinutes ?? 0)}
                 </Table.Cell>
               {:else}
                 <Table.Cell colspan={3} variant="muted">{withoutReadings(episode)}</Table.Cell>
@@ -357,7 +408,7 @@
                         size="icon-sm"
                         aria-label="Remove the mark"
                         disabled={saving}
-                        onclick={() => remove(id)}
+                        onclick={() => remove({ ...episode, id })}
                       >
                         <Trash2 class="h-4 w-4" />
                       </Button>

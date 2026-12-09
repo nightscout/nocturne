@@ -35,6 +35,7 @@ public class StatisticsDataExclusionIntegrationTests(ApiIntegrationTestFixture f
 
     private DateTimeOffset _now;
     private HttpClient _owner = null!;
+    private StateSpan _falseLows = null!;
 
     public override async Task InitializeAsync()
     {
@@ -64,7 +65,7 @@ public class StatisticsDataExclusionIntegrationTests(ApiIntegrationTestFixture f
             .ToArray();
         (await _owner.PostAsJsonAsync("/api/v1/entries", entries)).EnsureSuccessStatusCode();
 
-        await ExcludeAsync(At(2 * Kept).AddMinutes(-1), At(Kept).AddMinutes(-1));
+        _falseLows = await ExcludeAsync(At(2 * Kept).AddMinutes(-1), At(Kept).AddMinutes(-1));
     }
 
     private Task<StateSpan> ExcludeAsync(DateTimeOffset from, DateTimeOffset to) =>
@@ -229,6 +230,17 @@ public class StatisticsDataExclusionIntegrationTests(ApiIntegrationTestFixture f
 
         (await _owner.DeleteAsync($"/api/v4/erroneous-readings/marks/{id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await EntryCountAsync()).Should().Be(Kept);
+    }
+
+    [Fact]
+    public async Task A_span_the_state_spans_endpoint_moves_out_of_the_exclusions_counts_its_readings_at_once()
+    {
+        (await EntryCountAsync()).Should().Be(Kept, "the period statistics are now cached");
+
+        var moved = await _owner.PutAsJsonAsync($"/api/v4/state-spans/{_falseLows.Id}", new { category = "Exercise" });
+        moved.StatusCode.Should().Be(HttpStatusCode.OK, await moved.Content.ReadAsStringAsync());
+
+        (await EntryCountAsync()).Should().Be(2 * Kept);
     }
 
     [Fact]

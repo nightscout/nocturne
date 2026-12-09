@@ -1,8 +1,6 @@
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Glucose;
@@ -10,10 +8,8 @@ using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Caching;
 
@@ -28,7 +24,7 @@ public class DataExclusionCacheInvalidationTests
             .Returns(Task.CompletedTask);
 
     private DataExclusionCacheInvalidation Invalidation() =>
-        new(_cache.Object, NullLogger<DataExclusionCacheInvalidation>.Instance);
+        new(_cache.Object);
 
     [Fact]
     public async Task An_exclusion_clears_the_statistics_and_the_ehba1c_years_its_time_feeds()
@@ -133,17 +129,6 @@ public class DataExclusionCacheInvalidationTests
         await Invalidation().ClearForAsync([null, new StateSpan { Category = StateSpanCategory.PumpMode, StartTimestamp = new(2025, 6, 1) }]);
 
         _cleared.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_failed_clear_leaves_the_others_to_run()
-    {
-        _cache.Setup(c => c.RemoveFamilyAsync(TenantCacheFamily.Statistics, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("down"));
-
-        await Invalidation().ClearForAsync([Exclusion(new(2025, 6, 1), new(2025, 6, 2))]);
-
-        _cleared.Should().Contain($"{TenantCacheFamily.EHbA1c}:2025");
     }
 
     [Fact]

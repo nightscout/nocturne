@@ -191,10 +191,29 @@ public class ErroneousReadingEpisodesTests
             StartMills = T0.AddMinutes(60).ToMills(),
             EndMills = (long?)T0.AddMinutes(150).ToMills(),
             InvalidCount = 0,
+            ExcludedMinutes = 90.0,
         });
         report.Summary.Marks.Should().Be(1);
         report.Summary.MarkedMinutes.Should().Be(90);
         report.Summary.Episodes.Should().Be(0, "a mark is not an episode of the sensor");
+    }
+
+    [Fact]
+    public void Overlapping_marks_count_the_time_they_cover_once()
+    {
+        StateSpan Mark(string id, int from, int to) => new()
+        {
+            Id = id,
+            Category = StateSpanCategory.DataExclusion,
+            State = nameof(DataExclusionState.UserMarked),
+            StartTimestamp = T0.AddMinutes(from),
+            EndTimestamp = T0.AddMinutes(to),
+        };
+
+        var report = Build(Series(), spans: [Mark("a", 60, 120), Mark("b", 60, 120), Mark("c", 90, 150), Mark("d", 200, 230)]);
+
+        report.Summary.Marks.Should().Be(4);
+        report.Summary.MarkedMinutes.Should().Be(120, "60 to 150 and 200 to 230");
     }
 
     [Fact]

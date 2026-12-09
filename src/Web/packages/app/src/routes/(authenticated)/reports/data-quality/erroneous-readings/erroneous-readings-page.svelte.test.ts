@@ -14,6 +14,9 @@ const resource = vi.hoisted(() => ({
   current: null as unknown,
   refresh: vi.fn(),
 }));
+const toasts = vi.hoisted(() => ({
+  shown: [] as { message: string; undo?: () => unknown }[],
+}));
 const marks = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
@@ -36,9 +39,18 @@ vi.mock("#lib/api/generated/erroneousReadings.generated.remote.js", () => ({
   deleteMark: remoteCommand((id) => marks.remove(id)),
 }));
 // The dashboard chart needs the realtime store and the chart-data endpoint; it has its own tests. The stub
-// draws the card's key, so a drawn chart shows its "Finger stick" item.
+// draws the card's key, so a drawn chart shows its "Finger stick" item, and moves the brush as its
+// handles would.
 vi.mock("#lib/components/reports/ReportGlucoseChart.svelte", async () => ({
-  default: (await import("#lib/test-stubs/ChartKey.test-stub.svelte")).default,
+  default: (await import("#lib/test-stubs/ReportChartBrush.test-stub.svelte"))
+    .default,
+}));
+vi.mock("svelte-sonner", () => ({
+  toast: Object.assign(
+    (message: string, options?: { action?: { onClick: () => unknown } }) =>
+      toasts.shown.push({ message, undo: options?.action?.onClick }),
+    { error: (message: string) => toasts.shown.push({ message }) }
+  ),
 }));
 
 import ErroneousReadingsPage from "./+page.svelte";
@@ -49,6 +61,8 @@ const thursday = Date.UTC(2026, 9, 22, 8, 0);
 
 const episode = (start: number, invalid: number, low: number, high: number): ErroneousReadingEpisode => ({
   kind: ErroneousEpisodeKind.Readings,
+  // The API sends a null id on every episode that is not a mark.
+  id: null as unknown as undefined,
   startMills: start,
   endMills: start + (invalid - 1) * 5 * minute,
   source: "xDrip",
@@ -71,6 +85,7 @@ const mark = (
   startMills: start,
   endMills: start + length * minute,
   source: "erroneous-readings",
+  excludedMinutes: length,
 });
 
 /** A UTC day, as the API cuts it for a patient with no zone. */
@@ -112,6 +127,7 @@ describe("erroneous readings page", () => {
   beforeEach(() => {
     canWriteGlucose(false);
     resource.refresh.mockClear();
+    toasts.shown = [];
     for (const fn of Object.values(marks)) fn.mockReset();
   });
 
@@ -240,12 +256,18 @@ describe("erroneous readings page", () => {
     await expect
       .element(page.getByText("Period to mark", { exact: true }))
       .toBeVisible();
+    await expect
+      .element(page.getByTestId("chart-summary"))
+      .toHaveTextContent("1 shaded sensor error episode.");
+
+    await page.getByTestId("brush-two-to-three").click();
+    const from = Date.parse("2026-10-22T00:00:00Z");
     await page.getByRole("button", { name: "Mark as not accurate" }).click();
 
     await vi.waitFor(() =>
       expect(marks.create).toHaveBeenCalledWith({
-        startMills: thursday,
-        endMills: thursday + 35 * minute,
+        startMills: from + 120 * minute,
+        endMills: from + 180 * minute,
       })
     );
     await vi.waitFor(() => expect(resource.refresh).toHaveBeenCalled());
@@ -297,6 +319,58 @@ describe("erroneous readings page", () => {
     await page.getByRole("button", { name: "Remove the mark" }).click();
     await vi.waitFor(() => expect(marks.remove).toHaveBeenCalledWith("mark-1"));
     await vi.waitFor(() => expect(resource.refresh).toHaveBeenCalledTimes(2));
+
+    const removed = toasts.shown.find(
+      (t) => t.message === "The mark is removed."
+    );
+    expect(removed?.undo).toBeDefined();
+    await removed!.undo!();
+    expect(marks.create).toHaveBeenCalledWith({
+      startMills: start,
+      endMills: start + 30 * minute,
+    });
+    expect(resource.refresh).toHaveBeenCalledTimes(3);
+  });
+
+  it("lists two marks with the same start, and seeds a new mark past the episode they cover", async () => {
+    canWriteGlucose(true);
+    show([
+      day("2026-10-22", [
+        episode(thursday, 8, 200, 260),
+        mark("mark-1", thursday, 35),
+        mark("mark-2", thursday, 35),
+      ]),
+    ]);
+
+    render(ErroneousReadingsPage);
+
+    await expect
+      .element(page.getByRole("button", { name: "Remove the mark" }).nth(1))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Remove the mark" }).nth(1).click();
+    await vi.waitFor(() => expect(marks.remove).toHaveBeenCalledWith("mark-2"));
+
+    await page.getByRole("button", { name: "Mark a period" }).click();
+    await page.getByRole("button", { name: "Mark as not accurate" }).click();
+    await vi.waitFor(() => expect(marks.create).toHaveBeenCalled());
+    expect(marks.create.mock.calls[0]![0].startMills).not.toBe(thursday);
+  });
+
+  it("does not mark a period that ends after the current time, and says why", async () => {
+    canWriteGlucose(true);
+    const today = new Date().toISOString().slice(0, 10);
+    show([day(today, [])]);
+
+    render(ErroneousReadingsPage);
+    await page.getByRole("button", { name: "Mark a period" }).click();
+    await page.getByTestId("brush-to-day-end").click();
+
+    await expect
+      .element(page.getByRole("button", { name: "Mark as not accurate" }))
+      .toBeDisabled();
+    await expect
+      .element(page.getByText(/must not end after the current time/))
+      .toBeVisible();
   });
 
   it("shows a picked day the report does not list, so a period on it can be marked", async () => {

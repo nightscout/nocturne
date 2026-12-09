@@ -257,7 +257,7 @@ public partial class AnalyticsReadScopeGuardTests
             .Setup(s => s.GetAsync(
                 It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<ErroneousReadingsCategories>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ErroneousReadingsReport());
-        var controller = new ErroneousReadingsController(service.Object, Mock.Of<Nocturne.Core.Contracts.Glucose.IDataExclusionService>())
+        var controller = new ErroneousReadingsController(service.Object, Mock.Of<Nocturne.Core.Contracts.Glucose.IDataExclusionService>(), TimeProvider.System)
         {
             ControllerContext = ContextWith(Granted(Scope.TreatmentsRead)),
         };

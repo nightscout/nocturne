@@ -13,7 +13,7 @@ namespace Nocturne.API.Services.Caching;
 /// Uncancellable, as <see cref="LegacyReadCacheInvalidation"/> is: the write has committed. A span still open feeds every
 /// year from its start on, so it clears the whole eHbA1c family.
 /// </remarks>
-public sealed class DataExclusionCacheInvalidation(ITenantCache cache, ILogger<DataExclusionCacheInvalidation> logger)
+public sealed class DataExclusionCacheInvalidation(ITenantCache cache)
 {
     /// <summary>Under a year, so the eHbA1c years of consecutive steps meet and a long span clears every year it covers.</summary>
     private static readonly TimeSpan Step = TimeSpan.FromDays(300);
@@ -29,16 +29,7 @@ public sealed class DataExclusionCacheInvalidation(ITenantCache cache, ILogger<D
             ? DataOverviewService.EHbA1cCacheFamilies([])
             : DataOverviewService.EHbA1cCacheFamilies([.. exclusions.SelectMany(Times)]);
         foreach (var family in families.Prepend(TenantCacheFamily.Statistics))
-        {
-            try
-            {
-                await cache.RemoveFamilyAsync(family, CancellationToken.None);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogWarning(ex, "Failed to clear the {Family} cache after a data exclusion write", family);
-            }
-        }
+            await cache.RemoveFamilyAsync(family, CancellationToken.None);
     }
 
     private static IEnumerable<DateTime> Times(StateSpan span)

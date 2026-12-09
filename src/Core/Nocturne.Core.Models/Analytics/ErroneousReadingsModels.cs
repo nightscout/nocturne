@@ -55,7 +55,9 @@ public class ErroneousReadingEpisode
     public int InvalidCount { get; set; }
     public int UncertainCount { get; set; }
 
-    /// <summary>The time the episode's invalid readings stand for, which statistics leave out.</summary>
+    /// <summary>
+    /// The time statistics leave out for the episode: its invalid readings' time, or a marked period's length.
+    /// </summary>
     public double ExcludedMinutes { get; set; }
 
     public double? MinMgdl { get; set; }

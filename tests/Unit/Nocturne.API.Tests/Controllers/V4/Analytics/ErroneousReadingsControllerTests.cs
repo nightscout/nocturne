@@ -1,12 +1,12 @@
+using System.Reflection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Base;
-using System.Reflection;
 using Nocturne.API.Attributes;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Analytics;
 using Nocturne.Core.Models.Authorization;
 
@@ -16,6 +16,7 @@ public class ErroneousReadingsControllerTests
 {
     private readonly Mock<IErroneousReadingsService> _service = new();
     private readonly Mock<IDataExclusionService> _exclusions = new();
+    private readonly FakeTimeProvider _now = new(new DateTimeOffset(2026, 2, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly ErroneousReadingsController _controller;
 
     private static readonly DateTime Start = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -23,7 +24,7 @@ public class ErroneousReadingsControllerTests
 
     public ErroneousReadingsControllerTests()
     {
-        _controller = new ErroneousReadingsController(_service.Object, _exclusions.Object)
+        _controller = new ErroneousReadingsController(_service.Object, _exclusions.Object, _now)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };
@@ -88,6 +89,22 @@ public class ErroneousReadingsControllerTests
         (await _controller.CreateMark(request)).Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
         (await _controller.UpdateMark("m", request)).Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
         _exclusions.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task A_period_that_ends_after_now_is_refused_unwritten_past_a_little_clock_skew()
+    {
+        var now = _now.GetUtcNow().ToUnixTimeMilliseconds();
+        var future = new DataExclusionMarkRequest { StartMills = now - 60_000, EndMills = now + 6 * 60_000 };
+
+        (await _controller.CreateMark(future)).Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
+        (await _controller.UpdateMark("m", future)).Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
+        _exclusions.VerifyNoOtherCalls();
+
+        var skewed = new DataExclusionMarkRequest { StartMills = now - 60_000, EndMills = now + 5 * 60_000 };
+        await _controller.CreateMark(skewed);
+        _exclusions.Verify(e => e.MarkAsync(
+            DataExclusionState.UserMarked, skewed.StartMills, skewed.EndMills, "erroneous-readings", null, It.IsAny<CancellationToken>()));
     }
 
     [Fact]
