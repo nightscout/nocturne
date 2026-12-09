@@ -378,6 +378,9 @@ public class ConnectorConfigurationAddressTests : IDisposable
         saved.Result.Should().BeOfType<OkObjectResult>();
         SecretMap.Parse((await RowAsync()).EncryptedAddressesJson)["realtimeUrl"].Should().Be("previous-key:" + StoredRealtimeUrl);
         reads.Value.Should().Be(1);
+        saved.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ConnectorConfigurationResponse>()
+            .Which.UnreadableAddresses.Should().Equal("realtimeUrl");
     }
 
     [Fact]
@@ -390,7 +393,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
 
         read.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<ConnectorConfigurationResponse>()
-            .Which.LockedKeys.Should().NotBeNull();
+            .Which.LockedKeys.Should().Contain("writeBackEnabled");
         reads.Value.Should().Be(1);
     }
 

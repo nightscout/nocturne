@@ -98,29 +98,32 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
             return null;
         }
 
-        var response = new ConnectorConfigurationResponse
-        {
-            ConnectorName = entity.ConnectorName,
-            Configuration = ConnectorAddressStore.Reveal(
-                _encryptionService, entity.ConfigurationJson, entity.EncryptedAddressesJson, out var unreadable),
-            UnreadableAddresses = unreadable,
-            SchemaVersion = entity.SchemaVersion,
-            IsActive = ConnectorEnabledKey.IsEnabled(entity.ConfigurationJson),
-            LastModified = entity.LastModified,
-            ModifiedBy = entity.ModifiedBy,
-            LastSyncAttempt = entity.LastSyncAttempt,
-            LastSuccessfulSync = entity.LastSuccessfulSync,
-            LastErrorMessage = entity.LastErrorMessage,
-            LastErrorAt = entity.LastErrorAt,
-            IsHealthy = entity.IsHealthy
-        };
-
-        var ciphertexts = SecretMap.Parse(entity.EncryptedAddressesJson);
+        var response = ResponseOf(entity);
+        var ciphertexts = response.UnreadableAddresses.Count == 0
+            ? new Dictionary<string, string>()
+            : SecretMap.Parse(entity.EncryptedAddressesJson);
         return new StoredConnectorConfiguration(
             response,
-            unreadable.Select(key => new UnreadableAddress(key, ciphertexts[key])).ToList(),
-            !string.IsNullOrEmpty(entity.SecretsJson) && entity.SecretsJson != "{}");
+            response.UnreadableAddresses.Select(key => new UnreadableAddress(key, ciphertexts[key])).ToList(),
+            entity.HoldsSecrets);
     }
+
+    private ConnectorConfigurationResponse ResponseOf(ConnectorConfigurationRecord entity) => new()
+    {
+        ConnectorName = entity.ConnectorName,
+        Configuration = ConnectorAddressStore.Reveal(
+            _encryptionService, entity.ConfigurationJson, entity.EncryptedAddressesJson, out var unreadable),
+        UnreadableAddresses = unreadable,
+        SchemaVersion = entity.SchemaVersion,
+        IsActive = ConnectorEnabledKey.IsEnabled(entity.ConfigurationJson),
+        LastModified = entity.LastModified,
+        ModifiedBy = entity.ModifiedBy,
+        LastSyncAttempt = entity.LastSyncAttempt,
+        LastSuccessfulSync = entity.LastSuccessfulSync,
+        LastErrorMessage = entity.LastErrorMessage,
+        LastErrorAt = entity.LastErrorAt,
+        IsHealthy = entity.IsHealthy
+    };
 
     /// <summary>
     /// The stored configuration with each address in full (<see cref="ConnectorAddressStore.Reveal"/>):
@@ -187,7 +190,6 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
         _logger.LogInformation("Saved configuration for connector {ConnectorName}", connectorName);
         InvalidateCaches(entity);
 
-        // Broadcast configuration change
         await _broadcastService.BroadcastConfigChangeAsync(new ConfigurationChangeEvent
         {
             ConnectorName = canonicalName,
@@ -195,15 +197,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
             ModifiedBy = modifiedBy
         });
 
-        return new ConnectorConfigurationResponse
-        {
-            ConnectorName = entity.ConnectorName,
-            Configuration = ConfigurationOf(entity),
-            SchemaVersion = entity.SchemaVersion,
-            IsActive = ConnectorEnabledKey.IsEnabled(entity.ConfigurationJson),
-            LastModified = entity.LastModified,
-            ModifiedBy = entity.ModifiedBy
-        };
+        return ResponseOf(entity);
     }
 
     /// <inheritdoc />
@@ -220,13 +214,12 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
     }
 
     /// <inheritdoc />
-    public IReadOnlyList<string> GetGuardedKeys(string connectorName, StoredConnectorConfiguration? stored)
+    public IReadOnlyList<string> GetGuardedKeys(string connectorName, StoredConnectorConfiguration stored)
     {
         if (GuardBaseline(connectorName) is not { } baseline)
             return [];
 
-        return DelegatedConfigurationGuard.LockedKeys(
-            baseline, stored?.Response.Configuration, stored?.HoldsStoredSecret ?? false);
+        return DelegatedConfigurationGuard.LockedKeys(baseline, stored.Response.Configuration, stored.HoldsStoredSecret);
     }
 
     /// <summary>
@@ -382,7 +375,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
 
         var entity = await _configurations.FindAsync(connectorName, ct);
 
-        if (entity == null || string.IsNullOrEmpty(entity.SecretsJson) || entity.SecretsJson == "{}")
+        if (entity is not { HoldsSecrets: true })
         {
             return new Dictionary<string, string>();
         }
@@ -444,7 +437,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
                 ConnectorName = connector.ConnectorName.ToLowerInvariant(),
                 IsEnabled = isEnabled,
                 HasDatabaseConfig = hasDbConfig,
-                HasSecrets = hasDbConfig && !string.IsNullOrEmpty(dbConfig!.SecretsJson) && dbConfig.SecretsJson != "{}",
+                HasSecrets = hasDbConfig && dbConfig!.HoldsSecrets,
                 LastModified = hasDbConfig ? dbConfig!.LastModified : null
             };
 

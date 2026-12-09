@@ -90,10 +90,10 @@ public class ConfigurationController : ControllerBase
             return Problem(detail: $"No configuration found for connector '{connectorName}'", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
         }
 
+        var lockedKeys = IsGuarded() ? _configService.GetGuardedKeys(connectorName, stored) : [];
         config = await WithoutUnusableKeysAsync(connectorName, config, ct);
         config.Configuration = (await AddressesAsync(connectorName, ct)).Shown(config.Configuration);
-        if (IsGuarded())
-            config.LockedKeys = _configService.GetGuardedKeys(connectorName, stored);
+        config.LockedKeys = lockedKeys;
         return Ok(config);
     }
 
@@ -414,21 +414,16 @@ public class ConfigurationController : ControllerBase
                 .Select(property => KeyValuePair.Create(property.Name, property.Value.GetString()!))));
         }
 
-        // Get the schema for this connector
         var schema = await _configService.GetSchemaAsync(connectorName, ct);
         var schemaRoot = schema.RootElement;
 
-        // Check if schema has properties defined
         if (!schemaRoot.TryGetProperty("properties", out var schemaProperties))
         {
-            // No schema available, allow any configuration
             return errors.Distinct().ToList();
         }
 
         var configRoot = configuration.RootElement;
 
-        // Build set of secret fields to skip in required validation
-        // (secrets are saved via a separate endpoint)
         var secretFields = new HashSet<string>();
         if (schemaRoot.TryGetProperty("secrets", out var secretsArray))
         {
@@ -441,7 +436,6 @@ public class ConfigurationController : ControllerBase
 
         var required = ConnectorAddresses.RequiredIn(schemaRoot);
 
-        // Validate required fields (skip secrets - they're saved separately)
         foreach (var fieldName in required)
         {
             if (!secretFields.Contains(fieldName) && !configRoot.TryGetProperty(fieldName, out _))
@@ -450,10 +444,8 @@ public class ConfigurationController : ControllerBase
             }
         }
 
-        // Validate each property in the configuration
         foreach (var configProp in configRoot.EnumerateObject())
         {
-            // Check if the property exists in the schema
             if (!schemaProperties.TryGetProperty(configProp.Name, out var propSchema))
             {
                 // Unknown property - could be a secret field or removed property
@@ -461,7 +453,6 @@ public class ConfigurationController : ControllerBase
                 continue;
             }
 
-            // Validate minimum/maximum for numbers
             if (propSchema.TryGetProperty("minimum", out var minProp) && configProp.Value.ValueKind == JsonValueKind.Number)
             {
                 var minValue = minProp.GetDouble();
@@ -482,7 +473,6 @@ public class ConfigurationController : ControllerBase
                 }
             }
 
-            // Validate enum values
             if (propSchema.TryGetProperty("enum", out var enumProp) && configProp.Value.ValueKind == JsonValueKind.String)
             {
                 var actualValue = configProp.Value.GetString();
@@ -510,12 +500,8 @@ public class ConfigurationController : ControllerBase
                 }
             }
 
-            // Validate format: "uri". Declared by every connector that takes a base URL
-            // (Nightscout, remote Nocturne, MyLife) and previously unenforced, so anything at all
-            // could be stored — a non-http scheme, or a string that is not a URL, which then
-            // failed at sync time instead of at the write. The address the URL resolves to is not
-            // judged here; that is enforced at the sink, where a row stored by any other path is
-            // covered too (see LinkLocalGuardHandler).
+            // The address the URL resolves to is not judged here; that is enforced at the sink,
+            // where a row stored by any other path is covered too (see LinkLocalGuardHandler).
             if (propSchema.TryGetProperty("format", out var formatProp)
                 && formatProp.GetString() == "uri"
                 && configProp.Value.ValueKind == JsonValueKind.String)

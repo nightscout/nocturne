@@ -196,7 +196,7 @@ public interface IConnectorConfigurationService
     /// The keys of <paramref name="stored"/> a guarded caller may not change, whatever they save
     /// (<c>DelegatedConfigurationGuard.LockedKeys</c>). Empty for an unknown connector.
     /// </summary>
-    IReadOnlyList<string> GetGuardedKeys(string connectorName, StoredConnectorConfiguration? stored);
+    IReadOnlyList<string> GetGuardedKeys(string connectorName, StoredConnectorConfiguration stored);
 
     /// <summary>
     /// The top-level keys a connector's configuration type binds, secrets and sync toggles
