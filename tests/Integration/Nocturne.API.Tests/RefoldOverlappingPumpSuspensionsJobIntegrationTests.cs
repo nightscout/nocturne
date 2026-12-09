@@ -4,14 +4,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Integration.Infrastructure;
-using Nocturne.Core.Contracts.DeviceStatuses;
-using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Npgsql;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -24,7 +21,7 @@ namespace Nocturne.API.Tests.Integration;
 /// </summary>
 [Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
-public class RefoldOverlappingPumpSuspensionsJobIntegrationTests : ApiIntegrationTestBase
+public class RefoldOverlappingPumpSuspensionsJobIntegrationTests : PumpModeRefoldIntegrationTestBase
 {
     private const string JobName = RefoldOverlappingPumpSuspensionsJob.JobName;
     private const string Suspended = nameof(PumpModeState.Suspended);
@@ -98,12 +95,12 @@ public class RefoldOverlappingPumpSuspensionsJobIntegrationTests : ApiIntegratio
     {
         var (tenant, _) = await HistoryAsync(stored);
         await RunJobAsync(tenant);
-        var rebuilt = await AllSpansAsync(tenant, liveOnly: false);
+        var rebuilt = await ReadSpansAsync(tenant, liveOnly: false);
 
         var runs = await RunJobAsync(tenant);
 
         runs.Should().Be(1, "nothing overlaps, so the first run is done");
-        (await AllSpansAsync(tenant, liveOnly: false)).Should().Equal(rebuilt);
+        (await ReadSpansAsync(tenant, liveOnly: false)).Should().Equal(rebuilt);
     }
 
     [Fact]
@@ -114,11 +111,11 @@ public class RefoldOverlappingPumpSuspensionsJobIntegrationTests : ApiIntegratio
         await StoreStatusesAsync(tenant, Status("r1", At(30), suspended: false));
         await StoreStatusesAsync(tenant, Status("s2", At(30), suspended: true));
         await StoreStatusesAsync(tenant, Status("r2", At(40), suspended: false));
-        var before = await AllSpansAsync(tenant, liveOnly: false);
+        var before = await ReadSpansAsync(tenant, liveOnly: false);
 
         (await RunJobAsync(tenant)).Should().Be(1);
 
-        (await AllSpansAsync(tenant, liveOnly: false)).Should().Equal(before);
+        (await ReadSpansAsync(tenant, liveOnly: false)).Should().Equal(before);
     }
 
     [Fact]
@@ -163,13 +160,15 @@ public class RefoldOverlappingPumpSuspensionsJobIntegrationTests : ApiIntegratio
 
     /// <summary>
     /// The first fold's span in an overlap, whether it is the later one, inside another writer's, or the earlier
-    /// one of a pair, and whether the other has an end or not; of two starting together, the one first by id.
+    /// one of a pair, and whether the other has an end or not; of two starting together, the one first by id. A span
+    /// inside a long one is found past a short one between them.
     /// </summary>
     [Theory]
     [InlineData("inside-another-writers", 20)]
     [InlineData("over-another-writers", 0)]
     [InlineData("open-before-a-folded-one", -30)]
     [InlineData("two-from-one-start", -40)]
+    [InlineData("inside-a-long-one-past-a-short-one", 30)]
     public async Task The_first_suspension_a_fold_opened_in_an_overlap_is_found(string shape, int expected)
     {
         var tenant = await NewTenantAsync();
@@ -182,6 +181,8 @@ public class RefoldOverlappingPumpSuspensionsJobIntegrationTests : ApiIntegratio
             "inside-another-writers" => [(OtherWriters, At(0), At(30)), (Folded("e"), At(20), At(25))],
             "over-another-writers" => [(Folded("e"), At(0), At(30)), (OtherWriters, At(10), At(20))],
             "open-before-a-folded-one" => [(Folded("open"), At(-30), null)],
+            "inside-a-long-one-past-a-short-one" =>
+                [(OtherWriters, At(0), At(100)), ("another-upload", At(10), At(20)), (Folded("e"), At(30), At(35))],
             _ => [(Folded("h"), At(-40), At(-35)), (Folded("i"), At(-40), At(-30))],
         });
         await SpansAsync(tenant, [.. spans]);
@@ -252,57 +253,8 @@ public class RefoldOverlappingPumpSuspensionsJobIntegrationTests : ApiIntegratio
         return await scope.ServiceProvider.GetRequiredService<IStateSpanRepository>().GetFirstOverlappingPumpSuspensionAsync();
     }
 
-    /// <summary>The job as the scheduler runs it, each run resuming from the cursor the last one left.</summary>
-    /// <returns>How many runs it took.</returns>
-    private async Task<int> RunJobAsync(TenantContext tenant)
-    {
-        var job = new RefoldOverlappingPumpSuspensionsJob(NullLogger<RefoldOverlappingPumpSuspensionsJob>.Instance);
-        JobCursor? cursor = null;
-        for (var runs = 1; ; runs++)
-        {
-            await using var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(JobName));
-            var outcome = await job.RunAsync(new JobRun(tenant, cursor, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), default);
-            if (outcome is not JobOutcome.Resumed resumed)
-            {
-                outcome.Should().Be(JobOutcome.Done);
-                return runs;
-            }
-
-            resumed.Cursor.Should().NotBeNull("a rebuild with no other still to run never waits");
-            cursor = resumed.Cursor;
-        }
-    }
-
-    private static DateTime AtMillisecond(DateTime at) => new(at.Ticks - at.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
-
-    private static string Iso(DateTime at) => at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
-
-    private static DeviceStatus Status(string id, DateTime clock, bool suspended) => new()
-    {
-        Id = (id + Guid.NewGuid().ToString("N"))[..24],
-        CreatedAt = Iso(clock),
-        Mills = new DateTimeOffset(clock).ToUnixTimeMilliseconds(),
-        Device = "openaps://AndroidAPS",
-        Pump = new PumpStatus
-        {
-            Clock = Iso(clock),
-            Status = new PumpStatusDetails { Suspended = suspended, Status = suspended ? "suspended" : "normal" },
-        },
-    };
-
-    private async Task<TenantContext> NewTenantAsync()
-    {
-        var slug = "overlap-" + Guid.NewGuid().ToString("N")[..8];
-        var id = await AuthTestHelpers.SeedTenantAsync(Fixture, slug, "Overlap");
-        return new TenantContext(id, slug, "Overlap", true, false);
-    }
-
-    private async Task StoreStatusesAsync(TenantContext tenant, params DeviceStatus[] statuses)
-    {
-        using var scope = Fixture.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<ITenantAccessor>().SetTenant(tenant);
-        await scope.ServiceProvider.GetRequiredService<IDeviceStatusService>().CreateDeviceStatusesAsync(statuses);
-    }
+    private async Task<int> RunJobAsync(TenantContext tenant) =>
+        (await RunToDoneAsync(new RefoldOverlappingPumpSuspensionsJob(NullLogger<RefoldOverlappingPumpSuspensionsJob>.Instance), tenant)).Runs;
 
     /// <summary>
     /// Writes a suspension under each key through the store, then sets each to its start and end with nothing
@@ -355,34 +307,6 @@ public class RefoldOverlappingPumpSuspensionsJobIntegrationTests : ApiIntegratio
             ("tenant", tenant.TenantId), ("state", Suspended), ("at", at), ("start", start), ("end", end))).Should().Be(1);
     }
 
-    private sealed record SpanRow(
-        Guid Id, string Category, string State, DateTime Start, DateTime? End, Guid? SupersededBy, DateTime UpdatedAt,
-        string? Key, DateTime CreatedAt, DateTime? DeletedAt);
-
-    /// <summary>What a span says apart from its row: a rebuilt span is a new row under the same key.</summary>
-    private static (string? Key, DateTime Start, DateTime? End, bool Superseded) Content(SpanRow row) =>
-        (row.Key, row.Start, row.End, row.SupersededBy is not null);
-
     private async Task<List<SpanRow>> SuspensionsAsync(TenantContext tenant) =>
-        [.. (await AllSpansAsync(tenant, liveOnly: true)).Where(s => s.Category == "PumpMode" && s.State == Suspended)];
-
-    private async Task<List<SpanRow>> AllSpansAsync(TenantContext tenant, bool liveOnly)
-    {
-        await using var conn = await OpenPostgresAsync();
-        return await conn.QueryAsync(
-            $"""
-            SELECT id, category, state, start_timestamp, end_timestamp, superseded_by_id, updated_at, original_id, created_at,
-              deleted_at
-            FROM state_spans WHERE tenant_id = @tenant {(liveOnly ? "AND deleted_at IS NULL" : "")}
-            ORDER BY start_timestamp, id
-            """,
-            r => new SpanRow(
-                r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetDateTime(3), Nullable(r, 4),
-                r.IsDBNull(5) ? null : r.GetGuid(5), r.GetDateTime(6), r.IsDBNull(7) ? null : r.GetString(7), r.GetDateTime(8),
-                Nullable(r, 9)),
-            ("tenant", tenant.TenantId));
-    }
-
-    private static DateTime? Nullable(NpgsqlDataReader reader, int ordinal) =>
-        reader.IsDBNull(ordinal) ? null : reader.GetDateTime(ordinal);
+        [.. (await ReadSpansAsync(tenant, liveOnly: true)).Where(s => s.Category == "PumpMode" && s.State == Suspended)];
 }

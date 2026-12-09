@@ -457,7 +457,7 @@ public class StateSpanRepository : IStateSpanRepository
                     CROSS JOIN LATERAL (
                         SELECT s.id, s.start_timestamp FROM state_spans s
                         WHERE s.tenant_id = {tenant} AND s.deleted_at IS NULL AND NOT s.is_duplicate
-                          AND s.start_timestamp > a.at AND s.category = {categoryName} AND lower(s.state) = 'suspended'
+                          AND s.start_timestamp > a.at AND s.category = {categoryName} AND lower(s.state) = {PumpModeLines.Suspended}
                         ORDER BY s.start_timestamp, s.id
                         LIMIT 1) f),
                 chain AS (
@@ -923,7 +923,7 @@ public class StateSpanRepository : IStateSpanRepository
                         lead(s.start_timestamp) OVER (ORDER BY s.start_timestamp, s.id) AS next_start
                     FROM state_spans s
                     WHERE s.tenant_id = {tenant} AND s.category = {category} AND s.deleted_at IS NULL
-                      AND NOT s.is_duplicate AND lower(s.state) = 'suspended'
+                      AND NOT s.is_duplicate AND lower(s.state) = {PumpModeLines.Suspended}
                       AND (s.end_timestamp IS NULL OR s.end_timestamp > s.start_timestamp)) line
                 WHERE line.start_timestamp < line.reached
                    OR line.next_start < coalesce(line.end_timestamp, 'infinity'))

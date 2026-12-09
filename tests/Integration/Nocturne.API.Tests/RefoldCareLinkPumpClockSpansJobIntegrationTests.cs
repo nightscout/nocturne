@@ -12,7 +12,6 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Npgsql;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -26,7 +25,7 @@ namespace Nocturne.API.Tests.Integration;
 /// </summary>
 [Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
-public class RefoldCareLinkPumpClockSpansJobIntegrationTests : ApiIntegrationTestBase
+public class RefoldCareLinkPumpClockSpansJobIntegrationTests : PumpModeRefoldIntegrationTestBase
 {
     private const string JobName = RefoldCareLinkPumpClockSpansJob.JobName;
     private const string Automatic = nameof(PumpModeState.Automatic);
@@ -286,8 +285,6 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : ApiIntegrationTes
         (await AllSpansAsync(tenant)).Should().Equal(before);
     }
 
-    private static DateTime AtMillisecond(DateTime at) => new(at.Ticks - at.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
-
     private static int Minute(DateTime at) => (int)((at - DateTime.UnixEpoch).Ticks / TimeSpan.TicksPerMinute);
 
     /// <summary>The pump's wall clock at <paramref name="at"/>, as CareLink writes it.</summary>
@@ -380,20 +377,6 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : ApiIntegrationTes
         await store.KeepPumpModeSpanEndsAsync(from, spans, moveWithStart: true);
     }
 
-    private async Task<TenantContext> NewTenantAsync()
-    {
-        var slug = "clock-" + Guid.NewGuid().ToString("N")[..8];
-        var id = await AuthTestHelpers.SeedTenantAsync(Fixture, slug, "Pump clock");
-        return new TenantContext(id, slug, "Pump clock", true, false);
-    }
-
-    private async Task StoreStatusesAsync(TenantContext tenant, params DeviceStatus[] statuses)
-    {
-        using var scope = Fixture.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<ITenantAccessor>().SetTenant(tenant);
-        await scope.ServiceProvider.GetRequiredService<IDeviceStatusService>().CreateDeviceStatusesAsync(statuses);
-    }
-
     private static RefoldCareLinkPumpClockSpansJob Job() =>
         new(NullLogger<RefoldCareLinkPumpClockSpansJob>.Instance, clocksPerRun: 2);
 
@@ -464,9 +447,9 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : ApiIntegrationTes
             ("tenant", tenant.TenantId), ("id", id));
     }
 
-    private sealed record SpanRow(Guid Id, string State, DateTime Start, DateTime? End, string? Key);
+    private sealed record ModeSpanRow(Guid Id, string State, DateTime Start, DateTime? End, string? Key);
 
-    private async Task<List<SpanRow>> PumpModeSpansAsync(TenantContext tenant)
+    private async Task<List<ModeSpanRow>> PumpModeSpansAsync(TenantContext tenant)
     {
         await using var conn = await OpenPostgresAsync();
         return await conn.QueryAsync(
@@ -475,7 +458,7 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : ApiIntegrationTes
             FROM state_spans WHERE tenant_id = @tenant AND deleted_at IS NULL AND category = 'PumpMode'
             ORDER BY start_timestamp, id
             """,
-            r => new SpanRow(r.GetGuid(0), r.GetString(1), r.GetDateTime(2), Nullable(r, 3), r.IsDBNull(4) ? null : r.GetString(4)),
+            r => new ModeSpanRow(r.GetGuid(0), r.GetString(1), r.GetDateTime(2), Nullable(r, 3), r.IsDBNull(4) ? null : r.GetString(4)),
             ("tenant", tenant.TenantId));
     }
 
@@ -550,7 +533,4 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : ApiIntegrationTes
             "SELECT metadata ->> 'note' FROM state_spans WHERE tenant_id = @tenant AND id = @id",
             ("tenant", tenant.TenantId), ("id", id));
     }
-
-    private static DateTime? Nullable(NpgsqlDataReader reader, int ordinal) =>
-        reader.IsDBNull(ordinal) ? null : reader.GetDateTime(ordinal);
 }

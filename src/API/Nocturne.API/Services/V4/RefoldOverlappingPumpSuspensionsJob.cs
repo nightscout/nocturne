@@ -1,35 +1,23 @@
-using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Repositories;
 
 namespace Nocturne.API.Services.V4;
 
 /// <summary>
-/// Rebuilds a tenant's pump suspensions (<see cref="PumpModeSpanRefold"/>) from the first
+/// Rebuilds a tenant's pump suspensions (<see cref="PumpSuspensionRefoldJob"/>) from the first
 /// <see cref="OverlappingPumpSuspension"/>, stored before the folds kept late data from overlapping a
 /// suspension, on.
 /// </summary>
 internal sealed class RefoldOverlappingPumpSuspensionsJob(
-    ILogger<RefoldOverlappingPumpSuspensionsJob> logger, int inputsPerRun = RefoldOverlappingPumpSuspensionsJob.InputsPerRun)
-    : IScheduledJob
+    ILogger<RefoldOverlappingPumpSuspensionsJob> logger, int inputsPerRun = PumpModeSpanRefold.InputsPerRun)
+    : PumpSuspensionRefoldJob(logger, inputsPerRun)
 {
     internal const string JobName = "refold-overlapping-pump-suspensions";
 
-    internal const int InputsPerRun = 10_000;
+    public override string Name => JobName;
 
-    public string Name => JobName;
+    protected override IReadOnlyList<string> WaitsFor { get; } =
+        [RefoldCutShortPumpModeSpansJob.JobName, RefoldCareLinkPumpClockSpansJob.JobName];
 
-    public JobEnrolment Enrolment => JobEnrolment.PerTenant;
-
-    /// <inheritdoc cref="PumpModeSpanRefold.MaxConcurrency"/>
-    public int MaxConcurrency => PumpModeSpanRefold.MaxConcurrency;
-
-    public string ConcurrencyGroup => PumpModeSpanRefold.ConcurrencyGroup;
-
-    /// <summary>The rebuilds this one waits for (<see cref="PumpModeSpanRefold.WaitForAsync"/>).</summary>
-    internal static readonly string[] WaitsFor = [RefoldCutShortPumpModeSpansJob.JobName, RefoldCareLinkPumpClockSpansJob.JobName];
-
-    public Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct) =>
-        PumpModeSpanRefold.RebuildSuspensionsFromAsync(
-            run, async (store, token) => (await store.GetFirstOverlappingPumpSuspensionAsync(token))?.Start,
-            WaitsFor, inputsPerRun, logger, ct);
+    protected override async Task<(Guid Id, DateTime Start)?> FirstAsync(IStateSpanRepository store, CancellationToken ct) =>
+        await store.GetFirstOverlappingPumpSuspensionAsync(ct) is { } span ? (span.Id, span.Start) : null;
 }

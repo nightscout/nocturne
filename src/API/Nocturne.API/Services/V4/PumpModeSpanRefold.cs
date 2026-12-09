@@ -56,6 +56,9 @@ internal static class PumpModeSpanRefold
     /// </summary>
     public const int MaxConcurrency = 2;
 
+    /// <summary>The most records a run of <see cref="RunAsync"/> folds again, unless a job sets fewer.</summary>
+    public const int InputsPerRun = 10_000;
+
     /// <summary>
     /// Moves <paramref name="start"/> back until no span before it reaches into the window and no span in it
     /// was opened by a record dated before it, then down to the minute.
@@ -107,31 +110,6 @@ internal static class PumpModeSpanRefold
         }
 
         return null;
-    }
-
-    /// <summary>
-    /// One run of a job that rebuilds the suspensions from the start of the span <paramref name="first"/> finds.
-    /// The first run finds the window (<see cref="WindowStartAsync"/>) once none of <paramref name="waitFor"/> is
-    /// still to run (<see cref="WaitForAsync"/>), or is done when it finds no span; the runs after it are
-    /// <see cref="RunAsync"/>.
-    /// </summary>
-    public static async Task<JobOutcome> RebuildSuspensionsFromAsync(
-        JobRun run, Func<IStateSpanRepository, CancellationToken, Task<DateTime?>> first, IReadOnlyList<string> waitFor,
-        int inputsPerRun, ILogger logger, CancellationToken ct)
-    {
-        if (run.Cursor is { Page: { } startMinute } cursor)
-            return await RunAsync(
-                run, startMinute, cursor.At, PumpFoldSpans.Suspensions, moveEndsWithStarts: false, inputsPerRun, logger, ct);
-
-        var store = run.Services.GetRequiredService<IStateSpanRepository>();
-        if (await first(store, ct) is not { } from)
-            return JobOutcome.Done;
-        if (await WaitForAsync(run, waitFor, logger, ct) is { } wait)
-            return wait;
-
-        var start = await WindowStartAsync(
-            store, run.Services.GetRequiredService<IDeviceStatusService>(), from, PumpFoldSpans.Suspensions, ct);
-        return JobOutcome.Resume(new JobCursor(Page: WholeMinutes(start)), run.StartedAt);
     }
 
     /// <summary>

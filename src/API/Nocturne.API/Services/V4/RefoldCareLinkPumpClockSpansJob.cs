@@ -23,28 +23,19 @@ namespace Nocturne.API.Services.V4;
 /// </remarks>
 internal sealed class RefoldCareLinkPumpClockSpansJob(
     ILogger<RefoldCareLinkPumpClockSpansJob> logger,
-    int inputsPerRun = RefoldCareLinkPumpClockSpansJob.InputsPerRun,
+    int inputsPerRun = PumpModeSpanRefold.InputsPerRun,
     int clocksPerRun = RefoldCareLinkPumpClockSpansJob.ClocksPerRun)
-    : IScheduledJob
+    : PumpModeSpanRefoldJob
 {
     internal const string JobName = "refold-carelink-pump-clock-spans";
-
-    internal const int InputsPerRun = 10_000;
 
     internal const int ClocksPerRun = 2_000;
 
     private static readonly TimeSpan OffsetChange = TimeSpan.FromHours(1);
 
-    public string Name => JobName;
+    public override string Name => JobName;
 
-    public JobEnrolment Enrolment => JobEnrolment.PerTenant;
-
-    /// <inheritdoc cref="PumpModeSpanRefold.MaxConcurrency"/>
-    public int MaxConcurrency => PumpModeSpanRefold.MaxConcurrency;
-
-    public string ConcurrencyGroup => PumpModeSpanRefold.ConcurrencyGroup;
-
-    public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
+    public override async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
         var statuses = run.Services.GetRequiredService<IDeviceStatusService>();
         if (run.Cursor is { Page: { } startMinute } cursor)
