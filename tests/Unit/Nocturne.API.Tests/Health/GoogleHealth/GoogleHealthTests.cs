@@ -567,6 +567,20 @@ public class GoogleHealthTests : IDisposable
         Assert.Equal("stored_google_configuration_unreadable", status.ErrorCode);
     }
 
+    [Fact]
+    public async Task Status_reports_a_stored_configuration_that_does_not_parse_as_an_unreadable_configuration()
+    {
+        var store = new TestConnectorStore();
+        store.SetConfiguration("""{"enabled":true}""");
+        store.ConfigurationReadFailure = new JsonException("malformed");
+        var service = Service(store, new StubHandler(_ => Json("{}")), Guid.NewGuid());
+
+        var status = await service.StatusAsync(default);
+
+        Assert.True(status.Configured);
+        Assert.Equal("stored_google_configuration_unreadable", status.ErrorCode);
+    }
+
     [Theory]
     [InlineData(typeof(InvalidOperationException))]
     [InlineData(typeof(NullReferenceException))]
@@ -2112,6 +2126,7 @@ public class GoogleHealthTests : IDisposable
         public bool FailTokenSaves { get; set; }
         public bool FailActivationWrite { get; set; }
         public Exception? SecretsReadFailure { get; set; }
+        public Exception? ConfigurationReadFailure { get; set; }
         private int? secretReadsBeforeFailure;
 
         /// <summary>
@@ -2139,7 +2154,9 @@ public class GoogleHealthTests : IDisposable
             var configurations = new Mock<IConnectorConfigurationService>();
             configurations.Setup(value => value.GetConfigurationAsync(
                     "GoogleHealth", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => response);
+                .Returns(() => ConfigurationReadFailure is { } failure
+                    ? Task.FromException<ConnectorConfigurationResponse?>(failure)
+                    : Task.FromResult(response));
             configurations.Setup(value => value.SaveConfigurationAsync(
                     "GoogleHealth", It.IsAny<JsonDocument>(), It.IsAny<string?>(),
                     It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()))

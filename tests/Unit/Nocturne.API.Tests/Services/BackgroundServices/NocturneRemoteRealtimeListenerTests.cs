@@ -130,6 +130,56 @@ public class NocturneRemoteRealtimeListenerTests
     }
 
     /// <summary>
+    /// A store that is down is the one failure of the configuration load a listener skips the tenant
+    /// for. A defect, and the service's own cancellation, are not.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_StoreDownLoadingTheConfiguration_LogsItAndSkipsTenant()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var logger = new ListLogger<NocturneRemoteConnectorBackgroundService>();
+        var serviceProvider = BuildServiceProvider(
+            db, loadFailure: () => new ConnectorStoreUnavailableException("connection refused", new InvalidOperationException()));
+        var sut = NewService(serviceProvider, logger);
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        logger.Entries.Should().Contain(e => e.Message.Contains("Failed to load NocturneRemote config"));
+    }
+
+    [Fact]
+    public async Task StartRealtimeListenersAsync_DefectLoadingTheConfiguration_IsNotLoggedAsAFailedLoad()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var logger = new ListLogger<NocturneRemoteConnectorBackgroundService>();
+        var serviceProvider = BuildServiceProvider(db, loadFailure: () => new InvalidOperationException("a bug"));
+        var sut = NewService(serviceProvider, logger);
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        logger.Entries.Should().NotContain(e => e.Message.Contains("Failed to load NocturneRemote config"));
+        logger.Entries.Should().Contain(e => e.Message.Contains("Unexpected error starting real-time listener"));
+    }
+
+    [Fact]
+    public async Task StartRealtimeListenersAsync_CancelledLoadingTheConfiguration_IsNotLoggedAsAFailedLoad()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        using var cts = new CancellationTokenSource();
+        var logger = new ListLogger<NocturneRemoteConnectorBackgroundService>();
+        var serviceProvider = BuildServiceProvider(db, loadFailure: () =>
+        {
+            cts.Cancel();
+            return new OperationCanceledException(cts.Token);
+        });
+        var sut = NewService(serviceProvider, logger);
+
+        await InvokeStartRealtimeListenersAsync(sut, cts.Token);
+
+        logger.Entries.Should().NotContain(e => e.Message.Contains("Failed to load NocturneRemote config"));
+    }
+
+    /// <summary>
     /// When a tenant exists but the connector config has no URL, StartRealtimeListenersAsync
     /// should skip that tenant without throwing.
     /// </summary>
@@ -1009,7 +1059,8 @@ public class NocturneRemoteRealtimeListenerTests
         SqliteTestDatabase db,
         NocturneRemoteConnectorConfiguration? config = null,
         ConcurrentQueue<string>? sent = null,
-        bool connectorClient = true)
+        bool connectorClient = true,
+        Func<Exception>? loadFailure = null)
     {
         var services = new ServiceCollection();
 
@@ -1043,7 +1094,12 @@ public class NocturneRemoteRealtimeListenerTests
         services.AddScoped<ITenantAccessor, Nocturne.API.Multitenancy.HttpContextTenantAccessor>();
 
         // After the installer, whose own loader reads the tenant's stored configuration.
-        if (config != null)
+        if (loadFailure != null)
+        {
+            services.AddScoped<IConnectorConfigurationLoader<NocturneRemoteConnectorConfiguration>>(
+                _ => new FailingConfigLoader(loadFailure));
+        }
+        else if (config != null)
         {
             services.AddScoped<IConnectorConfigurationLoader<NocturneRemoteConnectorConfiguration>>(
                 _ => new StaticConfigLoader(config));
@@ -1147,6 +1203,13 @@ public class NocturneRemoteRealtimeListenerTests
             sent.Enqueue($"{request.Method} {request.RequestUri!.PathAndQuery}");
             return base.SendAsync(request, cancellationToken);
         }
+    }
+
+    private sealed class FailingConfigLoader(Func<Exception> failure)
+        : IConnectorConfigurationLoader<NocturneRemoteConnectorConfiguration>
+    {
+        public Task<NocturneRemoteConnectorConfiguration> LoadForTenantAsync(CancellationToken ct)
+            => Task.FromException<NocturneRemoteConnectorConfiguration>(failure());
     }
 
     private sealed class StaticConfigLoader(NocturneRemoteConnectorConfiguration config)

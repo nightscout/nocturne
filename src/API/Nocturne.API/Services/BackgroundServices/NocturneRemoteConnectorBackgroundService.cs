@@ -82,7 +82,7 @@ public class NocturneRemoteConnectorBackgroundService
                 {
                     config = await loader.LoadForTenantAsync(cancellationToken);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
                 {
                     Logger.LogWarning(
                         ex,
