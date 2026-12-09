@@ -30,7 +30,7 @@ export const TAKEOVER_DEADLINE_MS = 5000;
 /** The surface that used this session's automatic opening. */
 export const TAKEOVER_SESSION_KEY = "nocturne:takeovers:session";
 
-const CONTEXT_KEY = Symbol("nocturne:takeover-queue");
+const CONTEXT_KEY = "nocturne:takeovers:queue";
 
 /** How a deferred surface is offered in the notification tray. */
 export interface TakeoverOffer {
