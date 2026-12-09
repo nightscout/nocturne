@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Jobs;
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Jobs;
 
@@ -350,6 +351,7 @@ public class JobLeaseRenewalTests
         private bool _lastAnswerGranted;
         private int _troublesAwaited;
         private int _troublesExpected;
+        private int _deadlineMoves;
         private readonly CancellationTokenSource _stop = new();
         private readonly TimeSpan _beat;
         private readonly Task _renewing;
@@ -379,7 +381,7 @@ public class JobLeaseRenewalTests
                 }, LostSource, _stop.Token);
         }
 
-        public DeadlineTrackingClock Time { get; } = new();
+        public TimerObservingClock Time { get; } = new();
 
         public DateTimeOffset Start { get; }
 
@@ -407,8 +409,8 @@ public class JobLeaseRenewalTests
         }
 
         /// <summary>Waits for the loop to have moved the lease end for a renewal the ledger granted.</summary>
-        public async Task GrantHandledAsync() =>
-            (await Time.DeadlineMoved.WaitAsync(Patience)).Should().BeTrue("a granted renewal moves the lease end before the clock moves again");
+        public Task GrantHandledAsync() => Time.WaitForChangedAsync(
+            ++_deadlineMoves, timer => timer.IsOneShot, "a granted renewal to move the lease end before the clock moves again", Patience);
 
         /// <summary>Waits for the loop to ask the ledger again without moving the clock.</summary>
         public async Task ExtendedAsync() =>
