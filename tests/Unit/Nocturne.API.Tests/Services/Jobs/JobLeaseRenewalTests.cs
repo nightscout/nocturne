@@ -180,7 +180,7 @@ public class JobLeaseRenewalTests
         renewal.Time.Advance(LeaseLength);
         await renewal.LostAsync();
         inFlight.SetException(new LedgerDown());
-        await renewal.StopAsync();
+        await renewal.AssertRenewsNoMoreAsync();
 
         renewal.Troubles.Should().HaveCount(4);
         renewal.Troubles.Take(3).Should().OnlyContain(t => t.Trouble == HoldTrouble.Retrying);
@@ -235,7 +235,6 @@ public class JobLeaseRenewalTests
         release.Task.IsCompleted.Should().BeFalse();
         renewal.Troubles.Should().Equal((HoldTrouble.RanOut, (Exception?)null));
         release.SetResult(true);
-        await renewal.GrantHandledAsync();
         await renewal.AssertRenewsNoMoreAsync();
         await renewal.StopAsync();
         renewal.Extensions.Should().HaveCount(1, "a lease already lost is not renewed, though the call that ran over its end was granted");
