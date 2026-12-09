@@ -3,13 +3,14 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Connectors;
-using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Configuration;
 
 namespace Nocturne.API.Controllers.V4.Treatments;
 
@@ -46,19 +47,25 @@ public class MealMatchingController : ControllerBase
     private readonly IConnectorFoodEntryRepository _foodEntryRepository;
     private readonly IInAppNotificationService _notificationService;
     private readonly TimeProvider _time;
+    private readonly IMyFitnessPalMatchingSettingsService _settingsService;
+    private readonly ILogger<MealMatchingController> _logger;
 
     public MealMatchingController(
         IMealMatchingService mealMatchingService,
         IMealMatchLinker linker,
         IConnectorFoodEntryRepository foodEntryRepository,
         IInAppNotificationService notificationService,
-        TimeProvider time)
+        TimeProvider time,
+        IMyFitnessPalMatchingSettingsService settingsService,
+        ILogger<MealMatchingController> logger)
     {
         _mealMatchingService = mealMatchingService;
         _linker = linker;
         _foodEntryRepository = foodEntryRepository;
         _notificationService = notificationService;
         _time = time;
+        _settingsService = settingsService;
+        _logger = logger;
     }
 
     /// <summary>
@@ -95,21 +102,25 @@ public class MealMatchingController : ControllerBase
         var fromDate = from ?? now.AddDays(-1);
         var toDate = to ?? now;
 
-        IReadOnlyList<SuggestedMealMatchResult> suggestions;
+        // Scoring on the defaults would offer matches the tenant's own window and tolerances rule out.
+        // <see cref="SettingsReadFailure"/>.
+        MyFitnessPalMatchingSettings settings;
         try
         {
-            suggestions = await _mealMatchingService.GetSuggestionsAsync(
-                fromDate,
-                toDate,
-                HttpContext.RequestAborted);
+            settings = await _settingsService.GetSettingsAsync(HttpContext.RequestAborted);
         }
-        catch (SettingsUnavailableException)
+        catch (Exception ex) when (SettingsReadFailure.Is(ex))
         {
-            return Problem(
-                detail: "Your matching settings could not be read just now, so no suggestions can be offered. Try again in a moment.",
-                statusCode: StatusCodes.Status503ServiceUnavailable,
-                title: "Settings Unavailable");
+            _logger.LogWarning(ex, "Meal matching settings could not be read");
+            return this.SettingsUnavailableProblem(
+                "Your matching settings could not be read just now, so no suggestions can be offered. Try again in a moment.");
         }
+
+        var suggestions = await _mealMatchingService.GetSuggestionsAsync(
+            settings,
+            fromDate,
+            toDate,
+            HttpContext.RequestAborted);
 
         var result = suggestions.Select(s => new SuggestedMealMatch
         {

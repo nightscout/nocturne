@@ -9,10 +9,10 @@ public interface IMyFitnessPalMatchingSettingsService
 {
     /// <summary>
     /// Get current global MyFitnessPal matching settings. A tenant that has saved none reads back
-    /// defaults, so null means the read itself failed.
+    /// defaults; a read that fails throws, since the defaults are not that tenant's answer.
     /// </summary>
-    /// <returns>The matching settings, or null if they could not be read</returns>
-    Task<MyFitnessPalMatchingSettings?> GetSettingsAsync(
+    /// <returns>The matching settings</returns>
+    Task<MyFitnessPalMatchingSettings> GetSettingsAsync(
         CancellationToken cancellationToken = default
     );
 

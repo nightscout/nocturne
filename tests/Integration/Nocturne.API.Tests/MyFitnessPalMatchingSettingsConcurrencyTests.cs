@@ -1,6 +1,5 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Models.Configuration;
@@ -73,5 +72,5 @@ public class MyFitnessPalMatchingSettingsConcurrencyTests : ApiIntegrationTestBa
         new() { MatchTimeWindowMinutes = windowMinutes };
 
     private static MyFitnessPalMatchingSettingsService Service(INocturneDbContextFactory contexts) =>
-        new(new MyFitnessPalMatchingSettingsRepository(contexts), NullLogger<MyFitnessPalMatchingSettingsService>.Instance);
+        new(new MyFitnessPalMatchingSettingsRepository(contexts));
 }

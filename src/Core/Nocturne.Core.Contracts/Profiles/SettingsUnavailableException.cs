@@ -13,13 +13,6 @@ namespace Nocturne.Core.Contracts.Profiles;
 public sealed class SettingsUnavailableException : Exception
 {
     /// <param name="settings">Which settings could not be read, for the log line.</param>
-    public SettingsUnavailableException(string settings)
-        : base($"{settings} could not be read, so the tenant's configuration is unknown.")
-    {
-        Settings = settings;
-    }
-
-    /// <param name="settings">Which settings could not be read, for the log line.</param>
     /// <param name="inner">The failure of the read.</param>
     public SettingsUnavailableException(string settings, Exception inner)
         : base($"{settings} could not be read, so the tenant's configuration is unknown.", inner)
