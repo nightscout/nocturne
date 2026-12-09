@@ -39,6 +39,7 @@ vi.mock("#lib/components/dashboard/glucose-chart/GlucoseChartShell.svelte", asyn
 }));
 
 import SidebarGlucoseWidget from "./SidebarGlucoseWidget.svelte";
+import CollapsedHarness from "./SidebarGlucoseWidgetCollapsedHarness.test.svelte";
 
 function reading(mgdl: number) {
   const mills = Date.now();
@@ -104,5 +105,19 @@ describe("SidebarGlucoseWidget", () => {
 
     await expect.element(page.getByText("141").first()).toBeInTheDocument();
     expect(page.getByText("In range").elements()).toHaveLength(0);
+  });
+
+  it("shows the range as text on the collapsed icon rail too", async () => {
+    reading(141);
+    summary.current = { mills: store.currentEntry!.mills, status: GlucoseStatus.High };
+
+    render(CollapsedHarness);
+
+    const shown = () =>
+      page
+        .getByText("High", { exact: true })
+        .elements()
+        .filter((el) => el.checkVisibility());
+    await expect.poll(() => shown()).toHaveLength(1);
   });
 });

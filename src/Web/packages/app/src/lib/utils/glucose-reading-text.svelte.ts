@@ -51,9 +51,9 @@ function announcementOf(
 /**
  * The text every surface of the live reading shows and speaks, so they agree.
  * The range is the server's status, never derived from the value. A reading
- * that is not current (none, stale or disconnected) has neither, and one the
- * server has not classified yet is not spoken, so it is spoken once, with its
- * range.
+ * that is not current (none, stale or disconnected) has neither. A reading is
+ * spoken only once the server has classified it, so it is spoken once, with its
+ * range; a failed summary refresh leaves it unspoken until the next reading.
  *
  * @param glucose The reading: its value in mg/dL, its direction in either
  *   spelling, its status.

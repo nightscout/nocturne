@@ -9,6 +9,7 @@ const props = {
 	inRangePercent: 50,
 	highPercent: 20,
 	veryHighPercent: 15,
+	date: "Tuesday, Jun 10",
 };
 
 describe("DayStackedBar", () => {
@@ -45,10 +46,10 @@ describe("DayStackedBar", () => {
 });
 
 describe("DayStackedBar summary", () => {
-	it("names only what the bar opens, as the day cell already states the percentages", async () => {
+	it("names the day the bar opens, but not its percentages, which the day cell states", async () => {
 		render(DayStackedBar, { ...props, onclick: vi.fn() });
 
-		const bar = page.getByRole("button", { name: "Open the day report." });
+		const bar = page.getByRole("button", { name: "Open the report for Tuesday, Jun 10." });
 		await expect.element(bar).toBeInTheDocument();
 		expect(bar.element().querySelector("[data-testid='chart-summary']")?.tagName).toBe("SPAN");
 		expect(bar.element().textContent).not.toContain("%");

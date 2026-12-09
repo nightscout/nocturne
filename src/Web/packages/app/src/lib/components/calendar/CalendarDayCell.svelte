@@ -115,11 +115,14 @@
       ),
     };
   });
+  const dateLabel = $derived(
+    stats ? formatCalendarDate(stats.date, formatLocale(), { weekday: "long", month: "short", day: "numeric" }) : ""
+  );
 </script>
 
 {#snippet daySummary(figures: NonNullable<typeof stats>)}
   <ChartSummary
-    text={`${formatCalendarDate(figures.date, formatLocale(), { weekday: "long", month: "short", day: "numeric" })}: very high ${figures.veryHighPercent.toFixed(1)}%, high ${figures.highPercent.toFixed(1)}%, in range ${figures.inRangePercent.toFixed(1)}%, low ${figures.lowPercent.toFixed(1)}%, very low ${figures.veryLowPercent.toFixed(1)}% of readings. Average glucose ${formatGlucoseValue(figures.averageGlucose, units)} ${unitLabel}.`}
+    text={`${dateLabel}: very high ${figures.veryHighPercent.toFixed(1)}%, high ${figures.highPercent.toFixed(1)}%, in range ${figures.inRangePercent.toFixed(1)}%, low ${figures.lowPercent.toFixed(1)}%, very low ${figures.veryLowPercent.toFixed(1)}% of readings. Average glucose ${formatGlucoseValue(figures.averageGlucose, units)} ${unitLabel}.`}
   />
 {/snippet}
 
@@ -203,6 +206,7 @@
                 inRangePercent={stats.inRangePercent}
                 highPercent={stats.highPercent}
                 veryHighPercent={stats.veryHighPercent}
+                date={dateLabel}
                 onclick={() => handleDayClick(stats.source)}
               />
               {#if showTirPercent}
@@ -219,6 +223,7 @@
               <DayGlucoseProfile
                 entries={stats.entries}
                 day={stats.day}
+                date={dateLabel}
                 onclick={() => handleDayClick(stats.source)}
               />
             </div>
@@ -231,11 +236,7 @@
       >
         <div class="space-y-1.5">
           <div class="font-medium text-sm">
-            {formatCalendarDate(stats.date, formatLocale(), {
-              weekday: "long",
-              month: "short",
-              day: "numeric",
-            })}
+            {dateLabel}
           </div>
           <div class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
             <div class="flex items-center gap-1.5">

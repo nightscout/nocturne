@@ -17,7 +17,7 @@ function block(css: string, selector: string): string {
 }
 
 const token = (declarations: string, name: string) =>
-  declarations.match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1].trim();
+  declarations.match(new RegExp(`(?:^|[;{\\s])--${name}:\\s*([^;]+);`))?.[1].trim();
 
 /** The weekday tokens every theme starts from. */
 const baseWeekdays = block(read("styles/nocturne-theme.css"), ":root");
@@ -79,6 +79,10 @@ function contrast(a: string, b: string): number {
 }
 
 describe("weekday colours on each light theme's background", () => {
+  it("reads a token by its own name, not one that ends with it", () => {
+    expect(token("\n  --sidebar-background: #000000;\n  --background: #ffffff;", "background")).toBe("#ffffff");
+  });
+
   it("reads every light theme", () => {
     expect(lightThemes.map((theme) => theme.name).sort()).toEqual(["aaps", "classic", "default", "trio"]);
   });

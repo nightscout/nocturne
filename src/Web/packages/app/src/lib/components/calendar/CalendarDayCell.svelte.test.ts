@@ -1,4 +1,5 @@
 import { render } from "vitest-browser-svelte";
+import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
 import type { PunchCardDay } from "#lib/api/index.js";
 import CalendarDayCellHarness from "./CalendarDayCellHarness.test.svelte";
@@ -157,5 +158,25 @@ describe("CalendarDayCell summary", () => {
     const { container } = renderCell({ empty: true, dayNumber: 3 }, false);
 
     expect(container.querySelector("[data-testid='chart-summary']")).toBeNull();
+  });
+});
+
+describe("CalendarDayCell day buttons", () => {
+  it.each(["tir", "profile"] as const)("names each %s day button for its own day", async (viewMode) => {
+    renderCell({ ...dayWithData(72), entries: [{ mills: 1749513600000, mgdl: 120 }] }, false, viewMode);
+    renderCell(
+      {
+        ...dayWithData(60),
+        date: "2025-06-11",
+        timestamp: 1749600000000,
+        entries: [{ mills: 1749600000000, mgdl: 130 }],
+      },
+      false,
+      viewMode
+    );
+
+    await expect.element(page.getByRole("button", { name: /^Open the report for Tuesday, Jun 10\./ })).toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: /^Open the report for Wednesday, Jun 11\./ })).toBeInTheDocument();
+    expect(page.getByRole("button", { name: /^Open the report for / }).elements()).toHaveLength(2);
   });
 });
