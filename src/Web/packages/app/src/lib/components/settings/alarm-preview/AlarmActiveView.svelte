@@ -2,9 +2,11 @@
   import AlertCircle from "@lucide/svelte/icons/circle-alert";
   import Clock from "@lucide/svelte/icons/clock";
   import { Button } from "#lib/components/ui/button/index.js";
-  import { AlarmTriggerType } from "#lib/api/index.js";
+  import {
+    AlarmTriggerType,
+    type AlarmProfileConfiguration,
+  } from "#lib/api/index.js";
   import { bg } from "#lib/utils/formatting.js";
-  import type { AlarmProfileConfiguration } from "#lib/types/alarm-profile.js";
 
   interface Props {
     profile: AlarmProfileConfiguration;
@@ -26,10 +28,10 @@
 </script>
 
 <!-- Screen flash overlay -->
-{#if isFlashing && profile.visual.screenFlash}
+{#if isFlashing && profile.visual?.screenFlash}
   <div
     class="fixed inset-0 z-100 pointer-events-none bg-(--flash-color) opacity-30 transition-opacity duration-100"
-    style:--flash-color={profile.visual.flashColor}
+    style:--flash-color={profile.visual?.flashColor}
   ></div>
 {/if}
 
@@ -50,11 +52,13 @@
         <AlertCircle class="h-6 w-6" />
       </div>
 
-      <div class="text-6xl font-black tracking-tighter">
-        {profile.alarmType === AlarmTriggerType.StaleData
-          ? `${profile.threshold}m`
-          : bg(profile.threshold)}
-      </div>
+      {#if profile.threshold !== undefined}
+        <div class="text-6xl font-black tracking-tighter">
+          {profile.alarmType === AlarmTriggerType.StaleData
+            ? `${profile.threshold}m`
+            : bg(profile.threshold)}
+        </div>
+      {/if}
 
       <div class="text-lg font-medium opacity-80">
         {profile.alarmType === AlarmTriggerType.StaleData
@@ -81,9 +85,9 @@
   <div
     class="flex-1 flex flex-col justify-end pb-12 container mx-auto max-w-lg px-4 gap-4"
   >
-    {#if profile.snooze.options.length > 0}
+    {#if profile.snooze?.options?.length}
       <div class="grid grid-cols-2 gap-3">
-        {#each profile.snooze.options as minutes, i (i)}
+        {#each profile.snooze?.options ?? [] as minutes, i (i)}
           <Button
             variant="secondary"
             size="xl"

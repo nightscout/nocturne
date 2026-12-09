@@ -20,7 +20,7 @@
   let isEmergencyView = $state(false);
 
   const showEmergencyButton = $derived(
-    activeAlarm?.profile.visual.showEmergencyContacts ?? false
+    activeAlarm?.profile.visual?.showEmergencyContacts ?? false
   );
 
   function handleAlarmDismiss() {
@@ -29,7 +29,9 @@
   }
 
   function handleAlarmSnooze(minutes?: number) {
-    alarmState.snooze(minutes ?? activeAlarm?.profile.snooze.defaultMinutes ?? 15);
+    alarmState.snooze(
+      minutes ?? activeAlarm?.profile.snooze?.defaultMinutes ?? 15
+    );
     isEmergencyView = false;
   }
 

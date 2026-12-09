@@ -10,9 +10,8 @@
 import { browser } from '$app/env';
 import { playAlarmSound, stopAlarmSound } from '#lib/audio/alarm-sounds.js';
 import type { AlarmEvent } from '#lib/websocket/types.js';
-import type { AlarmProfileConfiguration } from '#lib/types/alarm-profile.js';
 import { createDefaultAlarmProfile } from '#lib/types/alarm-profile.js';
-import { AlarmTriggerType } from '#lib/api/index.js';
+import { AlarmTriggerType, type AlarmProfileConfiguration } from '#lib/api/index.js';
 
 export interface ActiveAlarm {
 	event: AlarmEvent;
@@ -41,7 +40,9 @@ function resolveProfile(
 	};
 
 	const candidates = levelMap[event.level] ?? ['Low'];
-	const match = profiles.find((p) => p.enabled && candidates.includes(p.alarmType));
+	const match = profiles.find(
+		(p) => p.enabled && p.alarmType !== undefined && candidates.includes(p.alarmType)
+	);
 	if (match) return match;
 
 	// Fall back to a sensible default profile
@@ -65,13 +66,13 @@ export function trigger(event: AlarmEvent, profiles: AlarmProfileConfiguration[]
 	const profile = resolveProfile(event, profiles);
 	activeAlarm = { event, profile, triggeredAt: Date.now() };
 
-	if (profile.audio.enabled) {
-		playAlarmSound(profile.audio.soundId, {
+	if (profile.audio?.enabled) {
+		playAlarmSound(profile.audio.soundId ?? 'alarm-default', {
 			volume: profile.audio.maxVolume,
 			ascending: profile.audio.ascendingVolume,
 			startVolume: profile.audio.startVolume,
 			ascendDurationSeconds: profile.audio.ascendDurationSeconds,
-			vibrate: profile.vibration.enabled,
+			vibrate: profile.vibration?.enabled,
 		});
 	}
 
@@ -80,7 +81,7 @@ export function trigger(event: AlarmEvent, profiles: AlarmProfileConfiguration[]
 
 export function dismiss() {
 	if (!browser) return;
-	const defaultMinutes = activeAlarm?.profile.snooze.defaultMinutes ?? 15;
+	const defaultMinutes = activeAlarm?.profile.snooze?.defaultMinutes ?? 15;
 	stopAlarmSound();
 	stopFlashing();
 	activeAlarm = null;
@@ -129,10 +130,10 @@ export function clear() {
 
 function startFlashing(profile: AlarmProfileConfiguration) {
 	stopFlashing();
-	if (profile.visual.screenFlash) {
+	if (profile.visual?.screenFlash) {
 		flashInterval = setInterval(() => {
 			isFlashing = !isFlashing;
-		}, profile.visual.flashIntervalMs);
+		}, profile.visual.flashIntervalMs ?? 1000);
 	}
 }
 
