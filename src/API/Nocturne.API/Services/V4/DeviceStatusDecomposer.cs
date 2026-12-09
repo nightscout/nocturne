@@ -988,6 +988,13 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// <summary>
     /// A span stays open until a contrary observation or its declared end.
     /// </summary>
+    /// <remarks>
+    /// An observation never ends a span from a "Temporary Override" treatment: the treatment states its
+    /// own end, and Loop uploads it again with the actual duration when the override ends early. Loop
+    /// 3.15 reports <c>active: false</c> on every loop cycle while an override runs and the override
+    /// only on a bolus decision (LoopKit/Loop dev <c>LoopDataManager.swift</c>, NightscoutService
+    /// <c>StoredDosingDecision.swift</c> <c>overrideStatus</c>), so its statuses cannot end one.
+    /// </remarks>
     /// <returns>The spans the observation opened or changed.</returns>
     private List<StateSpan> FoldOverride(
         BatchStatus status, string? key, SpanState spans, IReadOnlyList<V4Models.ApsSnapshotMark> marks)
@@ -1026,7 +1033,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
                 continue;
             }
 
-            if (span.EndTimestamp == at)
+            if (span.EndTimestamp == at || span.Metadata.IsFromTreatment())
                 continue;
 
             span.EndTimestamp = at;
