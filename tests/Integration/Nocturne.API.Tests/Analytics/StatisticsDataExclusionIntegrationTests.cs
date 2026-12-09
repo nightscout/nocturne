@@ -253,6 +253,28 @@ public class StatisticsDataExclusionIntegrationTests(ApiIntegrationTestFixture f
     }
 
     [Fact]
+    public async Task The_dashboard_chart_shades_the_excluded_time_and_still_draws_its_readings()
+    {
+        var chart = await GetAsync(
+            $"/api/v4/chartdata/dashboard?startTime={_now.AddHours(-3).ToUnixTimeMilliseconds()}&endTime={_now.ToUnixTimeMilliseconds()}");
+
+        var span = chart.GetProperty("dataExclusionSpans").EnumerateArray().Should().ContainSingle().Subject;
+        span.GetProperty("startMills").GetInt64().Should().Be(At(2 * Kept).AddMinutes(-1).ToUnixTimeMilliseconds());
+        span.GetProperty("endMills").GetInt64().Should().Be(At(Kept).AddMinutes(-1).ToUnixTimeMilliseconds());
+        chart.GetProperty("glucoseData").EnumerateArray().Should().Contain(p => p.GetProperty("sgv").GetDouble() == FalseLow);
+    }
+
+    [Fact]
+    public async Task A_report_period_says_how_much_time_statistics_leave_out()
+    {
+        var excluded = await GetAsync(
+            $"/api/v4/statistics/excluded-time?startDate={_now.AddHours(-3).UtcDateTime:O}&endDate={_now.UtcDateTime:O}");
+
+        excluded.GetProperty("minutes").GetDouble().Should().Be(5 * Kept);
+        excluded.GetProperty("periods").GetInt32().Should().Be(1);
+    }
+
+    [Fact]
     public async Task The_legacy_reads_and_the_alert_reads_keep_the_excluded_readings()
     {
         var v1 = await _owner.GetFromJsonAsync<JsonElement>($"/api/v1/entries.json?count={4 * Kept}");

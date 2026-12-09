@@ -68,6 +68,10 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
         // Project sleep sessions into activity spans
         activitySpans.AddRange(MapSleepSessions(context.SleepSessions));
 
+        var dataExclusionSpans = context.StateSpans.TryGetValue(StateSpanCategory.DataExclusion, out var dataExclusionRaw)
+            ? MapStateSpans(dataExclusionRaw, StateSpanCategory.DataExclusion)
+            : [];
+
         var basalDeliverySpans = ChartDataService.MapBasalDeliverySpans(context.DisplayTempBasals.ToList());
         var lastPumpSyncMills = ChartDataService.LastPumpSyncMills(context.TempBasalList, context.LatestPumpSnapshot);
         var tempBasalSpans = ChartDataService.MapTempBasalSpans(context.DisplayTempBasals.ToList());
@@ -116,6 +120,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
             OverrideSpans = overrideSpans,
             TemporaryTargetSpans = temporaryTargetSpans,
             ActivitySpans = activitySpans,
+            DataExclusionSpans = dataExclusionSpans,
             BasalDeliverySpans = basalDeliverySpans,
             LastPumpSyncMills = lastPumpSyncMills,
             TempBasalSpans = tempBasalSpans,

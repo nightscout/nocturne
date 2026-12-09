@@ -180,3 +180,33 @@ describe("CalendarDayCell day buttons", () => {
     expect(page.getByRole("button", { name: /^Open the report for / }).elements()).toHaveLength(2);
   });
 });
+
+describe("CalendarDayCell coverage", () => {
+  it.each(["tir", "profile"] as const)(
+    "washes out a %s day the server marks low coverage, and says why",
+    (viewMode) => {
+      const { container } = renderCell(
+        { ...dayWithData(72), isLowCoverage: true, coveragePercent: 33.3 },
+        false,
+        viewMode
+      );
+
+      expect(container.querySelector("[data-low-coverage]")).not.toBeNull();
+      expect(
+        container.querySelector("[data-testid='chart-summary']")?.textContent
+      ).toContain("the readings cover 33% of the day");
+    }
+  );
+
+  it("does not wash out a day with enough data", () => {
+    const { container } = renderCell(
+      { ...dayWithData(72), isLowCoverage: false, coveragePercent: 95 },
+      false
+    );
+
+    expect(container.querySelector("[data-low-coverage]")).toBeNull();
+    expect(
+      container.querySelector("[data-testid='chart-summary']")?.textContent
+    ).not.toContain("readings cover");
+  });
+});

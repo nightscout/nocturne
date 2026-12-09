@@ -101,6 +101,8 @@
           ? { startMills: day.timestamp, endMills: day.endTimestamp }
           : undefined,
       totalReadings: day.totalReadings ?? 0,
+      lowCoverage: day.isLowCoverage ?? false,
+      coveragePercent: day.coveragePercent ?? 0,
       veryLowPercent: day.veryLowPercent ?? 0,
       lowPercent: day.lowPercent ?? 0,
       inRangePercent: day.inRangePercent ?? 0,
@@ -115,14 +117,23 @@
       ),
     };
   });
+  const lowCoverageText = (percent: number) =>
+    `Not much data: the readings cover ${Math.round(percent)}% of the day, so the figures for this day are less certain.`;
+
   const dateLabel = $derived(
     stats ? formatCalendarDate(stats.date, formatLocale(), { weekday: "long", month: "short", day: "numeric" }) : ""
   );
 </script>
 
+{#snippet lowCoverageNote(percent: number)}
+  <div class="text-xs text-muted-foreground" data-testid="low-coverage">
+    {lowCoverageText(percent)}
+  </div>
+{/snippet}
+
 {#snippet daySummary(figures: NonNullable<typeof stats>)}
   <ChartSummary
-    text={`${dateLabel}: very high ${figures.veryHighPercent.toFixed(1)}%, high ${figures.highPercent.toFixed(1)}%, in range ${figures.inRangePercent.toFixed(1)}%, low ${figures.lowPercent.toFixed(1)}%, very low ${figures.veryLowPercent.toFixed(1)}% of readings. Average glucose ${formatGlucoseValue(figures.averageGlucose, units)} ${unitLabel}.`}
+    text={`${dateLabel}: very high ${figures.veryHighPercent.toFixed(1)}%, high ${figures.highPercent.toFixed(1)}%, in range ${figures.inRangePercent.toFixed(1)}%, low ${figures.lowPercent.toFixed(1)}%, very low ${figures.veryLowPercent.toFixed(1)}% of readings. Average glucose ${formatGlucoseValue(figures.averageGlucose, units)} ${unitLabel}.${figures.lowCoverage ? ` ${lowCoverageText(figures.coveragePercent)}` : ""}`}
   />
 {/snippet}
 
@@ -197,8 +208,10 @@
               {...props}
               class={cn(
                 "absolute inset-0 p-1 pt-5 @md:p-2 @md:pt-6",
-                dayTrackerEvents.length > 0 && "@max-md:pb-5"
+                dayTrackerEvents.length > 0 && "@max-md:pb-5",
+                stats.lowCoverage && "opacity-40 saturate-50"
               )}
+              data-low-coverage={stats.lowCoverage || undefined}
             >
               <DayStackedBar
                 veryLowPercent={stats.veryLowPercent}
@@ -219,7 +232,14 @@
               {/if}
             </div>
           {:else}
-            <div {...props} class="absolute inset-0">
+            <div
+              {...props}
+              class={cn(
+                "absolute inset-0",
+                stats.lowCoverage && "opacity-40 saturate-50"
+              )}
+              data-low-coverage={stats.lowCoverage || undefined}
+            >
               <DayGlucoseProfile
                 entries={stats.entries}
                 day={stats.day}
@@ -238,6 +258,9 @@
           <div class="font-medium text-sm">
             {dateLabel}
           </div>
+          {#if stats.lowCoverage}
+            {@render lowCoverageNote(stats.coveragePercent)}
+          {/if}
           <div class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
             <div class="flex items-center gap-1.5">
               <span class="w-2 h-2 rounded-full bg-glucose-very-high"></span>

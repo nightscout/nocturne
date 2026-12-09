@@ -116,6 +116,12 @@ public class DashboardChartData
     /// <summary>Activity spans (exercise, illness, travel, sleep sessions) merged from state spans and sleep data.</summary>
     public List<ChartStateSpanDto> ActivitySpans { get; set; } = new();
 
+    /// <summary>
+    /// The <see cref="StateSpanCategory.DataExclusion"/> spans of the window, of every state: the time statistics leave
+    /// out. The chart shades them and still draws their readings.
+    /// </summary>
+    public List<ChartStateSpanDto> DataExclusionSpans { get; set; } = new();
+
     /// <summary>Temporary basal spans from legacy <see cref="Treatment"/> temp basal records.</summary>
     public List<ChartStateSpanDto> TempBasalSpans { get; set; } = new();
 

@@ -22,4 +22,21 @@ internal static class DataExclusionTime
             readings.Min(r => r.Mills).ToUtcDateTime(), readings.Max(r => r.Mills).ToUtcDateTime(), ct);
         return IntervalSet.Of(found.Select(s => new MillsInterval(s.StartMills, s.EndMills ?? long.MaxValue)));
     }
+
+    /// <summary>The time statistics leave out of [<paramref name="fromMills"/>, <paramref name="toMills"/>).</summary>
+    public static async Task<ExcludedTimeSummary> SummariseAsync(
+        IStateSpanRepository spans, long fromMills, long toMills, CancellationToken ct)
+    {
+        if (toMills <= fromMills)
+            return new ExcludedTimeSummary();
+
+        var found = await spans.GetDataExclusionsAsync(fromMills.ToUtcDateTime(), toMills.ToUtcDateTime(), ct);
+        var excluded = IntervalSet.Of(found.Select(s => new MillsInterval(s.StartMills, s.EndMills ?? long.MaxValue)))
+            .Intersect(IntervalSet.Of(fromMills, toMills));
+        return new ExcludedTimeSummary
+        {
+            Minutes = ScaledRounding.Round(excluded.TotalMs / 60_000.0, 1),
+            Periods = excluded.Intervals.Count,
+        };
+    }
 }

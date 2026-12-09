@@ -243,6 +243,38 @@ public class StatisticsServiceReportsTests
         response.DateRange.From.Should().Be(new DateTime(2026, 9, 29, 14, 0, 0, DateTimeKind.Utc).ToString("o"));
     }
 
+    private static IEnumerable<SensorGlucose> Every(int minutes, DateTime from, double hours) =>
+        Enumerable.Range(0, (int)(hours * 60 / minutes)).Select(i => Reading(from.AddMinutes(i * minutes), 120));
+
+    [Fact]
+    public void PunchCard_CoverageFollowsTheSensorsCadenceAndMarksADayUnderSeventyPercentLow()
+    {
+        var response = PunchCard(
+            [.. Every(15, June1, 24), .. Every(5, June1.AddDays(1), 8)],
+            new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 3));
+
+        var days = response.Months.SelectMany(m => m.Days).OrderBy(d => d.Timestamp).ToList();
+        days[0].CoveragePercent.Should().Be(100, "a reading every 15 minutes covers the day as one every 5 minutes would");
+        days[0].IsLowCoverage.Should().BeFalse();
+        days[1].CoveragePercent.Should().BeApproximately(33.3, 0.5);
+        days[1].IsLowCoverage.Should().BeTrue();
+        days[2].CoveragePercent.Should().Be(0);
+        days[2].IsLowCoverage.Should().BeFalse("a day with no readings has no figures to wash out");
+    }
+
+    [Fact]
+    public void PunchCard_CoverageOfTodayRunsToNowAndADayToComeHasNone()
+    {
+        var response = PunchCard(
+            Every(5, June1, 12), new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 2), now: June1.AddHours(12));
+
+        var days = response.Months.SelectMany(m => m.Days).OrderBy(d => d.Timestamp).ToList();
+        days[0].CoveragePercent.Should().Be(100);
+        days[0].IsLowCoverage.Should().BeFalse();
+        days[1].CoveragePercent.Should().BeNull();
+        days[1].IsLowCoverage.Should().BeFalse();
+    }
+
     [Fact]
     public void PunchCard_StopsWhenCancelled()
     {
