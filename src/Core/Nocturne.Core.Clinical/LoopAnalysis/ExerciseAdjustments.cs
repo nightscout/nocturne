@@ -7,17 +7,24 @@ using Nocturne.Core.Models.LoopAnalysis;
 namespace Nocturne.Core.Clinical.LoopAnalysis;
 
 /// <summary>A temporary target or override span read as <see cref="AdjustmentIdentity"/>.</summary>
+/// <param name="Identity">
+/// The span's identity: its preset or reason name, or its values when it has none or has one of
+/// <see cref="AdjustmentIdentity.DefaultNames"/>.
+/// </param>
 /// <param name="Values">
 /// The span's values as an identity by values, whatever its name: the values a named one ran with.
 /// </param>
+/// <param name="Interval">When the span ran, in Unix milliseconds.</param>
 public sealed record AdjustmentReading(AdjustmentIdentity Identity, AdjustmentIdentity Values, MillsInterval Interval);
 
 /// <summary>Every use of one <see cref="AdjustmentIdentity"/>.</summary>
+/// <param name="Identity">The identity every use shares.</param>
 /// <param name="Uses">
 /// Separate times it ran. Spans of one identity that overlap or touch are one use: Loop records one
 /// override twice, as a treatment and in its device status.
 /// </param>
 /// <param name="DurationMs">The time it ran, each instant once.</param>
+/// <param name="LastStartMills">When the use that started last began, in Unix milliseconds.</param>
 /// <param name="LastValues">The values of the use that started last.</param>
 public sealed record AdjustmentUse(
     AdjustmentIdentity Identity, int Uses, long DurationMs, long LastStartMills, AdjustmentIdentity LastValues);
