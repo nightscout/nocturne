@@ -41,10 +41,16 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
   getPunchCardData: () => remoteQuery(() => punchCard),
 }));
 
+const history = vi.hoisted(() => ({ query: undefined as { refresh: () => unknown } | undefined }));
+
 vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
   getDefinitions: () => remoteQuery(() => []),
   getActiveInstances: () => remoteQuery(() => [sensorChange]),
-  getInstanceHistory: () => remoteQuery(() => []),
+  getInstanceHistory: () => {
+    const query = remoteQuery(() => []);
+    history.query = query;
+    return query;
+  },
   completeInstance: remoteCommand(() => Promise.resolve()),
 }));
 
@@ -52,6 +58,9 @@ vi.mock("@nocturne/coach", () => ({ coachmark: () => () => {} }));
 
 // The app layout supplies the tooltip provider the day cells need.
 import CalendarPage from "./CalendarPageHarness.test.svelte";
+import Harness from "#lib/stores/RealtimePageHarness.test.svelte";
+import { flushSync } from "svelte";
+import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 
 describe("calendar page", () => {
   it("shows the month it opens on without a change of month", async () => {
@@ -59,6 +68,24 @@ describe("calendar page", () => {
 
     await expect.element(page.getByText("Avg TIR")).toBeVisible();
     await expect.element(page.getByText("80.0%")).toBeVisible();
+  });
+
+  it("re-reads the tracker history when a tracker completes", async () => {
+    let store!: RealtimeStore;
+    render(Harness, {
+      Page: CalendarPage,
+      onstore: (s: RealtimeStore) => {
+        store = s;
+        s.trackerHistoryRevision = 0;
+      },
+    });
+    await expect.element(page.getByText("Avg TIR")).toBeVisible();
+    const refresh = vi.spyOn(history.query!, "refresh");
+
+    store.trackerHistoryRevision++;
+    flushSync();
+
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
   });
 
   it.each([360, 412])(

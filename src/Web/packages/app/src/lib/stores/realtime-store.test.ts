@@ -100,6 +100,7 @@ type TestStore = StoreInternals &
   Pick<
     RealtimeStore,
     | "connectionUnavailable"
+    | "trackerHistoryRevision"
     | "connectionPresentation"
     | "currentReservoir"
     | "chartThresholds"
@@ -1224,6 +1225,24 @@ describe("RealtimeStore tracker updates", () => {
 
     store.destroy();
   });
+
+  it.each([TrackerRealtimeAction.Complete, TrackerRealtimeAction.Delete])(
+    "bumps the history revision on %s only",
+    (action) => {
+      const store = makeStore();
+      store.trackerInstances = [trackerInstance("site")];
+      expect(store.trackerHistoryRevision).toBe(0);
+
+      emit(store, { action: TrackerRealtimeAction.Ack, instance: trackerInstance("site") });
+      emit(store, { action: TrackerRealtimeAction.Create, instance: trackerInstance("sensor") });
+      expect(store.trackerHistoryRevision).toBe(0);
+
+      emit(store, { action, instance: trackerInstance("site") });
+      expect(store.trackerHistoryRevision).toBe(1);
+
+      store.destroy();
+    }
+  );
 });
 
 describe("RealtimeStore tracker definition updates", () => {
