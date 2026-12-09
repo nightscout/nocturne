@@ -62,15 +62,21 @@ public static class ClockFaceReadScopes
 
         List<Requirement> required = [Base, .. config.Rows.SelectMany(r => r.Elements).SelectMany(Of)];
         if (config.Settings?.ShowAlerts == true)
-            required.Add(new("showAlerts", Scope.AlertsRead));
+            required.Add(ShowAlerts);
         if (config.Settings?.AllowMarkSeen == true)
-            required.Add(new("allowMarkSeen", Scope.AlertsRead));
+            required.Add(AllowMarkSeen);
         if (config.Settings?.AllowAcknowledge == true)
             required.Add(AllowAcknowledge);
         if (config.Settings?.AllowSnooze == true)
             required.Add(AllowSnooze);
         return required;
     }
+
+    /// <summary>Showing the alerts that fire, which hands them to anyone holding the face's link.</summary>
+    public static readonly Requirement ShowAlerts = new("showAlerts", Scope.AlertsRead);
+
+    /// <summary>Marking an alert seen from the face, which records it and stops nothing.</summary>
+    public static readonly Requirement AllowMarkSeen = new("allowMarkSeen", Scope.AlertsRead);
 
     /// <summary>
     /// Acknowledging an alarm from the face, which stops its escalation for everyone, so it takes the
@@ -123,10 +129,8 @@ public static class ClockFaceReadScopes
         foreach (var (feature, chart) in ChartFeatures)
             yield return new ClockPartAccessDto { Type = "chart", Feature = feature, MissingScope = Missing(OfChart(chart)) };
 
-        yield return new ClockPartAccessDto
-        {
-            Type = SettingsPart, Feature = AllowAcknowledge.Part, MissingScope = Missing([AllowAcknowledge]),
-        };
+        foreach (var setting in new[] { ShowAlerts, AllowMarkSeen, AllowAcknowledge })
+            yield return new ClockPartAccessDto { Type = SettingsPart, Feature = setting.Part, MissingScope = Missing([setting]) };
         yield return new ClockPartAccessDto
         {
             Type = SettingsPart,

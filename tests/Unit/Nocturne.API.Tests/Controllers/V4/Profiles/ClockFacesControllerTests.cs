@@ -16,7 +16,6 @@ using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Services.Platform;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Alerts;
-using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.V4.Repositories;

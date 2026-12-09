@@ -9,10 +9,9 @@
   import * as Popover from "#lib/components/ui/popover/index.js";
   import Settings from "@lucide/svelte/icons/settings";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
+  import type { Snippet } from "svelte";
   import type { ClockPartAccessDto, ClockSettings } from "#lib/api/index.js";
-  import { page } from "$app/state";
   import { minutesText } from "#lib/utils/count-phrases.svelte.js";
-  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import {
     canAdd,
     clockSnoozeMinutes,
@@ -41,23 +40,25 @@
     parts,
   }: Props = $props();
 
-  type ClockAction = "allowAcknowledge" | "allowSnooze";
+  type AlertSetting =
+    | "showAlerts"
+    | "allowMarkSeen"
+    | "allowAcknowledge"
+    | "allowSnooze";
 
-  // Acknowledge and snooze act for everyone, so they take the owner's own alerts.readwrite, which
-  // only the API can judge (access through a team does not count).
-  function actionMissing(action: ClockAction): string | null {
-    return parts ? missingScopeFor(parts, "settings", action) : null;
+  // Each alert setting takes a scope the owner holds directly, which only the API can judge
+  // (access through a team does not count).
+  function settingMissing(key: AlertSetting): string | null {
+    return parts ? missingScopeFor(parts, "settings", key) : null;
   }
 
-  function actionDisabled(action: ClockAction): boolean {
-    return !settings.showAlerts || (!settings[action] && !canAdd(parts, "settings", action));
+  // A setting the face has on can always be turned off, even by a member who could not turn it on.
+  function settingDisabled(key: AlertSetting): boolean {
+    const needsAlertsShown = key !== "showAlerts" && !settings.showAlerts;
+    return (
+      needsAlertsShown || (!settings[key] && !canAdd(parts, "settings", key))
+    );
   }
-
-  // A face that shows alerts hands them to anyone with its link, so only a
-  // member who may read alerts can turn it on.
-  const canShareAlerts = $derived(
-    satisfiesScope(page.data.effectivePermissions ?? [], "alerts.read")
-  );
 
   const snoozeMinutes = $derived(clockSnoozeMinutes(parts));
   const snoozeHelp = $derived(
@@ -74,12 +75,17 @@
   }
 </script>
 
-{#snippet action(key: ClockAction, label: string, help: string)}
-  {@const missing = actionMissing(key)}
+{#snippet alertSetting(
+  key: AlertSetting,
+  label: string,
+  help: Snippet,
+  onChange: (on: boolean) => void
+)}
+  {@const missing = settingMissing(key)}
   <div class="flex items-start justify-between gap-2">
     <div class="space-y-1">
       <Label for="clock-{key}">{label}</Label>
-      <p class="text-xs text-muted-foreground">{help}</p>
+      {@render help()}
       {#if missing !== null}
         {#if settings[key]}
           <p class="text-xs font-medium" data-testid="clock-{key}-not-offered">
@@ -94,10 +100,45 @@
     <Checkbox
       id="clock-{key}"
       checked={settings[key] ?? false}
-      onCheckedChange={(v: boolean) => updateSetting(key, !!v)}
-      disabled={actionDisabled(key)}
+      onCheckedChange={(v: boolean) => onChange(!!v)}
+      disabled={settingDisabled(key)}
     />
   </div>
+{/snippet}
+
+{#snippet showAlertsHelp()}
+  <p
+    class="text-xs text-muted-foreground"
+    data-testid="clock-showAlerts-limits"
+  >
+    The clock shows the alerts that fire.
+    {#if !settings.allowAcknowledge && !settings.allowSnooze}
+      It cannot stop an alert.
+    {/if}
+    It makes a sound only after a person selects Sound on this screen on the device.
+    Sound plays only while the clock page is open and the screen is on.
+  </p>
+{/snippet}
+
+{#snippet markSeenHelp()}
+  <p
+    class="text-xs text-muted-foreground"
+    data-testid="clock-allowMarkSeen-limits"
+  >
+    A person at this clock can select Seen. This records that the clock saw the
+    alert. It does not stop the alert.
+  </p>
+{/snippet}
+
+{#snippet acknowledgeHelp()}
+  <p class="text-xs text-muted-foreground">
+    A person at this clock can hold a button to acknowledge an alert. This stops
+    the alert for all people. The alert history shows the name of this clock.
+  </p>
+{/snippet}
+
+{#snippet snoozeHelpText()}
+  <p class="text-xs text-muted-foreground">{snoozeHelp}</p>
 {/snippet}
 
 <Popover.Root {open} {onOpenChange}>
@@ -106,7 +147,11 @@
       <Settings class="size-4" />
     </Button>
   </Popover.Trigger>
-  <Popover.Content class="w-72" side="bottom" align="end">
+  <Popover.Content
+    class="max-h-(--bits-popover-content-available-height) w-72 overflow-y-auto"
+    side="bottom"
+    align="end"
+  >
     <div class="space-y-4">
       <h4 class="font-medium">Display settings</h4>
       <div class="flex items-center justify-between gap-2">
@@ -199,54 +244,37 @@
           onCheckedChange={(v: boolean) => updateSetting("alwaysShowTime", !!v)}
         />
       </div>
-      {#if canShareAlerts}
-        <div class="flex items-start justify-between gap-2">
-          <div class="space-y-1">
-            <Label for="clock-showAlerts">Show firing alerts</Label>
-            <p class="text-xs text-muted-foreground" data-testid="clock-showAlerts-limits">
-              The clock shows the alerts that fire.
-              {#if !settings.allowAcknowledge && !settings.allowSnooze}
-                It cannot stop an alert.
-              {/if}
-              It makes a sound only after a person selects Sound on this screen on the device.
-              Sound plays only while the clock page is open and the screen is on.
-            </p>
-          </div>
-          <Checkbox
-            id="clock-showAlerts"
-            checked={settings.showAlerts ?? false}
-            onCheckedChange={(v: boolean) =>
-              onSettingsChange({
-                ...settings,
-                showAlerts: !!v,
-                allowMarkSeen: v ? settings.allowMarkSeen : false,
-                allowAcknowledge: v ? settings.allowAcknowledge : false,
-                allowSnooze: v ? settings.allowSnooze : false,
-              })}
-          />
-        </div>
-        <div class="flex items-start justify-between gap-2">
-          <div class="space-y-1">
-            <Label for="clock-allowMarkSeen">Let viewers mark alerts as seen</Label>
-            <p class="text-xs text-muted-foreground" data-testid="clock-allowMarkSeen-limits">
-              A person at this clock can select Seen. This records that the clock saw the alert.
-              It does not stop the alert.
-            </p>
-          </div>
-          <Checkbox
-            id="clock-allowMarkSeen"
-            checked={settings.allowMarkSeen ?? false}
-            onCheckedChange={(v: boolean) => updateSetting("allowMarkSeen", !!v)}
-            disabled={!settings.showAlerts}
-          />
-        </div>
-        {@render action(
-          "allowAcknowledge",
-          "Let viewers acknowledge alerts",
-          "A person at this clock can hold a button to acknowledge an alert. This stops the alert for all people. The alert history shows the name of this clock."
-        )}
-        {@render action("allowSnooze", "Let viewers snooze alerts", snoozeHelp)}
-      {/if}
+      {@render alertSetting(
+        "showAlerts",
+        "Show firing alerts",
+        showAlertsHelp,
+        (on) =>
+          onSettingsChange({
+            ...settings,
+            showAlerts: on,
+            allowMarkSeen: on ? settings.allowMarkSeen : false,
+            allowAcknowledge: on ? settings.allowAcknowledge : false,
+            allowSnooze: on ? settings.allowSnooze : false,
+          })
+      )}
+      {@render alertSetting(
+        "allowMarkSeen",
+        "Let viewers mark alerts as seen",
+        markSeenHelp,
+        (on) => updateSetting("allowMarkSeen", on)
+      )}
+      {@render alertSetting(
+        "allowAcknowledge",
+        "Let viewers acknowledge alerts",
+        acknowledgeHelp,
+        (on) => updateSetting("allowAcknowledge", on)
+      )}
+      {@render alertSetting(
+        "allowSnooze",
+        "Let viewers snooze alerts",
+        snoozeHelpText,
+        (on) => updateSetting("allowSnooze", on)
+      )}
       <div class="flex items-center justify-between">
         <Label>Screensaver mode (bouncing)</Label>
         <Checkbox
