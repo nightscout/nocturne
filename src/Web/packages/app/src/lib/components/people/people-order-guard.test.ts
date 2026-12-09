@@ -135,8 +135,11 @@ const ALLOWED_FLAT_MAPS: Record<string, { lines: string[]; reason: string }> = {
       "return LENS_COLUMNS[lens].flatMap((column) => (columns.includes(column) ? [column] : []));",
       "return LENS_COLUMNS[lens].flatMap((each) => ((each === column ? shown : columns.includes(each)) ? [each] : []));",
       "return Object.values(PeopleColumn).flatMap((column) => (words.includes(kebab(column)) ? [column] : []));",
+      "const headings = [NAME_SORT, ...columns.flatMap((column) => columnSort(column, columns) ?? [])];",
+      "return headings.flatMap(({ first, owns }) =>",
+      "owns.flatMap((column) => [",
     ],
-    reason: "the table's columns a lens shows, switches or reads from the address, not people",
+    reason: "the table's columns a lens shows, switches or reads from the address, and the sorts their headings reach, not people",
   },
   "lib/components/people/people-query.ts": {
     lines: ["const types = rest.flatMap((word) => {", ".flatMap((part) => decodeFilter(part) ?? [])"],
