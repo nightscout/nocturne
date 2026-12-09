@@ -55,6 +55,8 @@ importers:
         specifier: ^4.3.6
         version: 4.3.6
 
+  locales: {}
+
   packages/api-client:
     dependencies:
       zod:
@@ -94,6 +96,9 @@ importers:
       '@nocturne/locales':
         specifier: workspace:*
         version: link:../locales
+      '@nocturne/translations':
+        specifier: workspace:*
+        version: link:../../locales
       '@nocturne/ui':
         specifier: workspace:*
         version: link:../ui
@@ -185,6 +190,9 @@ importers:
       '@nocturne/eslint-config':
         specifier: workspace:*
         version: link:../eslint-config
+      '@nocturne/web-test-sources':
+        specifier: workspace:*
+        version: link:../web-test-sources
       '@playwright/test':
         specifier: ^1.60.0
         version: 1.60.0
@@ -1059,6 +1067,7 @@ importers:
         specifier: ^4.1.6
         version: 4.1.6(@opentelemetry/api@1.9.1)(@types/node@24.10.1)(@vitest/browser-playwright@4.1.6)(@vitest/coverage-v8@4.1.6)(happy-dom@20.9.0)(vite@6.4.5(@types/node@24.10.1)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.20.6)(yaml@2.9.0))
 
+  packages/web-test-sources: {}
 packages:
 
   '@babel/code-frame@7.29.7':

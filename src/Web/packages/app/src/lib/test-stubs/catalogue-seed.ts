@@ -1,6 +1,6 @@
 import { expect } from "vitest";
 import { loadLocales } from "wuchale/load-utils/server";
-import * as main from "../../../../../locales/main.loader.server.svelte.js";
+import * as main from "@nocturne/translations/main.loader.server.svelte.js";
 
 type Compiled = string | (string | number)[];
 
@@ -14,13 +14,19 @@ export interface Seed {
   de?: string;
 }
 
-const catalogues = new URL("../../../../../locales/.wuchale/", import.meta.url).href;
-
 /** Vite drops a `t` query as an HMR timestamp, so a manifest read again under it would be the first read. */
-const manifestNow = (): Promise<{ keys: Key[] }> => import(/* @vite-ignore */ `${catalogues}main.0.manifest.js?read=${Date.now()}`);
+const manifestNow = (): Promise<{ keys: Key[] }> =>
+  import(
+    /* @vite-ignore */ `@nocturne/translations/.wuchale/main.0.manifest.js?read=${Date.now()}`
+  );
 
 /** The compiled catalogue the loader serves, which is the module the seeds change in place. */
-const compiledOf = (language: "en" | "de"): Promise<{ c: Compiled[] }> => import(/* @vite-ignore */ `${catalogues}main.0.${language}.compiled.js`);
+const compiledOf = async (language: "en" | "de"): Promise<{ c: Compiled[] }> =>
+  (language === "en"
+    ? await import("@nocturne/translations/.wuchale/main.0.en.compiled.js")
+    : await import("@nocturne/translations/.wuchale/main.0.de.compiled.js")) as {
+    c: Compiled[];
+  };
 
 const compiled = (text: string): Compiled =>
   text
