@@ -79,6 +79,7 @@ export function createImportWatcher(options: {
 } = {}) {
   let status = $state<MigrationJobStatus>();
   let acknowledged = $state(false);
+  let following = $state(false);
 
   /**
    * Follows the watched import, and one named later in this tab. Returns the function that
@@ -99,11 +100,13 @@ export function createImportWatcher(options: {
 
   function follow(): () => void {
     const watched = readWatchedImport();
+    following = watched !== undefined;
     if (!watched) return () => {};
     acknowledged = watched.acknowledged;
 
     function stopWatching() {
       status = undefined;
+      following = false;
       writeWatchedImport(undefined);
     }
 
@@ -127,6 +130,10 @@ export function createImportWatcher(options: {
     /** The live import's status, or undefined when no import is running. */
     get status() {
       return status;
+    },
+    /** Whether an import is being followed, from before its first status arrives until it ends. */
+    get following() {
+      return following;
     },
     get acknowledged() {
       return acknowledged;

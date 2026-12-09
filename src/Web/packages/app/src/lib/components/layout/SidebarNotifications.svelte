@@ -16,6 +16,9 @@
     markAllAsRead,
   } from "#lib/api/generated/notifications.generated.remote.js";
   import CheckCheck from "@lucide/svelte/icons/check-check";
+  import Sparkles from "@lucide/svelte/icons/sparkles";
+  import X from "@lucide/svelte/icons/x";
+  import { getTakeoverQueue } from "#lib/takeovers/takeover-queue.svelte.js";
   import {
     InAppNotificationType,
     NotificationUrgency,
@@ -69,6 +72,12 @@
     (realtimeStore?.inAppNotifications ?? []).filter((n) => !n.readAt)
   );
   const unreadCount = $derived(unread.length);
+
+  // What waits for a later session after this one's automatic opening went to something else.
+  const takeovers = getTakeoverQueue();
+  const toSee = $derived(takeovers?.waiting ?? []);
+  const toSeeHeadingId = $props.id();
+  const badgeCount = $derived(unreadCount + toSee.length);
 
   // Badge color reflects the highest urgency among unread notifications
   const badgeVariant = $derived<"destructive" | "warning" | "secondary">(
@@ -216,7 +225,7 @@
           aria-label="Notifications"
         >
           <Bell class="h-4 w-4" />
-          {#if unreadCount > 0}
+          {#if badgeCount > 0}
             <span
               class={cn(
                 "absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-2xs font-medium",
@@ -225,7 +234,7 @@
                 badgeVariant === "secondary" && "bg-severity-warn text-severity-warn-foreground"
               )}
             >
-              {unreadCount}
+              {badgeCount}
             </span>
           {/if}
         </Button>
@@ -258,7 +267,37 @@
 
       <DndPanel onNavigate={() => isOpen = false} />
 
-      {#if totalCount === 0}
+      {#if toSee.length > 0}
+        <section aria-labelledby={toSeeHeadingId} class="border-b" data-testid="to-see">
+          <h5 id={toSeeHeadingId} class="px-3 pt-3 text-xs font-medium text-muted-foreground">To see</h5>
+          <ul>
+            {#each toSee as item (item.id)}
+              <li class="flex items-start gap-3 p-3">
+                <Sparkles class="mt-0.5 h-4 w-4 shrink-0" />
+                <div class="min-w-0 flex-1">
+                  <p class="text-sm font-semibold">{item.title}</p>
+                  <p class="mt-0.5 text-xs opacity-75">{item.description}</p>
+                </div>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onclick={() => {
+                    isOpen = false;
+                    item.open();
+                  }}
+                >
+                  Open
+                </Button>
+                <Button size="icon-xs" variant="ghost" aria-label="Dismiss" onclick={item.dismiss}>
+                  <X />
+                </Button>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+
+      {#if totalCount === 0 && toSee.length === 0}
         <EmptyState
           art="chat-bubble"
           size="compact"
@@ -273,7 +312,7 @@
             </a>
           {/snippet}
         </EmptyState>
-      {:else}
+      {:else if totalCount > 0}
         <div class="max-h-[350px] overflow-y-auto">
           {#each sortedNotifications as notification (notification.id)}
             <NotificationItem

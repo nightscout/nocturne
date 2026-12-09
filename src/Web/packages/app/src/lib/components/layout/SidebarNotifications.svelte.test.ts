@@ -34,6 +34,7 @@ vi.mock("$app/navigation", async (importOriginal) => ({
   goto: vi.fn(),
 }));
 
+import { TAKEOVER_SESSION_KEY } from "#lib/takeovers/takeover-queue.svelte.js";
 import Harness from "./SidebarNotificationsHarness.test.svelte";
 
 const changeSite: InAppNotificationDto = {
@@ -291,5 +292,29 @@ describe("SidebarNotifications", () => {
     answer.reject(new Error("offline"));
 
     await expect.element(bell.getByText("1")).toBeVisible();
+  });
+
+  it("lists a deferred announcement under To see, counts it on the badge, and opens or dismisses it there", async () => {
+    sessionStorage.setItem(TAKEOVER_SESSION_KEY, "coach");
+    onTestFinished(() => sessionStorage.clear());
+    const open = vi.fn();
+    const dismiss = vi.fn();
+    render(Harness, { notifications: [changeSite], waiting: { open, dismiss } });
+
+    const bell = page.getByRole("button", { name: "Notifications" });
+    await expect.element(bell).toHaveTextContent("2");
+    await bell.click();
+    const toSee = page.getByRole("region", { name: "To see" });
+    await expect.element(toSee.getByText("Your year in review is ready")).toBeVisible();
+    await expect.element(page.getByText("Change site")).toBeVisible();
+
+    await toSee.getByRole("button", { name: "Open" }).click();
+    expect(open).toHaveBeenCalledOnce();
+
+    await bell.click();
+    await toSee.getByRole("button", { name: "Dismiss" }).click();
+    expect(dismiss).toHaveBeenCalledOnce();
+    await expect.element(toSee).not.toBeInTheDocument();
+    await expect.element(bell).toHaveTextContent("1");
   });
 });

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getTakeoverQueue } from "#lib/takeovers/takeover-queue.svelte.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import BellOff from "@lucide/svelte/icons/bell-off";
@@ -42,6 +43,11 @@
 
   $effect(() => {
     if (currentId) primaryAction?.focus();
+  });
+
+  const takeovers = getTakeoverQueue();
+  $effect(() => {
+    if (currentId) return takeovers?.hold("critical-alert");
   });
 
   // A modal dialog sits in the browser's top layer, above every z-index (the coach-mark
