@@ -8,12 +8,13 @@ namespace Nocturne.API.Services.Analytics;
 /// <summary>What <see cref="ExerciseTimeReader.ReadAsync"/> read: the exercise time and how much it took to decide it.</summary>
 /// <param name="Intervals">Where the tenant exercised, as <see cref="ExerciseTimeReader.Intervals"/> defines it.</param>
 /// <param name="SpansRead">The exercise, temporary target and override spans read.</param>
-/// <param name="MarksRead">The marked temporary targets and overrides applied.</param>
+/// <param name="MarksRead">The saved marks applied: the identities ticked and the ones opted out.</param>
 internal sealed record ExerciseTimeRead(IReadOnlyList<MillsInterval> Intervals, int SpansRead, int MarksRead);
 
 /// <summary>
-/// The one definition of exercise time: the Exercise state spans plus the temporary targets and
-/// overrides the tenant marked as exercise. Loop Analysis builds its exercise mask from
+/// The one definition of exercise time: the Exercise state spans, the temporary targets and
+/// overrides the tenant marked as exercise, and the overrides named like exercise
+/// (<see cref="ExerciseKeywords"/>) that it did not opt out. Loop Analysis builds its exercise mask from
 /// <see cref="Intervals"/> over spans it has already read, and a report's day filter reads the same
 /// through <see cref="ReadAsync"/>.
 /// </summary>
@@ -32,14 +33,14 @@ internal sealed class ExerciseTimeReader(
     /// One read of the marks for every page a request computes, so it takes no caller's token: the
     /// panels of a custom report share it, and one panel cancelled must not fail the others.
     /// </summary>
-    private readonly Lazy<Task<IReadOnlySet<AdjustmentIdentity>>> _marks = new(async () =>
-        (await exerciseAdjustmentRepository.GetMarkedAsync(CancellationToken.None) ?? []).ToHashSet());
+    private readonly Lazy<Task<ExerciseMarks>> _marks = new(async () =>
+        await exerciseAdjustmentRepository.GetAsync(CancellationToken.None) ?? ExerciseMarks.None);
 
     /// <summary>
-    /// The temporary targets and overrides the tenant marked as exercise, read once per request: empty
-    /// until it saves a choice, and for a share, which the table is hidden from.
+    /// The tenant's marks, read once per request: none until it saves a choice, and none for a share,
+    /// which the table is hidden from. A share therefore has the keyword rule with no opt-outs.
     /// </summary>
-    public Task<IReadOnlySet<AdjustmentIdentity>> MarksAsync(CancellationToken ct) => _marks.Value.WaitAsync(ct);
+    public Task<ExerciseMarks> MarksAsync(CancellationToken ct) => _marks.Value.WaitAsync(ct);
 
     public async Task<ExerciseTimeRead> ReadAsync(long from, long to, CancellationToken ct)
     {
@@ -60,31 +61,30 @@ internal sealed class ExerciseTimeReader(
             : [];
 
     /// <summary>
-    /// The Exercise spans and the marked adjustments as <see cref="ExerciseAdjustments.Exercise"/> joins
+    /// The Exercise spans and the adjustments that count as exercise
+    /// (<see cref="ExerciseAdjustments.CountsAsExercise"/>) as <see cref="ExerciseAdjustments.Exercise"/> joins
     /// them. A span still open ends at <paramref name="openEnd"/>.
     /// </summary>
     internal static IReadOnlyList<MillsInterval> Intervals(
-        Dictionary<StateSpanCategory, List<StateSpan>> spans, IReadOnlySet<AdjustmentIdentity> marks, long openEnd) =>
+        Dictionary<StateSpanCategory, List<StateSpan>> spans, ExerciseMarks marks, long openEnd) =>
         ExerciseAdjustments.Exercise(
             [.. SpansOf(spans, StateSpanCategory.Exercise, openEnd).Select(s => s.Interval)],
             MarkedExercise(spans, marks, openEnd));
 
     /// <summary>
-    /// The temporary target and override spans whose identity is in <paramref name="marks"/>, an open
-    /// one ended where the next of its category starts (<see cref="ExerciseAdjustments.ReadAll"/>).
-    /// They stay in the temporary target and override masks too.
+    /// The temporary target and override spans that count as exercise
+    /// (<see cref="ExerciseAdjustments.CountsAsExercise"/>), an open one ended where the next of its
+    /// category starts (<see cref="ExerciseAdjustments.ReadAll"/>). They stay in the temporary target and
+    /// override masks too.
     /// </summary>
     private static List<MillsInterval> MarkedExercise(
-        Dictionary<StateSpanCategory, List<StateSpan>> spans, IReadOnlySet<AdjustmentIdentity> marks, long openEnd) =>
-        marks.Count == 0
-            ? []
-            :
-            [
-                .. ExerciseAdjustments.ReadAll(
-                        new[] { StateSpanCategory.TemporaryTarget, StateSpanCategory.Override }
-                            .SelectMany(category => spans.GetValueOrDefault(category) ?? []),
-                        openEnd)
-                    .Where(reading => marks.Contains(reading.Identity))
-                    .Select(reading => reading.Interval),
-            ];
+        Dictionary<StateSpanCategory, List<StateSpan>> spans, ExerciseMarks marks, long openEnd) =>
+    [
+        .. ExerciseAdjustments.ReadAll(
+                new[] { StateSpanCategory.TemporaryTarget, StateSpanCategory.Override }
+                    .SelectMany(category => spans.GetValueOrDefault(category) ?? []),
+                openEnd)
+            .Where(reading => ExerciseAdjustments.CountsAsExercise(reading.Identity, marks))
+            .Select(reading => reading.Interval),
+    ];
 }

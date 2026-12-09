@@ -386,7 +386,7 @@ public class LoopAnalysisServiceReadTests
         };
 
         var sources = LoopAnalysisService.MaskSources(
-            spans, new HashSet<AdjustmentIdentity>(), [], new DeviceDateClock(new TimezoneTimeline([]), null, null), [], [], To.ToMills());
+            spans, ExerciseMarks.None, [], new DeviceDateClock(new TimezoneTimeline([]), null, null), [], [], To.ToMills());
 
         sources.TemporaryTargets.Should().HaveCount(masked);
     }

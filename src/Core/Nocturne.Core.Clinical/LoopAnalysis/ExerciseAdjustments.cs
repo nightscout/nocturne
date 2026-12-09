@@ -23,8 +23,8 @@ public sealed record AdjustmentUse(
     AdjustmentIdentity Identity, int Uses, long DurationMs, long LastStartMills, AdjustmentIdentity LastValues);
 
 /// <summary>
-/// The temporary targets and overrides the person marked as exercise, and how the Loop Analysis
-/// exercise intervals (<see cref="LoopAnalysisMaskSources.Exercise"/>) take them in.
+/// The temporary targets and overrides that count as exercise, whether the person marked them or an
+/// override's name does, and how the Loop Analysis exercise intervals (<see cref="LoopAnalysisMaskSources.Exercise"/>) take them in.
 /// </summary>
 public static class ExerciseAdjustments
 {
@@ -112,6 +112,21 @@ public static class ExerciseAdjustments
         };
 
     /// <summary>
+    /// Whether <paramref name="identity"/> is an override whose name matches
+    /// <see cref="ExerciseKeywords"/>. A temporary target never is, and neither is an override
+    /// identified by its values.
+    /// </summary>
+    public static bool NamedLikeExercise(AdjustmentIdentity identity) =>
+        identity.Kind == AdjustmentKind.Override && ExerciseKeywords.Matches(identity.Name);
+
+    /// <summary>
+    /// Whether Loop Analysis counts <paramref name="identity"/> as exercise: the tenant ticked it, or it
+    /// is named like exercise (<see cref="NamedLikeExercise"/>) and the tenant did not opt it out.
+    /// </summary>
+    public static bool CountsAsExercise(AdjustmentIdentity identity, ExerciseMarks marks) =>
+        marks.Marked.Contains(identity) || (NamedLikeExercise(identity) && !marks.NotExercise.Contains(identity));
+
+    /// <summary>
     /// <see cref="Read"/> of each of <paramref name="spans"/>, where a span still open ends at the start
     /// of the next span of its category, else at <paramref name="openEnd"/>.
     /// </summary>
@@ -187,10 +202,11 @@ public static class ExerciseAdjustments
     ];
 
     /// <summary>
-    /// <see cref="LoopAnalysisMaskSources.Exercise"/>: the Exercise spans, and the marked temporary
-    /// targets and overrides. Intervals that overlap or touch a marked one become one interval, so one
-    /// session recorded both ways is one exercise start; Exercise spans that meet no marked one stay
-    /// as they are. With nothing marked this is <paramref name="exercise"/> itself.
+    /// <see cref="LoopAnalysisMaskSources.Exercise"/>: the Exercise spans, and the temporary targets and
+    /// overrides that count as exercise (<see cref="CountsAsExercise"/>). Intervals that overlap or touch
+    /// a counted one become one interval, so one session recorded both ways is one exercise start;
+    /// Exercise spans that meet no counted one stay as they are. With none counted this is
+    /// <paramref name="exercise"/> itself.
     /// </summary>
     public static IReadOnlyList<MillsInterval> Exercise(
         IReadOnlyList<MillsInterval> exercise, IReadOnlyList<MillsInterval> marked)
