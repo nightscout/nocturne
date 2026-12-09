@@ -115,17 +115,24 @@ public class DayFilterTests
         StateSpanCategory.TemporaryTarget, nameof(TemporaryTargetState.Active),
         new() { ["reason"] = "Activity", ["targetTop"] = 140.0, ["targetBottom"] = 140.0 });
 
-    private static StateSpan RunningOverride() => Span(
+    private static StateSpan PlainOverride() => Span(
+        StateSpanCategory.Override, nameof(OverrideState.Custom), new() { ["name"] = "Basal Cut", ["multiplier"] = 0.7 });
+
+    private static StateSpan KeywordOverride() => Span(
         StateSpanCategory.Override, nameof(OverrideState.Custom), new() { ["name"] = "Running", ["multiplier"] = 0.7 });
 
     private static async Task<(IReadOnlyList<string> Dates, ReportReadLog Log)> ExerciseDaysAsync(
-        StateSpan[] spans, params AdjustmentIdentity[] marked)
+        StateSpan[] spans, params AdjustmentIdentity[] marked) =>
+        await ExerciseDaysAsync(spans, ExerciseMarks.Of(marked, []));
+
+    private static async Task<(IReadOnlyList<string> Dates, ReportReadLog Log)> ExerciseDaysAsync(
+        StateSpan[] spans, ExerciseMarks marks)
     {
         var harness = new RecordDatasetTests.Harness();
         var byCategory = spans.GroupBy(span => span.Category).ToDictionary(g => g.Key, g => g.ToList());
         harness.StateSpans.Setup(s => s.GetByCategories(It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(byCategory);
-        harness.Marks.Setup(m => m.GetMarkedAsync(It.IsAny<CancellationToken>())).ReturnsAsync(marked);
+        harness.Marks.Setup(m => m.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(marks);
         var (runner, context, log) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead);
 
         var result = await runner.RunAsync(Spec("""
@@ -148,14 +155,14 @@ public class DayFilterTests
     public static TheoryData<AdjustmentKind, string> MarkedAdjustments => new()
     {
         { AdjustmentKind.TemporaryTarget, "Activity" },
-        { AdjustmentKind.Override, "Running" },
+        { AdjustmentKind.Override, "Basal Cut" },
     };
 
     [Theory]
     [MemberData(nameof(MarkedAdjustments))]
     public async Task A_day_with_only_a_marked_adjustment_is_an_exercise_day_as_in_loop_analysis(AdjustmentKind kind, string name)
     {
-        var adjustment = kind == AdjustmentKind.TemporaryTarget ? ActivityTarget() : RunningOverride();
+        var adjustment = kind == AdjustmentKind.TemporaryTarget ? ActivityTarget() : PlainOverride();
         var elsewhere = Span(StateSpanCategory.Exercise, "Running", day: OtherDay);
 
         var (dates, log) = await ExerciseDaysAsync([adjustment, elsewhere], AdjustmentIdentity.Create(kind, name, null, null, null));
@@ -168,9 +175,27 @@ public class DayFilterTests
     [Fact]
     public async Task An_adjustment_nobody_marked_is_not_an_exercise_day()
     {
-        var (dates, _) = await ExerciseDaysAsync([ActivityTarget(), RunningOverride()]);
+        var (dates, _) = await ExerciseDaysAsync([ActivityTarget(), PlainOverride()]);
 
         dates.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_day_with_an_override_named_like_exercise_is_an_exercise_day_with_nothing_marked()
+    {
+        var (dates, _) = await ExerciseDaysAsync([KeywordOverride()]);
+
+        dates.Should().Equal(ActivityDay.ToString("yyyy-MM-dd"));
+    }
+
+    [Fact]
+    public async Task A_keyword_override_the_tenant_opted_out_is_not_an_exercise_day()
+    {
+        var (dates, log) = await ExerciseDaysAsync(
+            [KeywordOverride()], ExerciseMarks.Of([], [AdjustmentIdentity.Create(AdjustmentKind.Override, "Running", null, null, null)]));
+
+        dates.Should().BeEmpty();
+        log.Datasets.Should().Contain("exercise_marks");
     }
 
     [Fact]

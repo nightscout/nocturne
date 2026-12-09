@@ -12,6 +12,8 @@ internal sealed class ExerciseAdjustmentSettingsEntityConfiguration : IEntityTyp
             .IsUnique()
             .HasDatabaseName("ix_exercise_adjustment_settings_tenant_id");
 
+        entity.Property(e => e.NotExercise).HasDefaultValue("[]");
+
         entity.HasOne<TenantEntity>()
             .WithMany()
             .HasForeignKey(e => e.TenantId)

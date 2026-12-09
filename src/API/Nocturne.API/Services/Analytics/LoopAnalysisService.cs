@@ -50,8 +50,11 @@ internal sealed partial class LoopAnalysisService(
 {
     private const long TickMs = DailyProfileCalculator.SlotMinutes * LocalSlotBinning.MinuteMs;
 
-    public async Task<AppliedExerciseAdjustments> GetAppliedExerciseAsync(CancellationToken ct = default) =>
-        AppliedExerciseAdjustments.Of(await exerciseTime.MarksAsync(ct));
+    public async Task<AppliedExerciseAdjustments> GetAppliedExerciseAsync(CancellationToken ct = default)
+    {
+        var marks = await exerciseTime.MarksAsync(ct);
+        return AppliedExerciseAdjustments.Of(marks, marks.NotExercise.Count(ExerciseAdjustments.NamedLikeExercise));
+    }
 
     private static readonly StateSpanCategory[] MaskCategories =
     [
@@ -147,7 +150,7 @@ internal sealed partial class LoopAnalysisService(
         IReadOnlyList<ProfileSpan> Profiles,
         List<ProfileInterval> ProfileIntervals,
         List<ScaleFactorInterval> Overrides,
-        IReadOnlySet<AdjustmentIdentity> ExerciseMarks);
+        ExerciseMarks ExerciseMarks);
 
     private async Task<Common> LoadCommonAsync(Window window, CancellationToken ct)
     {
@@ -273,7 +276,7 @@ internal sealed partial class LoopAnalysisService(
         MaskSources(common.Spans, common.ExerciseMarks, common.Devices, common.DeviceDates, snapshots, common.ProfileIntervals, openEnd);
 
     /// <param name="spans">The state spans by category: the override, temporary target, exercise, illness, data exclusion and pump mode masks are read from them.</param>
-    /// <param name="exerciseMarks">The temporary targets and overrides counted as exercise (<see cref="ExerciseTimeReader.MarksAsync"/>).</param>
+    /// <param name="exerciseMarks">The tenant's marks, which with the exercise keywords decide the temporary targets and overrides counted as exercise (<see cref="ExerciseTimeReader.MarksAsync"/>).</param>
     /// <param name="devices">The registered devices; the pumps among them with a known algorithm are open-loop evidence.</param>
     /// <param name="deviceDates">Turns a pump's start and end dates into the interval it was in use.</param>
     /// <param name="snapshots">The APS snapshot evidence of the open-loop mask.</param>
@@ -281,7 +284,7 @@ internal sealed partial class LoopAnalysisService(
     /// <param name="openEnd">Where a span still open ends: the end of the time its readers look at.</param>
     internal static LoopAnalysisMaskSources MaskSources(
         Dictionary<StateSpanCategory, List<StateSpan>> spans,
-        IReadOnlySet<AdjustmentIdentity> exerciseMarks,
+        ExerciseMarks exerciseMarks,
         IEnumerable<PatientDevice> devices,
         DeviceDateClock deviceDates,
         IReadOnlyList<ApsLoopState> snapshots,
