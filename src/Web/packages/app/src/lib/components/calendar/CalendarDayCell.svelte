@@ -118,7 +118,7 @@
     };
   });
   const lowCoverageText = (percent: number) =>
-    `Not much data: the readings cover ${Math.round(percent)}% of the day, so the figures for this day are less certain.`;
+    `Not much data: the readings cover ${Math.floor(percent)}% of the day, so the figures for this day are less certain.`;
 
   const dateLabel = $derived(
     stats ? formatCalendarDate(stats.date, formatLocale(), { weekday: "long", month: "short", day: "numeric" }) : ""
@@ -208,20 +208,24 @@
               {...props}
               class={cn(
                 "absolute inset-0 p-1 pt-5 @md:p-2 @md:pt-6",
-                dayTrackerEvents.length > 0 && "@max-md:pb-5",
-                stats.lowCoverage && "opacity-40 saturate-50"
+                dayTrackerEvents.length > 0 && "@max-md:pb-5"
               )}
-              data-low-coverage={stats.lowCoverage || undefined}
             >
-              <DayStackedBar
-                veryLowPercent={stats.veryLowPercent}
-                lowPercent={stats.lowPercent}
-                inRangePercent={stats.inRangePercent}
-                highPercent={stats.highPercent}
-                veryHighPercent={stats.veryHighPercent}
-                date={dateLabel}
-                onclick={() => handleDayClick(stats.source)}
-              />
+              <!-- Only the bar washes out: the in-range figure over it keeps its contrast. -->
+              <div
+                class={cn("h-full w-full", stats.lowCoverage && "opacity-40 saturate-50")}
+                data-low-coverage={stats.lowCoverage || undefined}
+              >
+                <DayStackedBar
+                  veryLowPercent={stats.veryLowPercent}
+                  lowPercent={stats.lowPercent}
+                  inRangePercent={stats.inRangePercent}
+                  highPercent={stats.highPercent}
+                  veryHighPercent={stats.veryHighPercent}
+                  date={dateLabel}
+                  onclick={() => handleDayClick(stats.source)}
+                />
+              </div>
               {#if showTirPercent}
                 <span
                   data-testid="tir-percent"

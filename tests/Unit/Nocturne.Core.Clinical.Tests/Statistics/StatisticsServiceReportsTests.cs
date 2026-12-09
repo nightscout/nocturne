@@ -279,11 +279,49 @@ public class StatisticsServiceReportsTests
     public void PunchCard_ADayCoveredExactlySeventyPercentIsNotLow()
     {
         var response = PunchCard(
-            Every(5, June1, 7), new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 1), now: June1.AddHours(10));
+            Every(5, June1, 7), new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 1), now: June1.AddHours(11));
 
         var day = response.Months.Single().Days.Single();
-        day.CoveragePercent.Should().Be(70);
+        day.CoveragePercent.Should().Be(70, "seven hours of readings over the ten hours to an hour before now");
         day.IsLowCoverage.Should().BeFalse("the minimum is the least coverage that is enough");
+    }
+
+    [Theory]
+    [InlineData(6.75, 100)]
+    [InlineData(7, 100)]
+    [InlineData(9, 75)]
+    public void PunchCard_TodayDoesNotCountUpToAnHourAfterItsLastReading(double nowHours, double coverage)
+    {
+        var response = PunchCard(
+            Every(5, June1, 6), new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 1), now: June1.AddHours(nowHours));
+
+        response.Months.Single().Days.Single().CoveragePercent.Should().Be(coverage,
+            "the readings after the last one may not be uploaded yet, for an hour at most");
+    }
+
+    [Fact]
+    public void PunchCard_APastDayCountsTheTimeAfterItsLastReading()
+    {
+        var response = PunchCard(Every(5, June1, 23.5), new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 1));
+
+        response.Months.Single().Days.Single().CoveragePercent.Should().BeApproximately(97.9, 0.05);
+    }
+
+    [Theory]
+    [InlineData(2026, 10, 4, 23)]
+    [InlineData(2026, 4, 5, 25)]
+    public void PunchCard_CoverageMeasuresADaylightSavingDayByItsOwnLength(int year, int month, int day, double hours)
+    {
+        var sydney = TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney");
+        var midnight = TimeZoneInfo.ConvertTimeToUtc(new DateTime(year, month, day), sydney);
+        var date = new DateOnly(year, month, day);
+
+        var full = PunchCard(Every(5, midnight, hours), date, date, sydney);
+        var hourShort = PunchCard(Every(5, midnight, hours - 1), date, date, sydney);
+
+        full.Months.Single().Days.Single().CoveragePercent.Should().Be(100);
+        hourShort.Months.Single().Days.Single().CoveragePercent.Should().BeApproximately(
+            (hours - 1) / hours * 100, 0.05);
     }
 
     [Fact]

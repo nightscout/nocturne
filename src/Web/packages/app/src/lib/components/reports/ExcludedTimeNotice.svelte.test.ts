@@ -15,11 +15,6 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
   },
 }));
 
-vi.mock("#lib/utils/formatting.js", async (original) => ({
-  ...(await original<typeof import("#lib/utils/formatting.js")>()),
-  formatLocale: () => "en-US",
-}));
-
 import ExcludedTimeNotice from "./ExcludedTimeNotice.svelte";
 
 const from = new Date("2026-11-01T00:00:00Z");
@@ -38,19 +33,30 @@ describe("ExcludedTimeNotice", () => {
 
     await expect
       .element(
-        page.getByText("Statistics do not use 2.5 hr of this report period")
+        page.getByText("Statistics do not use 2h 30m of this report period")
       )
       .toBeVisible();
     await expect
       .element(
         page.getByText(
-          /2 parts of the period are marked as not accurate, or the sensor flagged their readings\./
+          /2 parts of the period have readings that a person or the sensor marked as not accurate\./
         )
       )
       .toBeVisible();
     expect(served.asked).toEqual([
       { startDate: from.toISOString(), endDate: to.toISOString() },
     ]);
+  });
+
+  it("words excluded time under a minute as less than a minute, not none", async () => {
+    served.current = { minutes: 0.4, periods: 1 };
+    render(ExcludedTimeNotice, { from, to });
+
+    await expect
+      .element(
+        page.getByText("Statistics do not use < 1m of this report period")
+      )
+      .toBeVisible();
   });
 
   it("shows nothing when the period has no excluded time", () => {

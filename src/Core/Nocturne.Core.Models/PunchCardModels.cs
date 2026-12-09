@@ -20,8 +20,9 @@ public class PunchCardDay
     /// <summary>
     /// The percent of the day, up to now for today, that the readings statistics keep cover: the time each reading
     /// stands for at its sensor's cadence, so a one-minute and a fifteen-minute sensor both reach 100. A gap, an invalid
-    /// reading and a reading in a <see cref="StateSpanCategory.DataExclusion"/> span cover nothing. Null for a day that
-    /// has not started.
+    /// reading and a reading in a <see cref="StateSpanCategory.DataExclusion"/> span cover nothing. Today does not count
+    /// up to an hour after its last reading, which an uploader may not have sent yet. Null when no time is left to
+    /// measure, as for a day that has not started.
     /// </summary>
     public double? CoveragePercent { get; set; }
 

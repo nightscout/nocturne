@@ -6,8 +6,9 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.API.Services.Analytics;
 
 /// <summary>
-/// The <see cref="StateSpanCategory.DataExclusion"/> time statistics leave out of readings they hold in memory,
-/// the counterpart of <c>CountedInStatistics</c>.
+/// The <see cref="StateSpanCategory.DataExclusion"/> time statistics leave out: over readings they hold in memory, the
+/// counterpart of <c>CountedInStatistics</c>, and summed over a report period for the note that says so. An empty or
+/// inverted span leaves out nothing.
 /// </summary>
 internal static class DataExclusionTime
 {

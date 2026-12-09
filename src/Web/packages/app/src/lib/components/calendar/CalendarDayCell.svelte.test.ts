@@ -210,3 +210,23 @@ describe("CalendarDayCell coverage", () => {
     ).not.toContain("readings cover");
   });
 });
+
+describe("CalendarDayCell coverage figures", () => {
+  it("does not round a low day up to the 70% it falls short of", () => {
+    const { container } = renderCell({ ...dayWithData(72), isLowCoverage: true, coveragePercent: 69.6 }, false);
+
+    expect(container.querySelector("[data-testid='chart-summary']")?.textContent).toContain(
+      "the readings cover 69% of the day"
+    );
+  });
+
+  it("keeps the in-range figure out of the wash-out", () => {
+    const { container } = renderCell({ ...dayWithData(72), isLowCoverage: true, coveragePercent: 33.3 }, true);
+
+    const washed = container.querySelector("[data-low-coverage]");
+    const label = container.querySelector("[data-testid='tir-percent']");
+    expect(washed).not.toBeNull();
+    expect(label).not.toBeNull();
+    expect(washed!.contains(label)).toBe(false);
+  });
+});

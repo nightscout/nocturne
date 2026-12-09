@@ -68,8 +68,11 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
         // Project sleep sessions into activity spans
         activitySpans.AddRange(MapSleepSessions(context.SleepSessions));
 
+        // Only the spans statistics leave out: DataExclusionTime drops an empty or inverted one.
         var dataExclusionSpans = context.StateSpans.TryGetValue(StateSpanCategory.DataExclusion, out var dataExclusionRaw)
-            ? MapStateSpans(dataExclusionRaw, StateSpanCategory.DataExclusion)
+            ? MapStateSpans(
+                dataExclusionRaw.Where(s => s.EndMills is null || s.EndMills > s.StartMills),
+                StateSpanCategory.DataExclusion)
             : [];
 
         var basalDeliverySpans = ChartDataService.MapBasalDeliverySpans(context.DisplayTempBasals.ToList());
