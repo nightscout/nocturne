@@ -157,6 +157,84 @@ public class AlertRuleRepositoryTests
     }
 
     [Fact]
+    public async Task SetManagedFieldsWritesOnlyTheManagedFieldsAndStampsUpdated()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+        var id = await repo.CreateAsync(
+            new NewAlertRule(
+                Low() with { AllowThroughDnd = true, Renotify = new AlertRenotify(15), ClientConfiguration = "{\"a\":1}" },
+                [new AlertRuleChannelWrite(ChannelType.InApp, "member", null, null, null)]),
+            CancellationToken.None);
+        _clock.Advance(TimeSpan.FromHours(1));
+        var fields = new AlertRuleManagedFields(
+            "Renamed", new ManagedDescription("other"), AlertConditionType.TrackerAge, "{\"minutes\":5}", RuleScopeClass.Undirected,
+            AlertRuleSeverity.Critical, "repaired");
+
+        (await repo.SetManagedFieldsAsync(id, fields, CancellationToken.None)).Should().BeTrue();
+
+        await using var check = Db();
+        var stored = await check.AlertRules.Include(r => r.Channels).SingleAsync(r => r.Id == id);
+        (stored.Name, stored.Description, stored.ConditionType, stored.ConditionParams, stored.ScopeClass, stored.Severity, stored.ReviewReason)
+            .Should().Be(("Renamed", "other", AlertConditionType.TrackerAge, "{\"minutes\":5}", RuleScopeClass.Undirected, AlertRuleSeverity.Critical, "repaired"));
+        stored.UpdatedAt.Should().Be(Now.UtcDateTime.AddHours(1));
+        stored.AllowThroughDnd.Should().BeTrue();
+        stored.SortOrder.Should().Be(3);
+        stored.ClientConfiguration.Should().Be("{\"a\":1}");
+        AlertRenotify.FromStored(stored.Renotify)!.IntervalMinutes.Should().Be(15);
+        stored.IsEnabled.Should().BeTrue();
+        stored.Channels.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task SetManagedFieldsKeepsTheStoredDescriptionWhenGivenNoneAndClearsItWhenGivenNull()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+        var id = await repo.CreateAsync(new NewAlertRule(Low(), []), CancellationToken.None);
+        var keep = new AlertRuleManagedFields("n", null, AlertConditionType.Threshold, "{}", RuleScopeClass.Low, AlertRuleSeverity.Info, null);
+
+        await repo.SetManagedFieldsAsync(id, keep, CancellationToken.None);
+        await using (var check = Db())
+            (await check.AlertRules.SingleAsync(r => r.Id == id)).Description.Should().Be("desc");
+
+        await repo.SetManagedFieldsAsync(id, keep with { Description = new ManagedDescription(null) }, CancellationToken.None);
+        await using (var check = Db())
+            (await check.AlertRules.SingleAsync(r => r.Id == id)).Description.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task DisableTurnsTheRuleOffAndSetsTheReasonWritingNothingElse()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+        var id = await repo.CreateAsync(
+            new NewAlertRule(Low() with { AllowThroughDnd = true, Renotify = new AlertRenotify(15) }, []),
+            CancellationToken.None);
+        _clock.Advance(TimeSpan.FromHours(1));
+
+        (await repo.DisableAsync(id, "repaired", CancellationToken.None)).Should().BeTrue();
+
+        await using var check = Db();
+        var stored = await check.AlertRules.SingleAsync(r => r.Id == id);
+        (stored.IsEnabled, stored.ReviewReason).Should().Be((false, "repaired"));
+        stored.UpdatedAt.Should().Be(Now.UtcDateTime.AddHours(1));
+        (stored.Name, stored.Severity, stored.AllowThroughDnd).Should().Be(("Low", AlertRuleSeverity.Warning, true));
+        AlertRenotify.FromStored(stored.Renotify)!.IntervalMinutes.Should().Be(15);
+    }
+
+    [Fact]
+    public async Task ANarrowWriteToARuleThatIsGoneChangesNothing()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+        var fields = new AlertRuleManagedFields("n", null, AlertConditionType.TrackerAge, "{}", RuleScopeClass.Undirected, AlertRuleSeverity.Info, null);
+
+        (await repo.SetManagedFieldsAsync(Guid.NewGuid(), fields, CancellationToken.None)).Should().BeFalse();
+        (await repo.DisableAsync(Guid.NewGuid(), null, CancellationToken.None)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task AWriteToARuleTheTenantDoesNotHaveChangesNothing()
     {
         await using var db = Db();

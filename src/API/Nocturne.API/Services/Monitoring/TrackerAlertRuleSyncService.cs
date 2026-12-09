@@ -197,7 +197,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
                     && ConditionTreeEquality.Same(rule.Rule.ConditionParams, conditionParams);
                 if (!same)
                     changed.Add(ruleId);
-                await rules.UpdateAsync(ruleId, AlertRuleWrite.Of(rule) with
+                await rules.SetManagedFieldsAsync(ruleId, (AlertRuleWrite.Of(rule) with
                 {
                     Name = name,
                     Description = threshold.Description,
@@ -205,7 +205,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
                     ConditionParams = same ? rule.Rule.ConditionParams : conditionParams,
                     ScopeClass = scopeClass,
                     Severity = severity,
-                }, ct);
+                }).ManagedFields(), ct);
                 keptRuleIds.Add(ruleId);
             }
             else
@@ -287,7 +287,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
             {
                 if (rule.IsEnabled)
                     disabled.Add(ruleId);
-                await rules.UpdateAsync(ruleId, AlertRuleWrite.Of(rule) with { IsEnabled = false }, ct);
+                await rules.DisableAsync(ruleId, AlertRuleWrite.Of(rule).ReviewReasonToStore, ct);
                 _logger.LogWarning(
                     "Managed rule {RuleId} ('{RuleName}') is referenced by alert_state rule(s) {ReferencingIds}; disabled instead of deleted",
                     ruleId, rule.Rule.Name, string.Join(", ", referencing));
@@ -339,13 +339,14 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
             var same = ConditionTreeEquality.Same(existing.Rule.ConditionParams, conditionParams);
             if (!same)
                 changed.Add(existing.Rule.Id);
-            await rules.UpdateAsync(existing.Rule.Id, AlertRuleWrite.Of(existing) with
+            var owned = (AlertRuleWrite.Of(existing) with
             {
                 Name = name,
                 ConditionParams = same ? existing.Rule.ConditionParams : conditionParams,
                 ScopeClass = scopeClass,
                 Severity = severity,
-            }, ct);
+            }).ManagedFields();
+            await rules.SetManagedFieldsAsync(existing.Rule.Id, owned with { Description = null }, ct);
             keptRuleIds.Add(existing.Rule.Id);
             return;
         }
