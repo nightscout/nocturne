@@ -878,6 +878,106 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <inheritdoc />
+    public async Task<CutTreatmentOverridePage> RestoreCutTreatmentOverridesAsync(
+        Guid after,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var page = await TreatmentOverrides(db.StateSpans.AsNoTracking())
+            .Where(s => s.Id > after)
+            .OrderBy(s => s.Id)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+        if (page.Count == 0)
+            return new CutTreatmentOverridePage(null, 0, 0);
+
+        var cut = page
+            .Where(s => s.SupersededById == null && s.EndTimestamp is not null)
+            .Select(s => (Span: s, Declared: DeclaredOverrideEnd(s)))
+            .Where(s => s.Declared > s.Span.EndTimestamp)
+            .ToList();
+        var statusTimes = await DeviceStatusTimesAsync(
+            db, [.. cut.Select(s => s.Span.EndTimestamp!.Value).Distinct()], cancellationToken);
+
+        var targets = new Dictionary<Guid, (DateTime? Was, DateTime End)>();
+        foreach (var (span, declared) in cut.Where(s => statusTimes.Contains(s.Span.EndTimestamp!.Value)))
+        {
+            var next = await TreatmentOverrides(db.StateSpans.AsNoTracking())
+                .Where(s => s.StartTimestamp > span.StartTimestamp && s.StartTimestamp < declared)
+                .MinAsync(s => (DateTime?)s.StartTimestamp, cancellationToken);
+            var end = next ?? declared!.Value;
+            if (end > span.EndTimestamp)
+                targets[span.Id] = (span.EndTimestamp, end);
+        }
+
+        var unproven = cut.Count(s => !statusTimes.Contains(s.Span.EndTimestamp!.Value));
+        if (targets.Count == 0)
+            return new CutTreatmentOverridePage(page[^1].Id, 0, unproven);
+
+        Guid[] ids = [.. targets.Keys];
+        var restored = await db.ExecuteInTransactionAsync(
+            async token =>
+            {
+                var locked = await db.StateSpans
+                    .FromSql($"SELECT * FROM state_spans WHERE id = ANY ({ids}) FOR UPDATE")
+                    .ToListAsync(token);
+                var written = 0;
+                foreach (var span in locked.Where(s => s.SupersededById == null
+                             && s.EndTimestamp == targets[s.Id].Was
+                             && DeclaredOverrideEnd(s) >= targets[s.Id].End))
+                {
+                    span.EndTimestamp = targets[span.Id].End;
+                    written++;
+                }
+
+                await db.SaveChangesAsync(token);
+                return written;
+            },
+            detachBeforeEachAttempt: _ => true,
+            ct: cancellationToken);
+        if (restored > 0)
+            await ReportWrittenAsync();
+        return new CutTreatmentOverridePage(page[^1].Id, restored, unproven);
+    }
+
+    /// <summary>The <see cref="StateSpanCategory.Override"/> spans of <paramref name="spans"/> from a "Temporary Override" treatment.</summary>
+    private static IQueryable<StateSpanEntity> TreatmentOverrides(IQueryable<StateSpanEntity> spans)
+    {
+        const string category = nameof(StateSpanCategory.Override);
+        return spans.Where(s => s.Category == category
+            && EF.Functions.JsonContains(s.MetadataJson!, StateSpanMetadataExtensions.TreatmentsCollectionJson));
+    }
+
+    /// <summary>
+    /// The end the treatment decomposer gives an override span from its uploaded duration, or null for an
+    /// indefinite one (no duration, or zero).
+    /// </summary>
+    private static DateTime? DeclaredOverrideEnd(StateSpanEntity span) =>
+        span.MetadataJson is { } json
+        && JsonNode.Parse(json)?[StateSpanMetadataExtensions.UploadedDurationKey] is JsonValue duration
+        && duration.TryGetValue<double>(out var minutes)
+        && minutes > 0
+            ? RecordTime.AtMillisecond(span.StartTimestamp.AddMilliseconds((long)(minutes * 60 * 1000)))
+            : null;
+
+    /// <summary>The ones of <paramref name="times"/> that a stored device status is dated at.</summary>
+    private static async Task<HashSet<DateTime>> DeviceStatusTimesAsync(
+        NocturneDbContext db, DateTime[] times, CancellationToken ct)
+    {
+        if (times.Length == 0)
+            return [];
+
+        var found = await db.ApsSnapshots.Where(r => times.Contains(r.Timestamp)).Select(r => r.Timestamp)
+            .Concat(db.PumpSnapshots.Where(r => times.Contains(r.Timestamp)).Select(r => r.Timestamp))
+            .Concat(db.UploaderSnapshots.Where(r => times.Contains(r.Timestamp)).Select(r => r.Timestamp))
+            .Concat(db.DeviceStatusExtras.Where(r => times.Contains(r.Timestamp)).Select(r => r.Timestamp))
+            .Distinct()
+            .ToListAsync(ct);
+        return [.. found];
+    }
+
+    /// <inheritdoc />
     public async Task<DateTime> GetPumpModeWindowStartAsync(
         DateTime from, PumpFoldSpans spans = PumpFoldSpans.Suspensions, CancellationToken cancellationToken = default)
     {

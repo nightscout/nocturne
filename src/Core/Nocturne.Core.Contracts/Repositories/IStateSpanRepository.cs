@@ -169,6 +169,24 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Restores the end of each live <see cref="StateSpanCategory.Override"/> span from a "Temporary Override"
+    /// treatment, of up to <paramref name="pageSize"/> such spans after <paramref name="after"/> by row id, that a
+    /// device status ended early. Such a span has no superseder, a declared duration, and an end before it that
+    /// falls on a stored device status. It is given the end its treatment declares, or the start of the next
+    /// override span from a treatment when that is earlier, with no superseder.
+    /// </summary>
+    /// <remarks>
+    /// Before the override fold skipped treatment spans, a device status reporting no override, or another one,
+    /// ended every override span it fell inside, and Loop 3.15 reports <c>active: false</c> on every loop cycle
+    /// while an override runs. An indefinite span is left as it is: an end a status gave it cannot be told apart
+    /// from one an older Loop reported truly.
+    /// </remarks>
+    Task<CutTreatmentOverridePage> RestoreCutTreatmentOverridesAsync(
+        Guid after,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The live <see cref="CutShortPumpModeSpan"/> that starts first, or null. A span ahead of the clock is
     /// one whose start is more than <paramref name="aheadBy"/> after it arrived.
     /// </summary>
