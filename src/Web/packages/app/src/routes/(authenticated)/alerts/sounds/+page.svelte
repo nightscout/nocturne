@@ -27,7 +27,8 @@
         <Volume2 class="h-5 w-5" /> Sounds
       </h1>
       <p class="text-sm text-muted-foreground">
-        Add, play, and delete the alarm sounds of this browser.
+        Add, play, and delete sounds here. Alert rules cannot use them at this
+        time.
       </p>
     </div>
   </div>

@@ -3,7 +3,7 @@
   import {
     uploadCustomSound,
     deleteCustomSound,
-    getCustomSounds,
+    loadCustomSounds,
     previewAlarmSound,
     stopPreview,
     CustomSoundRejectedError,
@@ -38,11 +38,11 @@
   let customSounds = $state<CustomAlarmSound[]>([]);
   let isLoading = $state(true);
   let error = $state<string | null>(null);
+  let uploadError = $state<string | null>(null);
   let isUploading = $state(false);
   let uploadDialogOpen = $state(false);
   let previewingId = $state<string | null>(null);
 
-  // Upload form state
   let fileInput: HTMLInputElement | null = $state(null);
   let selectedFile = $state<File | null>(null);
   let customName = $state("");
@@ -55,10 +55,9 @@
     isLoading = true;
     error = null;
     try {
-      customSounds = await getCustomSounds();
-    } catch (err) {
-      error =
-        err instanceof Error ? err.message : "Failed to load custom sounds";
+      customSounds = await loadCustomSounds();
+    } catch {
+      error = "Nocturne could not load the sounds.";
     } finally {
       isLoading = false;
     }
@@ -70,7 +69,6 @@
     const file = input.files?.[0];
     if (file) {
       selectedFile = file;
-      // Use filename without extension as default name
       customName = file.name.replace(/\.[^.]+$/, "");
     }
   }
@@ -85,9 +83,11 @@
       case "too-large":
         return `The file is larger than ${MAX_CUSTOM_SOUND_SIZE_MB} MB`;
       case "undecodable":
-        return "This file could not be played. Check that it is a valid audio file.";
+        return "Nocturne cannot play this file. Make sure it is a valid audio file.";
       case "timed-out":
-        return "The audio file took too long to load";
+        return "The file took too long to load.";
+      case "storage-failed":
+        return "Nocturne could not save the sound. Delete a sound and try again.";
     }
   }
 
@@ -95,7 +95,7 @@
     if (!selectedFile) return;
 
     isUploading = true;
-    error = null;
+    uploadError = null;
 
     try {
       const sound = await uploadCustomSound(
@@ -104,18 +104,15 @@
       );
       customSounds = [...customSounds, sound];
 
-      // Reset form
       selectedFile = null;
       customName = "";
       if (fileInput) fileInput.value = "";
       uploadDialogOpen = false;
     } catch (err) {
-      error =
+      uploadError =
         err instanceof CustomSoundRejectedError
           ? describeRejection(err.reason)
-          : err instanceof Error
-            ? err.message
-            : "Failed to upload sound";
+          : "Nocturne could not add the sound. Try again.";
     } finally {
       isUploading = false;
     }
@@ -126,11 +123,12 @@
       return;
     }
 
+    error = null;
     try {
       await deleteCustomSound(sound.id);
       customSounds = customSounds.filter((s) => s.id !== sound.id);
-    } catch (err) {
-      error = err instanceof Error ? err.message : "Failed to delete sound";
+    } catch {
+      error = "Nocturne could not delete the sound. Try again.";
     }
   }
 
@@ -142,10 +140,13 @@
     }
 
     previewingId = sound.id;
+    error = null;
     try {
       await previewAlarmSound(sound.id, { volume: 80 });
+    } catch {
+      error = "Nocturne could not play the sound.";
     } finally {
-      previewingId = null;
+      if (previewingId === sound.id) previewingId = null;
     }
   }
 </script>
@@ -155,15 +156,19 @@
     <div>
       <Label size="lg">Custom sounds</Label>
       <p class="text-sm text-muted-foreground">
-        Upload your own alarm sounds ({FORMATS}, up to {MAX_CUSTOM_SOUND_SIZE_MB}
-        MB)
+        Formats: {FORMATS}. Size limit: {MAX_CUSTOM_SOUND_SIZE_MB} MB.
       </p>
       <p class="text-sm text-muted-foreground">
         Sounds stay in this browser. Your other devices do not get them.
       </p>
     </div>
 
-    <Dialog bind:open={uploadDialogOpen}>
+    <Dialog
+      bind:open={uploadDialogOpen}
+      onOpenChange={(open) => {
+        if (open) uploadError = null;
+      }}
+    >
       <DialogTrigger>
         {#snippet child({ props }: { props: Record<string, unknown> })}
           <Button variant="outline" size="sm" {...props}>
@@ -176,17 +181,17 @@
         <DialogHeader>
           <DialogTitle>Upload custom sound</DialogTitle>
           <DialogDescription>
-            Upload an audio file to use as a custom alarm sound.
+            Choose an audio file to add to your sounds.
           </DialogDescription>
         </DialogHeader>
 
         <div class="space-y-4 py-4">
-          {#if error}
+          {#if uploadError}
             <div
               class="flex items-center gap-2 p-3 rounded-lg bg-destructive/10 text-destructive text-sm"
             >
               <AlertCircle class="h-4 w-4 shrink-0" />
-              <span>{error}</span>
+              <span>{uploadError}</span>
             </div>
           {/if}
 
@@ -219,7 +224,7 @@
               bind:value={customName}
             />
             <p class="text-xs text-muted-foreground">
-              Optional: Give your sound a friendly name
+              Optional. Name the sound so you can find it.
             </p>
           </div>
         </div>
@@ -245,6 +250,16 @@
     </Dialog>
   </div>
 
+  {#if error}
+    <div
+      role="alert"
+      class="flex items-center gap-2 p-3 rounded-lg bg-destructive/10 text-destructive text-sm"
+    >
+      <AlertCircle class="h-4 w-4 shrink-0" />
+      <span>{error}</span>
+    </div>
+  {/if}
+
   {#if isLoading}
     <div class="flex items-center justify-center py-8 text-muted-foreground">
       <Loader2 class="h-5 w-5 animate-spin mr-2" />
@@ -255,7 +270,7 @@
       art={soundArtwork}
       size="compact"
       variant="outline"
-      title="No custom sounds uploaded yet"
+      title="No custom sounds yet"
       body="Use the Upload sound button to add one."
     />
   {:else}

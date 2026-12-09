@@ -662,7 +662,8 @@ export type CustomSoundRejection =
   | "unsupported-type"
   | "too-large"
   | "undecodable"
-  | "timed-out";
+  | "timed-out"
+  | "storage-failed";
 
 /**
  * A custom sound the browser will not store; callers word {@link reason} for the
@@ -796,43 +797,30 @@ async function loadFromIndexedDB(): Promise<CustomAlarmSound[] | null> {
   }
 }
 
-/** Save custom sounds to storage */
-async function saveCustomSounds(): Promise<void> {
-  const sounds = Array.from(customSoundsCache.values());
-
-  try {
-    // Try IndexedDB first
-    await saveToIndexedDB(sounds);
-  } catch {
-    // Fall back to localStorage (may fail for large files)
-    try {
-      localStorage.setItem(CUSTOM_SOUNDS_STORAGE_KEY, JSON.stringify(sounds));
-    } catch (err) {
-      console.error("Failed to save custom sounds:", err);
-      throw new Error(
-        "Storage quota exceeded. Try removing some custom sounds.",
-        { cause: err }
-      );
-    }
-  }
-}
-
-async function saveToIndexedDB(sounds: CustomAlarmSound[]): Promise<void> {
+async function writeToIndexedDB(
+  write: (store: IDBObjectStore) => void
+): Promise<void> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, "readwrite");
-    const store = transaction.objectStore(STORE_NAME);
-
-    // Clear existing and add all
-    store.clear();
-    sounds.forEach((sound) => store.put(sound));
-
+    write(transaction.objectStore(STORE_NAME));
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
   });
 }
 
-/** Upload a custom alarm sound from a File */
+async function writeCustomSound(
+  write: (store: IDBObjectStore) => void
+): Promise<void> {
+  try {
+    await writeToIndexedDB(write);
+  } catch (err) {
+    console.error("Failed to save custom sounds:", err);
+    throw new CustomSoundRejectedError("storage-failed");
+  }
+}
+
 export async function uploadCustomSound(
   file: File,
   name?: string
@@ -840,12 +828,11 @@ export async function uploadCustomSound(
   const audio = asCanonicalCustomSound(file);
   const dataUrl = await readFileAsDataUrl(audio);
 
-  // Validate that the audio can be decoded
   await validateAudioFile(dataUrl);
 
   const sound: CustomAlarmSound = {
     id: `custom-${randomUUID()}`,
-    name: name || file.name.replace(/\.[^.]+$/, ""), // Remove extension for display name
+    name: name || file.name.replace(/\.[^.]+$/, ""),
     fileName: file.name,
     mimeType: audio.type,
     size: file.size,
@@ -853,16 +840,13 @@ export async function uploadCustomSound(
     createdAt: new Date().toISOString(),
   };
 
-  // Ensure sounds are loaded
   await loadCustomSounds();
-
+  await writeCustomSound((store) => store.put(sound));
   customSoundsCache.set(sound.id, sound);
-  await saveCustomSounds();
 
   return sound;
 }
 
-/** Delete a custom alarm sound */
 export async function deleteCustomSound(soundId: string): Promise<boolean> {
   await loadCustomSounds();
 
@@ -870,8 +854,8 @@ export async function deleteCustomSound(soundId: string): Promise<boolean> {
     return false;
   }
 
+  await writeCustomSound((store) => store.delete(soundId));
   customSoundsCache.delete(soundId);
-  await saveCustomSounds();
   return true;
 }
 
@@ -890,12 +874,6 @@ export function isCustomSound(soundId: string): boolean {
   return soundId.startsWith('custom-');
 }
 
-/** Get all custom sounds */
-export async function getCustomSounds(): Promise<CustomAlarmSound[]> {
-  return loadCustomSounds();
-}
-
-/** Read a File as a data URL */
 function readFileAsDataUrl(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -908,21 +886,15 @@ function readFileAsDataUrl(file: Blob): Promise<string> {
   });
 }
 
-/** Validate that an audio file can be decoded */
 async function validateAudioFile(dataUrl: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const audio = new Audio();
 
-    audio.oncanplaythrough = () => {
-      audio.src = ""; // Clean up
-      resolve();
-    };
-
     audio.onerror = () => {
+      clearTimeout(timeout);
       reject(new CustomSoundRejectedError("undecodable"));
     };
 
-    // Set a timeout in case the file never loads
     const timeout = setTimeout(() => {
       audio.src = "";
       reject(new CustomSoundRejectedError("timed-out"));
@@ -944,6 +916,7 @@ async function validateAudioFile(dataUrl: string): Promise<void> {
 // ============================================================================
 
 let currentAudioElement: HTMLAudioElement | null = null;
+let customPlayback = 0;
 
 /**
  * Play a custom sound by its ID or data URL
@@ -956,6 +929,7 @@ export async function playCustomSound(
   stopAlarmSound();
 
   stopRequested = false;
+  const playback = ++customPlayback;
 
   // Get the data URL
   let dataUrl: string;
@@ -1041,9 +1015,11 @@ export async function playCustomSound(
       currentAudioElement = null;
     }
 
-    stopRequested = false;
+    if (playback === customPlayback) {
+      stopRequested = false;
 
-    await releaseWakeLock();
-    stopVibration();
+      await releaseWakeLock();
+      stopVibration();
+    }
   }
 }
