@@ -762,7 +762,7 @@ internal static class LegacyTreatmentTables
     /// </summary>
     internal static readonly string[] UploadedOverrideFields = ["correctionRange", "remoteAddress"];
 
-    internal static readonly IReadOnlyList<LegacyStateSpanTable> StateSpanTables =
+    internal static readonly IReadOnlyList<LegacyStateSpanTable> StateSpanTableDefinitions =
     [
         new(StateSpanCategory.Override,
             StateSpanOrigin.WrittenFromTreatment,
@@ -811,6 +811,17 @@ internal static class LegacyTreatmentTables
                 Units = metadata.TryReadString("units"),
             }),
     ];
+
+    /// <summary>
+    /// One table per category of <see cref="StateSpanCategories.TreatmentSpans"/>, in its order. A category
+    /// without a definition, or a definition without a category, fails when the type loads.
+    /// </summary>
+    internal static readonly IReadOnlyList<LegacyStateSpanTable> StateSpanTables =
+        StateSpanTableDefinitions.Count == StateSpanCategories.TreatmentSpans.Count
+            ? [.. StateSpanCategories.TreatmentSpans
+                .Select(category => StateSpanTableDefinitions.Single(table => table.Category == category))]
+            : throw new InvalidOperationException(
+                "StateSpanTableDefinitions and StateSpanCategories.TreatmentSpans name different categories.");
 
     internal static readonly LegacyProfileActivationTable ProfileActivationTable = new();
 

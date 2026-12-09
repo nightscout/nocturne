@@ -21,9 +21,9 @@ public sealed class DecomposedActivityKeys(
     INocturneDbContextFactory contexts, IRecordChangePublisher? changes = null) : IDecomposedActivityKeys
 {
     /// <inheritdoc />
-    public async Task<HeldLegacyIds> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    public async Task<HeldLegacyIds> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
     {
-        HashSet<string> wanted = [.. ids];
+        HashSet<string> wanted = [.. legacyIds];
         if (wanted.Count == 0)
             return new HeldLegacyIds(new HashSet<string>(), new HashSet<string>());
 
@@ -41,9 +41,9 @@ public sealed class DecomposedActivityKeys(
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, IReadOnlyList<string?>>> GetFingerprintsFromSourceAsync(
-        string source, IReadOnlyCollection<string> ids, CancellationToken ct = default)
+        string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
     {
-        string[] keys = [.. ids];
+        string[] keys = [.. legacyIds];
         await using var db = await contexts.CreateAsync(ct);
         List<(string Id, string? Fingerprint)> stored =
         [
