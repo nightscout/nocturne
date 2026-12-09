@@ -2,14 +2,20 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Base;
+using System.Reflection;
+using Nocturne.API.Attributes;
 using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Analytics;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Tests.Controllers.V4.Analytics;
 
 public class ErroneousReadingsControllerTests
 {
     private readonly Mock<IErroneousReadingsService> _service = new();
+    private readonly Mock<IDataExclusionService> _exclusions = new();
     private readonly ErroneousReadingsController _controller;
 
     private static readonly DateTime Start = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -17,7 +23,7 @@ public class ErroneousReadingsControllerTests
 
     public ErroneousReadingsControllerTests()
     {
-        _controller = new ErroneousReadingsController(_service.Object)
+        _controller = new ErroneousReadingsController(_service.Object, _exclusions.Object)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };
@@ -59,4 +65,59 @@ public class ErroneousReadingsControllerTests
             $"Date range must not exceed {V4ReadLimits.MaxDateSpanDays} days."
         },
     };
+
+    [Fact]
+    public async Task A_mark_is_written_as_a_persons_mark_over_the_period()
+    {
+        var span = new StateSpan { Id = "m" };
+        _exclusions.Setup(e => e.MarkAsync(DataExclusionState.UserMarked, 1_000, 2_000, "erroneous-readings", null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(span);
+
+        var result = await _controller.CreateMark(new DataExclusionMarkRequest { StartMills = 1_000, EndMills = 2_000 });
+
+        var created = result.Result.Should().BeOfType<ObjectResult>().Subject;
+        created.StatusCode.Should().Be(201);
+        created.Value.Should().BeSameAs(span);
+    }
+
+    [Fact]
+    public async Task A_period_that_does_not_end_after_it_starts_is_refused_unwritten()
+    {
+        var request = new DataExclusionMarkRequest { StartMills = 2_000, EndMills = 2_000 };
+
+        (await _controller.CreateMark(request)).Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
+        (await _controller.UpdateMark("m", request)).Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
+        _exclusions.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task An_edit_or_delete_of_no_mark_is_not_found()
+    {
+        (await _controller.UpdateMark("m", new DataExclusionMarkRequest { StartMills = 1_000, EndMills = 2_000 }))
+            .Result.Should().BeOfType<NotFoundResult>();
+        (await _controller.DeleteMark("m")).Should().BeOfType<NotFoundResult>();
+
+        _exclusions.Setup(e => e.DeleteMarkAsync("m", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        (await _controller.DeleteMark("m")).Should().BeOfType<NoContentResult>();
+    }
+
+    [Fact]
+    public async Task A_day_is_the_services_day_for_the_callers_categories()
+    {
+        var day = new ErroneousReadingsDay { Date = "2026-01-02" };
+        _service.Setup(s => s.GetDayAsync(new DateOnly(2026, 1, 2), It.IsAny<ErroneousReadingsCategories>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(day);
+
+        var result = await _controller.GetErroneousReadingsDay(new DateOnly(2026, 1, 2));
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(day);
+    }
+
+    [Theory]
+    [InlineData(nameof(ErroneousReadingsController.CreateMark))]
+    [InlineData(nameof(ErroneousReadingsController.UpdateMark))]
+    [InlineData(nameof(ErroneousReadingsController.DeleteMark))]
+    public void Each_mark_write_needs_glucose_write(string action) =>
+        typeof(ErroneousReadingsController).GetMethod(action)!.GetCustomAttribute<RequireScopeAttribute>()!.RequiredScopes
+            .Should().Equal(Scope.GlucoseReadWrite);
 }

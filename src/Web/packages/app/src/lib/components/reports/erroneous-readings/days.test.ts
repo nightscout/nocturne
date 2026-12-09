@@ -33,4 +33,17 @@ describe("daySummary", () => {
 
     expect(summary).toBe("1 episode");
   });
+
+  it("names a person's marks apart from the sensor's episodes", () => {
+    const summary = daySummary({
+      episodes: [
+        readings(8),
+        { kind: ErroneousEpisodeKind.Marked, id: "mark-1" },
+      ],
+      isolatedReadingMills: [],
+      invalidReadings: 8,
+    });
+
+    expect(summary).toBe("1 episode · 1 marked period · 8 invalid readings");
+  });
 });

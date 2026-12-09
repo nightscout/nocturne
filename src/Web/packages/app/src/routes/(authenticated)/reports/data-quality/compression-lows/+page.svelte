@@ -1,46 +1,52 @@
 <script lang="ts">
-	import { timeDay } from "d3-time";
-	import { withAll } from "#lib/utils/collections.js";
-	import { page } from '$app/state';
-	import { satisfiesScope } from '#lib/authorization/scopes.js';
-	import { toast } from 'svelte-sonner';
-	import { permissionGatedMutationError } from '#lib/forms/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Card, CardContent, CardHeader, CardTitle } from '#lib/components/ui/card/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
-	import { setReportPrintMeta } from '#lib/components/reports/print/report-print.svelte.js';
-	import { startOfDay, toDayString } from '#lib/utils/date-range.js';
-	import {
-		Select,
-		SelectContent,
-		SelectItem,
-		SelectTrigger
-	} from '#lib/components/ui/select/index.js';
-	import {
-		getSuggestions as getCompressionLowSuggestions,
-		getSuggestion as getCompressionLowSuggestion,
-		reviewSuggestions as reviewCompressionLows,
-		triggerDetection as triggerCompressionLowDetection
-	} from '#lib/api/generated/compressionLows.generated.remote.js';
-	import { contextResource } from '#lib/hooks/resource-context.svelte.js';
-	import ReportGlucoseChart from '#lib/components/reports/ReportGlucoseChart.svelte';
-	import Check from '@lucide/svelte/icons/check';
-	import X from '@lucide/svelte/icons/x';
-	import Clock from '@lucide/svelte/icons/clock';
-	import Trash2 from '@lucide/svelte/icons/trash-2';
-	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
-	import { EmptyState } from '#lib/components/shared/index.js';
-	import { bg, bgLabel, formatShortDate, time } from "#lib/utils/formatting.js";
-	import {
-		CompressionLowBatchAction,
-		CompressionLowConfidenceBand,
-		CompressionLowStatus,
-		type CompressionLowSuggestion
-	} from '#lib/api/index.js';
-	import { fresh } from "#lib/api/fresh-query.js";
+  import { timeDay } from "d3-time";
+  import { withAll } from "#lib/utils/collections.js";
+  import { page } from "$app/state";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import { toast } from "svelte-sonner";
+  import { permissionGatedMutationError } from "#lib/forms/index.js";
+  import { Button } from "#lib/components/ui/button/index.js";
+  import { Input } from "#lib/components/ui/input/index.js";
+  import {
+    Card,
+    CardContent,
+    CardHeader,
+    CardTitle,
+  } from "#lib/components/ui/card/index.js";
+  import { Badge } from "#lib/components/ui/badge/index.js";
+  import * as Table from "#lib/components/ui/table/index.js";
+  import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
+  import { startOfDay, toDayString } from "#lib/utils/date-range.js";
+  import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+  } from "#lib/components/ui/select/index.js";
+  import {
+    getSuggestions as getCompressionLowSuggestions,
+    getSuggestion as getCompressionLowSuggestion,
+    reviewSuggestions as reviewCompressionLows,
+    triggerDetection as triggerCompressionLowDetection,
+  } from "#lib/api/generated/compressionLows.generated.remote.js";
+  import { contextResource } from "#lib/hooks/resource-context.svelte.js";
+  import ReportGlucoseChart from "#lib/components/reports/ReportGlucoseChart.svelte";
+  import SelectedRange from "#lib/components/reports/SelectedRange.svelte";
+  import Check from "@lucide/svelte/icons/check";
+  import X from "@lucide/svelte/icons/x";
+  import Clock from "@lucide/svelte/icons/clock";
+  import Trash2 from "@lucide/svelte/icons/trash-2";
+  import RefreshCw from "@lucide/svelte/icons/refresh-cw";
+  import ArrowLeft from "@lucide/svelte/icons/arrow-left";
+  import { EmptyState } from "#lib/components/shared/index.js";
+  import { bg, bgLabel, formatShortDate, time } from "#lib/utils/formatting.js";
+  import {
+    CompressionLowBatchAction,
+    CompressionLowConfidenceBand,
+    CompressionLowStatus,
+    type CompressionLowSuggestion,
+  } from "#lib/api/index.js";
+  import { fresh } from "#lib/api/fresh-query.js";
 
 	// Accepting, dismissing, deleting and re-running detection all write state
 	// spans and suggestion rows, so the server gates them on glucose.readwrite.
@@ -556,21 +562,14 @@
 									</div>
 								</dl>
 
-								{#if brushDomain}
-									<div class="mb-6 border-b border-border pb-4">
-										<p class="text-sm text-muted-foreground">
-											{isPending ? 'Selected range' : 'Marked range'}
-										</p>
-										<p class="font-medium tabular-nums">
-											{time(brushDomain[0])} - {time(brushDomain[1])}
-										</p>
-										{#if isPending && canReviewSuggestions}
-											<p class="text-sm text-muted-foreground print:hidden">
-												Drag the handles on the chart to adjust
-											</p>
-										{/if}
-									</div>
-								{/if}
+                {#if brushDomain}
+                  <SelectedRange
+                    class="mb-6 border-b border-border pb-4"
+                    domain={brushDomain}
+                    label={isPending ? "Selected range" : "Marked range"}
+                    adjustable={isPending && canReviewSuggestions}
+                  />
+                {/if}
 
 								{#if isBulkMode && canReviewSuggestions}
 									<div

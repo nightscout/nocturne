@@ -4,7 +4,6 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
-using Nocturne.API.Services.Caching;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models;
@@ -22,8 +21,8 @@ namespace Nocturne.API.Controllers.V4.TenantAdmin;
 /// glucose category for the reason <c>StateSpanWriteScopeGuard</c> gives, and dismiss, delete and
 /// detection all write the suggestions that propose one. Each write therefore carries its own
 /// <see cref="Scope.GlucoseReadWrite"/> requirement, and the class-level gate gives the reads
-/// the matching <see cref="Scope.GlucoseRead"/>. Statistics leave out the readings under the span, so a
-/// write clears the cached statistics.
+/// the matching <see cref="Scope.GlucoseRead"/>. The span write clears the cached statistics it changes, in
+/// <c>StateSpanService</c>.
 /// <para>
 /// The gate is <see cref="RequireScopeAttribute"/> and not <c>[Authorize]</c> because the data
 /// quality report reads these suggestions: a public share is deliberately
@@ -40,7 +39,6 @@ namespace Nocturne.API.Controllers.V4.TenantAdmin;
 [Tags("TenantAdmin")]
 [Route("api/v4/compression-lows")]
 [RequireScope(Scope.GlucoseRead)]
-[ClearsTenantCache(TenantCacheFamily.Statistics, TenantCacheFamily.EHbA1c)]
 public class CompressionLowController : ControllerBase
 {
     /// <summary>

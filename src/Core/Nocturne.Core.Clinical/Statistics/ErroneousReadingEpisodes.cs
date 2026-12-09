@@ -38,13 +38,17 @@ public static class ErroneousReadingEpisodes
     public const string TrioNotePrefix = "CGM: ";
 
     private const string SensorErrorState = nameof(DataExclusionState.SensorError);
+    private const string UserMarkedState = nameof(DataExclusionState.UserMarked);
 
     private const long MinuteMs = 60_000;
 
     /// <param name="fromMills">Inclusive start of the window; episodes start inside it.</param>
     /// <param name="toMills">Exclusive end of the window.</param>
     /// <param name="readings">Canonical readings of every quality in the window, in any order.</param>
-    /// <param name="spans"><see cref="StateSpanCategory.DataExclusion"/> spans; only <see cref="DataExclusionState.SensorError"/> ones are used.</param>
+    /// <param name="spans">
+    /// <see cref="StateSpanCategory.DataExclusion"/> spans; only <see cref="DataExclusionState.SensorError"/> and
+    /// <see cref="DataExclusionState.UserMarked"/> ones are used.
+    /// </param>
     /// <param name="notes">Notes in the window; only Trio's sensor-state notes are used.</param>
     /// <param name="meterReadings">Finger sticks in the window, from meter readings and BG checks.</param>
     /// <param name="zone">The patient's zone, which the days are cut in; null cuts them in UTC.</param>
@@ -76,6 +80,16 @@ public static class ErroneousReadingEpisodes
                     ? [status.ToString()!]
                     : [],
             }));
+        episodes.AddRange(spans
+            .Where(s => s.Category == StateSpanCategory.DataExclusion && s.State == UserMarkedState)
+            .Select(s => new ErroneousReadingEpisode
+            {
+                Kind = ErroneousEpisodeKind.Marked,
+                Id = s.Id,
+                StartMills = s.StartMills,
+                EndMills = s.EndMills,
+                Source = s.Source,
+            }));
         episodes.AddRange(notes
             .Where(IsTrioSensorStateNote)
             .Select(n => NoteEpisode(n, sorted)));
@@ -101,19 +115,35 @@ public static class ErroneousReadingEpisodes
             .Where(e => e.InvalidCount < MinInvalidReadings
                      && e.StartMills >= fromMills && e.StartMills < toMills)
             .Select(e => e.StartMills)];
+        var marks = episodes.Where(e => e.Kind == ErroneousEpisodeKind.Marked).ToList();
         return new ErroneousReadingsReport
         {
             Days = ByDay(episodes, isolated, zone ?? TimeZoneInfo.Utc),
             Summary = new ErroneousReadingsSummary
             {
-                Episodes = episodes.Count,
+                Episodes = episodes.Count - marks.Count,
                 InvalidReadings = inWindow.Count(i => sorted[i].Quality == SensorGlucoseQuality.Invalid),
                 IsolatedReadings = isolated.Count,
                 UncertainReadings = inWindow.Count(i => sorted[i].Quality == SensorGlucoseQuality.Uncertain),
                 ExcludedMinutes = ScaledRounding.Round(inWindow
                     .Where(i => sorted[i].Quality == SensorGlucoseQuality.Invalid)
                     .Sum(i => minutes[i]), 1),
+                Marks = marks.Count,
+                MarkedMinutes = ScaledRounding.Round(
+                    (double)marks.Sum(m => (m.EndMills ?? toMills) - m.StartMills) / MinuteMs, 1),
             },
+        };
+    }
+
+    /// <summary>The local day <paramref name="date"/> in <paramref name="zone"/> (UTC when null), as a day of <see cref="Build"/> starts.</summary>
+    public static ErroneousReadingsDay EmptyDay(DateOnly date, TimeZoneInfo? zone)
+    {
+        zone ??= TimeZoneInfo.Utc;
+        return new ErroneousReadingsDay
+        {
+            Date = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            FromMills = LocalSlotBinning.DayStartMills(date, zone),
+            ToMills = LocalSlotBinning.DayStartMills(date.AddDays(1), zone),
         };
     }
 
@@ -127,12 +157,7 @@ public static class ErroneousReadingEpisodes
             var date = LocalSlotBinning.LocalDay(mills, zone);
             if (!days.TryGetValue(date, out var day))
             {
-                day = new ErroneousReadingsDay
-                {
-                    Date = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                    FromMills = LocalSlotBinning.DayStartMills(date, zone),
-                    ToMills = LocalSlotBinning.DayStartMills(date.AddDays(1), zone),
-                };
+                day = EmptyDay(date, zone);
                 days[date] = day;
             }
             return day;

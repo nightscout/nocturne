@@ -1,14 +1,25 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { page as pageState } from "$app/state";
 import {
   ErroneousEpisodeKind,
   type ErroneousReadingEpisode,
   type ErroneousReadingsDay,
 } from "#lib/api/index.js";
 import { PRINT_LAYOUT_CLASS } from "#lib/components/charts/print/print-mode.svelte.js";
+import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
-const resource = vi.hoisted(() => ({ current: null as unknown }));
+const resource = vi.hoisted(() => ({
+  current: null as unknown,
+  refresh: vi.fn(),
+}));
+const marks = vi.hoisted(() => ({
+  create: vi.fn(),
+  update: vi.fn(),
+  remove: vi.fn(),
+  day: vi.fn(),
+}));
 
 vi.mock("#lib/api/reports.remote.js", () => ({ getErroneousReadingsReport: vi.fn() }));
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
@@ -16,6 +27,13 @@ vi.mock("#lib/hooks/date-params.svelte.js", () => ({
 }));
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
   contextResource: () => resource,
+}));
+vi.mock("#lib/api/generated/erroneousReadings.generated.remote.js", () => ({
+  getErroneousReadingsDay: (input: unknown) =>
+    remoteQuery(() => marks.day(input)),
+  createMark: remoteCommand((request) => marks.create(request)),
+  updateMark: remoteCommand((input) => marks.update(input)),
+  deleteMark: remoteCommand((id) => marks.remove(id)),
 }));
 // The dashboard chart needs the realtime store and the chart-data endpoint; it has its own tests. The stub
 // draws the card's key, so a drawn chart shows its "Finger stick" item.
@@ -41,6 +59,18 @@ const episode = (start: number, invalid: number, low: number, high: number): Err
   maxMgdl: high,
   sensorStatuses: ["G7:Errors"],
   meterReadings: [{ mills: start + 10 * minute, mgdl: 180 }],
+});
+
+const mark = (
+  id: string,
+  start: number,
+  length: number
+): ErroneousReadingEpisode => ({
+  kind: ErroneousEpisodeKind.Marked,
+  id,
+  startMills: start,
+  endMills: start + length * minute,
+  source: "erroneous-readings",
 });
 
 /** A UTC day, as the API cuts it for a patient with no zone. */
@@ -72,7 +102,19 @@ const show = (days: ErroneousReadingsDay[], readingsIncluded = true) => {
   };
 };
 
+const canWriteGlucose = (yes: boolean) => {
+  pageState.data = {
+    effectivePermissions: yes ? ["glucose.readwrite"] : ["glucose.read"],
+  };
+};
+
 describe("erroneous readings page", () => {
+  beforeEach(() => {
+    canWriteGlucose(false);
+    resource.refresh.mockClear();
+    for (const fn of Object.values(marks)) fn.mockReset();
+  });
+
   it("says so when the sensor marked nothing as not reliable", async () => {
     show([]);
 
@@ -160,5 +202,109 @@ describe("erroneous readings page", () => {
     } finally {
       document.documentElement.classList.remove(PRINT_LAYOUT_CLASS);
     }
+  });
+
+  it("shows no marking to a caller without glucose write", async () => {
+    show([
+      day("2026-10-22", [
+        episode(thursday, 8, 200, 260),
+        mark("mark-1", thursday + 120 * minute, 30),
+      ]),
+    ]);
+
+    render(ErroneousReadingsPage);
+
+    await expect
+      .element(
+        page.getByText("Marked as not accurate", { exact: true }).first()
+      )
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Mark a period" }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Remove the mark" }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByLabelText("Day to mark"))
+      .not.toBeInTheDocument();
+  });
+
+  it("marks the day's first episode, which the chart's handles then move", async () => {
+    canWriteGlucose(true);
+    show([day("2026-10-22", [episode(thursday, 8, 200, 260)])]);
+
+    render(ErroneousReadingsPage);
+    await page.getByRole("button", { name: "Mark a period" }).click();
+
+    await expect
+      .element(page.getByText("Period to mark", { exact: true }))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Mark as not accurate" }).click();
+
+    await vi.waitFor(() =>
+      expect(marks.create).toHaveBeenCalledWith({
+        startMills: thursday,
+        endMills: thursday + 35 * minute,
+      })
+    );
+    await vi.waitFor(() => expect(resource.refresh).toHaveBeenCalled());
+    await expect
+      .element(page.getByText("Period to mark", { exact: true }))
+      .not.toBeInTheDocument();
+  });
+
+  it("changes and removes a person's mark, and names it apart from the episodes", async () => {
+    canWriteGlucose(true);
+    const start = thursday + 120 * minute;
+    show([
+      day("2026-10-22", [
+        episode(thursday, 8, 200, 260),
+        mark("mark-1", start, 30),
+      ]),
+    ]);
+
+    render(ErroneousReadingsPage);
+
+    await expect
+      .element(
+        page.getByText("1 episode · 1 marked period · 8 invalid readings")
+      )
+      .toBeVisible();
+    await expect
+      .element(page.getByText("30 min", { exact: true }).first())
+      .toBeVisible();
+
+    await page
+      .getByRole("button", { name: "Change the marked period" })
+      .click();
+    await expect
+      .element(page.getByText("Marked period", { exact: true }))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Save" }).click();
+    await vi.waitFor(() =>
+      expect(marks.update).toHaveBeenCalledWith({
+        id: "mark-1",
+        request: { startMills: start, endMills: start + 30 * minute },
+      })
+    );
+
+    await page.getByRole("button", { name: "Remove the mark" }).click();
+    await vi.waitFor(() => expect(marks.remove).toHaveBeenCalledWith("mark-1"));
+    await vi.waitFor(() => expect(resource.refresh).toHaveBeenCalledTimes(2));
+  });
+
+  it("shows a picked day the report does not list, so a period on it can be marked", async () => {
+    canWriteGlucose(true);
+    show([day("2026-10-22", [episode(thursday, 8, 200, 260)])]);
+    marks.day.mockReturnValue(day("2026-10-20", []));
+
+    render(ErroneousReadingsPage);
+    await page.getByLabelText("Day to mark").fill("2026-10-20");
+
+    await vi.waitFor(() =>
+      expect(marks.day).toHaveBeenCalledWith({ date: "2026-10-20" })
+    );
+    await expect.element(page.getByText(/^Tuesday/)).toBeVisible();
   });
 });

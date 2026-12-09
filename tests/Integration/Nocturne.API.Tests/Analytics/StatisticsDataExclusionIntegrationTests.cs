@@ -67,7 +67,7 @@ public class StatisticsDataExclusionIntegrationTests(ApiIntegrationTestFixture f
         await ExcludeAsync(At(2 * Kept).AddMinutes(-1), At(Kept).AddMinutes(-1));
     }
 
-    private Task ExcludeAsync(DateTimeOffset from, DateTimeOffset to) =>
+    private Task<StateSpan> ExcludeAsync(DateTimeOffset from, DateTimeOffset to) =>
         WithTenantScopeAsync(services => services.GetRequiredService<IStateSpanService>().UpsertStateSpanAsync(new StateSpan
         {
             Category = StateSpanCategory.DataExclusion,
@@ -206,6 +206,45 @@ public class StatisticsDataExclusionIntegrationTests(ApiIntegrationTestFixture f
             DateTimeOffset.FromUnixTimeMilliseconds(At(2 * Kept).ToUnixTimeMilliseconds()).UtcDateTime,
             "the first reading is a date, not a statistic");
     }
+
+    [Fact]
+    public async Task A_persons_mark_leaves_its_readings_out_at_once_and_its_removal_counts_them_again()
+    {
+        (await EntryCountAsync()).Should().Be(Kept, "the period statistics are now cached");
+
+        var mark = new { startMills = At(Kept).AddMinutes(-1).ToUnixTimeMilliseconds(), endMills = At(Kept / 2).AddMinutes(-1).ToUnixTimeMilliseconds() };
+        var created = await _owner.PostAsJsonAsync("/api/v4/erroneous-readings/marks", mark);
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var id = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString();
+
+        (await EntryCountAsync()).Should().Be(Kept - Kept / 2, "the mark covers the older half of the readings in range");
+        var day = await GetAsync($"/api/v4/erroneous-readings/day?date={At(Kept).UtcDateTime:yyyy-MM-dd}");
+        day.GetProperty("episodes").EnumerateArray()
+            .Should().Contain(e => e.GetProperty("kind").GetString() == "Marked" && e.GetProperty("id").GetString() == id);
+
+        var moved = await _owner.PutAsJsonAsync($"/api/v4/erroneous-readings/marks/{id}",
+            new { mark.startMills, endMills = At(Kept - 1).AddMinutes(-1).ToUnixTimeMilliseconds() });
+        moved.StatusCode.Should().Be(HttpStatusCode.OK, await moved.Content.ReadAsStringAsync());
+        (await EntryCountAsync()).Should().Be(Kept - 1);
+
+        (await _owner.DeleteAsync($"/api/v4/erroneous-readings/marks/{id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await EntryCountAsync()).Should().Be(Kept);
+    }
+
+    [Fact]
+    public async Task A_sensor_error_is_not_a_mark_a_person_can_move_or_remove()
+    {
+        var sensorError = await ExcludeAsync(At(2), At(1));
+        var period = new { startMills = At(3).ToUnixTimeMilliseconds(), endMills = At(1).ToUnixTimeMilliseconds() };
+
+        (await _owner.PutAsJsonAsync($"/api/v4/erroneous-readings/marks/{sensorError.Id}", period)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await _owner.DeleteAsync($"/api/v4/erroneous-readings/marks/{sensorError.Id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await _owner.PostAsJsonAsync("/api/v4/erroneous-readings/marks", new { startMills = 5, endMills = 5 }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    private async Task<int> EntryCountAsync() =>
+        (await GetAsync("/api/v4/statistics/periods")).GetProperty("lastDay").GetProperty("entryCount").GetInt32();
 
     [Fact]
     public async Task A_clock_face_summary_leaves_out_the_excluded_readings()

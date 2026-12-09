@@ -48,6 +48,7 @@ public class CompressionLowServiceTests
         _sut = new CompressionLowService(
             _repository.Object,
             _stateSpanService.Object,
+            new DataExclusionService(_stateSpanService.Object),
             Mock.Of<IEntryService>(),
             Mock.Of<ITreatmentService>(),
             _notificationService.Object,
@@ -97,6 +98,7 @@ public class CompressionLowServiceTests
         var sut = new CompressionLowService(
             _repository.Object,
             _stateSpanService.Object,
+            new DataExclusionService(_stateSpanService.Object),
             entryService.Object,
             treatmentService.Object,
             _notificationService.Object,
