@@ -19,6 +19,9 @@ public class ScopeConnectionHoldAllowlistTests
                 "one person's reads, for the overview build and for GetPersonAsync, each in a scope from "
                 + "TenantJobScope.OpenFor; they run one at a time, write nothing and release the hold before the person "
                 + "is judged",
+            ["src/API/Nocturne.API/Services/Analytics/ReviewFiguresReader.cs: ReviewFiguresReader.ReadAsync"] =
+                "one person's review figures, in the scope TenantOverviewService opens with TenantJobScope.OpenFor; "
+                + "the reads run one at a time and write nothing",
         },
         source => SourceMentions.Calling(source, [nameof(ScopeConnection.HoldConnectionAsync)]));
 

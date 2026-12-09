@@ -693,15 +693,12 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         // Calculate GRI
         var gri = CalculateGRI(baseAnalytics.TimeInRange);
 
-        // Assess against clinical targets
-        var clinicalAssessment = AssessAgainstTargets(baseAnalytics, population);
+        var figuresOnly = config?.GlucoseFiguresOnly == true;
+        var clinicalAssessment = figuresOnly ? new ClinicalTargetAssessment() : AssessAgainstTargets(baseAnalytics, population);
+        var dataSufficiency = figuresOnly ? new DataSufficiencyAssessment() : AssessDataSufficiency(entriesList, windowDays, timeZone: timeZone);
 
-        // Assess data sufficiency
-        var dataSufficiency = AssessDataSufficiency(entriesList, windowDays, timeZone: timeZone);
-
-        // Calculate treatment summary if data available
         TreatmentSummary? treatmentSummary = null;
-        if (bolusesList.Any() || carbIntakesList.Any())
+        if (!figuresOnly && (bolusesList.Any() || carbIntakesList.Any()))
         {
             treatmentSummary = CalculateTreatmentSummary(bolusesList, carbIntakesList, dayCount: windowDays);
         }
@@ -853,9 +850,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         if (valuesList.Count < 2)
             return null;
 
-        var mean = valuesList.Average();
-        var standardDeviation = GlucoseStatistics.StandardDeviation(valuesList, mean);
-        var coefficientOfVariation = (standardDeviation / mean) * 100;
+        var (mean, standardDeviation, coefficientOfVariation) = Spread(valuesList);
 
         var mage = CalculateMAGE(valuesList);
         var conga = CalculateCONGA(valuesList, 2);
@@ -887,6 +882,31 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             Gmi = CalculateGMI(mean),
             MeanTotalDailyChange = Math.Round(meanTotalDailyChange),
             TimeInFluctuation = ScaledRounding.Round(timeInFluctuation, 1),
+        };
+    }
+
+    private static (double Mean, double StandardDeviation, double CoefficientOfVariation) Spread(IReadOnlyList<double> plausible)
+    {
+        var mean = plausible.Average();
+        var standardDeviation = GlucoseStatistics.StandardDeviation(plausible, mean);
+        return (mean, standardDeviation, standardDeviation / mean * 100);
+    }
+
+    /// <summary>
+    /// The coefficient of variation and standard deviation <see cref="CalculateGlycemicVariability"/> gives, with
+    /// none of its other metrics.
+    /// </summary>
+    private static GlycemicVariability? CalculateSpreadOnly(IEnumerable<double> values)
+    {
+        var plausible = values.Where(IsPlausibleReading).ToList();
+        if (plausible.Count < 2)
+            return null;
+
+        var (_, standardDeviation, coefficientOfVariation) = Spread(plausible);
+        return new GlycemicVariability
+        {
+            CoefficientOfVariation = ScaledRounding.Round(coefficientOfVariation, 1),
+            StandardDeviation = ScaledRounding.Round(standardDeviation, 1),
         };
     }
 
@@ -3414,7 +3434,9 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         var basicStats = CalculateBasicStats(glucoseValues);
         var timeInRange = CalculateTimeInRange(sortedEntries, config.Thresholds);
-        var glycemicVariability = CalculateGlycemicVariability(glucoseValues, sortedEntries, timeZone);
+        var glycemicVariability = config.GlucoseFiguresOnly
+            ? CalculateSpreadOnly(glucoseValues)
+            : CalculateGlycemicVariability(glucoseValues, sortedEntries, timeZone);
         var dataQuality = AssessDataQuality(sortedEntries, startDate, endDate, deviceEvents);
 
         var timeStart = sortedEntries.FirstOrDefault()?.Mills ?? 0;

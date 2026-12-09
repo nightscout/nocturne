@@ -337,32 +337,37 @@ public partial class TenantOverviewService : ITenantOverviewService
         var from = to.AddDays(-days);
         var previousFrom = from.AddDays(-days);
 
-        var people = new List<TenantReviewPerson>();
-        foreach (var (tenant, allowed, membershipLimitTo24Hours, effectivePermissions) in glucoseReadTenants)
-        {
-            TenantReviewPerson Person(TenantReviewUnavailable? unavailable, TenantReviewStatistics? statistics) =>
-                new(tenant.Id, tenant.Slug, tenant.DisplayName, unavailable, statistics);
+        var people = new TenantReviewPerson[glucoseReadTenants.Count];
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, people.Length),
+            new ParallelOptions { MaxDegreeOfParallelism = PeopleReadAtOnce, CancellationToken = ct },
+            async (i, token) =>
+            {
+                var (tenant, allowed, membershipLimitTo24Hours, effectivePermissions) = glucoseReadTenants[i];
 
-            if (!Scope.Satisfies(allowed, Scope.ReportsRead))
-            {
-                people.Add(Person(TenantReviewUnavailable.NoReportAccess, null));
-            }
-            else if (MemberScopeResolver.IsHistoryClamped(
-                         credentialLimitTo24Hours, membershipLimitTo24Hours, effectivePermissions))
-            {
-                people.Add(Person(TenantReviewUnavailable.HistoryLimited, null));
-            }
-            else
-            {
-                people.Add(await TryBuildAsync(
-                    tenant,
-                    async () => Person(null, await BuildReviewStatisticsAsync(tenant, days, from, to, previousFrom, ct)),
-                    () => Person(TenantReviewUnavailable.Failed, null)));
-            }
-        }
+                TenantReviewPerson Person(TenantReviewUnavailable? unavailable, TenantReviewStatistics? statistics) =>
+                    new(tenant.Id, tenant.Slug, tenant.DisplayName, unavailable, statistics);
+
+                if (!Scope.Satisfies(allowed, Scope.ReportsRead))
+                {
+                    people[i] = Person(TenantReviewUnavailable.NoReportAccess, null);
+                }
+                else if (MemberScopeResolver.IsHistoryClamped(
+                             credentialLimitTo24Hours, membershipLimitTo24Hours, effectivePermissions))
+                {
+                    people[i] = Person(TenantReviewUnavailable.HistoryLimited, null);
+                }
+                else
+                {
+                    people[i] = await TryBuildAsync(
+                        tenant,
+                        async () => Person(null, await BuildReviewStatisticsAsync(tenant, days, from, to, previousFrom, token)),
+                        () => Person(TenantReviewUnavailable.Failed, null));
+                }
+            });
 
         return new TenantReviewResponse(
-            from, to, previousFrom, from, people, 0, SharedThresholds(people), TenantReviewThresholds.ConsensusSufficientWear);
+            from, to, previousFrom, from, [.. people], 0, SharedThresholds(people), TenantReviewThresholds.ConsensusSufficientWear);
     }
 
     /// <summary>
@@ -418,22 +423,14 @@ public partial class TenantOverviewService : ITenantOverviewService
     private static async Task<TenantReviewStatistics> ReadReviewStatisticsAsync(
         IServiceProvider services, DateTime from, DateTime to, DateTime previousFrom, CancellationToken ct)
     {
-        var reader = services.GetRequiredService<RangeAnalyticsReader>();
-        var population = await services.GetRequiredService<IPatientRecordRepository>().GetTargetPopulationAsync(ct);
+        var figures = await services.GetRequiredService<ReviewFiguresReader>().ReadAsync(from, to, previousFrom, ct);
+        var (population, current, comparison, previousIsReliable) = figures;
         var thresholds = ThresholdsOf(population);
-        var current = await reader.ReadAsync(from, to, population, patientDeviceId: null, ct);
-        var previous = await reader.ReadAsync(previousFrom, from, population, patientDeviceId: null, ct);
-
-        // The review states no insulin figure, so an empty delivery stands in for the read.
-        var noInsulin = new InsulinDeliveryStatistics();
-        var comparison = PeriodComparisonCalculator.Build(
-            new(previous, noInsulin), new(current, noInsulin), GlucoseUnit.MgDl);
 
         double? Figure(PeriodComparisonMetric metric) =>
             comparison.Metrics.Single(m => m.Metric == metric).ValueB;
 
         var timeInRange = comparison.Metrics.Single(m => m.Metric == PeriodComparisonMetric.TirTarget);
-        var previousIsReliable = previous.Analysis.Reliability?.MeetsReliabilityCriteria == true;
         var bands = comparison.PeriodB.TimeInRange;
         var wear = Figure(PeriodComparisonMetric.CgmActivePercent);
 
