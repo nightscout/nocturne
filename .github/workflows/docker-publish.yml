@@ -432,8 +432,9 @@ jobs:
       # request whose bundle differs from a fresh regeneration. Attach whatever is checked out
       # at the tag. The install docs and install.sh download these from releases/latest by name
       # (the env template as default.env.example), so a release written by hand before the tag's
-      # run, or a re-run on the tag, gets them too, its notes kept.
-      - name: Create GitHub Release
+      # run gets them too, its notes kept. A pre-release tag never becomes the latest release,
+      # as image-tags.sh never moves :latest to it.
+      - name: Create the GitHub Release or attach its files
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -448,6 +449,8 @@ jobs:
           if gh release view "$VERSION" > /dev/null 2>&1; then
             gh release upload "$VERSION" "${assets[@]}" --clobber
           else
-            gh release create "$VERSION" --generate-notes "${assets[@]}"
+            prerelease=()
+            [[ "$VERSION" == *-* ]] && prerelease=(--prerelease)
+            gh release create "$VERSION" --generate-notes "${prerelease[@]}" "${assets[@]}"
           fi
 
