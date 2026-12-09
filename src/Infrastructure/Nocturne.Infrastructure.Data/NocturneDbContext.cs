@@ -595,6 +595,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
         Jsonb.Register(modelBuilder);
         LocalAccountFilter.Register(modelBuilder);
+        StatisticsExclusions.Register(modelBuilder);
 
         // EF Core's default convention emits the C# property name verbatim for the column, which
         // would leave case-sensitive quoted "Id" columns in an otherwise snake_case schema. The

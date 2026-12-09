@@ -59,6 +59,9 @@ public partial class StatisticsControllerTests
             .Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(TargetGroups.Default);
         SetupOverrides();
+        _stateSpanRepoMock
+            .Setup(r => r.GetDataExclusionsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
         _glucoseRepoMock
             .Setup(r => r.CountByPatientDeviceAsync(
                 It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))

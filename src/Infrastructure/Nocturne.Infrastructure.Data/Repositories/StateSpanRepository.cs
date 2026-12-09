@@ -1368,6 +1368,18 @@ public class StateSpanRepository : IStateSpanRepository
         return [.. entities.Select(StateSpanMapper.ToDomainModel)];
     }
 
+    /// <inheritdoc />
+    public virtual async Task<IReadOnlyList<StateSpan>> GetDataExclusionsAsync(
+        DateTime from, DateTime to, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var entities = await StatisticsExclusions.Live(db.StateSpans.AsNoTracking())
+            .Where(s => s.StartTimestamp <= to && (s.EndTimestamp == null || s.EndTimestamp > from))
+            .OrderBy(s => s.StartTimestamp)
+            .ToListAsync(cancellationToken);
+        return [.. entities.Select(StateSpanMapper.ToDomainModel)];
+    }
+
     /// <summary>
     /// Get state spans for multiple categories. With <paramref name="from"/> set, runs one query
     /// for the window and one per category for spans that started before it.

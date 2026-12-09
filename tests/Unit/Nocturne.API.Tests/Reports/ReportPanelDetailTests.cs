@@ -30,7 +30,7 @@ public class Phase6ReviewTests
     [Fact]
     public void A_glucose_sentence_states_the_episodes()
     {
-        var (facts, sentence, context) = GlucoseSummary.Facts(Chart(), new StatisticsService(TimeProvider.System), false, From, From.AddHours(1));
+        var (facts, sentence, context) = GlucoseSummary.Facts(Chart().Thresholds, [.. Chart().GlucoseData.Select(p => new Nocturne.Core.Models.V4.SensorGlucose { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(p.Time).UtcDateTime, Mgdl = p.Sgv })], new StatisticsService(TimeProvider.System), false, From, From.AddHours(1));
 
         sentence.Should().Be("0 episodes below range and 0 above it.");
         facts.Select(f => f.Label).Should().Contain("In range");

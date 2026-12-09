@@ -90,12 +90,13 @@ internal sealed class GlucoseSeriesDataset : ReportDataset<GlucoseSeriesParamete
         var omitted = ReportOmittedField.Of(Fields, request);
 
         var statistics = request.Services.GetRequiredService<IStatisticsService>();
+        var counted = await request.Cache.GlucoseAsync(request, cancellationToken);
         var thresholds = GlucoseSummary.Thresholds(data.Thresholds);
-        var (facts, sentence, context) = GlucoseSummary.Facts(data, statistics, request.UseMmol, request.From, request.To, request.Clock);
+        var (facts, sentence, context) = GlucoseSummary.Facts(data.Thresholds, counted, statistics, request.UseMmol, request.From, request.To, request.Clock);
         return new ReportDatasetOutput
         {
             Rows = Rows(sampled, data, thresholds, request.UseMmol),
-            Summary = GlucoseSummary.Build(data, statistics, request.UseMmol, request.From, request.To, [.. omitted.Select(o => o.Field)], request.Clock),
+            Summary = GlucoseSummary.Build(data.Thresholds, counted, statistics, request.UseMmol, request.From, request.To, [.. omitted.Select(o => o.Field)], request.Clock),
             Facts = [.. facts.Select(f => f.Of(GlucoseFields))],
             Sentence = sentence,
             SentenceAbout = GlucoseFields,

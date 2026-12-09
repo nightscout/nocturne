@@ -331,6 +331,14 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The live <see cref="StateSpanCategory.DataExclusion"/> spans that cover some of
+    /// [<paramref name="from"/>, <paramref name="to"/>], every one still open from before <paramref name="from"/>
+    /// included: the spans whose readings statistics leave out, as the readings' own read does.
+    /// </summary>
+    Task<IReadOnlyList<StateSpan>> GetDataExclusionsAsync(
+        DateTime from, DateTime to, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Returns state spans grouped by category for multiple categories within the time range
     /// [<paramref name="from"/>, <paramref name="to"/>], either bound optional.
     /// Open spans that started before <paramref name="from"/> are limited per category. An exclusive

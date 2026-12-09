@@ -12,10 +12,11 @@ public static class SensorGlucoseQueryExtensions
 
     /// <summary>
     /// Query form of <see cref="SensorGlucoseQualityRules.CountsInStatistics"/>, which every statistics
-    /// read of sensor glucose goes through.
+    /// read of sensor glucose goes through: the trusted readings outside every span of <paramref name="exclusions"/>.
     /// </summary>
-    public static IQueryable<SensorGlucoseEntity> CountedInStatistics(this IQueryable<SensorGlucoseEntity> query) =>
-        query.Trusted();
+    public static IQueryable<SensorGlucoseEntity> CountedInStatistics(
+        this IQueryable<SensorGlucoseEntity> query, StatisticsExclusions exclusions) =>
+        exclusions.Apply(query.Trusted());
 
     /// <summary>
     /// The canonical stream's readings plus the untrusted ones of any stream, and every deleted one: the
