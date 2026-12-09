@@ -173,7 +173,7 @@ public class TeamsController(
     /// (<see cref="TeamDetail.IsLastManager"/>).
     /// </summary>
     [HttpDelete("{teamId:guid}/managers/{subjectId:guid}")]
-    [RemoteCommand(Invalidates = ["GetMyTeams", "GetTeam"])]
+    [RemoteCommand(Invalidates = ["GetMyTeams", "GetTeam", "GetTeamPersonStaff"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -267,7 +267,7 @@ public class TeamsController(
     /// </summary>
     [HttpPost("invites/{token}/accept")]
     [EnableRateLimiting("invite-lookup")]
-    [RemoteCommand(Invalidates = ["GetMyTeams", "GetInviteInfo"])]
+    [RemoteCommand(Invalidates = ["GetMyTeams", "GetInviteInfo", "GetTeamPersonStaff"])]
     [ProducesResponseType(typeof(TeamInviteAccepted), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -362,7 +362,7 @@ public class TeamsController(
     /// </summary>
     [HttpPost("staff-invites/{token}/accept")]
     [EnableRateLimiting("invite-lookup")]
-    [RemoteCommand(Invalidates = ["GetMyTeams", "GetStaffInviteInfo"])]
+    [RemoteCommand(Invalidates = ["GetMyTeams", "GetStaffInviteInfo", "GetTeamPersonStaff"])]
     [ProducesResponseType(typeof(TeamInviteAccepted), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -380,7 +380,7 @@ public class TeamsController(
     /// gives them more than they held sends the sites that decide for themselves back to waiting.
     /// </summary>
     [HttpPut("{teamId:guid}/staff/{subjectId:guid}")]
-    [RemoteCommand(Invalidates = ["GetTeam"])]
+    [RemoteCommand(Invalidates = ["GetTeam", "GetTeamPersonStaff"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -407,7 +407,7 @@ public class TeamsController(
     /// member may do; removing anyone else is for a manager.
     /// </summary>
     [HttpDelete("{teamId:guid}/staff/{subjectId:guid}")]
-    [RemoteCommand(Invalidates = ["GetMyTeams", "GetTeam"])]
+    [RemoteCommand(Invalidates = ["GetMyTeams", "GetTeam", "GetTeamPersonStaff"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> RemoveStaff(
@@ -466,7 +466,7 @@ public class TeamsController(
     /// access the group alone gave them.
     /// </summary>
     [HttpDelete("{teamId:guid}/groups/{groupId:guid}")]
-    [RemoteCommand(Invalidates = ["GetTeam"])]
+    [RemoteCommand(Invalidates = ["GetTeam", "GetTeamPersonStaff"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteGroup(
@@ -484,7 +484,7 @@ public class TeamsController(
     /// there change nothing.
     /// </summary>
     [HttpPost("{teamId:guid}/groups/{groupId:guid}/members")]
-    [RemoteCommand(Invalidates = ["GetTeam"])]
+    [RemoteCommand(Invalidates = ["GetTeam", "GetTeamPersonStaff"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -501,7 +501,7 @@ public class TeamsController(
 
     /// <summary>Takes a site out of the team's group. One not there changes nothing.</summary>
     [HttpDelete("{teamId:guid}/groups/{groupId:guid}/people/{tenantId:guid}")]
-    [RemoteCommand(Invalidates = ["GetTeam"])]
+    [RemoteCommand(Invalidates = ["GetTeam", "GetTeamPersonStaff"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> RemoveGroupPerson(
@@ -515,7 +515,7 @@ public class TeamsController(
 
     /// <summary>Takes a staff member of the team out of the team's group. One not there changes nothing.</summary>
     [HttpDelete("{teamId:guid}/groups/{groupId:guid}/staff/{subjectId:guid}")]
-    [RemoteCommand(Invalidates = ["GetTeam"])]
+    [RemoteCommand(Invalidates = ["GetTeam", "GetTeamPersonStaff"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> RemoveGroupStaff(
@@ -533,7 +533,7 @@ public class TeamsController(
     /// nothing.
     /// </summary>
     [HttpPut("{teamId:guid}/staff-reach")]
-    [RemoteCommand(Invalidates = ["GetTeam"])]
+    [RemoteCommand(Invalidates = ["GetTeam", "GetTeamPersonStaff"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -596,7 +596,7 @@ public class TeamsController(
 
     /// <summary>Revokes one of the team's access links. Access already given stays.</summary>
     [HttpDelete("{teamId:guid}/access-links/{linkId:guid}")]
-    [RemoteCommand(Invalidates = ["GetTeam"])]
+    [RemoteCommand(Invalidates = ["GetTeam", "GetTeamPersonStaff"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> RevokeAccessLink(Guid teamId, Guid linkId, CancellationToken ct)
@@ -634,7 +634,7 @@ public class TeamsController(
     /// </summary>
     [HttpPost("access-links/{token}/approve")]
     [EnableRateLimiting("invite-lookup")]
-    [RemoteCommand(Invalidates = ["GetAccessLinkInfo", "MemberInvite_GetTeamAccess"])]
+    [RemoteCommand(Invalidates = ["GetAccessLinkInfo", "MemberInvite_GetTeamAccess", "GetTeamPersonStaff"])]
     [ProducesResponseType(typeof(TeamAccessGiven), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
@@ -671,7 +671,7 @@ public class TeamsController(
     /// <see cref="TeamDetail.CanDelete"/> is.
     /// </summary>
     [HttpDelete("{teamId:guid}")]
-    [RemoteCommand(Invalidates = ["GetMyTeams"])]
+    [RemoteCommand(Invalidates = ["GetMyTeams", "GetTeamPersonStaff"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
