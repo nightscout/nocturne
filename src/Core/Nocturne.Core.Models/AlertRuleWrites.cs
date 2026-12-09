@@ -76,6 +76,10 @@ public sealed record AlertRuleWrite(
         ? AlertRuleRecord.StandInReviewReason(copied.KeptBy(this))
         : null);
 
+    /// <summary>The fields a managing feature's sync owns, with the review reason this write stores.</summary>
+    public AlertRuleManagedFields ManagedFields() =>
+        new(Name, new ManagedDescription(Description), ConditionType, ConditionParams, ScopeClass, Severity, ReviewReasonToStore);
+
     /// <summary>The stand-ins <see cref="Of"/> copied; null for a write built from a request.</summary>
     private StandIns? CopiedStandIns { get; init; }
 
@@ -92,6 +96,32 @@ public sealed record AlertRuleWrite(
                 : AlertRuleUnreadableValues.None);
     }
 }
+
+/// <summary>
+/// The fields a feature that manages a rule's condition sets on it on every sync. Everything else on
+/// the rule belongs to its owner and is not named here.
+/// </summary>
+/// <param name="Name">The rule's name.</param>
+/// <param name="Description">
+/// The description the sync sets, a <see cref="ManagedDescription"/> whose text may be null to clear
+/// it; null when the sync does not own the description, which keeps the stored one.
+/// </param>
+/// <param name="ConditionType">The condition's type.</param>
+/// <param name="ConditionParams">The condition body, as <see cref="AlertRuleWrite.ConditionParams"/>.</param>
+/// <param name="ScopeClass">The rule's scope class.</param>
+/// <param name="Severity">The rule's severity.</param>
+/// <param name="ReviewReason">The reason to store, as <see cref="AlertRuleWrite.ReviewReasonToStore"/> gives it.</param>
+public sealed record AlertRuleManagedFields(
+    string Name,
+    ManagedDescription? Description,
+    AlertConditionType ConditionType,
+    string ConditionParams,
+    RuleScopeClass ScopeClass,
+    AlertRuleSeverity Severity,
+    string? ReviewReason);
+
+/// <summary>A description a sync sets; its <paramref name="Text"/> may be null, which clears the stored one.</summary>
+public sealed record ManagedDescription(string? Text);
 
 /// <summary>
 /// A rule to store, with the channels it starts with and the tags that say whose it is. The tags

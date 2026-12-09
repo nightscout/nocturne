@@ -31,7 +31,10 @@ public class AlertRuleRepository : IAlertRuleRepository
     /// staged on the unit and not saved: the owner saves it, through <c>AlertRuleRearm</c> when the
     /// change invalidates a re-arm hold, so the save and the hold's clear land in one transaction.
     /// A read tracks its rows, so a write on the same unit edits the rows it read in place: no row
-    /// is loaded twice, and only the columns the write changed are saved.
+    /// is loaded twice, and only the columns the write changed are saved. A rule another writer
+    /// deleted since the read is still found on the unit, so a write to it returns true and the
+    /// owner's save fails with a <see cref="DbUpdateConcurrencyException"/>: the <c>false</c> a
+    /// write returns for a rule that is gone holds only for a repository that opens its own context.
     /// </summary>
     public AlertRuleRepository(DbUnitOfWork unit, TimeProvider time)
     {
@@ -127,6 +130,50 @@ public class AlertRuleRepository : IAlertRuleRepository
         var wasEnabled = entity.IsEnabled;
         Apply(entity, rule);
         StampEnabled(entity, wasEnabled, Now);
+        entity.UpdatedAt = Now;
+        await SaveAsync(db, ct);
+        return true;
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>On a unit, a rule deleted since the unit's read: <see cref="AlertRuleRepository(DbUnitOfWork, TimeProvider)"/>.</remarks>
+    public virtual async Task<bool> SetManagedFieldsAsync(Guid ruleId, AlertRuleManagedFields fields, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+
+        var entity = await LoadAsync(db, ruleId, withChannels: false, ct);
+        if (entity is null)
+            return false;
+
+        entity.Name = fields.Name;
+        if (fields.Description is { } description)
+            entity.Description = description.Text;
+        entity.ConditionType = fields.ConditionType;
+        entity.ConditionParams = fields.ConditionParams;
+        entity.ScopeClass = fields.ScopeClass;
+        entity.Severity = fields.Severity;
+        entity.ReviewReason = fields.ReviewReason;
+        entity.UpdatedAt = Now;
+        await SaveAsync(db, ct);
+        return true;
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>On a unit, a rule deleted since the unit's read: <see cref="AlertRuleRepository(DbUnitOfWork, TimeProvider)"/>.</remarks>
+    public virtual async Task<bool> DisableAsync(Guid ruleId, string? reviewReason, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+
+        var entity = await LoadAsync(db, ruleId, withChannels: false, ct);
+        if (entity is null)
+            return false;
+
+        var wasEnabled = entity.IsEnabled;
+        entity.IsEnabled = false;
+        StampEnabled(entity, wasEnabled, Now);
+        entity.ReviewReason = reviewReason;
         entity.UpdatedAt = Now;
         await SaveAsync(db, ct);
         return true;
