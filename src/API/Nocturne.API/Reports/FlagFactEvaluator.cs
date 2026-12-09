@@ -389,7 +389,9 @@ internal sealed class FlagFactEvaluator(
                 return new FlagPersonJudging(FlagPersonState.Judged, judgements) { OwnCount = own.Count };
 
             var cache = personScope.GetRequiredService<ITenantCache>();
-            var population = await personScope.GetRequiredService<IPatientRecordRepository>().GetTargetPopulationAsync(cancellationToken);
+            Task<DiabetesPopulation>? populationRead = null;
+            Task<DiabetesPopulation> Population() =>
+                populationRead ??= personScope.GetRequiredService<IPatientRecordRepository>().GetTargetPopulationAsync(cancellationToken);
             var served = new List<(ServedRead Read, bool Own)>();
             var state = FlagPersonState.Judged;
             var ownState = FlagPersonState.Judged;
@@ -412,7 +414,7 @@ internal sealed class FlagFactEvaluator(
                         continue;
                 }
 
-                var kept = Kept(person, [.. rest.Select(i => slots[i])], personScope, cache, population, now);
+                var kept = Kept(person, [.. rest.Select(i => slots[i])], personScope, cache, await Population(), now);
                 state = Worse(state, kept.State);
                 if (kept.Read is not null)
                     Serve(rest, kept.Read, ofOwn: false);
@@ -422,6 +424,7 @@ internal sealed class FlagFactEvaluator(
             {
                 var current = group.ToList();
                 IReadOnlyList<FlagFactCondition> conditions = [.. current.Select(i => slots[i])];
+                var population = await Population();
                 var pair = KeptPair(person, conditions, Kept(person, conditions, personScope, cache, population, now), personScope, cache, population, now);
                 ownState = Worse(ownState, pair.State);
                 if (pair.ToNow is { } toNow && pair.Before is { } before)
