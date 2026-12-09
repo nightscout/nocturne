@@ -75,6 +75,8 @@ public class HistoryClampLiftPremiseTests
         "src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/20261124222813_RetireInvalidUploadedTreatmentRows.cs",
         // A migration runs as the migrator, outside any reader's clamp, and inserts the tenant's moved settings.
         "src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/20261203004118_MoveNocturneSettingsOutOfV3Settings.cs",
+        // A migration runs as the migrator, outside any reader's clamp, and upserts job_ledger rows.
+        "src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/20261208235233_RepairBatchWideCorrelationIds.cs",
     ];
 
     [Fact]
