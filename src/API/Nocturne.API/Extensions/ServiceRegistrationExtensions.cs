@@ -1162,6 +1162,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<TempBasalOriginCorroborationJob>();
         services.AddScheduledJob<RefoldCutShortPumpModeSpansJob>();
         services.AddScheduledJob<RefoldCareLinkPumpClockSpansJob>();
+        services.AddScheduledJob<RestoreCutTreatmentOverridesJob>();
         services.AddScoped<IActivityDecomposer, ActivityDecomposer>();
         services.AddScoped<IProfileDecomposer, ProfileDecomposer>();
         services.AddScoped<IRawMmolProfileDetector, RawMmolProfileDetector>();
