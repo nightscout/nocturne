@@ -14,6 +14,10 @@ import { TREE_SCAN_TIMEOUT_MS } from "./test-utils/tree-scan";
  * `vi.mock` and a `new URL(..., import.meta.url)`, and resolves it against the
  * file's directory without following links. A path built from a variable is
  * judged by the literal text before its first `${`.
+ *
+ * It does not read `import.meta.glob("../..")`, a root-absolute specifier
+ * (`"/x"`) or a path joined by concatenation, so a path built those ways is not
+ * checked.
  */
 const APP_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -131,16 +135,20 @@ ${form(specifier)}
   });
 
   it("judges where a path ends, not how many levels it climbs", () => {
-    expect(
-      escapesOf(
-        file,
-        `import "${up(4, "app/x")}";`.replace("import", "import x from"),
-        root
-      )
-    ).toEqual([]);
+    expect(escapesOf(file, `import x from "${up(4, "app/x")}";`, root)).toEqual(
+      []
+    );
     expect(
       escapesOf(file, `import x from "${up(4, "apple/x")}";`, root)
     ).toHaveLength(1);
+  });
+
+  it("walks every kind of source file of the app", () => {
+    const kinds = new Set(
+      sourceFiles(join(APP_ROOT, "src")).map((path) => path.split(".").pop())
+    );
+
+    expect([...kinds]).toEqual(expect.arrayContaining(["svelte", "js", "ts"]));
   });
 
   const escapesByFile = () =>
