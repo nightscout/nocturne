@@ -269,28 +269,23 @@ public class DayFilterTests
     }
 
     [Fact]
-    public async Task The_day_rows_read_lows_without_the_readings_under_a_data_exclusion_as_the_typical_day_does()
+    public async Task The_day_rows_read_illness_days_off_the_illness_spans()
     {
-        var low = RecordDatasetTests.Now.AddDays(-3).AddHours(-9);
-        async Task<int> LowDays(bool excluded)
-        {
-            var harness = new RecordDatasetTests.Harness();
-            harness.WithGlucose(at => at >= low && at < low.AddMinutes(30) ? 55 : 120);
-            if (excluded)
-                harness.StateSpans.Setup(s => s.GetByCategories(It.IsAny<IEnumerable<Nocturne.Core.Models.StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(new Dictionary<Nocturne.Core.Models.StateSpanCategory, List<Nocturne.Core.Models.StateSpan>>
-                    {
-                        [Nocturne.Core.Models.StateSpanCategory.DataExclusion] =
-                            [new Nocturne.Core.Models.StateSpan { Category = Nocturne.Core.Models.StateSpanCategory.DataExclusion, StartTimestamp = low.UtcDateTime, EndTimestamp = low.AddMinutes(40).UtcDateTime }],
-                    });
-            var (runner, context, _) = harness.Arrange(Scope.GlucoseRead);
-            var result = await runner.RunAsync(Spec("""
-                { "version": 1, "range": { "hours": 168 }, "panels": [ { "kind": "table", "dataset": { "name": "daily_summary", "days": { "kind": "low" } } } ] }
-                """), context, CancellationToken.None);
-            return result.Panels[0].Rows.Count;
-        }
+        var ill = RecordDatasetTests.Now.AddDays(-3).AddHours(-9);
+        var harness = new RecordDatasetTests.Harness();
+        harness.WithGlucose(_ => 120);
+        harness.StateSpans.Setup(s => s.GetByCategories(It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<StateSpanCategory, List<StateSpan>>
+            {
+                [StateSpanCategory.Illness] =
+                    [new StateSpan { Category = StateSpanCategory.Illness, StartTimestamp = ill.UtcDateTime, EndTimestamp = ill.AddHours(2).UtcDateTime }],
+            });
+        var (runner, context, _) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead);
 
-        (await LowDays(excluded: false)).Should().Be(1);
-        (await LowDays(excluded: true)).Should().Be(0, "a compression low under a data exclusion is not a low");
+        var result = await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "hours": 168 }, "panels": [ { "kind": "table", "dataset": { "name": "daily_summary", "days": { "kind": "illness" } } } ] }
+            """), context, CancellationToken.None);
+
+        result.Panels[0].Rows.Should().ContainSingle();
     }
 }

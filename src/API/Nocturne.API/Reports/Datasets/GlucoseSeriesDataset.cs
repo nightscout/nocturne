@@ -1,8 +1,10 @@
 using System.Text.Json.Serialization;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 
@@ -90,12 +92,14 @@ internal sealed class GlucoseSeriesDataset : ReportDataset<GlucoseSeriesParamete
         var omitted = ReportOmittedField.Of(Fields, request);
 
         var statistics = request.Services.GetRequiredService<IStatisticsService>();
+        var exclusions = await DataExclusionTime.ReadAsync(
+            request.Services.GetRequiredService<IStateSpanRepository>(), request.From.UtcDateTime, request.To.UtcDateTime, cancellationToken);
         var thresholds = GlucoseSummary.Thresholds(data.Thresholds);
-        var (facts, sentence, context) = GlucoseSummary.Facts(data, statistics, request.UseMmol, request.From, request.To, request.Clock);
+        var (facts, sentence, context) = GlucoseSummary.Facts(data, exclusions, statistics, request.UseMmol, request.From, request.To, request.Clock);
         return new ReportDatasetOutput
         {
             Rows = Rows(sampled, data, thresholds, request.UseMmol),
-            Summary = GlucoseSummary.Build(data, statistics, request.UseMmol, request.From, request.To, [.. omitted.Select(o => o.Field)], request.Clock),
+            Summary = GlucoseSummary.Build(data, exclusions, statistics, request.UseMmol, request.From, request.To, [.. omitted.Select(o => o.Field)], request.Clock),
             Facts = [.. facts.Select(f => f.Of(GlucoseFields))],
             Sentence = sentence,
             SentenceAbout = GlucoseFields,

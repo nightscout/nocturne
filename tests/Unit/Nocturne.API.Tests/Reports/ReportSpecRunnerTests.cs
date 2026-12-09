@@ -7,6 +7,7 @@ using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Xunit;
@@ -61,8 +62,13 @@ public class ReportSpecRunnerTests
             .Setup(c => c.GetDashboardChartDataAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long from, long to, int _, bool _, CancellationToken _) => ChartData(from, to, spacingMinutes));
 
+        var spans = new Mock<IStateSpanRepository>();
+        spans.Setup(s => s.GetByCategories(It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<StateSpanCategory, List<StateSpan>>());
+
         var services = new ServiceCollection()
             .AddSingleton(chartData.Object)
+            .AddSingleton(spans.Object)
             .AddSingleton<IStatisticsService>(new StatisticsService(TimeProvider.System))
             .AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = new DefaultHttpContext() })
             .BuildServiceProvider();

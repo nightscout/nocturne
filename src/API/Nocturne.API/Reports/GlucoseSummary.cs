@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Nocturne.API.Extensions;
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -36,11 +37,13 @@ internal static class GlucoseSummary
     }
 
     /// <summary>
-    /// The text for <paramref name="data"/>'s glucose. <paramref name="omittedFields"/> names the
-    /// fields left out because the token cannot read them.
+    /// The text for <paramref name="data"/>'s glucose, its figures over the readings outside
+    /// <paramref name="exclusions"/>. <paramref name="omittedFields"/> names the fields left out because the
+    /// token cannot read them.
     /// </summary>
     public static string Build(
         DashboardChartData data,
+        IntervalSet exclusions,
         IStatisticsService statistics,
         bool useMmol,
         DateTimeOffset from,
@@ -55,7 +58,8 @@ internal static class GlucoseSummary
             $"Glucose from {ReportFacts.Window(from, to, clock)}");
         text.Append(".").Append('\n');
 
-        var basic = statistics.CalculateBasicStats(data.GlucoseData.Select(r => r.Sgv));
+        var counted = Counted(data, exclusions);
+        var basic = statistics.CalculateBasicStats(counted.Select(r => r.Sgv));
         if (basic.Count == 0)
         {
             text.Append("No glucose readings in this period.").Append('\n');
@@ -63,7 +67,7 @@ internal static class GlucoseSummary
         else
         {
             var thresholds = Thresholds(data.Thresholds);
-            var tir = statistics.CalculateTimeInRange(Readings(data), thresholds);
+            var tir = statistics.CalculateTimeInRange(Readings(counted), thresholds);
             var below = tir.Percentages.VeryLow + tir.Percentages.Low;
             var above = tir.Percentages.High + tir.Percentages.VeryHigh;
 
@@ -87,19 +91,20 @@ internal static class GlucoseSummary
 
     /// <summary>
     /// The figures a glucose panel prints (time in range, below, above, mean, lowest, highest), its
-    /// sentence (the episodes) and its range line.
+    /// sentence (the episodes) and its range line, over the readings outside <paramref name="exclusions"/>.
     /// </summary>
     public static (IReadOnlyList<Reports.ReportFact> Facts, string Sentence, string Context) Facts(
-        DashboardChartData data, IStatisticsService statistics, bool useMmol, DateTimeOffset from, DateTimeOffset to,
-        ReportClock? clock = null)
+        DashboardChartData data, IntervalSet exclusions, IStatisticsService statistics, bool useMmol, DateTimeOffset from,
+        DateTimeOffset to, ReportClock? clock = null)
     {
-        var basic = statistics.CalculateBasicStats(data.GlucoseData.Select(r => r.Sgv));
+        var counted = Counted(data, exclusions);
+        var basic = statistics.CalculateBasicStats(counted.Select(r => r.Sgv));
         var context = $"{Reports.ReportFacts.Window(from, to, clock)}. {Reports.ReportFacts.Plural(basic.Count, "reading")}.";
         if (basic.Count == 0)
             return ([], "No glucose readings in this period.", context);
 
         var thresholds = Thresholds(data.Thresholds);
-        var tir = statistics.CalculateTimeInRange(Readings(data), thresholds);
+        var tir = statistics.CalculateTimeInRange(Readings(counted), thresholds);
         var range = $"{Format(thresholds.TargetBottom, useMmol)}-{Format(thresholds.TargetTop, useMmol)} {Reports.ReportFacts.GlucoseUnit(useMmol)}";
         Reports.ReportFact[] facts =
         [
@@ -114,9 +119,12 @@ internal static class GlucoseSummary
         return (facts, sentence, context);
     }
 
+    private static List<GlucosePointDto> Counted(DashboardChartData data, IntervalSet exclusions) =>
+        [.. data.GlucoseData.Where(r => !exclusions.Contains(r.Time))];
+
     /// <summary>The chart's readings as the calculators read them.</summary>
-    internal static IEnumerable<SensorGlucose> Readings(DashboardChartData data) =>
-        data.GlucoseData.Select(r => new SensorGlucose
+    private static IEnumerable<SensorGlucose> Readings(IEnumerable<GlucosePointDto> points) =>
+        points.Select(r => new SensorGlucose
         {
             Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(r.Time).UtcDateTime,
             Mgdl = r.Sgv,

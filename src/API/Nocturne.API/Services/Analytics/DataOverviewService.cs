@@ -371,6 +371,7 @@ public class DataOverviewService : IDataOverviewService
         const int minimumReadings = 72;
 
         var (startUtc, endUtc) = LocalYearBoundsUtc(year, tz);
+        var exclusions = await StatisticsExclusions.ReadAsync(context, cancellationToken);
 
         // --- Collect glucose readings by month (CGM + meter) ---
         var allGlucoseByMonth = new Dictionary<int, List<(DateTime Timestamp, double Mgdl)>>();
@@ -383,7 +384,7 @@ public class DataOverviewService : IDataOverviewService
                 .Where(e => e.Mgdl > 0 && !double.IsNaN(e.Mgdl))
                 .Where(e => !hasFilter || dataSources!.Contains(e.DataSource!))
                 .ExcludeDuplicates()
-                .CountedInStatistics()
+                .CountedInStatistics(exclusions)
                 .Select(e => new { e.Timestamp, e.Mgdl }),
             r => r.Timestamp, r => (r.Timestamp, r.Mgdl), allGlucoseByMonth, tz,
             "Failed to collect SensorGlucose for GRI year {Year}", year, cancellationToken, reads, YearMetricSource.Sensor);
@@ -607,12 +608,13 @@ public class DataOverviewService : IDataOverviewService
 
         var allReadings = new List<(DateTime Timestamp, double Mgdl)>();
 
+        var exclusions = await StatisticsExclusions.ReadAsync(context, cancellationToken);
         var sensorReadings = await context
             .SensorGlucose.Where(e => e.Timestamp >= lookbackStartUtc && e.Timestamp < yearEndUtc)
             .Where(e => e.Mgdl > 0 && !double.IsNaN(e.Mgdl))
             .Where(e => !hasFilter || dataSources!.Contains(e.DataSource!))
             .ExcludeDuplicates()
-            .CountedInStatistics()
+            .CountedInStatistics(exclusions)
             .Select(e => new { e.Timestamp, e.Mgdl })
             .ToListAsync(cancellationToken);
         allReadings.AddRange(sensorReadings.Select(r => (r.Timestamp, r.Mgdl)));
@@ -1010,12 +1012,13 @@ public class DataOverviewService : IDataOverviewService
         // SensorGlucose (CGM) - V4 entity uses Timestamp
         try
         {
+            var exclusions = await StatisticsExclusions.ReadAsync(context, cancellationToken);
             var sensorReadings = await context
                 .SensorGlucose.Where(e => e.Timestamp >= startUtc && e.Timestamp < endUtc)
                 .Where(e => e.Mgdl > 0 && !double.IsNaN(e.Mgdl))
                 .Where(e => !hasFilter || dataSources!.Contains(e.DataSource!))
                 .ExcludeDuplicates()
-                .CountedInStatistics()
+                .CountedInStatistics(exclusions)
                 .Select(e => new { e.Timestamp, e.Mgdl })
                 .ReadMetricRowsAsync(reads, YearMetricSource.Sensor, cancellationToken);
 
