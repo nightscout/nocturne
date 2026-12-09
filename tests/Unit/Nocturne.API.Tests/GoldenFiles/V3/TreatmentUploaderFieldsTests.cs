@@ -153,8 +153,7 @@ public class TreatmentUploaderFieldsTests : GoldenFileTestBase
         await post.ShouldSucceedAsync();
 
         var list = await Client.GetAsync($"/api/v1/treatments?find[date]={Date}&count=10");
-        var body = await list.Content.ReadAsStringAsync();
-        await list.ShouldSucceedAsync();
+        var body = await list.ShouldSucceedAsync();
         JsonDocument.Parse(body).RootElement.EnumerateArray()
             .Select(t => t.GetProperty("eventType").GetString())
             .Should().ContainSingle().Which.Should().Be(eventType);
@@ -171,13 +170,11 @@ public class TreatmentUploaderFieldsTests : GoldenFileTestBase
             ["device"] = "pump-1",
             ["app"] = "MyApp",
         });
-        var postBody = await post.Content.ReadAsStringAsync();
-        await post.ShouldSucceedAsync();
+        var postBody = await post.ShouldSucceedAsync();
         var id = JsonDocument.Parse(postBody).RootElement.GetProperty("id").GetString();
 
         var get = await Client.GetAsync($"/api/v3/treatments/{id}");
-        var body = await get.Content.ReadAsStringAsync();
-        await get.ShouldSucceedAsync();
+        var body = await get.ShouldSucceedAsync();
         var served = JsonDocument.Parse(body).RootElement.GetProperty("result");
 
         Served(served, "enteredBy").Should().Be("MyApp");
@@ -207,14 +204,12 @@ public class TreatmentUploaderFieldsTests : GoldenFileTestBase
         if (version == "v3")
         {
             var get = await Client.GetAsync($"/api/v3/treatments/{identifier}");
-            var body = await get.Content.ReadAsStringAsync();
-            await get.ShouldSucceedAsync();
+            var body = await get.ShouldSucceedAsync();
             return JsonDocument.Parse(body).RootElement.GetProperty("result").Clone();
         }
 
         var list = await Client.GetAsync($"/api/v1/treatments?find[date]={Date}&count=10");
-        var listBody = await list.Content.ReadAsStringAsync();
-        await list.ShouldSucceedAsync();
+        var listBody = await list.ShouldSucceedAsync();
         return JsonDocument.Parse(listBody).RootElement.EnumerateArray()
             .Single(t => t.GetProperty("eventType").GetString() == (string)payload["eventType"]!)
             .Clone();

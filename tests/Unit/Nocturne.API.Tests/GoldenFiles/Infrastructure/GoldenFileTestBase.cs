@@ -2,7 +2,6 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
-using Nocturne.API.Services.Alerts;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -37,16 +36,7 @@ public abstract class GoldenFileTestBase : IClassFixture<GoldenFileWebAppFactory
         await CleanupDatabase();
     }
 
-    /// <summary>
-    /// A write starts alert evaluations off the request, and they read the factory's one SQLite
-    /// database while the next test seeds, cleans and writes it. Waiting for them here keeps what one
-    /// test starts out of the next.
-    /// </summary>
-    public virtual async Task DisposeAsync()
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await Factory.Services.GetRequiredService<AlertFactEvaluationScheduler>().StoppedAsync(timeout.Token);
-    }
+    public virtual Task DisposeAsync() => Task.CompletedTask;
 
     /// <summary>
     /// Capture an HTTP response for Verify snapshot comparison.
