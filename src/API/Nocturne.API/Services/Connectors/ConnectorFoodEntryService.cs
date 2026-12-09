@@ -1,6 +1,7 @@
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Connectors;
 
@@ -56,10 +57,10 @@ public class ConnectorFoodEntryService : IConnectorFoodEntryService
             {
                 await _mealMatchingService.ProcessNewFoodEntriesAsync(userId, upsert.EntriesToMatch, cancellationToken);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (StoreFailure.Is(ex))
             {
                 _logger.LogError(ex, "Failed to process food entries for meal matching");
-                // Don't fail the import if matching fails
+                // The entries are already stored, so a matching failure does not fail the import.
             }
         }
 
@@ -102,8 +103,7 @@ public class ConnectorFoodEntryService : IConnectorFoodEntryService
                 {
                     await _mealMatchingService.WithdrawSuggestionAsync(userId, entryId, cancellationToken);
                 }
-                catch (OperationCanceledException) { throw; }
-                catch (Exception ex)
+                catch (Exception ex) when (StoreFailure.Is(ex))
                 {
                     _logger.LogWarning(
                         ex,

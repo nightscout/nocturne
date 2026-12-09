@@ -197,14 +197,7 @@ public class MealMatchingServiceTests
 
         // Before this was guarded, one failed notification abandoned the rest of the batch, so
         // matching silently stopped partway through.
-        _notificationService
-            .Setup(n => n.CreateNotificationAsync(
-                UserId, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
-                It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<string?>(), ids[0].ToString(), It.IsAny<List<NotificationActionDto>?>(),
-                It.IsAny<ResolutionConditions?>(), It.IsAny<Dictionary<string, object>?>(),
-                It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("notification write failed"));
+        FailNotificationFor(ids[0], Mock.Of<DbException>());
 
         await NewService().ProcessNewFoodEntriesAsync(UserId, ids);
 
@@ -219,6 +212,35 @@ public class MealMatchingServiceTests
                     It.IsAny<CancellationToken>()),
                 Times.Once);
         }
+    }
+
+    private void FailNotificationFor(Guid entryId, Exception failure) =>
+        _notificationService
+            .Setup(n => n.CreateNotificationAsync(
+                UserId, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
+                It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<string?>(), entryId.ToString(), It.IsAny<List<NotificationActionDto>?>(),
+                It.IsAny<ResolutionConditions?>(), It.IsAny<Dictionary<string, object>?>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(failure);
+
+    [Theory]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(NullReferenceException))]
+    [InlineData(typeof(OperationCanceledException))]
+    public async Task ProcessNewFoodEntriesAsync_ADefectOrACancellationOnOneEntry_ReachesTheCaller(Type failure)
+    {
+        var id = Guid.NewGuid();
+        _foodEntryRepository
+            .Setup(r => r.GetByIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Entry(id)]);
+        FailNotificationFor(id, (Exception)Activator.CreateInstance(failure)!);
+
+        await NewService()
+            .Invoking(s => s.ProcessNewFoodEntriesAsync(UserId, [id]))
+            .Should()
+            .ThrowAsync<Exception>()
+            .Where(e => e.GetType() == failure);
     }
 
     [Fact]
