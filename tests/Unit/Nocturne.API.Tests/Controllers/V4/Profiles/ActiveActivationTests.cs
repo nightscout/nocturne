@@ -34,8 +34,8 @@ public class ActiveActivationTests
         _resolver
             .Setup(r => r.GetAtAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ResolvedProfileActivation(
-                new ProfileActivation { Id = id, BaseProfileName = "Rhys", Percentage = 110 },
-                "Rhys (110%)", ProfileScheduleSource.CustomizedSnapshot, null, null));
+                new ProfileActivation { Id = id, BaseProfileName = "Default", Percentage = 110 },
+                "Default (110%)", ProfileScheduleSource.CustomizedSnapshot, null, null));
 
         var result = await Controller().GetActiveActivation();
 

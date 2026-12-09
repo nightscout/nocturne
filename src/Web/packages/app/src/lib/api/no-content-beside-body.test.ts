@@ -53,7 +53,7 @@ describe("the active profile activation through the generated client", () => {
 
     const answer = await client(
       JSON.stringify({
-        activation: { id, baseProfileName: "Rhys", percentage: 110 },
+        activation: { id, baseProfileName: "Default", percentage: 110 },
       })
     ).getActiveActivation();
 
