@@ -2,8 +2,6 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.DependencyInjection;
 using System.Diagnostics.Metrics;
 using Microsoft.Extensions.Diagnostics.Metrics;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Jobs;
@@ -11,6 +9,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.Jobs;
 
@@ -24,8 +23,35 @@ public class JobSchedulerTests
     private static readonly DateTimeOffset Now = new(2026, 10, 1, 0, 0, 0, TimeSpan.Zero);
     private static readonly TenantContext Tenant = new(Guid.CreateVersion7(), "t", "T", true, IsDemo: false);
 
-    private readonly LoopClock _clock = new(Now);
+    private readonly TimerObservingClock _clock = new(Now);
+    private readonly ListLogger<JobScheduler> _logger = new();
     private readonly Mock<IJobLedger> _ledger = new();
+    private readonly Lock _gate = new();
+    private readonly List<LoopEvent> _events = [];
+
+    public JobSchedulerTests()
+    {
+        _clock.TimerCreated += spec =>
+        {
+            if (spec.DueTime == JobScheduler.PollInterval)
+                Record(new LoopEvent(LoopStep.Wait, _clock.GetUtcNow()));
+        };
+    }
+
+    private IReadOnlyList<LoopEvent> Events
+    {
+        get
+        {
+            lock (_gate)
+                return [.. _events];
+        }
+    }
+
+    private void Record(LoopEvent loopEvent)
+    {
+        lock (_gate)
+            _events.Add(loopEvent);
+    }
 
     [Fact]
     public void Two_jobs_of_one_name_fail_the_scheduler_at_construction()
@@ -71,7 +97,7 @@ public class JobSchedulerTests
             {
                 var take = Math.Min(limit, due);
                 due -= take;
-                _clock.Record(new LoopEvent(LoopStep.Claim, now, Short: take < limit));
+                Record(new LoopEvent(LoopStep.Claim, now, Short: take < limit));
                 return Enumerable.Range(0, take).Select(_ => Lease("probe")).ToList();
             });
         _ledger.Setup(l => l.CompleteAsync(It.IsAny<JobLease>(), It.IsAny<DateTimeOffset>(), It.IsAny<JobCursor?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
@@ -84,16 +110,16 @@ public class JobSchedulerTests
             await Eventually.UntilAsync("the backlog of 12 jobs to complete", () => Volatile.Read(ref completed) == 12);
             await scheduler.DrainAsync();
             await Eventually.UntilAsync("the scheduler to park", () => Parked(scheduler));
-            var settled = _clock.Events.Count;
-            _clock.Events.Where(e => e.Step == LoopStep.Claim).Should()
+            var settled = Events.Count;
+            Events.Where(e => e.Step == LoopStep.Claim).Should()
                 .OnlyContain(e => e.At == Now, "the backlog ran without waiting for a tick");
 
             _clock.Advance(JobScheduler.PollInterval - TimeSpan.FromSeconds(1));
             _clock.Advance(TimeSpan.FromSeconds(1));
             await Eventually.UntilAsync(
-                "the scheduler to poll again and park", () => _clock.Events.Count > settled && Parked(scheduler));
+                "the scheduler to poll again and park", () => Events.Count > settled && Parked(scheduler));
 
-            _clock.Events.Skip(settled).Should().Equal(
+            Events.Skip(settled).Should().Equal(
                 [
                     new LoopEvent(LoopStep.Claim, Now + JobScheduler.PollInterval, Short: true),
                     new LoopEvent(LoopStep.Wait, Now + JobScheduler.PollInterval),
@@ -120,7 +146,7 @@ public class JobSchedulerTests
         _ledger.Setup(l => l.ClaimDueAsync(It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
             .Returns((string _, IReadOnlyDictionary<string, int> _, IReadOnlyDictionary<string, string> _, IReadOnlySet<string> _, int limit, DateTimeOffset now, DateTimeOffset _, CancellationToken _) =>
             {
-                _clock.Record(new LoopEvent(LoopStep.Claim, now, Short: true));
+                Record(new LoopEvent(LoopStep.Claim, now, Short: true));
                 return Interlocked.Increment(ref claims) == 1
                     ? Task.FromException<IReadOnlyList<JobLease>>(new OperationCanceledException("timed out"))
                     : Task.FromResult<IReadOnlyList<JobLease>>([]);
@@ -138,7 +164,7 @@ public class JobSchedulerTests
             await scheduler.StopAsync(default);
         }
 
-        _clock.Events.Where(e => e.Step == LoopStep.Claim).Select(e => e.At)
+        Events.Where(e => e.Step == LoopStep.Claim).Select(e => e.At)
             .Should().Equal(Now, Now + JobScheduler.PollInterval);
     }
 
@@ -148,7 +174,7 @@ public class JobSchedulerTests
     /// </summary>
     private bool Parked(JobScheduler scheduler)
     {
-        var events = _clock.Events;
+        var events = Events;
         return events.Count >= 2
                && events[^1].Step == LoopStep.Wait
                && events[^2] is { Step: LoopStep.Claim, Short: true }
@@ -567,9 +593,14 @@ public class JobSchedulerTests
     private async Task BeatAsync(Func<int> extensions)
     {
         var seen = extensions();
+        var handled = BeatsHandled();
         _clock.Advance(JobScheduler.HeartbeatInterval);
         await Eventually.UntilAsync("the beat to ask the ledger", () => extensions() > seen, step: TimeSpan.FromMilliseconds(5));
+        await Eventually.UntilAsync(
+            "the loop to move the lease end or report the failed renewal", () => BeatsHandled() > handled, step: TimeSpan.FromMilliseconds(5));
     }
+
+    private int BeatsHandled() => _clock.Changed(timer => timer.IsOneShot) + _logger.Warnings.Count();
 
     private void VerifyNothingRecorded()
     {
@@ -604,7 +635,7 @@ public class JobSchedulerTests
             _clock,
             new JobMetrics(provider.GetRequiredService<IMeterFactory>()),
             Options.Create(options),
-            NullLogger<JobScheduler>.Instance);
+            _logger);
     }
 
     private enum LoopStep
@@ -614,36 +645,6 @@ public class JobSchedulerTests
     }
 
     private sealed record LoopEvent(LoopStep Step, DateTimeOffset At, bool Short = false);
-
-    /// <summary>A fake clock that records each tick the scheduler's loop starts waiting out.</summary>
-    private sealed class LoopClock(DateTimeOffset start) : FakeTimeProvider(start)
-    {
-        private readonly Lock _gate = new();
-        private readonly List<LoopEvent> _events = [];
-
-        public IReadOnlyList<LoopEvent> Events
-        {
-            get
-            {
-                lock (_gate)
-                    return [.. _events];
-            }
-        }
-
-        public void Record(LoopEvent loopEvent)
-        {
-            lock (_gate)
-                _events.Add(loopEvent);
-        }
-
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            var timer = base.CreateTimer(callback, state, dueTime, period);
-            if (dueTime == JobScheduler.PollInterval)
-                Record(new LoopEvent(LoopStep.Wait, GetUtcNow()));
-            return timer;
-        }
-    }
 
     private sealed class ProbeJob(string name) : IScheduledJob
     {

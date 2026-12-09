@@ -1,6 +1,6 @@
 import type { Socket as ClientSocket } from 'socket.io-client';
 
-export const SOCKET_EVENT_TIMEOUT_MS = 5000;
+export const SOCKET_EVENT_TIMEOUT_MS = 4000;
 
 /** The first of `events` the client receives; rejects, naming them, when none arrives within SOCKET_EVENT_TIMEOUT_MS. */
 export function socketEvent(client: ClientSocket, ...events: string[]): Promise<{ event: string; args: unknown[] }> {
