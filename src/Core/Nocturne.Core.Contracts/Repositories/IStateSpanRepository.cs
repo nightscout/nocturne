@@ -121,7 +121,7 @@ public interface IStateSpanRepository
     /// The spans of <paramref name="category"/> still open or overlapping <paramref name="from"/>
     /// through <paramref name="through"/>, and the first <paramref name="following"/> starting after
     /// <paramref name="through"/> from each of <paramref name="followingSources"/>, in one query. A null
-    /// or empty source matches every source.
+    /// or empty source matches every source. The spans a fold reads, so duplicate-flagged spans are included.
     /// </summary>
     Task<IReadOnlyList<StateSpan>> GetStateSpansAroundAsync(
         StateSpanCategory category,
@@ -135,7 +135,7 @@ public interface IStateSpanRepository
     /// The live spans of <paramref name="category"/> stored under any of <paramref name="originalIds"/>, or
     /// ending at any of <paramref name="endingAt"/> and starting no earlier than the first of them, and in turn
     /// each one the store ended where a span read starts (it ends at the start of the span it names) that starts no
-    /// earlier than that first end, in one query.
+    /// earlier than that first end, in one query. The spans a fold reads, so duplicate-flagged spans are included.
     /// </summary>
     Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingAsync(
         StateSpanCategory category,

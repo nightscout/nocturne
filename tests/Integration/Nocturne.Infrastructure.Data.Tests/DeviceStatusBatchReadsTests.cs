@@ -339,6 +339,25 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
     }
 
     [Fact]
+    public async Task GetStateSpansAroundAsync_ReadsDuplicateFlaggedSpans()
+    {
+        await using var store = await OpenAsync();
+        var spans = Spans(store.Factory);
+        await spans.BulkUpsertAsync(
+        [
+            Span("overlapping", At(5), At(15), "hidden-overlapping", "phone"),
+            Span("later", At(30), At(31), "hidden-later", "phone"),
+        ]);
+        await store.Context.Database.ExecuteSqlAsync($"UPDATE state_spans SET is_duplicate = true");
+
+        var around = await spans.GetStateSpansAroundAsync(
+            StateSpanCategory.TemporaryTarget, from: At(10), through: At(20), followingSources: ["phone"], following: 1);
+
+        around.Select(s => s.OriginalId).Should().BeEquivalentTo(
+            ["hidden-overlapping", "hidden-later"], "a fold keys and covers by the spans the unique original-id index holds");
+    }
+
+    [Fact]
     public async Task GetStateSpansKeyedOrEndingAsync_ReadsTheSpansOfTheCategoryKeyedOrEndingAsAsked_InOneStatement()
     {
         await using var store = await OpenAsync();
@@ -391,22 +410,31 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
             "the real span starts before the first end, and the suspension ended itself");
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task GetStateSpansKeyedOrEndingAsync_StopsAtALinkNoReadSees(bool deleted)
+    [Fact]
+    public async Task GetStateSpansKeyedOrEndingAsync_StopsAtADeletedLink()
     {
         await using var store = await OpenAsync();
         var spans = Spans(store.Factory);
         await SeedAheadChainAsync(spans);
-        if (deleted)
-            await store.Context.Database.ExecuteSqlAsync($"UPDATE state_spans SET deleted_at = now() WHERE original_id = 'ahead-1'");
-        else
-            await store.Context.Database.ExecuteSqlAsync($"UPDATE state_spans SET is_duplicate = true WHERE original_id = 'ahead-1'");
+        await store.Context.Database.ExecuteSqlAsync($"UPDATE state_spans SET deleted_at = now() WHERE original_id = 'ahead-1'");
 
         var read = await spans.GetStateSpansKeyedOrEndingAsync(StateSpanCategory.PumpMode, [], [At(10), At(160)]);
 
         read.Select(s => s.OriginalId).Should().BeEquivalentTo(["ahead-2"], "the span before the dead link is reached only through it");
+    }
+
+    [Fact]
+    public async Task GetStateSpansKeyedOrEndingAsync_ReadsThroughADuplicateFlaggedLink()
+    {
+        await using var store = await OpenAsync();
+        var spans = Spans(store.Factory);
+        await SeedAheadChainAsync(spans);
+        await store.Context.Database.ExecuteSqlAsync($"UPDATE state_spans SET is_duplicate = true WHERE original_id = 'ahead-1'");
+
+        var read = await spans.GetStateSpansKeyedOrEndingAsync(StateSpanCategory.PumpMode, [], [At(10), At(160)]);
+
+        read.Select(s => s.OriginalId).Should().BeEquivalentTo(
+            ["ahead-0", "ahead-1", "ahead-2"], "a duplicate-flagged span still holds its key and its place in the chain");
     }
 
     [Fact]

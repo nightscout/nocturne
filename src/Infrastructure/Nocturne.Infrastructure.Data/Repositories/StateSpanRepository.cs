@@ -391,7 +391,7 @@ public class StateSpanRepository : IStateSpanRepository
         CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        var spans = BuildFilteredQuery(db, category, null, null, null, null, null);
+        var spans = FoldRows(db, category);
         var query = spans.OverlapsWindow(
             s => s.StartTimestamp, s => s.EndTimestamp, from, through, open: OpenSpanRule.AlwaysRead);
         foreach (var source in followingSources.Select(s => string.IsNullOrEmpty(s) ? null : s).Distinct())
@@ -427,7 +427,7 @@ public class StateSpanRepository : IStateSpanRepository
         await using var db = await _contexts.CreateAsync(cancellationToken);
         if (!db.Database.IsNpgsql())
         {
-            var candidates = await BuildFilteredQuery(db, category, null, null, null, null, null)
+            var candidates = await FoldRows(db, category)
                 .Where(s => (s.LegacyId != null && originalIds.Contains(s.LegacyId)) || s.StartTimestamp >= first)
                 .ToListAsync(cancellationToken);
             var superseders = await db.SupersedersAsync(candidates, cancellationToken);
@@ -442,7 +442,7 @@ public class StateSpanRepository : IStateSpanRepository
             SELECT * FROM state_spans WHERE id IN (
                 WITH RECURSIVE chain AS (
                     SELECT s.id, s.start_timestamp FROM state_spans s
-                    WHERE s.tenant_id = {tenant} AND s.category = {categoryName} AND s.deleted_at IS NULL AND NOT s.is_duplicate
+                    WHERE s.tenant_id = {tenant} AND s.category = {categoryName} AND s.deleted_at IS NULL
                       AND (s.original_id = ANY({keys})
                         OR (s.end_timestamp = ANY({ends})
                           AND s.start_timestamp >= {first}::timestamptz AND s.start_timestamp <= {last}::timestamptz))
@@ -450,12 +450,25 @@ public class StateSpanRepository : IStateSpanRepository
                     SELECT s.id, s.start_timestamp FROM chain c
                     JOIN state_spans x ON x.tenant_id = {tenant} AND x.start_timestamp = c.start_timestamp
                     JOIN state_spans s ON s.tenant_id = {tenant} AND s.superseded_by_id = x.id AND s.end_timestamp = c.start_timestamp
-                    WHERE s.category = {categoryName} AND s.deleted_at IS NULL AND NOT s.is_duplicate
+                    WHERE s.category = {categoryName} AND s.deleted_at IS NULL
                       AND s.start_timestamp >= {first}::timestamptz)
                 SELECT id FROM chain)
             """);
-        var rows = await BuildFilteredQuery(db, category, null, null, null, null, null, chain).ToListAsync(cancellationToken);
+        var rows = await FoldRows(db, category, chain).ToListAsync(cancellationToken);
         return [.. rows.Select(StateSpanMapper.ToDomainModel)];
+    }
+
+    /// <summary>
+    /// The live spans of <paramref name="category"/> a fold reads, those <see cref="ReadVisibilityFilter"/> hides
+    /// included. A duplicate-flagged span still holds its original id in <c>ix_state_spans_tenant_legacy_id</c>
+    /// and is still the span its observation folded into, so a fold that could not see it would key another
+    /// span with that id, or open a second span for an observation already folded.
+    /// </summary>
+    private static IQueryable<StateSpanEntity> FoldRows(
+        NocturneDbContext db, StateSpanCategory category, IQueryable<StateSpanEntity>? rows = null)
+    {
+        var name = category.ToString();
+        return (rows ?? db.StateSpans).AsNoTracking().Where(s => s.Category == name);
     }
 
     /// <summary>
