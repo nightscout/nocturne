@@ -27,9 +27,11 @@ database, still attributed to the app that sent it, and still there if you
 export.
 
 Within a group, the record shown is the one the device or app itself sent. A
-copy from a relay (Glooko, Nightscout, Tidepool or another Nocturne server) is
-shown only when no other source sent the event. Between two records of the same
-kind, the earliest surviving one is shown, with its identifier breaking ties.
+copy from a relay (Glooko, Gluroo, Nightscout, Tidepool, another Nocturne
+server, or an import from a CSV file, a Tidepool export or a Nightscout
+database) is shown only when no other source sent the event. Between two
+records of the same kind, the earliest surviving one is shown, with its
+identifier breaking ties.
 
 Apps that read through the Nightscout API get one record for each group, under
 the identifier they got first. When the device's record arrives after a relay's

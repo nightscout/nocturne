@@ -250,16 +250,21 @@ public static class DataSources
     }
 
     /// <summary>
-    /// The connectors that copy records another server or service already holds. A record one of them
-    /// stored names that server, not the device that took the reading or gave the dose, so a copy of
-    /// the same record from the device's own source is the one that stands for it.
+    /// The connectors and imports that copy records another server, service or export already holds. A
+    /// record one of them stored names that copy, not the device that took the reading or gave the dose,
+    /// so a copy of the same record from the device's own source is the one that stands for it.
     /// </summary>
     public static readonly FrozenSet<string> RelayConnectors = FrozenSet.Create(
         StringComparer.OrdinalIgnoreCase,
         NightscoutConnector,
         NocturneRemoteConnector,
         TidepoolConnector,
-        GlookoConnector);
+        GlookoConnector,
+        GlurooConnector,
+        MongoDbImport,
+        NightscoutApiImport,
+        CsvImport,
+        TidepoolImport);
 
     /// <summary>Whether <paramref name="dataSource"/> is a relay connector (<see cref="RelayConnectors"/>).</summary>
     public static bool IsRelay(string? dataSource) => dataSource is not null && RelayConnectors.Contains(dataSource);
