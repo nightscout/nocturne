@@ -119,18 +119,18 @@ public class UISettingsController : ControllerBase, IWriteScopedController
         // defaults here instead meant a saved setting never came back on the
         // next load, so every settings page appeared to revert on reload.
         //
-        // A null is a read the service could not make. Serving defaults instead would not
+        // A read the service could not make throws. Serving defaults instead would not
         // merely mislead the reader: a client that saves the whole document writes a defaults
         // document handed out here back over every section the tenant owns. 503 keeps that
         // write from ever being composed, and says the condition is transient.
-        var settings = await _settingsService.GetSettingsAsync(cancellationToken);
-        if (settings == null)
+        UISettingsConfiguration settings;
+        try
         {
-            return Problem(
-                detail: "Settings could not be read and have not been changed. Try again.",
-                statusCode: StatusCodes.Status503ServiceUnavailable,
-                title: "Settings Unavailable"
-            );
+            settings = await _settingsService.GetSettingsAsync(cancellationToken);
+        }
+        catch (Exception ex) when (SettingsReadFailure.Is(ex))
+        {
+            return SettingsUnavailable(ex);
         }
 
         // The connector catalog is static metadata, not persisted tenant state.
@@ -138,6 +138,13 @@ public class UISettingsController : ControllerBase, IWriteScopedController
         settings.Services.AvailableServices = GenerateAvailableServices();
 
         return Ok(settings);
+    }
+
+    /// <summary>Answers a settings read that failed as <see cref="ReadUISettings"/> describes.</summary>
+    private ObjectResult SettingsUnavailable(Exception failure)
+    {
+        _logger.LogWarning(failure, "UI settings could not be read");
+        return this.SettingsUnavailableProblem("Settings could not be read and have not been changed. Try again.");
     }
 
     /// <summary>
@@ -171,11 +178,26 @@ public class UISettingsController : ControllerBase, IWriteScopedController
         if (!CanRead(known))
             return Forbid();
 
-        var settings = await ReadUISettings(cancellationToken);
+        if (_demoMode.IsEnabled)
+        {
+            var demo = await ReadUISettings(cancellationToken);
+            return demo.Result is OkObjectResult { Value: UISettingsConfiguration config }
+                ? Ok(known.Get(config))
+                : demo.Result ?? StatusCode(500);
+        }
 
-        return settings.Result is OkObjectResult { Value: UISettingsConfiguration config }
-            ? Ok(known.Get(config))
-            : settings.Result ?? StatusCode(500);
+        try
+        {
+            var value = await _settingsService.GetSectionAsync<object>(known.Name, cancellationToken);
+            if (value is ServicesSettings services)
+                services.AvailableServices = GenerateAvailableServices();
+
+            return Ok(value);
+        }
+        catch (Exception ex) when (SettingsReadFailure.Is(ex))
+        {
+            return SettingsUnavailable(ex);
+        }
     }
 
     /// <summary>
@@ -347,9 +369,28 @@ public class UISettingsController : ControllerBase, IWriteScopedController
             return Ok(GenerateDemoAlarmConfiguration());
         }
 
-        var config = await _settingsService.GetAlarmConfigurationAsync(cancellationToken);
+        try
+        {
+            return Ok(await _settingsService.GetAlarmConfigurationAsync(cancellationToken));
+        }
+        catch (Exception ex) when (SettingsReadFailure.Is(ex))
+        {
+            _logger.LogError(ex, "Alarm configuration could not be read");
+            return AlarmConfigurationUnavailable();
+        }
+    }
 
-        return config == null ? AlarmConfigurationUnavailable() : Ok(config);
+    /// <summary>
+    /// A failed read answers 500 and never an empty configuration, which a client that saves it back would
+    /// write over the profiles the tenant has.
+    /// </summary>
+    private ObjectResult AlarmConfigurationUnavailable()
+    {
+        return Problem(
+            detail: "Failed to retrieve alarm configuration",
+            statusCode: 500,
+            title: "Internal Server Error"
+        );
     }
 
     /// <summary>
@@ -456,20 +497,6 @@ public class UISettingsController : ControllerBase, IWriteScopedController
                 title: "Not Found"
             )
             : Ok(config);
-    }
-
-    /// <summary>
-    /// <see cref="IUISettingsService.GetAlarmConfigurationAsync"/> normalizes every successful read
-    /// to a configuration, so null means the read failed. Substituting a value here would serve a
-    /// tenant with profiles an empty list.
-    /// </summary>
-    private ObjectResult AlarmConfigurationUnavailable()
-    {
-        return Problem(
-            detail: "Failed to retrieve alarm configuration",
-            statusCode: 500,
-            title: "Internal Server Error"
-        );
     }
 
     /// <summary>

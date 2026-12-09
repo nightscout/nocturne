@@ -334,7 +334,7 @@ internal class EntryService : IEntryService
         // the patch names _id.
         var originalId = entry.Id;
 
-        JsonMergePatch.ApplyInPlace(entry, patchData, CarrySgvAndMgdl);
+        JsonMergePatch.ApplyClientPatch(entry, patchData, CarrySgvAndMgdl);
 
         entry.Id = originalId;
     }

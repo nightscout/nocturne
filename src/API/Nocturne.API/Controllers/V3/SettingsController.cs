@@ -361,15 +361,7 @@ public class SettingsController : BaseV3Controller<Settings>
             return await SettingsMissingAsync(id, cancellationToken);
         }
 
-        try
-        {
-            JsonMergePatch.ApplyInPlace(settings, WithoutServerFields(patchData));
-        }
-        catch (JsonException ex)
-        {
-            _logger.LogWarning(ex, "Invalid JSON in V3 settings patch request for ID {Id}", id);
-            return CreateV3ErrorResponse(400, "Invalid request data");
-        }
+        JsonMergePatch.ApplyClientPatch(settings, WithoutServerFields(patchData));
 
         settings.SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         settings.IsValid = null;

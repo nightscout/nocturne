@@ -511,7 +511,7 @@ internal class TreatmentService : ITreatmentService
     {
         var originalId = treatment.Id;
 
-        JsonMergePatch.ApplyInPlace(treatment, patchData);
+        JsonMergePatch.ApplyClientPatch(treatment, patchData);
 
         // A PATCH updates the record identified by the URL; it never changes identity. Restore the
         // upsert key even if the client echoed an _id in the body (AAPS sends the derived ObjectId,

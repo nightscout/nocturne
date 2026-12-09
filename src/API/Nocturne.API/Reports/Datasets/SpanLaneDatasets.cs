@@ -372,7 +372,7 @@ internal sealed class CompressionLowsDataset : LaneDataset<CompressionLowsParame
     {
         var window = ReportFacts.Window(request.From, request.To, request.Clock);
         var settings = await request.Services.GetRequiredService<IUISettingsService>().GetSettingsAsync(cancellationToken);
-        if (settings?.DataQuality.CompressionLowDetection.Enabled == false)
+        if (!settings.DataQuality.CompressionLowDetection.Enabled)
         {
             const string off = "Compression lows per day are not shown: compression low detection is turned off.";
             return new ReportDatasetOutput
