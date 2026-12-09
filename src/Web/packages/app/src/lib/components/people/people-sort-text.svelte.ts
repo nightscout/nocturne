@@ -4,7 +4,6 @@ import {
   type PeopleSort,
   type TenantReviewThresholds,
 } from "@nocturne/api-client";
-import type { Lens } from "./review-lens.js";
 import { aboveLabel, belowLabel } from "./review-phrases.svelte.js";
 
 const ASCENDING = PeopleSortDirection.Ascending;
@@ -17,29 +16,6 @@ export const RANGE_SORTS: PeopleSort[] = [
   { column: PeopleSortColumn.TimeBelow, direction: DESCENDING },
   { column: PeopleSortColumn.TimeAbove, direction: DESCENDING },
 ];
-
-/** The sorts a select offers for each lens, after the API's own order. */
-export const SORT_CHOICES: Record<Lens, PeopleSort[]> = {
-  now: [
-    { column: PeopleSortColumn.Name, direction: ASCENDING },
-    { column: PeopleSortColumn.Glucose, direction: ASCENDING },
-    { column: PeopleSortColumn.Glucose, direction: DESCENDING },
-    { column: PeopleSortColumn.ReadingAge, direction: DESCENDING },
-    { column: PeopleSortColumn.Alerts, direction: DESCENDING },
-    { column: PeopleSortColumn.Iob, direction: DESCENDING },
-    { column: PeopleSortColumn.Cob, direction: DESCENDING },
-    { column: PeopleSortColumn.Reservoir, direction: ASCENDING },
-    { column: PeopleSortColumn.PumpBattery, direction: ASCENDING },
-  ],
-  review: [
-    { column: PeopleSortColumn.Name, direction: ASCENDING },
-    ...RANGE_SORTS,
-    { column: PeopleSortColumn.TimeVeryLow, direction: DESCENDING },
-    { column: PeopleSortColumn.TimeVeryHigh, direction: DESCENDING },
-    { column: PeopleSortColumn.TimeInRangeChange, direction: ASCENDING },
-    { column: PeopleSortColumn.Wear, direction: ASCENDING },
-  ],
-};
 
 /** A sort column's name. A glucose band is named by its edge where `thresholds`, the review's own, give it. */
 export function sortColumnName(column: PeopleSortColumn, thresholds?: TenantReviewThresholds): string {

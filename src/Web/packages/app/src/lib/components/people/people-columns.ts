@@ -204,3 +204,25 @@ export function headingSorts(columns: readonly PeopleColumn[]): PeopleSort[] {
     ])
   );
 }
+
+/**
+ * What a sort select offers for `columns`: no sort, then `sort` if the headings
+ * do not reach it, then the heading sorts.
+ */
+export function sortChoices(
+  columns: readonly PeopleColumn[],
+  sort: PeopleSort | null
+): (PeopleSort | null)[] {
+  const listed = headingSorts(columns);
+  const reached = listed.some(
+    (each) => each.column === sort?.column && each.direction === sort.direction
+  );
+  const kept = sort && !reached ? [sort] : [];
+  return [null, ...kept, ...listed];
+}
+
+/** Every sort column a lens can sort by: its own columns' sorts, and the name. */
+export function lensSortColumns(lens: Lens): PeopleSortColumn[] {
+  const sorts = headingSorts(LENS_COLUMNS[lens]);
+  return [...new Set(sorts.map(({ column }) => column))];
+}

@@ -102,6 +102,7 @@
     "@nocturne/bridge": "workspace:*",
     "@nocturne/cms": "workspace:*",
     "@nocturne/coach": "workspace:*",
+    "@nocturne/locales": "workspace:*",
     "@nocturne/ui": "workspace:*",
     "water-ui": "workspace:*",
     "@opentelemetry/api": "^1.9.1",

@@ -91,6 +91,9 @@ importers:
       '@nocturne/coach':
         specifier: workspace:*
         version: link:../coach
+      '@nocturne/locales':
+        specifier: workspace:*
+        version: link:../locales
       '@nocturne/ui':
         specifier: workspace:*
         version: link:../ui
@@ -758,6 +761,8 @@ importers:
         specifier: ^8.59.3
         version: 8.59.3(eslint@10.3.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)
 
+  packages/locales: {}
+
   packages/portal:
     dependencies:
       '@nocturne/api-client':
@@ -769,6 +774,9 @@ importers:
       '@nocturne/charts':
         specifier: workspace:*
         version: link:../charts
+      '@nocturne/locales':
+        specifier: workspace:*
+        version: link:../locales
       '@nocturne/ui':
         specifier: workspace:*
         version: link:../ui
