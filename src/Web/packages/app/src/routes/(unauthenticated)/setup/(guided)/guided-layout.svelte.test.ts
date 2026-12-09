@@ -41,7 +41,7 @@ describe("guided setup layout", () => {
     vi.unstubAllGlobals();
   });
 
-  it("warms the engine once the first-interaction window is over, so a page loaded directly plays its artwork", async () => {
+  it("warms the engine once the first-interaction window is over, on a page loaded directly", async () => {
     render(GuidedLayout, { props: { children } });
 
     await vi.advanceTimersByTimeAsync(4900);
@@ -49,6 +49,34 @@ describe("guided setup layout", () => {
 
     await vi.advanceTimersByTimeAsync(100);
     expect(warm()).toHaveBeenCalledOnce();
+  });
+
+  it("cancels a scheduled warm-up when the layout is gone before the browser is idle", async () => {
+    const pending = new Map<number, () => void>();
+    let next = 0;
+    vi.stubGlobal("requestIdleCallback", (callback: () => void) => {
+      pending.set(++next, callback);
+      return next;
+    });
+    vi.stubGlobal("cancelIdleCallback", (handle: number) => pending.delete(handle));
+    const runIdle = async () => {
+      const due = [...pending.values()];
+      pending.clear();
+      due.forEach((callback) => callback());
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    const { unmount } = render(GuidedLayout, { props: { children } });
+
+    await vi.advanceTimersByTimeAsync(5000);
+    await runIdle();
+    expect(warm()).not.toHaveBeenCalled();
+    expect(pending.size).toBeGreaterThan(0);
+
+    unmount();
+    await runIdle();
+    await vi.advanceTimersByTimeAsync(20_000);
+    await runIdle();
+    expect(warm()).not.toHaveBeenCalled();
   });
 
   it("does not warm with illustrations off", async () => {
