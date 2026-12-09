@@ -555,6 +555,32 @@ public class GoogleHealthTests : IDisposable
     }
 
     [Fact]
+    public async Task Status_reports_a_stored_import_date_that_does_not_parse_as_an_unreadable_configuration()
+    {
+        var store = new TestConnectorStore();
+        store.SetConfiguration("""{"enabled":true,"importFrom":"not a date"}""");
+        var service = Service(store, new StubHandler(_ => Json("{}")), Guid.NewGuid());
+
+        var status = await service.StatusAsync(default);
+
+        Assert.True(status.Configured);
+        Assert.Equal("stored_google_configuration_unreadable", status.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(NullReferenceException))]
+    public async Task Status_lets_a_defect_reading_the_stored_configuration_fail_the_request(Type defect)
+    {
+        var store = new TestConnectorStore();
+        store.SetConfiguration("""{"enabled":true}""");
+        store.FailNextSecretsRead((Exception)Activator.CreateInstance(defect)!);
+        var service = Service(store, new StubHandler(_ => Json("{}")), Guid.NewGuid());
+
+        await Assert.ThrowsAsync(defect, () => service.StatusAsync(default));
+    }
+
+    [Fact]
     public async Task Changing_import_history_restarts_backfill_without_losing_the_live_watermark()
     {
         var store = new TestConnectorStore();
@@ -2096,6 +2122,12 @@ public class GoogleHealthTests : IDisposable
         {
             if (account == 2 && SecretsReadFailure is not null) secretReadsBeforeFailure = 1;
             return account;
+        }
+
+        public void FailNextSecretsRead(Exception failure)
+        {
+            SecretsReadFailure = failure;
+            secretReadsBeforeFailure = 0;
         }
 
         public async Task<bool> EnabledAsync() => (await Loader.LoadForTenantAsync(default)).Enabled;
