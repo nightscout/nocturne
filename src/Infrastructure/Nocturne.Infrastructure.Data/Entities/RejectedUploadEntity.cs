@@ -10,6 +10,9 @@ namespace Nocturne.Infrastructure.Data.Entities;
 [Table("rejected_uploads")]
 public class RejectedUploadEntity : ITenantScoped, IAuditable
 {
+    /// <summary>Width of the <see cref="Origin"/>, <see cref="App"/> and <see cref="Device"/> columns.</summary>
+    public const int SourceColumnLength = 256;
+
     [Key]
     [Column("id")]
     public Guid Id { get; set; } = Guid.CreateVersion7();
@@ -40,17 +43,17 @@ public class RejectedUploadEntity : ITenantScoped, IAuditable
     public string Reason { get; set; } = string.Empty;
 
     [Column("origin")]
-    [MaxLength(256)]
+    [MaxLength(SourceColumnLength)]
     [FitToColumn]
     public string? Origin { get; set; }
 
     [Column("app")]
-    [MaxLength(256)]
+    [MaxLength(SourceColumnLength)]
     [FitToColumn]
     public string? App { get; set; }
 
     [Column("device")]
-    [MaxLength(256)]
+    [MaxLength(SourceColumnLength)]
     [FitToColumn]
     public string? Device { get; set; }
 

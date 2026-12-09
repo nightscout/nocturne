@@ -269,6 +269,64 @@ public class PropertiesParityTests : ParityTestBase
         await AssertGetParityAsync("/api/v2/properties/cob");
     }
 
+    /// <summary>
+    /// With a current device COB, <c>cobTotal</c> in 15.0.9 adds the COB calculated from the treatments as
+    /// the number <c>treatmentCOB</c>, once the profile has a sensitivity and a carb ratio and there are
+    /// treatments. A device COB's own <c>device</c> and <c>mills</c> are not part of this case.
+    /// </summary>
+    [Fact]
+    public async Task GetSpecificProperty_Cob_WithADeviceCob_SendsTheTreatmentCobAsANumber()
+    {
+        await SeedProfileForTestAsync(flat: true);
+        var carbs = TestDataFactory.CreateTreatment(
+            eventType: "Carb Correction",
+            timestamp: Recently().AddMinutes(-1));
+        carbs.Insulin = null;
+        carbs.Carbs = 30;
+        await SeedTreatmentsAsync(carbs);
+        await SeedRawDeviceStatusAsync(LoopStatus(DateTimeOffset.UtcNow.AddMinutes(-1), reservoir: 50, pumpBattery: 75, failed: false));
+
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/cob",
+            body => body?["cob"]?["treatmentCOB"]?.GetValue<double>() == 30);
+        await AssertGetParityAsync("/api/v2/properties/cob", GetComparisonOptions().WithIgnoredFields("device", "mills"));
+    }
+
+    /// <summary>
+    /// With no device COB, the Care Portal result of 15.0.9 is the calculation alone: it has no
+    /// <c>treatmentCOB</c> key.
+    /// </summary>
+    [Fact]
+    public async Task GetSpecificProperty_Cob_WithNoDeviceCob_HasNoTreatmentCobKey()
+    {
+        await SeedProfileForTestAsync(flat: true);
+        var carbs = TestDataFactory.CreateTreatment(
+            eventType: "Carb Correction",
+            timestamp: Recently().AddMinutes(-1));
+        carbs.Insulin = null;
+        carbs.Carbs = 30;
+        await SeedTreatmentsAsync(carbs);
+
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/cob",
+            body => body?["cob"]?["cob"]?.GetValue<double>() == 30);
+        await AssertGetParityAsync("/api/v2/properties/cob");
+
+        var nocturne = await NocturneClient.GetFromJsonAsync<JsonNode>("/api/v2/properties/cob");
+        Assert.NotNull(nocturne?["cob"]);
+        Assert.Null(nocturne!["cob"]!["treatmentCOB"]);
+    }
+
+    /// <summary>With no treatments at all, 15.0.9 answers <c>{}</c>, not a COB of 0.</summary>
+    [Fact]
+    public async Task GetSpecificProperty_Cob_WithNoTreatments_IsAnEmptyObject()
+    {
+        await SeedProfileForTestAsync(flat: true);
+        await WaitForNightscoutBodyAsync("/api/v2/summary", body => body?["profile"] is JsonObject { Count: > 0 });
+
+        await AssertGetParityAsync("/api/v2/properties/cob");
+    }
+
     [Fact]
     public async Task GetSpecificProperty_Basal_ReturnsSameShape()
     {

@@ -40,10 +40,8 @@ public class CobCalculator(
             return deviceCob;
         }
 
-        var treatmentCOB =
-            carbIntakes?.Any() == true
-                ? await FromCarbIntakesAsync(carbIntakes, boluses, tempBasals, suspensions, time, onUnknown, ct)
-                : new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0 };
+        var treatmentCOB = await CalculateFromTreatmentsAsync(
+            carbIntakes, boluses, tempBasals, suspensions, time, onUnknown, ct);
         if (treatmentCOB is null)
             return null;
 
@@ -56,11 +54,24 @@ public class CobCalculator(
             RawCarbImpact = treatmentCOB.RawCarbImpact,
             LastCarbs = treatmentCOB.LastCarbs,
             Source = "Care Portal",
-            TreatmentCOB = treatmentCOB,
         };
 
         return result;
     }
+
+    /// <inheritdoc />
+    public async Task<CobResult?> CalculateFromTreatmentsAsync(
+        List<CarbIntake> carbIntakes,
+        List<Bolus>? boluses,
+        List<TempBasal>? tempBasals,
+        PumpSuspensions suspensions,
+        long time,
+        Action<IReadOnlyList<MissingTherapySetting>>? onUnknown = null,
+        CancellationToken ct = default
+    ) =>
+        carbIntakes?.Any() == true
+            ? await FromCarbIntakesAsync(carbIntakes, boluses, tempBasals, suspensions, time, onUnknown, ct)
+            : new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0 };
 
     internal async Task<CobResult?> FromCarbIntakesAsync(
         List<CarbIntake> carbIntakes,

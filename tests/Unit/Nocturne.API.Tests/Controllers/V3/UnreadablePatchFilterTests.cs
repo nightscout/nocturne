@@ -45,14 +45,14 @@ public class UnreadablePatchFilterTests
     [Fact]
     public void TheMergeThrowsItForAFieldOfTheWrongType()
     {
-        var apply = () => JsonMergePatch.ApplyClientPatch(new Entry(), JsonDocument.Parse("""{"device":["a","b"]}""").RootElement);
+        var apply = () => JsonMergePatch.ApplyClientPatch(new Entry(), JsonDocument.Parse("""{"meta":["a","b"]}""").RootElement);
 
         apply.Should().Throw<UnreadablePatchException>();
     }
 
     [Theory]
     [InlineData("[]")]
-    [InlineData("""{"device":["a","b"]}""")]
+    [InlineData("""{"meta":["a","b"]}""")]
     public void AMergeTheServerRunsOnItsOwnDataThrowsAPlainJsonException(string body)
     {
         var apply = () => JsonMergePatch.ApplyInPlace(new Entry(), JsonDocument.Parse(body).RootElement);

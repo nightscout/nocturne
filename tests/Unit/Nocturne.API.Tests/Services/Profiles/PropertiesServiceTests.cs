@@ -32,6 +32,7 @@ public class PropertiesServiceTests
     private readonly Mock<IDeviceAgeService> _mockDeviceAgeService;
     private readonly Mock<ITherapySettingsResolver> _therapySettings = new();
     private readonly Mock<ISensitivityResolver> _sensitivity = new();
+    private readonly Mock<ICobCalculator> _cobCalculator = new();
     private readonly Mock<ITargetRangeResolver> _targetRange = new();
     private readonly Mock<IBasalRateResolver> _basalRates = new();
     private readonly Mock<ICarbRatioResolver> _carbRatio = new();
@@ -63,6 +64,9 @@ public class PropertiesServiceTests
         _carbRatio
             .Setup(r => r.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(10.0);
+        _sensitivity
+            .Setup(r => r.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(50.0);
 
         _service = new PropertiesService(
             _mockDDataService.Object,
@@ -72,6 +76,8 @@ public class PropertiesServiceTests
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
             _carbRatio.Object,
+            _sensitivity.Object,
+            _cobCalculator.Object,
             _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
@@ -219,6 +225,8 @@ public class PropertiesServiceTests
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
             _carbRatio.Object,
+            _sensitivity.Object,
+            _cobCalculator.Object,
             _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
@@ -476,6 +484,8 @@ public class PropertiesServiceTests
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
             _carbRatio.Object,
+            _sensitivity.Object,
+            _cobCalculator.Object,
             _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
@@ -592,15 +602,11 @@ public class PropertiesServiceTests
     }
 
     [Fact]
-    public async Task GetAllPropertiesAsync_Cob_CarriesTheDecayFieldsAndTheTreatmentCob()
+    public async Task GetAllPropertiesAsync_Cob_CarriesTheDecayFields_AndNoTreatmentCob()
     {
-        var decay = new CobResult { Cob = 12.34, DecayedBy = 0, IsDecaying = 0, CarbsHr = 20, RawCarbImpact = 0 };
-        var cobResult = new CobResult
-        {
-            Cob = 12.34, DecayedBy = 0, IsDecaying = 0, CarbsHr = 20, RawCarbImpact = 0, TreatmentCOB = decay,
-        };
+        var cobResult = new CobResult { Cob = 12.34, DecayedBy = 0, IsDecaying = 0, CarbsHr = 20, RawCarbImpact = 0 };
 
-        var cob = await PropertyReadingAsync("cob", new IobResult { Iob = 0 }, cobResult, new DData());
+        var cob = await PropertyReadingAsync("cob", new IobResult { Iob = 0 }, cobResult, WithATreatment());
 
         cob.GetProperty("display").GetDouble().Should().Be(12.3);
         cob.GetProperty("displayLine").GetString().Should().Be("COB: 12.3g");
@@ -609,8 +615,7 @@ public class PropertiesServiceTests
         cob.GetProperty("isDecaying").GetDouble().Should().Be(0);
         cob.GetProperty("rawCarbImpact").GetDouble().Should().Be(0);
         cob.GetProperty("lastCarbs").ValueKind.Should().Be(JsonValueKind.Null);
-        cob.GetProperty("treatmentCOB").GetProperty("cob").GetDouble().Should().Be(12.34);
-        cob.GetProperty("treatmentCOB").GetProperty("carbs_hr").GetDouble().Should().Be(20);
+        cob.TryGetProperty("treatmentCOB", out _).Should().BeFalse();
     }
 
     [Fact]
@@ -627,7 +632,7 @@ public class PropertiesServiceTests
     public async Task GetAllPropertiesAsync_CobActivity_IsNull()
     {
         var cob = await PropertyReadingAsync(
-            "cob", new IobResult { Iob = 0 }, new CobResult { Cob = 5, DecayedBy = 0, IsDecaying = 0 }, new DData());
+            "cob", new IobResult { Iob = 0 }, new CobResult { Cob = 5, DecayedBy = 0, IsDecaying = 0 }, WithATreatment());
 
         cob.GetProperty("activity").ValueKind.Should().Be(JsonValueKind.Null);
     }
@@ -641,10 +646,9 @@ public class PropertiesServiceTests
         var noCarbs = new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0 };
 
         var cob = await PropertyReadingAsync(
-            "cob", new IobResult { Iob = 0 }, new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0, TreatmentCOB = noCarbs }, new DData());
+            "cob", new IobResult { Iob = 0 }, noCarbs, WithATreatment());
 
         cob.GetProperty("carbs_hr").GetDouble().Should().Be(25);
-        cob.GetProperty("treatmentCOB").GetProperty("carbs_hr").GetDouble().Should().Be(25);
     }
 
     [Fact]
@@ -656,6 +660,106 @@ public class PropertiesServiceTests
         cob.TryGetProperty("carbs_hr", out _).Should().BeFalse();
         cob.TryGetProperty("treatmentCOB", out _).Should().BeFalse();
     }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_DeviceCob_SendsTheCobFromTheTreatmentsAsANumber()
+    {
+        SetTreatmentCob(12.5);
+
+        var cob = await PropertyReadingAsync(
+            "cob", new IobResult { Iob = 0 }, new CobResult { Cob = 5, ReportedByDevice = true }, WithATreatment());
+
+        cob.GetProperty("cob").GetDouble().Should().Be(5);
+        cob.GetProperty("treatmentCOB").GetDouble().Should().Be(12.5);
+    }
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(double.NaN)]
+    public async Task GetAllPropertiesAsync_DeviceCob_LeavesOutATreatmentCobThatIsZeroOrUnknown(double calculated)
+    {
+        SetTreatmentCob(calculated);
+
+        var cob = await PropertyReadingAsync(
+            "cob", new IobResult { Iob = 0 }, new CobResult { Cob = 5, ReportedByDevice = true }, WithATreatment());
+
+        cob.TryGetProperty("treatmentCOB", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_DeviceCobWithNoTreatments_LeavesOutTheTreatmentCob()
+    {
+        SetTreatmentCob(12.5);
+
+        var cob = await PropertyReadingAsync(
+            "cob", new IobResult { Iob = 0 }, new CobResult { Cob = 5, ReportedByDevice = true }, new DData());
+
+        cob.GetProperty("cob").GetDouble().Should().Be(5);
+        cob.TryGetProperty("treatmentCOB", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_DeviceCobWithNoSensitivity_LeavesOutTheTreatmentCob()
+    {
+        SetTreatmentCob(12.5);
+        _sensitivity
+            .Setup(r => r.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((double?)null);
+
+        var cob = await PropertyReadingAsync(
+            "cob", new IobResult { Iob = 0 }, new CobResult { Cob = 5, ReportedByDevice = true }, WithATreatment());
+
+        cob.GetProperty("cob").GetDouble().Should().Be(5);
+        cob.TryGetProperty("treatmentCOB", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_DeviceCobWithNoCarbRatio_LeavesOutTheTreatmentCob()
+    {
+        SetTreatmentCob(12.5);
+        _carbRatio
+            .Setup(r => r.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((double?)null);
+
+        var cob = await PropertyReadingAsync(
+            "cob", new IobResult { Iob = 0 }, new CobResult { Cob = 5, ReportedByDevice = true }, WithATreatment());
+
+        cob.TryGetProperty("treatmentCOB", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_NoTreatmentsAtAll_CobIsAnEmptyObject()
+    {
+        var cob = await PropertyReadingAsync(
+            "cob", new IobResult { Iob = 0 }, new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0 }, new DData());
+
+        cob.ValueKind.Should().Be(JsonValueKind.Object);
+        cob.EnumerateObject().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_NoSensitivity_CobIsAnEmptyObject()
+    {
+        _sensitivity
+            .Setup(r => r.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((double?)null);
+
+        var cob = await PropertyReadingAsync(
+            "cob", new IobResult { Iob = 0 }, new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0 }, WithATreatment());
+
+        cob.EnumerateObject().Should().BeEmpty();
+    }
+
+    private void SetTreatmentCob(double cob) =>
+        _cobCalculator
+            .Setup(c => c.CalculateFromTreatmentsAsync(
+                It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(),
+                It.IsAny<PumpSuspensions>(), It.IsAny<long>(),
+                It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CobResult { Cob = cob });
+
+    private static DData WithATreatment() =>
+        new() { Treatments = [new Treatment { EventType = "Carb Correction", Mills = 1_000, Carbs = 10 }] };
 
     /// <summary>
     /// Nightscout 15.0.9 <c>lib/plugins/cob.js</c> <c>cobTotal</c> returns <c>{}</c> when no carb ratio is
@@ -691,7 +795,7 @@ public class PropertiesServiceTests
     [Fact]
     public async Task GetAllPropertiesAsync_AnUnknownCob_IsLeftOut()
     {
-        var properties = await PropertiesReadingAsync("cob", new IobResult { Iob = 0 }, null, new DData());
+        var properties = await PropertiesReadingAsync("cob", new IobResult { Iob = 0 }, null, WithATreatment());
 
         properties.Should().NotContainKey("cob");
     }
@@ -707,12 +811,11 @@ public class PropertiesServiceTests
         var noCarbs = new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0 };
 
         var cob = await PropertyReadingAsync(
-            "cob", new IobResult { Iob = 0 }, new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0, TreatmentCOB = noCarbs }, new DData());
+            "cob", new IobResult { Iob = 0 }, noCarbs, WithATreatment());
 
         cob.GetProperty("cob").GetDouble().Should().Be(0);
         cob.TryGetProperty("carbs_hr", out _).Should().BeFalse();
         cob.GetProperty("rawCarbImpact").ValueKind.Should().Be(JsonValueKind.Null);
-        cob.GetProperty("treatmentCOB").TryGetProperty("carbs_hr", out _).Should().BeFalse();
     }
 
     [Fact]
@@ -720,7 +823,7 @@ public class PropertiesServiceTests
     {
         var decaying = new CobResult { Cob = 20, DecayedBy = 0, IsDecaying = 1, CarbsHr = 30, RawCarbImpact = 1.5 };
 
-        var cob = await PropertyReadingAsync("cob", new IobResult { Iob = 0 }, decaying, new DData());
+        var cob = await PropertyReadingAsync("cob", new IobResult { Iob = 0 }, decaying, WithATreatment());
 
         cob.GetProperty("rawCarbImpact").GetDouble().Should().Be(1.5);
     }
@@ -745,6 +848,8 @@ public class PropertiesServiceTests
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
             _carbRatio.Object,
+            _sensitivity.Object,
+            _cobCalculator.Object,
             _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
@@ -1084,6 +1189,8 @@ public class PropertiesServiceTests
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
             _carbRatio.Object,
+            _sensitivity.Object,
+            _cobCalculator.Object,
             _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             openAps.Object,
@@ -1183,6 +1290,8 @@ public class PropertiesServiceTests
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
             _carbRatio.Object,
+            _sensitivity.Object,
+            _cobCalculator.Object,
             _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
@@ -1755,6 +1864,8 @@ public class PropertiesServiceTests
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
             _carbRatio.Object,
+            _sensitivity.Object,
+            _cobCalculator.Object,
             new BasalRateResolver(
                 schedules.Object,
                 Mock.Of<ITherapySettingsRepository>(),

@@ -28,7 +28,6 @@ public class CobResult
     public double? CarbsHr { get; set; }
     public double? RawCarbImpact { get; set; }
     public CarbIntake? LastCarbs { get; set; }
-    public CobResult? TreatmentCOB { get; set; }
 }
 
 /// <summary>

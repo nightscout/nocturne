@@ -673,6 +673,89 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
         read["sensorStatus"].Should().BeNull();
     }
 
+    public static TheoryData<string, string, string?> NonStringLegacyKeys()
+    {
+        var data = new TheoryData<string, string, string?>();
+        foreach (var key in new[] { "units", "device", "notes", "app", "subject" })
+        {
+            data.Add(key, "5", "5");
+            data.Add(key, "true", "true");
+            data.Add(key, """{"code":2}""", null);
+            data.Add(key, """["warmup"]""", null);
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(NonStringLegacyKeys))]
+    public async Task PostEntries_LegacyStringKeySentAsNonString_StoresEveryEntryOfTheBatch(string key, string json, string? expected)
+    {
+        var batch = $$"""
+            [
+              {"date":1768563315863,"sgv":100,"type":"sgv"},
+              {"date":1768563615863,"sgv":110,"type":"sgv","{{key}}":{{json}}}
+            ]
+            """;
+
+        var posted = await Client.PostAsync("/api/v1/entries", new StringContent(batch, System.Text.Encoding.UTF8, "application/json"));
+
+        posted.EnsureSuccessStatusCode();
+        var read = JsonNode.Parse(await Client.GetStringAsync("/api/v1/entries"))!.AsArray();
+        read.Should().HaveCount(2);
+        read.Single(e => e!["sgv"]!.GetValue<double>() == 110)![key]?.GetValue<string>().Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("sysTime", "5")]
+    [InlineData("sysTime", "true")]
+    [InlineData("sysTime", """{"code":2}""")]
+    [InlineData("sysTime", """["warmup"]""")]
+    [InlineData("dateString", "5")]
+    [InlineData("dateString", "true")]
+    [InlineData("dateString", """{"code":2}""")]
+    [InlineData("dateString", """["warmup"]""")]
+    public async Task PostEntries_ServerDerivedStringKeySentAsNonString_StoresEveryEntryWithTheDerivedValue(string key, string json)
+    {
+        var batch = $$"""
+            [
+              {"date":1768563315863,"sgv":100,"type":"sgv"},
+              {"date":1768563615863,"sgv":110,"type":"sgv","{{key}}":{{json}}}
+            ]
+            """;
+
+        var posted = await Client.PostAsync("/api/v1/entries", new StringContent(batch, System.Text.Encoding.UTF8, "application/json"));
+
+        posted.EnsureSuccessStatusCode();
+        var read = JsonNode.Parse(await Client.GetStringAsync("/api/v1/entries"))!.AsArray();
+        read.Should().HaveCount(2);
+        var sent = read.Single(e => e!["sgv"]!.GetValue<double>() == 110)!;
+        var derived = IsoTimestamp.Format(DateTimeOffset.FromUnixTimeMilliseconds(1768563615863));
+        sent[key]!.GetValue<string>().Should().Be(derived);
+    }
+
+    [Theory]
+    [InlineData("1", "DoubleUp")]
+    [InlineData("true", null)]
+    [InlineData("""{"code":2}""", null)]
+    [InlineData("""["Flat"]""", null)]
+    public async Task PostEntries_DirectionSentAsNonString_StoresEveryEntryOfTheBatch(string json, string? expected)
+    {
+        var batch = $$"""
+            [
+              {"date":1768563315863,"sgv":100,"type":"sgv"},
+              {"date":1768563615863,"sgv":110,"type":"sgv","direction":{{json}}}
+            ]
+            """;
+
+        var posted = await Client.PostAsync("/api/v1/entries", new StringContent(batch, System.Text.Encoding.UTF8, "application/json"));
+
+        posted.EnsureSuccessStatusCode();
+        var read = JsonNode.Parse(await Client.GetStringAsync("/api/v1/entries"))!.AsArray();
+        read.Should().HaveCount(2);
+        read.Single(e => e!["sgv"]!.GetValue<double>() == 110)!["direction"]?.GetValue<string>().Should().Be(expected);
+    }
+
     [Fact]
     public async Task PostEntries_Batch_ReturnsCreatedResponseShape()
     {

@@ -35,6 +35,8 @@ public class PropertiesService : IPropertiesService
     private readonly IDeviceAgeService _deviceAgeService;
     private readonly ITherapySettingsResolver _therapySettings;
     private readonly ICarbRatioResolver _carbRatio;
+    private readonly ISensitivityResolver _sensitivity;
+    private readonly ICobCalculator _cobCalculator;
     private readonly IBasalRateResolver _basalRates;
     private readonly IBolusWizardPreviewReader _bolusWizardPreview;
     private readonly IOpenApsService _openAps;
@@ -65,6 +67,8 @@ public class PropertiesService : IPropertiesService
         IDeviceAgeService deviceAgeService,
         ITherapySettingsResolver therapySettings,
         ICarbRatioResolver carbRatio,
+        ISensitivityResolver sensitivity,
+        ICobCalculator cobCalculator,
         IBasalRateResolver basalRates,
         IBolusWizardPreviewReader bolusWizardPreview,
         IOpenApsService openAps,
@@ -79,6 +83,8 @@ public class PropertiesService : IPropertiesService
         _deviceAgeService = deviceAgeService;
         _therapySettings = therapySettings;
         _carbRatio = carbRatio;
+        _sensitivity = sensitivity;
+        _cobCalculator = cobCalculator;
         _basalRates = basalRates;
         _bolusWizardPreview = bolusWizardPreview;
         _openAps = openAps;
@@ -234,14 +240,17 @@ public class PropertiesService : IPropertiesService
                 if (iobCob.Iob.Iob is not null)
                     SetIobProperties(properties, iobCob.Iob, ddata, now);
                 if (iobCob.Cob is { ReportedByDevice: true } deviceCob)
-                    SetCobProperties(properties, deviceCob, null, ddata, now);
-                // Nightscout's cobTotal answers {} when no carb ratio is set at the time and no device COB is current.
-                else if (await _carbRatio.GetCarbRatioAsync(now, null, cancellationToken) is null)
+                    SetCobProperties(
+                        properties, deviceCob, null, ddata, now,
+                        await TreatmentCobAsync(iobCob, ddata, now, cancellationToken));
+                // Nightscout's cobTotal answers {} when no device COB is current and either the profile lacks
+                // a sensitivity or a carb ratio at the time, or there are no treatments at all.
+                else if (ddata.Treatments.Count == 0 || !await HasCobProfileAsync(now, cancellationToken))
                     properties["cob"] = new Dictionary<string, object?>();
                 // NIGHTSCOUT-COMPAT: an unknown COB is left out. With carbs on board and no carbs_hr,
                 // Nightscout's decay arithmetic runs on NaN and reports a COB of 0; see ICobCalculator.
                 else if (iobCob.Cob is not null)
-                    SetCobProperties(properties, iobCob.Cob, await CarbsPerHourAsync(iobCob.Cob, now, cancellationToken), ddata, now);
+                    SetCobProperties(properties, iobCob.Cob, await CarbsPerHourAsync(iobCob.Cob, now, cancellationToken), ddata, now, null);
             }
 
             // Device status properties
@@ -467,7 +476,8 @@ public class PropertiesService : IPropertiesService
     /// Set COB (Carbs on Board) properties, emitted even with no carbs on board, as IOB is.
     /// </summary>
     private static void SetCobProperties(
-        Dictionary<string, object> properties, CobResult cobResult, double? carbsHr, DData ddata, long now)
+        Dictionary<string, object> properties, CobResult cobResult, double? carbsHr, DData ddata, long now,
+        double? treatmentCob)
     {
         var cob = CobDetail(cobResult, carbsHr, ddata);
         cob["cob"] = cobResult.Cob;
@@ -476,14 +486,31 @@ public class PropertiesService : IPropertiesService
         cob["timestamp"] = now;
         cob["source"] = cobResult.Source ?? "Care Portal";
         cob["activity"] = null;
-        if (cobResult.TreatmentCOB is { } treatmentCob)
-        {
-            var detail = CobDetail(treatmentCob, carbsHr, ddata);
-            detail["cob"] = treatmentCob.Cob;
-            cob["treatmentCOB"] = detail;
-        }
+        if (treatmentCob is not null)
+            cob["treatmentCOB"] = treatmentCob;
 
         properties["cob"] = cob;
+    }
+
+    /// <summary>Whether the profile gives both a sensitivity and a carb ratio at <paramref name="now"/>.</summary>
+    private async Task<bool> HasCobProfileAsync(long now, CancellationToken ct) =>
+        await _sensitivity.FindSensitivityAsync(now, null, ct) is not (null or 0)
+        && await _carbRatio.GetCarbRatioAsync(now, null, ct) is not (null or 0);
+
+    /// <summary>
+    /// What Nightscout's <c>cobTotal</c> sends as <c>treatmentCOB</c> beside a current device COB: the COB
+    /// calculated from the treatments, when the profile and the treatments allow one and it is not zero.
+    /// </summary>
+    private async Task<double?> TreatmentCobAsync(
+        IobCobReading iobCob, DData ddata, long now, CancellationToken ct)
+    {
+        if (ddata.Treatments.Count == 0 || !await HasCobProfileAsync(now, ct))
+            return null;
+
+        var inputs = iobCob.Inputs;
+        var calculated = await _cobCalculator.CalculateFromTreatmentsAsync(
+            inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now, ct: ct);
+        return calculated is { Cob: var cob } && cob != 0 && !double.IsNaN(cob) ? cob : null;
     }
 
     /// <summary>

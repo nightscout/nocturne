@@ -54,6 +54,24 @@ public class CareLinkDeviceStatusMapperTests
     }
 
     [Fact]
+    public void Map_ActiveInsulinWithNoAmount_StoresNoIob()
+    {
+        var data = CreatePumpData();
+        data.ActiveInsulin = new CareLinkActiveInsulin { Amount = null, Datetime = "2024-01-15T14:30:00" };
+
+        MapStatus(data)!.Pump!.Iob?.Iob.Should().BeNull();
+    }
+
+    [Fact]
+    public void Map_ActiveInsulinWithAnAmountOfZero_StoresZeroIob()
+    {
+        var data = CreatePumpData();
+        data.ActiveInsulin = new CareLinkActiveInsulin { Amount = 0, Datetime = "2024-01-15T14:30:00" };
+
+        MapStatus(data)!.Pump!.Iob!.Iob.Should().Be(0);
+    }
+
+    [Fact]
     public void Map_NonGuardian_PopulatesPumpStatusWithBatteryReservoirAndIob()
     {
         var data = CreatePumpData();

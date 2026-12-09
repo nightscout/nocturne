@@ -106,6 +106,7 @@ public class Entry : ProcessableDocumentBase
     /// If not set but Date or Mills is available, will be calculated
     /// </summary>
     [JsonPropertyName("dateString")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? DateString
     {
         get
@@ -199,10 +200,12 @@ public class Entry : ProcessableDocumentBase
     public string Type { get; set; } = "sgv";
 
     [JsonPropertyName("device")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     [Sanitizable]
     public string? Device { get; set; }
 
     [JsonPropertyName("notes")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Notes { get; set; }
 
     /// <summary>
@@ -218,6 +221,7 @@ public class Entry : ProcessableDocumentBase
     /// System time when the entry was processed.
     /// </summary>
     [JsonPropertyName("sysTime")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? SysTime { get; set; }
 
     /// <summary>
@@ -305,12 +309,14 @@ public class Entry : ProcessableDocumentBase
     public Dictionary<string, object>? Meta { get; set; }
 
     [JsonPropertyName("app")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? App { get; set; }
 
     /// <summary>
     /// Glucose units (e.g., "mg/dl", "mmol"). V3 compatibility field.
     /// </summary>
     [JsonPropertyName("units")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Units { get; set; }
 
     /// <summary>
@@ -371,6 +377,7 @@ public class Entry : ProcessableDocumentBase
     /// Subject identifier. V3 compatibility field.
     /// </summary>
     [JsonPropertyName("subject")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Subject { get; set; }
 
     /// <summary>

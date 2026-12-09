@@ -30,7 +30,7 @@ public class V3UnreadablePatchIntegrationTests(ApiIntegrationTestFixture fixture
         { "entries", "[]" },
         { "entries", "null" },
         { "entries", "5" },
-        { "entries", """{"device":["not","a string"]}""" },
+        { "entries", """{"meta":["not","an object"]}""" },
     };
 
     [Theory]
