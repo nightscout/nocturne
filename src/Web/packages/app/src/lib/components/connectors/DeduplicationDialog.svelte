@@ -19,6 +19,7 @@
     DeduplicationJobState,
     type DeduplicationJobStatus,
   } from "@nocturne/api-client";
+  import { untrack } from "svelte";
   import { fresh } from "#lib/api/fresh-query.js";
   import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
 
@@ -33,9 +34,13 @@
   let deduplicationStatus = $state<DeduplicationJobStatus | null>(null);
   let deduplicationError = $state<string | null>(null);
   let deduplicationStartTime = $state<Date | null>(null);
+  let currentRunRead = $state(false);
+  let cancelRequested = $state(false);
+  let wasOpen = false;
 
   async function startDeduplication() {
     isDeduplicating = true;
+    cancelRequested = false;
     deduplicationJobId = null;
     deduplicationError = null;
     deduplicationStatus = null;
@@ -59,7 +64,7 @@
 
   async function adoptRunningJob() {
     try {
-      const status = await fresh(getCurrentJobStatus());
+      const status = (await fresh(getCurrentJobStatus())).run;
       if (
         deduplicationJobId !== null ||
         !status?.jobId ||
@@ -76,11 +81,22 @@
       isDeduplicating = true;
     } catch (e) {
       console.error("Failed to get the current deduplication job:", e);
+    } finally {
+      currentRunRead = true;
     }
   }
 
   $effect(() => {
-    if (open && deduplicationJobId === null) void adoptRunningJob();
+    if (!open) {
+      wasOpen = false;
+      return;
+    }
+    if (wasOpen) return;
+    wasOpen = true;
+    if (untrack(() => deduplicationJobId) === null) {
+      currentRunRead = false;
+      void adoptRunningJob();
+    }
   });
 
   async function pollDeduplicationStatus() {
@@ -97,6 +113,7 @@
           status.state === DeduplicationJobState.Cancelled
         ) {
           isDeduplicating = false;
+          void getCurrentJobStatus().refresh();
 
           if (status.state === DeduplicationJobState.Failed) {
             deduplicationError = status.result?.errorMessage ?? "Job failed";
@@ -145,9 +162,7 @@
 
     try {
       const result = await cancelDeduplicationJob(deduplicationJobId);
-      if (result.cancelled) {
-        isDeduplicating = false;
-      }
+      cancelRequested = result.cancelled === true;
     } catch (e) {
       console.error("Failed to cancel deduplication:", e);
     }
@@ -267,7 +282,7 @@
             this dialog again to see its progress.
           </p>
         </div>
-      {:else}
+      {:else if currentRunRead}
         <div class="rounded-lg border bg-muted/50 p-4">
           <p class="text-sm text-muted-foreground">
             This process scans all your glucose records, treatments, and state spans. It links records that represent the same event from different data sources.
@@ -287,10 +302,14 @@
         {deduplicationStatus?.state === DeduplicationJobState.Completed ? "Done" : "Close"}
       </Button>
       {#if isDeduplicating}
-        <Button variant="destructive" onclick={cancelDeduplication}>
-          Cancel job
+        <Button
+          variant="destructive"
+          disabled={cancelRequested}
+          onclick={cancelDeduplication}
+        >
+          {cancelRequested ? "Canceling..." : "Cancel job"}
         </Button>
-      {:else if !deduplicationStatus || deduplicationStatus.state === DeduplicationJobState.Failed || deduplicationStatus.state === DeduplicationJobState.Cancelled}
+      {:else if currentRunRead && (!deduplicationStatus || deduplicationStatus.state === DeduplicationJobState.Failed || deduplicationStatus.state === DeduplicationJobState.Cancelled)}
         <Button onclick={startDeduplication}>
           <Link2 class="h-4 w-4" />
           Start deduplication

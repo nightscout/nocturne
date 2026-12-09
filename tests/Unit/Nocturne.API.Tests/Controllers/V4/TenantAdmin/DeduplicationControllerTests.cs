@@ -41,11 +41,13 @@ public class DeduplicationControllerTests
 
         var result = await BuildController().GetCurrentJobStatus();
 
-        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(status);
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<CurrentDeduplicationRunResponse>()
+            .Which.Run.Should().BeSameAs(status);
     }
 
     [Fact]
-    public async Task GetCurrentJobStatus_ReturnsNoContentWhenTheTenantHasHadNoRun()
+    public async Task GetCurrentJobStatus_AnswersOkWithANullRunWhenTheTenantHasHadNoRun()
     {
         _deduplication
             .Setup(s => s.GetCurrentRunStatusAsync(It.IsAny<CancellationToken>()))
@@ -53,7 +55,9 @@ public class DeduplicationControllerTests
 
         var result = await BuildController().GetCurrentJobStatus();
 
-        result.Result.Should().BeOfType<NoContentResult>();
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<CurrentDeduplicationRunResponse>()
+            .Which.Run.Should().BeNull();
     }
 
     [Fact]

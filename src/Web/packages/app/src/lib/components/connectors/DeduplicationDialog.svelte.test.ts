@@ -23,6 +23,8 @@ vi.mock("#lib/api/generated/deduplications.generated.remote.js", async () => {
 import DeduplicationDialog from "./DeduplicationDialog.svelte";
 import { changeTabVisibility, setTabHidden } from "#lib/test-stubs/tab-visibility.js";
 
+const mockRun = (run: unknown) => mocks.current.mockResolvedValue({ run });
+
 const polls = () => mocks.status.mock.calls.length;
 
 async function startJob() {
@@ -39,7 +41,7 @@ describe("DeduplicationDialog polling the job", () => {
     mocks.status.mockReset();
     mocks.status.mockResolvedValue({ state: DeduplicationJobState.Running });
     mocks.current.mockReset();
-    mocks.current.mockResolvedValue(undefined);
+    mockRun(null);
     mocks.cancel.mockReset();
     mocks.cancel.mockResolvedValue({ cancelled: true });
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
@@ -103,14 +105,31 @@ describe("DeduplicationDialog polling the job", () => {
     }
   );
 
-  it("stops reading the status once the job is canceled from the dialog", async () => {
+  it("keeps following a canceled run until it ends canceled", async () => {
     await startJob();
 
     await page.getByRole("button", { name: "Cancel job" }).click();
-    await vi.advanceTimersByTimeAsync(60_000);
 
     expect(mocks.cancel).toHaveBeenCalledWith("job-1");
-    expect(polls()).toBe(0);
+    await expect
+      .element(page.getByText("Running deduplication..."))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Canceling..." }))
+      .toBeDisabled();
+    expect(
+      page.getByRole("button", { name: "Start deduplication" }).elements()
+    ).toHaveLength(0);
+
+    mocks.status.mockResolvedValue({ state: DeduplicationJobState.Cancelled });
+    await vi.advanceTimersByTimeAsync(2_000);
+    await expect.element(page.getByText("Job canceled")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Start deduplication" }))
+      .toBeVisible();
+    const after = polls();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(polls()).toBe(after);
   });
 
   it("does not read the finished job's status while a second job is still being started", async () => {
@@ -146,7 +165,7 @@ describe("DeduplicationDialog opening on the tenant's current run", () => {
   it.each([DeduplicationJobState.Pending, DeduplicationJobState.Running])(
     "shows the progress of a %s run and offers no Start",
     async (state) => {
-      mocks.current.mockResolvedValue({
+      mockRun({
         jobId: "job-9",
         state,
         progress: {
@@ -175,7 +194,7 @@ describe("DeduplicationDialog opening on the tenant's current run", () => {
   );
 
   it("cancels the run it found by its id", async () => {
-    mocks.current.mockResolvedValue({
+    mockRun({
       jobId: "job-9",
       state: DeduplicationJobState.Running,
     });
@@ -188,7 +207,7 @@ describe("DeduplicationDialog opening on the tenant's current run", () => {
   });
 
   it("follows the run it found until it ends", async () => {
-    mocks.current.mockResolvedValue({
+    mockRun({
       jobId: "job-9",
       state: DeduplicationJobState.Running,
     });
@@ -208,7 +227,7 @@ describe("DeduplicationDialog opening on the tenant's current run", () => {
   });
 
   it("offers Start when the tenant has had no run", async () => {
-    mocks.current.mockResolvedValue(undefined);
+    mockRun(null);
 
     render(DeduplicationDialog, { props: { open: true } });
 
@@ -226,7 +245,7 @@ describe("DeduplicationDialog opening on the tenant's current run", () => {
     DeduplicationJobState.Failed,
     DeduplicationJobState.Cancelled,
   ])("offers Start when the latest run is %s", async (state) => {
-    mocks.current.mockResolvedValue({ jobId: "job-9", state });
+    mockRun({ jobId: "job-9", state });
 
     render(DeduplicationDialog, { props: { open: true } });
 
@@ -239,8 +258,75 @@ describe("DeduplicationDialog opening on the tenant's current run", () => {
     );
   });
 
+  it("offers neither Start nor the intro until the first read of the current run settles", async () => {
+    mocks.current.mockReturnValue(new Promise(() => {}));
+
+    render(DeduplicationDialog, { props: { open: true } });
+
+    await expect.poll(() => mocks.current.mock.calls.length).toBe(1);
+    expect(
+      page.getByRole("button", { name: "Start deduplication" }).elements()
+    ).toHaveLength(0);
+    expect(
+      page.getByText(/scans all your glucose records/).elements()
+    ).toHaveLength(0);
+  });
+
+  it("makes no second read of the current run when the dialog that started a run is opened again", async () => {
+    mockRun(null);
+    mocks.start.mockResolvedValue({ jobId: "job-1" });
+    const screen = render(DeduplicationDialog, { props: { open: true } });
+    await page.getByRole("button", { name: "Start deduplication" }).click();
+    await expect
+      .element(page.getByText("Running deduplication..."))
+      .toBeVisible();
+    expect(mocks.current).toHaveBeenCalledTimes(1);
+
+    await page
+      .getByRole("button", { name: "Close", exact: true })
+      .first()
+      .click();
+    await screen.rerender({ open: true });
+
+    await expect
+      .element(page.getByText("Running deduplication..."))
+      .toBeVisible();
+    expect(mocks.current).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the run the dialog started when a slower read of the current run answers afterwards", async () => {
+    let answerFirst: (answer: unknown) => void = () => {};
+    mocks.current.mockReturnValueOnce(
+      new Promise((resolve) => (answerFirst = resolve))
+    );
+    mockRun(null);
+    mocks.start.mockResolvedValue({ jobId: "job-new" });
+    const screen = render(DeduplicationDialog, { props: { open: true } });
+    await expect.poll(() => mocks.current.mock.calls.length).toBe(1);
+    await page
+      .getByRole("button", { name: "Close", exact: true })
+      .first()
+      .click();
+    await screen.rerender({ open: true });
+    await page.getByRole("button", { name: "Start deduplication" }).click();
+    await expect
+      .element(page.getByText("Running deduplication..."))
+      .toBeVisible();
+
+    answerFirst({
+      run: { jobId: "job-old", state: DeduplicationJobState.Running },
+    });
+    await expect
+      .poll(() => mocks.status.mock.calls.length, { timeout: 5_000 })
+      .toBeGreaterThan(0);
+
+    expect(mocks.status.mock.calls.every(([id]) => id === "job-new")).toBe(
+      true
+    );
+  });
+
   it("reads the current run when the dialog opens, not before", async () => {
-    mocks.current.mockResolvedValue({
+    mockRun({
       jobId: "job-9",
       state: DeduplicationJobState.Running,
     });
@@ -255,7 +341,7 @@ describe("DeduplicationDialog opening on the tenant's current run", () => {
   });
 
   it("does not promise a notification", async () => {
-    mocks.current.mockResolvedValue({
+    mockRun({
       jobId: "job-9",
       state: DeduplicationJobState.Running,
     });

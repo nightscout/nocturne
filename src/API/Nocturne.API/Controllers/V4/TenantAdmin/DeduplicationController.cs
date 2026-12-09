@@ -65,18 +65,16 @@ public class DeduplicationController : ControllerBase
     }
 
     /// <inheritdoc cref="IDeduplicationAdmin.GetCurrentRunStatusAsync"/>
-    /// <returns>The status, or no content when the tenant has had no run.</returns>
     [HttpGet("status")]
     [RemoteQuery]
-    [ProducesResponseType(typeof(DeduplicationJobStatus), 200)]
-    [ProducesResponseType(204)]
+    [ProducesResponseType(typeof(CurrentDeduplicationRunResponse), 200)]
     [ProducesResponseType(500)]
-    public async Task<ActionResult<DeduplicationJobStatus>> GetCurrentJobStatus(
+    public async Task<ActionResult<CurrentDeduplicationRunResponse>> GetCurrentJobStatus(
         CancellationToken cancellationToken = default)
     {
         var status = await _deduplication.GetCurrentRunStatusAsync(cancellationToken);
 
-        return status == null ? NoContent() : Ok(status);
+        return Ok(new CurrentDeduplicationRunResponse { Run = status });
     }
 
     /// <inheritdoc cref="IDeduplicationAdmin.GetRunStatusAsync"/>
@@ -175,6 +173,15 @@ public class DeduplicationJobResponse
     public string Message { get; set; } = string.Empty;
     /// <summary>Gets or sets the relative URL to poll for job status.</summary>
     public string StatusUrl { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Response carrying the tenant's latest deduplication run, which a tenant that has never run one lacks.
+/// </summary>
+public class CurrentDeduplicationRunResponse
+{
+    /// <summary>Gets or sets the status of the latest run, or null when the tenant has had none.</summary>
+    public DeduplicationJobStatus? Run { get; set; }
 }
 
 /// <summary>
