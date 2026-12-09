@@ -159,7 +159,7 @@ public partial class StateSpanGroupHistoryIntegrationTests(ApiIntegrationTestFix
     }
 
     [Fact]
-    public async Task A_span_a_later_arrival_ends_gets_a_new_history_stamp_and_keeps_its_edit_time()
+    public async Task A_span_a_later_arrival_ends_moves_both_stamps()
     {
         var open = DateTime.UtcNow.AddMinutes(-90);
         var first = await WithTenantScopeAsync(sp => sp.GetRequiredService<IStateSpanRepository>().UpsertStateSpanAsync(
@@ -174,6 +174,30 @@ public partial class StateSpanGroupHistoryIntegrationTests(ApiIntegrationTestFix
         after.EndTimestamp.Should().NotBeNull("the later span ends it");
         after.SysUpdatedAt.Should().BeAfter(before.SysUpdatedAt, "ending a span is a change a history client has to be sent");
         after.UpdatedAt.Should().BeAfter(before.UpdatedAt, "ending a span is an edit");
+    }
+
+    [Fact]
+    public async Task Deleting_the_span_that_ended_a_span_whose_end_was_since_edited_moves_the_edited_spans_history_stamp()
+    {
+        var start = DateTime.UtcNow.AddMinutes(-90);
+        var first = await WithTenantScopeAsync(sp => sp.GetRequiredService<IStateSpanRepository>().UpsertStateSpanAsync(
+            new StateSpan { Category = StateSpanCategory.Override, State = "Custom", StartTimestamp = start, Source = "it" }));
+        var second = await WithTenantScopeAsync(sp => sp.GetRequiredService<IStateSpanRepository>().UpsertStateSpanAsync(
+            new StateSpan { Category = StateSpanCategory.Override, State = "Custom", StartTimestamp = start.AddMinutes(60), Source = "it" }));
+        var firstId = Guid.Parse(first.Id!);
+        var secondId = Guid.Parse(second.Id!);
+        var editedEnd = start.AddMinutes(30);
+        await InContextAsync(db => db.StateSpans.Where(s => s.Id == firstId)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.EndTimestamp, editedEnd)));
+        var before = await SpanAsync(firstId);
+        before.SupersededById.Should().Be(secondId, "the edit left the pointer to the span that ended it");
+        await Task.Delay(20);
+
+        await InContextAsync(db => db.AuditedSoftDeleteAsync(db.StateSpans.Where(s => s.Id == secondId), null, "test"));
+
+        var after = await SpanAsync(firstId);
+        after.SupersededById.Should().BeNull();
+        after.SysUpdatedAt.Should().BeAfter(before.SysUpdatedAt, "releasing a span is a change a history client has to be sent");
     }
 
     [GeneratedRegex("\"(\\d+)\"")]

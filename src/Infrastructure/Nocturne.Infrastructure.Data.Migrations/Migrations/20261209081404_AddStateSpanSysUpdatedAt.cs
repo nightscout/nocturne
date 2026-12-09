@@ -5,14 +5,16 @@
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     /// <summary>
-    /// Gives each state span the history stamps the other record tables have, so a v3 history page no longer
-    /// pages on <c>updated_at</c>, the edit time a person sees. A span keeps its place in history: both stamps
-    /// start as its <c>created_at</c> and <c>updated_at</c>.
+    /// Gives each state span the history stamps the other record tables have. v3 history pages on
+    /// <c>sys_updated_at</c>; <c>updated_at</c> stays the edit time a person sees. Both stamps start as the
+    /// span's <c>created_at</c> and <c>updated_at</c>, so a span keeps its place in history.
     /// </summary>
     /// <remarks>
-    /// The backfill walks each tenant by id a page at a time, committing each page. FORCE ROW LEVEL SECURITY
-    /// hides a tenant's rows until its tenant is set, and the setting is local to a transaction, so it is set
-    /// again after every <c>COMMIT</c>. The index is built before the old one is dropped.
+    /// A tenant's rows still to do are found once and written a page at a time by id, each page committed.
+    /// EF writes the history row only once <c>Up</c> finishes, so a process killed during the backfill or the
+    /// index build runs the whole migration again on the next boot. Every step is re-runnable for that: a
+    /// column is added only where it is missing, the backfill writes only rows still to do, and the index
+    /// build drops its own invalid remains first.
     /// </remarks>
     public partial class AddStateSpanSysUpdatedAt : Migration
     {
@@ -22,30 +24,24 @@ namespace Nocturne.Infrastructure.Data.Migrations
             DO $$
             DECLARE
                 t RECORD;
-                after_id uuid;
-                last_id uuid;
+                pending uuid[];
+                i int;
             BEGIN
                 FOR t IN SELECT id FROM tenants ORDER BY id LOOP
-                    after_id := '00000000-0000-0000-0000-000000000000';
-                    LOOP
+                    PERFORM set_config('app.current_tenant_id', t.id::text, true);
+                    SELECT array_agg(id ORDER BY id) INTO pending
+                    FROM state_spans
+                    WHERE tenant_id = t.id
+                      AND (sys_updated_at IS DISTINCT FROM updated_at OR sys_created_at IS DISTINCT FROM created_at);
+                    CONTINUE WHEN pending IS NULL;
+
+                    FOR i IN 1 .. array_length(pending, 1) BY {{PageSize}} LOOP
                         PERFORM set_config('app.current_tenant_id', t.id::text, true);
-
-                        last_id := NULL;
-                        SELECT id INTO last_id
-                        FROM (
-                            SELECT id FROM state_spans
-                            WHERE tenant_id = t.id AND id > after_id
-                            ORDER BY id
-                            LIMIT {{PageSize}}) page
-                        ORDER BY id DESC
-                        LIMIT 1;
-                        EXIT WHEN last_id IS NULL;
-
                         UPDATE state_spans
                         SET sys_created_at = created_at, sys_updated_at = updated_at
-                        WHERE tenant_id = t.id AND id > after_id AND id <= last_id;
-
-                        after_id := last_id;
+                        WHERE tenant_id = t.id
+                          AND id = ANY(pending[i : i + {{PageSize - 1}}])
+                          AND (sys_updated_at IS DISTINCT FROM updated_at OR sys_created_at IS DISTINCT FROM created_at);
                         COMMIT;
                     END LOOP;
                 END LOOP;
@@ -55,26 +51,17 @@ namespace Nocturne.Infrastructure.Data.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<DateTime>(
-                name: "sys_created_at",
-                table: "state_spans",
-                type: "timestamp with time zone",
-                nullable: false,
-                defaultValueSql: "CURRENT_TIMESTAMP");
-
-            migrationBuilder.AddColumn<DateTime>(
-                name: "sys_updated_at",
-                table: "state_spans",
-                type: "timestamp with time zone",
-                nullable: false,
-                defaultValueSql: "CURRENT_TIMESTAMP");
+            migrationBuilder.Sql(
+                "ALTER TABLE state_spans ADD COLUMN IF NOT EXISTS sys_created_at timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP;");
+            migrationBuilder.Sql(
+                "ALTER TABLE state_spans ADD COLUMN IF NOT EXISTS sys_updated_at timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP;");
 
             migrationBuilder.Sql(BackfillSql, suppressTransaction: true);
 
             ConcurrentIndexBuilder.Build(
                 migrationBuilder,
                 "ix_state_spans_tenant_category_sys_updated_at",
-                "ON state_spans (tenant_id, category, sys_updated_at, id) WHERE deleted_at IS NULL");
+                "ON state_spans (tenant_id, category, sys_updated_at, id)");
 
             ConcurrentIndexBuilder.Drop(migrationBuilder, "ix_state_spans_tenant_category_updated_at");
         }

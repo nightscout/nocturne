@@ -6110,8 +6110,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasFilter("deleted_at IS NULL AND NOT is_duplicate");
 
                     b.HasIndex("TenantId", "Category", "SysUpdatedAt", "Id")
-                        .HasDatabaseName("ix_state_spans_tenant_category_sys_updated_at")
-                        .HasFilter("deleted_at IS NULL");
+                        .HasDatabaseName("ix_state_spans_tenant_category_sys_updated_at");
 
                     b.HasIndex("TenantId", "Source", "Category", "StartTimestamp")
                         .IsDescending(false, false, false, true)

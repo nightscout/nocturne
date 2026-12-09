@@ -44,8 +44,7 @@ internal sealed class StateSpanEntityConfiguration : IEntityTypeConfiguration<St
         // categories, as the history index serves the V4 record tables.
         entity
             .HasIndex(s => new { s.TenantId, s.Category, s.SysUpdatedAt, s.Id })
-            .HasDatabaseName("ix_state_spans_tenant_category_sys_updated_at")
-            .HasFilter("deleted_at IS NULL");
+            .HasDatabaseName("ix_state_spans_tenant_category_sys_updated_at");
 
         entity
             .HasIndex(s => new { s.TenantId, s.SupersededById })

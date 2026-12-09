@@ -65,7 +65,7 @@ public class HistoryPagedIndexTests
             })
             && !index.IsUnique
             && (index.IsDescending == null || !index.IsDescending.Contains(true))
-            && index.GetFilter() == "deleted_at IS NULL");
+            && index.GetFilter() == null);
     }
 
     /// <summary>The tables the devicestatus anchor pages for v3 history.</summary>

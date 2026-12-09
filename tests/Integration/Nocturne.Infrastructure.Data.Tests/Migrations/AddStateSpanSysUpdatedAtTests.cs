@@ -9,17 +9,17 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// <summary>
 /// Runs <c>AddStateSpanSysUpdatedAt</c> on a real PostgreSQL as the migrator, which row level security binds,
 /// over two tenants and a tenant with more than a page of spans: each span's history stamps start as its
-/// created and updated times, the history index replaces the one on <c>updated_at</c>, and running the
-/// backfill again moves nothing.
+/// created and updated times, the history index replaces the one on <c>updated_at</c>, running the
+/// backfill again moves nothing, and a boot killed before the history row re-runs the whole migration.
 /// </summary>
 public class AddStateSpanSysUpdatedAtFixture : IAsyncLifetime
 {
     private const string PriorMigration = "20261208121911_AddInferenceHiddenToDeviceEvents";
-    private const string Migration = "20261209051619_AddStateSpanSysUpdatedAt";
+    private const string Migration = "20261209081404_AddStateSpanSysUpdatedAt";
 
-    internal static readonly Guid TenantA = Guid.Parse("a5297000-0000-7000-8000-000000000001");
-    internal static readonly Guid TenantB = Guid.Parse("b5297000-0000-7000-8000-000000000002");
-    internal static readonly Guid Bulk = Guid.Parse("c5297000-0000-7000-8000-000000000003");
+    internal static readonly Guid TenantA = Guid.Parse("a1000000-0000-7000-8000-000000000001");
+    internal static readonly Guid TenantB = Guid.Parse("b2000000-0000-7000-8000-000000000002");
+    internal static readonly Guid Bulk = Guid.Parse("c3000000-0000-7000-8000-000000000003");
 
     internal static readonly Guid InA = Row(1);
     internal static readonly Guid DeletedInA = Row(2);
@@ -37,6 +37,8 @@ public class AddStateSpanSysUpdatedAtFixture : IAsyncLifetime
     internal Dictionary<Guid, Stamps> AfterUp { get; private set; } = [];
     internal Dictionary<Guid, Stamps> AfterSecondRun { get; private set; } = [];
     internal long BulkBackfilled { get; private set; }
+    internal Dictionary<Guid, Stamps> AfterRestart { get; private set; } = [];
+    internal List<string> IndexesAfterRestart { get; private set; } = [];
     internal List<string> Indexes { get; private set; } = [];
     internal List<string> IndexesAfterDown { get; private set; } = [];
 
@@ -65,6 +67,11 @@ public class AddStateSpanSysUpdatedAtFixture : IAsyncLifetime
 
         await NpgsqlTestCommands.ExecuteAsync(_migrator, AddStateSpanSysUpdatedAt.BackfillSql);
         AfterSecondRun = await ReadAsync();
+
+        await NpgsqlTestCommands.ExecuteAsync(_migrator, $"DELETE FROM \"__EFMigrationsHistory\" WHERE \"MigrationId\" = '{Migration}'");
+        await MigrateToAsync(Migration);
+        AfterRestart = await ReadAsync();
+        IndexesAfterRestart = await IndexNamesAsync();
 
         await MigrateToAsync(PriorMigration);
         IndexesAfterDown = await IndexNamesAsync();
@@ -110,7 +117,7 @@ public class AddStateSpanSysUpdatedAtFixture : IAsyncLifetime
             r => r.GetString(0));
     }
 
-    private static Guid Row(int n) => Guid.Parse($"e5297000-0000-7000-8000-{n:D12}");
+    private static Guid Row(int n) => Guid.Parse($"e4000000-0000-7000-8000-{n:D12}");
 
     private async Task MigrateToAsync(string target)
     {
@@ -151,6 +158,13 @@ public class AddStateSpanSysUpdatedAtTests(AddStateSpanSysUpdatedAtFixture fixtu
     [Fact]
     public void Running_the_backfill_again_changes_nothing() =>
         fixture.AfterSecondRun.Should().BeEquivalentTo(fixture.AfterUp);
+
+    [Fact]
+    public void A_boot_killed_before_the_history_row_runs_the_whole_migration_again_to_the_same_state()
+    {
+        fixture.AfterRestart.Should().BeEquivalentTo(fixture.AfterUp);
+        fixture.IndexesAfterRestart.Should().Equal(fixture.Indexes);
+    }
 
     [Fact]
     public void Down_restores_the_index_on_the_edit_time() =>
