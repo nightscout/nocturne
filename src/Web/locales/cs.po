@@ -242,7 +242,6 @@ msgstr "Kriticky vysoká"
 #: src/lib/components/reports/sensor-integrity/format.svelte.ts
 #: src/lib/components/reports/sleep/single-night/OvernightLowsCard.svelte
 #: src/lib/components/schedule/ScheduleView.svelte
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
 #: src/lib/stores/alarm-state.svelte.ts
 #: src/lib/stores/alarm-state.svelte.ts
 #: src/lib/stores/alarm-state.svelte.ts
@@ -267,7 +266,6 @@ msgstr "Nízká"
 #: src/lib/components/reports/TIRStackedChart.svelte
 #: src/lib/components/reports/sensor-integrity/format.svelte.ts
 #: src/lib/components/schedule/ScheduleView.svelte
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
 #: src/lib/stores/alarm-state.svelte.ts
 #: src/lib/stores/alarm-state.svelte.ts
 #: src/lib/utils/glucose-reading-text.svelte.ts
@@ -555,11 +553,9 @@ msgstr "Ověřovací kód"
 #: src/lib/components/profile/ProfileSwitchDialog.svelte
 #: src/lib/components/reports/loop-analysis/ExerciseAdjustmentChoice.svelte
 #: src/lib/components/schedule/GlucoseScheduleEditor.svelte
-#: src/lib/components/settings/AlarmProfileDialog.svelte
 #: src/lib/components/settings/ApiTokenCreateDialog.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
-#: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/lib/components/settings/GlucoseSourceDefaultsDialog.svelte
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
@@ -778,7 +774,6 @@ msgstr "Upravit"
 #: src/lib/components/members/RolesSection.svelte
 #: src/lib/components/patient/PatientDeviceManager.svelte
 #: src/lib/components/patient/PatientInsulinManager.svelte
-#: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/lib/components/treatments/TreatmentsDataTable.svelte
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 #: src/routes/(authenticated)/clock/+page.svelte
@@ -1101,9 +1096,8 @@ msgstr "Pro standardní úrovně přístupu použijte předdefinované role. Roz
 #~ msgid "Full Admin Access"
 #~ msgstr "Plný přístup správce"
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Threshold"
-msgstr "Práh"
+#~ msgid "Threshold"
+#~ msgstr "Práh"
 
 #~ msgid "Rate of Change"
 #~ msgstr "Rychlost změny"
@@ -1244,33 +1238,26 @@ msgstr "{0} min"
 msgid "Default"
 msgstr "Výchozí"
 
-#: src/lib/components/settings/alarm-profile/DayOfWeekPicker.svelte
-msgid "Sun"
-msgstr "Ne"
+#~ msgid "Sun"
+#~ msgstr "Ne"
 
-#: src/lib/components/settings/alarm-profile/DayOfWeekPicker.svelte
-msgid "Mon"
-msgstr "Po"
+#~ msgid "Mon"
+#~ msgstr "Po"
 
-#: src/lib/components/settings/alarm-profile/DayOfWeekPicker.svelte
-msgid "Tue"
-msgstr "Út"
+#~ msgid "Tue"
+#~ msgstr "Út"
 
-#: src/lib/components/settings/alarm-profile/DayOfWeekPicker.svelte
-msgid "Wed"
-msgstr "St"
+#~ msgid "Wed"
+#~ msgstr "St"
 
-#: src/lib/components/settings/alarm-profile/DayOfWeekPicker.svelte
-msgid "Thu"
-msgstr "Čt"
+#~ msgid "Thu"
+#~ msgstr "Čt"
 
-#: src/lib/components/settings/alarm-profile/DayOfWeekPicker.svelte
-msgid "Fri"
-msgstr "Pá"
+#~ msgid "Fri"
+#~ msgstr "Pá"
 
-#: src/lib/components/settings/alarm-profile/DayOfWeekPicker.svelte
-msgid "Sat"
-msgstr "So"
+#~ msgid "Sat"
+#~ msgstr "So"
 
 #: src/lib/components/alerts/AlertRuleRow.svelte
 #: src/lib/components/entries/EntryEditDialog.svelte
@@ -1286,9 +1273,8 @@ msgstr "So"
 msgid "<0/> Delete"
 msgstr "<0/> Odstranit"
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Failed to upload sound"
-msgstr "Nepodařilo se nahrát zvuk"
+#~ msgid "Failed to upload sound"
+#~ msgstr "Nepodařilo se nahrát zvuk"
 
 #~ msgid "Built-in Sounds"
 #~ msgstr "Vestavěné zvuky"
@@ -1329,12 +1315,10 @@ msgstr "WhatsApp"
 #~ msgstr ""
 
 #: src/lib/components/entries/BolusSection.svelte
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
 msgid "Normal"
 msgstr "Normální"
 
 #: src/lib/components/alerts/severityLabel.svelte.ts
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 #: src/routes/(authenticated)/compatibility/+page.svelte
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
@@ -1666,7 +1650,6 @@ msgid "<0/> Verify"
 msgstr "<0/> Ověřit"
 
 #: src/lib/components/auth/PasskeyRegistrationForm.svelte
-#: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
@@ -1975,7 +1958,6 @@ msgstr "Název hodin"
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 #: src/lib/components/clock-builder/ClockPreviewDialog.svelte
-#: src/lib/components/settings/CustomSoundUpload.svelte
 msgid "Preview"
 msgstr "Náhled"
 
@@ -2062,12 +2044,10 @@ msgstr "Minuty dopředu"
 #. 0: minutes
 #. 0: minutes
 #. 0: element.minutesAhead || 30
-#. 0: minutes
 #. 0: m
 #: src/lib/components/alerts/AlertBanner.svelte
 #: src/lib/components/alerts/CriticalAlertTakeover.svelte
 #: src/lib/components/clock-builder/ElementInspector.svelte
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
 #: src/lib/utils/duration.svelte.ts
 msgid "{0}m"
 msgstr "{0} min"
@@ -2079,7 +2059,6 @@ msgstr "{0} min"
 #. 0: minutes
 #. 0: minutesBefore ?? "–"
 #. 0: Math.round(value)
-#. 0: min
 #. 0: n
 #. 0: therapy.delay ?? "-"
 #: src/lib/components/alerts/AdvancedSection.svelte
@@ -2089,7 +2068,6 @@ msgstr "{0} min"
 #: src/lib/components/reports/loop-analysis/EventCohortBuilder.svelte
 #: src/lib/components/reports/loop-analysis/EventCohortBuilder.svelte
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
 #: src/lib/components/wrapped/slides/names.svelte.ts
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "{0} min"
@@ -2554,7 +2532,6 @@ msgstr "<0/> Synchronizace byla úspěšně zahájena <1/>"
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 #: src/lib/components/connectors/ManualSyncDialog.svelte
 #: src/lib/utils/sync-messages.svelte.ts
-#: src/routes/(authenticated)/settings/connectors/+page.svelte
 msgid "Sync failed"
 msgstr "Synchronizace selhala"
 
@@ -2934,14 +2911,11 @@ msgstr "Vaše skutečná zdravotní data (pokud nějaká máte) nebudou ovlivně
 #~ msgid "<0/> Manual Sync Results"
 #~ msgstr "<0/> Výsledky ruční synchronizace"
 
-#: src/lib/components/connectors/ManualSyncDialog.svelte
-msgid "Connector"
-msgstr "Konektor"
+#~ msgid "Connector"
+#~ msgstr "Konektor"
 
-#. 0: syncProgress?.connectorName ?? "Connector"
-#: src/lib/components/connectors/ManualSyncDialog.svelte
-msgid "{0} is syncing..."
-msgstr "{0} se synchronizuje..."
+#~ msgid "{0} is syncing..."
+#~ msgstr "{0} se synchronizuje..."
 
 #~ msgid "Sync completed successfully"
 #~ msgstr ""
@@ -4432,7 +4406,6 @@ msgid "Notifications"
 msgstr "Oznámení"
 
 #: src/lib/components/layout/SidebarNotifications.svelte
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
 msgid "Manage"
 msgstr "Spravovat"
 
@@ -6073,7 +6046,6 @@ msgstr "Medián–75. percentil"
 #: ../portal/src/lib/components/docs/alert-simulator/AlertSimulator.svelte
 #: src/lib/components/clock-builder/DisplaySettings.svelte
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
 #: src/lib/components/treatments/edit-dialog/BGCheckFormFields.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "mg/dL"
@@ -6160,26 +6132,20 @@ msgstr "Vysoká ({0})"
 msgid "No schedule entries configured."
 msgstr "Nejsou nastaveny žádné položky plánu."
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Stop"
-msgstr "Zastavit"
+#~ msgid "Stop"
+#~ msgstr "Zastavit"
 
 #~ msgid "Play Preview"
 #~ msgstr ""
 
-#. 0: profile.audio.startVolume; 1: profile.audio.maxVolume; 2: profile .audio.ascendDurationSeconds
-#: src/lib/components/settings/AlarmPreview.svelte
-msgid "{0}% → {1}% over {2}s"
-msgstr "{0} % → {1} % za {2} s"
+#~ msgid "{0}% → {1}% over {2}s"
+#~ msgstr "{0} % → {1} % za {2} s"
 
-#. 0: profile.audio.maxVolume
-#: src/lib/components/settings/AlarmPreview.svelte
-msgid "Volume: {0}%"
-msgstr "Hlasitost: {0} %"
+#~ msgid "Volume: {0}%"
+#~ msgstr "Hlasitost: {0} %"
 
-#: src/lib/components/settings/AlarmPreview.svelte
-msgid "Sound disabled for this alarm"
-msgstr "Zvuk je pro tento alarm vypnutý"
+#~ msgid "Sound disabled for this alarm"
+#~ msgstr "Zvuk je pro tento alarm vypnutý"
 
 #~ msgid "Edit Alarm"
 #~ msgstr "Upravit alarm"
@@ -6187,25 +6153,20 @@ msgstr "Zvuk je pro tento alarm vypnutý"
 #~ msgid "New Alarm"
 #~ msgstr "Nový alarm"
 
-#: src/lib/components/settings/AlarmProfileDialog.svelte
-msgid "<0/> General"
-msgstr "<0/> Obecné"
+#~ msgid "<0/> General"
+#~ msgstr "<0/> Obecné"
 
-#: src/lib/components/settings/AlarmProfileDialog.svelte
-msgid "<0/> Audio"
-msgstr "<0/> Zvuk"
+#~ msgid "<0/> Audio"
+#~ msgstr "<0/> Zvuk"
 
-#: src/lib/components/settings/AlarmProfileDialog.svelte
-msgid "<0/> Visual"
-msgstr "<0/> Vizuální"
+#~ msgid "<0/> Visual"
+#~ msgstr "<0/> Vizuální"
 
-#: src/lib/components/settings/AlarmProfileDialog.svelte
-msgid "<0/> Snooze"
-msgstr "<0/> Odložení"
+#~ msgid "<0/> Snooze"
+#~ msgstr "<0/> Odložení"
 
-#: src/lib/components/settings/AlarmProfileDialog.svelte
-msgid "<0/> Schedule"
-msgstr "<0/> Plán"
+#~ msgid "<0/> Schedule"
+#~ msgstr "<0/> Plán"
 
 #~ msgid "Alarm Enabled"
 #~ msgstr "Alarm zapnutý"
@@ -6328,7 +6289,6 @@ msgstr "Oprávnění je zablokováno v nastavení prohlížeče"
 #~ msgstr "Kliknutím povolíte oznámení"
 
 #: src/lib/components/settings/BrowserCapabilities.svelte
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
 msgid "Vibration"
 msgstr "Vibrace"
 
@@ -6457,18 +6417,14 @@ msgstr "Proměnná prostředí: <0/>"
 msgid "You have unsaved changes"
 msgstr "Máte neuložené změny"
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Failed to load custom sounds"
-msgstr "Nepodařilo se načíst vlastní zvuky"
+#~ msgid "Failed to load custom sounds"
+#~ msgstr "Nepodařilo se načíst vlastní zvuky"
 
-#. 0: sound.name
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Delete \"{0}\"? This cannot be undone."
-msgstr "Odstranit „{0}“? Tuto akci nelze vrátit zpět."
+#~ msgid "Delete \"{0}\"? This cannot be undone."
+#~ msgstr "Odstranit „{0}“? Tuto akci nelze vrátit zpět."
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Failed to delete sound"
-msgstr "Zvuk se nepodařilo odstranit"
+#~ msgid "Failed to delete sound"
+#~ msgstr "Zvuk se nepodařilo odstranit"
 
 #~ msgid "Upload your own alarm sounds (MP3, WAV, OGG, up to 5MB)"
 #~ msgstr "Nahrajte vlastní zvuky alarmu (MP3, WAV, OGG, až 5 MB)"
@@ -6476,9 +6432,8 @@ msgstr "Zvuk se nepodařilo odstranit"
 #~ msgid "<0/> Upload Sound"
 #~ msgstr "<0/> Nahrát zvuk"
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Upload an audio file to use as a custom alarm sound."
-msgstr "Nahrajte zvukový soubor, který se použije jako vlastní zvuk alarmu."
+#~ msgid "Upload an audio file to use as a custom alarm sound."
+#~ msgstr "Nahrajte zvukový soubor, který se použije jako vlastní zvuk alarmu."
 
 #~ msgid "Audio File"
 #~ msgstr "Zvukový soubor"
@@ -6489,26 +6444,21 @@ msgstr "Nahrajte zvukový soubor, který se použije jako vlastní zvuk alarmu."
 #~ msgid "My Custom Alarm"
 #~ msgstr "Můj vlastní alarm"
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Optional: Give your sound a friendly name"
-msgstr "Volitelné: Zadejte zvuku srozumitelný název"
+#~ msgid "Optional: Give your sound a friendly name"
+#~ msgstr "Volitelné: Zadejte zvuku srozumitelný název"
 
 #: src/lib/components/connectors/OuraImportCard.svelte
-#: src/lib/components/settings/CustomSoundUpload.svelte
 msgid "<0/> Uploading..."
 msgstr "<0/> Nahrávání..."
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "<0/> Upload"
-msgstr "<0/> Nahrát"
+#~ msgid "<0/> Upload"
+#~ msgstr "<0/> Nahrát"
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "<0/> Loading custom sounds..."
-msgstr "<0/> Načítání vlastních zvuků..."
+#~ msgid "<0/> Loading custom sounds..."
+#~ msgstr "<0/> Načítání vlastních zvuků..."
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "No custom sounds uploaded yet"
-msgstr "Zatím nebyly nahrány žádné vlastní zvuky"
+#~ msgid "No custom sounds uploaded yet"
+#~ msgstr "Zatím nebyly nahrány žádné vlastní zvuky"
 
 #~ msgid "Click \"Upload Sound\" to add your own"
 #~ msgstr "Kliknutím na „Nahrát zvuk“ přidáte vlastní"
@@ -7032,7 +6982,6 @@ msgstr "Typ konektoru"
 #~ msgid "<0/> Preview Issue"
 #~ msgstr "<0/> Náhled požadavku"
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
 #: src/lib/components/treatments/TreatmentPortionsForm.svelte
 #: src/lib/components/ui/sheet/SheetHarness.test.svelte
@@ -7199,7 +7148,6 @@ msgstr "Připomínka"
 msgid "Consumable"
 msgstr "Spotřební materiál"
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
 #: src/lib/components/trackers/TrackerEditorDialog.svelte
 msgid "Optional description"
 msgstr "Volitelný popis"
@@ -8169,7 +8117,6 @@ msgstr "Přidat potravinu"
 
 #: src/lib/components/food/FoodFields.svelte
 #: src/lib/components/members/GuestLinksSection.svelte
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
 #: src/routes/(authenticated)/reports/glucose-distribution/+page.svelte
 msgid "Hide"
 msgstr "Skrýt"
@@ -9683,9 +9630,8 @@ msgstr "Žádná nedávná jídla"
 #~ msgid "Time-Based Schedule"
 #~ msgstr "Časový plán"
 
-#: src/lib/components/settings/alarm-profile/AlarmScheduleTab.svelte
-msgid "Only activate alarm during specific times"
-msgstr "Aktivovat alarm pouze v určitých časech"
+#~ msgid "Only activate alarm during specific times"
+#~ msgstr "Aktivovat alarm pouze v určitých časech"
 
 #~ msgid "Active Days"
 #~ msgstr "Aktivní dny"
@@ -9700,41 +9646,33 @@ msgstr "Aktivovat alarm pouze v určitých časech"
 #~ msgstr "+ Přidat rozmezí"
 
 #: ../portal/src/lib/components/docs/alert-simulator/ConditionEditor.svelte
-#: src/lib/components/settings/alarm-profile/AlarmScheduleTab.svelte
 #: src/routes/(authenticated)/reports/site-change-impact/+page.svelte
 msgid "to"
 msgstr "až"
 
-#: src/lib/components/settings/alarm-profile/AlarmScheduleTab.svelte
-msgid "This alarm is always active"
-msgstr "Tento alarm je vždy aktivní"
+#~ msgid "This alarm is always active"
+#~ msgstr "Tento alarm je vždy aktivní"
 
-#: src/lib/components/settings/alarm-profile/AlarmScheduleTab.svelte
-msgid "Enable scheduling to restrict when this alarm can trigger"
-msgstr "Zapněte plánování a omezte dobu, kdy se alarm může spustit"
+#~ msgid "Enable scheduling to restrict when this alarm can trigger"
+#~ msgstr "Zapněte plánování a omezte dobu, kdy se alarm může spustit"
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Select sound"
-msgstr "Vyberte zvuk"
+#~ msgid "Select sound"
+#~ msgstr "Vyberte zvuk"
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Short"
-msgstr "Krátký"
+#~ msgid "Short"
+#~ msgstr "Krátký"
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Long"
-msgstr "Dlouhý"
+#~ msgid "Long"
+#~ msgstr "Dlouhý"
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Continuous"
-msgstr "Nepřetržitý"
+#~ msgid "Continuous"
+#~ msgstr "Nepřetržitý"
 
 #~ msgid "Sound Enabled"
 #~ msgstr "Zvuk povolen"
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Play audio when alarm triggers"
-msgstr "Přehrát zvuk při spuštění alarmu"
+#~ msgid "Play audio when alarm triggers"
+#~ msgstr "Přehrát zvuk při spuštění alarmu"
 
 #~ msgid "Alarm Sound"
 #~ msgstr "Zvuk alarmu"
@@ -9745,14 +9683,11 @@ msgstr "Přehrát zvuk při spuštění alarmu"
 #~ msgid "Test Alarm"
 #~ msgstr "Otestovat alarm"
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Preview sound and visual effects"
-msgstr "Náhled zvuku a vizuálních efektů"
+#~ msgid "Preview sound and visual effects"
+#~ msgstr "Náhled zvuku a vizuálních efektů"
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Start quiet and gradually get louder"
-msgstr "Začít potichu a postupně zesilovat"
+#~ msgid "Start quiet and gradually get louder"
+#~ msgstr "Začít potichu a postupně zesilovat"
 
 #~ msgid "Start Volume"
 #~ msgstr "Počáteční hlasitost"
@@ -9763,17 +9698,14 @@ msgstr "Začít potichu a postupně zesilovat"
 #~ msgid "Ramp Duration"
 #~ msgstr "Doba zesilování"
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "sec"
-msgstr "s"
+#~ msgid "sec"
+#~ msgstr "s"
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Volume"
-msgstr "Hlasitost"
+#~ msgid "Volume"
+#~ msgstr "Hlasitost"
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Vibrate device when alarm triggers"
-msgstr "Vibrovat při spuštění alarmu"
+#~ msgid "Vibrate device when alarm triggers"
+#~ msgstr "Vibrovat při spuštění alarmu"
 
 #~ msgid "Vibration Pattern"
 #~ msgstr "Vzor vibrací"
@@ -9793,20 +9725,17 @@ msgstr "Vibrovat při spuštění alarmu"
 #~ msgid "Alarm Type"
 #~ msgstr "Typ alarmu"
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Administer carbs ONLY if they are conscious and able to swallow by themselves."
-msgstr "Podejte sacharidy POUZE v případě, že je osoba při vědomí a dokáže sama polykat."
+#~ msgid "Administer carbs ONLY if they are conscious and able to swallow by themselves."
+#~ msgstr "Podejte sacharidy POUZE v případě, že je osoba při vědomí a dokáže sama polykat."
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Priority"
-msgstr "Priorita"
+#~ msgid "Priority"
+#~ msgstr "Priorita"
 
 #~ msgid "Threshold Settings"
 #~ msgstr "Nastavení prahových hodnot"
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Minutes without data"
-msgstr "Minuty bez dat"
+#~ msgid "Minutes without data"
+#~ msgstr "Minuty bez dat"
 
 #~ msgid "Upper Threshold"
 #~ msgstr "Horní prahová hodnota"
@@ -9814,48 +9743,38 @@ msgstr "Minuty bez dat"
 #~ msgid "Lead Time"
 #~ msgstr "Časový předstih"
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "minutes"
-msgstr "min"
+#~ msgid "minutes"
+#~ msgstr "min"
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "How far ahead to predict (5-60 min). Alarm triggers if glucose is forecast to drop below threshold within this time."
-msgstr "Jak daleko dopředu předpovídat (5–60 min). Alarm se spustí, pokud se předpokládá pokles glykémie pod prahovou hodnotu během této doby."
+#~ msgid "How far ahead to predict (5-60 min). Alarm triggers if glucose is forecast to drop below threshold within this time."
+#~ msgstr "Jak daleko dopředu předpovídat (5–60 min). Alarm se spustí, pokud se předpokládá pokles glykémie pod prahovou hodnotu během této doby."
 
 #~ msgid "Delayed Raise (Persistence)"
 #~ msgstr "Zpožděné spuštění (trvání podmínky)"
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Only trigger alarm if condition persists for this long"
-msgstr "Spustit alarm pouze tehdy, pokud podmínka trvá alespoň takto dlouho"
+#~ msgid "Only trigger alarm if condition persists for this long"
+#~ msgstr "Spustit alarm pouze tehdy, pokud podmínka trvá alespoň takto dlouho"
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "minutes (0 = immediate)"
-msgstr "minuty (0 = okamžitě)"
+#~ msgid "minutes (0 = immediate)"
+#~ msgstr "minuty (0 = okamžitě)"
 
 #~ msgid "Override Quiet Hours"
 #~ msgstr "Ignorovat dobu klidu"
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "This alarm will sound even during quiet hours"
-msgstr "Tento alarm zazní i během doby klidu"
+#~ msgid "This alarm will sound even during quiet hours"
+#~ msgstr "Tento alarm zazní i během doby klidu"
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Flash the screen to get attention"
-msgstr "Blikáním obrazovky upoutat pozornost"
+#~ msgid "Flash the screen to get attention"
+#~ msgstr "Blikáním obrazovky upoutat pozornost"
 
 #~ msgid "Flash Interval"
 #~ msgstr "Interval blikání"
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "ms"
-msgstr "ms"
+#~ msgid "ms"
+#~ msgstr "ms"
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Show notification banner until acknowledged"
-msgstr "Zobrazovat oznamovací banner až do potvrzení"
+#~ msgid "Show notification banner until acknowledged"
+#~ msgstr "Zobrazovat oznamovací banner až do potvrzení"
 
 #~ msgid "Turn on the screen when alarm triggers"
 #~ msgstr "Při spuštění alarmu zapnout obrazovku"
@@ -9863,24 +9782,20 @@ msgstr "Zobrazovat oznamovací banner až do potvrzení"
 #~ msgid "Show Emergency Contacts"
 #~ msgstr "Zobrazit nouzové kontakty"
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Display \"In Case of Emergency, Contact:\" info during alarm"
-msgstr "Během alarmu zobrazit informace „V případě nouze kontaktujte:“"
+#~ msgid "Display \"In Case of Emergency, Contact:\" info during alarm"
+#~ msgstr "Během alarmu zobrazit informace „V případě nouze kontaktujte:“"
 
 #~ msgid "Specific Instructions"
 #~ msgstr "Specifické pokyny"
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Instructions to display to your emergency contacts."
-msgstr "Pokyny, které se zobrazí vašim nouzovým kontaktům."
+#~ msgid "Instructions to display to your emergency contacts."
+#~ msgstr "Pokyny, které se zobrazí vašim nouzovým kontaktům."
 
-#: src/lib/components/settings/alarm-profile/CapabilityBadge.svelte
-msgid "Not on this device"
-msgstr "Na tomto zařízení není k dispozici"
+#~ msgid "Not on this device"
+#~ msgstr "Na tomto zařízení není k dispozici"
 
-#: src/lib/components/settings/alarm-profile/CapabilityBadge.svelte
-msgid "Blocked on this device"
-msgstr "Na tomto zařízení je blokováno"
+#~ msgid "Blocked on this device"
+#~ msgstr "Na tomto zařízení je blokováno"
 
 #~ msgid "{0} items"
 #~ msgstr "{0} položek"
@@ -9897,9 +9812,8 @@ msgstr "Na tomto zařízení je blokováno"
 #~ msgid "Quick Snooze Options"
 #~ msgstr "Možnosti rychlého odložení"
 
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "+ Add"
-msgstr "+ Přidat"
+#~ msgid "+ Add"
+#~ msgstr "+ Přidat"
 
 #~ msgid "Re-raise if Unacknowledged"
 #~ msgstr "Znovu spustit bez potvrzení"
@@ -12227,9 +12141,8 @@ msgstr "Neznámá chyba"
 #~ msgid "Failed to trigger manual sync"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/settings/connectors/+page.svelte
-msgid "Sync started"
-msgstr "Synchronizace spuštěna"
+#~ msgid "Sync started"
+#~ msgstr "Synchronizace spuštěna"
 
 #~ msgid "Connectors & Apps - Settings - Nocturne"
 #~ msgstr "Konektory a aplikace – Nastavení – Nocturne"
@@ -15908,9 +15821,8 @@ msgstr "Znovu připojit"
 #~ msgid "This will permanently delete all entries, treatments, and device status records from this data source."
 #~ msgstr "Tímto budou trvale odstraněny všechny záznamy, údaje o léčbě a stavy zařízení z tohoto zdroje dat."
 
-#: src/lib/components/connectors/ManualSyncDialog.svelte
-msgid "Re-sync data from all enabled connectors for the configured lookback period"
-msgstr "Znovu synchronizovat data ze všech aktivních konektorů za nastavené období"
+#~ msgid "Re-sync data from all enabled connectors for the configured lookback period"
+#~ msgstr "Znovu synchronizovat data ze všech aktivních konektorů za nastavené období"
 
 #~ msgid "You can close this dialog — the job will continue in the background and you'll be notified when it's done."
 #~ msgstr "Tento dialog můžete zavřít – úloha bude pokračovat na serveru a po dokončení obdržíte oznámení."
@@ -16479,14 +16391,11 @@ msgstr "Toto je relace, kterou právě používáte. Jejím odhlášením budete
 #~ msgid "Sign out {0}? It will need to log in again."
 #~ msgstr "Odhlásit {0}? Zařízení se bude muset znovu přihlásit."
 
-#. 0: 10 * pixelRatio
-#: src/lib/components/settings/AlarmWaveform.svelte
-msgid "{0}px system-ui, sans-serif"
-msgstr "{0}px system-ui, sans-serif"
+#~ msgid "{0}px system-ui, sans-serif"
+#~ msgstr "{0}px system-ui, sans-serif"
 
-#: src/lib/components/settings/AlarmProfileDialog.svelte
-msgid "Configure all aspects of this alarm including sounds, visuals, and smart behaviors."
-msgstr "Nastavte všechny vlastnosti alarmu včetně zvuku, vizuálních efektů a chytrého chování."
+#~ msgid "Configure all aspects of this alarm including sounds, visuals, and smart behaviors."
+#~ msgstr "Nastavte všechny vlastnosti alarmu včetně zvuku, vizuálních efektů a chytrého chování."
 
 #~ msgid "Click each capability to test it. These determine what alarm features are available in your browser."
 #~ msgstr "Kliknutím jednotlivé funkce otestujte. Podle výsledku se určí, které možnosti alarmu jsou v prohlížeči dostupné."
@@ -22055,9 +21964,8 @@ msgstr "Navrhování…"
 msgid "Propose"
 msgstr "Navrhnout"
 
-#: src/lib/components/settings/AlarmPreview.svelte
-msgid "<0/> Stop"
-msgstr "<0/> Zastavit"
+#~ msgid "<0/> Stop"
+#~ msgstr "<0/> Zastavit"
 
 #~ msgid "<0/> Play Preview"
 #~ msgstr "<0/> Přehrát náhled"
@@ -22107,10 +22015,8 @@ msgstr "Odstranit snímek obrazovky {0}"
 msgid "Delete clock face"
 msgstr "Odstranit ciferník"
 
-#. 0: minutes
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "Remove {0} minute snooze"
-msgstr "Odstranit odložení na {0} min"
+#~ msgid "Remove {0} minute snooze"
+#~ msgstr "Odstranit odložení na {0} min"
 
 #: src/lib/components/ui/dropdown-menu/nested-in-popover.test.svelte
 msgid "30 minutes"
@@ -25770,28 +25676,20 @@ msgstr "Platí, dokud ho nenahradí jiné přepnutí nebo dokud ho neukončíte.
 msgid "<0/> Record switch"
 msgstr "<0/> Zaznamenat přepnutí"
 
-#. 0: FORMATS
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Choose one of these formats: {0}"
-msgstr "Vyberte jeden z těchto formátů: {0}"
+#~ msgid "Choose one of these formats: {0}"
+#~ msgstr "Vyberte jeden z těchto formátů: {0}"
 
-#. 0: MAX_CUSTOM_SOUND_SIZE_MB
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "The file is larger than {0} MB"
-msgstr "Soubor je větší než {0} MB"
+#~ msgid "The file is larger than {0} MB"
+#~ msgstr "Soubor je větší než {0} MB"
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "This file could not be played. Check that it is a valid audio file."
-msgstr "Soubor se nepodařilo přehrát. Zkontrolujte, zda jde o platný zvukový soubor."
+#~ msgid "This file could not be played. Check that it is a valid audio file."
+#~ msgstr "Soubor se nepodařilo přehrát. Zkontrolujte, zda jde o platný zvukový soubor."
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "The audio file took too long to load"
-msgstr "Načítání zvukového souboru trvalo příliš dlouho"
+#~ msgid "The audio file took too long to load"
+#~ msgstr "Načítání zvukového souboru trvalo příliš dlouho"
 
-#. 0: FORMATS; 1: MAX_CUSTOM_SOUND_SIZE_MB
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Upload your own alarm sounds ({0}, up to {1} MB)"
-msgstr "Nahrát vlastní zvuky alarmu ({0}, maximálně {1} MB)"
+#~ msgid "Upload your own alarm sounds ({0}, up to {1} MB)"
+#~ msgstr "Nahrát vlastní zvuky alarmu ({0}, maximálně {1} MB)"
 
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "Make default"
@@ -29354,7 +29252,6 @@ msgid "{0}Your refresh token is stored. Syncing uses it automatically."
 msgstr "{0}Obnovovací token je uložen. Synchronizace jej použije automaticky."
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-#: src/routes/(authenticated)/settings/connectors/+page.svelte
 msgid "We could not start the sync. Try again."
 msgstr "Synchronizaci se nepodařilo spustit. Zkuste to znovu."
 
@@ -29369,9 +29266,8 @@ msgstr "Odstranění duplicit bylo zrušeno"
 #~ msgid "Job Canceled"
 #~ msgstr ""
 
-#: src/lib/components/connectors/DeduplicationDialog.svelte
-msgid "You can close this dialog. The job will continue in the background, and you will get a notification when it is done."
-msgstr "Tento dialog můžete zavřít. Úloha bude pokračovat na pozadí a po dokončení dostanete upozornění."
+#~ msgid "You can close this dialog. The job will continue in the background, and you will get a notification when it is done."
+#~ msgstr "Tento dialog můžete zavřít. Úloha bude pokračovat na pozadí a po dokončení dostanete upozornění."
 
 #: src/lib/components/connectors/DeduplicationDialog.svelte
 msgid "Original data is preserved. Only links are created"
@@ -33989,25 +33885,20 @@ msgstr "Relaci se nepodařilo odhlásit. Zkuste to znovu."
 msgid "Failed to sign out other sessions. Try again."
 msgstr "Ostatní relace se nepodařilo odhlásit. Zkuste to znovu."
 
-#: src/lib/components/settings/AlarmPreview.svelte
-msgid "<0/> Play preview"
-msgstr "<0/> Přehrát ukázku"
+#~ msgid "<0/> Play preview"
+#~ msgstr "<0/> Přehrát ukázku"
 
-#: src/lib/components/settings/AlarmProfileDialog.svelte
-msgid "Edit alarm"
-msgstr "Upravit alarm"
+#~ msgid "Edit alarm"
+#~ msgstr "Upravit alarm"
 
-#: src/lib/components/settings/AlarmProfileDialog.svelte
-msgid "New alarm"
-msgstr "Nový alarm"
+#~ msgid "New alarm"
+#~ msgstr "Nový alarm"
 
-#: src/lib/components/settings/AlarmProfileDialog.svelte
-msgid "Alarm enabled"
-msgstr "Alarm je zapnutý"
+#~ msgid "Alarm enabled"
+#~ msgstr "Alarm je zapnutý"
 
-#: src/lib/components/settings/AlarmProfileDialog.svelte
-msgid "Save alarm"
-msgstr "Uložit alarm"
+#~ msgid "Save alarm"
+#~ msgstr "Uložit alarm"
 
 #: src/lib/components/settings/BrowserCapabilities.svelte
 msgid "Nocturne test"
@@ -34022,7 +33913,6 @@ msgid "Select to test audio"
 msgstr "Výběrem otestujete zvuk"
 
 #: src/lib/components/settings/BrowserCapabilities.svelte
-#: src/lib/components/settings/alarm-profile/CapabilityBadge.svelte
 msgid "Needs permission"
 msgstr "Vyžaduje oprávnění"
 
@@ -34079,30 +33969,23 @@ msgstr "Přístup se nepodařilo odebrat. Zkuste to znovu."
 msgid "From env"
 msgstr "Z prostředí"
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Custom sounds"
-msgstr "Vlastní zvuky"
+#~ msgid "Custom sounds"
+#~ msgstr "Vlastní zvuky"
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "<0/> Upload sound"
-msgstr "<0/> Nahrát zvuk"
+#~ msgid "<0/> Upload sound"
+#~ msgstr "<0/> Nahrát zvuk"
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Upload custom sound"
-msgstr "Nahrát vlastní zvuk"
+#~ msgid "Upload custom sound"
+#~ msgstr "Nahrát vlastní zvuk"
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Audio file"
-msgstr "Zvukový soubor"
+#~ msgid "Audio file"
+#~ msgstr "Zvukový soubor"
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "My custom alarm"
-msgstr "Můj vlastní alarm"
+#~ msgid "My custom alarm"
+#~ msgstr "Můj vlastní alarm"
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Select \"Upload sound\" to add your own"
-msgstr "Chcete-li přidat vlastní zvuk, vyberte možnost \"Nahrát zvuk\""
+#~ msgid "Select \"Upload sound\" to add your own"
+#~ msgstr "Chcete-li přidat vlastní zvuk, vyberte možnost \"Nahrát zvuk\""
 
 #: src/lib/components/settings/DataMaintenanceCard.svelte
 msgid "<0/> Data maintenance"
@@ -35934,111 +35817,83 @@ msgstr "Jméno kontaktu"
 msgid "Close emergency view"
 msgstr "Zavřít nouzové zobrazení"
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Sound enabled"
-msgstr "Zvuk je zapnutý"
+#~ msgid "Sound enabled"
+#~ msgstr "Zvuk je zapnutý"
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Alarm sound"
-msgstr "Zvuk alarmu"
+#~ msgid "Alarm sound"
+#~ msgstr "Zvuk alarmu"
 
-#. 0: showCustomSoundUpload ? "Hide" \\: "Manage"
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "<0/> {0} custom sounds"
-msgstr "<0/> Vlastní zvuky: {0}"
+#~ msgid "<0/> {0} custom sounds"
+#~ msgstr "<0/> Vlastní zvuky: {0}"
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Built-in sounds"
-msgstr "Vestavěné zvuky"
+#~ msgid "Built-in sounds"
+#~ msgstr "Vestavěné zvuky"
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Test alarm"
-msgstr "Otestovat alarm"
+#~ msgid "Test alarm"
+#~ msgstr "Otestovat alarm"
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Ascending volume"
-msgstr "Postupně zvyšovat hlasitost"
+#~ msgid "Ascending volume"
+#~ msgstr "Postupně zvyšovat hlasitost"
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Start volume"
-msgstr "Počáteční hlasitost"
+#~ msgid "Start volume"
+#~ msgstr "Počáteční hlasitost"
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Max volume"
-msgstr "Maximální hlasitost"
+#~ msgid "Max volume"
+#~ msgstr "Maximální hlasitost"
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Ramp duration"
-msgstr "Doba postupného zesilování"
+#~ msgid "Ramp duration"
+#~ msgstr "Doba postupného zesilování"
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Vibration pattern"
-msgstr "Vibrační vzorec"
+#~ msgid "Vibration pattern"
+#~ msgstr "Vibrační vzorec"
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Alarm name"
-msgstr "Název alarmu"
+#~ msgid "Alarm name"
+#~ msgstr "Název alarmu"
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Alarm type"
-msgstr "Typ alarmu"
+#~ msgid "Alarm type"
+#~ msgstr "Typ alarmu"
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Upper threshold"
-msgstr "Horní práh"
+#~ msgid "Upper threshold"
+#~ msgstr "Horní práh"
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Lead time"
-msgstr "Předstih"
+#~ msgid "Lead time"
+#~ msgstr "Předstih"
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Delayed raise (persistence)"
-msgstr "Zpožděné zvýšení (setrvalost)"
+#~ msgid "Delayed raise (persistence)"
+#~ msgstr "Zpožděné zvýšení (setrvalost)"
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Threshold settings"
-msgstr "Nastavení prahů"
+#~ msgid "Threshold settings"
+#~ msgstr "Nastavení prahů"
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Override quiet hours"
-msgstr "Přepsat dobu klidu"
+#~ msgid "Override quiet hours"
+#~ msgstr "Přepsat dobu klidu"
 
-#: src/lib/components/settings/alarm-profile/AlarmScheduleTab.svelte
-msgid "Time-based schedule"
-msgstr "Časový plán"
+#~ msgid "Time-based schedule"
+#~ msgstr "Časový plán"
 
-#: src/lib/components/settings/alarm-profile/AlarmScheduleTab.svelte
-msgid "Active days"
-msgstr "Aktivní dny"
+#~ msgid "Active days"
+#~ msgstr "Aktivní dny"
 
-#: src/lib/components/settings/alarm-profile/AlarmScheduleTab.svelte
-msgid "Select to toggle. If none selected, alarm is active every day."
-msgstr "Výběrem přepnete stav. Pokud není vybrán žádný den, alarm je aktivní každý den."
+#~ msgid "Select to toggle. If none selected, alarm is active every day."
+#~ msgstr "Výběrem přepnete stav. Pokud není vybrán žádný den, alarm je aktivní každý den."
 
-#: src/lib/components/settings/alarm-profile/AlarmScheduleTab.svelte
-msgid "Active time ranges"
-msgstr "Aktivní časová období"
+#~ msgid "Active time ranges"
+#~ msgstr "Aktivní časová období"
 
-#: src/lib/components/settings/alarm-profile/AlarmScheduleTab.svelte
-msgid "+ Add range"
-msgstr "+ Přidat období"
+#~ msgid "+ Add range"
+#~ msgstr "+ Přidat období"
 
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "Default snooze"
-msgstr "Výchozí odložení"
+#~ msgid "Default snooze"
+#~ msgstr "Výchozí odložení"
 
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "Maximum snooze"
-msgstr "Maximální odložení"
+#~ msgid "Maximum snooze"
+#~ msgstr "Maximální odložení"
 
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "Quick snooze options"
-msgstr "Rychlé možnosti odložení"
+#~ msgid "Quick snooze options"
+#~ msgstr "Rychlé možnosti odložení"
 
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "<0/> Snooze settings"
-msgstr "<0/> Nastavení odložení"
+#~ msgid "<0/> Snooze settings"
+#~ msgstr "<0/> Nastavení odložení"
 
 #~ msgid "Re-raise if unacknowledged"
 #~ msgstr "Znovu spustit, pokud nebude potvrzeno"
@@ -36046,37 +35901,29 @@ msgstr "<0/> Nastavení odložení"
 #~ msgid "Escalate volume"
 #~ msgstr "Postupně zvyšovat hlasitost"
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Screen flash"
-msgstr "Záblesk obrazovky"
+#~ msgid "Screen flash"
+#~ msgstr "Záblesk obrazovky"
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Flash color"
-msgstr "Barva záblesku"
+#~ msgid "Flash color"
+#~ msgstr "Barva záblesku"
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Flash interval"
-msgstr "Interval záblesků"
+#~ msgid "Flash interval"
+#~ msgstr "Interval záblesků"
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Persistent banner"
-msgstr "Trvalý pruh"
+#~ msgid "Persistent banner"
+#~ msgstr "Trvalý pruh"
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Wake screen"
-msgstr "Probudit obrazovku"
+#~ msgid "Wake screen"
+#~ msgstr "Probudit obrazovku"
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Wake the screen when alarm triggers"
-msgstr "Při spuštění alarmu probudit obrazovku"
+#~ msgid "Wake the screen when alarm triggers"
+#~ msgstr "Při spuštění alarmu probudit obrazovku"
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Show emergency contacts"
-msgstr "Zobrazit nouzové kontakty"
+#~ msgid "Show emergency contacts"
+#~ msgstr "Zobrazit nouzové kontakty"
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Specific instructions"
-msgstr "Konkrétní pokyny"
+#~ msgid "Specific instructions"
+#~ msgstr "Konkrétní pokyny"
 
 #: src/lib/components/treatments/edit-dialog/BGCheckFormFields.svelte
 msgid "Glucose type"
@@ -59077,9 +58924,8 @@ msgstr ""
 msgid "The sync works, but the source sends no glucose readings. Make sure that sharing is on in the app for your sensor, then sync again. Nocturne gets the readings that the source still keeps."
 msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "The alert rule sets how often an alert repeats. <0>Change the repeat in the alert rule</0>"
-msgstr ""
+#~ msgid "The alert rule sets how often an alert repeats. <0>Change the repeat in the alert rule</0>"
+#~ msgstr ""
 
 #: src/lib/components/patient/PatientDeviceManager.svelte
 msgid "Sensor change detection"
@@ -59411,3 +59257,27 @@ msgid "# override with an exercise word in the name is cleared and does not coun
 msgid_plural "# overrides with an exercise word in the name are cleared and do not count."
 msgstr[0] ""
 msgstr[1] ""
+
+#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+msgid "Another sync is running. Wait for it to end."
+msgstr ""
+
+#: src/lib/components/connectors/DeduplicationDialog.svelte
+msgid "You can close this dialog. The job continues in the background. Open this dialog again to see its progress."
+msgstr ""
+
+#: src/lib/components/connectors/DeduplicationDialog.svelte
+msgid "Canceling..."
+msgstr ""
+
+#: src/lib/components/connectors/ManualSyncDialog.svelte
+msgid "Progress and results of the connectors you started"
+msgstr ""
+
+#: src/lib/components/connectors/ManualSyncDialog.svelte
+msgid "Sync progress"
+msgstr ""
+
+#: src/lib/components/connectors/ManualSyncDialog.svelte
+msgid "Waiting..."
+msgstr ""

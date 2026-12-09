@@ -242,7 +242,6 @@ msgstr ""
 #: src/lib/components/reports/sensor-integrity/format.svelte.ts
 #: src/lib/components/reports/sleep/single-night/OvernightLowsCard.svelte
 #: src/lib/components/schedule/ScheduleView.svelte
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
 #: src/lib/stores/alarm-state.svelte.ts
 #: src/lib/stores/alarm-state.svelte.ts
 #: src/lib/stores/alarm-state.svelte.ts
@@ -267,7 +266,6 @@ msgstr ""
 #: src/lib/components/reports/TIRStackedChart.svelte
 #: src/lib/components/reports/sensor-integrity/format.svelte.ts
 #: src/lib/components/schedule/ScheduleView.svelte
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
 #: src/lib/stores/alarm-state.svelte.ts
 #: src/lib/stores/alarm-state.svelte.ts
 #: src/lib/utils/glucose-reading-text.svelte.ts
@@ -555,11 +553,9 @@ msgstr ""
 #: src/lib/components/profile/ProfileSwitchDialog.svelte
 #: src/lib/components/reports/loop-analysis/ExerciseAdjustmentChoice.svelte
 #: src/lib/components/schedule/GlucoseScheduleEditor.svelte
-#: src/lib/components/settings/AlarmProfileDialog.svelte
 #: src/lib/components/settings/ApiTokenCreateDialog.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
-#: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/lib/components/settings/GlucoseSourceDefaultsDialog.svelte
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
@@ -778,7 +774,6 @@ msgstr ""
 #: src/lib/components/members/RolesSection.svelte
 #: src/lib/components/patient/PatientDeviceManager.svelte
 #: src/lib/components/patient/PatientInsulinManager.svelte
-#: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/lib/components/treatments/TreatmentsDataTable.svelte
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 #: src/routes/(authenticated)/clock/+page.svelte
@@ -1101,9 +1096,8 @@ msgstr ""
 #~ msgid "Full Admin Access"
 #~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Threshold"
-msgstr ""
+#~ msgid "Threshold"
+#~ msgstr ""
 
 #~ msgid "Rate of Change"
 #~ msgstr ""
@@ -1244,33 +1238,26 @@ msgstr ""
 msgid "Default"
 msgstr ""
 
-#: src/lib/components/settings/alarm-profile/DayOfWeekPicker.svelte
-msgid "Sun"
-msgstr ""
+#~ msgid "Sun"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/DayOfWeekPicker.svelte
-msgid "Mon"
-msgstr ""
+#~ msgid "Mon"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/DayOfWeekPicker.svelte
-msgid "Tue"
-msgstr ""
+#~ msgid "Tue"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/DayOfWeekPicker.svelte
-msgid "Wed"
-msgstr ""
+#~ msgid "Wed"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/DayOfWeekPicker.svelte
-msgid "Thu"
-msgstr ""
+#~ msgid "Thu"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/DayOfWeekPicker.svelte
-msgid "Fri"
-msgstr ""
+#~ msgid "Fri"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/DayOfWeekPicker.svelte
-msgid "Sat"
-msgstr ""
+#~ msgid "Sat"
+#~ msgstr ""
 
 #: src/lib/components/alerts/AlertRuleRow.svelte
 #: src/lib/components/entries/EntryEditDialog.svelte
@@ -1286,9 +1273,8 @@ msgstr ""
 msgid "<0/> Delete"
 msgstr ""
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Failed to upload sound"
-msgstr ""
+#~ msgid "Failed to upload sound"
+#~ msgstr ""
 
 #~ msgid "Built-in Sounds"
 #~ msgstr ""
@@ -1329,12 +1315,10 @@ msgstr ""
 #~ msgstr ""
 
 #: src/lib/components/entries/BolusSection.svelte
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
 msgid "Normal"
 msgstr ""
 
 #: src/lib/components/alerts/severityLabel.svelte.ts
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 #: src/routes/(authenticated)/compatibility/+page.svelte
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
@@ -1666,7 +1650,6 @@ msgid "<0/> Verify"
 msgstr ""
 
 #: src/lib/components/auth/PasskeyRegistrationForm.svelte
-#: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
@@ -1975,7 +1958,6 @@ msgstr ""
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 #: src/lib/components/clock-builder/ClockPreviewDialog.svelte
-#: src/lib/components/settings/CustomSoundUpload.svelte
 msgid "Preview"
 msgstr ""
 
@@ -2062,12 +2044,10 @@ msgstr ""
 #. 0: minutes
 #. 0: minutes
 #. 0: element.minutesAhead || 30
-#. 0: minutes
 #. 0: m
 #: src/lib/components/alerts/AlertBanner.svelte
 #: src/lib/components/alerts/CriticalAlertTakeover.svelte
 #: src/lib/components/clock-builder/ElementInspector.svelte
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
 #: src/lib/utils/duration.svelte.ts
 msgid "{0}m"
 msgstr ""
@@ -2079,7 +2059,6 @@ msgstr ""
 #. 0: minutes
 #. 0: minutesBefore ?? "–"
 #. 0: Math.round(value)
-#. 0: min
 #. 0: n
 #. 0: therapy.delay ?? "-"
 #: src/lib/components/alerts/AdvancedSection.svelte
@@ -2089,7 +2068,6 @@ msgstr ""
 #: src/lib/components/reports/loop-analysis/EventCohortBuilder.svelte
 #: src/lib/components/reports/loop-analysis/EventCohortBuilder.svelte
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
 #: src/lib/components/wrapped/slides/names.svelte.ts
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "{0} min"
@@ -2554,7 +2532,6 @@ msgstr ""
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 #: src/lib/components/connectors/ManualSyncDialog.svelte
 #: src/lib/utils/sync-messages.svelte.ts
-#: src/routes/(authenticated)/settings/connectors/+page.svelte
 msgid "Sync failed"
 msgstr ""
 
@@ -2934,14 +2911,11 @@ msgstr ""
 #~ msgid "<0/> Manual Sync Results"
 #~ msgstr ""
 
-#: src/lib/components/connectors/ManualSyncDialog.svelte
-msgid "Connector"
-msgstr ""
+#~ msgid "Connector"
+#~ msgstr ""
 
-#. 0: syncProgress?.connectorName ?? "Connector"
-#: src/lib/components/connectors/ManualSyncDialog.svelte
-msgid "{0} is syncing..."
-msgstr ""
+#~ msgid "{0} is syncing..."
+#~ msgstr ""
 
 #~ msgid "Sync completed successfully"
 #~ msgstr ""
@@ -4432,7 +4406,6 @@ msgid "Notifications"
 msgstr ""
 
 #: src/lib/components/layout/SidebarNotifications.svelte
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
 msgid "Manage"
 msgstr ""
 
@@ -6073,7 +6046,6 @@ msgstr ""
 #: ../portal/src/lib/components/docs/alert-simulator/AlertSimulator.svelte
 #: src/lib/components/clock-builder/DisplaySettings.svelte
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
 #: src/lib/components/treatments/edit-dialog/BGCheckFormFields.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "mg/dL"
@@ -6160,26 +6132,20 @@ msgstr ""
 msgid "No schedule entries configured."
 msgstr ""
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Stop"
-msgstr ""
+#~ msgid "Stop"
+#~ msgstr ""
 
 #~ msgid "Play Preview"
 #~ msgstr ""
 
-#. 0: profile.audio.startVolume; 1: profile.audio.maxVolume; 2: profile .audio.ascendDurationSeconds
-#: src/lib/components/settings/AlarmPreview.svelte
-msgid "{0}% → {1}% over {2}s"
-msgstr ""
+#~ msgid "{0}% → {1}% over {2}s"
+#~ msgstr ""
 
-#. 0: profile.audio.maxVolume
-#: src/lib/components/settings/AlarmPreview.svelte
-msgid "Volume: {0}%"
-msgstr ""
+#~ msgid "Volume: {0}%"
+#~ msgstr ""
 
-#: src/lib/components/settings/AlarmPreview.svelte
-msgid "Sound disabled for this alarm"
-msgstr ""
+#~ msgid "Sound disabled for this alarm"
+#~ msgstr ""
 
 #~ msgid "Edit Alarm"
 #~ msgstr ""
@@ -6187,25 +6153,20 @@ msgstr ""
 #~ msgid "New Alarm"
 #~ msgstr ""
 
-#: src/lib/components/settings/AlarmProfileDialog.svelte
-msgid "<0/> General"
-msgstr ""
+#~ msgid "<0/> General"
+#~ msgstr ""
 
-#: src/lib/components/settings/AlarmProfileDialog.svelte
-msgid "<0/> Audio"
-msgstr ""
+#~ msgid "<0/> Audio"
+#~ msgstr ""
 
-#: src/lib/components/settings/AlarmProfileDialog.svelte
-msgid "<0/> Visual"
-msgstr ""
+#~ msgid "<0/> Visual"
+#~ msgstr ""
 
-#: src/lib/components/settings/AlarmProfileDialog.svelte
-msgid "<0/> Snooze"
-msgstr ""
+#~ msgid "<0/> Snooze"
+#~ msgstr ""
 
-#: src/lib/components/settings/AlarmProfileDialog.svelte
-msgid "<0/> Schedule"
-msgstr ""
+#~ msgid "<0/> Schedule"
+#~ msgstr ""
 
 #~ msgid "Alarm Enabled"
 #~ msgstr ""
@@ -6328,7 +6289,6 @@ msgstr ""
 #~ msgstr ""
 
 #: src/lib/components/settings/BrowserCapabilities.svelte
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
 msgid "Vibration"
 msgstr ""
 
@@ -6457,18 +6417,14 @@ msgstr ""
 msgid "You have unsaved changes"
 msgstr ""
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Failed to load custom sounds"
-msgstr ""
+#~ msgid "Failed to load custom sounds"
+#~ msgstr ""
 
-#. 0: sound.name
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Delete \"{0}\"? This cannot be undone."
-msgstr ""
+#~ msgid "Delete \"{0}\"? This cannot be undone."
+#~ msgstr ""
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Failed to delete sound"
-msgstr ""
+#~ msgid "Failed to delete sound"
+#~ msgstr ""
 
 #~ msgid "Upload your own alarm sounds (MP3, WAV, OGG, up to 5MB)"
 #~ msgstr ""
@@ -6476,9 +6432,8 @@ msgstr ""
 #~ msgid "<0/> Upload Sound"
 #~ msgstr ""
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Upload an audio file to use as a custom alarm sound."
-msgstr ""
+#~ msgid "Upload an audio file to use as a custom alarm sound."
+#~ msgstr ""
 
 #~ msgid "Audio File"
 #~ msgstr ""
@@ -6489,26 +6444,21 @@ msgstr ""
 #~ msgid "My Custom Alarm"
 #~ msgstr ""
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Optional: Give your sound a friendly name"
-msgstr ""
+#~ msgid "Optional: Give your sound a friendly name"
+#~ msgstr ""
 
 #: src/lib/components/connectors/OuraImportCard.svelte
-#: src/lib/components/settings/CustomSoundUpload.svelte
 msgid "<0/> Uploading..."
 msgstr ""
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "<0/> Upload"
-msgstr ""
+#~ msgid "<0/> Upload"
+#~ msgstr ""
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "<0/> Loading custom sounds..."
-msgstr ""
+#~ msgid "<0/> Loading custom sounds..."
+#~ msgstr ""
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "No custom sounds uploaded yet"
-msgstr ""
+#~ msgid "No custom sounds uploaded yet"
+#~ msgstr ""
 
 #~ msgid "Click \"Upload Sound\" to add your own"
 #~ msgstr ""
@@ -7032,7 +6982,6 @@ msgstr ""
 #~ msgid "<0/> Preview Issue"
 #~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
 #: src/lib/components/treatments/TreatmentPortionsForm.svelte
 #: src/lib/components/ui/sheet/SheetHarness.test.svelte
@@ -7199,7 +7148,6 @@ msgstr ""
 msgid "Consumable"
 msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
 #: src/lib/components/trackers/TrackerEditorDialog.svelte
 msgid "Optional description"
 msgstr ""
@@ -8171,7 +8119,6 @@ msgstr ""
 
 #: src/lib/components/food/FoodFields.svelte
 #: src/lib/components/members/GuestLinksSection.svelte
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
 #: src/routes/(authenticated)/reports/glucose-distribution/+page.svelte
 msgid "Hide"
 msgstr ""
@@ -9686,9 +9633,8 @@ msgstr ""
 #~ msgid "Time-Based Schedule"
 #~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmScheduleTab.svelte
-msgid "Only activate alarm during specific times"
-msgstr ""
+#~ msgid "Only activate alarm during specific times"
+#~ msgstr ""
 
 #~ msgid "Active Days"
 #~ msgstr ""
@@ -9703,41 +9649,33 @@ msgstr ""
 #~ msgstr ""
 
 #: ../portal/src/lib/components/docs/alert-simulator/ConditionEditor.svelte
-#: src/lib/components/settings/alarm-profile/AlarmScheduleTab.svelte
 #: src/routes/(authenticated)/reports/site-change-impact/+page.svelte
 msgid "to"
 msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmScheduleTab.svelte
-msgid "This alarm is always active"
-msgstr ""
+#~ msgid "This alarm is always active"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmScheduleTab.svelte
-msgid "Enable scheduling to restrict when this alarm can trigger"
-msgstr ""
+#~ msgid "Enable scheduling to restrict when this alarm can trigger"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Select sound"
-msgstr ""
+#~ msgid "Select sound"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Short"
-msgstr ""
+#~ msgid "Short"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Long"
-msgstr ""
+#~ msgid "Long"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Continuous"
-msgstr ""
+#~ msgid "Continuous"
+#~ msgstr ""
 
 #~ msgid "Sound Enabled"
 #~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Play audio when alarm triggers"
-msgstr ""
+#~ msgid "Play audio when alarm triggers"
+#~ msgstr ""
 
 #~ msgid "Alarm Sound"
 #~ msgstr ""
@@ -9748,14 +9686,11 @@ msgstr ""
 #~ msgid "Test Alarm"
 #~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Preview sound and visual effects"
-msgstr ""
+#~ msgid "Preview sound and visual effects"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Start quiet and gradually get louder"
-msgstr ""
+#~ msgid "Start quiet and gradually get louder"
+#~ msgstr ""
 
 #~ msgid "Start Volume"
 #~ msgstr ""
@@ -9766,17 +9701,14 @@ msgstr ""
 #~ msgid "Ramp Duration"
 #~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "sec"
-msgstr ""
+#~ msgid "sec"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Volume"
-msgstr ""
+#~ msgid "Volume"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Vibrate device when alarm triggers"
-msgstr ""
+#~ msgid "Vibrate device when alarm triggers"
+#~ msgstr ""
 
 #~ msgid "Vibration Pattern"
 #~ msgstr ""
@@ -9796,20 +9728,17 @@ msgstr ""
 #~ msgid "Alarm Type"
 #~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Administer carbs ONLY if they are conscious and able to swallow by themselves."
-msgstr ""
+#~ msgid "Administer carbs ONLY if they are conscious and able to swallow by themselves."
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Priority"
-msgstr ""
+#~ msgid "Priority"
+#~ msgstr ""
 
 #~ msgid "Threshold Settings"
 #~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Minutes without data"
-msgstr ""
+#~ msgid "Minutes without data"
+#~ msgstr ""
 
 #~ msgid "Upper Threshold"
 #~ msgstr ""
@@ -9817,48 +9746,38 @@ msgstr ""
 #~ msgid "Lead Time"
 #~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "minutes"
-msgstr ""
+#~ msgid "minutes"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "How far ahead to predict (5-60 min). Alarm triggers if glucose is forecast to drop below threshold within this time."
-msgstr ""
+#~ msgid "How far ahead to predict (5-60 min). Alarm triggers if glucose is forecast to drop below threshold within this time."
+#~ msgstr ""
 
 #~ msgid "Delayed Raise (Persistence)"
 #~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Only trigger alarm if condition persists for this long"
-msgstr ""
+#~ msgid "Only trigger alarm if condition persists for this long"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "minutes (0 = immediate)"
-msgstr ""
+#~ msgid "minutes (0 = immediate)"
+#~ msgstr ""
 
 #~ msgid "Override Quiet Hours"
 #~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "This alarm will sound even during quiet hours"
-msgstr ""
+#~ msgid "This alarm will sound even during quiet hours"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Flash the screen to get attention"
-msgstr ""
+#~ msgid "Flash the screen to get attention"
+#~ msgstr ""
 
 #~ msgid "Flash Interval"
 #~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "ms"
-msgstr ""
+#~ msgid "ms"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Show notification banner until acknowledged"
-msgstr ""
+#~ msgid "Show notification banner until acknowledged"
+#~ msgstr ""
 
 #~ msgid "Turn on the screen when alarm triggers"
 #~ msgstr ""
@@ -9866,24 +9785,20 @@ msgstr ""
 #~ msgid "Show Emergency Contacts"
 #~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Display \"In Case of Emergency, Contact:\" info during alarm"
-msgstr ""
+#~ msgid "Display \"In Case of Emergency, Contact:\" info during alarm"
+#~ msgstr ""
 
 #~ msgid "Specific Instructions"
 #~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Instructions to display to your emergency contacts."
-msgstr ""
+#~ msgid "Instructions to display to your emergency contacts."
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/CapabilityBadge.svelte
-msgid "Not on this device"
-msgstr ""
+#~ msgid "Not on this device"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/CapabilityBadge.svelte
-msgid "Blocked on this device"
-msgstr ""
+#~ msgid "Blocked on this device"
+#~ msgstr ""
 
 #~ msgid "{0} items"
 #~ msgstr ""
@@ -9900,9 +9815,8 @@ msgstr ""
 #~ msgid "Quick Snooze Options"
 #~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "+ Add"
-msgstr ""
+#~ msgid "+ Add"
+#~ msgstr ""
 
 #~ msgid "Re-raise if Unacknowledged"
 #~ msgstr ""
@@ -12230,9 +12144,8 @@ msgstr ""
 #~ msgid "Failed to trigger manual sync"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/settings/connectors/+page.svelte
-msgid "Sync started"
-msgstr ""
+#~ msgid "Sync started"
+#~ msgstr ""
 
 #~ msgid "Connectors & Apps - Settings - Nocturne"
 #~ msgstr ""
@@ -15911,9 +15824,8 @@ msgstr ""
 #~ msgid "This will permanently delete all entries, treatments, and device status records from this data source."
 #~ msgstr ""
 
-#: src/lib/components/connectors/ManualSyncDialog.svelte
-msgid "Re-sync data from all enabled connectors for the configured lookback period"
-msgstr ""
+#~ msgid "Re-sync data from all enabled connectors for the configured lookback period"
+#~ msgstr ""
 
 #~ msgid "You can close this dialog — the job will continue in the background and you'll be notified when it's done."
 #~ msgstr ""
@@ -16482,14 +16394,11 @@ msgstr ""
 #~ msgid "Sign out {0}? It will need to log in again."
 #~ msgstr ""
 
-#. 0: 10 * pixelRatio
-#: src/lib/components/settings/AlarmWaveform.svelte
-msgid "{0}px system-ui, sans-serif"
-msgstr ""
+#~ msgid "{0}px system-ui, sans-serif"
+#~ msgstr ""
 
-#: src/lib/components/settings/AlarmProfileDialog.svelte
-msgid "Configure all aspects of this alarm including sounds, visuals, and smart behaviors."
-msgstr ""
+#~ msgid "Configure all aspects of this alarm including sounds, visuals, and smart behaviors."
+#~ msgstr ""
 
 #~ msgid "Click each capability to test it. These determine what alarm features are available in your browser."
 #~ msgstr ""
@@ -22058,9 +21967,8 @@ msgstr ""
 msgid "Propose"
 msgstr ""
 
-#: src/lib/components/settings/AlarmPreview.svelte
-msgid "<0/> Stop"
-msgstr ""
+#~ msgid "<0/> Stop"
+#~ msgstr ""
 
 #~ msgid "<0/> Play Preview"
 #~ msgstr ""
@@ -22110,10 +22018,8 @@ msgstr ""
 msgid "Delete clock face"
 msgstr ""
 
-#. 0: minutes
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "Remove {0} minute snooze"
-msgstr ""
+#~ msgid "Remove {0} minute snooze"
+#~ msgstr ""
 
 #: src/lib/components/ui/dropdown-menu/nested-in-popover.test.svelte
 msgid "30 minutes"
@@ -25773,28 +25679,20 @@ msgstr ""
 msgid "<0/> Record switch"
 msgstr ""
 
-#. 0: FORMATS
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Choose one of these formats: {0}"
-msgstr ""
+#~ msgid "Choose one of these formats: {0}"
+#~ msgstr ""
 
-#. 0: MAX_CUSTOM_SOUND_SIZE_MB
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "The file is larger than {0} MB"
-msgstr ""
+#~ msgid "The file is larger than {0} MB"
+#~ msgstr ""
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "This file could not be played. Check that it is a valid audio file."
-msgstr ""
+#~ msgid "This file could not be played. Check that it is a valid audio file."
+#~ msgstr ""
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "The audio file took too long to load"
-msgstr ""
+#~ msgid "The audio file took too long to load"
+#~ msgstr ""
 
-#. 0: FORMATS; 1: MAX_CUSTOM_SOUND_SIZE_MB
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Upload your own alarm sounds ({0}, up to {1} MB)"
-msgstr ""
+#~ msgid "Upload your own alarm sounds ({0}, up to {1} MB)"
+#~ msgstr ""
 
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "Make default"
@@ -29357,7 +29255,6 @@ msgid "{0}Your refresh token is stored. Syncing uses it automatically."
 msgstr ""
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-#: src/routes/(authenticated)/settings/connectors/+page.svelte
 msgid "We could not start the sync. Try again."
 msgstr ""
 
@@ -29372,9 +29269,8 @@ msgstr ""
 #~ msgid "Job Canceled"
 #~ msgstr ""
 
-#: src/lib/components/connectors/DeduplicationDialog.svelte
-msgid "You can close this dialog. The job will continue in the background, and you will get a notification when it is done."
-msgstr ""
+#~ msgid "You can close this dialog. The job will continue in the background, and you will get a notification when it is done."
+#~ msgstr ""
 
 #: src/lib/components/connectors/DeduplicationDialog.svelte
 msgid "Original data is preserved. Only links are created"
@@ -33992,25 +33888,20 @@ msgstr ""
 msgid "Failed to sign out other sessions. Try again."
 msgstr ""
 
-#: src/lib/components/settings/AlarmPreview.svelte
-msgid "<0/> Play preview"
-msgstr ""
+#~ msgid "<0/> Play preview"
+#~ msgstr ""
 
-#: src/lib/components/settings/AlarmProfileDialog.svelte
-msgid "Edit alarm"
-msgstr ""
+#~ msgid "Edit alarm"
+#~ msgstr ""
 
-#: src/lib/components/settings/AlarmProfileDialog.svelte
-msgid "New alarm"
-msgstr ""
+#~ msgid "New alarm"
+#~ msgstr ""
 
-#: src/lib/components/settings/AlarmProfileDialog.svelte
-msgid "Alarm enabled"
-msgstr ""
+#~ msgid "Alarm enabled"
+#~ msgstr ""
 
-#: src/lib/components/settings/AlarmProfileDialog.svelte
-msgid "Save alarm"
-msgstr ""
+#~ msgid "Save alarm"
+#~ msgstr ""
 
 #: src/lib/components/settings/BrowserCapabilities.svelte
 msgid "Nocturne test"
@@ -34025,7 +33916,6 @@ msgid "Select to test audio"
 msgstr ""
 
 #: src/lib/components/settings/BrowserCapabilities.svelte
-#: src/lib/components/settings/alarm-profile/CapabilityBadge.svelte
 msgid "Needs permission"
 msgstr ""
 
@@ -34082,30 +33972,23 @@ msgstr ""
 msgid "From env"
 msgstr ""
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Custom sounds"
-msgstr ""
+#~ msgid "Custom sounds"
+#~ msgstr ""
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "<0/> Upload sound"
-msgstr ""
+#~ msgid "<0/> Upload sound"
+#~ msgstr ""
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Upload custom sound"
-msgstr ""
+#~ msgid "Upload custom sound"
+#~ msgstr ""
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Audio file"
-msgstr ""
+#~ msgid "Audio file"
+#~ msgstr ""
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "My custom alarm"
-msgstr ""
+#~ msgid "My custom alarm"
+#~ msgstr ""
 
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Select \"Upload sound\" to add your own"
-msgstr ""
+#~ msgid "Select \"Upload sound\" to add your own"
+#~ msgstr ""
 
 #: src/lib/components/settings/DataMaintenanceCard.svelte
 msgid "<0/> Data maintenance"
@@ -35937,111 +35820,83 @@ msgstr ""
 msgid "Close emergency view"
 msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Sound enabled"
-msgstr ""
+#~ msgid "Sound enabled"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Alarm sound"
-msgstr ""
+#~ msgid "Alarm sound"
+#~ msgstr ""
 
-#. 0: showCustomSoundUpload ? "Hide" \\: "Manage"
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "<0/> {0} custom sounds"
-msgstr ""
+#~ msgid "<0/> {0} custom sounds"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Built-in sounds"
-msgstr ""
+#~ msgid "Built-in sounds"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Test alarm"
-msgstr ""
+#~ msgid "Test alarm"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Ascending volume"
-msgstr ""
+#~ msgid "Ascending volume"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Start volume"
-msgstr ""
+#~ msgid "Start volume"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Max volume"
-msgstr ""
+#~ msgid "Max volume"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Ramp duration"
-msgstr ""
+#~ msgid "Ramp duration"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmAudioTab.svelte
-msgid "Vibration pattern"
-msgstr ""
+#~ msgid "Vibration pattern"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Alarm name"
-msgstr ""
+#~ msgid "Alarm name"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Alarm type"
-msgstr ""
+#~ msgid "Alarm type"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Upper threshold"
-msgstr ""
+#~ msgid "Upper threshold"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Lead time"
-msgstr ""
+#~ msgid "Lead time"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Delayed raise (persistence)"
-msgstr ""
+#~ msgid "Delayed raise (persistence)"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Threshold settings"
-msgstr ""
+#~ msgid "Threshold settings"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
-msgid "Override quiet hours"
-msgstr ""
+#~ msgid "Override quiet hours"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmScheduleTab.svelte
-msgid "Time-based schedule"
-msgstr ""
+#~ msgid "Time-based schedule"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmScheduleTab.svelte
-msgid "Active days"
-msgstr ""
+#~ msgid "Active days"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmScheduleTab.svelte
-msgid "Select to toggle. If none selected, alarm is active every day."
-msgstr ""
+#~ msgid "Select to toggle. If none selected, alarm is active every day."
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmScheduleTab.svelte
-msgid "Active time ranges"
-msgstr ""
+#~ msgid "Active time ranges"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmScheduleTab.svelte
-msgid "+ Add range"
-msgstr ""
+#~ msgid "+ Add range"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "Default snooze"
-msgstr ""
+#~ msgid "Default snooze"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "Maximum snooze"
-msgstr ""
+#~ msgid "Maximum snooze"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "Quick snooze options"
-msgstr ""
+#~ msgid "Quick snooze options"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "<0/> Snooze settings"
-msgstr ""
+#~ msgid "<0/> Snooze settings"
+#~ msgstr ""
 
 #~ msgid "Re-raise if unacknowledged"
 #~ msgstr ""
@@ -36049,37 +35904,29 @@ msgstr ""
 #~ msgid "Escalate volume"
 #~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Screen flash"
-msgstr ""
+#~ msgid "Screen flash"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Flash color"
-msgstr ""
+#~ msgid "Flash color"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Flash interval"
-msgstr ""
+#~ msgid "Flash interval"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Persistent banner"
-msgstr ""
+#~ msgid "Persistent banner"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Wake screen"
-msgstr ""
+#~ msgid "Wake screen"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Wake the screen when alarm triggers"
-msgstr ""
+#~ msgid "Wake the screen when alarm triggers"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Show emergency contacts"
-msgstr ""
+#~ msgid "Show emergency contacts"
+#~ msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
-msgid "Specific instructions"
-msgstr ""
+#~ msgid "Specific instructions"
+#~ msgstr ""
 
 #: src/lib/components/treatments/edit-dialog/BGCheckFormFields.svelte
 msgid "Glucose type"
@@ -59080,9 +58927,8 @@ msgstr ""
 msgid "The sync works, but the source sends no glucose readings. Make sure that sharing is on in the app for your sensor, then sync again. Nocturne gets the readings that the source still keeps."
 msgstr ""
 
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "The alert rule sets how often an alert repeats. <0>Change the repeat in the alert rule</0>"
-msgstr ""
+#~ msgid "The alert rule sets how often an alert repeats. <0>Change the repeat in the alert rule</0>"
+#~ msgstr ""
 
 #: src/lib/components/patient/PatientDeviceManager.svelte
 msgid "Sensor change detection"
@@ -59414,3 +59260,27 @@ msgid "# override with an exercise word in the name is cleared and does not coun
 msgid_plural "# overrides with an exercise word in the name are cleared and do not count."
 msgstr[0] ""
 msgstr[1] ""
+
+#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+msgid "Another sync is running. Wait for it to end."
+msgstr ""
+
+#: src/lib/components/connectors/DeduplicationDialog.svelte
+msgid "You can close this dialog. The job continues in the background. Open this dialog again to see its progress."
+msgstr ""
+
+#: src/lib/components/connectors/DeduplicationDialog.svelte
+msgid "Canceling..."
+msgstr ""
+
+#: src/lib/components/connectors/ManualSyncDialog.svelte
+msgid "Progress and results of the connectors you started"
+msgstr ""
+
+#: src/lib/components/connectors/ManualSyncDialog.svelte
+msgid "Sync progress"
+msgstr ""
+
+#: src/lib/components/connectors/ManualSyncDialog.svelte
+msgid "Waiting..."
+msgstr ""
