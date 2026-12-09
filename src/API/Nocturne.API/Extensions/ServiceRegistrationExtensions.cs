@@ -1373,6 +1373,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<DeduplicationReconciliationJob>();
         services.AddScheduledJob<DuplicateFlagAuditJob>();
         services.AddScheduledJob<DeduplicationRunJob>();
+        services.AddScheduledJob<RelayPrimaryRepickJob>();
         services.AddScheduledJob<GlucoseStreamRecomputeJob>();
 
         return services;

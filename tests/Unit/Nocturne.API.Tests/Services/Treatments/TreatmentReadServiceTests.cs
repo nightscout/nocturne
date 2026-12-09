@@ -21,7 +21,7 @@ namespace Nocturne.API.Tests.Services.Treatments;
 
 public class TreatmentReadServiceTests
 {
-    private readonly Mock<IV4ToLegacyProjectionService> _projection = new();
+    private readonly Mock<IV4ToLegacyProjectionService> _projection = new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups();
     private readonly Mock<IPerTreatmentDecomposer> _decomposer = new Mock<IPerTreatmentDecomposer>().AnswersBatchPerTreatment();
     private readonly Mock<ITempBasalRepository> _tempBasalRepo = new();
     private readonly Mock<IBolusRepository> _bolusRepo = new();

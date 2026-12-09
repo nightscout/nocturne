@@ -28,7 +28,7 @@ public class TreatmentCreateBroadcastTests
     private static readonly DateTime At = new(2026, 10, 1, 8, 0, 0, DateTimeKind.Utc);
 
     private readonly Mock<IPerTreatmentDecomposer> _decomposer = new Mock<IPerTreatmentDecomposer>().AnswersBatchPerTreatment();
-    private readonly Mock<IV4ToLegacyProjectionService> _projection = new();
+    private readonly Mock<IV4ToLegacyProjectionService> _projection = new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups();
     private readonly Mock<ITempBasalRepository> _tempBasals = new();
     private readonly Mock<IBolusRepository> _boluses = new();
     private readonly Mock<ICarbIntakeRepository> _carbs = new();

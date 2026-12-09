@@ -1,10 +1,12 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
 
@@ -404,6 +406,13 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         foreach (var table in DecomposedTreatmentTables.All)
             sent.UnionWith(await table.SentLiveRowsAsync(db, ids, ct));
         return sent;
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> GetPulledCopyLegacyIdAsync(Guid recordId, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        return await DuplicateGroupServing.CopyLegacyIdAsync(db, recordId, DataSources.NightscoutConnector, ct);
     }
 
     /// <summary>Stages a user tombstone like each of <paramref name="tombstones"/> under each of <paramref name="keys"/>.</summary>

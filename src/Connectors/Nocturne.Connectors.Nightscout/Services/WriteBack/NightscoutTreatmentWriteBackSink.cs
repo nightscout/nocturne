@@ -97,6 +97,23 @@ public class NightscoutTreatmentWriteBackSink(
     protected override bool ShouldSkip(Treatment item)
         => item.DataSource == DataSources.NightscoutConnector;
 
+    /// <summary>
+    /// An edit of a record whose duplicate group holds a copy this connector pulled goes under that copy's
+    /// legacy id, the id of the document upstream already holds, so it lands on that document rather than
+    /// sending the treatment upstream a second time.
+    /// </summary>
+    protected override async Task<Treatment> AsHeldUpstreamAsync(Treatment item, CancellationToken ct)
+    {
+        if (item.RecordId is not { } recordId
+            || await sentRecords.GetPulledCopyLegacyIdAsync(recordId, ct) is not { } pulled
+            || pulled == item.LegacyId)
+            return item;
+
+        var held = item.ShallowCopy();
+        held.LegacyId = pulled;
+        return held;
+    }
+
     /// <remarks>
     /// The copies of a legacy id other than <paramref name="deleted"/>'s, such as the other half of a
     /// meal whose halves hold different ones, are found by that id alone.

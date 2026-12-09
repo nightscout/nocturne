@@ -29,7 +29,7 @@ public class TreatmentsSaveFailedUpdateTests
 {
     private const string StoredId = "69F15FD2-8075-4DEB-AEA3-4352F455840D";
 
-    private readonly Mock<IV4ToLegacyProjectionService> _projection = new();
+    private readonly Mock<IV4ToLegacyProjectionService> _projection = new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups();
     private readonly Mock<IPerTreatmentDecomposer> _decomposer = new Mock<IPerTreatmentDecomposer>().AnswersBatchPerTreatment();
     private readonly Mock<IBolusRepository> _bolusRepo = new Mock<IBolusRepository>().HasNoTombstones<IBolusRepository, Bolus>();
     private readonly Mock<ICarbIntakeRepository> _carbIntakeRepo =

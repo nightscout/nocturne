@@ -1217,14 +1217,16 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
     /// <summary>
     /// Broadcasts what a restore brought back into normal reads: a restored row that normal reads
-    /// show is re-added as a create, and a live copy promoted to its group's primary as an update. A
-    /// restored copy that is not its group's primary stays hidden, so it is not announced.
+    /// show is re-added as a create, and a live copy promoted to its group's primary, or a primary whose
+    /// group the restore re-identified, as an update. A restored copy that is not its group's primary
+    /// stays hidden, so it is not announced.
     /// </summary>
     private async Task BroadcastRestoreAsync(
         NocturneDbContext ctx, GroupRestore<TEntity> restore, WriteOrigin origin, CancellationToken ct)
     {
         var restored = restore.Restored.Concat(restore.Copies).ToList();
-        Guid[] candidates = [.. restored.Select(e => e.Id), .. restore.Promoted];
+        Guid[] changed = [.. restore.Promoted, .. restore.Reidentified];
+        Guid[] candidates = [.. restored.Select(e => e.Id), .. changed];
         var visible = (await ctx.Set<TEntity>().AsNoTracking().ExcludeDuplicatesWhereFlagged()
                 .Where(e => candidates.Contains(e.Id))
                 .Select(e => e.Id)
@@ -1234,7 +1236,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         var created = restored.Where(e => visible.Contains(e.Id)).ToList();
         var createdIds = created.Select(e => e.Id).ToHashSet();
         var updated = await LoadAsync(
-            ctx, restore.Promoted.Where(id => visible.Contains(id) && !createdIds.Contains(id)).ToList(), ct);
+            ctx, changed.Where(id => visible.Contains(id) && !createdIds.Contains(id)).ToList(), ct);
         await RaiseBroadcastAsync(created.Select(ToDomain).ToList(), updated, [], origin, ct);
     }
 
@@ -1340,7 +1342,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         else
         {
             var promoted = await LoadAsync(ctx, result.Promoted, ct);
-            await RaiseBroadcastAsync([], promoted, result.Entities.Select(ToDomain).ToList(), origin, ct, promoted: promoted);
+            IReadOnlyList<TModel> updated = [.. promoted, .. await LoadAsync(ctx, result.Reidentified, ct)];
+            await RaiseBroadcastAsync([], updated, result.Entities.Select(ToDomain).ToList(), origin, ct, promoted: promoted);
         }
 
         return result.Count;

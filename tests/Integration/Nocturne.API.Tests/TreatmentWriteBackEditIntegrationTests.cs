@@ -20,7 +20,9 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -626,5 +628,103 @@ public class TreatmentWriteBackEditIntegrationTests(ApiIntegrationTestFixture fi
             .Should().Equal((At(slot), 2d, 60d));
         await PullBackAsync(upstream);
         (await CarbIntakesAsync(slot)).Should().Equal((slot, 60d));
+    }
+
+    /// <summary>
+    /// A dose a pump uploaded and the Nightscout connector also pulled is one group led by the
+    /// pump's copy. An edit of the group lands on the document the connector pulled, whichever copy
+    /// arrived first, rather than writing the dose upstream a second time.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnEditOfABolusGroupNightscoutRelayed_LandsOnTheDocumentTheConnectorPulled(bool relayFirst)
+    {
+        var (slot, upstreamId, upstream, servedId) = await SeedRelayedBolusGroupAsync(relayFirst);
+
+        await WithWriteBackAsync(upstream, service => service.UpdateTreatmentAsync(
+            servedId, new Treatment { EventType = "Correction Bolus", Insulin = 3, CreatedAt = At(slot) }));
+
+        upstream.Documents.Select(d => (d.Id, (double?)d.Document["insulin"])).Should().Equal((upstreamId, 3d));
+    }
+
+    /// <summary>
+    /// A v1 PUT of a meal with a preBolus is written as a create under the stored record's key, and is
+    /// announced as the update it is. Its bolus lands on the document the connector pulled.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AMealPutOfABolusGroupNightscoutRelayed_LandsOnTheDocumentTheConnectorPulled(bool relayFirst)
+    {
+        var (slot, upstreamId, upstream, servedId) = await SeedRelayedBolusGroupAsync(relayFirst);
+
+        await WithWriteBackAsync(upstream, service => service.UpdateV1TreatmentAsync(
+            servedId, new Treatment { EventType = "Meal Bolus", Insulin = 3, Carbs = 30, PreBolus = 15, CreatedAt = At(slot) }));
+
+        upstream.Documents.Where(d => d.Document["insulin"] is not null)
+            .Select(d => (d.Id, (double?)d.Document["insulin"])).Should().Equal((upstreamId, 3d));
+    }
+
+    /// <summary>A v1 POST that sends a served id again updates the group, and lands on the document the connector pulled.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARepostOfABolusGroupNightscoutRelayed_LandsOnTheDocumentTheConnectorPulled(bool relayFirst)
+    {
+        var (slot, upstreamId, upstream, servedId) = await SeedRelayedBolusGroupAsync(relayFirst);
+
+        await WithWriteBackAsync(upstream, service => service.CreateV1TreatmentsAsync(
+            [new Treatment { Id = servedId, EventType = "Correction Bolus", Insulin = 3, CreatedAt = At(slot) }]));
+
+        upstream.Documents.Select(d => (d.Id, (double?)d.Document["insulin"])).Should().Equal((upstreamId, 3d));
+    }
+
+    /// <summary>
+    /// A bolus the Nightscout connector pulled and a pump's copy of it, linked as one group in the given
+    /// arrival order, and upstream holding the pulled document. Returns the id v1 serves the group under.
+    /// </summary>
+    private async Task<(DateTimeOffset Slot, string UpstreamId, FakeNightscoutTreatments Upstream, string ServedId)>
+        SeedRelayedBolusGroupAsync(bool relayFirst)
+    {
+        var slot = UniqueSlot();
+        var upstreamId = MongoObjectId.NewObjectId();
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        upstream.Add(upstreamId, slot, d =>
+        {
+            d["eventType"] = "Correction Bolus";
+            d["insulin"] = 2.5;
+        });
+        var relay = new BolusEntity
+        {
+            Timestamp = slot.UtcDateTime,
+            Insulin = 2.5,
+            DataSource = DataSources.NightscoutConnector,
+            LegacyId = upstreamId,
+        };
+        var device = new BolusEntity
+        {
+            Timestamp = slot.UtcDateTime.AddSeconds(30),
+            Insulin = 2.45,
+            DataSource = DataSources.DexcomConnector,
+            LegacyId = $"pump-bolus-{Guid.NewGuid():N}",
+        };
+        foreach (var row in relayFirst ? new[] { relay, device } : [device, relay])
+        {
+            row.Id = Guid.CreateVersion7();
+            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+            db.Boluses.Add(row);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var link = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            await DuplicateGroups.LinkAsync(link, RecordType.Bolus, device.Id, relay.Id);
+            foreach (var row in new[] { relay, device })
+                await link.LinkedRecords.Where(l => l.RecordId == row.Id)
+                    .ExecuteUpdateAsync(s => s.SetProperty(l => l.DataSource, row.DataSource));
+        }
+
+        return (slot, upstreamId, upstream, MongoObjectId.FromGuid((relayFirst ? relay : device).Id));
     }
 }

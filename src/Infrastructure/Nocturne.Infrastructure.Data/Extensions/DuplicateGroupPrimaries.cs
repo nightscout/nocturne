@@ -50,10 +50,10 @@ internal static class DuplicateGroupPrimaries
     /// Moves the primary of every group one of <paramref name="deletedIds"/> is the primary of onto
     /// the group's survivor, and stamps each promoted live copy's <c>SysUpdatedAt</c> from
     /// <paramref name="touchAt"/>, <see cref="NocturneDbContext.SystemTimestampGroupSize"/> rows to a
-    /// millisecond. Groups the deleted rows were only a duplicate in are left as they are.
+    /// millisecond. A group the deleted rows were only a duplicate in keeps its primary, which is stamped
+    /// too when the delete moved the identity the group is served under (<see cref="ReidentifiedAsync"/>).
     /// </summary>
-    /// <returns>The ids of the promoted live copies.</returns>
-    public static async Task<IReadOnlyList<Guid>> RepointAwayFromAsync(
+    public static async Task<GroupRepoint> RepointAwayFromAsync(
         NocturneDbContext ctx,
         RecordType recordType,
         IReadOnlyCollection<Guid> deletedIds,
@@ -61,7 +61,7 @@ internal static class DuplicateGroupPrimaries
         CancellationToken ct)
     {
         if (deletedIds.Count == 0)
-            return [];
+            return GroupRepoint.None;
 
         var key = RecordTypeKeys.Key(recordType);
         var ids = deletedIds.ToArray();
@@ -70,12 +70,10 @@ internal static class DuplicateGroupPrimaries
             .Select(lr => lr.CanonicalId)
             .Distinct()
             .ToArrayAsync(ct);
-        if (canonicals.Length == 0)
-            return [];
 
-        var promoted = await RepickAsync(ctx, recordType, canonicals, ct);
-        await TouchAsync(ctx, recordType, promoted, touchAt, ct);
-        return promoted;
+        var promoted = canonicals.Length == 0 ? [] : await RepickAsync(ctx, recordType, canonicals, ct);
+        return await StampAsync(
+            ctx, recordType, promoted, await ReidentifiedAsync(ctx, recordType, ids, deleted: true, promoted, ct), touchAt, ct);
     }
 
     /// <summary>
@@ -83,10 +81,11 @@ internal static class DuplicateGroupPrimaries
     /// not live, a live primary, and stamps each promoted copy's <c>SysUpdatedAt</c> from
     /// <paramref name="touchAt"/>. A group whose primary is live keeps it, unless a restored record
     /// outranks it (<see cref="DuplicateMatching.RankOf(RecordType, IReadOnlyDictionary{Guid, DuplicateMatching.RecordInfo})"/>):
-    /// a person's entry a delete demoted in favour of an inferred copy takes its group back.
+    /// a person's entry a delete demoted in favour of an inferred copy, or a device's own record a delete
+    /// demoted in favour of a relay's copy, takes its group back. A primary that stays is stamped when the
+    /// restore moved the identity its group is served under (<see cref="ReidentifiedAsync"/>).
     /// </summary>
-    /// <returns>The ids of the live records made primary.</returns>
-    public static async Task<IReadOnlyList<Guid>> RepointRestoredGroupsAsync(
+    public static async Task<GroupRepoint> RepointRestoredGroupsAsync(
         NocturneDbContext ctx,
         RecordType recordType,
         IReadOnlyCollection<Guid> restoredIds,
@@ -94,7 +93,7 @@ internal static class DuplicateGroupPrimaries
         CancellationToken ct)
     {
         if (restoredIds.Count == 0)
-            return [];
+            return GroupRepoint.None;
 
         var key = RecordTypeKeys.Key(recordType);
         var ids = restoredIds.ToArray();
@@ -104,7 +103,7 @@ internal static class DuplicateGroupPrimaries
             .Distinct()
             .ToArrayAsync(ct);
         if (canonicals.Length == 0)
-            return [];
+            return GroupRepoint.None;
 
         // Before the headless test, so it and the repick read one committed state (<see cref="LockGroupsAsync"/>).
         await LockGroupsAsync(ctx, recordType, canonicals, ct);
@@ -119,19 +118,81 @@ internal static class DuplicateGroupPrimaries
             .. canonicals.Where(c => !headed.Contains(c)),
             .. await OutrankedByAsync(ctx, recordType, [.. headed], ids, ct),
         ];
-        if (repick.Length == 0)
+
+        var promoted = repick.Length == 0 ? [] : await RepickLockedAsync(ctx, recordType, repick, ct);
+        return await StampAsync(
+            ctx, recordType, promoted, await ReidentifiedAsync(ctx, recordType, ids, deleted: false, promoted, ct), touchAt, ct);
+    }
+
+    private static async Task<GroupRepoint> StampAsync(
+        NocturneDbContext ctx, RecordType recordType, IReadOnlyList<Guid> promoted, IReadOnlyList<Guid> reidentified,
+        DateTime touchAt, CancellationToken ct)
+    {
+        await TouchAsync(ctx, recordType, [.. promoted, .. reidentified], touchAt, ct);
+        return new GroupRepoint(promoted, reidentified);
+    }
+
+    /// <summary>
+    /// The live primaries of the groups <paramref name="changed"/> are linked into that kept their place
+    /// (none of <paramref name="changed"/> or <paramref name="promoted"/>) but whose group is now served
+    /// under another identity (<see cref="DuplicateGroupServing.IdentityOf"/>), because
+    /// <paramref name="changed"/> were just deleted, or just restored when <paramref name="deleted"/> is
+    /// false. A client holds such a group under its old identity and is sent nothing of a hidden copy, so
+    /// the primary is stamped and sent again as a promoted copy is (<see cref="GroupRepoint.Reidentified"/>).
+    /// Read with the history clamp lifted, as the repick is.
+    /// A table with nothing to stamp (<see cref="DeduplicatedTable.Touch"/>) is not read.
+    /// </summary>
+    private static async Task<IReadOnlyList<Guid>> ReidentifiedAsync(
+        NocturneDbContext ctx, RecordType recordType, Guid[] changed, bool deleted, IReadOnlyList<Guid> promoted,
+        CancellationToken ct)
+    {
+        if (V4RecordTables.Of(recordType) is not { Touch: not null } table)
             return [];
 
-        var promoted = await RepickLockedAsync(ctx, recordType, repick, ct);
-        await TouchAsync(ctx, recordType, promoted, touchAt, ct);
-        return promoted;
+        var changedIds = changed.ToHashSet();
+        var skipped = promoted.ToHashSet();
+        var seen = new HashSet<Guid>();
+        var reidentified = new List<Guid>();
+        foreach (var chunk in changed.Chunk(RepickChunkSize))
+        {
+            var groups = (await GroupLinksAsync(ctx, recordType, chunk, ct))
+                .GroupBy(l => l.CanonicalId)
+                .Where(g => seen.Add(g.Key))
+                .Select(g => (Links: g, Primary: g.Where(l => l.IsPrimary).Select(l => (Guid?)l.RecordId).FirstOrDefault()))
+                .Where(g => g.Primary is { } primary && !changedIds.Contains(primary) && !skipped.Contains(primary))
+                .ToList();
+            if (groups.Count == 0)
+                continue;
+
+            Guid[] members = [.. groups.SelectMany(g => g.Links.Select(l => l.RecordId)).Distinct()];
+            var arrivals = await ctx.WriteWithHistoryClampLiftedAsync(token => table.ArrivalsAsync(ctx, members, token), ct);
+            foreach (var (group, keptPrimary) in groups)
+            {
+                var primary = keptPrimary!.Value;
+                if (!arrivals.TryGetValue(primary, out var held) || !held.Live)
+                    continue;
+
+                var stored = group
+                    .Where(l => arrivals.ContainsKey(l.RecordId))
+                    .Select(l => (Id: l.RecordId, At: arrivals[l.RecordId], l.IsPrimary, Changed: changedIds.Contains(l.RecordId)))
+                    .ToList();
+                var now = DuplicateGroupServing.IdentityOf(
+                    stored.Where(m => m.At.Live).Select(m => (m.Id, m.At.Arrived, m.IsPrimary)));
+                var before = DuplicateGroupServing.IdentityOf(
+                    stored.Where(m => deleted ? m.At.Live || m.Changed : m.At.Live && !m.Changed).Select(m => (m.Id, m.At.Arrived, m.IsPrimary)));
+                if (now != before)
+                    reidentified.Add(primary);
+            }
+        }
+
+        return reidentified;
     }
 
     /// <summary>The groups of <paramref name="canonicals"/> whose primary one of <paramref name="recordIds"/> outranks.</summary>
     private static async Task<IEnumerable<Guid>> OutrankedByAsync(
         NocturneDbContext ctx, RecordType recordType, Guid[] canonicals, Guid[] recordIds, CancellationToken ct)
     {
-        if (recordType != RecordType.DeviceEvent || canonicals.Length == 0)
+        if (canonicals.Length == 0)
             return [];
 
         var key = RecordTypeKeys.Key(recordType);
@@ -139,8 +200,7 @@ internal static class DuplicateGroupPrimaries
             .Where(lr => lr.RecordType == key && canonicals.Contains(lr.CanonicalId)
                 && (lr.IsPrimary || recordIds.Contains(lr.RecordId)))
             .ToListAsync(ct);
-        var rank = DuplicateMatching.RankOf(
-            recordType, await LinkedRecordTypes.LoadRecordInfoAsync(ctx, recordType, [.. links.Select(l => l.RecordId).Distinct()], ct));
+        var rank = DuplicateMatching.RankOf(recordType, await RankInfoAsync(ctx, recordType, [.. links.Select(l => l.RecordId).Distinct()], ct));
         return links.GroupBy(l => l.CanonicalId)
             .Where(group => group.FirstOrDefault(l => l.IsPrimary) is { } primary
                 && group.Any(l => !l.IsPrimary && rank(l) < rank(primary)))
@@ -413,10 +473,7 @@ internal static class DuplicateGroupPrimaries
         var live = recordType == RecordType.StateSpan
             ? spanEnds.Keys.ToHashSet()
             : await LiveIdsAsync(ctx, recordType, ids, ct);
-        var info = recordType == RecordType.DeviceEvent
-            ? await LinkedRecordTypes.LoadRecordInfoAsync(ctx, recordType, [.. ids], ct)
-            : [];
-        var rank = DuplicateMatching.RankOf(recordType, info);
+        var rank = DuplicateMatching.RankOf(recordType, await RankInfoAsync(ctx, recordType, ids, ct));
 
         var changes = new List<PrimaryChange>();
         var promotedLive = new List<Guid>();
@@ -435,6 +492,17 @@ internal static class DuplicateGroupPrimaries
         await SetPrimariesAsync(ctx, recordType, changes, ct);
         return promotedLive;
     }
+
+    /// <summary>
+    /// What <see cref="DuplicateMatching.RankOf(RecordType, IReadOnlyDictionary{Guid, DuplicateMatching.RecordInfo})"/>
+    /// reads of <paramref name="ids"/> beyond their links: the criteria of device events. Every other type
+    /// ranks by the link's data source alone.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<Guid, DuplicateMatching.RecordInfo>> RankInfoAsync(
+        NocturneDbContext ctx, RecordType recordType, Guid[] ids, CancellationToken ct) =>
+        recordType == RecordType.DeviceEvent
+            ? await LinkedRecordTypes.LoadRecordInfoAsync(ctx, recordType, [.. ids], ct)
+            : new Dictionary<Guid, DuplicateMatching.RecordInfo>();
 
     /// <summary>Ids <see cref="SetPrimariesAsync"/> writes per statement.</summary>
     internal const int SetPrimariesChunkSize = 10_000;
@@ -856,6 +924,22 @@ internal static class DuplicateGroupPrimaries
 
         return touched;
     }
+}
+
+/// <summary>
+/// The live primaries a delete or restore changed the duplicate groups of
+/// (<see cref="DuplicateGroupPrimaries.RepointAwayFromAsync"/>, <see cref="DuplicateGroupPrimaries.RepointRestoredGroupsAsync"/>).
+/// </summary>
+/// <param name="Promoted">The live records made their group's primary.</param>
+/// <param name="Reidentified">
+/// The live primaries that kept their place in a group now served under another identity
+/// (<see cref="DuplicateGroupServing.IdentityOf"/>). A client is sent each again as an update, but it was
+/// not promoted: nothing that reacts to a record becoming its group's primary runs for it.
+/// </param>
+internal readonly record struct GroupRepoint(IReadOnlyList<Guid> Promoted, IReadOnlyList<Guid> Reidentified)
+{
+    /// <summary>No group changed.</summary>
+    public static GroupRepoint None { get; } = new([], []);
 }
 
 /// <summary>Whether a record's link is to be its duplicate group's primary.</summary>

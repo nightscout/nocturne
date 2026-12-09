@@ -301,7 +301,8 @@ public class SoftDeleteHistoryStampTests : IDisposable
             context.SensorGlucose.Selected(RecordSelector.ForSource("source-a")), SystemAuditContext.ForService("test"), "data_source=source-a");
 
         deleted.Should().Be(count);
-        _statements.Count("SELECT", s => s.Contains("FROM \"linked_records\"", StringComparison.Ordinal)).Should().Be(1 + 3, "one lookup of the groups, then one read per chunk");
+        _statements.Count("SELECT", s => s.Contains("FROM \"linked_records\"", StringComparison.Ordinal)).Should().Be(1 + 3 + 2 * 3,
+            "one lookup of the groups, then one read per chunk, then per chunk the groups and links the identity check reads");
         await using var verify = _db.CreateContext();
         (await verify.LinkedRecords.Where(l => l.IsPrimary).Select(l => l.RecordId).ToListAsync())
             .Order().Should().Equal(copies.Order());

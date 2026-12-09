@@ -107,7 +107,7 @@ public interface ISensorGlucoseRepository
     /// Partial readings for <see cref="EntryProjection.FromSensorGlucose"/> and the other readers that
     /// cannot show <see cref="SensorGlucose.Quality"/>; omitted V4 fields must not leak into raw record
     /// responses. Untrusted readings (<see cref="SensorGlucoseQualityRules.IsTrusted"/>) are left out
-    /// before the limit.
+    /// before the limit. A duplicate group is served as <see cref="GetServedForEntriesAsync"/> serves it.
     /// </summary>
     Task<IEnumerable<SensorGlucose>> GetForEntriesAsync(
         DateTime? from, DateTime? to, string? device, string? source,
@@ -153,6 +153,21 @@ public interface ISensorGlucoseRepository
     /// </summary>
     Task<IReadOnlyList<HistoryRecord<SensorGlucose>>> GetCanonicalModifiedSinceAsync(
         long cursorMills, int limit, CancellationToken ct = default);
+
+    /// <summary>
+    /// The duplicate group <paramref name="reading"/> is the primary or the served identity of, as the
+    /// legacy entries serve it: its primary, filled from its other live copies, with
+    /// <see cref="IV4Record.LegacyId"/> the id the group is served under
+    /// (<see cref="EntryProjection.ServedId"/> of its earliest-arrived live member). Null when the
+    /// reading is served under its own identity; it is then filled in place.
+    /// </summary>
+    Task<SensorGlucose?> GetServedForEntriesAsync(SensorGlucose reading, CancellationToken ct = default);
+
+    /// <summary>
+    /// The id of the reading a by-id read, update or delete naming the reading <paramref name="id"/>
+    /// reaches when it is another: the primary of the duplicate group served under its identity.
+    /// </summary>
+    Task<Guid?> GetServedPrimaryIdAsync(Guid id, CancellationToken ct = default);
 
     /// <summary>
     /// Recomputes which stream every bucket of the tenant's history shows, writing only readings whose
