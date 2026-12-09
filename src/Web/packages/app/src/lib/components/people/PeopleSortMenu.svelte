@@ -1,6 +1,6 @@
 <!--
   The sorts the column headings of the table reach, at every width and layout, including where the headings do not
-  show. A sort the headings do not reach, as a saved view can hold, is listed too, so the menu always names the sort.
+  show.
 -->
 <script lang="ts">
   import type { PeopleColumn, PeopleSort, TenantReviewThresholds } from "@nocturne/api-client";

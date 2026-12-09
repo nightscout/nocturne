@@ -189,6 +189,7 @@ export function columnSort(column: PeopleColumn, shown: readonly PeopleColumn[])
   return sortOf(PeopleSortColumn.Gri, DESCENDING, [
     PeopleSortColumn.TimeInRange,
     ...(shown.includes(PeopleColumn.Gri) ? [] : [PeopleSortColumn.Gri]),
+    ...(shown.includes(PeopleColumn.TimeBelow) ? [] : BELOW_SORTS),
     ...(shown.includes(PeopleColumn.TimeAbove) ? [] : ABOVE_SORTS),
   ]);
 }

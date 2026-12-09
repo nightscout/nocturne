@@ -1164,6 +1164,19 @@ describe("the sort", () => {
     }
   });
 
+  it("offers a below band in the menu with the Time below column hidden, and marks the Time in ranges heading", async () => {
+    state.review = makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug }))));
+    openAt("?lens=review&days=14&cols=time-in-ranges.time-above.gri.goals");
+    await expect.element(page.getByText("Amy")).toBeVisible();
+    const menu = page.getByTestId("people-sort");
+
+    await menu.click();
+    await page.getByRole("option", { name: "Below 70, highest first", exact: true }).click();
+
+    await expect.poll(() => sortedHeadings()).toEqual(["Time in ranges, sort by Glycemia Risk Index"]);
+    expect(sortedHeader()?.getAttribute("aria-sort")).toBe("descending");
+  });
+
   it("names the GMI and CV sorts in the menu of the Review lens", async () => {
     state.review = makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug }))));
     openAt("?lens=review&days=14");
