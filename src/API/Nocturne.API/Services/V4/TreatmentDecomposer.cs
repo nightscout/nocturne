@@ -1630,10 +1630,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             foreach (var meal in models.UnkeyedMealCarbs)
                 await _carbIntakeRepository.UpdateAsync(meal.Id, meal, origin, ct);
             await WriteHiddenMealCarbsAsync(models.HiddenMealCarbs, result, origin, ct);
+            await LinkInsulinsAsync(models.Boluses, models.Activations, ct);
             await WriteActivationsAsync(models.Activations, stored, result, TreatmentOf, origin, ct);
             await SettleTempBasalsAsync(models.TempBasals, ct);
 
-            await LinkBolusInsulinsAsync(models.Boluses, ct);
             if (models.Boluses.Count > 0)
                 await _patientDeviceStamper.StampAsync(models.Boluses, V4Models.DeviceAttributionCategories.Bolus, batchSource: null, ct);
             if (models.TempBasals.Count > 0)
@@ -2553,19 +2553,36 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// Links each bolus whose context names an insulin the person has to it. A bolus whose context names
-    /// none the person has stays unlinked: the insulin is the person's to add, never made from a label.
+    /// Links each bolus, and each profile activation's snapshot insulin, whose context names an insulin the
+    /// person has to it, in one read of their insulins. One whose context names none the person has stays
+    /// unlinked: the insulin is the person's to add, never made from a label. An activation runs before the
+    /// temp basals that read its insulin, so it links before it is written.
     /// </summary>
-    private async Task LinkBolusInsulinsAsync(List<V4Models.Bolus> boluses, CancellationToken ct)
+    private async Task LinkInsulinsAsync(
+        List<V4Models.Bolus> boluses, List<(BatchTreatment Treatment, V4Models.ProfileActivation Model)> activations,
+        CancellationToken ct)
     {
-        var unlinked = boluses.Where(b => b.InsulinContext is { PatientInsulinId: var id } && id == Guid.Empty).ToList();
-        if (unlinked.Count == 0)
+        static bool Unlinked(V4Models.TreatmentInsulinContext? context) =>
+            context is { PatientInsulinId: var id } && id == Guid.Empty;
+
+        var unlinkedBoluses = boluses.Where(b => Unlinked(b.InsulinContext)).ToList();
+        var unlinkedSnapshots = activations
+            .Select(a => a.Model.Snapshot)
+            .OfType<V4Models.ProfileActivationSnapshot>()
+            .Where(s => Unlinked(s.Insulin))
+            .ToList();
+        if (unlinkedBoluses.Count == 0 && unlinkedSnapshots.Count == 0)
             return;
 
         var insulins = (await _insulinRepo.GetAllAsync(ct)).ToList();
-        foreach (var bolus in unlinked)
-            bolus.InsulinContext = V4Models.PatientInsulinLinker.Link(bolus.InsulinContext!, insulins, V4Models.InsulinRole.Bolus)
-                ?? bolus.InsulinContext;
+        static V4Models.TreatmentInsulinContext Linked(
+            V4Models.TreatmentInsulinContext context, List<V4Models.PatientInsulin> insulins, V4Models.InsulinRole role) =>
+            V4Models.PatientInsulinLinker.Link(context, insulins, role) ?? context;
+
+        foreach (var bolus in unlinkedBoluses)
+            bolus.InsulinContext = Linked(bolus.InsulinContext!, insulins, V4Models.InsulinRole.Bolus);
+        foreach (var snapshot in unlinkedSnapshots)
+            snapshot.Insulin = Linked(snapshot.Insulin!, insulins, V4Models.InsulinRole.Basal);
     }
 
     /// <summary>Links each bolus to the calculation written beside it under its legacy id.</summary>
