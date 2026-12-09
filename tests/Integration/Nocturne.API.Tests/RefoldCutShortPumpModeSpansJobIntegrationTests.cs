@@ -3,6 +3,7 @@ using System.Runtime.ExceptionServices;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.DeviceStatuses;
@@ -498,7 +499,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
         var before = await AllSpansAsync(tenant);
         before.Should().HaveCount(2);
 
-        await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}"))
+        await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(JobName)))
         {
             var statuses = scope.ServiceProvider.GetRequiredService<IDeviceStatusService>();
             var treatments = scope.ServiceProvider.GetRequiredService<ITreatmentService>();
@@ -636,7 +637,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
         DateTimeOffset? at = null;
         while (true)
         {
-            await using var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}");
+            await using var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(JobName));
             var outcome = await PumpModeSpanRefold.RunAsync(
                 new JobRun(tenant, null, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), startMinute, at,
                 PumpFoldSpans.Suspensions, moveEndsWithStarts: false, RefoldCutShortPumpModeSpansJob.InputsPerRun,
@@ -805,7 +806,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
         JobCursor? window = null;
         for (var runs = 1; ; runs++)
         {
-            await using var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}");
+            await using var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(JobName));
             var outcome = await job.RunAsync(new JobRun(tenant, cursor, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), default);
             if (outcome is not JobOutcome.Resumed resumed)
             {
@@ -832,7 +833,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
         JobCursor? failedFrom = null;
         while (true)
         {
-            await using var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}");
+            await using var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(JobName));
             var services = new Intercepting(scope.ServiceProvider, method =>
             {
                 if (method.Name == nameof(IStateSpanRepository.ResetPumpModeSpansAsync))

@@ -134,9 +134,11 @@ public class SampleDataSeederTenantClockTests : IDisposable
         await using var db = _db.CreateContext();
         db.TenantId = TenantId;
 
-        await SampleDataSeeder.SeedDndWindowAsync(db, clock, CancellationToken.None);
+        (await SampleDataSeeder.SeedDndWindowAsync(db, clock, CancellationToken.None)).Should().BeTrue();
 
         var window = await db.DndWindows.SingleAsync();
         window.StartedAt.Should().Be(new DateTime(2026, 3, 14, 9, 30, 0, DateTimeKind.Utc));
+        (await SampleDataSeeder.SeedDndWindowAsync(db, clock, CancellationToken.None))
+            .Should().BeFalse("a tenant that has a window is given no second one, so the seed announces none");
     }
 }

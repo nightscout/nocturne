@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Constants;
@@ -230,7 +231,7 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : ApiIntegrationTes
             .Select(i => dated[i])
             .ToList();
         expected.Should().HaveCountLessThan(states.Length / 2);
-        await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}"))
+        await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(JobName)))
         {
             var transitions = await scope.ServiceProvider.GetRequiredService<IDeviceStatusService>()
                 .GetPumpModeTransitionsAsync(from, null, DateTime.UtcNow.AddDays(1));
@@ -257,7 +258,7 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : ApiIntegrationTes
         var cursor = await RunJobFromAsync(tenant, stopAt: c => c.At == PumpModeSpanRefold.ResetDone);
         cursor.Should().NotBeNull();
 
-        await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}"))
+        await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(JobName)))
         {
             var statuses = scope.ServiceProvider.GetRequiredService<IDeviceStatusService>();
             foreach (var id in await SnapshotIdsByArrivalAsync(tenant))
@@ -280,7 +281,7 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : ApiIntegrationTes
             .RequestAsync(RefoldCutShortPumpModeSpansJob.JobName, tenant.TenantId, default);
         var before = await AllSpansAsync(tenant);
 
-        await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}"))
+        await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(JobName)))
         {
             var startedAt = DateTimeOffset.UtcNow;
             (await Job().RunAsync(new JobRun(tenant, null, 0, scope.ServiceProvider, startedAt), default))
@@ -366,7 +367,7 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : ApiIntegrationTes
     /// </summary>
     private async Task RefoldEveryUploadAsync(TenantContext tenant, DateTime from)
     {
-        await using var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}");
+        await using var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(JobName));
         var store = scope.ServiceProvider.GetRequiredService<IStateSpanRepository>();
         var statuses = scope.ServiceProvider.GetRequiredService<IDeviceStatusService>();
         const PumpFoldSpans spans = PumpFoldSpans.SuspensionsAndLoopModes;
@@ -426,7 +427,7 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : ApiIntegrationTes
         {
             runs.Should().BeLessThan(50);
             counted?.Invoke();
-            await using var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}");
+            await using var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(JobName));
             var outcome = await job.RunAsync(new JobRun(tenant, cursor, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), default);
             if (outcome is not JobOutcome.Resumed resumed)
             {

@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -16,16 +17,25 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// Repository for managing sleep sessions recorded by wearables or health platforms. Each call runs on
 /// its own context, or on the caller's <see cref="DbUnitOfWork"/> when constructed over one.
 /// </summary>
+/// <remarks>
+/// A committed write that stores, changes or deletes a session is announced
+/// (<see cref="IRecordChangePublisher"/>) as <see cref="SleepSession"/>, naming no record; one on a unit
+/// is announced by the unit's owner after its commit (<see cref="DbUnitOfWork.AnnounceAsync"/>). A
+/// re-import release is not: the sessions stay deleted.
+/// </remarks>
 public class SleepSessionRepository : ISleepSessionRepository
 {
     private readonly INocturneDbContextFactory? _contextFactory;
     private readonly DbUnitOfWork? _unit;
     private readonly TimeProvider _time;
+    private readonly IRecordChangePublisher? _changes;
 
-    public SleepSessionRepository(INocturneDbContextFactory contextFactory, TimeProvider? time = null)
+    public SleepSessionRepository(
+        INocturneDbContextFactory contextFactory, TimeProvider? time = null, IRecordChangePublisher? changes = null)
     {
         _contextFactory = contextFactory;
         _time = time ?? TimeProvider.System;
+        _changes = changes;
     }
 
     internal SleepSessionRepository(DbUnitOfWork unit, TimeProvider? time = null)
@@ -36,6 +46,13 @@ public class SleepSessionRepository : ISleepSessionRepository
 
     private ValueTask<DbContextLease> OpenAsync(CancellationToken ct) =>
         DbContextLease.OpenAsync(_unit, _contextFactory, ct);
+
+    private static async Task<int> AnnouncedAsync(DbContextLease lease, IRecordChangePublisher? changes, int written)
+    {
+        if (written > 0)
+            await lease.WroteAsync(changes, typeof(SleepSession));
+        return written;
+    }
 
     /// <inheritdoc />
     public async Task<IEnumerable<SleepSession>> GetSessionsAsync(
@@ -148,7 +165,7 @@ public class SleepSessionRepository : ISleepSessionRepository
     {
         await using var lease = await OpenAsync(cancellationToken);
         var ctx = lease.Context;
-        return await ctx.ExecuteInTransactionAsync(async token =>
+        var upserted = await ctx.ExecuteInTransactionAsync(async token =>
         {
             var entity = SleepSessionMapper.ToEntity(session, ctx.TenantId);
             var sentCreatedAt = entity.CreatedAt;
@@ -207,6 +224,8 @@ public class SleepSessionRepository : ISleepSessionRepository
                 answer.CreatedAt = sentCreatedAt;
             return answer;
         }, ct: cancellationToken);
+        await lease.WroteAsync(_changes, typeof(SleepSession));
+        return upserted;
     }
 
     /// <summary>
@@ -256,7 +275,7 @@ public class SleepSessionRepository : ISleepSessionRepository
     {
         await using var lease = await OpenAsync(cancellationToken);
         var ctx = lease.Context;
-        return await ctx.ExecuteInTransactionAsync<SleepSession?>(async token =>
+        var updated = await ctx.ExecuteInTransactionAsync<SleepSession?>(async token =>
         {
             var stored = await ctx.SleepSessions.AsNoTracking()
                 .Where(s => s.Id == id)
@@ -284,6 +303,9 @@ public class SleepSessionRepository : ISleepSessionRepository
             await ctx.SaveChangesAsync(token);
             return SleepSessionMapper.ToDomainModel(entity, includeChildren: true);
         }, ct: cancellationToken);
+        if (updated is not null)
+            await lease.WroteAsync(_changes, typeof(SleepSession));
+        return updated;
     }
 
     /// <inheritdoc />
@@ -295,7 +317,7 @@ public class SleepSessionRepository : ISleepSessionRepository
     {
         await using var lease = await OpenAsync(cancellationToken);
         var ctx = lease.Context;
-        return await ctx.ExecuteInTransactionAsync(async token =>
+        var deleted = await ctx.ExecuteInTransactionAsync(async token =>
         {
             await LockIdAsync(ctx, id, token);
             var existing = await ctx.SleepSessions.FirstOrDefaultAsync(s => s.Id == id, token);
@@ -307,6 +329,9 @@ public class SleepSessionRepository : ISleepSessionRepository
             await ctx.SaveChangesAsync(token);
             return true;
         }, ct: cancellationToken);
+        if (deleted)
+            await lease.WroteAsync(_changes, typeof(SleepSession));
+        return deleted;
     }
 
     /// <inheritdoc />
@@ -315,8 +340,8 @@ public class SleepSessionRepository : ISleepSessionRepository
     {
         await using var lease = await OpenAsync(cancellationToken);
         var storedSource = source.ToString();
-        return await lease.Context.SleepSessions.PurgeAsync(
-            s => s.Source == storedSource && s.SourceApp == sourceApp, cancellationToken);
+        return await AnnouncedAsync(lease, _changes, await lease.Context.SleepSessions.PurgeAsync(
+            s => s.Source == storedSource && s.SourceApp == sourceApp, cancellationToken));
     }
 
     /// <inheritdoc />
@@ -341,13 +366,13 @@ public class SleepSessionRepository : ISleepSessionRepository
     {
         await using var lease = await OpenAsync(cancellationToken);
         var storedSource = source.ToString();
-        return await lease.Context.SleepSessions
+        return await AnnouncedAsync(lease, _changes, await lease.Context.SleepSessions
             .Where(s => s.Source == storedSource && s.SourceApp == sourceApp
                         && s.DeletedAt == null && ids.Contains(s.Id))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(s => s.DeletedAt, deletedAt)
                 .SetProperty(s => EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty), false),
-                cancellationToken);
+                cancellationToken));
     }
 
     /// <inheritdoc />
@@ -376,8 +401,8 @@ public class SleepSessionRepository : ISleepSessionRepository
     {
         await using var lease = await OpenAsync(cancellationToken);
         var ctx = lease.Context;
-        return await ctx.AuditedSoftDeleteAsync(
-            FromSourceApp(ctx, source, sourceApp), auditContext, scope, ct: cancellationToken);
+        return await AnnouncedAsync(lease, _changes, await ctx.AuditedSoftDeleteAsync(
+            FromSourceApp(ctx, source, sourceApp), auditContext, scope, ct: cancellationToken));
     }
 
     /// <inheritdoc />

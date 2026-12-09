@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data.Entities;
@@ -11,16 +12,24 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// Stores the tenant's alert settings row, and saves the manual Do Not Disturb change that comes
 /// with it on the same unit of work, so the two commit together.
 /// </summary>
+/// <remarks>
+/// A committed write is announced (<see cref="IRecordChangePublisher"/>) as
+/// <see cref="TenantAlertSettingsSnapshot"/>, with the windows it wrote as <see cref="DndWindowRecord"/>,
+/// naming no record.
+/// </remarks>
 public class TenantAlertSettingsRepository : ITenantAlertSettingsRepository
 {
     private readonly INocturneDbContextFactory _contexts;
     private readonly TimeProvider _time;
+    private readonly IRecordChangePublisher? _changes;
 
     /// <summary>Initializes a new instance of <see cref="TenantAlertSettingsRepository"/>.</summary>
-    public TenantAlertSettingsRepository(INocturneDbContextFactory contexts, TimeProvider? time = null)
+    public TenantAlertSettingsRepository(
+        INocturneDbContextFactory contexts, TimeProvider? time = null, IRecordChangePublisher? changes = null)
     {
         _contexts = contexts;
         _time = time ?? TimeProvider.System;
+        _changes = changes;
     }
 
     /// <inheritdoc/>
@@ -50,6 +59,7 @@ public class TenantAlertSettingsRepository : ITenantAlertSettingsRepository
             entity = new TenantAlertSettingsEntity { TenantId = db.TenantId };
             db.TenantAlertSettings.Add(entity);
             await db.SaveChangesAsync(ct);
+            await _changes.PublishWrittenAsync([typeof(TenantAlertSettingsSnapshot)]);
         }
 
         return new TenantAlertSettingsSnapshot(
@@ -84,6 +94,8 @@ public class TenantAlertSettingsRepository : ITenantAlertSettingsRepository
                 await windows.ClearManualAsync(ct);
         }
 
+        unit.Wrote(typeof(TenantAlertSettingsSnapshot));
         await unit.CommitAsync(token => db.SaveChangesAsync(token), ct);
+        await unit.AnnounceAsync(_changes);
     }
 }
