@@ -1,4 +1,3 @@
-import { randomUUID } from "#lib/utils/index.js";
 import { canKeepScreenAwake, requestScreenWakeLock } from "#lib/utils/screen-wake-lock.svelte.js";
 
 /**
@@ -183,7 +182,6 @@ const VIBRATION_PATTERNS: Record<string, number[]> = {
 let audioContext: AudioContext | null = null;
 let currentOscillator: OscillatorNode | null = null;
 let currentGainNode: GainNode | null = null;
-let isPlaying = false;
 let stopRequested = false;
 let wakeLock: WakeLockSentinel | null = null;
 let activeNotification: Notification | null = null;
@@ -439,7 +437,6 @@ export async function playAlarmSound(
   stopAlarmSound();
 
   stopRequested = false;
-  isPlaying = true;
 
   // Request wake lock to prevent screen sleep during alarm
   if (options.preventSleep !== false) {
@@ -513,7 +510,6 @@ export async function playAlarmSound(
   } finally {
     gainNode.disconnect();
     currentGainNode = null;
-    isPlaying = false;
     stopRequested = false;
 
     // Clean up native API resources
@@ -564,8 +560,6 @@ export function stopAlarmSound(): void {
   stopVibration();
   closeNotification();
   releaseWakeLock();
-
-  isPlaying = false;
 }
 
 /**
@@ -591,96 +585,20 @@ export function watchAlarmAudio(onChange: (running: boolean) => void): () => voi
   return () => ctx.removeEventListener('statechange', listener);
 }
 
-/**
- * Check if an alarm is currently playing
- */
-export function isAlarmPlaying(): boolean {
-  return isPlaying;
-}
-
-/**
- * Get all available built-in alarm sound definitions
- */
-export function getAlarmDefinitions(): Record<string, { name: string; description: string }> {
-  const result: Record<string, { name: string; description: string }> = {};
-  for (const [id, def] of Object.entries(ALARM_DEFINITIONS)) {
-    result[id] = { name: def.name, description: def.description };
-  }
-  return result;
-}
-
-/**
- * Get all available alarm sounds (built-in + custom)
- */
-export async function getAllAlarmSounds(): Promise<Array<{ id: string; name: string; description: string; isCustom: boolean }>> {
-  const result: Array<{ id: string; name: string; description: string; isCustom: boolean }> = [];
-
-  // Add built-in sounds
-  for (const [id, def] of Object.entries(ALARM_DEFINITIONS)) {
-    result.push({
-      id,
-      name: def.name,
-      description: def.description,
-      isCustom: false,
-    });
-  }
-
-  // Add custom sounds
-  const customSounds = await loadCustomSounds();
-  for (const sound of customSounds) {
-    result.push({
-      id: sound.id,
-      name: sound.name,
-      description: `Custom: ${sound.fileName}`,
-      isCustom: true,
-    });
-  }
-
-  return result;
-}
-
-/**
- * Preview an alarm with visual feedback
- */
-export interface PreviewState {
-  isPlaying: boolean;
-  soundId: string | null;
-}
-
-let previewStateCallbacks: ((state: PreviewState) => void)[] = [];
-
-export function subscribeToPreviewState(callback: (state: PreviewState) => void): () => void {
-  previewStateCallbacks.push(callback);
-  return () => {
-    previewStateCallbacks = previewStateCallbacks.filter(cb => cb !== callback);
-  };
-}
-
-function notifyPreviewState(state: PreviewState): void {
-  previewStateCallbacks.forEach(cb => cb(state));
-}
-
 export async function previewAlarmSound(
   soundId: string,
   options: AlarmSoundOptions = {}
 ): Promise<void> {
-  notifyPreviewState({ isPlaying: true, soundId });
-
-  try {
-    // For preview, disable notifications and wake lock by default
-    await playAlarmSound(soundId, {
-      ...options,
-      showNotification: options.showNotification ?? false,
-      preventSleep: options.preventSleep ?? false,
-    });
-  } finally {
-    notifyPreviewState({ isPlaying: false, soundId: null });
-  }
+  // For preview, disable notifications and wake lock by default
+  await playAlarmSound(soundId, {
+    ...options,
+    showNotification: options.showNotification ?? false,
+    preventSleep: options.preventSleep ?? false,
+  });
 }
 
 export function stopPreview(): void {
   stopAlarmSound();
-  notifyPreviewState({ isPlaying: false, soundId: null });
 }
 
 // ============================================================================
@@ -708,82 +626,11 @@ export function getBrowserCapabilities(): BrowserAlarmCapabilities {
   };
 }
 
-/**
- * Get the vibration pattern for a specific alarm sound
- */
-export function getVibrationPattern(soundId: string): number[] {
-  return VIBRATION_PATTERNS[soundId] ?? [200, 100, 200];
-}
-
 // ============================================================================
-// Custom Sound Upload & Management
+// Custom Sound Storage
 // ============================================================================
 
 const CUSTOM_SOUNDS_STORAGE_KEY = 'nocturne-custom-alarm-sounds';
-export const MAX_CUSTOM_SOUND_SIZE_MB = 5;
-/**
- * Browsers report these files under differing or empty MIME types (`video/webm`, `audio/x-m4a`,
- * `audio/vnd.dlna.adts`, ...), and a data URL decodes only under the canonical one, so a file
- * reported under any other type is stored under the canonical type of its extension.
- */
-const CUSTOM_SOUND_TYPE_BY_EXTENSION: Readonly<Record<string, string>> = {
-  '.mp3': 'audio/mpeg',
-  '.wav': 'audio/wav',
-  '.ogg': 'audio/ogg',
-  '.flac': 'audio/flac',
-  '.aac': 'audio/aac',
-  '.m4a': 'audio/mp4',
-  '.webm': 'audio/webm',
-};
-const CUSTOM_SOUND_TYPES = new Set(Object.values(CUSTOM_SOUND_TYPE_BY_EXTENSION));
-
-/** The file input's `accept` value for custom sounds. */
-export const CUSTOM_SOUND_ACCEPT = [
-  ...CUSTOM_SOUND_TYPES,
-  ...Object.keys(CUSTOM_SOUND_TYPE_BY_EXTENSION),
-].join(',');
-
-export type CustomSoundRejection = 'unsupported-type' | 'too-large' | 'undecodable' | 'timed-out';
-
-/** A custom sound the browser will not store; callers word {@link reason} for the person. */
-export class CustomSoundRejectedError extends Error {
-  constructor(readonly reason: CustomSoundRejection) {
-    super(`Custom sound rejected: ${reason}`);
-    this.name = 'CustomSoundRejectedError';
-  }
-}
-
-/**
- * The canonical MIME type a custom sound is stored and decoded as.
- *
- * @throws {CustomSoundRejectedError} when the file's type or size is not accepted.
- */
-export function resolveCustomSoundType(file: File): string {
-  const dot = file.name.lastIndexOf('.');
-  const type = CUSTOM_SOUND_TYPES.has(file.type)
-    ? file.type
-    : dot < 0
-      ? undefined
-      : CUSTOM_SOUND_TYPE_BY_EXTENSION[file.name.slice(dot).toLowerCase()];
-  if (!type) {
-    throw new CustomSoundRejectedError('unsupported-type');
-  }
-  if (file.size > MAX_CUSTOM_SOUND_SIZE_MB * 1024 * 1024) {
-    throw new CustomSoundRejectedError('too-large');
-  }
-  return type;
-}
-
-/**
- * The file typed as {@link resolveCustomSoundType} resolves it, which is what its data URL needs to decode.
- *
- * @throws {CustomSoundRejectedError} when the file's type or size is not accepted.
- */
-export function asCanonicalCustomSound(file: File): Blob {
-  const type = resolveCustomSoundType(file);
-  return file.type === type ? file : new Blob([file], { type });
-}
-
 export interface CustomAlarmSound {
   id: string;
   name: string;
@@ -835,26 +682,6 @@ export async function loadCustomSounds(): Promise<CustomAlarmSound[]> {
   return [];
 }
 
-/**
- * Save custom sounds to storage
- */
-async function saveCustomSounds(): Promise<void> {
-  const sounds = Array.from(customSoundsCache.values());
-
-  try {
-    // Try IndexedDB first
-    await saveToIndexedDB(sounds);
-  } catch {
-    // Fall back to localStorage (may fail for large files)
-    try {
-      localStorage.setItem(CUSTOM_SOUNDS_STORAGE_KEY, JSON.stringify(sounds));
-    } catch (err) {
-      console.error('Failed to save custom sounds:', err);
-      throw new Error('Storage quota exceeded. Try removing some custom sounds.', { cause: err });
-    }
-  }
-}
-
 // IndexedDB helpers
 const DB_NAME = 'nocturne-audio';
 const DB_VERSION = 1;
@@ -892,65 +719,6 @@ async function loadFromIndexedDB(): Promise<CustomAlarmSound[] | null> {
   }
 }
 
-async function saveToIndexedDB(sounds: CustomAlarmSound[]): Promise<void> {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, 'readwrite');
-    const store = transaction.objectStore(STORE_NAME);
-
-    // Clear existing and add all
-    store.clear();
-    sounds.forEach(sound => store.put(sound));
-
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error);
-  });
-}
-
-/**
- * Upload a custom alarm sound from a File
- */
-export async function uploadCustomSound(file: File, name?: string): Promise<CustomAlarmSound> {
-  const audio = asCanonicalCustomSound(file);
-  const dataUrl = await readFileAsDataUrl(audio);
-
-  // Validate that the audio can be decoded
-  await validateAudioFile(dataUrl);
-
-  const sound: CustomAlarmSound = {
-    id: `custom-${randomUUID()}`,
-    name: name || file.name.replace(/\.[^.]+$/, ''), // Remove extension for display name
-    fileName: file.name,
-    mimeType: audio.type,
-    size: file.size,
-    dataUrl,
-    createdAt: new Date().toISOString(),
-  };
-
-  // Ensure sounds are loaded
-  await loadCustomSounds();
-
-  customSoundsCache.set(sound.id, sound);
-  await saveCustomSounds();
-
-  return sound;
-}
-
-/**
- * Delete a custom alarm sound
- */
-export async function deleteCustomSound(soundId: string): Promise<boolean> {
-  await loadCustomSounds();
-
-  if (!customSoundsCache.has(soundId)) {
-    return false;
-  }
-
-  customSoundsCache.delete(soundId);
-  await saveCustomSounds();
-  return true;
-}
-
 /**
  * Get a custom sound by ID
  */
@@ -964,61 +732,6 @@ export async function getCustomSound(soundId: string): Promise<CustomAlarmSound 
  */
 export function isCustomSound(soundId: string): boolean {
   return soundId.startsWith('custom-');
-}
-
-/**
- * Get all custom sounds
- */
-export async function getCustomSounds(): Promise<CustomAlarmSound[]> {
-  return loadCustomSounds();
-}
-
-/**
- * Read a File as a data URL
- */
-function readFileAsDataUrl(file: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () =>
-      typeof reader.result === 'string'
-        ? resolve(reader.result)
-        : reject(new Error('FileReader did not produce a data URL'));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-}
-
-/**
- * Validate that an audio file can be decoded
- */
-async function validateAudioFile(dataUrl: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const audio = new Audio();
-
-    audio.oncanplaythrough = () => {
-      audio.src = ''; // Clean up
-      resolve();
-    };
-
-    audio.onerror = () => {
-      reject(new CustomSoundRejectedError('undecodable'));
-    };
-
-    // Set a timeout in case the file never loads
-    const timeout = setTimeout(() => {
-      audio.src = '';
-      reject(new CustomSoundRejectedError('timed-out'));
-    }, 10000);
-
-    audio.oncanplaythrough = () => {
-      clearTimeout(timeout);
-      audio.src = '';
-      resolve();
-    };
-
-    audio.src = dataUrl;
-    audio.load();
-  });
 }
 
 // ============================================================================
@@ -1038,7 +751,6 @@ export async function playCustomSound(
   stopAlarmSound();
 
   stopRequested = false;
-  isPlaying = true;
 
   // Get the data URL
   let dataUrl: string;
@@ -1124,7 +836,6 @@ export async function playCustomSound(
       currentAudioElement = null;
     }
 
-    isPlaying = false;
     stopRequested = false;
 
     await releaseWakeLock();

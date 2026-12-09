@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
-import { page as browserPage } from "vitest/browser";
+import { page as browserPage, userEvent } from "vitest/browser";
 import { page } from "$app/state";
 import ConnectorsPage from "./+page.svelte";
 import {
   ConnectionDirection,
   ConnectionKind,
   ConnectionStatus,
+  SyncPhase,
   GoogleHealthConnectionState,
   OAuthClientIdentity,
   type Connection,
@@ -26,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   revokeToken: vi.fn().mockResolvedValue({ success: true }),
   triggerSync: vi.fn().mockResolvedValue({ success: true }),
   createToken: vi.fn().mockResolvedValue({ id: "grant-new", token: "noc_new" }),
+  syncProgress: {} as Record<string, unknown>,
 }));
 
 vi.mock("#lib/api/generated/googleHealths.generated.remote.js", () => ({
@@ -68,7 +70,11 @@ vi.mock("#lib/api/generated/clientDevices.generated.remote.js", () => ({
   revoke: vi.fn(),
 }));
 vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
-  getRealtimeStore: () => ({ syncProgressByConnector: {} }),
+  getRealtimeStore: () => ({
+    get syncProgressByConnector() {
+      return mocks.syncProgress;
+    },
+  }),
 }));
 
 const minutesAgo = (minutes: number) =>
@@ -200,6 +206,7 @@ function asManager() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.syncProgress = {};
   asManager();
   page.data.isHandedOffSession = false;
   mocks.statuses.mockReturnValue([]);
@@ -634,6 +641,90 @@ describe("connection detail", () => {
     await expect
       .poll(() => mocks.triggerSync.mock.calls)
       .toEqual([[{ id: "dexcom", request: {} }]]);
+  });
+
+  it("shows only the connector whose sync the person started while another syncs", async () => {
+    mocks.statuses.mockReturnValue([
+      { id: "dexcom", name: "Dexcom", isEnabled: true },
+      { id: "libre", name: "Libre", isEnabled: true },
+    ]);
+    mocks.syncProgress = {
+      libre: {
+        connectorId: "libre",
+        connectorName: "Libre",
+        phase: SyncPhase.Syncing,
+        timestamp: new Date().toISOString(),
+        messageType: "FetchingData",
+        messageParams: null,
+      },
+    };
+    let finish: (result: { success: boolean }) => void = () => {};
+    mocks.triggerSync.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    render(ConnectorsPage);
+    await browserPage.getByRole("button", { name: /Dexcom/ }).click();
+    await browserPage
+      .getByRole("dialog")
+      .getByRole("button", { name: "Sync now" })
+      .click();
+
+    const lines = browserPage
+      .getByRole("list", { name: "Sync progress" })
+      .getByRole("listitem");
+    await expect.element(lines).toHaveLength(1);
+    await expect.element(lines.first()).toHaveTextContent("Dexcom");
+    await expect.element(lines.first()).not.toHaveTextContent("Libre");
+    finish({ success: true });
+  });
+
+  it("allows one manual sync at a time", async () => {
+    const libre: Connection = {
+      ...dexcom,
+      id: "connector:libre",
+      name: "Libre",
+      connectorId: "libre",
+      errorMessage: undefined,
+    };
+    loaded({ connections: [dexcom, libre] });
+    mocks.statuses.mockReturnValue([
+      { id: "dexcom", name: "Dexcom", isEnabled: true },
+      { id: "libre", name: "Libre", isEnabled: true },
+    ]);
+    let finish: (result: { success: boolean }) => void = () => {};
+    mocks.triggerSync.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    render(ConnectorsPage);
+    await browserPage.getByRole("button", { name: /Dexcom/ }).click();
+    await browserPage
+      .getByRole("dialog")
+      .getByRole("button", { name: "Sync now" })
+      .click();
+    const lines = browserPage
+      .getByRole("list", { name: "Sync progress" })
+      .getByRole("listitem");
+    await expect.element(lines).toHaveLength(1);
+    await userEvent.keyboard("{Escape}");
+
+    await browserPage.getByRole("button", { name: /Libre/ }).click();
+    const syncNow = browserPage
+      .getByRole("dialog")
+      .getByRole("button", { name: "Sync now" });
+    await expect.element(syncNow).toBeDisabled();
+    await expect
+      .element(
+        browserPage.getByText("Another sync is running. Wait for it to end.")
+      )
+      .toBeVisible();
+
+    finish({ success: true });
+    await expect.element(syncNow).toBeEnabled();
+    expect(mocks.triggerSync).toHaveBeenCalledTimes(1);
   });
 });
 

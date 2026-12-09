@@ -69,7 +69,6 @@ public class DemoSettingsGenerator
             CgmConfiguration = new CgmConfiguration
             {
                 DataSourcePriority = "cgm",
-                SensorWarmupHours = 2,
             },
         };
     }

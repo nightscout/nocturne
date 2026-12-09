@@ -606,6 +606,27 @@ public class UISettingsServiceTests
     }
 
     [Fact]
+    public async Task GetSettingsAsync_ignoresAKeyTheDevicesSectionDoesNotDeclare()
+    {
+        var context = NewContext();
+        Seed(
+            context,
+            DevicesKey,
+            new
+            {
+                autoConnect = false,
+                cgmConfiguration = new { dataSourcePriority = "meter", sensorWarmupHours = 2 },
+            }
+        );
+        await context.SaveChangesAsync();
+
+        var stored = (await NewService(context).GetSettingsAsync())!;
+
+        stored.Devices!.AutoConnect.Should().BeFalse();
+        stored.Devices.CgmConfiguration.DataSourcePriority.Should().Be("meter");
+    }
+
+    [Fact]
     public void OmittedProperties_nameJsonPropertiesTheirSectionDeclares()
     {
         foreach (var section in UISettingsSections.All)
