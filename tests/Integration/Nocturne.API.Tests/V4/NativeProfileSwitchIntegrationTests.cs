@@ -64,10 +64,8 @@ public class NativeProfileSwitchIntegrationTests : ApiIntegrationTestBase
     private static async Task<JsonNode?> ActiveAsync(HttpClient client)
     {
         var response = await client.GetAsync($"{Activations}/active");
-        if (response.StatusCode == HttpStatusCode.NoContent)
-            return null;
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        return JsonNode.Parse(await response.Content.ReadAsStringAsync());
+        return JsonNode.Parse(await response.Content.ReadAsStringAsync())!["activation"];
     }
 
     private static async Task<JsonNode> StatusAsync(HttpClient client) =>
