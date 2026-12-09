@@ -104,6 +104,26 @@ public class ErroneousReadingsServiceTests
     }
 
     [Fact]
+    public async Task ANamedDay_IsThatDay_WithItsEpisodes()
+    {
+        SetupCanonical(Invalid(0, 50), Invalid(5, 48));
+        _meters.Setup(m => m.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _checks.Setup(c => c.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var later = new FakeTimeProvider(new DateTimeOffset(From.AddDays(30)));
+
+        var day = await Service(later).GetDayAsync(DateOnly.FromDateTime(From), Everything);
+
+        day.Date.Should().Be("2026-03-02");
+        day.Episodes.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task ACallerWithoutGlucose_GetsOnlyTheNotes_AndNoGlucoseIsRead()
     {
         _notes.Setup(n => n.GetAsync(

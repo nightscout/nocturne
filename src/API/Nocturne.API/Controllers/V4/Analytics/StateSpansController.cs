@@ -425,7 +425,7 @@ public class StateSpansController : ControllerBase
             await _broadcast.StateSpanUpdatedAsync(existing, result);
         // The service clears for an exclusion it writes; a span moved out of the category it cannot see.
         if (existing.Category == StateSpanCategory.DataExclusion && updated.Category != existing.Category && exclusions is not null)
-            await exclusions.WrittenAsync([existing]);
+            await exclusions.ClearForAsync([existing]);
         return Ok(result);
     }
 

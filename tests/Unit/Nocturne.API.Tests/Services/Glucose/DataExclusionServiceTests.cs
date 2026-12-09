@@ -42,6 +42,14 @@ public class DataExclusionServiceTests
         span.Metadata.Should().ContainKey("k");
     }
 
+    [Fact]
+    public async Task A_mark_without_metadata_carries_none()
+    {
+        var span = await _service.MarkAsync(DataExclusionState.UserMarked, Start, End, "erroneous-readings");
+
+        span.Metadata.Should().BeNull();
+    }
+
     [Theory]
     [InlineData(End, End)]
     [InlineData(End, Start)]

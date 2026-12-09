@@ -172,6 +172,13 @@ public class CompressionLowServiceTests
 
         captured!.Metadata.Should().ContainKey("DemoSeed").WhoseValue.Should().Be(true);
         captured.Metadata.Should().ContainKey("SuggestionId").WhoseValue.Should().Be(suggestion.Id.ToString());
+        captured.Metadata.Should().ContainKeys("Confidence", "DetectedAt");
+        captured.Should().BeEquivalentTo(new
+        {
+            Category = StateSpanCategory.DataExclusion,
+            State = nameof(DataExclusionState.CompressionLow),
+            Source = "compression-low-detection",
+        });
     }
 
     [Fact]

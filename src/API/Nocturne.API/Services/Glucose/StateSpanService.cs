@@ -118,8 +118,8 @@ public class StateSpanService : IStateSpanService
         return await _repository.GetStateSpanByIdAsync(id, cancellationToken);
     }
 
-    private Task ExclusionsWrittenAsync(IEnumerable<StateSpan?> spans) =>
-        _exclusions?.WrittenAsync(spans) ?? Task.CompletedTask;
+    private Task ClearExclusionCachesAsync(IEnumerable<StateSpan?> spans) =>
+        _exclusions?.ClearForAsync(spans) ?? Task.CompletedTask;
 
     /// <inheritdoc />
     public async Task<StateSpan> UpsertStateSpanAsync(
@@ -131,7 +131,7 @@ public class StateSpanService : IStateSpanService
             stateSpan.OriginalId, stateSpan.Category);
 
         var upserted = await _repository.UpsertStateSpanAsync(stateSpan, cancellationToken);
-        await ExclusionsWrittenAsync([upserted]);
+        await ClearExclusionCachesAsync([upserted]);
         return upserted;
     }
 
@@ -144,7 +144,7 @@ public class StateSpanService : IStateSpanService
             return [];
 
         var upserted = await _repository.BulkUpsertAsync(stateSpans, cancellationToken);
-        await ExclusionsWrittenAsync(upserted.Select(u => u.Span));
+        await ClearExclusionCachesAsync(upserted.Select(u => u.Span));
         return upserted;
     }
 
@@ -154,7 +154,7 @@ public class StateSpanService : IStateSpanService
         CancellationToken cancellationToken = default)
     {
         var updated = await _repository.UpdateStateSpansAsync(stateSpans, cancellationToken);
-        await ExclusionsWrittenAsync(updated);
+        await ClearExclusionCachesAsync(updated);
         return updated;
     }
 
@@ -165,7 +165,7 @@ public class StateSpanService : IStateSpanService
         CancellationToken cancellationToken = default)
     {
         var rewritten = await _repository.RewriteFromUpstreamAsync(source, stateSpans, cancellationToken);
-        await ExclusionsWrittenAsync(stateSpans);
+        await ClearExclusionCachesAsync(stateSpans);
         return rewritten;
     }
 
@@ -196,7 +196,7 @@ public class StateSpanService : IStateSpanService
         _logger.LogDebug("Deleting state span with ID: {Id}", id);
 
         var deleted = await _repository.DeleteStateSpanAsync(id, cancellationToken);
-        await ExclusionsWrittenAsync(deleted);
+        await ClearExclusionCachesAsync(deleted);
         return deleted.Count > 0;
     }
 
@@ -212,7 +212,7 @@ public class StateSpanService : IStateSpanService
         CancellationToken cancellationToken = default)
     {
         var restored = await _repository.RestoreAsync(id, WriteOrigin.Live, cancellationToken);
-        await ExclusionsWrittenAsync([restored]);
+        await ClearExclusionCachesAsync([restored]);
         return restored;
     }
 
@@ -222,7 +222,7 @@ public class StateSpanService : IStateSpanService
         CancellationToken cancellationToken = default)
     {
         var result = await _repository.BulkRestoreAsync(ids, WriteOrigin.Live, cancellationToken);
-        await ExclusionsWrittenAsync(result.Restored);
+        await ClearExclusionCachesAsync(result.Restored);
         return result;
     }
 
@@ -242,7 +242,7 @@ public class StateSpanService : IStateSpanService
             ? await _repository.GetStateSpanByIdAsync(id, cancellationToken)
             : null;
         var updated = await _repository.UpdateStateSpanAsync(id, stateSpan, cancellationToken);
-        await ExclusionsWrittenAsync([before, updated]);
+        await ClearExclusionCachesAsync([before, updated]);
         return updated;
     }
 

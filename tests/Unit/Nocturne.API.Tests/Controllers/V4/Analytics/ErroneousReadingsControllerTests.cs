@@ -91,6 +91,16 @@ public class ErroneousReadingsControllerTests
     }
 
     [Fact]
+    public async Task An_edit_answers_with_the_moved_mark()
+    {
+        var moved = new StateSpan { Id = "m", Category = StateSpanCategory.DataExclusion };
+        _exclusions.Setup(e => e.UpdateMarkAsync("m", 1_000, 2_000, It.IsAny<CancellationToken>())).ReturnsAsync(moved);
+
+        (await _controller.UpdateMark("m", new DataExclusionMarkRequest { StartMills = 1_000, EndMills = 2_000 }))
+            .Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(moved);
+    }
+
+    [Fact]
     public async Task An_edit_or_delete_of_no_mark_is_not_found()
     {
         (await _controller.UpdateMark("m", new DataExclusionMarkRequest { StartMills = 1_000, EndMills = 2_000 }))

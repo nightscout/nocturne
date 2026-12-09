@@ -80,6 +80,7 @@ public class ErroneousReadingsController(
     [HttpPost("marks")]
     [RequireScope(Scope.GlucoseReadWrite)]
     [RemoteCommand(Invalidates = [nameof(GetErroneousReadingsDay)])]
+    [ErrorEnvelope]
     [ProducesResponseType(typeof(StateSpan), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<StateSpan>> CreateMark(
@@ -104,6 +105,7 @@ public class ErroneousReadingsController(
     [HttpPut("marks/{id}")]
     [RequireScope(Scope.GlucoseReadWrite)]
     [RemoteCommand(Invalidates = [nameof(GetErroneousReadingsDay)])]
+    [ErrorEnvelope]
     [ProducesResponseType(typeof(StateSpan), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -125,6 +127,7 @@ public class ErroneousReadingsController(
     [HttpDelete("marks/{id}")]
     [RequireScope(Scope.GlucoseReadWrite)]
     [RemoteCommand(Invalidates = [nameof(GetErroneousReadingsDay)])]
+    [ErrorEnvelope]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteMark(string id, CancellationToken cancellationToken = default) =>

@@ -19,7 +19,7 @@ public sealed class DataExclusionCacheInvalidation(ITenantCache cache, ILogger<D
     private static readonly TimeSpan Step = TimeSpan.FromDays(300);
 
     /// <param name="spans">The spans as written, and as they were before an update or a delete; nulls are skipped.</param>
-    public async Task WrittenAsync(IEnumerable<StateSpan?> spans)
+    public async Task ClearForAsync(IEnumerable<StateSpan?> spans)
     {
         var exclusions = spans.OfType<StateSpan>().Where(s => s.Category == StateSpanCategory.DataExclusion).ToList();
         if (exclusions.Count == 0)
