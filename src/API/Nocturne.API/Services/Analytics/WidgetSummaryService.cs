@@ -164,8 +164,10 @@ public class WidgetSummaryService : IWidgetSummaryService
 
         try
         {
-            var thresholds = await _statusClassifier.ResolveForReaderAsync(
-                _alertRepository, _categoryReadContext, cancellationToken);
+            var thresholds = _categoryReadContext.IsShare
+                ? _statusClassifier.Defaults
+                : _statusClassifier.ResolveThresholds(
+                    await _alertRepository.GetEnabledRulesAsync(cancellationToken));
             current.Status = _statusClassifier.Classify(
                 current.Sgv,
                 current.Mills.ToUtcDateTime(),

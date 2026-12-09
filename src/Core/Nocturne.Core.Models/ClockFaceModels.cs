@@ -2,7 +2,6 @@ using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Configuration;
-using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models;
 
@@ -489,12 +488,6 @@ public class ClockGlucoseDto
 
     /// <summary>Origin data source identifier (used to surface demo data), or null.</summary>
     public string? DataSource { get; set; }
-
-    /// <summary>
-    /// The server's classification of the newest reading against the tenant's thresholds, as the
-    /// summary classifies it. Null on the older reading.
-    /// </summary>
-    public GlucoseStatus? Status { get; set; }
 }
 
 /// <summary>

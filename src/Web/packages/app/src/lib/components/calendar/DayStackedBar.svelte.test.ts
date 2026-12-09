@@ -1,4 +1,5 @@
 import { render } from "vitest-browser-svelte";
+import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
 import DayStackedBar from "./DayStackedBar.svelte";
 
@@ -44,13 +45,12 @@ describe("DayStackedBar", () => {
 });
 
 describe("DayStackedBar summary", () => {
-	it("gives the bar its percentages as text, short enough to read for every day of a month", () => {
-		const { container } = render(DayStackedBar, { ...props, onclick: vi.fn() });
+	it("names only what the bar opens, as the day cell already states the percentages", async () => {
+		render(DayStackedBar, { ...props, onclick: vi.fn() });
 
-		const summary = container.querySelector("[data-testid='chart-summary']");
-		expect(summary?.className).toContain("sr-only");
-		expect(summary?.textContent).toBe(
-			"Time in range for the day: in range 50%, high 20%, very high 15%, low 10%, very low 5%.",
-		);
+		const bar = page.getByRole("button", { name: "Open the day report." });
+		await expect.element(bar).toBeInTheDocument();
+		expect(bar.element().querySelector("[data-testid='chart-summary']")?.tagName).toBe("SPAN");
+		expect(bar.element().textContent).not.toContain("%");
 	});
 });

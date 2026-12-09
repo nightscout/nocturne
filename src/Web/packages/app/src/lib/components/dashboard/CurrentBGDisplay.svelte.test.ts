@@ -111,7 +111,8 @@ describe("CurrentBGDisplay", () => {
     dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
     render(CurrentBGDisplay, { showPills: false });
 
-    await expect.element(page.getByRole("status")).toHaveTextContent("123 mg/dL, trend stable");
+    await expect.element(page.getByText("123", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("status")).toHaveTextContent("");
     expect(page.getByText("In range").elements()).toHaveLength(0);
   });
 

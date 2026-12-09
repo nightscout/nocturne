@@ -14,7 +14,7 @@ export interface GlucoseReadingText {
   rangeLabel: string | undefined;
   /**
    * What a screen reader speaks when the reading changes. Empty when there is
-   * no current reading.
+   * no current reading or the server has not classified it.
    */
   announcement: string;
 }
@@ -35,10 +35,25 @@ function rangeLabels(): Partial<Record<GlucoseStatus, string>> {
   };
 }
 
+function announcementOf(
+  reading: string,
+  direction: string,
+  range: string | undefined
+): string {
+  if (range === undefined) {
+    // @wc-include
+    return `${reading}, trend ${direction}`;
+  }
+  // @wc-include
+  return `${reading}, trend ${direction}, ${range}`;
+}
+
 /**
  * The text every surface of the live reading shows and speaks, so they agree.
  * The range is the server's status, never derived from the value. A reading
- * that is not current (none, stale or disconnected) has neither.
+ * that is not current (none, stale or disconnected) has neither, and one the
+ * server has not classified yet is not spoken, so it is spoken once, with its
+ * range.
  *
  * @param glucose The reading: its value in mg/dL, its direction in either
  *   spelling, its status.
@@ -53,14 +68,15 @@ export function glucoseReadingText(
   units: GlucoseUnits,
   current: boolean
 ): GlucoseReadingText {
-  if (!current || glucose.value === null)
+  if (!current || glucose.value === null || glucose.status === undefined)
     return { rangeLabel: undefined, announcement: "" };
-  const rangeLabel =
-    glucose.status === undefined ? undefined : rangeLabels()[glucose.status];
-  const parts = [
-    `${formatGlucoseValue(glucose.value, units)} ${getUnitLabel(units)}`,
-    `trend ${getDirectionInfo(glucose.direction).label}`,
-    ...(rangeLabel === undefined ? [] : [rangeLabel]),
-  ];
-  return { rangeLabel, announcement: parts.join(", ") };
+  const rangeLabel = rangeLabels()[glucose.status];
+  return {
+    rangeLabel,
+    announcement: announcementOf(
+      `${formatGlucoseValue(glucose.value, units)} ${getUnitLabel(units)}`,
+      getDirectionInfo(glucose.direction).label,
+      rangeLabel
+    ),
+  };
 }

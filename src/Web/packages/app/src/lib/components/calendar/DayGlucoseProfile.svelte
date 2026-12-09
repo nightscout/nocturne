@@ -25,7 +25,7 @@
   class="absolute inset-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary focus:ring-inset rounded-lg"
   {onclick}
 >
-  <ChartSummary text="Select to open the day report." />
+  <ChartSummary text="Open the day report." />
   {#if entries.length > 0}
     <GlucoseSparkline {entries} {day} />
   {:else}

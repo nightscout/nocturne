@@ -5,9 +5,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
-using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Platform;
-using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -56,10 +54,6 @@ public class ClockFacesController : ControllerBase
     private readonly ISensorGlucoseRepository _sensorGlucoseRepository;
     private readonly ITenantMemberService _members;
     private readonly ITenantAccessor _tenant;
-    private readonly IGlucoseStatusClassifier _statusClassifier;
-    private readonly IAlertRepository _alertRepository;
-    private readonly ICategoryReadContext _categoryReadContext;
-    private readonly TimeProvider _time;
     private readonly ILogger<ClockFacesController> _logger;
 
     /// <summary>
@@ -69,30 +63,18 @@ public class ClockFacesController : ControllerBase
     /// <param name="sensorGlucoseRepository">Repository for the glucose readings a public clock displays.</param>
     /// <param name="members">Reads what a face's owner may give, which bounds what the face serves.</param>
     /// <param name="tenant">The host's tenant.</param>
-    /// <param name="statusClassifier">Classifies the newest reading, as the summary does.</param>
-    /// <param name="alertRepository">Reads the tenant's threshold rules for the classifier.</param>
-    /// <param name="categoryReadContext">Says whether the read is a public share, which classifies against the defaults.</param>
-    /// <param name="timeProvider">The clock the classifier measures staleness against.</param>
     /// <param name="logger">Logger instance.</param>
     public ClockFacesController(
         IClockFaceService clockFaceService,
         ISensorGlucoseRepository sensorGlucoseRepository,
         ITenantMemberService members,
         ITenantAccessor tenant,
-        IGlucoseStatusClassifier statusClassifier,
-        IAlertRepository alertRepository,
-        ICategoryReadContext categoryReadContext,
-        TimeProvider timeProvider,
         ILogger<ClockFacesController> logger)
     {
         _clockFaceService = clockFaceService;
         _sensorGlucoseRepository = sensorGlucoseRepository;
         _members = members;
         _tenant = tenant;
-        _statusClassifier = statusClassifier;
-        _alertRepository = alertRepository;
-        _categoryReadContext = categoryReadContext;
-        _time = timeProvider;
         _logger = logger;
     }
 
@@ -177,23 +159,12 @@ public class ClockFacesController : ControllerBase
         }
 
         // Latest two canonical readings: the newest drives the value/trend; the previous is a delta fallback.
-        var readings = (await _sensorGlucoseRepository.GetAsync(
+        var readings = await _sensorGlucoseRepository.GetAsync(
             from: null, to: null, device: null, source: null,
             limit: 2, offset: 0, descending: true, ct: HttpContext.RequestAborted,
-            streams: GlucoseStreams.Canonical)).ToArray();
+            streams: GlucoseStreams.Canonical);
 
-        if (readings.Length == 0)
-        {
-            return [];
-        }
-
-        var thresholds = await _statusClassifier.ResolveForReaderAsync(
-            _alertRepository, _categoryReadContext, HttpContext.RequestAborted);
-        var newest = readings[0];
-        var status = _statusClassifier.Classify(
-            newest.Mgdl, newest.Timestamp, lastReadingAt: null, thresholds, _time.GetUtcNow().UtcDateTime);
-
-        var dtos = readings.Select(r => new ClockGlucoseDto
+        return readings.Select(r => new ClockGlucoseDto
         {
             Mills = r.Mills,
             Mgdl = r.Mgdl,
@@ -201,8 +172,6 @@ public class ClockFacesController : ControllerBase
             Delta = r.Delta,
             DataSource = r.DataSource,
         }).ToArray();
-        dtos[0].Status = status;
-        return dtos;
     }
 
     /// <summary>

@@ -5,8 +5,10 @@ import BasalRatePercentileChart from "./BasalRatePercentileChart.svelte";
 import HourlyGlucoseDistributionChart from "./HourlyGlucoseDistributionChart.svelte";
 import ScheduledBasalRateChart from "./ScheduledBasalRateChart.svelte";
 import TIRStackedChart from "./TIRStackedChart.svelte";
+import HourBandStrip from "./hourly-patterns/HourBandStrip.svelte";
 
 const summary = () => page.getByTestId("chart-summary");
+const thresholds = { veryLow: 54, low: 70, tightTargetTop: 140, targetTop: 180, veryHigh: 250 };
 
 describe("report chart summaries", () => {
   it("describes the basal percentile chart for a screen reader", async () => {
@@ -40,12 +42,21 @@ describe("report chart summaries", () => {
         veryHigh: 5,
       },
     }));
-    render(HourlyGlucoseDistributionChart, { props: { averagedStats } });
+    render(HourlyGlucoseDistributionChart, { props: { averagedStats, thresholds } });
 
     await expect.element(summary()).toHaveClass("sr-only");
     await expect
       .element(summary())
-      .toHaveTextContent(/share of readings in each glucose range/);
+      .toHaveTextContent(/share of readings in each glucose range.* Ranges, in mg\/dL: <54, 54-70, 70-140, 140-180, 180-250, >250\.$/);
+  });
+
+  it("names no ranges for an hourly distribution the API sent no edges for", async () => {
+    render(HourlyGlucoseDistributionChart, {
+      props: { averagedStats: [{ hour: 0, count: 10, timeInRange: { low: 10, tightTarget: 90 } }] },
+    });
+
+    await expect.element(summary()).toHaveTextContent(/as percentages\.$/);
+    expect(summary().element().textContent).not.toContain("Ranges");
   });
 
   it("describes the scheduled basal rate chart", async () => {
@@ -97,5 +108,29 @@ describe("report chart summaries", () => {
     });
 
     await expect.poll(() => summary().elements()).toHaveLength(0);
+  });
+
+  it("names each band's share of an hour's readings by its edges", async () => {
+    render(HourBandStrip, {
+      props: {
+        bands: { veryLow: 0, low: 10, tightTarget: 50, aboveTightTarget: 20, high: 20, veryHigh: 0 },
+        thresholds,
+      },
+    });
+
+    await expect
+      .element(summary())
+      .toHaveTextContent("Share of readings by range, in mg/dL: 54-70 10%, 70-140 50%, 140-180 20%, 180-250 20%.");
+  });
+
+  it.each([
+    ["no bands", undefined, thresholds],
+    ["only empty bands", { veryLow: 0, low: 0, tightTarget: 0, aboveTightTarget: 0, high: 0, veryHigh: 0 }, thresholds],
+    ["no thresholds to name its bands", { low: 10, tightTarget: 90 }, undefined],
+  ])("says nothing of an hour with %s", async (_, bands, edges) => {
+    const { container } = render(HourBandStrip, { props: { bands, thresholds: edges } });
+
+    expect(container.querySelector("[aria-hidden='true']")).not.toBeNull();
+    expect(summary().elements()).toHaveLength(0);
   });
 });

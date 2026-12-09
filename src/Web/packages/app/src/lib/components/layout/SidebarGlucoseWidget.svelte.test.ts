@@ -1,6 +1,8 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { GlucoseStatus } from "@nocturne/api-client";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const store = vi.hoisted(() => ({
   currentBG: 0,
@@ -20,8 +22,12 @@ vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
   tryGetRealtimeStore: () => store,
 }));
 
+const summary = vi.hoisted(() => ({
+  current: undefined as { mills: number; status: string } | undefined,
+}));
+
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
-  getSummary: () => ({ current: undefined }),
+  getSummary: () => remoteQuery(() => ({ current: summary.current })),
 }));
 
 // The sparkline is not under test: the value tile is.
@@ -49,6 +55,7 @@ describe("SidebarGlucoseWidget", () => {
     store.currentBG = 0;
     store.entries = [];
     store.currentReadingLoaded = true;
+    summary.current = undefined;
   });
 
   it("shows the current reading", async () => {
@@ -75,5 +82,27 @@ describe("SidebarGlucoseWidget", () => {
 
     await expect.element(page.getByText("No glucose reading").first()).toBeInTheDocument();
     expect(page.getByText("0", { exact: true }).elements()).toHaveLength(0);
+  });
+
+  it.each([
+    [GlucoseStatus.Low, "Low"],
+    [GlucoseStatus.InRange, "In range"],
+    [GlucoseStatus.High, "High"],
+  ])("shows the %s range as text beside the reading", async (status, label) => {
+    reading(141);
+    summary.current = { mills: store.currentEntry!.mills, status };
+
+    render(SidebarGlucoseWidget);
+
+    await expect.element(page.getByText(label, { exact: true }).first()).toBeVisible();
+  });
+
+  it("shows no range text before the server has classified the reading", async () => {
+    reading(141);
+
+    render(SidebarGlucoseWidget);
+
+    await expect.element(page.getByText("141").first()).toBeInTheDocument();
+    expect(page.getByText("In range").elements()).toHaveLength(0);
   });
 });

@@ -43,7 +43,6 @@
   <ClockFaceRenderer
     {config}
     {screensaver}
-    announce
     class="fixed inset-0 h-screen w-screen transition-colors duration-500"
   />
 

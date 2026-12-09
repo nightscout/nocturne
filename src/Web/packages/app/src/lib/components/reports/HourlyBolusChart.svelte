@@ -22,7 +22,7 @@
 
 <div class="w-full">
   {#if hasData}
-    <ChartSummary text="Bar chart of the average number of boluses per day for each hour of the day, over the report period." />
+    <ChartSummary text="Bar chart of the average number of manual boluses per day for each hour of the day, over the report period." />
     <div class="h-[80px] w-full">
       <BarChart
         data={chartData}

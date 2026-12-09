@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.Core.Constants;
-using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -35,23 +34,6 @@ public interface IGlucoseStatusClassifier
         DateTime? lastReadingAt,
         TenantOverviewThresholds thresholds,
         DateTime nowUtc);
-}
-
-/// <summary>Reads the thresholds a reader classifies against.</summary>
-public static class GlucoseStatusClassifierExtensions
-{
-    /// <summary>
-    /// The thresholds the reader classifies against: the tenant's rules, or <see cref="IGlucoseStatusClassifier.Defaults"/>
-    /// for a public share, which cannot read <c>alert_rules</c>.
-    /// </summary>
-    public static async Task<TenantOverviewThresholds> ResolveForReaderAsync(
-        this IGlucoseStatusClassifier classifier,
-        IAlertRepository alertRepository,
-        ICategoryReadContext reader,
-        CancellationToken cancellationToken) =>
-        reader.IsShare
-            ? classifier.Defaults
-            : classifier.ResolveThresholds(await alertRepository.GetEnabledRulesAsync(cancellationToken));
 }
 
 /// <inheritdoc />

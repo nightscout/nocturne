@@ -72,12 +72,12 @@ describe("DayGlucoseProfile", () => {
 });
 
 describe("DayGlucoseProfile summary", () => {
-	it("tells a screen reader what selecting the trace does, and counts its readings", async () => {
+	it("names what the trace opens, and counts its readings", async () => {
 		const { container } = render(DayGlucoseProfile, { props: { entries: readings, day: longDay } });
 
 		await expect.poll(() => container.querySelectorAll("[data-testid='chart-summary']").length).toBe(2);
 		const texts = [...container.querySelectorAll("[data-testid='chart-summary']")].map((el) => el.textContent);
-		expect(texts).toContain("Select to open the day report.");
+		expect(texts).toContain("Open the day report.");
 		expect(texts).toContain("Glucose trace of 2 readings.");
 	});
 });

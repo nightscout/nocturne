@@ -70,6 +70,6 @@ describe("HourlyGlance band summaries", () => {
 
     await expect
       .element(page.getByTestId("chart-summary").first())
-      .toHaveTextContent(/^Share of readings by range: .*\d+%/);
+      .toHaveTextContent(/^Share of readings by range, in mg\/dL: (\S+ \d+%(, |\.$))+/);
   });
 });

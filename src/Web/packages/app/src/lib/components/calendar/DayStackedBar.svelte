@@ -54,9 +54,8 @@
   class="w-full h-full cursor-pointer hover:scale-105 transition-transform focus:outline-none focus:ring-2 focus:ring-primary rounded"
   {onclick}
 >
-  <ChartSummary
-    text={`Time in range for the day: in range ${Math.round(inRangePercent)}%, high ${Math.round(highPercent)}%, very high ${Math.round(veryHighPercent)}%, low ${Math.round(lowPercent)}%, very low ${Math.round(veryLowPercent)}%.`}
-  />
+  <!-- The day cell states the percentages, so the bar only names what it opens. -->
+  <ChartSummary text="Open the day report." />
   <BarChart
     data={chartData}
     x="category"

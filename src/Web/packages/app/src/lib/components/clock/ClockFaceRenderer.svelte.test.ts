@@ -7,8 +7,6 @@ import {
   type ClockFaceConfig,
   type ClockFaceData,
 } from "#lib/api/index.js";
-import { GlucoseStatus } from "@nocturne/api-client";
-import { page } from "vitest/browser";
 import type { ClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
 import { chartLineColorMode, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { formatLocale } from "#lib/utils/formatting.js";
@@ -407,51 +405,5 @@ describe("ClockFaceRenderer time", () => {
     await screen.unmount();
 
     expect(vi.getTimerCount()).toBe(0);
-  });
-});
-
-describe("ClockFaceRenderer live reading", () => {
-  const fresh = (status?: GlucoseStatus): ClockGlucoseSource => ({
-    ...reading,
-    currentBG: 142,
-    lastUpdated: Date.now() - 60_000,
-    status,
-  });
-
-  it.each([
-    [GlucoseStatus.Low, "Low"],
-    [GlucoseStatus.InRange, "In range"],
-    [GlucoseStatus.High, "High"],
-  ])("speaks the reading with its %s range and shows the range as text", async (status, label) => {
-    render(Harness, { config, glucose: fresh(status), announce: true });
-
-    await expect
-      .element(page.getByRole("status"))
-      .toHaveTextContent(`142 mg/dL, trend stable, ${label}`);
-    await expect.element(page.getByTestId("clock-range-label")).toHaveTextContent(label);
-  });
-
-  it("waits for the server to classify the reading before speaking it", async () => {
-    render(Harness, { config, glucose: fresh(undefined), announce: true });
-
-    await expect.element(page.getByRole("status")).toHaveTextContent("");
-    expect(page.getByTestId("clock-range-label").elements()).toHaveLength(0);
-  });
-
-  it("says nothing of a stale reading", async () => {
-    render(Harness, {
-      config,
-      glucose: { ...fresh(GlucoseStatus.High), lastUpdated: Date.now() - 60 * 60_000 },
-      announce: true,
-    });
-
-    await expect.element(page.getByRole("status")).toHaveTextContent("");
-    expect(page.getByTestId("clock-range-label").elements()).toHaveLength(0);
-  });
-
-  it("holds no live region on a face that is only a preview", async () => {
-    render(Harness, { config, glucose: fresh(GlucoseStatus.High) });
-
-    expect(page.getByRole("status").elements()).toHaveLength(0);
   });
 });

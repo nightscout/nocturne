@@ -2,13 +2,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Time.Testing;
-using Nocturne.API.Services.Glucose;
-using Nocturne.Core.Contracts.Alerts;
-using Nocturne.Core.Models.Alerts;
 using Moq;
 using Npgsql;
 using Nocturne.API.Services.Platform;
@@ -36,19 +30,11 @@ public class ClockFacesControllerTests
     private readonly Mock<IClockFaceService> _clockFaceServiceMock = new();
     private readonly Mock<ISensorGlucoseRepository> _sensorGlucoseRepositoryMock = new();
     private readonly Mock<ILogger<ClockFacesController>> _loggerMock = new();
-    private readonly Mock<IAlertRepository> _alertRepositoryMock = new();
-    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 6, 11, 12, 6, 0, TimeSpan.Zero));
     private readonly Mock<ITenantMemberService> _members = new();
     private readonly Guid _owner = Guid.NewGuid();
     private readonly Guid _tenant = Guid.NewGuid();
 
-    public ClockFacesControllerTests()
-    {
-        OwnerHolds(Scope.GlucoseRead);
-        _alertRepositoryMock
-            .Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Array.Empty<AlertRuleSnapshot>());
-    }
+    public ClockFacesControllerTests() => OwnerHolds(Scope.GlucoseRead);
 
     private void OwnerHolds(params string[] permissions)
     {
@@ -64,10 +50,6 @@ public class ClockFacesControllerTests
             _sensorGlucoseRepositoryMock.Object,
             _members.Object,
             SettableTenantAccessor.Resolved(_tenant),
-            new GlucoseStatusClassifier(new ConfigurationBuilder().Build(), NullLogger<GlucoseStatusClassifier>.Instance),
-            _alertRepositoryMock.Object,
-            Mock.Of<ICategoryReadContext>(),
-            _time,
             _loggerMock.Object);
 
         var httpContext = new DefaultHttpContext

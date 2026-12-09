@@ -94,7 +94,6 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
   currentBG = $derived(this.readings[0]?.mgdl ?? null);
   direction = $derived(this.readings[0]?.direction ?? "");
   lastUpdated = $derived(this.readings[0]?.mills ?? null);
-  status = $derived(this.readings[0]?.status);
   thresholds = resolveChartThresholds();
   demoMode = $derived(this.readings.some((r) => r.dataSource === "demo-service"));
 

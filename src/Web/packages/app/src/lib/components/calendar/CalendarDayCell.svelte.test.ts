@@ -146,6 +146,13 @@ describe("CalendarDayCell summary", () => {
     expect(summary?.textContent).toContain("mg/dL");
   });
 
+  it("states the day's percentages once in the bar view", () => {
+    const { container } = renderCell(dayWithData(72.4), false);
+
+    expect(container.querySelectorAll("[data-testid='chart-summary']")).toHaveLength(2);
+    expect(container.textContent?.match(/in range/g)).toHaveLength(1);
+  });
+
   it("gives a day without data no summary", () => {
     const { container } = renderCell({ empty: true, dayNumber: 3 }, false);
 

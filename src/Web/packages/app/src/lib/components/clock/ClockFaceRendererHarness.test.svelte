@@ -18,7 +18,6 @@
     /** Mounts it as the editor does, with stand-in controls around each row and element. */
     editing?: boolean;
     screensaver?: boolean;
-    announce?: boolean;
   }
 
   let {
@@ -28,7 +27,6 @@
     showCharts = false,
     editing = false,
     screensaver = false,
-    announce = false,
   }: Props = $props();
 
   // svelte-ignore state_referenced_locally
@@ -61,6 +59,5 @@
   {config}
   {showCharts}
   {screensaver}
-  {announce}
   editor={editing ? { row, element, backgroundChart, above, below } : undefined}
 />

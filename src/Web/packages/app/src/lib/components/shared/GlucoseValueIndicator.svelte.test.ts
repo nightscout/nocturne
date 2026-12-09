@@ -76,9 +76,7 @@ describe("GlucoseValueIndicator", () => {
         size,
       });
       const indicator = () =>
-        container.querySelector<HTMLElement>(
-          "[data-slot=glucose-value-indicator]"
-        )!;
+        container.querySelector<HTMLElement>("[data-slot=glucose-value-indicator]")!;
       const loadingHeight = indicator().getBoundingClientRect().height;
 
       await rerender({ displayValue: 170, isLoading: false });
@@ -148,14 +146,12 @@ describe("GlucoseValueIndicator reduced motion", () => {
 
   function movesTheTile(animation: Animation) {
     const effect = animation.effect;
-    if (!(effect instanceof KeyframeEffect))
-      throw new Error("not a keyframe animation");
+    if (!(effect instanceof KeyframeEffect)) throw new Error("not a keyframe animation");
     return effect
       .getKeyframes()
       .some((frame) =>
         (["transform", "scale", "translate", "rotate"] as const).some(
-          (property) =>
-            frame[property] !== undefined && frame[property] !== "none"
+          (property) => frame[property] !== undefined && frame[property] !== "none"
         )
       );
   }
@@ -178,11 +174,7 @@ describe("GlucoseValueIndicator reduced motion", () => {
 
   it("keeps a stale and disconnected border still", async () => {
     await emulateReducedMotion("reduce");
-    render(GlucoseValueIndicator, {
-      displayValue: 170,
-      isStale: true,
-      isDisconnected: true,
-    });
+    render(GlucoseValueIndicator, { displayValue: 170, isStale: true, isDisconnected: true });
     const tile = page.getByText("170");
     await expect.element(tile).toHaveClass("border-dashed");
 
@@ -191,11 +183,7 @@ describe("GlucoseValueIndicator reduced motion", () => {
 
   it("flashes a stale and disconnected border when motion is allowed", async () => {
     await emulateReducedMotion("no-preference");
-    render(GlucoseValueIndicator, {
-      displayValue: 170,
-      isStale: true,
-      isDisconnected: true,
-    });
+    render(GlucoseValueIndicator, { displayValue: 170, isStale: true, isDisconnected: true });
     const tile = page.getByText("170");
     await expect.element(tile).toHaveClass("border-dashed");
 
@@ -216,35 +204,22 @@ describe("GlucoseValueIndicator reduced motion", () => {
 });
 
 describe("GlucoseValueIndicator background", () => {
-  const background = createRawSnippet(() => ({
-    render: () => `<i data-testid="wash"></i>`,
-  }));
+  const background = createRawSnippet(() => ({ render: () => `<i data-testid="wash"></i>` }));
   const inRange = getGlucoseTileVariant(GlucoseStatus.InRange);
 
   it("lays the background under the value and keeps the range fill", async () => {
-    render(GlucoseValueIndicator, {
-      displayValue: 170,
-      variant: inRange,
-      background,
-    });
+    render(GlucoseValueIndicator, { displayValue: 170, variant: inRange, background });
 
     await expect.element(page.getByTestId("wash")).toBeInTheDocument();
     await expect.element(page.getByText("170")).toBeInTheDocument();
-    expect(page.getByText("170").element().parentElement).toHaveClass(
-      "bg-glucose-in-range"
-    );
+    expect(page.getByText("170").element().parentElement).toHaveClass("bg-glucose-in-range");
   });
 
   it.each([
     ["stale", { isStale: true }],
     ["disconnected", { isDisconnected: true }],
   ])("leaves the plain look when %s", async (_, state) => {
-    render(GlucoseValueIndicator, {
-      displayValue: 170,
-      variant: inRange,
-      background,
-      ...state,
-    });
+    render(GlucoseValueIndicator, { displayValue: 170, variant: inRange, background, ...state });
 
     await expect.element(page.getByTestId("wash")).not.toBeInTheDocument();
   });
@@ -261,10 +236,15 @@ describe("GlucoseValueIndicator announcement", () => {
     });
 
     const region = page.getByRole("status");
-    await expect
-      .element(region)
-      .toHaveTextContent("170 mg/dL, trend rising, In range");
+    await expect.element(region).toHaveTextContent("170 mg/dL, trend rising, In range");
     await expect.element(region).toHaveAttribute("aria-live", "polite");
+  });
+
+  it("holds no live region when the caller gives no announcement", async () => {
+    render(GlucoseValueIndicator, { displayValue: 170, variant: inRange });
+
+    await expect.element(page.getByText("170")).toBeVisible();
+    expect(page.getByRole("status").elements()).toHaveLength(0);
   });
 
   it("changes the live region only when the announcement changes", async () => {
@@ -276,32 +256,20 @@ describe("GlucoseValueIndicator announcement", () => {
     const region = page.getByRole("status").element();
     const writes: MutationRecord[] = [];
     const watcher = new MutationObserver((records) => writes.push(...records));
-    watcher.observe(region, {
-      childList: true,
-      characterData: true,
-      subtree: true,
-    });
+    watcher.observe(region, { childList: true, characterData: true, subtree: true });
 
     await view.rerender({ isStale: true });
     await tick();
     watcher.takeRecords().forEach((record) => writes.push(record));
     expect(writes).toHaveLength(0);
 
-    await view.rerender({
-      displayValue: 185,
-      announcement: "185 mg/dL, trend rising, High",
-    });
-    await expect
-      .element(page.getByRole("status"))
-      .toHaveTextContent("185 mg/dL, trend rising, High");
+    await view.rerender({ displayValue: 185, announcement: "185 mg/dL, trend rising, High" });
+    await expect.element(page.getByRole("status")).toHaveTextContent("185 mg/dL, trend rising, High");
     watcher.disconnect();
   });
 
   it("keeps the live region through loading, so the first reading is spoken", async () => {
-    const view = render(GlucoseValueIndicator, {
-      displayValue: "—",
-      isLoading: true,
-    });
+    const view = render(GlucoseValueIndicator, { displayValue: "—", isLoading: true, announcement: "" });
     const region = page.getByRole("status").element();
 
     await view.rerender({
@@ -311,25 +279,14 @@ describe("GlucoseValueIndicator announcement", () => {
     });
 
     expect(page.getByRole("status").element()).toBe(region);
-    await expect
-      .element(page.getByRole("status"))
-      .toHaveTextContent("170 mg/dL, trend stable, In range");
+    await expect.element(page.getByRole("status")).toHaveTextContent("170 mg/dL, trend stable, In range");
   });
 
-  it.each(["Low", "In range", "High"])(
-    "shows the range %s as text beside the value",
-    async (label) => {
-      render(GlucoseValueIndicator, {
-        displayValue: 170,
-        variant: inRange,
-        rangeLabel: label,
-      });
+  it.each(["Low", "In range", "High"])("shows the range %s as text beside the value", async (label) => {
+    render(GlucoseValueIndicator, { displayValue: 170, variant: inRange, rangeLabel: label });
 
-      await expect
-        .element(page.getByText(label, { exact: true }))
-        .toBeVisible();
-    }
-  );
+    await expect.element(page.getByText(label, { exact: true })).toBeVisible();
+  });
 
   it("shows no range text without a label", async () => {
     render(GlucoseValueIndicator, { displayValue: 170, variant: inRange });

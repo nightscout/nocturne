@@ -181,6 +181,48 @@ describe("CurrentGlucoseWidget", () => {
     await expect.element(page.getByTestId("glucose-tile-bloom")).not.toBeInTheDocument();
   });
 
+  it("speaks a new reading once, when its value and its range are both known, not the held one again", async () => {
+    await page.viewport(1280, 900);
+    const first = store.currentEntry.mills;
+    summary.current = { mills: first, status: GlucoseStatus.InRange };
+    render(CurrentGlucoseWidget);
+    const region = page.getByRole("status");
+    await expect.element(region).toHaveTextContent("123 mg/dL, trend stable, In range");
+
+    const spoken: string[] = [];
+    const observer = new MutationObserver(() => spoken.push(region.element().textContent ?? ""));
+    observer.observe(region.element(), { childList: true, characterData: true, subtree: true });
+
+    const second = first + 5 * 60_000;
+    store.currentEntry = { mills: second };
+    store.currentBG = 190;
+    store.lastUpdated = second;
+    store.now = second + 60_000;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    summary.current = { mills: second, status: GlucoseStatus.High };
+
+    await expect.element(region).toHaveTextContent("190 mg/dL, trend stable, High");
+    observer.disconnect();
+    expect(spoken.filter((text) => text.includes("190"))).toEqual(["190 mg/dL, trend stable, High"]);
+  });
+
+  it("speaks the first reading once, when its range arrives, not before", async () => {
+    await page.viewport(1280, 900);
+    render(CurrentGlucoseWidget);
+    await expect.element(tile()).toHaveTextContent(/^123/);
+    const region = page.getByRole("status");
+    await expect.element(region).toHaveTextContent("");
+
+    const spoken: string[] = [];
+    const observer = new MutationObserver(() => spoken.push(region.element().textContent ?? ""));
+    observer.observe(region.element(), { childList: true, characterData: true, subtree: true });
+    summary.current = { mills: store.currentEntry.mills, status: GlucoseStatus.InRange };
+
+    await expect.element(region).toHaveTextContent("123 mg/dL, trend stable, In range");
+    observer.disconnect();
+    expect(spoken).toEqual(["123 mg/dL, trend stable, In range"]);
+  });
+
   it("drops the row under the tile when a stale reading has no battery to show", async () => {
     store.lastUpdated = now - 30 * 60_000;
     render(CurrentGlucoseWidget);

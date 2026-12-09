@@ -16,7 +16,7 @@ describe("HourlyBolusChart", () => {
     await expect.element(summary).toHaveClass("sr-only");
     await expect
       .element(summary)
-      .toHaveTextContent(/boluses per day for each hour of the day/);
+      .toHaveTextContent(/manual boluses per day for each hour of the day/);
   });
 
   it("has no summary when there is nothing to chart", async () => {

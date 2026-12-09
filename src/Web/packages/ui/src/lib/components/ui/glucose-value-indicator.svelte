@@ -38,7 +38,7 @@
     rangeLabel?: string;
     /**
      * What a screen reader speaks, politely, when it changes: the value, its direction and its range.
-     * Empty while there is no current reading to speak.
+     * Empty while there is no current reading to speak. Without it the indicator holds no live region.
      */
     announcement?: string;
     /** Set after the value inside the tile, in the tile's own foreground, e.g. a trend arrow */
@@ -60,7 +60,7 @@
     size = "lg",
     background,
     rangeLabel,
-    announcement = "",
+    announcement,
     trailing,
     class: className = "",
   }: Props = $props();
@@ -141,8 +141,10 @@
   data-slot="glucose-value-indicator"
   class="items-center gap-2 {size === 'xl' ? 'flex @container w-full min-w-0' : 'inline-flex'} {className}"
 >
-  <!-- Kept mounted through loading: a live region added with its text already in it is not spoken. -->
-  <span role="status" aria-live="polite" aria-atomic="true" class="sr-only">{announcement}</span>
+  {#if announcement !== undefined}
+    <!-- Kept mounted through loading: a live region added with its text already in it is not spoken. -->
+    <span role="status" aria-live="polite" aria-atomic="true" class="sr-only">{announcement}</span>
+  {/if}
   {#if isLoading}
     <!-- Loading skeleton -->
     <Skeleton class="rounded-lg {skeletonSizeClasses}" />

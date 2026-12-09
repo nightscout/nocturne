@@ -56,16 +56,32 @@ describe("glucoseReadingText", () => {
     ).toContain(`trend ${words}`);
   });
 
-  it("names no range when the status names none", () => {
-    for (const status of [
-      undefined,
-      GlucoseStatus.Stale,
-      GlucoseStatus.Unknown,
-    ]) {
+  it("speaks a classified reading without a range when the status names none", () => {
+    for (const status of [GlucoseStatus.Stale, GlucoseStatus.Unknown]) {
       const text = glucoseReadingText(reading(status), "mg/dl", true);
       expect(text.rangeLabel).toBeUndefined();
       expect(text.announcement).toBe("142 mg/dL, trend stable");
     }
+  });
+
+  it("says nothing until the server has classified the reading", () => {
+    expect(glucoseReadingText(reading(undefined), "mg/dl", true)).toEqual({
+      rangeLabel: undefined,
+      announcement: "",
+    });
+  });
+
+  it("never speaks two range words for a rate too fast to measure", () => {
+    const { announcement } = glucoseReadingText(
+      reading(GlucoseStatus.InRange, "RateOutOfRange"),
+      "mg/dl",
+      true
+    );
+
+    expect(announcement).toBe(
+      "142 mg/dL, trend changing too fast to measure, In range"
+    );
+    expect(announcement.match(/range/gi)).toHaveLength(1);
   });
 
   it("says nothing for a reading that is not current or has no value", () => {

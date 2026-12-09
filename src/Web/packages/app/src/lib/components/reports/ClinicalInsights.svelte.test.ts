@@ -19,18 +19,19 @@ describe("ClinicalInsights", () => {
             {
               title: "Morning highs",
               description: "Readings rose after breakfast.",
-              key: "morning_highs",
+              key: "ReduceMorningHighs",
             },
           ],
         },
       },
     });
 
-    const kinds = page
-      .getByTestId("chart-summary")
-      .elements()
-      .map((el) => el.textContent);
-    expect(kinds).toContain("Strength");
-    expect(kinds).toHaveLength(2);
+    await expect
+      .element(page.getByRole("heading", { level: 4, name: /^Strength: / }))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByRole("heading", { level: 4, name: /^Needs attention: / }))
+      .toBeInTheDocument();
+    expect(page.getByTestId("chart-summary").elements()).toHaveLength(0);
   });
 });
