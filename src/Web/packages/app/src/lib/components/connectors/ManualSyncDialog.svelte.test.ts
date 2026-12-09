@@ -115,6 +115,14 @@ describe("ManualSyncDialog", () => {
     await expect.element(page.getByText("288 items synced")).toBeVisible();
   });
 
+  it("words a count of one in the singular", async () => {
+    renderDialog({
+      dexcom: { success: true, itemsSynced: { Glucose: 1 } },
+    });
+
+    await expect.element(page.getByText("1 item synced")).toBeVisible();
+  });
+
   it("reports the count of each connector on its own line", async () => {
     renderDialog({
       dexcom: { success: true, itemsSynced: { Glucose: 288 } },

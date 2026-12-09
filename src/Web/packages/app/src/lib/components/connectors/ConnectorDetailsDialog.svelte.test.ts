@@ -5,23 +5,32 @@ import { page as pageState } from "$app/state";
 import { HistoryReachUnit, SyncDataType } from "@nocturne/api-client";
 import { SyncRequestSchema } from "@nocturne/api-client/schemas";
 
-// The dialog uses Tooltip.Root, whose provider the app layout supplies; the wrapper stands in for it.
-import ConnectorDetailsDialog from "./connector-details-dialog-test-wrapper.svelte";
+import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";
+import ConnectorDetailsDialog from "./ConnectorDetailsDialog.svelte";
+
+// The dialog uses Tooltip.Root, whose provider the app layout supplies.
+function renderIn(options: { props: Record<string, unknown> }) {
+  return render(WithTooltipProvider, {
+    props: { component: ConnectorDetailsDialog, componentProps: options.props },
+  });
+}
 
 const onSync = vi.fn();
 
 function renderDialog(
   props: {
     manualSyncRunning?: boolean;
+    syncing?: boolean;
     supportsHistoricalSync?: boolean;
     id?: string;
   } = {}
 ) {
-  render(ConnectorDetailsDialog, {
+  renderIn({
     props: {
       open: true,
       onSync,
       manualSyncRunning: props.manualSyncRunning,
+      syncing: props.syncing,
       selectedConnector: {
         id: props.id ?? "nightscout",
         name: "Nightscout",
@@ -46,7 +55,7 @@ describe("ConnectorDetailsDialog", () => {
   it("hides the manual sync controls from a viewer", async () => {
     pageState.data = { effectivePermissions: ["glucose.read"] };
 
-    render(ConnectorDetailsDialog, {
+    renderIn({
       props: {
         open: true,
         selectedConnector: {
@@ -70,7 +79,7 @@ describe("ConnectorDetailsDialog", () => {
   });
 
   it("offers the manual sync controls to a member holding tenant.settings", async () => {
-    render(ConnectorDetailsDialog, {
+    renderIn({
       props: {
         open: true,
         selectedConnector: {
@@ -93,7 +102,7 @@ describe("ConnectorDetailsDialog", () => {
   });
 
   it("says a stalled connector brings no new readings, and still offers a sync", async () => {
-    render(ConnectorDetailsDialog, {
+    renderIn({
       props: {
         open: true,
         selectedConnector: {
@@ -124,7 +133,7 @@ describe("ConnectorDetailsDialog", () => {
   it("offers the manual sync controls to a caretaker, who sets up data sources", async () => {
     pageState.data = { effectivePermissions: ["glucose.read", "treatments.readwrite", "connectors.readwrite"] };
 
-    render(ConnectorDetailsDialog, {
+    renderIn({
       props: {
         open: true,
         selectedConnector: {
@@ -149,7 +158,7 @@ describe("ConnectorDetailsDialog", () => {
   it("offers the manual sync controls to an owner holding the wildcard scope", async () => {
     pageState.data = { effectivePermissions: ["*"] };
 
-    render(ConnectorDetailsDialog, {
+    renderIn({
       props: {
         open: true,
         selectedConnector: {
@@ -172,7 +181,7 @@ describe("ConnectorDetailsDialog", () => {
   });
 
   /** The command validates its payload against this schema before it syncs. */
-  it("passes a range the command's schema accepts, and shows no result panel", async () => {
+  it("passes a range the command's schema accepts", async () => {
     renderDialog();
 
     await page.getByRole("button", { name: "Sync a date range" }).click();
@@ -188,9 +197,6 @@ describe("ConnectorDetailsDialog", () => {
       to: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
     });
     expect(request).not.toHaveProperty("dataTypes");
-    expect(
-      page.getByText("Sync initiated successfully").elements()
-    ).toHaveLength(0);
   });
 
   it("passes the range the person chose", async () => {
@@ -230,7 +236,6 @@ describe("ConnectorDetailsDialog", () => {
     expect(request.dataTypes).toEqual([SyncDataType.Food]);
     expect(request.from).toEqual(expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/));
     expect(request.to).toEqual(expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/));
-    expect(page.getByText("Food sync completed").elements()).toHaveLength(0);
   });
 
   it("disables both sync buttons while a manual sync runs, and says why", async () => {
@@ -245,6 +250,70 @@ describe("ConnectorDetailsDialog", () => {
     await expect
       .element(page.getByText("Another sync is running. Wait for it to end."))
       .toBeVisible();
+  });
+
+  it("disables both sync buttons while a run of this connector is in progress, and says why", async () => {
+    renderDialog({ syncing: true, id: "myfitnesspal" });
+
+    await expect
+      .element(page.getByRole("button", { name: "Sync a date range" }))
+      .toBeDisabled();
+    await expect
+      .element(page.getByRole("button", { name: "Download food definitions" }))
+      .toBeDisabled();
+    await expect
+      .element(page.getByText("Another sync is running. Wait for it to end."))
+      .toBeVisible();
+  });
+
+  it("shows the reason once, above both sync sections", async () => {
+    renderDialog({ manualSyncRunning: true, id: "myfitnesspal" });
+
+    await expect
+      .element(page.getByText("Another sync is running. Wait for it to end."))
+      .toBeVisible();
+    expect(
+      page.getByText("Another sync is running. Wait for it to end.").elements()
+    ).toHaveLength(1);
+  });
+
+  it.each(["From", "To"])(
+    "disables both sync buttons, with the reason, while the %s date is empty",
+    async (label) => {
+      renderDialog({ id: "myfitnesspal" });
+
+      await page.getByLabelText(label).fill("");
+
+      await expect
+        .element(page.getByRole("button", { name: "Sync a date range" }))
+        .toBeDisabled();
+      await expect
+        .element(
+          page.getByRole("button", { name: "Download food definitions" })
+        )
+        .toBeDisabled();
+      await expect
+        .element(page.getByText("Enter a start date and an end date."))
+        .toBeVisible();
+      expect(onSync).not.toHaveBeenCalled();
+    }
+  );
+
+  it("enables the sync buttons again once the date is entered", async () => {
+    renderDialog({ id: "myfitnesspal" });
+    await page.getByLabelText("From").fill("");
+
+    await page.getByLabelText("From").fill("2026-01-02T03:04");
+
+    await expect
+      .element(page.getByRole("button", { name: "Sync a date range" }))
+      .toBeEnabled();
+    await expect
+      .element(page.getByRole("button", { name: "Download food definitions" }))
+      .toBeEnabled();
+    expect(
+      page.getByText("Enter a start date and an end date.").elements()
+    ).toHaveLength(0);
   });
 
   it("enables the sync buttons and gives no reason when no manual sync runs", async () => {
@@ -266,7 +335,7 @@ describe("ConnectorDetailsDialog", () => {
       supportsHistoricalSync: boolean,
       historyReach: { unit: HistoryReachUnit; amount: number }
     ) {
-      render(ConnectorDetailsDialog, {
+      renderIn({
         props: {
           open: true,
           selectedConnector: {

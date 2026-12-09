@@ -19,6 +19,7 @@
   import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
   import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
   import { page } from "$app/state";
+  import { untrack } from "svelte";
   import Cloud from "@lucide/svelte/icons/cloud";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Clock from "@lucide/svelte/icons/clock";
@@ -38,6 +39,7 @@
   import { formatNumber } from "#lib/utils/formatting.js";
   import ConnectionTime from "./ConnectionTime.svelte";
   import HistoryReach from "./HistoryReach.svelte";
+  import SyncRunningNote from "./SyncRunningNote.svelte";
 
   interface Props {
     open: boolean;
@@ -45,6 +47,11 @@
     selectedConnectorCapabilities: ConnectorCapabilities | null;
     /** Whether a manual sync of any connector is running. One runs at a time. */
     manualSyncRunning?: boolean;
+    /**
+     * Whether a run of this connector is in progress, scheduled or started
+     * elsewhere.
+     */
+    syncing?: boolean;
     onSync: (connectorId: string, request: SyncRequestInput) => void;
   }
 
@@ -53,6 +60,7 @@
     selectedConnector = null,
     selectedConnectorCapabilities = null,
     manualSyncRunning = false,
+    syncing = false,
     onSync,
   }: Props = $props();
 
@@ -74,10 +82,18 @@
         const offset = d.getTimezoneOffset() * 60000;
         return new Date(d.getTime() - offset).toISOString().slice(0, 16);
       };
-      if (!granularSyncTo) granularSyncTo = formatLocal(now);
-      if (!granularSyncFrom) granularSyncFrom = formatLocal(thirtyDaysAgo);
+      untrack(() => {
+        if (!granularSyncTo) granularSyncTo = formatLocal(now);
+        if (!granularSyncFrom) granularSyncFrom = formatLocal(thirtyDaysAgo);
+      });
     }
   });
+
+  const rangeInvalid = $derived(
+    Number.isNaN(new Date(granularSyncFrom).getTime()) ||
+      Number.isNaN(new Date(granularSyncTo).getTime())
+  );
+  const syncBlocked = $derived(manualSyncRunning || syncing);
 
   const selectedRange = () => ({
     from: new Date(granularSyncFrom).toISOString(),
@@ -348,6 +364,10 @@
         {#if canSync && (selectedConnector.isHealthy || selectedConnector.state === ConnectorState.Configured || selectedConnector.state === ConnectorState.Stalled) && selectedConnector.state !== ConnectorState.Offline && (selectedConnectorCapabilities?.supportsManualSync ?? true)}
           <Separator />
 
+          {#if syncBlocked}
+            <SyncRunningNote />
+          {/if}
+
           <div class="@container space-y-3">
             <div class="flex items-center gap-2">
               <Download class="h-4 w-4" />
@@ -389,6 +409,11 @@
                   />
                 </div>
               </div>
+              {#if rangeInvalid}
+                <p class="text-xs text-destructive">
+                  Enter a start date and an end date.
+                </p>
+              {/if}
             {/if}
 
             <Button
@@ -396,7 +421,7 @@
               variant="outline"
               class="w-full"
               onclick={syncRange}
-              disabled={manualSyncRunning}
+              disabled={syncBlocked || rangeInvalid}
             >
               <RefreshCw class="h-3 w-3" />
               {#if selectedConnectorCapabilities?.supportsHistoricalSync === false}
@@ -405,11 +430,6 @@
                 Sync a date range
               {/if}
             </Button>
-            {#if manualSyncRunning}
-              <p class="text-xs text-muted-foreground">
-                Another sync is running. Wait for it to end.
-              </p>
-            {/if}
           </div>
 
           {#if selectedConnector?.id === "myfitnesspal"}
@@ -431,7 +451,7 @@
                 variant="outline"
                 class="w-full"
                 onclick={syncFoodOnly}
-                disabled={manualSyncRunning}
+                disabled={syncBlocked || rangeInvalid}
               >
                 <Download class="h-3 w-3" />
                 Download food definitions

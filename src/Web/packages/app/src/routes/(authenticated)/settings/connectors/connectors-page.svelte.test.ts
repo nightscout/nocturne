@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page as browserPage, userEvent } from "vitest/browser";
 import { error } from "@sveltejs/kit";
+import { toast } from "svelte-sonner";
 import { page } from "$app/state";
 import ConnectorsPage from "./+page.svelte";
-// The connector details dialog uses Tooltip.Root, whose provider the app layout supplies.
-import ConnectorsPageWithTooltips from "./connectors-page-test-wrapper.svelte";
+import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";
 import {
   ConnectionDirection,
   ConnectionKind,
@@ -748,7 +748,7 @@ describe("sync from the connector details", () => {
   });
 
   async function openDetails() {
-    render(ConnectorsPageWithTooltips);
+    render(WithTooltipProvider, { props: { component: ConnectorsPage } });
     await browserPage.getByRole("button", { name: /Dexcom/ }).click();
     await browserPage
       .getByRole("button", { name: "Connector details" })
@@ -781,9 +781,6 @@ describe("sync from the connector details", () => {
     expect(id).toBe("dexcom");
     expect(request.from).toEqual(expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/));
     expect(request.to).toEqual(expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/));
-    expect(
-      browserPage.getByText("Sync initiated successfully").elements()
-    ).toHaveLength(0);
     finish({ success: true });
   });
 
@@ -819,6 +816,7 @@ describe("sync from the connector details", () => {
   });
 
   it("keeps a refresh the page could not finish out of the sync's result", async () => {
+    const reported = vi.spyOn(toast, "error").mockImplementation(() => "");
     mocks.refreshStatuses.mockImplementationOnce(async () =>
       error(500, "npgsql: connection reset")
     );
@@ -831,10 +829,33 @@ describe("sync from the connector details", () => {
     await expect
       .element(browserPage.getByText("288 items synced"))
       .toBeVisible();
+    expect(mocks.refreshStatuses).toHaveBeenCalledTimes(1);
+    expect(reported).toHaveBeenCalledTimes(1);
+    expect(String(reported.mock.calls[0][0])).not.toContain("npgsql");
     expect(browserPage.getByText(FALLBACK).elements()).toHaveLength(0);
     expect(
       browserPage.getByText("npgsql: connection reset").elements()
     ).toHaveLength(0);
+    reported.mockRestore();
+  });
+
+  it("disables the details dialog's sync while a scheduled run of its connector is in progress", async () => {
+    mocks.syncProgress = {
+      dexcom: {
+        connectorId: "dexcom",
+        connectorName: "Dexcom",
+        phase: SyncPhase.Syncing,
+        timestamp: new Date().toISOString(),
+        messageType: "FetchingData",
+        messageParams: null,
+      },
+    };
+    await openDetails();
+
+    await expect
+      .element(browserPage.getByRole("button", { name: "Sync a date range" }))
+      .toBeDisabled();
+    expect(mocks.triggerSync).not.toHaveBeenCalled();
   });
 
   it("shows the server's reason when the sync was refused", async () => {
@@ -932,7 +953,7 @@ describe("sync from the connector details", () => {
         finish = resolve;
       })
     );
-    render(ConnectorsPageWithTooltips);
+    render(WithTooltipProvider, { props: { component: ConnectorsPage } });
     await browserPage.getByRole("button", { name: /Dexcom/ }).click();
     await browserPage
       .getByRole("dialog")

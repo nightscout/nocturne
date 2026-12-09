@@ -803,5 +803,6 @@
   selectedConnector={selectedConnectorStatus}
   {selectedConnectorCapabilities}
   manualSyncRunning={isManualSyncing}
+  syncing={isSyncing(selectedConnection)}
   onSync={(connectorId, request) => runManualSync([connectorId], request)}
 />
