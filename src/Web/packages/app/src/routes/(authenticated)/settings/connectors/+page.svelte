@@ -57,6 +57,7 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { toast } from "svelte-sonner";
+  import type { SyncProgressEvent } from "#lib/websocket/types.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { createTerminalRunTracker } from "./terminal-run-tracker";
   import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
@@ -220,15 +221,16 @@
   let isManualSyncing = $state(false);
   let showManualSyncDialog = $state(false);
   let manualSyncResults = $state<Record<string, SyncResult> | null>(null);
+  let manualSyncConnectorIds = $state<string[]>([]);
+  let manualSyncProgressAtStart = $state.raw<Record<string, SyncProgressEvent>>(
+    {}
+  );
+  let isSyncingAll = $state(false);
   let quickSyncingById = $state<Record<string, boolean>>({});
 
   // Realtime sync progress from WebSocket
   const realtimeStore = getRealtimeStore();
   let syncProgressByConnector = $derived(realtimeStore.syncProgressByConnector);
-  let activeSyncProgress = $derived.by(() => {
-    const entries = Object.values(syncProgressByConnector);
-    return entries.find((p) => p.phase === SyncPhase.Syncing) ?? entries.at(-1) ?? null;
-  });
 
   function isSyncing(connection: Connection | null): boolean {
     return (
@@ -359,23 +361,23 @@
     showSetupDialog = true;
   }
 
-  async function triggerManualSync() {
+  async function runManualSync(
+    connectorIds: string[],
+    request: { from?: string; to?: string }
+  ) {
+    if (isManualSyncing) return;
+
     isManualSyncing = true;
+    manualSyncProgressAtStart = { ...syncProgressByConnector };
+    manualSyncConnectorIds = connectorIds;
     manualSyncResults = null;
+    showDetailDialog = false;
     showManualSyncDialog = true;
 
-    const connectorsToSync = connectorStatuses.filter((c) => c.isEnabled !== false);
     const results: Record<string, SyncResult> = {};
 
-    const to = new Date();
-    const from = new Date(to.getTime() - 30 * 24 * 60 * 60 * 1000);
-    const request = { from: from.toISOString(), to: to.toISOString() };
-
     try {
-      for (const connector of connectorsToSync) {
-        const connectorId = connector.id;
-        if (!connectorId) continue;
-
+      for (const connectorId of connectorIds) {
         try {
           results[connectorId] = await triggerConnectorSync({ id: connectorId, request });
         } catch (e) {
@@ -399,24 +401,28 @@
     }
   }
 
+  async function triggerManualSync() {
+    isSyncingAll = true;
+    try {
+      const to = new Date();
+      const from = new Date(to.getTime() - 30 * 24 * 60 * 60 * 1000);
+      await runManualSync(
+        connectorStatuses.flatMap((c) =>
+          c.isEnabled !== false && c.id ? [c.id] : []
+        ),
+        { from: from.toISOString(), to: to.toISOString() }
+      );
+    } finally {
+      isSyncingAll = false;
+    }
+  }
+
   async function triggerQuickSync(connectorId: string) {
     if (quickSyncingById[connectorId]) return;
 
     quickSyncingById = { ...quickSyncingById, [connectorId]: true };
     try {
-      const result = await triggerConnectorSync({ id: connectorId, request: {} });
-
-      if (result.success) {
-        toast.success("Sync started");
-      } else {
-        toast.error(result.message || "Sync failed");
-      }
-
-      await loadConnectorStatuses();
-    } catch (e) {
-      toast.error(
-        describeSubmitError(e, "We could not start the sync. Try again.")
-      );
+      await runManualSync([connectorId], {});
     } finally {
       quickSyncingById = { ...quickSyncingById, [connectorId]: false };
     }
@@ -555,7 +561,7 @@
                 onclick={triggerManualSync}
                 disabled={isManualSyncing}
               >
-                {#if isManualSyncing}
+                {#if isSyncingAll}
                   <Loader2 class="h-4 w-4 animate-spin" />
                 {:else}
                   <Download class="h-4 w-4" />
@@ -762,6 +768,7 @@
   {canSetUp}
   syncing={isSyncing(selectedConnection)}
   quickSyncing={!!selectedConnectorId && quickSyncingById[selectedConnectorId] === true}
+  manualSyncRunning={isManualSyncing}
   supportsManualSync={selectedConnectorCapabilities?.supportsManualSync ?? true}
   onQuickSync={triggerQuickSync}
   onConnectorDetails={selectedConnectorStatus
@@ -786,7 +793,9 @@
   {isManualSyncing}
   {manualSyncResults}
   {connectorNames}
-  syncProgress={isManualSyncing ? activeSyncProgress : null}
+  connectorIds={manualSyncConnectorIds}
+  {syncProgressByConnector}
+  progressAtStart={manualSyncProgressAtStart}
 />
 
 <ConnectorDetailsDialog

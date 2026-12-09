@@ -106,9 +106,6 @@ public class CgmConfiguration
 {
     [JsonPropertyName("dataSourcePriority")]
     public string DataSourcePriority { get; set; } = "cgm"; // "cgm", "meter", "average"
-
-    [JsonPropertyName("sensorWarmupHours")]
-    public int SensorWarmupHours { get; set; } = 2;
 }
 
 /// <summary>

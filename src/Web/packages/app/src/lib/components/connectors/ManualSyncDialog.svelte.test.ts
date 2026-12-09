@@ -1,7 +1,8 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
-import type { SyncResult } from "@nocturne/api-client";
+import { SyncPhase, type SyncResult } from "@nocturne/api-client";
+import type { SyncProgressEvent } from "#lib/websocket/types.js";
 
 import ManualSyncDialog from "./ManualSyncDialog.svelte";
 
@@ -14,7 +15,8 @@ function renderDialog(
       open: true,
       isManualSyncing,
       manualSyncResults,
-      syncProgress: null,
+      connectorIds: [],
+      syncProgressByConnector: {},
       connectorNames: { dexcom: "Dexcom Share" },
     },
   });
@@ -78,5 +80,162 @@ describe("ManualSyncDialog", () => {
     renderDialog({});
 
     await expect.element(page.getByText("Nothing to sync")).toBeVisible();
+  });
+});
+
+function progress(
+  connectorId: string,
+  messageType: SyncProgressEvent["messageType"],
+  phase: SyncProgressEvent["phase"] = SyncPhase.Syncing
+): SyncProgressEvent {
+  return {
+    connectorId,
+    connectorName: connectorId,
+    phase,
+    errorMessage: null,
+    timestamp: new Date().toISOString(),
+    messageType,
+    messageParams: null,
+  };
+}
+
+function renderRunning(
+  connectorIds: string[],
+  syncProgressByConnector: Record<string, SyncProgressEvent>
+) {
+  render(ManualSyncDialog, {
+    props: {
+      open: true,
+      isManualSyncing: true,
+      manualSyncResults: null,
+      connectorIds,
+      syncProgressByConnector,
+      connectorNames: { dexcom: "Dexcom Share", libre: "Libre" },
+    },
+  });
+}
+
+describe("ManualSyncDialog progress", () => {
+  it("shows only the connector the person started while another syncs", async () => {
+    renderRunning(["dexcom"], {
+      dexcom: progress("dexcom", "Authenticating"),
+      libre: progress("libre", "FetchingData"),
+    });
+
+    await expect.element(page.getByText("Dexcom Share")).toBeVisible();
+    await expect.element(page.getByText("Authenticating...")).toBeVisible();
+    await expect.element(page.getByText("Libre")).not.toBeInTheDocument();
+    await expect
+      .element(page.getByText(/Fetching data/))
+      .not.toBeInTheDocument();
+  });
+
+  it("shows one line per connector, each with its own phase", async () => {
+    renderRunning(["dexcom", "libre"], {
+      dexcom: progress("dexcom", "SyncComplete", SyncPhase.Completed),
+      libre: progress("libre", "Authenticating"),
+    });
+
+    const lines = page
+      .getByRole("list", { name: "Sync progress" })
+      .getByRole("listitem");
+    await expect.element(lines.nth(0)).toHaveTextContent("Dexcom Share");
+    await expect.element(lines.nth(0)).toHaveTextContent("Sync complete");
+    await expect.element(lines.nth(1)).toHaveTextContent("Libre");
+    await expect.element(lines.nth(1)).toHaveTextContent("Authenticating...");
+  });
+
+  it("keeps a finished connector's line after its progress is cleared", async () => {
+    const { rerender } = render(ManualSyncDialog, {
+      props: {
+        open: true,
+        isManualSyncing: true,
+        manualSyncResults: null,
+        connectorIds: ["dexcom", "libre"],
+        syncProgressByConnector: {
+          dexcom: progress("dexcom", "SyncComplete", SyncPhase.Completed),
+        },
+        connectorNames: { dexcom: "Dexcom Share", libre: "Libre" },
+      },
+    });
+    await expect.element(page.getByText("Sync complete")).toBeVisible();
+
+    await rerender({
+      syncProgressByConnector: { libre: progress("libre", "FetchingData") },
+    });
+
+    await expect.element(page.getByText("Sync complete")).toBeVisible();
+    await expect.element(page.getByText(/Fetching data/)).toBeVisible();
+  });
+
+  it("says a started connector with no progress yet is waiting", async () => {
+    renderRunning(["dexcom"], {});
+
+    await expect.element(page.getByText("Waiting...")).toBeVisible();
+  });
+
+  it("shows a connector as waiting when its only event is from an earlier run", async () => {
+    const old = progress("libre", "SyncComplete", SyncPhase.Completed);
+    render(ManualSyncDialog, {
+      props: {
+        open: true,
+        isManualSyncing: true,
+        manualSyncResults: null,
+        connectorIds: ["dexcom", "libre"],
+        syncProgressByConnector: { libre: old },
+        progressAtStart: { libre: old },
+        connectorNames: { dexcom: "Dexcom Share", libre: "Libre" },
+      },
+    });
+
+    const lines = page
+      .getByRole("list", { name: "Sync progress" })
+      .getByRole("listitem");
+    await expect.element(lines.nth(1)).toHaveTextContent("Waiting...");
+    await expect.element(lines.nth(1)).not.toHaveTextContent("Sync complete");
+  });
+
+  it("drops what an earlier run showed when a new run starts", async () => {
+    const first = progress("libre", "SyncComplete", SyncPhase.Completed);
+    const { rerender } = render(ManualSyncDialog, {
+      props: {
+        open: true,
+        isManualSyncing: true,
+        manualSyncResults: null,
+        connectorIds: ["libre"],
+        syncProgressByConnector: { libre: first },
+        progressAtStart: {},
+        connectorNames: { libre: "Libre" },
+      },
+    });
+    await expect.element(page.getByText("Sync complete")).toBeVisible();
+
+    await rerender({ progressAtStart: { libre: first } });
+
+    await expect.element(page.getByText("Waiting...")).toBeVisible();
+    await expect
+      .element(page.getByText("Sync complete"))
+      .not.toBeInTheDocument();
+
+    await rerender({
+      syncProgressByConnector: { libre: progress("libre", "Authenticating") },
+    });
+    await expect.element(page.getByText("Authenticating...")).toBeVisible();
+  });
+
+  it("marks a finished line with its outcome and a running line as running", async () => {
+    renderRunning(["dexcom", "libre"], {
+      dexcom: progress("dexcom", "SyncComplete", SyncPhase.Completed),
+      libre: progress("libre", "Authenticating"),
+    });
+
+    const lines = page
+      .getByRole("list", { name: "Sync progress" })
+      .getByRole("listitem");
+    await expect.element(lines.nth(1)).toHaveTextContent("Authenticating...");
+    expect(lines.nth(0).element().querySelector(".animate-spin")).toBeNull();
+    expect(
+      lines.nth(1).element().querySelector(".animate-spin")
+    ).not.toBeNull();
   });
 });

@@ -56,6 +56,7 @@
     canSetUp,
     syncing = false,
     quickSyncing = false,
+    manualSyncRunning = false,
     supportsManualSync = true,
     onQuickSync,
     onConnectorDetails,
@@ -72,6 +73,8 @@
     canSetUp: boolean;
     syncing?: boolean;
     quickSyncing?: boolean;
+    /** Whether a manual sync of any connector is running. One runs at a time. */
+    manualSyncRunning?: boolean;
     supportsManualSync?: boolean;
     onQuickSync: (connectorId: string) => void;
     /** Opens the connector's health and date-range sync. Absent while its status is not loaded. */
@@ -594,7 +597,7 @@
               <Button
                 variant="outline"
                 size="sm"
-                disabled={quickSyncing || syncing}
+                disabled={quickSyncing || syncing || manualSyncRunning}
                 onclick={() => onQuickSync(connectorId)}
               >
                 {#if quickSyncing || syncing}
@@ -604,6 +607,11 @@
                 {/if}
                 Sync now
               </Button>
+              {#if manualSyncRunning && !quickSyncing && !syncing}
+                <p class="w-full text-xs text-muted-foreground">
+                  Another sync is running. Wait for it to end.
+                </p>
+              {/if}
             {/if}
             {#if onConnectorDetails}
               <Button variant="outline" size="sm" onclick={onConnectorDetails}>
