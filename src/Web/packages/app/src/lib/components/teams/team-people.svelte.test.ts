@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
-import { deferredQuery, type RemoteQueryStub } from "#lib/test-stubs/remote-resource.js";
+import { createQueryResource, type RemoteQueryStub } from "#lib/test-stubs/remote-resource.js";
 import type { TeamPersonStaffList, TeamSiteAccess } from "@nocturne/api-client";
 
 const mocks = vi.hoisted(() => ({
@@ -16,13 +16,16 @@ vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
     mocks.getTeamPersonStaff(arg);
     const key = JSON.stringify(arg);
     if (!mocks.cache.has(key)) {
-      const { query, settle } = deferredQuery<TeamPersonStaffList>();
+      // Each answer re-reads mocks.staff, and the reads re-render when it lands, as a remote query does.
+      const query = createQueryResource(async () => mocks.staff) as RemoteQueryStub<TeamPersonStaffList> & {
+        changed(): void;
+      };
       const refresh = query.refresh.bind(query);
       query.refresh = () => {
         mocks.refresh();
-        return refresh();
+        return refresh().then(() => query.changed());
       };
-      queueMicrotask(() => settle(mocks.staff));
+      void query.then(() => query.changed());
       mocks.cache.set(key, query);
     }
     return mocks.cache.get(key) as RemoteQueryStub<TeamPersonStaffList>;
@@ -197,8 +200,21 @@ describe("PersonStaffPanel, opened from the list", () => {
 
     mocks.staff = { tenantId: "t-sam", displayName: "Sam's site", staff: [{ subjectId: "b", displayName: "Blake", state: "cannot" }] };
     await row.click();
-    await expect.poll(() => mocks.refresh.mock.calls.length).toBe(1);
-    await expect.element(page.getByTestId("person-staff-panel")).toBeVisible();
+    await expect.element(page.getByText("Blake")).toBeVisible();
+    expect(page.getByText("Avery").elements()).toHaveLength(0);
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes an open panel when the tab is shown again", async () => {
+    mocks.staff = { tenantId: "t-sam", displayName: "Sam's site", staff: [{ subjectId: "a", displayName: "Avery", state: "sees" }] };
+    await renderPanel(sam);
+    await expect.element(page.getByText("Avery")).toBeVisible();
+
+    mocks.staff = { tenantId: "t-sam", displayName: "Sam's site", staff: [{ subjectId: "b", displayName: "Blake", state: "cannot" }] };
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    await expect.element(page.getByText("Blake")).toBeVisible();
   });
 
   it("asks the API for nothing when the team's access to the person ended", async () => {

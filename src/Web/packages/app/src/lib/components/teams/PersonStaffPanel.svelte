@@ -8,6 +8,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { getTeamPersonStaff } from "#lib/api/generated/teams.generated.remote.js";
   import { plural } from "#lib/utils/plural.js";
+  import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
   import TeamSiteTerms from "#lib/components/teams/TeamSiteTerms.svelte";
   import {
     PERSON_STAFF_CANNOT,
@@ -26,13 +27,16 @@
 
   const query = $derived(site.hasEnded ? null : getTeamPersonStaff({ teamId, tenantId: site.tenantId ?? "" }));
 
+  // A reopened panel can hold a cached answer from before a change made elsewhere; a first open has none.
   $effect(() => {
-    if (site.hasEnded) return;
-    void [teamId, site.tenantId];
+    const opened = query;
+    if (!opened) return;
     untrack(() => {
-      if (query?.current !== undefined) void query.refresh().catch(() => {});
+      if (opened.current !== undefined || opened.error !== undefined) void opened.refresh().catch(() => {});
     });
   });
+
+  refreshOnVisible(() => void query?.refresh().catch(() => {}), undefined, () => !site.hasEnded);
 
   const staff = $derived(query?.current?.staff ?? []);
   const sees = $derived(staff.filter((s) => s.state === PERSON_STAFF_SEES));
