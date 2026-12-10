@@ -60,6 +60,7 @@ public static class KnownOAuthClients
                 Scope.GlucoseReadWrite,
                 Scope.TreatmentsReadWrite,
                 Scope.DevicesReadWrite,
+                Scope.TherapyReadWrite,
             ],
         },
         new()
@@ -75,8 +76,9 @@ public static class KnownOAuthClients
             [
                 Scope.GlucoseReadWrite,
                 Scope.TreatmentsReadWrite,
-                Scope.TherapyRead,
+                Scope.TherapyReadWrite,
                 Scope.DevicesReadWrite,
+                Scope.FoodReadWrite,
             ],
         },
         new()
