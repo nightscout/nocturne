@@ -93,6 +93,7 @@ describe("alarm-state", () => {
 
   afterEach(() => {
     alarmState.clear();
+    alarmState.closeEmergencyContacts();
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
@@ -277,6 +278,22 @@ describe("alarm-state", () => {
     expect(alarmState.getActiveAlarm()).toBeNull();
   });
 
+  it("shows the first alarm after a page load before its answer arrives", async () => {
+    vi.resetModules();
+    const fresh = await import("./alarm-state.svelte");
+    let arrive: (a: EffectiveAlarm) => void = () => {};
+    mocks.read.mockReturnValueOnce(
+      new Promise((resolve) => (arrive = resolve))
+    );
+
+    const pending = fresh.trigger(urgentEvent);
+
+    expect(fresh.getActiveAlarm()?.event).toEqual(urgentEvent);
+    arrive(answer());
+    await pending;
+    fresh.clear();
+  });
+
   describe("a snooze", () => {
     it("lets an urgent alarm break through a warning's snooze, with the urgent profile's sound", async () => {
       mocks.read.mockResolvedValueOnce(profile({ id: "warning" }));
@@ -404,6 +421,19 @@ describe("alarm-state", () => {
       expect(mocks.play).not.toHaveBeenCalled();
     });
 
+    it("stops a sound already playing when the next answer mutes it", async () => {
+      mocks.read.mockResolvedValueOnce(answer());
+      await alarmState.trigger(urgentEvent);
+      mocks.stop.mockClear();
+      mocks.read.mockResolvedValueOnce(answer({ playSound: false }));
+
+      await alarmState.trigger(warnEvent);
+
+      expect(mocks.stop).toHaveBeenCalled();
+      expect(mocks.play).toHaveBeenCalledTimes(1);
+      expect(alarmState.getActiveAlarm()?.event).toEqual(warnEvent);
+    });
+
     it("plays the sound when the answer says to, even for a profile whose own audio is off", async () => {
       mocks.read.mockResolvedValue(
         answer({
@@ -523,6 +553,18 @@ describe("alarm-state", () => {
       vi.advanceTimersByTime(60 * 60_000);
       expect(alarmState.getEmergencyView()).not.toBeNull();
 
+      alarmState.closeEmergencyContacts();
+      expect(alarmState.getEmergencyView()).toBeNull();
+    });
+
+    it("stays open when the alarm is cleared from elsewhere", async () => {
+      mocks.read.mockResolvedValue(answer({ emergencyContacts: [jane] }));
+      await alarmState.trigger(urgentEvent);
+      alarmState.showEmergencyContacts();
+
+      alarmState.clear();
+
+      expect(alarmState.getEmergencyView()?.contacts).toEqual([jane]);
       alarmState.closeEmergencyContacts();
       expect(alarmState.getEmergencyView()).toBeNull();
     });

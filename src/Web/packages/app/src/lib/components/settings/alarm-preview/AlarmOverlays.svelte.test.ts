@@ -60,6 +60,7 @@ describe("AlarmOverlays", () => {
 
   afterEach(() => {
     alarmState.clear();
+    alarmState.closeEmergencyContacts();
     behind.remove();
   });
 
@@ -107,6 +108,18 @@ describe("AlarmOverlays", () => {
     await expect
       .element(page.getByRole("button", { name: "Dismiss alarm" }))
       .not.toBeInTheDocument();
+  });
+
+  it("keeps the contacts on screen when the alarm is cleared from elsewhere", async () => {
+    await raise(answer());
+    await page.getByRole("button", { name: "Emergency contacts" }).click();
+
+    alarmState.clear();
+
+    await expect.element(page.getByText("Jane Doe")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Close emergency view" }))
+      .toBeVisible();
   });
 
   it("hides the Emergency button when there are no contacts", async () => {

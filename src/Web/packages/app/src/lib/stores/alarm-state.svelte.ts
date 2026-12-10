@@ -171,6 +171,7 @@ export async function trigger(event: AlarmEvent) {
     triggeredAt,
   };
   if (answer.playSound !== false) playProfileSound(answer.profile);
+  else stopAlarmSound();
   startFlashing(answer.profile);
 }
 
@@ -234,7 +235,8 @@ export function snooze(minutes?: number) {
 
 /**
  * Silence the alarm as dismiss does and show its emergency contacts until the
- * person closes them.
+ * person closes them or an alarm that is not held arrives. A clear of the alarm
+ * from elsewhere leaves them open: the person may be about to call someone.
  */
 export function showEmergencyContacts() {
   if (!browser || !activeAlarm?.profile) return;
@@ -256,7 +258,6 @@ export function clear() {
   stopAlarmSound();
   stopFlashing();
   activeAlarm = null;
-  emergencyView = null;
   alarmsOff = false;
   isSnoozed = false;
   snoozeUntil = null;
