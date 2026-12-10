@@ -962,6 +962,18 @@ describe("alarm-state", () => {
       expect(alarmState.getIsFlashing()).toBe(true);
     });
 
+    it("never toggles faster than every 200 ms, whatever the profile asks", async () => {
+      mocks.read.mockResolvedValue(
+        profile({ visual: { screenFlash: true, flashIntervalMs: 50 } })
+      );
+      await alarmState.trigger(urgentEvent);
+
+      vi.advanceTimersByTime(199);
+      expect(alarmState.getIsFlashing()).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(alarmState.getIsFlashing()).toBe(true);
+    });
+
     it("never flashes for a profile without screen flash", async () => {
       mocks.read.mockResolvedValue(
         profile({ visual: { screenFlash: false, flashIntervalMs: 500 } })

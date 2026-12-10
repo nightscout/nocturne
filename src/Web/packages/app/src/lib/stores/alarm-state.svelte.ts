@@ -300,12 +300,22 @@ export function clear() {
   cancelSnoozeTimer();
 }
 
+/**
+ * The shortest time between two flash toggles. The flash fills the screen in a
+ * saturated colour, so it stays under three flashes a second (WCAG 2.3.1)
+ * whatever interval a profile asks for.
+ */
+const MIN_FLASH_INTERVAL_MS = 200;
+
 function startFlashing(profile: AlarmProfileConfiguration) {
   stopFlashing();
   if (profile.visual?.screenFlash) {
-    flashInterval = setInterval(() => {
-      isFlashing = !isFlashing;
-    }, profile.visual.flashIntervalMs ?? 1000);
+    flashInterval = setInterval(
+      () => {
+        isFlashing = !isFlashing;
+      },
+      Math.max(profile.visual.flashIntervalMs ?? 1000, MIN_FLASH_INTERVAL_MS)
+    );
   }
 }
 
