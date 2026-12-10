@@ -183,6 +183,7 @@
       <TemporaryTargetTrack />
       {#each indices as i (i)}
         <BolusMarker
+          time={new Date(i * 60_000)}
           xPos={i * 10}
           yPos={100}
           insulin={1.5}
@@ -191,6 +192,7 @@
           {onMarkerClick}
         />
         <CarbMarker
+          time={new Date(i * 60_000)}
           xPos={i * 10}
           yPos={150}
           carbs={30}

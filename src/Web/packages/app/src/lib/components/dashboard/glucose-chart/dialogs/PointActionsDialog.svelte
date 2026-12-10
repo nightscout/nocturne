@@ -25,6 +25,8 @@
     timestamp: Date | null;
     /** The data at this time that has its own inspection view. */
     inspectOptions: InspectionPickerOption[];
+    /** The fingerstick reading near this time, written in the person's unit. */
+    bgCheck: string | null;
     /** The entries recorded near this time. */
     entries: EntryRecord[];
     /** Offers a new entry at this time. */
@@ -39,6 +41,7 @@
     open = $bindable(),
     timestamp,
     inspectOptions,
+    bgCheck,
     entries,
     canLog,
     onInspect,
@@ -69,9 +72,10 @@
   });
 
   const description = $derived.by(() => {
-    if (inspectOptions.length > 0 && entries.length > 0)
+    const inspectable = inspectOptions.length > 0 || bgCheck != null;
+    if (inspectable && entries.length > 0)
       return "Select data to inspect or an entry to edit.";
-    if (inspectOptions.length > 0) return "Select data to inspect.";
+    if (inspectable) return "Select data to inspect.";
     if (entries.length > 0) return "Select an entry to edit.";
     return "No data to inspect or entries to edit at this time.";
   });
@@ -105,7 +109,7 @@
       <Dialog.Description>{description}</Dialog.Description>
     </Dialog.Header>
 
-    {#if inspectOptions.length > 0}
+    {#if inspectOptions.length > 0 || bgCheck}
       <section class="space-y-1.5" aria-labelledby="point-actions-inspect">
         <h3 id="point-actions-inspect" class="text-xs font-medium text-muted-foreground">
           Inspect
@@ -120,6 +124,25 @@
               () => onInspect(option.type),
             )}
           {/each}
+          {#if bgCheck}
+            <li
+              class="flex items-center gap-3 px-4 py-3"
+              data-testid="point-bg-check"
+            >
+              <Droplet
+                class="size-4 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <span class="min-w-0 flex-1">
+                <span class="block text-sm font-medium">Fingerstick BG</span>
+                <span
+                  class="block truncate text-xs text-muted-foreground tabular-nums"
+                >
+                  {bgCheck}
+                </span>
+              </span>
+            </li>
+          {/if}
         </ul>
       </section>
     {/if}

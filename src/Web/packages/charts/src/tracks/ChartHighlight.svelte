@@ -11,13 +11,16 @@
     const hovered = chartCtx.tooltipState.data;
     return hovered != null && ctx.view.finders.isInvalidReading(hovered);
   });
+
+  // A marker's hover has no reading, so there is no point on the line to draw.
+  const hoveredWithoutReading = $derived(chartCtx.tooltipState.data?.sgv === 0);
 </script>
 
 <ChartClipPath>
   <Highlight
     x={(d) => d.time}
     y={(d) => ctx.layout.glucose.scale(d.sgv)}
-    points={hoveredInvalid ? { class: "fill-muted-foreground" } : true}
+    points={hoveredWithoutReading ? false : hoveredInvalid ? { class: "fill-muted-foreground" } : true}
     lines
     onPointClick={ctx.inspection
       ? (_e, { data }) =>

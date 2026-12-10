@@ -26,7 +26,12 @@
   const pickingPoint = $derived(inspection?.activeDialog === "picker");
   let actionsOpen = $derived(pickingPoint || markerPick != null);
   const pointTime = $derived(markerPick?.time ?? inspection?.timestamp ?? null);
-  const inspectOptions = $derived(markerPick ? [] : (inspection?.pickerOptions ?? []));
+  const inspectOptions = $derived(
+    markerPick ? [] : (inspection?.pickerOptions ?? [])
+  );
+  const bgCheck = $derived(
+    markerPick ? null : (inspection?.bgCheckSummary ?? null)
+  );
   const entries = $derived.by(() => {
     if (markerPick) return markerPick.entries;
     if (pickingPoint && canLog && inspection?.timestamp) return findNearby(inspection.timestamp);
@@ -104,6 +109,7 @@
   bind:open={actionsOpen}
   timestamp={pointTime}
   {inspectOptions}
+  {bgCheck}
   {entries}
   {canLog}
   onInspect={(type) => {
