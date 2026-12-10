@@ -91,12 +91,10 @@ internal static class MembershipRemoval
         CancellationToken ct)
     {
         var context = unit.Context;
-        var chatLinks = await context.ChatIdentityDirectory
-            .Where(d => d.TenantId == tenantId && d.NocturneUserId == subjectId)
-            .ToListAsync(ct);
+        var chatLinks = await ChatLinks.OfMemberInTenant(context, tenantId, subjectId).ToListAsync(ct);
         var owned = await new OAuthGrantRepository(unit).GetActiveForSubjectAsync(subjectId, ct);
         context.ChatIdentityDirectory.RemoveRange(chatLinks);
-        return await made.FinishAsync(grantRevocation, owned, capAt, ct);
+        return await made.FinishAsync(grantRevocation, owned, chatLinks, capAt, ct);
     }
 
     /// <summary>
