@@ -1,0 +1,173 @@
+{
+  "schema_version": 1,
+  "name": "smart-snooze-conditions",
+  "description": "with conditions configured a lapse asks for them first and changes nothing; met extends by the extension and counts it; not met and unknown end it",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "condition_met": true
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:00:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 5,
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 100,
+            "conditions": [
+              {
+                "type": "threshold",
+                "threshold": {
+                  "operator": "<",
+                  "value": 80
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:05:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 100,
+            "conditions": [
+              {
+                "type": "threshold",
+                "threshold": {
+                  "operator": "<",
+                  "value": 80
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:05:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 100,
+            "conditions": [
+              {
+                "type": "threshold",
+                "threshold": {
+                  "operator": "<",
+                  "value": 80
+                }
+              }
+            ]
+          }
+        },
+        "conditions": "met"
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:15:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 100,
+            "conditions": [
+              {
+                "type": "threshold",
+                "threshold": {
+                  "operator": "<",
+                  "value": 80
+                }
+              }
+            ]
+          }
+        },
+        "conditions": "not_met"
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:16:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 5,
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 100,
+            "conditions": [
+              {
+                "type": "threshold",
+                "threshold": {
+                  "operator": "<",
+                  "value": 80
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:21:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 100,
+            "conditions": [
+              {
+                "type": "threshold",
+                "threshold": {
+                  "operator": "<",
+                  "value": 80
+                }
+              }
+            ]
+          }
+        },
+        "conditions": "unknown"
+      }
+    }
+  ]
+}

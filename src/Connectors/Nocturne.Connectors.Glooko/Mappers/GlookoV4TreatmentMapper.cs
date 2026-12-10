@@ -791,7 +791,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                     var rawTimestamp = DateTimeOffset.FromUnixTimeSeconds(point.X).UtcDateTime;
                     var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(point.X);
 
-                    var insulinContext = ResolveInsulinContext(point.InsulinName, InsulinCategory.LongActing, InsulinCategory.UltraLongActing);
+                    var insulinContext = ResolveInsulinContext(point.InsulinName);
 
                     basalInjections.Add(new BasalInjection
                     {
@@ -822,7 +822,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                     var rawTimestamp = DateTimeOffset.FromUnixTimeSeconds(point.X).UtcDateTime;
                     var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(point.X);
 
-                    var insulinContext = ResolveInsulinContext(point.InsulinName, InsulinCategory.RapidActing, InsulinCategory.ShortActing);
+                    var insulinContext = ResolveInsulinContext(point.InsulinName);
 
                     boluses.Add(new Bolus
                     {
@@ -884,7 +884,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                     SyncIdentifier = legacyId,
                     Device = _connectorSource,
                     Units = basal.InsulinDelivered,
-                    InsulinContext = ResolveInsulinContext(basal.Name, InsulinCategory.LongActing, InsulinCategory.UltraLongActing),
+                    InsulinContext = ResolveInsulinContext(basal.Name),
                 });
             }
             catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
@@ -916,7 +916,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                     BolusType = V4BolusType.Normal,
                     Automatic = false,
                     InsulinType = bolus.Name,
-                    InsulinContext = ResolveInsulinContext(bolus.Name, InsulinCategory.RapidActing, InsulinCategory.ShortActing),
+                    InsulinContext = ResolveInsulinContext(bolus.Name),
                 });
             }
             catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
@@ -972,7 +972,6 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                         SyncIdentifier = legacyId,
                         Device = _connectorSource,
                         Units = evt.Insulin,
-                        InsulinContext = ResolveInsulinContext(null, InsulinCategory.LongActing, InsulinCategory.UltraLongActing),
                     });
                 }
                 else
@@ -990,7 +989,6 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                         Insulin = evt.Insulin,
                         BolusType = V4BolusType.Normal,
                         Automatic = false,
-                        InsulinContext = ResolveInsulinContext(null, InsulinCategory.RapidActing, InsulinCategory.ShortActing),
                     });
                 }
             }
@@ -1122,63 +1120,20 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     }
 
     /// <summary>
-    /// Resolves a Glooko insulin name (e.g., "Tresiba®U100", "Admelog®") to a
-    /// <see cref="TreatmentInsulinContext"/> by fuzzy-matching against the <see cref="InsulinCatalog"/>.
-    /// Falls back to a generic context with the raw name if no match is found.
+    /// Resolves a Glooko insulin name (e.g., "Tresiba®U100", "Admelog®", "NovoLog®") to a
+    /// <see cref="TreatmentInsulinContext"/> by the catalogue formulation <see cref="InsulinCatalog.MatchName"/>
+    /// finds in it. A name the catalogue does not hold has no curve (<c>Dia</c> and <c>Peak</c> 0), so
+    /// the tenant's insulin action time applies, as it does to a record with no context. It keeps its
+    /// name as Glooko sent it, marks included, to match an insulin created from it before. Null when
+    /// Glooko names no insulin.
     /// </summary>
-    private static TreatmentInsulinContext ResolveInsulinContext(
-        string? glookoName,
-        InsulinCategory primaryCategory,
-        InsulinCategory secondaryCategory)
+    private static TreatmentInsulinContext? ResolveInsulinContext(string? glookoName)
     {
         if (string.IsNullOrWhiteSpace(glookoName))
-        {
-            // No name provided — use a generic entry from the primary category
-            var fallback = InsulinCatalog.GetByCategory(primaryCategory).FirstOrDefault()
-                ?? InsulinCatalog.GetByCategory(secondaryCategory).FirstOrDefault();
-            return new TreatmentInsulinContext
-            {
-                PatientInsulinId = Guid.Empty,
-                InsulinName = "Unknown",
-                Dia = fallback?.DefaultDia ?? 4.0,
-                Peak = fallback?.DefaultPeak ?? 75,
-                Curve = fallback?.Curve ?? "bilinear",
-                Concentration = fallback?.Concentration ?? 100,
-            };
-        }
+            return null;
 
-        // Normalize: strip ® and trademark symbols, lowercase for matching
-        var normalized = glookoName
-            .Replace("®", "", StringComparison.Ordinal)
-            .Replace("™", "", StringComparison.Ordinal)
-            .Trim();
-
-        // Hyphen-free version for ID matching: catalog IDs use hyphens (e.g., "humalog-u200")
-        // but Glooko names concatenate them ("HumalogU200") or use spaces ("Humulin R U500")
-        var normalizedCompact = normalized
-            .Replace("-", "", StringComparison.Ordinal)
-            .Replace(" ", "", StringComparison.Ordinal);
-
-        // Try catalog ID match, most-specific (longest ID) first so that
-        // "HumalogU200" matches "humalog-u200" before the shorter "humalog".
-        var match = InsulinCatalog.GetAll()
-            .OrderByDescending(f => f.Id.Length)
-            .FirstOrDefault(f =>
-                normalizedCompact.Contains(f.Id.Replace("-", ""), StringComparison.OrdinalIgnoreCase));
-
-        // Try matching by catalog name keywords
-        if (match == null)
-        {
-            // Extract the first word as the brand name for matching
-            var brandWord = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
-            match = InsulinCatalog.GetAll()
-                .OrderByDescending(f => f.Id.Length)
-                .FirstOrDefault(f => f.Name.Contains(brandWord, StringComparison.OrdinalIgnoreCase));
-        }
-
-        if (match != null)
-        {
-            return new TreatmentInsulinContext
+        return InsulinCatalog.MatchName(glookoName) is { } match
+            ? new TreatmentInsulinContext
             {
                 PatientInsulinId = Guid.Empty,
                 InsulinName = match.Name,
@@ -1186,20 +1141,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 Peak = match.DefaultPeak,
                 Curve = match.Curve,
                 Concentration = match.Concentration,
-            };
-        }
-
-        // No match — use the raw Glooko name with defaults from the primary category
-        var categoryDefault = InsulinCatalog.GetByCategory(primaryCategory).FirstOrDefault()
-            ?? InsulinCatalog.GetByCategory(secondaryCategory).FirstOrDefault();
-        return new TreatmentInsulinContext
-        {
-            PatientInsulinId = Guid.Empty,
-            InsulinName = glookoName,
-            Dia = categoryDefault?.DefaultDia ?? 4.0,
-            Peak = categoryDefault?.DefaultPeak ?? 75,
-            Curve = categoryDefault?.Curve ?? "bilinear",
-            Concentration = categoryDefault?.Concentration ?? 100,
-        };
+            }
+            : new TreatmentInsulinContext { PatientInsulinId = Guid.Empty, InsulinName = glookoName, Dia = 0, Peak = 0 };
     }
 }

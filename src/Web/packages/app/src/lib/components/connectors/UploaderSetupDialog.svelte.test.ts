@@ -13,6 +13,7 @@ import UploaderSetupDialog from "./UploaderSetupDialog.svelte";
 
 const AAPS: UploaderApp = { id: "aaps", platform: UploaderPlatform.Android };
 const JUGGLUCO: UploaderApp = { id: "juggluco", platform: UploaderPlatform.Android };
+const ROCKIT: UploaderApp = { id: "rockit", platform: UploaderPlatform.Mobile };
 
 describe("UploaderSetupDialog API key", () => {
   beforeEach(() => {
@@ -69,6 +70,13 @@ describe("UploaderSetupDialog API key", () => {
 
     await expect.element(page.getByRole("button", { name: "Create API token" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Make QR code" })).not.toBeInTheDocument();
+  });
+
+  it("tells a Rockit user to sign in from the app instead of making a key", async () => {
+    render(UploaderSetupDialog, { open: true, selectedUploader: ROCKIT });
+
+    await expect.element(page.getByText(/select Add an upload/)).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Create API token" })).not.toBeInTheDocument();
   });
 
   it("keeps the reason when the key cannot be created", async () => {

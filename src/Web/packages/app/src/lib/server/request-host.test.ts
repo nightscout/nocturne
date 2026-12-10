@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   SETUP_TENANT_COOKIE,
   extractTenantSlug,
@@ -113,5 +113,14 @@ describe("getEffectiveHost", () => {
     const share = "k7m2q9x4r3wt.share.nocturne.run";
     expect(getEffectiveHost(requestOn(share), setupCookie)).toBe(share);
     expect(getEffectiveHost(requestOn(share), noCookies)).toBe(share);
+  });
+
+  it("leaves the wrapped host alone, so the API sees the exact host it serves links on", () => {
+    vi.stubEnv("BASE_DOMAIN", "nocturne.run");
+    try {
+      expect(getEffectiveHost(requestOn("wrapped.nocturne.run"), setupCookie)).toBe("wrapped.nocturne.run");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

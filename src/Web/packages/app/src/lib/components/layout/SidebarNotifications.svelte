@@ -1,27 +1,23 @@
 <script lang="ts">
-  import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
   import * as Popover from "#lib/components/ui/popover/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import Bell from "@lucide/svelte/icons/bell";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import { cn } from "#lib/utils/index.js";
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
-  import { goto } from "$app/navigation";
   import { toast } from "svelte-sonner";
-  import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
+  import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { resolve } from "$app/paths";
-  import {
-    executeAction,
-    markAsRead,
-    markAllAsRead,
-  } from "#lib/api/generated/notifications.generated.remote.js";
+  import { markAllAsRead } from "#lib/api/generated/notifications.generated.remote.js";
   import CheckCheck from "@lucide/svelte/icons/check-check";
-  import {
-    NotificationUrgency,
-    type InAppNotificationDto,
-  } from "@nocturne/api-client";
+  import { NotificationUrgency } from "@nocturne/api-client";
   import { EmptyState } from "#lib/components/shared/index.js";
   import NotificationItem from "./NotificationItem.svelte";
+  import NotificationDialogs from "./NotificationDialogs.svelte";
+  import {
+    createNotificationActions,
+    sortNotifications,
+  } from "./notification-actions.svelte.js";
   import DndPanel from "#lib/components/alerts/DndPanel.svelte";
 
   // Get the realtime store for reactive notification data
@@ -29,37 +25,8 @@
 
   // State
   let isOpen = $state(false);
-  const mealMatchReviewDialog = lazyComponent(
-    () => import("#lib/components/meal-matching/MealMatchReviewDialog.svelte"),
-  );
-  let reviewNotification = $state<InAppNotificationDto | null>(null);
-  const releaseNotesDialog = lazyComponent(
-    () => import("#lib/components/notifications/ReleaseNotesDialog.svelte"),
-  );
-  let releaseNotification = $state<InAppNotificationDto | null>(null);
-
-  // Sort notifications by urgency (Urgent > Hazard > Warn > Info), then by timestamp
-  const sortedNotifications = $derived.by(() => {
-    const urgencyOrder: Record<string, number> = {
-      [NotificationUrgency.Urgent]: 0,
-      [NotificationUrgency.Hazard]: 1,
-      [NotificationUrgency.Warn]: 2,
-      [NotificationUrgency.Info]: 3,
-    };
-
-    return [...realtimeStore?.inAppNotifications ?? []].sort((a, b) => {
-      // First sort by urgency
-      const urgencyA = urgencyOrder[a.urgency ?? NotificationUrgency.Info] ?? 3;
-      const urgencyB = urgencyOrder[b.urgency ?? NotificationUrgency.Info] ?? 3;
-      if (urgencyA !== urgencyB) {
-        return urgencyA - urgencyB;
-      }
-      // Then by timestamp (newest first)
-      const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-      const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-      return timeB - timeA;
-    });
-  });
+  const sortedNotifications = $derived(sortNotifications(realtimeStore?.inAppNotifications ?? []));
+  const actions = createNotificationActions(() => (isOpen = false));
 
   // Total active notifications drive the list / empty state; unread ones drive the
   // bell badge so the count clears when everything is marked read.
@@ -78,111 +45,6 @@
         : "secondary"
   );
 
-  // Every action the server runs from here archives the notification, so the tray
-  // drops it at once; the notificationArchived broadcast confirms it.
-  async function handleAction(
-    notification: InAppNotificationDto,
-    actionId: string
-  ) {
-    isOpen = false;
-    if (!notification.id) return;
-
-    if (
-      notification.type === "meal_matching.suggested_match" &&
-      actionId === "review"
-    ) {
-      reviewNotification = notification;
-      mealMatchReviewDialog.open = true;
-      return;
-    }
-
-    // Compression-low review navigates to the review page rather than executing a
-    // server action (which would just archive it). Mark it read on the way so the
-    // badge clears; the notification auto-archives once its suggestions are resolved.
-    if (
-      notification.type === "glucose.compression_low_review" &&
-      actionId === "review"
-    ) {
-      markRead(notification.id);
-      goto(resolve('reports/data-quality/compression-lows'));
-      return;
-    }
-
-    // The release notes open in a dialog. The notice stays until the owner dismisses it or a
-    // newer one supersedes it.
-    if (actionId === "release_notes") {
-      markRead(notification.id);
-      releaseNotification = notification;
-      releaseNotesDialog.open = true;
-      return;
-    }
-
-    if (notification.type === "alerts.channelNotSending" && actionId === "open_rule") {
-      markRead(notification.id);
-      return;
-    }
-
-    if (
-      (notification.type === "team.staff_waiting" || notification.type === "team.staff_joined") &&
-      actionId === "open_team"
-    ) {
-      markRead(notification.id);
-      return;
-    }
-
-    if (notification.type === "data.rejected_uploads" && actionId === "review") {
-      markRead(notification.id);
-      goto(resolve('reports/data-quality/rejected-uploads'));
-      return;
-    }
-
-    if (notification.type === "profile.raw_mmol_values" && actionId === "review") {
-      markRead(notification.id);
-      goto(resolve("settings/profile"));
-      return;
-    }
-
-    if (notification.type?.startsWith("system.instance_key_changed")) {
-      if (actionId === "open_connectors") {
-        markRead(notification.id);
-        goto(resolve("settings/connectors"));
-        return;
-      }
-      if (actionId === "open_alerts") {
-        markRead(notification.id);
-        goto(resolve("alerts"));
-        return;
-      }
-      if (actionId === "open_platform_settings") {
-        markRead(notification.id);
-        goto(resolve("settings/admin?tab=integrations"));
-        return;
-      }
-    }
-
-    const removal = realtimeStore?.removeNotification(notification.id);
-    try {
-      await executeAction({ id: notification.id, actionId });
-      removal?.settle();
-    } catch (err) {
-      // A 404 means the notification is already gone, so putting it back would only
-      // offer the same failing action again.
-      if (errorStatus(err) === 404) removal?.release();
-      else removal?.restore();
-      toast.error(describeSubmitError(err));
-    }
-  }
-
-  async function markRead(id: string) {
-    const restore = realtimeStore?.markNotificationsRead((n) => n.id === id);
-    try {
-      await markAsRead(id);
-    } catch (err) {
-      restore?.();
-      toast.error(describeSubmitError(err));
-    }
-  }
-
   async function handleMarkAllRead() {
     const restore = realtimeStore?.markNotificationsRead();
     try {
@@ -191,12 +53,6 @@
       restore?.();
       toast.error(describeSubmitError(err));
     }
-  }
-
-  // Accepting or dismissing the match archives its notification on the server.
-  function handleReviewComplete() {
-    if (reviewNotification?.id) realtimeStore?.removeNotification(reviewNotification.id).settle();
-    reviewNotification = null;
   }
 </script>
 
@@ -243,7 +99,7 @@
           {/if}
           {#if sortedNotifications.length > 0}
             <a
-              href={resolve("trackers")}
+              href={resolve("notifications")}
               class="text-xs text-muted-foreground hover:underline"
             >
               Manage
@@ -262,10 +118,10 @@
         >
           {#snippet action()}
             <a
-              href={resolve("trackers")}
+              href={resolve("notifications")}
               class="text-xs text-primary hover:underline"
             >
-              Configure trackers
+              View notifications
             </a>
           {/snippet}
         </EmptyState>
@@ -274,7 +130,7 @@
           {#each sortedNotifications as notification (notification.id)}
             <NotificationItem
               notification={notification}
-              onAction={(actionId) => handleAction(notification, actionId)}
+              onAction={(actionId) => actions.handleAction(notification, actionId)}
             />
           {/each}
         </div>
@@ -293,24 +149,7 @@
     </Popover.Content>
   </Popover.Root>
 
-  {#if mealMatchReviewDialog.component}
-    <mealMatchReviewDialog.component
-      bind:open={mealMatchReviewDialog.open}
-      onOpenChange={(value) => {
-        mealMatchReviewDialog.open = value;
-        if (!value) reviewNotification = null;
-      }}
-      notification={reviewNotification}
-      onComplete={handleReviewComplete}
-    />
-  {/if}
-
-  {#if releaseNotesDialog.component}
-    <releaseNotesDialog.component
-      bind:open={releaseNotesDialog.open}
-      notification={releaseNotification}
-    />
-  {/if}
+  <NotificationDialogs {actions} />
 
   {#snippet failed()}
     <Button

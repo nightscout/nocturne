@@ -2,7 +2,6 @@ using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Health.GoogleHealth;
@@ -34,7 +33,7 @@ public class GoogleHealthWorkerTests
         services.AddSingleton(ConfiguredPlatform);
         services.AddSingleton(tenantService.Object);
         services.AddSingleton(Mock.Of<IConnectorConfigurationService>());
-        services.AddScoped<ITenantAccessor, TenantAccessor>();
+        services.AddScoped<ITenantAccessor, SettableTenantAccessor>();
         services.AddScoped<IConnectorSyncService>(provider =>
         {
             var accessor = provider.GetRequiredService<ITenantAccessor>();
@@ -123,7 +122,7 @@ public class GoogleHealthWorkerTests
         services.AddSingleton(tenants.Object);
         services.AddSingleton(configurations.Object);
         services.AddSingleton(sync.Object);
-        services.AddScoped<ITenantAccessor, TenantAccessor>();
+        services.AddScoped<ITenantAccessor, SettableTenantAccessor>();
         using var provider = services.BuildServiceProvider();
         using var worker = new GoogleHealthWorker(provider.GetRequiredService<IServiceScopeFactory>(),
             coordinator, TimeProvider.System, NullLogger<GoogleHealthWorker>.Instance);
@@ -178,6 +177,68 @@ public class GoogleHealthWorkerTests
         }
     }
 
+    /// <summary>
+    /// The connector's ledger row may be held by a run on another instance, which no gate here reflects,
+    /// so a refusal by it waits out <see cref="GoogleHealthWorker.LedgerRetry"/> on the worker's clock and
+    /// asks again, whoever holds the coordinator gate.
+    /// </summary>
+    [Fact]
+    public async Task A_refusal_by_the_ledger_row_waits_on_the_clock_and_not_on_the_coordinator_gate()
+    {
+        var tenant = Guid.NewGuid();
+        var coordinator = InMemoryGoogleHealthCoordinator.Create();
+        var clock = new TimerObservingClock();
+        var refused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retried = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tenants = new Mock<ITenantService>();
+        tenants.Setup(service => service.GetByIdAsync(tenant, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TenantDetailDto(tenant, "tenant", "Tenant", true, DateTime.UtcNow, []));
+        var calls = 0;
+        var sync = new Mock<IConnectorSyncService>();
+        sync.Setup(service => service.TriggerSyncAsync("googlehealth", It.IsAny<SyncRequest>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                if (Interlocked.Increment(ref calls) == 1)
+                {
+                    refused.TrySetResult();
+                    return Task.FromResult(new SyncResult { AlreadyRunning = true, LedgerHeld = true });
+                }
+                retried.TrySetResult();
+                return Task.FromResult(new SyncResult { Success = true });
+            });
+        var services = new ServiceCollection();
+        services.AddSingleton(ConfiguredPlatform);
+        services.AddSingleton(tenants.Object);
+        services.AddSingleton(Mock.Of<IConnectorConfigurationService>());
+        services.AddSingleton(sync.Object);
+        services.AddScoped<ITenantAccessor, SettableTenantAccessor>();
+        using var provider = services.BuildServiceProvider();
+        using var worker = new GoogleHealthWorker(provider.GetRequiredService<IServiceScopeFactory>(),
+            coordinator, clock, NullLogger<GoogleHealthWorker>.Instance);
+        Assert.True(await coordinator.QueueAsync(tenant, 1, default));
+        var gate = await coordinator.AcquireAsync(tenant, default);
+        using var timeout = new CancellationTokenSource(Eventually.DefaultPatience);
+        await worker.StartAsync(default);
+        try
+        {
+            await refused.Task.WaitAsync(timeout.Token);
+            await clock.WaitForCreatedAsync(1, description: "the worker to arm its first timer", cancellationToken: timeout.Token);
+            Assert.Equal(clock.Created(), clock.Created(timer => timer.DueTime == GoogleHealthWorker.LedgerRetry));
+            clock.Advance(GoogleHealthWorker.LedgerRetry - TimeSpan.FromTicks(1));
+            Assert.False(retried.Task.IsCompleted);
+            Assert.Equal(1, Volatile.Read(ref calls));
+
+            clock.Advance(TimeSpan.FromTicks(1));
+            await retried.Task.WaitAsync(timeout.Token);
+            Assert.Equal(2, Volatile.Read(ref calls));
+        }
+        finally
+        {
+            await gate!.DisposeAsync();
+            await worker.StopAsync(default);
+        }
+    }
+
     [Theory]
     [InlineData("tenant")]
     [InlineData("sync")]
@@ -209,7 +270,7 @@ public class GoogleHealthWorkerTests
         services.AddSingleton(tenants.Object);
         services.AddSingleton(sync.Object);
         services.AddSingleton(configurations.Object);
-        services.AddScoped<ITenantAccessor, TenantAccessor>();
+        services.AddScoped<ITenantAccessor, SettableTenantAccessor>();
         using var provider = services.BuildServiceProvider();
         using var worker = new GoogleHealthWorker(provider.GetRequiredService<IServiceScopeFactory>(),
             coordinator, TimeProvider.System, NullLogger<GoogleHealthWorker>.Instance);
@@ -231,11 +292,53 @@ public class GoogleHealthWorkerTests
         finally { await worker.StopAsync(default); }
     }
 
+    /// <summary>
+    /// The worker drives the managed backfill with a request naming no bound, which the connector's
+    /// base runs as the scheduled sync. A bound would make the run an explicit range, outside the
+    /// backfill.
+    /// </summary>
+    [Fact]
+    public async Task The_managed_backfill_step_is_requested_with_no_bound()
+    {
+        var tenant = Guid.NewGuid();
+        var coordinator = InMemoryGoogleHealthCoordinator.Create();
+        var sent = new TaskCompletionSource<SyncRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tenants = new Mock<ITenantService>();
+        tenants.Setup(service => service.GetByIdAsync(tenant, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TenantDetailDto(tenant, "tenant", "Tenant", true, DateTime.UtcNow, []));
+        var sync = new Mock<IConnectorSyncService>();
+        sync.Setup(service => service.TriggerSyncAsync("googlehealth", It.IsAny<SyncRequest>(), It.IsAny<CancellationToken>()))
+            .Returns<string, SyncRequest, CancellationToken>((_, request, _) =>
+            {
+                sent.TrySetResult(request);
+                return Task.FromResult(new SyncResult { Success = true });
+            });
+        var services = new ServiceCollection();
+        services.AddSingleton(tenants.Object);
+        services.AddSingleton(sync.Object);
+        services.AddSingleton(Mock.Of<IConnectorConfigurationService>());
+        services.AddSingleton(ConfiguredPlatform);
+        services.AddScoped<ITenantAccessor, SettableTenantAccessor>();
+        using var provider = services.BuildServiceProvider();
+        using var worker = new GoogleHealthWorker(provider.GetRequiredService<IServiceScopeFactory>(),
+            coordinator, TimeProvider.System, NullLogger<GoogleHealthWorker>.Instance);
+        Assert.True(await coordinator.QueueAsync(tenant, 1, default));
+        using var hang = new CancellationTokenSource(Eventually.DefaultPatience);
+        await worker.StartAsync(default);
+        try
+        {
+            var request = await sent.Task.WaitAsync(hang.Token);
+
+            Assert.True(request.IsCatchUp);
+        }
+        finally { await worker.StopAsync(default); }
+    }
+
     [Fact]
     public async Task A_failed_import_is_retried_at_the_next_rescan()
     {
         var tenant = Guid.NewGuid();
-        var clock = new RescanClock();
+        var clock = new TimerObservingClock();
         var tenants = new Mock<ITenantService>();
         tenants.Setup(service => service.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         tenants.Setup(service => service.GetByIdAsync(tenant, It.IsAny<CancellationToken>()))
@@ -258,7 +361,7 @@ public class GoogleHealthWorkerTests
         services.AddSingleton(sync.Object);
         services.AddSingleton(Mock.Of<IConnectorConfigurationService>());
         services.AddSingleton<IGoogleHealthPlatformSettings>(ConfiguredPlatform);
-        services.AddScoped<ITenantAccessor, TenantAccessor>();
+        services.AddScoped<ITenantAccessor, SettableTenantAccessor>();
         using var provider = services.BuildServiceProvider();
         using var worker = new GoogleHealthWorker(provider.GetRequiredService<IServiceScopeFactory>(),
             coordinator, TimeProvider.System, NullLogger<GoogleHealthWorker>.Instance);
@@ -272,9 +375,12 @@ public class GoogleHealthWorkerTests
             tenants.Setup(service => service.GetAllAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync([new TenantDto(tenant, "tenant", "Tenant", true, DateTime.UtcNow)]);
             var retry = attempts.Reader.ReadAsync(hang.Token).AsTask();
+            var rescans = 0;
             while (true)
             {
-                var armed = clock.RescanArmed.ReadAsync(hang.Token).AsTask();
+                var armed = clock.WaitForCreatedAsync(
+                    ++rescans, timer => timer.DueTime == GoogleHealthCoordinator.RescanInterval,
+                    "the coordinator to wait out its next rescan", cancellationToken: hang.Token);
                 if (await Task.WhenAny(retry, armed) == retry) break;
                 clock.Advance(GoogleHealthCoordinator.RescanInterval);
             }
@@ -299,7 +405,7 @@ public class GoogleHealthWorkerTests
         services.AddSingleton(Mock.Of<ITenantService>());
         services.AddSingleton(sync.Object);
         services.AddSingleton(configurations.Object);
-        services.AddScoped<ITenantAccessor, TenantAccessor>();
+        services.AddScoped<ITenantAccessor, SettableTenantAccessor>();
         using var provider = services.BuildServiceProvider();
         using var worker = new GoogleHealthWorker(provider.GetRequiredService<IServiceScopeFactory>(),
             coordinator, TimeProvider.System, NullLogger<GoogleHealthWorker>.Instance);
@@ -323,26 +429,4 @@ public class GoogleHealthWorkerTests
             ClientSecret = "synthetic-secret",
             RedirectUri = "https://example.test" + GoogleHealthPlatformOptions.CallbackPath
         });
-
-    private sealed class RescanClock : FakeTimeProvider
-    {
-        private readonly Channel<bool> armed = Channel.CreateUnbounded<bool>();
-
-        public ChannelReader<bool> RescanArmed => armed.Reader;
-
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            var timer = base.CreateTimer(callback, state, dueTime, period);
-            armed.Writer.TryWrite(true);
-            return timer;
-        }
-    }
-
-    private sealed class TenantAccessor : ITenantAccessor
-    {
-        public TenantContext? Context { get; private set; }
-        public Guid TenantId => Context?.TenantId ?? Guid.Empty;
-        public bool IsResolved => Context is not null;
-        public void SetTenant(TenantContext context) => Context = context;
-    }
 }

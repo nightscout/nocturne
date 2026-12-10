@@ -26,7 +26,7 @@ namespace Nocturne.API.Tests.Integration;
 /// a different dose and stays apart, however close and however alike, unless both copies are stamped with
 /// the same upstream fingerprint, which a connector publish writes and names the dose's time, amount and type.
 /// </summary>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class SourceRewriteDeduplicationIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)

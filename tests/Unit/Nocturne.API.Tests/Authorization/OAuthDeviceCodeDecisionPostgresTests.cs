@@ -1,19 +1,14 @@
 using System.Data.Common;
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using Nocturne.API.Services.Auth;
-using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
-using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
-using Xunit;
 
 namespace Nocturne.API.Tests.Authorization;
 
@@ -29,20 +24,7 @@ public class OAuthDeviceCodeDecisionPostgresTests(OAuthDeviceCodeDecisionPostgre
     private const string ClientId = "app";
     private static readonly IReadOnlySet<string> FullAccess = new HashSet<string> { Scope.FullAccess };
 
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var database = await SharedPostgres.CreateMigratedDatabaseAsync("oauth_device_code_decision");
-            AppConnectionString = database.AppConnectionString;
-            MigratorConnectionString = database.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("oauth_device_code_decision");
 
     /// <summary>Runs <paramref name="before"/> once, just before the first statement that writes a device code, however it is issued.</summary>
     private sealed class BeforeDecisionWrite(Func<Task> before) : DbCommandInterceptor
@@ -87,14 +69,7 @@ public class OAuthDeviceCodeDecisionPostgresTests(OAuthDeviceCodeDecisionPostgre
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
         {
             await conn.OpenAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                VALUES (@id, @slug, 'device-code-decision-test', true, now(), now())
-                """;
-            cmd.Parameters.Add(new NpgsqlParameter("@id", tenant));
-            cmd.Parameters.Add(new NpgsqlParameter("@slug", $"decision-{tenant:N}"));
-            await cmd.ExecuteNonQueryAsync();
+            await conn.SeedTenantAsync(tenant, $"decision-{tenant:N}", "device-code-decision-test");
         }
 
         var userCode = tenant.ToString("N")[..8].ToUpperInvariant();
@@ -202,6 +177,41 @@ public class OAuthDeviceCodeDecisionPostgresTests(OAuthDeviceCodeDecisionPostgre
         await ServiceOver(approving, seeded).ApproveDeviceCodeAsync(seeded.UserCode, seeded.OtherSubject, FullAccess);
 
         (await GrantsAsync(seeded)).Should().ContainSingle().Which.Id.Should().Be(seeded.Grant);
+    }
+
+    [Fact]
+    public async Task AnApprovalWhoseCommitReportsFailureIsApprovedOnceWhenTheCommitWasRolledBack()
+    {
+        var seeded = await SeedPendingCodeAsync();
+        var fault = new FirstTransactionFault(TransactionFault.BeforeCommit);
+        var approving = new SuppliedContextFactory(() => TestContexts.Context(
+            database.AppConnectionString, seeded.Tenant, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d))));
+
+        var approved = await ServiceOver(approving, seeded)
+            .ApproveDeviceCodeAsync(seeded.UserCode, seeded.OtherSubject, FullAccess);
+
+        fault.Fired.Should().BeTrue();
+        approved.Should().BeTrue();
+        (await GrantsAsync(seeded)).Should().HaveCount(2, "the approval created its grant");
+    }
+
+    [Fact]
+    public async Task AnApprovalWhoseCommitLandedButReportedFailureIsApprovedOnceEvenWhenTheTokenExchangeDeletedTheCodeAfter()
+    {
+        var seeded = await SeedPendingCodeAsync();
+        var deleter = new OAuthTokenRepository(seeded.Contexts);
+        var codeId = (await StoredAsync(seeded))!.Id;
+        var fault = new FirstTransactionFault(
+            TransactionFault.AfterCommit, () => deleter.DeleteDeviceCodeAsync(codeId, CancellationToken.None));
+        var approving = new SuppliedContextFactory(() => TestContexts.Context(
+            database.AppConnectionString, seeded.Tenant, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d))));
+
+        var approved = await ServiceOver(approving, seeded)
+            .ApproveDeviceCodeAsync(seeded.UserCode, seeded.OtherSubject, FullAccess);
+
+        fault.Fired.Should().BeTrue();
+        approved.Should().BeTrue();
+        (await GrantsAsync(seeded)).Should().HaveCount(2, "the approval created its grant");
     }
 
     [Fact]

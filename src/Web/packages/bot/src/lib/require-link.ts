@@ -2,7 +2,7 @@ import type { ActionEvent, SlashCommandEvent } from "chat";
 import { getUnscopedApi, runWithResolvedLink, type ResolvedLink } from "./request-context.js";
 import { decodeActionValue, encodeTenantKey } from "./action-value.js";
 import type { DirectoryCandidate } from "../types.js";
-import { defaultLinkSetting, platformName } from "./platform-name.js";
+import { defaultLinkSetting, platformName } from "../platforms/registry.js";
 
 interface LinkResolutionInput {
   platform: string;
@@ -162,7 +162,7 @@ async function withResolvedLink<T>(
  * bot.onSlashCommand("/bg", async (event) => {
  *   await requireLink(event, async (link) => {
  *     const api = getApi(); // scoped to link.tenantSlug
- *     const result = await api.sensorGlucose.getAll(undefined, undefined, 1);
+ *     const result = await api.sensorGlucose.getTrusted(undefined, undefined, 1);
  *     await event.channel.post(`Latest BG for ${link.displayName}: ${result.data?.[0]?.mgdl}`);
  *   });
  * });

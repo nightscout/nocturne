@@ -16,7 +16,8 @@
   import CarbBreakdownBar from "#lib/components/treatments/CarbBreakdownBar.svelte";
   import FoodEntryDetails from "#lib/components/treatments/FoodEntryDetails.svelte";
   import { getMealNameForTime } from "#lib/constants/meal-times.js";
-  import { time } from "#lib/utils/formatting.js";
+  import { formatList, time } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import { PaintedMoment } from "#lib/forms/index.js";
 
   interface MealsByDay {
@@ -86,7 +87,7 @@
 
   function getFoodsSummary(foods: TreatmentFood[] | undefined): string {
     if (!foods || foods.length === 0) return "No foods attributed";
-    return foods.map((f) => f.foodName ?? f.note ?? "Other").join(", ");
+    return formatList(foods.map((f) => f.foodName ?? f.note ?? "Other"));
   }
 </script>
 
@@ -176,7 +177,7 @@
                   <Calendar class="h-4 w-4 text-muted-foreground" />
                   {day.displayDate}
                   <Badge variant="outline" class="ml-2">
-                    {day.meals.length} meal{day.meals.length !== 1 ? "s" : ""}
+                    {plural(day.meals.length, ["# meal", "# meals"])}
                   </Badge>
                 </div>
               </Table.Cell>

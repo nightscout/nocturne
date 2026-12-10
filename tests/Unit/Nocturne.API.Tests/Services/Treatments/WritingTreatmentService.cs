@@ -45,10 +45,11 @@ internal static class WritingTreatmentService
             tempBasals, boluses, carbs, bgChecks, notes, deviceEvents, calculations,
             new Mock<IProfileActivationRepository>().AnswersServedIdsPerKey<IProfileActivationRepository, ProfileActivation>().Object,
             Mock.Of<IStateSpanService>(),
+            new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);
 
         return new TreatmentService(
             store, decomposer, Mock.Of<ITreatmentCache>(), events ?? Mock.Of<IDataEventSink<Treatment>>(),
-            Mock.Of<IPatientInsulinRepository>(), NullLogger<TreatmentService>.Instance);
+            NullLogger<TreatmentService>.Instance);
     }
 }

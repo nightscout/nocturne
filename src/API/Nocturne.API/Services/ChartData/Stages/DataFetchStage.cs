@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Logging;
+using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -78,21 +78,26 @@ internal sealed class DataFetchStage(
         var treatmentLimit = (int)Math.Max(500, Math.Ceiling(treatmentRangeHours * 10));
         var displayRangeLimit = (int)Math.Max(500, Math.Ceiling(rangeHours * 10));
 
-        // Fetch glucose data from v4 SensorGlucose table; the dashboard renders the canonical
-        // stream, not blended concurrent CGMs.
-        var sensorGlucoseTask = FetchCanonicalGlucoseAsync();
-        async Task<List<SensorGlucose>> FetchCanonicalGlucoseAsync() =>
-            (await sensorGlucoseRepository.GetForAnalyticsAsync(
-                from: startTime.ToUtcDateTime(),
-                to: endTime.ToUtcDateTime(),
-                device: null,
-                source: null,
-                limit: entryLimit,
-                offset: 0,
-                descending: true,
-                ct: cancellationToken,
-                streams: GlucoseStreams.Canonical
-            )).ToList();
+        // The dashboard renders the canonical stream, not blended concurrent CGMs. It keeps the
+        // readings the sensor marked invalid, which the chart draws marked and nothing computes from.
+        var sensorGlucoseTask = sensorGlucoseRepository.GetAsync(
+            from: startTime.ToUtcDateTime(),
+            to: endTime.ToUtcDateTime(),
+            device: null,
+            source: null,
+            limit: entryLimit,
+            offset: 0,
+            descending: true,
+            ct: cancellationToken,
+            streams: GlucoseStreams.Canonical);
+
+        var glucoseBeforeTask = sensorGlucoseRepository.GetTrustedAsync(
+            from: startTime.ToUtcDateTime().AddMinutes(-GlucoseGaps.LookBackMinutes),
+            to: startTime.ToUtcDateTime(),
+            limit: 1,
+            offset: 0,
+            descending: true,
+            ct: cancellationToken);
 
         var bolusTask = bolusRepository.GetAsync(
             from: window.InsulinReadStart.ToUtcDateTime(),
@@ -195,6 +200,8 @@ internal sealed class DataFetchStage(
             [
                 StateSpanCategory.PumpMode,
                 StateSpanCategory.Override,
+                StateSpanCategory.TemporaryTarget,
+                StateSpanCategory.DataExclusion,
                 .. StateSpanCategories.DrawnActivities,
             ];
 
@@ -207,6 +214,10 @@ internal sealed class DataFetchStage(
 
             var overrides = await ScheduledBasal.OverridesAsync(
                 stateSpanRepository, window.TherapyStart, window.OverrideEnd, cancellationToken);
+
+            var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
+                stateSpanRepository, tempBasalRepository, bolusRepository,
+                window.InsulinReadStart.ToUtcDateTime(), window.ReadEnd.ToUtcDateTime(), cancellationToken);
 
             var profileSegments = await profileActivationResolver.GetRangeAsync(startTime, endTime, cancellationToken);
 
@@ -251,6 +262,7 @@ internal sealed class DataFetchStage(
             {
                 StateSpans = stateSpansReadOnly,
                 Overrides = overrides,
+                Suspensions = suspensions,
                 ProfileSegments = profileSegments,
                 SystemEvents = systemEventsResult?.ToList() ?? [],
                 Trackers = trackerDefs?.ToList() ?? [],
@@ -262,10 +274,12 @@ internal sealed class DataFetchStage(
         var scopedTask = FetchScopedContextReadsAsync();
 
         await Task.WhenAll(
-            sensorGlucoseTask, bolusTask, carbIntakeTask, bgCheckTask, deviceEventTask,
+            sensorGlucoseTask, glucoseBeforeTask, bolusTask, carbIntakeTask, bgCheckTask, deviceEventTask,
             basalInjectionTask, tempBasalTask, apsSnapshotTask, pumpIobTask, latestPumpSnapshotTask, sleepSessionTask, scopedTask);
 
-        var sensorGlucoseList = await sensorGlucoseTask;
+        var canonicalGlucose = (await sensorGlucoseTask).ToLookup(r => r.IsTrusted());
+        var sensorGlucoseList = canonicalGlucose[true].ToList();
+        var glucoseBefore = (await glucoseBeforeTask).FirstOrDefault();
         var bolusList = (await bolusTask).ToList();
         var carbIntakeList = (await carbIntakeTask).ToList();
         var bgCheckList = (await bgCheckTask).ToList();
@@ -287,7 +301,7 @@ internal sealed class DataFetchStage(
             .ToList();
         var nowMills = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         var displayTempBasals = Nocturne.API.Services.Analytics.ChartDataService
-            .SelectDisplayTempBasals(tempBasalList, startTime, endTime, nowMills);
+            .SelectDisplayTempBasals(tempBasalList, scopedReads.Suspensions, startTime, endTime, nowMills);
 
         logger.LogDebug(
             "DataFetchStage: fetched {Glucose} glucose, {Bolus} bolus, {Carb} carb, {BgCheck} bg-check, {DeviceEvent} device-event, {TempBasal} temp-basal, {HeartRate} heart-rate, {StepCount} step-count, {Sleep} sleep records",
@@ -305,6 +319,8 @@ internal sealed class DataFetchStage(
         return scopedReads with
         {
             SensorGlucoseList = sensorGlucoseList,
+            InvalidSensorGlucoseList = [.. canonicalGlucose[false]],
+            SensorGlucoseBefore = glucoseBefore,
             BolusList = bolusList,
             DisplayBoluses = displayBoluses,
             CarbIntakeList = carbIntakeList,

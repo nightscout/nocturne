@@ -6,10 +6,12 @@
     formatCarbDisplay,
     formatClockTime,
     formatInsulinDisplay,
+    glucoseEdges,
     glucoseUnitLabel,
     glucoseValue,
   } from "./format.js";
   import { getGlucoseChartContext } from "./context.svelte.js";
+  import { bgCheckTooltipRow, invalidReadingTooltipRow } from "./tooltip-rows.js";
   import { isBasalAdjusted } from "./view/basal-presentation.js";
   import type { GlucosePoint } from "./view/chart-data-view.svelte.js";
 
@@ -44,6 +46,7 @@
     findNearbyDeviceEvent,
     findActivePumpMode,
     findActiveOverride,
+    findActiveTemporaryTarget,
     findActiveProfile,
     findActiveActivities,
     findActiveTempBasal,
@@ -64,6 +67,15 @@
   const showActivitySpans = $derived(ctx.legend?.activitySpans ?? false);
   const showAlarms = $derived(ctx.legend?.alarms ?? true);
 
+  /** As the therapy timeline writes a target: one value, or low–high. */
+  const targetValue = (low: number, high: number) => {
+    const range =
+      high !== low
+        ? glucoseEdges(low, high, ctx.glucoseUnits, ctx.format.locale)
+        : glucoseValue(low, ctx.glucoseUnits);
+    return `${range} ${glucoseUnitLabel(ctx.glucoseUnits)}`;
+  };
+
   const staleBasalData = $derived(ctx.view.staleBasalData);
   const labels = $derived(ctx.labels);
   const time = (v: unknown) => (v instanceof Date ? formatClockTime(v, ctx.format) : String(v));
@@ -79,12 +91,16 @@
     {@const activeCob = findCob(data.time)}
     {@const activePumpMode = findActivePumpMode(data.time)}
     {@const activeOverride = findActiveOverride(data.time)}
+    {@const activeTemporaryTarget = findActiveTemporaryTarget(data.time)}
     {@const activeProfile = findActiveProfile(data.time)}
     {@const activeActivities = findActiveActivities(data.time)}
     {@const activeTempBasal = findActiveTempBasal(data.time)}
     {@const activeBasalDelivery = findActiveBasalDelivery(data.time)}
     {@const nearbyBolus = findNearbyBolus(data.time)}
     {@const nearbyCarbs = findNearbyCarbs(data.time)}
+    {@const bgCheckRow = bgCheckTooltipRow(ctx, data.time)}
+    {@const invalidRow = invalidReadingTooltipRow(ctx, data)}
+    {@const hoveredInvalid = ctx.view.finders.isInvalidReading(data)}
     {@const nearbyDeviceEvent = findNearbyDeviceEvent(data.time)}
     {@const nearbySystemEvent = findNearbySystemEvent(data.time)}
 
@@ -94,7 +110,7 @@
       class="text-popover-foreground border-b border-border pb-1 mb-1 text-sm font-semibold"
     />
     <Tooltip.List>
-      {#if data?.sgv}
+      {#if data?.sgv && !hoveredInvalid}
         <Tooltip.Item
           label={labels.glucose}
           value={`${glucoseValue(data.sgv, ctx.glucoseUnits)} ${glucoseUnitLabel(ctx.glucoseUnits)}`}
@@ -118,6 +134,22 @@
           class="font-medium"
         />
       {/if}
+      {#if bgCheckRow}
+        <Tooltip.Item
+          label={bgCheckRow.label}
+          value={bgCheckRow.value}
+          color={bgCheckRow.color}
+          class="font-medium"
+        />
+      {/if}
+      {#if invalidRow}
+        <Tooltip.Item
+          label={invalidRow.label}
+          value={invalidRow.value}
+          color={invalidRow.color}
+          class="text-muted-foreground"
+        />
+      {/if}
       {#if showDeviceEvents && nearbyDeviceEvent}
         <Tooltip.Item
           label={nearbyDeviceEvent.eventType}
@@ -126,7 +158,7 @@
           class="font-medium"
         />
       {/if}
-      {#if showIob && activeIob}
+      {#if showIob && activeIob?.value != null}
         <Tooltip.Item
           label={labels.iob}
           value={activeIob.value}
@@ -134,7 +166,7 @@
           color="var(--iob-basal)"
         />
       {/if}
-      {#if showCob && activeCob && activeCob.value > 0}
+      {#if showCob && activeCob?.value != null && activeCob.value > 0}
         <Tooltip.Item
           label={labels.cob}
           value={labels.carbAmount(activeCob.value.toFixed(0))}
@@ -226,6 +258,15 @@
           label={labels.pumpMode}
           value={activePumpMode.state}
           color={activePumpMode.color}
+          class="font-medium"
+        />
+      {/if}
+      {#if activeTemporaryTarget}
+        {@const value = targetValue(activeTemporaryTarget.low, activeTemporaryTarget.high)}
+        <Tooltip.Item
+          label={labels.temporaryTarget}
+          value={activeTemporaryTarget.reason ? `${value} · ${activeTemporaryTarget.reason}` : value}
+          color="var(--foreground)"
           class="font-medium"
         />
       {/if}

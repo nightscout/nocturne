@@ -15,7 +15,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// has no passkey credentials (setup required) or is in recovery mode
 /// (<see cref="Nocturne.Core.Models.Identity.SetupGate.RecoveryMode"/>).
 /// </summary>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class TenantSetupGuardIntegrationTests : ApiIntegrationTestBase
 {

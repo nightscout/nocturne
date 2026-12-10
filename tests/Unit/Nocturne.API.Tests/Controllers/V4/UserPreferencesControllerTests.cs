@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -53,6 +54,56 @@ public class UserPreferencesControllerTests
         // And it is actually written to the subject row as a jsonb blob.
         await using var db = new NocturneDbContext(options);
         (await db.Subjects.FirstAsync(s => s.Id == SubjectId)).Preferences.Should().Contain("mmol");
+    }
+
+    [Fact]
+    public void SupportedLanguages_areTheCodesOfSupportedLocalesJson()
+    {
+        var path = Path.Combine(RepoTree.Root, "src", "Web", "packages", "locales", "supportedLocales.json");
+        var codes = JsonSerializer.Deserialize<string[]>(File.ReadAllText(path));
+
+        codes.Should().NotBeNullOrEmpty();
+        UserPreferencesController.SupportedLanguages.Should().BeEquivalentTo(codes);
+    }
+
+    [Fact]
+    public void ParseSupportedLanguages_throwsWhenTheResourceIsMissing()
+    {
+        FluentActions.Invoking(() => UserPreferencesController.ParseSupportedLanguages(null))
+            .Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void ParseSupportedLanguages_throwsWhenTheResourceListsNoLanguages()
+    {
+        using var stream = new MemoryStream("[]"u8.ToArray());
+
+        FluentActions.Invoking(() => UserPreferencesController.ParseSupportedLanguages(stream))
+            .Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void ParseSupportedLanguages_readsCodesCaseInsensitively()
+    {
+        using var stream = new MemoryStream("[\"en\",\"cs\"]"u8.ToArray());
+
+        UserPreferencesController.ParseSupportedLanguages(stream).Should().Contain("CS").And.HaveCount(2);
+    }
+
+    [Fact]
+    public async Task UpdatePreferences_rejectsALanguageTheWebAppDoesNotOffer_listingTheOnesItDoes()
+    {
+        var (controller, _) = NewController();
+
+        var result = await controller.UpdatePreferences(new UpdateUserPreferencesRequest
+        {
+            PreferredLanguage = "xx",
+        });
+
+        var problem = result.Result.Should().BeOfType<ObjectResult>()
+            .Which.Value.Should().BeOfType<ProblemDetails>().Subject;
+        problem.Status.Should().Be(400);
+        problem.Detail.Should().Contain("'xx' is not supported").And.Contain("cs");
     }
 
     [Fact]

@@ -1,12 +1,18 @@
 import { SvelteMap } from "svelte/reactivity";
 import { toast } from "svelte-sonner";
-import { copyToClipboard } from "#lib/utils/index.js";
+import { copyDeferredToClipboard, copyToClipboard } from "#lib/utils/index.js";
 
 const RESET_MS = 2000;
 const DEFAULT_KEY = "default";
 
 export interface CopyFeedback {
   copy(text: string, key?: string): Promise<boolean>;
+  /**
+   * Copies text not known yet (see `copyDeferredToClipboard`); call it in the click, before any
+   * await. It shows no failure toast: only the caller knows whether `text` failed or the write did,
+   * and so what to show instead.
+   */
+  copyDeferred(text: Promise<string>, key?: string): Promise<boolean>;
   isCopied(key?: string): boolean;
 }
 
@@ -49,6 +55,12 @@ export function createCopyFeedback(): CopyFeedback {
         );
         return false;
       }
+      copied.set(key, true);
+      resetAfter(key);
+      return true;
+    },
+    async copyDeferred(text, key = DEFAULT_KEY) {
+      if (!(await copyDeferredToClipboard(text))) return false;
       copied.set(key, true);
       resetAfter(key);
       return true;

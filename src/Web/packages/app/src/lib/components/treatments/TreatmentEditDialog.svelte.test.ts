@@ -134,4 +134,113 @@ describe("TreatmentEditDialog", () => {
     await expect.element(page.getByLabelText("Brand / name")).toHaveValue("Fiasp");
     await expect.element(page.getByRole("button", { name: "Add insulin" })).toBeEnabled();
   });
+
+  describe("the new insulin's action time", () => {
+    async function openAddInsulin() {
+      renderDialog({ kind: "bolus", data: { id: "b1", mills, insulin: 2 } });
+      await page.getByText("Select insulin...").click();
+      await page.getByRole("option", { name: "Add new insulin..." }).click();
+      await page.getByText("Select category").click();
+      await page.getByRole("option").first().click();
+    }
+
+    it("saves none when the person leaves the field empty", async () => {
+      createInsulin.mockClear();
+      await openAddInsulin();
+
+      await expect
+        .element(page.getByLabelText("Duration of insulin action"))
+        .toHaveValue(null);
+      await page.getByLabelText("Brand / name").fill("Custom insulin");
+      await page.getByRole("button", { name: "Add insulin" }).click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      const sent = createInsulin.mock.calls[0][0];
+      expect(sent.name).toBe("Custom insulin");
+      expect(sent.dia).toBeUndefined();
+      expect(sent.peak).toBeUndefined();
+      expect(sent.curve).toBeUndefined();
+    });
+
+    it("starts the concentration empty and sends none for an insulin with no formulation", async () => {
+      createInsulin.mockClear();
+      await openAddInsulin();
+
+      await expect
+        .element(page.getByLabelText("Concentration"))
+        .toHaveValue(null);
+      await page.getByLabelText("Brand / name").fill("Custom insulin");
+      await page.getByRole("button", { name: "Add insulin" }).click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      expect(createInsulin.mock.calls[0][0].concentration).toBeUndefined();
+    });
+
+    it("takes the concentration from the formulation", async () => {
+      createInsulin.mockClear();
+      catalogCurrent = [
+        {
+          id: "f3",
+          name: "Humalog U200",
+          category: "RapidActing",
+          defaultDia: 4,
+          concentration: 200,
+        },
+      ];
+      await openAddInsulin();
+
+      await page.getByText("Select formulation").click();
+      await page.getByText("Humalog U200", { exact: true }).click();
+      await expect
+        .element(page.getByLabelText("Concentration"))
+        .toHaveValue(200);
+      await page.getByRole("button", { name: "Add insulin" }).click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      expect(createInsulin.mock.calls[0][0].concentration).toBe(200);
+    });
+
+    it("saves what the person types", async () => {
+      createInsulin.mockClear();
+      await openAddInsulin();
+
+      await page.getByLabelText("Brand / name").fill("Custom insulin");
+      await page.getByLabelText("Duration of insulin action").fill("5");
+      await page.getByRole("button", { name: "Add insulin" }).click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      expect(createInsulin.mock.calls[0][0].dia).toBe(5);
+    });
+
+    it("prefills the formulation's own label value, and nothing when it has none", async () => {
+      catalogCurrent = [
+        {
+          id: "f1",
+          name: "Humalog",
+          category: "RapidActing",
+          defaultDia: 3.5,
+          concentration: 100,
+        },
+        {
+          id: "f2",
+          name: "Premix 30",
+          category: "RapidActing",
+          concentration: 100,
+        },
+      ];
+      await openAddInsulin();
+
+      await page.getByText("Select formulation").click();
+      await page.getByText("Humalog", { exact: true }).click();
+      await expect
+        .element(page.getByLabelText("Duration of insulin action"))
+        .toHaveValue(3.5);
+
+      await page.getByLabelText("Formulation").click();
+      await page.getByText("Premix 30", { exact: true }).click();
+      await expect
+        .element(page.getByLabelText("Duration of insulin action"))
+        .toHaveValue(null);
+    });
+  });
 });

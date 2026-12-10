@@ -74,14 +74,27 @@ public class CarbRatioResolverTests : IDisposable
     }
 
     [Fact]
-    public async Task ReturnsDefaultWhenNoScheduleExists()
+    public async Task NoSchedule_TheCarbRatioIsUnknown()
     {
         _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
             .ReturnsAsync(Array.Empty<CarbRatioSchedule>());
 
         var result = await _sut.GetCarbRatioAsync(NoonMills);
 
-        result.Should().Be(12.0);
+        result.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(-4.0)]
+    public async Task AStoredCarbRatioOfZeroOrLess_IsNotSet(double stored)
+    {
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
+            .ReturnsAsync(new[] { MakeSchedule((0, stored)) });
+
+        var result = await _sut.GetCarbRatioAsync(NoonMills);
+
+        result.Should().BeNull();
     }
 
     [Fact]
@@ -127,8 +140,8 @@ public class CarbRatioResolverTests : IDisposable
                 at < editedVersion.Timestamp ? olderVersion : editedVersion);
         var beforeEdit = NoonMills - 2 * 3_600_000;
 
-        double early;
-        double late;
+        double? early;
+        double? late;
         if (earlyLookupFirst)
         {
             early = await _sut.GetCarbRatioAsync(beforeEdit);

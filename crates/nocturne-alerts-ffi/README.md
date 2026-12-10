@@ -24,6 +24,8 @@ char* nocturne_alerts_version(void);
 char* nocturne_alerts_tzdb_version(void);
 int64_t nocturne_alerts_clock_tolerance_ms(void);
 int64_t nocturne_alerts_hold_bound_ms(void);
+int64_t nocturne_alerts_snooze_trend_history_ms(void);
+char* nocturne_alerts_renotify_limits(void);
 char* nocturne_alerts_evaluate(const char* request_json);
 char* nocturne_alerts_evaluate_node(const char* request_json);
 char* nocturne_alerts_leaf_paths(const char* condition_node_json);
@@ -33,9 +35,12 @@ char* nocturne_alerts_rule_reads(const char* request_json);
 char* nocturne_alerts_references_any(const char* request_json);
 char* nocturne_alerts_describe(const char* request_json);
 char* nocturne_alerts_validate(const char* request_json);
+char* nocturne_alerts_migrate(const char* request_json);
 char* nocturne_alerts_tracker_process(const char* request_json);
 char* nocturne_alerts_tracker_force_close(const char* request_json);
 char* nocturne_alerts_tracker_close_elapsed_hysteresis(const char* request_json);
+char* nocturne_alerts_tracker_act(const char* request_json);
+char* nocturne_alerts_snooze_policy(const char* request_json);
 char* nocturne_alerts_replay(const char* request_json);
 void  nocturne_alerts_free_string(char* ptr);
 ```
@@ -43,7 +48,7 @@ void  nocturne_alerts_free_string(char* ptr);
 - All strings are UTF-8, NUL-terminated. Every returned pointer is owned by
   the caller and must be released with `nocturne_alerts_free_string` exactly
   once (null is a no-op).
-- `nocturne_alerts_version` returns the crate version (e.g. `0.1.0`) and
+- `nocturne_alerts_version` returns the crate version (e.g. `0.2.0`) and
   `nocturne_alerts_tzdb_version` the IANA time zone database release compiled
   in (e.g. `2025b`), both plain strings, not JSON.
   `nocturne_alerts_clock_tolerance_ms` returns how far ahead of `now` an anchor
@@ -52,7 +57,12 @@ void  nocturne_alerts_free_string(char* ptr);
   alert context by it. `nocturne_alerts_hold_bound_ms` returns how long a rule
   may hold before its hold is reported (§6.4), likewise a plain integer: a host
   that evaluates on a timer evaluates a held rule once its hold has lasted that
-  long. Everything else returns a JSON envelope.
+  long. `nocturne_alerts_snooze_trend_history_ms` returns how far before `now`
+  a host fetches readings for a lapsed snooze's trend gate (§6.5.4), likewise a
+  plain integer. `nocturne_alerts_renotify_limits` returns the limits a rule's
+  `renotify` is held to as one JSON object, not an envelope:
+  `min_interval_minutes`, `max_interval_minutes`, `max_steps`, `min_step_after`,
+  `min_level` and `max_level`. Everything else returns a JSON envelope.
 - The library never panics across the boundary and never crashes on bad
   input: panics, null pointers, invalid UTF-8 and malformed JSON all come
   back as the error envelope:
@@ -110,7 +120,10 @@ array; a `default` key there is not read, and a name the engine has no member fo
 (engine-semantics.md §4). `aps_determination` is `{ "at": ..., "eventual_mgdl": ...,
 "carbs_required_grams": ... }` or absent: the loop's newest determination at or before `now`, each
 value optional. A host sends `carbs_required_grams` `0` for an oref command without `carbsReq`, and
-nothing for a Loop determination or a command it cannot read. An engine older than these members
+nothing for a Loop determination or a command it cannot read. `glucose_series` is
+`[{ "at": ..., "mgdl": ... }]`: the recent readings with a value of the newest reading's stream, back
+180 minutes from the newest reading and including it, which the windowed kinds read (engine-semantics.md
+§3, windows). An engine older than these members
 ignores them, as it ignores any context field it does not know, so an unnamed `predicted` reads
 `predictions` on every engine. `active_pump_modes` is the list of every active pump-mode span,
 `[{ "mode": ..., "started_at": ... }]`: spans of different modes overlap, so a
@@ -127,11 +140,16 @@ preserves sub-second precision when present.
   "rule": {                                 // ScenarioRule corpus shape
     "id": "00000000-0000-0000-0000-000000000001",
     "condition_type": "sustained",          // canonical wire string
-    "condition_params": { /* payload */ },  // payload object as stored
+    "condition_params": { "schema_version": 2, /* payload */ }, // payload object as stored
     "auto_resolve_enabled": false,          // default false
     "auto_resolve_params": { "type": "…" }, // full ConditionNode or null
     "on_unknown": "hold",                   // hold|met|not_met; default hold; any other word is an envelope error
-    "glucose_freshness_minutes": 11         // a whole number from 1 to 1440; absent or null is 11 (semantics §3); any other value is an envelope error
+    "glucose_freshness_minutes": 11,        // a whole number from 1 to 1440; absent or null is 11 (semantics §3); any other value is an envelope error
+    "supersedes": [],                       // optional; the rules it silences while open (semantics §6.5.6); replay reads it, evaluate reads `supersession` below
+    "renotify": {                           // optional; absent or null = no repeat (semantics §6.5.7); any problem is an envelope error
+      "interval_minutes": 15,               // a whole number from 1 to 1440
+      "steps": [{ "after": 2, "level": 1 }] // optional; at most 9, `after` from 1 and `level` from 1 to 9, both strictly increasing
+    }
   },
   "context": { /* ScenarioContext corpus shape */ },
   "now": "2026-01-05T12:00:00Z",            // the evaluation instant
@@ -148,11 +166,30 @@ preserves sub-second precision when present.
     "hysteresis_started_at": null,          // set only in hysteresis; absent there = adopt updated_at once
     "awaiting_rearm": true,                 // present only when true; absent = armed (§6.3)
     "last_excursion_ordinal": 3,            // the rule's last opened excursion; absent = the active ordinal, or 0
-    "held_since": "2026-01-05T11:00:00Z"    // present only while held (§6.4); absent = not held, so a hold counts from the next held evaluation
+    "held_since": "2026-01-05T11:00:00Z",   // present only while held (§6.4); absent = not held, so a hold counts from the next held evaluation
+    "silenced_since": "2026-01-05T11:50:00Z", // present only while the open excursion is silent (§6.5.6)
+    "renotify_count": 2,                     // interval repeats of the open excursion; absent = 0 (§6.5.7)
+    "renotify_from": "2026-01-05T11:45:00Z"  // where the repeat interval runs from; absent = no clock
   },
-  "include_leaves": true                    // optional; default false
+  "include_leaves": true,                   // optional; default false
+  "supersession": {                         // optional; absent or null = no rule is silent (semantics §6.5.6)
+    "supersedes": {                         // every rule's stored `supersedes`, keyed by the rule that declares it
+      "00000000-0000-0000-0000-000000000009": ["00000000-0000-0000-0000-000000000001"]
+    },
+    "open": ["00000000-0000-0000-0000-000000000009"] // the rules with an excursion open
+  }
 }
 ```
+
+`supersession` is data, never a decision: the engine reads the rule as silent
+when another rule in `open` reaches it through `supersedes`, directly or
+through rules that are not open. An excursion that opens while the rule is
+silent opens all the same, with `"silent": true` on the result and
+`silenced_since` on the tracker, and the host settles its opening without
+sending it. Send the relation and the open set as stored. A host that evaluates
+a batch evaluates a rule after the rules that supersede it and adds an opening
+in the batch to `open`, so the openings it silences on the same reading open
+silent.
 
 `include_leaves: true` adds the leaf log, `result.leaves`: every leaf of the
 body evaluated alone, which costs an evaluation per leaf on every call. It is
@@ -172,11 +209,11 @@ Unknown fields (e.g. the scenario `name`) are ignored, so a corpus
   "result": { /* ExpectedRuleResult corpus shape:
                  rule_id, skipped?, root, unknown?, unknown_facts?,
                  leaves[{leaf_id, value, unknown?}], transition,
-                 close_reason?, held_too_long?,
+                 close_reason?, silent?, held_too_long?,
                  tracker {state, excursion?,
                           hysteresis_started_at?, awaiting_rearm?,
                           held_since?},
-                 auto_resolved?, timer_ops[], next_change_at?,
+                 auto_resolved?, renotify?, timer_ops[], next_change_at?,
                  clock_anomaly?, met_by? */ },
   "timers": { "sustained": "2026-01-05T12:00:00Z" },  // full post-state; persist verbatim
   "not_true": {},                                     // full post-state; persist verbatim
@@ -187,10 +224,24 @@ Unknown fields (e.g. the scenario `name`) are ignored, so a corpus
     "hysteresis_started_at": "…",                     // present only while in hysteresis
     "awaiting_rearm": true,                            // present only when true
     "last_excursion_ordinal": 3,                       // present once the rule has opened one
-    "held_since": "…"                                  // present only while held
+    "held_since": "…",                                 // present only while held
+    "silenced_since": "…",                             // present only while silent (§6.5.6)
+    "renotify_count": 1,                               // present once the open excursion has repeated (§6.5.7)
+    "renotify_from": "…"                               // present while the open excursion has a repeat clock
   }
 }
 ```
+
+`result.renotify` is the interval repeat this evaluation found due, in the
+shape of the `renotify` lifecycle transition (see "Lifecycle"): `{"type":
+"renotify", "interval": true, "count": 3, "level": 2}`. The engine runs the
+repeat decision on every evaluation of a rule with `renotify`, after the
+transition and auto-resolve: an excursion that is open and active, not
+acknowledged, snoozed or silent, and whose interval has passed since
+`renotify_from`, repeats once. The host sends it, at its level, and persists the
+returned tracker, which counts it and moves `renotify_from` to `now`. An opening
+that is not silent starts the clock at `now`; a resume from hysteresis moves it
+to `now`.
 
 A root or leaf that is unknown (`docs/alerts/engine-semantics.md` §2.4) reads
 `false` with `"unknown": true` beside it; the flag is absent otherwise, so a
@@ -292,7 +343,8 @@ context. A rule with `value` reads as it always has. Additive, so `schema_versio
 `result.next_change_at` (RFC 3339, on the 100 ns tick grid) is the earliest
 instant strictly after `now` at which an evaluation from the returned `timers`,
 `not_true` and `tracker` can do anything other than repeat this result's `root` and
-`leaves` with no transition but `continues` and no auto-resolve, if the context
+`leaves` with no transition but `continues`, no auto-resolve and no interval
+repeat, if the context
 stays as sent and only `now` advances (`docs/alerts/engine-semantics.md` §5.3).
 It is absent when no such instant exists, or when it would fall after
 9999-12-31T23:59:59.9999999Z. It is a lower bound: re-evaluating at
@@ -362,7 +414,9 @@ so `schema_version` stays 1.
   a false evaluation inside that lease records nothing.
 - **`tracker`** fields (`state`,
   `active_excursion_ordinal`, `updated_at`, `hysteresis_started_at`,
-  `awaiting_rearm`, `last_excursion_ordinal`, `held_since`) are the rule's
+  `awaiting_rearm`, `last_excursion_ordinal`, `held_since`, and the open
+  excursion's `acknowledged_at`, `snoozed_until`, `snooze_count`,
+  `silenced_since`, `renotify_count` and `renotify_from`) are the rule's
   alone: persist the response object and send it back on the rule's next
   evaluation. They are absent until the rule's first non-skipped evaluation.
   Dropping `held_since` starts the hold over, so its bound comes later. The
@@ -372,7 +426,16 @@ so `schema_version` stays 1.
   from; dropping it makes every restore adopt `updated_at`, which slides the
   window forward on each evaluation. `awaiting_rearm` holds an auto-resolved
   rule off while both its condition and its auto-resolve tree hold; dropping
-  it lets the next evaluation re-open and re-dispatch.
+  it lets the next evaluation re-open and re-dispatch. `acknowledged_at`,
+  `snoozed_until`, `snooze_count`, `silenced_since`, `renotify_count` and
+  `renotify_from` are present only while an excursion is open. A close clears
+  them, and an open clears them except for the `silenced_since` of a silent
+  opening and the `renotify_from` an opening that is not silent starts. A
+  resume moves `renotify_from`, and an evaluation's interval repeat counts.
+  Otherwise only `nocturne_alerts_tracker_act` sets them (see "Lifecycle").
+  Dropping them unacknowledges and unsnoozes the excursion, resets its snooze
+  count and its escalation, stops its repeats, and loses the re-notification a
+  release owes.
 - **Excursion identity is per rule.** A rule numbers its excursions 1, 2, ...
   in the order it opens them; `last_excursion_ordinal` is the last it opened
   and `active_excursion_ordinal` the one open now. An excursion is identified
@@ -527,9 +590,9 @@ can be keyed under for that tree.
 Derives a rule's **scope class** for scoped Do Not Disturb (ADR 0004) from its
 root `condition_type` + payload-only `condition_params` (exactly the
 `alert_rules.condition_params` shape). The .NET host computes and stores this on
-rule create/update (`RuleScopeClassifier`) and backfills existing rules once at
-startup; a scoped `lows`/`highs` mute then silences a rule only when its class
-matches.
+rule create/update (`RuleScopeClassifier`) and reclassifies existing rules
+through a per-tenant ledger job (`RuleScopeClassBackfillJob`); a scoped
+`lows`/`highs` mute then silences a rule only when its class matches.
 
 Request:
 
@@ -537,7 +600,7 @@ Request:
 {
   "schema_version": 1,
   "condition_type": "threshold",
-  "condition_params": { "direction": "below", "value": 70 }
+  "condition_params": { "schema_version": 2, "operator": "<", "value": 70 }
 }
 ```
 
@@ -610,7 +673,8 @@ each, in declaration order:
 
 The names are `glucose`, `predictions`, `insulin`, `carbs`, `pump`, `aps`,
 `uploader`, `transmitter`, `state_spans`, `device_ages`, `trackers`, `sleep`,
-`active_alerts`, `do_not_disturb`, `time_zone`, `sensor_state` and `aps_determination`. A rule with no kinds reads
+`active_alerts`, `do_not_disturb`, `time_zone`, `sensor_state`, `aps_determination`,
+`target_range` and `glucose_series`. A rule with no kinds reads
 `[]`.
 
 ## References any (`nocturne_alerts_references_any`)
@@ -649,9 +713,10 @@ Input is the rule's `condition_type` + `condition_params` (the same split shape
   "schema_version": 1,
   "condition_type": "composite",
   "condition_params": {
+    "schema_version": 2,
     "operator": "and",
     "conditions": [
-      { "type": "threshold", "threshold": { "direction": "below", "value": 80 } },
+      { "type": "threshold", "threshold": { "operator": "<", "value": 80 } },
       { "type": "sustained", "sustained": {
           "minutes": 15,
           "child": { "type": "iob", "iob": { "operator": "<", "value": 1 } } } }
@@ -673,7 +738,7 @@ Response — a recursive `tree`:
     "conditions": [
       { "leaf_id": 0, "path": "composite[0].threshold",
         "type": "threshold", "kind": "threshold",
-        "params": { "direction": "below", "value": 80 } },
+        "params": { "operator": "<", "value": 80 } },
       { "type": "sustained", "path": "composite[1].sustained", "minutes": 15,
         "child": { "leaf_id": 1, "path": "composite[1].sustained[0].iob",
                    "type": "iob", "kind": "iob",
@@ -725,9 +790,16 @@ Request:
   "condition_type": "composite",                     // wire name, checked exactly
   "condition_params": { "operator": "and", "conditions": [ /* … */ ] },
   "auto_resolve_params": { "type": "threshold", /* … */ },  // optional; null/absent = not checked
-  "snooze_conditions": [ /* ConditionNode, … */ ]    // optional; checked as composite{and}
+  "snooze_conditions": [ /* ConditionNode, … */ ],   // optional; checked as composite{and}
+  "renotify": { "interval_minutes": 15, "steps": [] } // optional; null/absent = not checked (semantics §6.5.7)
 }
 ```
+
+Each tree names its schema at its root (`"schema_version": 2`, below): the
+`condition_params` object, the `auto_resolve_params` node and each snooze
+condition. The snooze conditions are checked as the `composite{and}` that
+`snooze_tree` builds, which names schema 2 when every condition does, so one
+that does not is an `unsupported_schema` issue on `snooze`.
 
 Pass `auto_resolve_params` only when auto-resolve is enabled, and
 `snooze_conditions` only when smart snooze is on — the trees the rule actually
@@ -747,12 +819,61 @@ Response:
 }
 ```
 
-`scope` is `condition`, `auto_resolve` or `snooze`; `path` is the offending
-node's condition path under that scope's root (a null slot's path ends in
-`.`); `reason` is a stable code from §1.4 and `field` the payload field it is
-on, when there is one. Neither ever carries a payload value. Issues are listed
+`scope` is `condition`, `auto_resolve`, `snooze` or `renotify`; `path` is the
+offending node's condition path under that scope's root (a null slot's path
+ends in `.`); `reason` is a stable code from §1.4 and `field` the payload field
+it is on, when there is one. A `renotify` problem is at `renotify` or
+`renotify.steps[<i>]`, with `not_an_object`, `unknown_field`, `field_missing`,
+`invalid_field` (not a whole number, or `steps` not a list), `out_of_range` (an
+`interval_minutes` outside 1 to 1440, an `after` below 1, a `level` outside 1
+to 9), `not_increasing` (an `after` or `level` not above the step before) or
+`too_many` (more than 9 steps). The evaluate envelope refuses the same problems. Neither ever carries a payload value. Issues are listed
 in pre-order. A rule with issues is `ok: true`; only an unusable envelope is the
 error envelope.
+
+## Condition schema and migrate (`nocturne_alerts_migrate`)
+
+Every stored condition tree names its schema at its root: `"schema_version": 2`
+on a rule body, and on the root node of an auto-resolve tree or a snooze
+condition (`docs/alerts/engine-semantics.md` §1.2). The engine reads schema 2
+only; any other root is `unsupported_schema`, so a rule with one is skipped
+like any rule that cannot be evaluated. This is not the envelope's
+`schema_version`, which stays `1`.
+
+Schema 1 trees, stored before the schema was named, are rewritten once by
+`migrate`, one tree per call (§1.5):
+
+```jsonc
+{
+  "schema_version": 1,                 // the envelope's
+  "condition_type": "threshold",       // a rule body: the kind it is the payload of
+  "tree": { "direction": "below", "value": 70 }
+}
+// or a full node: "root": "auto_resolve" | "snooze" in place of condition_type
+```
+
+Response:
+
+```jsonc
+{ "schema_version": 1, "ok": true, "outcome": "migrated",
+  "tree": { "schema_version": 2, "value": 70, "operator": "<" }, "rounded": false }
+{ "schema_version": 1, "ok": true, "outcome": "current" }   // already schema 2; store nothing
+{ "schema_version": 1, "ok": true, "outcome": "failed",
+  "issue": { "path": "threshold", "reason": "unknown_value", "field": "direction" } }
+```
+
+- `rounded` is true when a `site_age` or `sensor_age` value was not a whole
+  number of minutes and was rounded (§1.5); the backend then asks for the
+  rule to be reviewed.
+- `failed` means the tree cannot be read as schema 1; it was not evaluable
+  before either. Keep it as it is: it reads as `unsupported_schema`.
+- A request with both or neither of `condition_type` and `root` is the error
+  envelope.
+
+The backend migrates every stored tree at startup, after its database
+migrations and before it evaluates anything. Prelude moves to the crate version
+that reads schema 2 in step with the backend; an older build skips every rule
+until it updates.
 
 ## Tracker (`nocturne_alerts_tracker_*`)
 
@@ -770,7 +891,10 @@ the rule has never been evaluated):
 // nocturne_alerts_tracker_process: one evaluation's truth
 { "schema_version": 1, "tracker": { /* … */ }, "now": "…",
   "condition_met": true,
-  "auto_resolve_met": true }                 // optional, default false; see below
+  "auto_resolve_met": true,                  // optional, default false; see below
+  "rule_id": "…",                            // optional; required with supersession
+  "supersession": { /* … */ },               // optional; as for evaluate, so an opening can be silent
+  "renotify": { /* … */ } }                  // optional; the rule's, as for evaluate, so an opening starts its repeat clock
 
 // nocturne_alerts_tracker_force_close: from any state holding an excursion (§6.2)
 { "schema_version": 1, "tracker": { /* … */ }, "now": "…",
@@ -810,6 +934,142 @@ has already cleared from `tracker`. A hysteresis state without
 the window has not elapsed, so persist the returned `tracker` either way. An
 unknown `reason` is the error envelope.
 
+## Lifecycle (`nocturne_alerts_tracker_act`)
+
+An open excursion's acknowledgement and snooze, and what a snooze that lapses
+does (`docs/alerts/engine-semantics.md` §6.5). Every host acknowledges and
+snoozes through this call and stores only the lifecycle it returns; nothing
+else changes those fields.
+
+```jsonc
+// acknowledge: keeps the first instant
+{ "schema_version": 1, "tracker": { /* … */ }, "now": "…",
+  "action": { "type": "acknowledge" } }
+
+// supersession: records a silence that began, decides one that ended (§6.5.6)
+{ "schema_version": 1, "tracker": { /* … */ }, "now": "…",
+  "rule_id": "…",                                      // required by an action that reads a supersession
+  "action": { "type": "supersession",
+              "supersession": { "supersedes": { /* … */ }, "open": [ /* … */ ] } } }
+
+// snooze: refused at the policy's maxCount
+{ "schema_version": 1, "tracker": { /* … */ }, "now": "…",
+  "action": { "type": "snooze", "minutes": 15,
+              "client_configuration": "{\"snooze\":{\"maxCount\":3}}" } }  // stored text or an object; absent is the default policy
+
+// repeat: whether an interval repeat is due (§6.5.7)
+{ "schema_version": 1, "tracker": { /* … */ }, "now": "…",
+  "renotify": { "interval_minutes": 15, "steps": [{ "after": 2, "level": 1 }] },
+  "action": { "type": "repeat" } }
+
+// snooze_lapsed: extend or end a lapsed snooze
+{ "schema_version": 1, "tracker": { /* … */ }, "now": "…",
+  "action": { "type": "snooze_lapsed",
+              "client_configuration": { "snooze": { "smartSnooze": true } },
+              "condition_type": "threshold",
+              "condition_params": { "schema_version": 2, "operator": "<", "value": 70 },
+              "readings": [ { "at": "…", "mgdl": 62 } ],   // since now - snooze_trend_history; any order, duplicates allowed
+              "conditions": "met",                         // met | not_met | unknown; only once asked
+              "supersession": { /* … */ } } }              // optional, with rule_id; a lapse while silent ends quietly
+```
+
+Response:
+
+```jsonc
+{
+  "schema_version": 1,
+  "ok": true,
+  "transition": { "type": "renotify", "lapse": "trend-not-recovering", "count": 2, "level": 1 },
+  "malformed_policy": true,   // only when some policy field took its default
+  "tracker": { /* full post-state; persist its lifecycle fields */ }
+}
+```
+
+| `transition.type` | Also carries | Host does |
+|---|---|---|
+| `none` | | nothing: already acknowledged, or the snooze has not lapsed |
+| `acknowledged` | | stores `acknowledged_at` |
+| `snoozed` | | stores `snoozed_until` and `snooze_count` |
+| `snooze_extended` | `lapse` | stores them, only while its stored snooze is still the one that lapsed |
+| `snooze_ended` | `lapse`, `quiet` (`hysteresis`, `acknowledged` or `superseded`) | clears its stored snooze, and with `superseded` stores `silenced_since`; sends nothing |
+| `renotify` | `lapse`, `released: true` or `interval: true`; `count` and `level` above 0 | clears its stored snooze, or its stored silence, or stores the count, and re-notifies at `level` (below) |
+| `silenced` | | stores `silenced_since`; sends nothing |
+| `silence_ended` | `quiet` (`acknowledged` or `snoozed`) | clears its stored silence; sends nothing |
+| `conditions_needed` | | evaluates the rule's snooze conditions, then sends the same lapse with `conditions` |
+| `refused` | `refusal` (`no_open_excursion` or `snooze_limit`) | changes nothing; a lapsed snooze it stored with no open excursion ends silently |
+
+Every action takes the rule's `renotify` beside `rule_id`, as for evaluate. A
+re-notification carries what it follows (`lapse`, `released: true` or
+`interval: true`), `count`, the excursion's interval repeats so far, and
+`level`, the escalation level the count has reached through the steps, each
+written only above 0. Only an interval repeat counts: a lapse and a release
+re-notify at the current level. Each re-notification moves `renotify_from` to
+`now` when the request carries `renotify`. `repeat` is `none` without
+`renotify`, and while the excursion is in hysteresis, acknowledged, snoozed
+(lapsed or not) or silent, or has no `renotify_from`.
+
+A refusal is `ok: true`. `lapse` names why a lapse extended or ended:
+`smart-snooze-off`, `max-count`, `conditions-unreadable`, `conditions-met`,
+`conditions-not-met`, `conditions-unknown`, `trend-recovering`,
+`trend-not-recovering`, `trend-insufficient-data` or `trend-not-applicable`.
+An action the engine cannot read (an unknown `type`, a `snooze` without
+`minutes` or with `minutes` below 1, a `snooze_lapsed` without
+`condition_type`, an unknown `conditions`), and a snooze ending outside the
+supported instant range, are the error envelope. Readings at one instant are
+settled against extending (§6.5.4), so their order never changes a lapse.
+
+Host contract:
+
+- **Send the stored lifecycle.** Build the tracker from what is stored for the
+  open excursion, with its state (`active`, or `hysteresis` with its start), or
+  send no tracker when none is open. The engine reads only the state and the
+  lifecycle fields.
+- **Ask for conditions only when told.** A lapse with smart snooze on, under
+  the cap and with conditions configured returns `conditions_needed` without
+  changing anything. Evaluate the conditions as one `composite{and}` node with
+  `nocturne_alerts_evaluate_node` at the `snooze` root, then send the lapse
+  again with `met`, `not_met`, or `unknown` for an unknown result or a failed
+  evaluation, which ends the snooze.
+- **A lapse is decided once.** Write an extension, or end a snooze, only while
+  the stored snooze still holds the `snoozed_until` the lapse was decided
+  from, so of two workers deciding one lapse one wins.
+- **A re-notification is owed before it is sent.** End the snooze, or the
+  silence, and record the re-notification as owed in one write, send after it,
+  and finish an owed one on start and periodically, as for an opening (see
+  "Acting on transitions"). Do Not Disturb, a disabled or unreadable rule and
+  the payload stay with the host: they gate the send, and a send they stop ends
+  the snooze or the silence without notifying. A lapse that re-notifies also
+  clears `silenced_since`, so no release follows it. An interval repeat is
+  recorded in the write that stores its count, only while the stored count and
+  clock are the ones the action read.
+- **Deliver by level.** A re-notification at level L goes to every channel the
+  host assigns to a level at or below L, not only those new at L; the opening
+  is level 0. How a level is delivered is the host's: the backend gives each
+  channel a `from_level`, and a phone host maps a level to its volume or a
+  critical override.
+- **Ask for repeats when they can fall.** Send `repeat` for each open excursion
+  of a rule with `renotify` at least as often as the interval, or at the
+  evaluation's `next_change_at`, which holds the next repeat.
+- **Check silence when it can change.** Send the `supersession` action for each
+  open excursion a rule reaches when that rule opens or closes, and when a
+  silenced excursion resumes from hysteresis, so a release re-notifies at once
+  (a release in hysteresis waits for the resume), and periodically for every open excursion of a rule
+  another rule supersedes, so an edited relation or a lost check is caught.
+  Write a release only while the stored silence is still the one the action
+  read.
+
+`nocturne_alerts_snooze_policy` reads a rule's snooze policy as the lapse
+does, for a host that validates or shows it:
+
+```jsonc
+// request
+{ "schema_version": 1, "client_configuration": "{\"snooze\":{\"maxCount\":\"5\"}}" }
+// response
+{ "schema_version": 1, "ok": true,
+  "policy": { "smart_snooze": false, "extend_minutes": 10, "max_count": 3,
+              "conditions": "none", "malformed": true } }   // conditions: none | configured | unreadable
+```
+
 ## Replay (`nocturne_alerts_replay`)
 
 Steps a whole rule set over a series of ticks in one call
@@ -840,7 +1100,8 @@ Request:
 ```
 
 - **Order.** Rules are evaluated so that every rule runs after the rules its
-  `alert_state` leaves reference; a reference cycle keeps the given order.
+  `alert_state` leaves reference, and after the rules that supersede it where
+  that closes no cycle; a cycle of references keeps the given order.
 - **Ticks.** A `reading` tick evaluates every rule, as live evaluates every
   rule per reading. A sample (`"reading": false`) is a sweep: each elapsed
   hysteresis window closes, then the wall-clock rules and the rules that read
@@ -863,6 +1124,9 @@ Request:
   on that tick, or on a step before the next tick, is recorded for as
   `suppressed_by_dnd` instead of `fired` (the host resolves Do Not Disturb).
   The excursion opens either way.
+- **Supersession.** The rules' own `supersedes` is the relation, and the
+  replay's open excursions are the open set (§6.5.6). An excursion that opens
+  while its rule is silent is recorded as `superseded`, before Do Not Disturb.
 - A rule whose body cannot be evaluated (§1.4), or whose `condition_params`
   is neither an object nor null, is skipped on every tick, not an error.
 
@@ -888,8 +1152,8 @@ Response:
 }
 ```
 
-`kind` is the tracker's transition: `fired` or `suppressed_by_dnd` (an
-excursion opened), `hysteresis_started`, `hysteresis_resumed`, `closed` (its
+`kind` is the tracker's transition: `fired`, `suppressed_by_dnd` or
+`superseded` (an excursion opened), `hysteresis_started`, `hysteresis_resumed`, `closed` (its
 hysteresis window ran out) or `auto_resolved`. An instant between ticks is on
 the engine's 100 ns grid, so it can carry a fraction in nanoseconds
 (`12:20:00.000000100Z`). The leaf log holds, per leaf id, the first observation
@@ -926,12 +1190,17 @@ fun referencesAny(requestJson: String): String        // nocturne_alerts_referen
 fun leafPaths(requestJson: String): String            // nocturne_alerts_leaf_paths
 fun describe(requestJson: String): String             // nocturne_alerts_describe
 fun validate(requestJson: String): String             // nocturne_alerts_validate
+fun migrate(requestJson: String): String              // nocturne_alerts_migrate
 fun trackerProcess(requestJson: String): String       // nocturne_alerts_tracker_process
 fun trackerForceClose(requestJson: String): String    // nocturne_alerts_tracker_force_close
 fun trackerCloseElapsedHysteresis(requestJson: String): String // nocturne_alerts_tracker_close_elapsed_hysteresis
+fun trackerAct(requestJson: String): String           // nocturne_alerts_tracker_act
+fun snoozePolicy(requestJson: String): String         // nocturne_alerts_snooze_policy
 fun replay(requestJson: String): String               // nocturne_alerts_replay
 fun version(): String                                 // plain string, not JSON
 fun tzdbVersion(): String                             // plain string, not JSON
+fun snoozeTrendHistoryMs(): Long                      // nocturne_alerts_snooze_trend_history_ms
+fun renotifyLimits(): String                          // nocturne_alerts_renotify_limits
 ```
 
 Memory is managed by the generated bindings (no `free` counterpart needed).
@@ -1056,8 +1325,9 @@ xcframework must come from the same crate revision and the same uniffi version
 The optional `wasm` cargo feature adds a [wasm-bindgen](https://rustwasm.github.io/docs/wasm-bindgen/)
 surface (`src/wasm_api.rs`) for the docs portal's alert simulator, which runs
 this engine against fixture traces instead of a copy of its semantics. It
-exports `replay`, `validate` and `version`, with the same envelopes and
-handlers as their C counterparts:
+exports `replay`, `validate` and `version`, and `tracker_act`, the contract
+every host's acknowledgement, snooze and supersession go through, with the same
+envelopes and handlers as their C counterparts:
 
 ```js
 import init, { replay, validate } from "./nocturne_alerts.js";
@@ -1078,7 +1348,8 @@ cargo build --release --target wasm32-unknown-unknown -p nocturne-alerts-ffi --f
 
 ## Versioning
 
-`schema_version` covers the envelope layer. The time zone rules `time_of_day`
+`schema_version` covers the envelope layer; a stored condition tree names
+its own schema at its root (above). The time zone rules `time_of_day`
 and `day_of_week` apply are the IANA release compiled into the library
 (`chrono-tz`), not the host's; `nocturne_alerts_tzdb_version` reports it, so a
 host can log it at load and notice when it falls behind a zone change. Keeping

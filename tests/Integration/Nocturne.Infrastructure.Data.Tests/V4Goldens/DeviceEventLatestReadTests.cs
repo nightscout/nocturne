@@ -38,16 +38,16 @@ public class DeviceEventLatestReadTests
         {
             Timestamp = T0,
             EventType = DeviceEventType.SensorStart,
-            PatientDeviceId = device.Id,
-            DataSource = DataSources.SensorSessionInference,
-            SyncIdentifier = "inferred",
+            DataSource = DataSources.XDrip,
+            LegacyId = "recorded",
         }, WriteOrigin.Live, CancellationToken.None);
         await repo.CreateAsync(new DeviceEvent
         {
             Timestamp = T0.AddSeconds(10),
             EventType = DeviceEventType.SensorStart,
-            DataSource = DataSources.XDrip,
-            LegacyId = "recorded",
+            PatientDeviceId = device.Id,
+            DataSource = DataSources.SensorSessionInference,
+            SyncIdentifier = "inferred",
         }, WriteOrigin.Live, CancellationToken.None);
 
         var visible = await repo.GetAsync(T0.AddMinutes(-1), T0.AddMinutes(1), null, null, ct: CancellationToken.None);

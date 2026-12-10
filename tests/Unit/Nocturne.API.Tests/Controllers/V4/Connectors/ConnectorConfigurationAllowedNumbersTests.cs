@@ -67,7 +67,7 @@ public class ConnectorConfigurationAllowedNumbersTests : IDisposable
             TimeProvider.System,
             NullLogger<ConnectorConfigurationService>.Instance);
 
-        _controller = new ConfigurationController(_service, NullLogger<ConfigurationController>.Instance)
+        _controller = new ConfigurationController(_service, _service, NullLogger<ConfigurationController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

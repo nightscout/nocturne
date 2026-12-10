@@ -5,7 +5,6 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
@@ -187,7 +186,7 @@ public class DemoDataPurgeRepository(
     private static Task ReportAsync(HashSet<Type> written, IRecordChangePublisher? target) =>
         written.Count == 0
             ? Task.CompletedTask
-            : target?.PublishAsync(RecordsChanged.Written(written), CancellationToken.None) ?? Task.CompletedTask;
+            : target.PublishWrittenAsync(written);
 
     private async Task ReportInTenantAsync(HashSet<Type> written, TenantContext tenant)
     {

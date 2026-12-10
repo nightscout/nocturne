@@ -16,6 +16,8 @@
   import { page } from "$app/state";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
+  import { DeduplicationJobState } from "@nocturne/api-client";
+  import { getCurrentJobStatus } from "#lib/api/generated/deduplications.generated.remote.js";
   import { getDemoDataPresence } from "#lib/api/generated/services.generated.remote.js";
 
   // The two tools answer to different gates: deduplication is RequireSuperuser, so it resolves to
@@ -28,8 +30,14 @@
   const canManageData = $derived(canChangeTenantSettings(effectivePermissions, page.data.refusedAsDemoSubject));
   const demoData = $derived(canManageData ? getDemoDataPresence() : null);
   const canRemoveDemoData = $derived(demoData?.current?.hasDemoData === true);
+  const currentRun = $derived(canDeduplicate ? getCurrentJobStatus() : null);
   let showDeduplicationDialog = $state(false);
-  let isDeduplicating = $state(false);
+  let dialogDeduplicating = $state(false);
+  const isDeduplicating = $derived(
+    dialogDeduplicating ||
+      currentRun?.current?.run?.state === DeduplicationJobState.Pending ||
+      currentRun?.current?.run?.state === DeduplicationJobState.Running
+  );
   let showDemoDataDialog = $state(false);
 </script>
 
@@ -108,7 +116,7 @@
 
   <DeduplicationDialog
     bind:open={showDeduplicationDialog}
-    bind:isDeduplicating
+    bind:isDeduplicating={dialogDeduplicating}
   />
 {/if}
 

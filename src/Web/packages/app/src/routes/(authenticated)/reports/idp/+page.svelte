@@ -33,6 +33,7 @@
   import { bgPatternClass } from "@nocturne/charts/core";
   import { getIdpData } from "#lib/api/idp.remote.js";
   import { bg, bgLabel, formatMediumDateTime, formatNumber, formatNumericDate } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
 
@@ -55,6 +56,7 @@
     activeSchedules: reportsResource.current?.activeSchedules ?? [],
     analysis: reportsResource.current?.analysis,
     averagedStats: reportsResource.current?.averagedStats,
+    personalTargetSteps: reportsResource.current?.personalTargetSteps,
     aidSystemMetrics: reportsResource.current?.aidSystemMetrics,
     timeZoneUnavailableReason: reportsResource.current?.timeZoneUnavailableReason,
   });
@@ -87,7 +89,7 @@
         {formatNumericDate(startDate)} – {formatNumericDate(endDate)}
       </span>
       <span class="text-muted-foreground/50 print:hidden">•</span>
-      <span class="print:hidden">{dayCount} days</span>
+      <span class="print:hidden">{plural(dayCount, ["# day", "# days"])}</span>
       <span class="text-muted-foreground/50 print:hidden">•</span>
       <span>{formatNumber(readingCount)} readings</span>
     </div>
@@ -256,7 +258,11 @@
     </CardHeader>
     <CardContent class="space-y-6">
       <div class="h-80 w-full @2xl:h-96">
-        <AmbulatoryGlucoseProfile averagedStats={data.averagedStats} thresholds={analysis?.timeInRange?.thresholds} />
+        <AmbulatoryGlucoseProfile
+          averagedStats={data.averagedStats}
+          thresholds={analysis?.timeInRange?.thresholds}
+          personalTarget={data.personalTargetSteps}
+        />
       </div>
 
       <div>

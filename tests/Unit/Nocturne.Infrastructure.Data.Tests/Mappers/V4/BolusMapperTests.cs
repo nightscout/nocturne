@@ -92,6 +92,19 @@ public class BolusMapperTests
         var entity = BolusMapper.ToEntity(model);
 
         entity.Automatic.Should().BeTrue();
+        entity.BolusKind.Should().Be(nameof(BolusKind.Algorithm));
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public void ToEntity_AlgorithmKindOnly_StoresItAutomatic()
+    {
+        var model = new Bolus { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(1700000000000).UtcDateTime, Insulin = 0.1, Kind = BolusKind.Algorithm };
+
+        var entity = BolusMapper.ToEntity(model);
+
+        entity.Automatic.Should().BeTrue();
+        entity.BolusKind.Should().Be(nameof(BolusKind.Algorithm));
     }
 
     [Fact]
@@ -227,6 +240,7 @@ public class BolusMapperTests
         var model = BolusMapper.ToDomainModel(entity);
 
         model.Automatic.Should().BeTrue();
+        model.Kind.Should().Be(BolusKind.Algorithm);
     }
 
     [Fact]

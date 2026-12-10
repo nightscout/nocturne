@@ -1,14 +1,22 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
+import { page as pageState } from "$app/state";
 import { describe, it, expect, beforeEach, vi } from "vitest";
+
+/** When each query answers: the mocks read this, so a test can make one arrive after the others. */
+const loads = $state({ permissions: true, configuration: "loaded" as "loaded" | "loading" | 404 | 500,
+  status: "answered" as "answered" | "loading" | "failed",
+});
 
 const calls = vi.hoisted(() => ({
   saved: 0,
   activated: 0,
   failActivation: false,
+  refusal: undefined as unknown,
   request: undefined as Record<string, unknown> | undefined,
 }));
 const capabilities = vi.hoisted(() => ({
+  supportsHistoricalSync: true,
   savedSecretStopsAt: undefined as string | undefined,
   savedSecretMakesNoCredential: false,
 }));
@@ -16,22 +24,43 @@ const stored = vi.hoisted(() => ({
   lockedKeys: [] as string[],
   configuration: { url: "https://old.example" } as Record<string, unknown>,
   address: false,
+  noDefaults: false,
 }));
 const secretsSave = vi.hoisted(() => ({
   withSecretField: false,
   result: {} as { secretAlreadyInUse?: boolean; secretInUseStopsAt?: string },
 }));
+const status = vi.hoisted(() => ({ hasSecrets: false }));
 const grant = vi.hoisted(() => ({
   scopes: ["tenant.settings"] as string[],
   refusedAsDemoSubject: false,
 }));
 
 vi.mock("#lib/api/generated/myPermissions.generated.remote.js", () => ({
-  getMyPermissions: () => ({ current: { ...grant }, loading: false }),
+  getMyPermissions: () => ({
+    get current() {
+      return loads.permissions ? { ...grant } : undefined;
+    },
+    get loading() {
+      return !loads.permissions;
+    },
+  }),
 }));
 
 vi.mock("#lib/api/generated/configurations.generated.remote.js", () => ({
-  getAllConnectorStatus: () => ({ current: [], loading: false }),
+  getAllConnectorStatus: () => ({
+    get current() {
+      return loads.status === "answered"
+        ? [{ connectorName: "nightscout", hasSecrets: status.hasSecrets }]
+        : undefined;
+    },
+    get loading() {
+      return loads.status === "loading";
+    },
+    get error() {
+      return loads.status === "failed" ? { status: 500, message: "Internal Error" } : undefined;
+    },
+  }),
   getSchema: () => ({
     loading: false,
     current: {
@@ -39,7 +68,9 @@ vi.mock("#lib/api/generated/configurations.generated.remote.js", () => ({
       properties: {
         url: stored.address
           ? { type: "string", title: "URL", format: "uri", "x-address": true }
-          : { type: "string", title: "URL", default: "https://old.example" },
+          : stored.noDefaults
+            ? { type: "string", title: "URL" }
+            : { type: "string", title: "URL", default: "https://old.example" },
         ...(stored.address ? { pollingInterval: { type: "integer", default: 300 } } : {}),
         ...(secretsSave.withSecretField
           ? { apiSecret: { type: "string", title: "API secret", "x-secret": true } }
@@ -49,14 +80,25 @@ vi.mock("#lib/api/generated/configurations.generated.remote.js", () => ({
     },
   }),
   getConfiguration: () => ({
-    current: { configuration: stored.configuration, lockedKeys: stored.lockedKeys },
-    loading: false,
+    get current() {
+      return loads.configuration === "loaded"
+        ? { configuration: stored.configuration, lockedKeys: stored.lockedKeys }
+        : undefined;
+    },
+    get loading() {
+      return loads.configuration === "loading";
+    },
+    get error() {
+      return typeof loads.configuration === "number"
+        ? { status: loads.configuration, message: loads.configuration === 404 ? "Not found" : "Internal Error" }
+        : undefined;
+    },
   }),
   getEffectiveConfiguration: () => ({ current: {}, loading: false }),
   saveConfiguration: ({ request }: { request: Record<string, unknown> }) => {
     calls.saved++;
     calls.request = request;
-    return Promise.resolve({});
+    return calls.refusal ? Promise.reject(calls.refusal) : Promise.resolve({});
   },
   saveSecrets: () => Promise.resolve(secretsSave.result),
   setActive: () => {
@@ -79,8 +121,8 @@ vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
   getConnectorCapabilities: () => ({
     current: {
       supportedDataTypes: ["Glucose", "Treatments"],
-      supportsHistoricalSync: true,
-      maxHistoricalDays: 90,
+      supportsHistoricalSync: capabilities.supportsHistoricalSync,
+      historyReach: { unit: "Months", amount: 6 },
       supportsManualSync: false,
       savedSecretStopsAt: capabilities.savedSecretStopsAt,
       savedSecretMakesNoCredential: capabilities.savedSecretMakesNoCredential,
@@ -125,14 +167,22 @@ describe("ConnectorSetup", () => {
     calls.saved = 0;
     calls.activated = 0;
     calls.failActivation = false;
+    calls.refusal = undefined;
     calls.request = undefined;
+    status.hasSecrets = false;
+    pageState.data = {};
     grant.scopes = ["tenant.settings"];
     grant.refusedAsDemoSubject = false;
+    capabilities.supportsHistoricalSync = true;
     capabilities.savedSecretStopsAt = undefined;
     capabilities.savedSecretMakesNoCredential = false;
     stored.lockedKeys = [];
     stored.configuration = { url: "https://old.example" };
     stored.address = false;
+    stored.noDefaults = false;
+    loads.permissions = true;
+    loads.configuration = "loaded";
+    loads.status = "answered";
     secretsSave.result = {};
     secretsSave.withSecretField = false;
   });
@@ -185,6 +235,66 @@ describe("ConnectorSetup", () => {
     expect(page.getByTestId("connector-secret-stops").elements()).toHaveLength(0);
   });
 
+  it("shows a stored configuration it has just loaded as saved", async () => {
+    stored.configuration = { url: "https://mine.example" };
+    render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+    await expect.element(page.getByRole("textbox").first()).toHaveValue("https://mine.example");
+    expect(page.getByText("You have unsaved changes").elements()).toHaveLength(0);
+  });
+
+  it("offers the save for the first edit when nothing is stored and the schema has no defaults", async () => {
+    stored.configuration = {};
+    stored.noDefaults = true;
+    render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+    await page.getByRole("textbox").first().fill("https://new.example");
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await expect.poll(() => calls.saved).toBe(1);
+    expect(calls.request).toEqual({ url: "https://new.example" });
+  });
+
+  it("waits for the stored configuration when the permissions arrive after the schema", async () => {
+    stored.configuration = { url: "https://mine.example" };
+    loads.permissions = false;
+    render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+    loads.permissions = true;
+
+    await expect.element(page.getByRole("textbox").first()).toHaveValue("https://mine.example");
+    expect(page.getByText("You have unsaved changes").elements()).toHaveLength(0);
+  });
+
+  it("shows the form only once the stored configuration has loaded", async () => {
+    stored.configuration = { url: "https://mine.example" };
+    loads.configuration = "loading";
+    render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+    await expect.element(page.getByRole("heading", { name: "Nightscout" })).toBeVisible();
+    expect(page.getByRole("textbox").elements()).toHaveLength(0);
+
+    loads.configuration = "loaded";
+
+    await expect.element(page.getByRole("textbox").first()).toHaveValue("https://mine.example");
+    expect(page.getByText("You have unsaved changes").elements()).toHaveLength(0);
+  });
+
+  it("starts from the schema defaults when nothing is stored", async () => {
+    loads.configuration = 404;
+    render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+    await expect.element(page.getByRole("textbox").first()).toHaveValue("https://old.example");
+  });
+
+  it("offers no form when the stored configuration fails to load", async () => {
+    loads.configuration = 500;
+    render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+    await expect.element(page.getByText("Failed to load connector configuration")).toBeVisible();
+    expect(page.getByRole("textbox").elements()).toHaveLength(0);
+  });
+
   it("hands the setup wizard back its flow once the save succeeds", async () => {
     const onComplete = await save("save-and-finish");
 
@@ -198,6 +308,26 @@ describe("ConnectorSetup", () => {
 
     await expect.poll(() => calls.activated).toBe(1);
     expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it("puts each refused field's message under that field", async () => {
+    calls.refusal = {
+      status: 400,
+      body: {
+        message: "Field 'url' must be an http or https URL",
+        fields: { url: ["Field 'url' must be an http or https URL"] },
+      },
+    };
+    render(ConnectorSetup, {
+      props: { connectorId: "nightscout", primaryAction: "save-only" },
+    });
+
+    await page.getByRole("textbox").first().fill("ftp://new.example");
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await expect
+      .element(page.getByTestId("field-error-url"))
+      .toHaveTextContent("Field 'url' must be an http or https URL");
   });
 
   it("keeps the user on the form when managing an existing connector", async () => {
@@ -364,6 +494,68 @@ describe("ConnectorSetup", () => {
     await expect.element(page.getByText("Treatments", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Supported", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Disabled", { exact: true })).toBeVisible();
-    await expect.element(page.getByText("90", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByText("A date range with no start date gets the last 6 months of data."))
+      .toBeVisible();
+  });
+
+  it("states no reach for a connector without historical sync", async () => {
+    capabilities.supportsHistoricalSync = false;
+
+    render(ConnectorSetup, {
+      props: { connectorId: "nightscout", showCapabilities: true },
+    });
+
+    await expect.element(page.getByText("Not supported", { exact: true })).toBeVisible();
+    expect(page.getByText("A date range with no start date").elements()).toHaveLength(0);
+  });
+
+  describe("on a handed-off session", () => {
+    beforeEach(() => {
+      pageState.data = { isHandedOffSession: true };
+    });
+
+    it("shows the sign-in gate in place of save for a Nightscout connector with no stored secret", async () => {
+      render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+      await expect.element(page.getByTestId("sign-in-gate")).toBeVisible();
+      expect(page.getByRole("textbox").elements()).toHaveLength(0);
+      expect(page.getByRole("button", { name: "Save" }).elements()).toHaveLength(0);
+    });
+
+    it("shows neither the gate nor the form until the status answers", async () => {
+      loads.status = "loading";
+      render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
+      expect(page.getByRole("textbox").elements()).toHaveLength(0);
+
+      loads.status = "answered";
+      await expect.element(page.getByTestId("sign-in-gate")).toBeVisible();
+    });
+
+    it("shows the form when the status failed, so the person is not stuck", async () => {
+      loads.status = "failed";
+      render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+      await expect.element(page.getByRole("textbox").first()).toBeVisible();
+      expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
+    });
+
+    it("shows the form when a secret is already stored", async () => {
+      status.hasSecrets = true;
+      render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+      await expect.element(page.getByRole("textbox").first()).toBeVisible();
+      expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
+    });
+  });
+
+  it("shows no gate for a Nightscout connector with no stored secret on an ordinary session", async () => {
+    render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+    await expect.element(page.getByRole("textbox").first()).toBeVisible();
+    expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
   });
 });

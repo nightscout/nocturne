@@ -1,3 +1,10 @@
+import {
+  registerStopSignals,
+  setTelemetryShutdown,
+} from "#lib/server/shutdown.js";
+
+export { setServerClose } from "#lib/server/shutdown.js";
+
 // Keep the long-lived SvelteKit server process alive across a single request's
 // stray promise rejection. Node treats unhandled rejections as fatal by default,
 // so a benign mid-flight failure — e.g. a backend fetch aborted because the client
@@ -38,6 +45,8 @@ if (!import.meta.env.DEV) {
 		const { registerOptions } = createAddHookMessageChannel();
 		register('import-in-the-middle/hook.mjs', import.meta.url, registerOptions);
 
+    registerStopSignals();
+
 		const endpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
 
 		if (endpoint) {
@@ -48,13 +57,14 @@ if (!import.meta.env.DEV) {
 			const { OTLPLogExporter } = await import('@opentelemetry/exporter-logs-otlp-grpc');
 			const { BatchLogRecordProcessor } = await import('@opentelemetry/sdk-logs');
 			const { OTEL_SERVICE_NAME } = await import('#lib/config/constants.js');
+			const { tokenRedactingInstrumentations } = await import('#lib/server/telemetry-redaction.js');
 
 			const sdk = new NodeSDK({
 				resource: resourceFromAttributes({
 					[ATTR_SERVICE_NAME]: OTEL_SERVICE_NAME,
 					[ATTR_SERVICE_VERSION]: '1.0.0'
 				}),
-				instrumentations: [getNodeAutoInstrumentations()],
+				instrumentations: [getNodeAutoInstrumentations(tokenRedactingInstrumentations)],
 				// Auto-instrumentation only produces traces. Add an OTLP log exporter so
 				// server logs reach the collector's logs pipeline too (endpoint/protocol
 				// come from OTEL_EXPORTER_OTLP_* exactly as the trace exporter does).
@@ -91,9 +101,7 @@ if (!import.meta.env.DEV) {
 				};
 			}
 
-			process.on('SIGTERM', () => {
-				sdk.shutdown().finally(() => process.exit(0));
-			});
+      setTelemetryShutdown(() => sdk.shutdown());
 		}
 	})();
 }

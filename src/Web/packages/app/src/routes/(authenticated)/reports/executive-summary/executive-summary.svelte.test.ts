@@ -27,7 +27,10 @@ vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
         reliability: { meetsReliabilityCriteria: false, daysOfData: 3, recommendedMinimumDays: 14 },
         basicStats: { mean: 154 },
         glycemicVariability: report.variability,
-        clinicalAssessment: { cvAssessment: { status: report.cvStatus } },
+        clinicalAssessment: {
+          cvAssessment: { status: report.cvStatus },
+          targets: { targetTIR: 70, maxTBR: 4, maxTAR: 25 },
+        },
         timeInRange: {
           thresholds: report.thresholds,
           percentages: { target: 70, low: 3, veryLow: 1, belowRange: 4, aboveRange: 26 },
@@ -58,7 +61,17 @@ it("names the consensus target range and the edges the API measured", async () =
   applyPreferences({ glucoseUnits: "mg/dl" });
   render(ExecutiveSummary);
   await expect
-    .element(page.getByText("Percentage of time in the consensus target range (63-140 mg/dL)"))
+    .element(
+      page.getByText(
+        "Percentage of time in the consensus target range (63–140 mg/dL)"
+      )
+    )
+    .toBeVisible();
+  await expect
+    .element(page.getByText("Time spent below 63 mg/dL (target: <4%)"))
+    .toBeVisible();
+  await expect
+    .element(page.getByText("Time spent above 140 mg/dL (target: <25%)"))
     .toBeVisible();
   await expect.element(page.getByText("Time spent below 63 mg/dL (target: <4%)")).toBeVisible();
   await expect.element(page.getByText("Time spent above 140 mg/dL (target: <25%)")).toBeVisible();

@@ -71,7 +71,7 @@ public class DebugControllerTests
 
         // Assert
         result.Should().NotBeNull();
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Theory]
@@ -258,7 +258,7 @@ public class DebugControllerTests
 
         // Assert
         result.Should().NotBeNull();
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Fact]

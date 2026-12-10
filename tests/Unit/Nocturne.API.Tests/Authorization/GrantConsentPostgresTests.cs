@@ -37,20 +37,7 @@ public class GrantConsentPostgresTests(GrantConsentPostgresTests.Database databa
     private static readonly TimeSpan LockWait = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan DeadlockDetection = TimeSpan.FromSeconds(3);
 
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var database = await SharedPostgres.CreateMigratedDatabaseAsync("grant_consent");
-            AppConnectionString = database.AppConnectionString;
-            MigratorConnectionString = database.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("grant_consent");
 
     /// <summary>Runs <paramref name="before"/> once, just before the first statement <paramref name="when"/> accepts.</summary>
     private sealed class BeforeStatement(Func<DbCommand, bool> when, Func<Task> before) : DbCommandInterceptor
@@ -121,14 +108,7 @@ public class GrantConsentPostgresTests(GrantConsentPostgresTests.Database databa
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
         {
             await conn.OpenAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                VALUES (@id, @slug, 'grant-consent-test', true, now(), now())
-                """;
-            cmd.Parameters.Add(new NpgsqlParameter("@id", tenant));
-            cmd.Parameters.Add(new NpgsqlParameter("@slug", $"consent-{tenant:N}"));
-            await cmd.ExecuteNonQueryAsync();
+            await conn.SeedTenantAsync(tenant, $"consent-{tenant:N}", "grant-consent-test");
         }
 
         var subject = Guid.CreateVersion7();
@@ -177,7 +157,7 @@ public class GrantConsentPostgresTests(GrantConsentPostgresTests.Database databa
         await using var unit = await DbUnitOfWork.OpenForTenantAsync(contexts, seeded.Tenant);
         var members = new TenantMembershipRepository(unit, AccountLinkRoutes.Off);
         var member = (await members.FindMemberAsync(seeded.Tenant, seeded.Subject, CancellationToken.None))!;
-        var revocation = new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())));
+        var revocation = new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions()));
         await unit.CommitAsync(token => MembershipRemoval.StageAsync(
             unit, members, revocation, seeded.Tenant, member, MembershipEndHow.Removed, DateTime.UtcNow, token));
     }
@@ -381,7 +361,7 @@ public class GrantConsentPostgresTests(GrantConsentPostgresTests.Database databa
             new OAuthGrantRepository(editing),
             Mock.Of<IOAuthClientService>(),
             guestSessions,
-            new GrantRevocationService(guestSessions),
+            new GrantRevocationService(guestSessions, new MemoryCache(new MemoryCacheOptions())),
             new GrantConsentService(NullLogger<GrantConsentService>.Instance),
             TimeProvider.System,
             NullLogger<OAuthGrantService>.Instance);

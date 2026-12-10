@@ -16,7 +16,8 @@ public class TenantDataRetentionConfigEntity : ITenantScoped
     public Guid TenantId { get; set; }
 
     /// <summary>
-    /// Number of days to retain soft-deleted records before hard-deleting.
+    /// Number of days to retain soft-deleted records before hard-deleting, outside the tables behind
+    /// the Nightscout v3 collections (<see cref="V3CollectionTables"/>), which keep them.
     /// Null = use global default. Minimum enforced: 7 days.
     /// </summary>
     [Column("soft_delete_retention_days")]

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -14,6 +15,12 @@ namespace Nocturne.Infrastructure.Data.Repositories.Health;
 /// lookup, <see cref="SoftDeleteDedupExtensions.GoverningRowsBySyncKeyAsync{TEntity}"/>. Each call
 /// runs on its own context, or on the caller's <see cref="DbUnitOfWork"/> when constructed over one.
 /// </summary>
+/// <remarks>
+/// A committed write that stores, changes, deletes or retires a row is announced
+/// (<see cref="IRecordChangePublisher"/>) as <typeparamref name="TModel"/>, naming no record; one on a
+/// unit is announced by the unit's owner after its commit (<see cref="DbUnitOfWork.AnnounceAsync"/>).
+/// A write that changes no row announces nothing.
+/// </remarks>
 /// <typeparam name="TModel">The domain record type.</typeparam>
 /// <typeparam name="TEntity">The entity backing <typeparamref name="TModel"/>.</typeparam>
 public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRepository<TModel>
@@ -23,11 +30,14 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
     private readonly INocturneDbContextFactory? _contexts;
     private readonly DbUnitOfWork? _unit;
     private readonly TimeProvider _time;
+    private readonly IRecordChangePublisher? _changes;
 
-    protected HealthSeriesRepository(INocturneDbContextFactory contexts, TimeProvider time)
+    protected HealthSeriesRepository(
+        INocturneDbContextFactory contexts, TimeProvider time, IRecordChangePublisher? changes = null)
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _time = time ?? throw new ArgumentNullException(nameof(time));
+        _changes = changes;
     }
 
     protected HealthSeriesRepository(DbUnitOfWork unit, TimeProvider time)
@@ -38,6 +48,13 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
 
     protected ValueTask<DbContextLease> OpenAsync(CancellationToken ct) => DbContextLease.OpenAsync(_unit, _contexts, ct);
 
+    private async Task<T> AnnouncedAsync<T>(DbContextLease lease, T result, bool wrote)
+    {
+        if (wrote)
+            await lease.WroteAsync(_changes, typeof(TModel));
+        return result;
+    }
+
     protected abstract DbSet<TEntity> Set(NocturneDbContext db);
 
     protected abstract TModel ToDomain(TEntity entity);
@@ -45,6 +62,12 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
     protected abstract TEntity ToEntity(TModel model);
 
     protected abstract void Apply(TEntity entity, TModel model);
+
+    /// <summary>
+    /// The record an update applies to <paramref name="stored"/>. A series whose v4 request cannot carry a stored field
+    /// fills it in here, so an update that never names it does not clear it.
+    /// </summary>
+    protected virtual TModel ForUpdate(TEntity stored, TModel record) => record;
 
     protected abstract IOrderedQueryable<TEntity> NewestFirst(IQueryable<TEntity> query);
 
@@ -129,6 +152,7 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
             }
         }
 
+        var blocked = await db.GetStoredSyncKeyBlocksAsync(entities, ct);
         var stored = new List<(TEntity Row, TEntity Sent)>(entities.Count);
         var unmatched = new List<TEntity>();
         foreach (var entity in entities)
@@ -143,6 +167,9 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
 
                 continue;
             }
+
+            if (entity.SyncKey() is { } heldKey && blocked.Contains(heldKey))
+                continue;
 
             unmatched.Add(entity);
         }
@@ -168,9 +195,14 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
             }
         }
 
+        var blockedIds = await db.HeldKeysAsync<TEntity>(
+            RecreationBlockKind.Id, unmatched.Where(e => !byId.ContainsKey(e.Id)).Select(e => e.Id.ToString()), ct);
         var toInsert = new List<TEntity>();
         foreach (var entity in unmatched)
         {
+            if (blockedIds.Contains(entity.Id.ToString()))
+                continue;
+
             if (!byId.TryGetValue(entity.Id, out var existing))
             {
                 toInsert.Add(entity);
@@ -186,14 +218,33 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
             stored.Add((existing, entity));
         }
 
-        if (toInsert.Count > 0)
-            await Set(db).AddRangeAsync(toInsert, ct);
-        if (hidden.Count == 0)
-            await db.SaveChangesAsync(ct);
+        var written = 0;
+        if (toInsert.Count > 0 && ArrayInsertScope.IsOpen)
+        {
+            // One transaction, as the single save it replaces: the array insert sends a statement a chunk.
+            await db.ExecuteInTransactionAsync(
+                async token =>
+                {
+                    await db.InsertByArraysAsync(toInsert, token);
+                    written = toInsert.Count + await db.SaveChangesAsync(token);
+                    return toInsert;
+                },
+                (inserted, token) => db.AnyLandedAsync(inserted, token),
+                ct: ct);
+        }
         else
-            await db.WriteWithHistoryClampLiftedAsync(async token => await db.SaveChangesAsync(token), ct);
+        {
+            if (toInsert.Count > 0)
+                await Set(db).AddRangeAsync(toInsert, ct);
+            written = hidden.Count == 0
+                ? await db.SaveChangesAsync(ct)
+                : await db.WriteWithHistoryClampLiftedAsync(token => db.SaveChangesAsync(token), ct);
+        }
 
-        return stored.Select(s => hidden.Contains(s.Row) ? AnswerHiddenRow(ToDomain(s.Row), ToDomain(s.Sent)) : ToDomain(s.Row)).ToList();
+        return await AnnouncedAsync(
+            lease,
+            stored.Select(s => hidden.Contains(s.Row) ? AnswerHiddenRow(ToDomain(s.Row), ToDomain(s.Sent)) : ToDomain(s.Row)).ToList(),
+            written > 0);
     }
 
     /// <summary>
@@ -213,9 +264,10 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
         if (entity is null)
             return null;
 
-        Apply(entity, record);
-        await db.SaveChangesAsync(ct);
-        return ToDomain(entity);
+        var update = ForUpdate(entity, record);
+        entity.EditKeepingSyncKey(() => Apply(entity, update));
+        var written = await db.SaveChangesAsync(ct);
+        return await AnnouncedAsync(lease, ToDomain(entity), written > 0);
     }
 
     /// <inheritdoc />
@@ -228,15 +280,16 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
             return false;
 
         entity.DeletedAt = _time.GetUtcNow().UtcDateTime;
-        await db.SaveChangesAsync(ct);
-        return true;
+        var written = await db.SaveChangesAsync(ct);
+        return await AnnouncedAsync(lease, true, written > 0);
     }
 
     /// <inheritdoc />
     public async Task<int> PurgeSourceAsync(string source, CancellationToken ct = default)
     {
         await using var lease = await OpenAsync(ct);
-        return await Set(lease.Context).PurgeAsync(e => e.DataSource == source, ct);
+        var purged = await Set(lease.Context).PurgeAsync(e => e.DataSource == source, ct);
+        return await AnnouncedAsync(lease, purged, purged > 0);
     }
 
     /// <inheritdoc />
@@ -256,11 +309,12 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
         string source, IReadOnlyCollection<Guid> ids, DateTime deletedAt, CancellationToken ct = default)
     {
         await using var lease = await OpenAsync(ct);
-        return await Set(lease.Context)
+        var retired = await Set(lease.Context)
             .Where(e => e.DataSource == source && ids.Contains(e.Id))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(e => e.DeletedAt, deletedAt)
                 .SetProperty(e => EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty), false), ct);
+        return await AnnouncedAsync(lease, retired, retired > 0);
     }
 
     private Task<TEntity?> FindByIdAsync(NocturneDbContext db, string id, CancellationToken ct) =>

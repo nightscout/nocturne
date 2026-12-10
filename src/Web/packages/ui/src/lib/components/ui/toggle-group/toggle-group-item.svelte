@@ -38,7 +38,12 @@
     joined &&
       "rounded-none first:rounded-l-md last:rounded-r-md data-[variant=outline]:border-l-0 data-[variant=outline]:first:border-l",
     segmented &&
-      "min-w-fit text-muted-foreground hover:text-foreground hover:bg-transparent data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-xs",
+      [
+        "min-w-fit text-foreground dark:text-muted-foreground hover:text-foreground hover:bg-background/60",
+        // The selected item's text matches the others in light, so its chip carries a ring at 4.4:1 on the track
+        // and a heavier weight; the chip's own fill is about 1.1:1.
+        "data-[state=on]:bg-background data-[state=on]:font-semibold data-[state=on]:text-foreground data-[state=on]:shadow-xs data-[state=on]:ring-1 data-[state=on]:ring-muted-foreground data-[state=on]:hover:bg-background",
+      ],
     className
   )}
   {value}

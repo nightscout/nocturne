@@ -60,7 +60,8 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
     public static TheoryData<string> TenantRowsNamingASubject() => new(
         "login code", "member invite it created", "grant it holds", "grant it created", "authorization code",
         "excursion mute", "membership request", "membership request it decided", "client device", "device code",
-        "alert invite it created", "alert invite it used", "excursion receipt", "team access it approved");
+        "alert invite it created", "alert invite it used", "excursion receipt", "excursion event it did", "team access it approved",
+        "public link it made", "public link it deleted");
 
     public static TheoryData<string> AdoptedSubjectClauses() => new(
         "inactive", "system", "demo", "platform admin", "member of the setup tenant", "member of another tenant",
@@ -229,7 +230,7 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
         switch (row)
         {
             case "login code":
-                db.LoginCodes.Add(new LoginCodeEntity { Id = Guid.CreateVersion7(), TenantId = tenant, SubjectId = subject, CodeHash = "h", ExpiresAt = expires });
+                db.LoginCodes.Add(new LoginCodeEntity { Id = Guid.CreateVersion7(), TenantId = tenant, SubjectId = subject, CodeHash = "h", Purpose = LoginCodePurpose.Login, ExpiresAt = expires });
                 break;
             case "member invite it created":
                 db.MemberInvites.Add(new MemberInviteEntity { Id = Guid.CreateVersion7(), TenantId = tenant, CreatedBySubjectId = subject, TokenHash = "h", ExpiresAt = expires });
@@ -276,7 +277,15 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
                 db.AlertExcursionReceipts.Add(new AlertExcursionReceiptEntity
                 {
                     Id = Guid.CreateVersion7(), TenantId = tenant, AlertExcursionId = other,
-                    ActorKind = AlertReceiptActorKind.Member, ActorId = subject, SeenAt = DateTime.UtcNow,
+                    ActorKind = AlertActorKind.Member, ActorId = subject, SeenAt = DateTime.UtcNow,
+                });
+                break;
+            case "excursion event it did":
+                db.AlertExcursionEvents.Add(new AlertExcursionEventEntity
+                {
+                    Id = Guid.CreateVersion7(), TenantId = tenant, AlertExcursionId = other,
+                    Kind = AlertExcursionEventKind.Snoozed, OccurredAt = DateTime.UtcNow,
+                    ActorKind = AlertActorKind.Member, ActorId = subject,
                 });
                 break;
             case "team access it approved":
@@ -284,6 +293,12 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
                 {
                     Id = Guid.CreateVersion7(), TeamId = other, TenantId = tenant, ApprovedBySubjectId = subject,
                 });
+                break;
+            case "public link it made":
+                db.WrappedLinks.Add(new WrappedLinkEntity { Id = Guid.CreateVersion7(), TenantId = tenant, CreatedBySubjectId = subject, Year = 2026, Payload = "{}", ExpiresAt = expires });
+                break;
+            case "public link it deleted":
+                db.WrappedLinks.Add(new WrappedLinkEntity { Id = Guid.CreateVersion7(), TenantId = tenant, CreatedBySubjectId = other, Year = 2026, ExpiresAt = expires, RevokedAt = DateTime.UtcNow, RevokedBySubjectId = subject });
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(row), row, null);

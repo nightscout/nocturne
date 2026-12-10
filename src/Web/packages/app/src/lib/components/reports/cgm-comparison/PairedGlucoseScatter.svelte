@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   /**
    * Paired readings plotted against each other, reference device on x. Points sit on the
    * diagonal where the two devices read the same value.
@@ -51,6 +52,9 @@
 </script>
 
 <!-- Print fixes the box so the plot area (box less padding) is square and the identity line runs at 45°. -->
+<ChartSummary
+  text={`Scatter plot of ${pairs.length} paired readings: ${nameA} on the vertical axis against ${nameB} on the horizontal axis, with a line where they agree.`}
+/>
 <div class="h-80 w-full print:mx-auto print:h-[380px] print:w-[400px]">
   <Chart
     data={points}

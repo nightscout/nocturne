@@ -29,4 +29,24 @@ public interface ISensorSessionInferenceService
     /// deleted and they can no longer be told from any other device's.
     /// </summary>
     Task ForgetDeviceAsync(PatientDevice device, CancellationToken ct = default);
+
+    /// <summary>
+    /// Withdraws the inferred starts the current rules leave unwritten: those within a day of a
+    /// session event inference defers to, and those whose gap is no longer taken as a change. A start a person moved is kept.
+    /// Running it again withdraws nothing more.
+    /// </summary>
+    Task<SensorSessionCleanup> CleanUpAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Puts the trackers in step with the tenant's sensor change detection setting after it changed.
+    /// With detection off the inferred starts are hidden, so a tracker run one of them began is undone
+    /// and the recorded changes around it are offered again; with it on, each device's newest inferred
+    /// start is offered to the trackers again. Running it with nothing changed does nothing.
+    /// </summary>
+    Task ApplyDetectionSettingAsync(CancellationToken ct = default);
 }
+
+/// <summary>What <see cref="ISensorSessionInferenceService.CleanUpAsync"/> withdrew.</summary>
+/// <param name="NearRecorded">Starts within the slack of a recorded session event.</param>
+/// <param name="OnlyGap">Starts that rest on a gap alone.</param>
+public readonly record struct SensorSessionCleanup(int NearRecorded, int OnlyGap);

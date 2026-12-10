@@ -18,7 +18,6 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
 using Npgsql;
 using Xunit;
 
@@ -33,26 +32,13 @@ namespace Nocturne.API.Tests.Controllers.V4.Monitoring;
 public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPostgresTests.Database database)
     : IClassFixture<AlertRulesControllerRearmPostgresTests.Database>
 {
-    private const string Body = """{"direction":"below","value":70}""";
-    private const string EditedBody = """{"direction":"below","value":60}""";
-    private const string Resolve = """{"type":"threshold","threshold":{"direction":"above","value":80}}""";
-    private const string Sustained = """{"type":"sustained","sustained":{"minutes":5,"child":{"type":"threshold","threshold":{"direction":"above","value":90}}}}""";
-    private const string Rising = """{"type":"threshold","threshold":{"direction":"above","value":120}}""";
+    private const string Body = """{"schema_version":2,"operator":"<","value":70}""";
+    private const string EditedBody = """{"schema_version":2,"operator":"<","value":60}""";
+    private const string Resolve = """{"schema_version":2,"type":"threshold","threshold":{"operator":">","value":80}}""";
+    private const string Sustained = """{"schema_version":2,"type":"sustained","sustained":{"minutes":5,"child":{"type":"threshold","threshold":{"operator":">","value":90}}}}""";
+    private const string Rising = """{"schema_version":2,"type":"threshold","threshold":{"operator":">","value":120}}""";
 
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var database = await SharedPostgres.CreateMigratedDatabaseAsync("alert_rule_rearm");
-            AppConnectionString = database.AppConnectionString;
-            MigratorConnectionString = database.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("alert_rule_rearm");
 
     /// <summary>Fails the first statement writing <see cref="Table"/>, or the commit, once armed.</summary>
     private sealed class Failure : DbCommandInterceptor, IDbTransactionInterceptor
@@ -96,14 +82,7 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
         {
             await conn.OpenAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                VALUES (@id, @slug, 'rearm-test', true, now(), now())
-                """;
-            cmd.Parameters.Add(new NpgsqlParameter("@id", tenant));
-            cmd.Parameters.Add(new NpgsqlParameter("@slug", $"rearm-{tenant:N}"));
-            await cmd.ExecuteNonQueryAsync();
+            await conn.SeedTenantAsync(tenant, $"rearm-{tenant:N}", "rearm-test");
         }
 
         var failure = new Failure();
@@ -139,7 +118,7 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
         var validator = new Mock<IAlertRuleConditionValidator>();
         validator
             .Setup(v => v.Validate(
-                It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([]);
         var controller = new AlertRulesController(
             new SuppliedContextFactory(() => Context(tenant, failure)),
@@ -147,14 +126,14 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
             new SubjectRepository(new SuppliedContextFactory(() => Context(tenant, failure)), AccountLinkRoutes.Off),
             new AlertRepository(new SuppliedContextFactory(() => Context(tenant, failure))),
             new AlertRuleRepository(new SuppliedContextFactory(() => Context(tenant, failure)), TimeProvider.System),
-            MockTenantAccessor.Create(tenant).Object,
+            SettableTenantAccessor.Resolved(tenant),
             Mock.Of<IAlertReferenceService>(),
             Mock.Of<IAlertDeliveryService>(),
             Mock.Of<IRuleScopeClassifier>(),
             validator.Object,
             Mock.Of<ISecretEncryptionService>(),
             Rearms.Unannounced(),
-            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>()),
+            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
         return (controller, tenant, rule, failure);
     }
@@ -198,7 +177,7 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
         var (controller, tenant, rule, _) = await CreateAsync();
         var request = EditedConditions();
         request.ConditionParams = JsonSerializer.Deserialize<JsonElement>(
-            """{"direction":"below","value":60,"Value":70}""");
+            """{"schema_version":2,"operator":"<","value":60,"Value":70}""");
 
         await controller.UpdateRule(rule, request, CancellationToken.None);
 
@@ -287,7 +266,7 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
     }
 
     private const string CompositeBody =
-        """{"operator":"and","conditions":[{"type":"threshold","threshold":{"direction":"below","value":70}}]}""";
+        """{"schema_version":2,"operator":"and","conditions":[{"type":"threshold","threshold":{"operator":"<","value":70}}]}""";
 
     /// <summary>
     /// The editor sends back the stand-ins the rule was shown with, so the save changes nothing it
@@ -305,9 +284,9 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
         {
             await conn.OpenAsync();
+            await conn.PinTenantAsync(tenant);
             await using var cmd = conn.CreateCommand();
             cmd.CommandText = $"""
-                SELECT set_config('app.current_tenant_id', '{tenant}', false);
                 UPDATE alert_rules SET {column} = @value, condition_params = @body::jsonb WHERE id = '{rule}';
                 """;
             cmd.Parameters.Add(new NpgsqlParameter("@value", unreadable));

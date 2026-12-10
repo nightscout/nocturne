@@ -147,6 +147,28 @@ public static class AuthAuditEventType
     public const string ShareLinkRevealed = "share_link_revealed";
 
     /// <summary>
+    /// Event type when a person makes a public year-in-review link, which publishes a snapshot of their year to
+    /// anyone who holds it. Recorded with the link's id, never its token.
+    /// </summary>
+    public const string WrappedLinkCreated = "wrapped_link_created";
+
+    /// <summary>Event type when a person deletes a public year-in-review link. Recorded with the link's id.</summary>
+    public const string WrappedLinkDeleted = "wrapped_link_deleted";
+
+    /// <summary>
+    /// Event type when removing a member revokes a public year-in-review link they made. The target is the member;
+    /// the details name the link under <c>link</c>.
+    /// </summary>
+    public const string WrappedLinkRevoked = "wrapped_link_revoked";
+
+    /// <summary>
+    /// Event type when a member's access end date set or moved earlier lowers the expiry of a public
+    /// year-in-review link they made. The target is the member; the details name the link under <c>link</c> and
+    /// its new expiry under <c>expires_at</c> as an ISO 8601 UTC instant.
+    /// </summary>
+    public const string WrappedLinkCapped = "wrapped_link_capped";
+
+    /// <summary>
     /// Event type when a session has expired.
     /// </summary>
     public const string SessionExpired = "session_expired";
@@ -177,6 +199,18 @@ public static class AuthAuditEventType
     /// Event type when a platform administrator revokes a tenant member's direct grant.
     /// </summary>
     public const string PlatformAdminGrantRevoked = "platform_admin_grant_revoked";
+
+    /// <summary>
+    /// Event type when a platform administrator arms the capture of a tenant's connector's upstream
+    /// responses. The details name the connector, the count of responses and the deadline.
+    /// </summary>
+    public const string ConnectorCaptureArmed = "connector_capture_armed";
+
+    /// <summary>
+    /// Event type when a platform administrator downloads one captured upstream response of a
+    /// tenant's connector. The details name the connector and the capture.
+    /// </summary>
+    public const string ConnectorCaptureDownloaded = "connector_capture_downloaded";
 
     /// <summary>
     /// Event type when a platform administrator mints a single-use login code for a tenant member.
@@ -307,4 +341,122 @@ public static class AuthAuditEventType
     /// names the tenant, no team, and targets that person.
     /// </summary>
     public const string TeamStaffUnblocked = "team_staff_unblocked";
+
+    /// <summary>Event type when a manager makes a group in a team. The details hold the group and its name.</summary>
+    public const string TeamGroupCreated = "team_group_created";
+
+    /// <summary>Event type when a manager renames a team's group. The details hold the group, the old and the new name.</summary>
+    public const string TeamGroupRenamed = "team_group_renamed";
+
+    /// <summary>
+    /// Event type when a manager deletes a team's group. The team's row holds its name; while the team narrows
+    /// to groups, each site in it has a row too, naming the tenant and the team, and no target.
+    /// </summary>
+    public const string TeamGroupDeleted = "team_group_deleted";
+
+    /// <summary>
+    /// Event type when a manager puts a site in a team's group. The team's row holds the group and the site;
+    /// while the team narrows to groups, the site has a row too, naming the tenant and the team, and no target.
+    /// </summary>
+    public const string TeamGroupPersonAdded = "team_group_person_added";
+
+    /// <summary>Event type when a manager takes a site out of a team's group, recorded as <see cref="TeamGroupPersonAdded"/> is.</summary>
+    public const string TeamGroupPersonRemoved = "team_group_person_removed";
+
+    /// <summary>
+    /// Event type when a manager puts a staff member in a team's group. The team's row targets the staff
+    /// member and holds the group; while the team narrows to groups, each site in it has a row too, naming
+    /// the tenant and the team, and targeting the staff member.
+    /// </summary>
+    public const string TeamGroupStaffAdded = "team_group_staff_added";
+
+    /// <summary>Event type when a manager takes a staff member out of a team's group, recorded as <see cref="TeamGroupStaffAdded"/> is.</summary>
+    public const string TeamGroupStaffRemoved = "team_group_staff_removed";
+
+    /// <summary>
+    /// Event type when a manager sets which people a team's staff reach (<c>TeamStaffReach</c>). The team's row
+    /// and one row for each site the team follows, naming the tenant and the team with no target, hold the
+    /// new value.
+    /// </summary>
+    public const string TeamStaffReachChanged = "team_staff_reach_changed";
+
+    /// <summary>Event type when a manager adds a flag rule to a team. The details hold the rule.</summary>
+    public const string TeamFlagRuleCreated = "team_flag_rule_created";
+
+    /// <summary>Event type when a manager changes a team's flag rule. The details hold the rule before and after.</summary>
+    public const string TeamFlagRuleChanged = "team_flag_rule_changed";
+
+    /// <summary>Event type when a manager deletes a team's flag rule. The details hold the rule.</summary>
+    public const string TeamFlagRuleDeleted = "team_flag_rule_deleted";
+
+    /// <summary>
+    /// Event type when a platform administrator lifts the suspension of another Nocturne server and
+    /// accepts the keys it shows now, or tries to. The details name the server and the keys.
+    /// </summary>
+    public const string PeerReinstated = "peer_reinstated";
+
+    /// <summary>
+    /// Event type when a platform administrator suspends another Nocturne server. The details
+    /// name the server.
+    /// </summary>
+    public const string PeerSuspended = "peer_suspended";
+
+    /// <summary>
+    /// Event type when a platform administrator has another Nocturne server's identity document
+    /// read again. The details name the server; the error is why nothing was applied, or how the
+    /// server stood afterwards when that is not in good standing.
+    /// </summary>
+    public const string PeerRefreshed = "peer_refreshed";
+
+    /// <summary>
+    /// Event type when a platform administrator changes which other Nocturne servers this one deals
+    /// with. The details carry the setting before and after.
+    /// </summary>
+    public const string PeerPolicyChanged = "peer_policy_changed";
+
+    /// <summary>
+    /// Event type when a platform administrator lists or blocks another server's address. The
+    /// details name the address and what was said of it.
+    /// </summary>
+    public const string PeerAddressRuleSet = "peer_address_rule_set";
+
+    /// <summary>Event type when a platform administrator removes what was said of another server's address.</summary>
+    public const string PeerAddressRuleRemoved = "peer_address_rule_removed";
+
+    /// <summary>Event type when a platform administrator blocks a server's signing key. The details carry the key's id.</summary>
+    public const string PeerKeyBlocked = "peer_key_blocked";
+
+    /// <summary>Event type when a platform administrator lifts the block on a signing key.</summary>
+    public const string PeerKeyUnblocked = "peer_key_unblocked";
+
+    /// <summary>
+    /// The event types the member history reads. The two partial indexes that serve it are filtered on this
+    /// list, so the read must send it as constants for the planner to use them. Adding a type changes both
+    /// filters: its migration drops and rebuilds both through <c>ConcurrentIndexBuilder.Drop</c> and
+    /// <c>ConcurrentIndexBuilder.Build</c>, never the generated plain <c>CreateIndex</c>.
+    /// </summary>
+    public static readonly IReadOnlyList<string> MemberChanges =
+    [
+        RoleAssigned,
+        RoleRemoved,
+        HistoryLimitChanged,
+        AccessEndChanged,
+        RolePermissionsChanged,
+        MemberJoined,
+        MemberRemoved,
+        TeamAccessGiven,
+        TeamAccessStopped,
+        TeamAccessChanged,
+        TeamStaffApproved,
+        TeamStaffDeclined,
+        TeamStaffRuleChanged,
+        TeamStaffBlocked,
+        TeamStaffUnblocked,
+        TeamGroupPersonAdded,
+        TeamGroupPersonRemoved,
+        TeamGroupStaffAdded,
+        TeamGroupStaffRemoved,
+        TeamGroupDeleted,
+        TeamStaffReachChanged,
+    ];
 }

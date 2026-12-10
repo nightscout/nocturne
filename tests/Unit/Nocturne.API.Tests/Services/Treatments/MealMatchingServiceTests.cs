@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Nocturne.Tests.Shared.Infrastructure;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -14,15 +15,15 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Notifications;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Repositories;
-using Nocturne.Infrastructure.Data.Abstractions;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Repositories;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Treatments;
@@ -88,23 +89,15 @@ public class MealMatchingServiceTests
     }
 
     /// <summary>
-    /// The same service over a settings store that can no longer be read, which is what a failed
-    /// read looks like when it is produced rather than stubbed.
+    /// The same service over the real settings service whose repository fails on read.
     /// </summary>
-    private async Task<MealMatchingService> NewServiceOverABrokenSettingsStoreAsync()
+    private MealMatchingService NewServiceOverABrokenSettingsStore()
     {
-        var options = new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .Options;
-        var context = new NocturneDbContext(options)
-        {
-            TenantId = Guid.Parse("77777777-7777-7777-7777-777777777777"),
-        };
-        var settings = new MyFitnessPalMatchingSettingsService(
-            new SettingsRepository(context.AsFactory()),
-            TimeProvider.System,
-            NullLogger<MyFitnessPalMatchingSettingsService>.Instance);
-        await context.DisposeAsync();
+        var repository = new Mock<IMyFitnessPalMatchingSettingsRepository>();
+        repository
+            .Setup(r => r.GetAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(Mock.Of<DbException>());
+        var settings = new MyFitnessPalMatchingSettingsService(repository.Object);
 
         return new MealMatchingService(
             _foodEntryRepository.Object,
@@ -128,22 +121,18 @@ public class MealMatchingServiceTests
     };
 
     /// <summary>
-    /// The production read path, not a stubbed null: a store that cannot be read leaves matching
-    /// with no tenant answer at all, and the defaults it would otherwise fall back to have
-    /// notifications on and a 30-minute window.
+    /// Through the real settings service over a repository whose read fails: a store that cannot
+    /// be read leaves matching with no tenant answer at all, and the defaults it would otherwise
+    /// fall back to have notifications on and a 30-minute window.
     /// </summary>
     [Fact]
-    public async Task MatchingOverAnUnreadableSettingsStore_neitherNotifiesNorSuggests()
+    public async Task ProcessNewFoodEntriesAsync_overAnUnreadableSettingsStore_raisesNothing()
     {
         var id = Guid.NewGuid();
         _foodEntryRepository
             .Setup(r => r.GetByIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([Entry(id)]);
-        _foodEntryRepository
-            .Setup(r => r.GetPendingInTimeRangeAsync(
-                It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Entry(id)]);
-        var service = await NewServiceOverABrokenSettingsStoreAsync();
+        var service = NewServiceOverABrokenSettingsStore();
 
         await service.ProcessNewFoodEntriesAsync(UserId, [id]);
 
@@ -155,11 +144,6 @@ public class MealMatchingServiceTests
                 It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()),
             Times.Never);
-
-        await service
-            .Invoking(s => s.GetSuggestionsAsync(ConsumedAt.AddHours(-1), ConsumedAt.AddHours(1)))
-            .Should()
-            .ThrowAsync<SettingsUnavailableException>();
     }
 
     /// <summary>
@@ -172,7 +156,7 @@ public class MealMatchingServiceTests
     {
         _settingsService
             .Setup(s => s.GetSettingsAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync((MyFitnessPalMatchingSettings?)null);
+            .ThrowsAsync(Mock.Of<DbException>());
         var id = Guid.NewGuid();
         _foodEntryRepository
             .Setup(r => r.GetByIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
@@ -190,27 +174,17 @@ public class MealMatchingServiceTests
             Times.Never);
     }
 
-    /// <summary>
-    /// <see cref="MealMatchingService.GetSuggestionsAsync"/> scores against the tenant's own match
-    /// window and tolerances, and every suggestion it returns is one the reader can accept into
-    /// <c>treatment_foods</c>. Scoring on defaults would offer matches to accept that the tenant's
-    /// settings rule out, so the failure is reported rather than answered.
-    /// </summary>
     [Fact]
-    public async Task GetSuggestionsAsync_reportsTheFailedSettingsReadRatherThanScoringOnDefaults()
+    public async Task ProcessNewFoodEntriesAsync_doesNotSwallowADefectInTheSettingsRead()
     {
         _settingsService
             .Setup(s => s.GetSettingsAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync((MyFitnessPalMatchingSettings?)null);
-        _foodEntryRepository
-            .Setup(r => r.GetPendingInTimeRangeAsync(
-                It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Entry(Guid.NewGuid())]);
+            .ThrowsAsync(new InvalidOperationException("defect"));
 
         await NewService()
-            .Invoking(s => s.GetSuggestionsAsync(ConsumedAt.AddHours(-1), ConsumedAt.AddHours(1)))
+            .Invoking(s => s.ProcessNewFoodEntriesAsync(UserId, [Guid.NewGuid()]))
             .Should()
-            .ThrowAsync<SettingsUnavailableException>();
+            .ThrowAsync<InvalidOperationException>();
     }
 
     [Fact]
@@ -221,16 +195,7 @@ public class MealMatchingServiceTests
             .Setup(r => r.GetByIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ids.Select(Entry).ToList());
 
-        // Before this was guarded, one failed notification abandoned the rest of the batch, so
-        // matching silently stopped partway through.
-        _notificationService
-            .Setup(n => n.CreateNotificationAsync(
-                UserId, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
-                It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<string?>(), ids[0].ToString(), It.IsAny<List<NotificationActionDto>?>(),
-                It.IsAny<ResolutionConditions?>(), It.IsAny<Dictionary<string, object>?>(),
-                It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("notification write failed"));
+        FailNotificationFor(ids[0], Mock.Of<DbException>());
 
         await NewService().ProcessNewFoodEntriesAsync(UserId, ids);
 
@@ -247,6 +212,35 @@ public class MealMatchingServiceTests
         }
     }
 
+    private void FailNotificationFor(Guid entryId, Exception failure) =>
+        _notificationService
+            .Setup(n => n.CreateNotificationAsync(
+                UserId, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
+                It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<string?>(), entryId.ToString(), It.IsAny<List<NotificationActionDto>?>(),
+                It.IsAny<ResolutionConditions?>(), It.IsAny<Dictionary<string, object>?>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(failure);
+
+    [Theory]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(NullReferenceException))]
+    [InlineData(typeof(OperationCanceledException))]
+    public async Task ProcessNewFoodEntriesAsync_ADefectOrACancellationOnOneEntry_ReachesTheCaller(Type failure)
+    {
+        var id = Guid.NewGuid();
+        _foodEntryRepository
+            .Setup(r => r.GetByIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Entry(id)]);
+        FailNotificationFor(id, (Exception)Activator.CreateInstance(failure)!);
+
+        await NewService()
+            .Invoking(s => s.ProcessNewFoodEntriesAsync(UserId, [id]))
+            .Should()
+            .ThrowAsync<Exception>()
+            .Where(e => e.GetType() == failure);
+    }
+
     [Fact]
     public async Task ProcessNewFoodEntriesAsync_DoesNotStackASecondSuggestionOnTheSameEntry()
     {
@@ -258,7 +252,7 @@ public class MealMatchingServiceTests
         _notificationRepository
             .Setup(r => r.FindBySourceAsync(
                 UserId, "meal_matching.suggested_match", id.ToString(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new InAppNotificationEntity { SourceId = id.ToString() });
+            .ReturnsAsync(new InAppNotification { SourceId = id.ToString() });
 
         await NewService().ProcessNewFoodEntriesAsync(UserId, [id]);
 
@@ -393,7 +387,7 @@ public class MealMatchingServiceTests
             .ReturnsAsync([Entry(Guid.NewGuid())]);
 
         var suggestions = await NewService().GetSuggestionsAsync(
-            ConsumedAt.AddHours(-1), ConsumedAt.AddHours(1));
+            new MyFitnessPalMatchingSettings(), ConsumedAt.AddHours(-1), ConsumedAt.AddHours(1));
 
         suggestions.Should().ContainSingle()
             .Which.CarbIntakeId.Should().Be(carbIntakeId);
@@ -412,7 +406,7 @@ public class MealMatchingServiceTests
                 It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([Entry(Guid.NewGuid())]);
 
-        await NewService().GetSuggestionsAsync(ConsumedAt.AddMonths(-6), ConsumedAt);
+        await NewService().GetSuggestionsAsync(new MyFitnessPalMatchingSettings(), ConsumedAt.AddMonths(-6), ConsumedAt);
 
         _carbIntakeRepository.Verify(
             s => s.GetAsync(
@@ -445,7 +439,7 @@ public class MealMatchingServiceTests
         var offset = TimeSpan.FromHours(10);
         var from = new DateTimeOffset(2026, 9, 8, 0, 0, 0, offset);
 
-        await NewService().GetSuggestionsAsync(from, from.AddDays(1));
+        await NewService().GetSuggestionsAsync(new MyFitnessPalMatchingSettings(), from, from.AddDays(1));
 
         captured.Should().OnlyContain(instant => instant.Offset == TimeSpan.Zero);
         captured[0].Should().Be(from);

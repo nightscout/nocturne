@@ -90,6 +90,10 @@ public class AlertRuleChannelEntity : ITenantScoped
     [Column("recipient_subject_id")]
     public Guid? RecipientSubjectId { get; set; }
 
+    /// <summary><see cref="AlertRuleChannelSnapshot.FromLevel"/>.</summary>
+    [Column("from_level")]
+    public int FromLevel { get; set; }
+
     // Navigation
 
     /// <summary>Navigation back to the owning rule.</summary>

@@ -10,6 +10,9 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
 {
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<TidepoolConnectorConfiguration>();
 
+    /// <summary>The bolus subtype Tidepool gives a bolus an AID system delivered (Loop, Omnipod 5, Control-IQ).</summary>
+    private const string AutomatedSubType = "automated";
+
     private readonly string _connectorSource = connectorSource ?? throw new ArgumentNullException(nameof(connectorSource));
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
@@ -137,7 +140,7 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
             Device = _connectorSource,
             Insulin = totalInsulin,
             BolusType = bolusType,
-            Automatic = false,
+            Automatic = string.Equals(bolus.SubType, AutomatedSubType, StringComparison.OrdinalIgnoreCase),
             Duration = durationMinutes,
         };
     }

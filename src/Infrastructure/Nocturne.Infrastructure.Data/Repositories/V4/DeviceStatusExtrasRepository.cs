@@ -67,6 +67,24 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<Core.Models.StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default)
+    {
+        Guid low, high;
+        if (Guid.TryParse(id, out var guid))
+            (low, high) = (guid, guid);
+        else if (!Core.Models.MongoObjectId.TryGetGuidPrefixRange(id, out low, out high))
+            return [];
+
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        var table = ctx.Model.FindEntityType(typeof(Entities.V4.DeviceStatusExtrasEntity))!.GetTableName()!;
+        return await ctx.DeviceStatusExtras.IncludingDeleted().AsNoTracking()
+            .Where(e => e.DeletedAt != null && e.Id >= low && e.Id <= high)
+            .Select(e => new Core.Models.StoredTombstone(
+                table, e.Id, e.CorrelationId, EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty)))
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
     public async Task<DeviceStatusExtras?> GetByGuidRangeAsync(Guid low, Guid high, CancellationToken ct = default)
     {
         await using var ctx = await _contextFactory.CreateAsync(ct);
@@ -108,10 +126,14 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
         await using var ctx = await _contextFactory.CreateAsync(ct);
         return await ctx.AuditedSoftDeleteAsync(
             ctx.DeviceStatusExtras.Where(e => e.CorrelationId == correlationId), _auditContext,
-            $"correlation_id={correlationId}", ct);
+            $"correlation_id={correlationId}", ct: ct);
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Reads with the history clamp lifted, as <see cref="BlockingCorrelationIdsAsync"/> does: a stored row
+    /// the clamp hides holds its re-send off as a shown one does.
+    /// </remarks>
     public async Task<IReadOnlyList<DeviceStatusExtras?>> FindStoredAsync(
         IReadOnlyList<DeviceStatusExtras> candidates, CancellationToken ct = default)
     {
@@ -120,9 +142,11 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
 
         var timestamps = candidates.Select(c => c.Timestamp).Distinct().ToList();
         await using var ctx = await _contextFactory.CreateAsync(ct);
-        var stored = (await ctx.DeviceStatusExtras.AsNoTracking()
-                .Where(e => timestamps.Contains(e.Timestamp))
-                .ToListAsync(ct))
+        var stored = (await ctx.WriteWithHistoryClampLiftedAsync(
+                token => ctx.DeviceStatusExtras.AsNoTracking()
+                    .Where(e => timestamps.Contains(e.Timestamp))
+                    .ToListAsync(token),
+                ct))
             .ToLookup(e => e.Timestamp);
 
         return [.. candidates.Select(candidate =>

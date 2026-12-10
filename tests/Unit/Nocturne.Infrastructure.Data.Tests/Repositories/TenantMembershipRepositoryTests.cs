@@ -303,8 +303,24 @@ public class TenantMembershipRepositoryTests : IDisposable
 
         (await Members().ReadSubjectMembershipAsync(subject, _otherTenant, Now, CancellationToken.None))!.Membership.Should().BeNull();
         (await Members().ReadSubjectMembershipAsync(outsider, _tenant, Now, CancellationToken.None)).Should().BeEquivalentTo(
-            new SubjectMembershipRead(false, true, null));
+            new SubjectMembershipRead(false, true, Nocturne.Core.Models.Authorization.SubjectKind.Local, null));
         (await Members().ReadSubjectMembershipAsync(Guid.CreateVersion7(), _tenant, Now, CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TheRequestReadAnswersPlatformAdminOnlyForAnActiveSubject()
+    {
+        var active = await SubjectAsync("Active");
+        var deactivated = await SubjectAsync("Deactivated");
+        var member = await JoinAsync(deactivated, _caretakerRole);
+        await Subjects().GrantPlatformAdminAsync([active, deactivated], CancellationToken.None);
+        await Subjects().UpdateAsync(deactivated, new SubjectEdit(IsActive: false), CancellationToken.None);
+
+        (await Members().ReadSubjectMembershipAsync(active, _tenant, Now, CancellationToken.None))!.IsPlatformAdmin.Should().BeTrue();
+        var read = await Members().ReadSubjectMembershipAsync(deactivated, _tenant, Now, CancellationToken.None);
+        read!.IsPlatformAdmin.Should().BeFalse();
+        read.IsActive.Should().BeFalse();
+        read.Membership!.Id.Should().Be(member.Id, "the read reports the membership; the request refuses an inactive subject's");
     }
 
     [Fact]

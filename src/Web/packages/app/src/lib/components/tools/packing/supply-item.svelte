@@ -2,6 +2,7 @@
   import { Input } from "#lib/components/ui/input/index.js";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
+  import { plural } from "#lib/utils/plural.js";
   import type { SupplyItemConfig } from "./packing-config";
 
   interface Props {
@@ -116,7 +117,10 @@
         </div>
         {#if hintInterval != null}
           <p class="text-xs text-muted-foreground">
-            Your average change interval is {hintInterval} days
+            {plural(hintInterval, [
+              "Your average change interval is # day",
+              "Your average change interval is # days",
+            ])}
           </p>
         {/if}
 

@@ -68,6 +68,30 @@ internal static class LoopAnalysisDatasetRun
     public static T Serve<T>(LoopAnalysisRequest resolved, T response, ReportDatasetRequest request) where T : LoopAnalysisResponse =>
         Serve(resolved, response, request.GrantedScopes);
 
+    /// <summary>
+    /// The only way a report panel calls the Loop Analysis service. The service is called when the request
+    /// resolved a filter and <paramref name="when"/> holds, and the masks it loads (the state span categories
+    /// of <see cref="LoopAnalysisService.MaskCategories"/>, the marked exercise adjustments and the APS and pump
+    /// snapshots) are recorded in the read log then, whether or not the caller's scopes later withhold a series.
+    /// Otherwise the result is <paramref name="empty"/> and nothing is recorded. The response is not yet served.
+    /// </summary>
+    public static async Task<T> CallServiceAsync<T>(
+        ReportDatasetRequest request,
+        LoopAnalysisRequest resolved,
+        Func<LoopAnalysisFilter, TimeZoneInfo, Task<T>> call,
+        Func<T> empty,
+        bool when = true)
+    {
+        if (!when || resolved.Filter is not { } filter || resolved.Zone is not { } zone)
+            return empty();
+        var report = await call(filter, zone);
+        foreach (var category in LoopAnalysisService.MaskCategories)
+            request.ReadLog.Record(ReportReadCategory.Of(category), 0);
+        request.ReadLog.Record(ReportReadCategory.ExerciseMarks, 0);
+        request.ReadLog.Record(ReportReadCategory.DeviceStatus, 0);
+        return report;
+    }
+
     public static T Serve<T>(LoopAnalysisRequest resolved, T response, IReadOnlySet<string> grantedScopes) where T : LoopAnalysisResponse =>
         LoopAnalysisReadScopeGuard.Redact(resolved.Fill(response), grantedScopes);
 
@@ -118,10 +142,8 @@ internal static class LoopAnalysisDatasetRun
         return !response.NarrowerThanHistoryWindow || response.PrimaryRange is not { } range
             ? "This token reads only the last 24 hours, so the analysis covers that window and has no comparison."
             : "This token reads only the last 24 hours, so the analysis covers only the part of the range in that window, "
-                + $"{ReportFacts.Window(Utc(range.From), Utc(range.To), clock)}, and has no comparison.";
+                + $"{ReportFacts.Window(ReportTime.Utc(range.From), ReportTime.Utc(range.To), clock)}, and has no comparison.";
     }
-
-    private static DateTimeOffset Utc(DateTime at) => new(DateTime.SpecifyKind(at, DateTimeKind.Utc));
 
     /// <summary>The scope that withholds a series from a caller; the first one when several do.</summary>
     public static string ScopeOf(LoopAnalysisSeries series) => series switch

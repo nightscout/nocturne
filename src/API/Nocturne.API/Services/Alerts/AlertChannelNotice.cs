@@ -1,14 +1,11 @@
 using System.Collections.Concurrent;
 using System.Globalization;
-using System.Text.Json;
-using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
-using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Alerts;
 
@@ -33,7 +30,7 @@ namespace Nocturne.API.Services.Alerts;
 /// </para>
 /// <para>
 /// Deleting an account removes the notices that name the person
-/// (<see cref="NotificationSubjectNaming.AlertChannelNotSending"/>) but keeps their channels, which then
+/// (<see cref="InAppNotificationType.AlertChannelNotSending"/>) but keeps their channels, which then
 /// do not send. A notice raised for such a channel still tells the owner, but names no member or
 /// adder whose subject is gone, and leaves out the channel's label, which can name them too. A channel
 /// that goes to a member it cannot name keeps no label either: a direct message saved before its
@@ -42,8 +39,8 @@ namespace Nocturne.API.Services.Alerts;
 /// </remarks>
 public interface IAlertChannelNotice
 {
-    /// <summary>Reconciles the owners' notifications with the channels of <paramref name="enabled"/>, every enabled rule of the tenant, at <paramref name="now"/>.</summary>
-    Task CheckAsync(IReadOnlyList<AlertRuleSnapshot> enabled, DateTime now, CancellationToken ct);
+    /// <summary>Reconciles the owners' notifications with the channels of <paramref name="enabled"/>, every enabled rule of the tenant, as <paramref name="read"/> judged them.</summary>
+    Task CheckAsync(IReadOnlyList<AlertRuleSnapshot> enabled, RuleChannelStates read, CancellationToken ct);
 }
 
 /// <summary>Per tenant, the channels <see cref="AlertChannelNotice"/> last found not sending.</summary>
@@ -64,10 +61,7 @@ public sealed class AlertChannelNoticeLog(TimeProvider timeProvider)
 }
 
 internal sealed class AlertChannelNotice(
-    IAlertRuleRepository rules,
-    ITenantMembershipRepository members,
     ISubjectRepository subjects,
-    INocturneDbContextFactory contexts,
     ITenantOwnerResolver ownerResolver,
     IInAppNotificationService notifications,
     ITenantAccessor tenantAccessor,
@@ -77,16 +71,12 @@ internal sealed class AlertChannelNotice(
 {
     internal const string NotificationSource = "alert-channel";
 
-    public async Task CheckAsync(IReadOnlyList<AlertRuleSnapshot> enabled, DateTime now, CancellationToken ct)
+    public async Task CheckAsync(IReadOnlyList<AlertRuleSnapshot> enabled, RuleChannelStates read, CancellationToken ct)
     {
         var tenantId = tenantAccessor.TenantId;
         if (tenantId == Guid.Empty) return;
 
-        var channels = enabled.Count == 0
-            ? new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>()
-            : await rules.GetChannelsAsync(enabled.Select(r => r.Id).ToList(), ct);
-        var states = await AlertChannelStates.LoadAsync(
-            channels.Values.SelectMany(c => c), tenantId, now, members, contexts, ct);
+        var (channels, states) = read;
         var names = enabled.ToDictionary(r => r.Id, r => r.Name);
         var notSending = channels.Values
             .SelectMany(c => c)
@@ -102,18 +92,19 @@ internal sealed class AlertChannelNotice(
         foreach (var owner in await ownerResolver.GetOwnerSubjectIdsAsync(tenantId, ct))
         {
             var standing = (await notifications.GetActiveNotificationsAsync(owner, ct))
-                .Where(n => n.Type == NotificationSubjectNaming.AlertChannelNotSending && n.SourceId is not null)
+                .Where(n => n.Type == InAppNotificationType.AlertChannelNotSending.ToWireString() && n.SourceId is not null)
                 .Select(n => n.SourceId!)
                 .ToHashSet(StringComparer.Ordinal);
 
             foreach (var (sourceId, (channel, verdict)) in notSending.Where(c => !standing.Contains(c.Key)))
             {
                 existing ??= await ExistingSubjectsAsync(notSending.Values, ct);
+                var (title, subtitle) = Labels(verdict.State);
                 if (await notifications.CreateNotificationUnlessActiveAsync(
-                        owner, NotificationSubjectNaming.AlertChannelNotSending, TitleKey(verdict.State), sourceId,
+                        owner, InAppNotificationType.AlertChannelNotSending.ToWireString(), title.ToWireString(), sourceId,
                         category: NotificationCategory.Alert,
                         source: NotificationSource,
-                        subtitle: TitleKey(verdict.State) + "_subtitle",
+                        subtitle: subtitle.ToWireString(),
                         metadata: Metadata(channel, verdict, names.GetValueOrDefault(channel.AlertRuleId), existing),
                         cancellationToken: ct))
                     logger.LogWarning(
@@ -123,14 +114,16 @@ internal sealed class AlertChannelNotice(
 
             foreach (var sourceId in standing.Where(s => !notSending.ContainsKey(s)))
                 await notifications.ArchiveBySourceAsync(
-                    owner, NotificationSubjectNaming.AlertChannelNotSending, sourceId, NotificationArchiveReason.ConditionMet, ct);
+                    owner, InAppNotificationType.AlertChannelNotSending.ToWireString(), sourceId, NotificationArchiveReason.ConditionMet, ct);
         }
 
         log.Record(tenantId, keys);
     }
 
-    private static string TitleKey(AlertChannelState state) =>
-        state == AlertChannelState.Stopped ? "alert_channel_stopped" : "alert_channel_no_recipient";
+    private static (NotificationLabel Title, NotificationLabel Subtitle) Labels(AlertChannelState state) =>
+        state == AlertChannelState.Stopped
+            ? (NotificationLabel.AlertChannelStopped, NotificationLabel.AlertChannelStoppedSubtitle)
+            : (NotificationLabel.AlertChannelNoRecipient, NotificationLabel.AlertChannelNoRecipientSubtitle);
 
     /// <summary>Which of the members and adders the <paramref name="notSending"/> channels name still have a subject.</summary>
     private async Task<IReadOnlySet<Guid>> ExistingSubjectsAsync(
@@ -160,8 +153,8 @@ internal sealed class AlertChannelNotice(
         {
             ["alertRuleId"] = channel.AlertRuleId.ToString(),
             ["channelId"] = channel.Id.ToString(),
-            ["channelType"] = JsonSerializer.Serialize(channel.ChannelType).Trim('"'),
-            ["state"] = JsonSerializer.Serialize(verdict.State).Trim('"'),
+            ["channelType"] = EnumWireNames<ChannelType>.Of(channel.ChannelType),
+            ["state"] = EnumWireNames<AlertChannelState>.Of(verdict.State),
         };
         if (ruleName is not null)
             metadata["alertRuleName"] = ruleName;

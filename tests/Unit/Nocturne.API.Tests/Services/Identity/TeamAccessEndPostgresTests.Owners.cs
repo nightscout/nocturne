@@ -47,7 +47,7 @@ public partial class TeamAccessEndPostgresTests
         Options.Create(new OperatorConfiguration()),
         Mock.Of<IHttpClientFactory>(),
         Mock.Of<ITenantRoleService>(),
-        new GrantRevocationService(NewSessions()),
+        new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())),
         new FakeTimeProvider(new DateTimeOffset(Now)),
         Mock.Of<ILogger<TenantService>>(),
         AccountLinkRoutes.Off, InertTeamStaff.Announcer());
@@ -63,7 +63,7 @@ public partial class TeamAccessEndPostgresTests
         new FakeTimeProvider(new DateTimeOffset(Now)),
         NullLogger<MemberInviteService>.Instance,
         AccountLinkRoutes.Off,
-        new GrantRevocationService(NewSessions()), InertTeamStaff.Announcer());
+        new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), InertTeamStaff.Announcer());
 
     private MembershipRequestService Requests(Site site, Guid actor) => new(
         new TenantRepository(Contexts(site.Tenant, actor)),
@@ -78,7 +78,7 @@ public partial class TeamAccessEndPostgresTests
         new FakeTimeProvider(new DateTimeOffset(Now)),
         NullLogger<MembershipRequestService>.Instance,
         AccountLinkRoutes.Off,
-        new GrantRevocationService(NewSessions()), InertTeamStaff.Announcer());
+        new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), InertTeamStaff.Announcer());
 
     private async Task<Guid> OwnerRoleAsync(Site site) =>
         (await Members(site.Tenant).FindRoleIdBySlugAsync(site.Tenant, RoleSeeds.Owner, Ct))!.Value;
@@ -98,8 +98,7 @@ public partial class TeamAccessEndPostgresTests
     private async Task LapseDirectReasonAsync(Site site, Guid subject)
     {
         var lapsed = Now.AddDays(-1);
-        await NpgsqlTestCommands.ExecuteAsync(database.MigratorConnectionString, $"""
-            SELECT set_config('app.current_tenant_id', '{site.Tenant}', false);
+        await NpgsqlTestCommands.ExecuteAsTenantAsync(database.MigratorConnectionString, site.Tenant, $"""
             UPDATE tenant_member_reasons SET access_ends_at = '{lapsed:O}'
              WHERE kind = 'direct' AND tenant_member_id = (SELECT id FROM tenant_members WHERE tenant_id = '{site.Tenant}' AND subject_id = '{subject}');
             UPDATE tenant_members SET access_ends_at = '{lapsed:O}' WHERE tenant_id = '{site.Tenant}' AND subject_id = '{subject}';
@@ -269,8 +268,7 @@ public partial class TeamAccessEndPostgresTests
         await HoldsOnlyTheDirectReasonAsync(site, site.Owner);
         var member = await MemberIdAsync(site, site.Owner);
         var reason = Guid.CreateVersion7();
-        await NpgsqlTestCommands.ExecuteAsync(database.MigratorConnectionString, $"""
-            SELECT set_config('app.current_tenant_id', '{site.Tenant}', false);
+        await NpgsqlTestCommands.ExecuteAsTenantAsync(database.MigratorConnectionString, site.Tenant, $"""
             INSERT INTO tenant_member_reasons (id, tenant_member_id, kind, source_id, limit_to_24_hours, access_ends_at)
             VALUES ('{reason}', '{member}', 'team', '{access}', false, NULL);
             INSERT INTO tenant_member_reason_roles (id, tenant_member_reason_id, tenant_role_id)
@@ -291,8 +289,7 @@ public partial class TeamAccessEndPostgresTests
     public async Task An_owner_whose_row_has_no_reason_yet_is_read_as_an_owner_from_the_row()
     {
         var (site, team, _, _) = await SiteAndTeamAsync("owner-row-only");
-        await NpgsqlTestCommands.ExecuteAsync(database.MigratorConnectionString, $"""
-            SELECT set_config('app.current_tenant_id', '{site.Tenant}', false);
+        await NpgsqlTestCommands.ExecuteAsTenantAsync(database.MigratorConnectionString, site.Tenant, $"""
             DELETE FROM tenant_member_reasons
              WHERE tenant_member_id = (SELECT id FROM tenant_members WHERE tenant_id = '{site.Tenant}' AND subject_id = '{site.Owner}');
             """);

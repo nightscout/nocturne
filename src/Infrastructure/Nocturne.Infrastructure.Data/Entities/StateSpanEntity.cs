@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using Nocturne.Core.Constants;
 
 namespace Nocturne.Infrastructure.Data.Entities;
 
@@ -8,7 +9,7 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// Maps to Nocturne.Core.Models.StateSpan
 /// </summary>
 [Table("state_spans")]
-public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped, IDuplicateFlagged, IWriterStamped, IWriteBackTracked, IUpstreamFingerprinted
+public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped, ISystemTimestamped, IDuplicateFlagged, IWriterStamped, IWriteBackTracked, IUpstreamFingerprinted
 {
     /// <inheritdoc />
     [AuditIgnored]
@@ -48,7 +49,7 @@ public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped
     /// State within category (e.g., "Automatic", "Manual", "Connected")
     /// </summary>
     [Column("state")]
-    [MaxLength(100)]
+    [MaxLength(ColumnLengths.StateSpan.State)]
     [Required]
     public string State { get; set; } = string.Empty;
 
@@ -68,7 +69,7 @@ public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped
     /// Data source identifier (e.g., "glooko", "nightscout")
     /// </summary>
     [Column("source")]
-    [MaxLength(50)]
+    [MaxLength(ColumnLengths.StateSpan.Source)]
     public string? Source { get; set; }
 
     /// <inheritdoc />
@@ -87,7 +88,7 @@ public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped
     /// <c>StateSpan.OriginalId</c>.
     /// </summary>
     [Column("original_id")]
-    [MaxLength(255)]
+    [MaxLength(ColumnLengths.StateSpan.LegacyId)]
     public string? LegacyId { get; set; }
 
     /// <summary>
@@ -117,4 +118,18 @@ public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped
     [AuditIgnored]
     [Column("updated_at")]
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("sys_created_at")]
+    public DateTime SysCreatedAt { get; set; } = DateTime.UtcNow;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The v3 history cursor. <see cref="UpdatedAt"/> is the edit time a person sees and stays put when a
+    /// duplicate group's served copy changes.
+    /// </remarks>
+    [AuditIgnored]
+    [Column("sys_updated_at")]
+    public DateTime SysUpdatedAt { get; set; } = DateTime.UtcNow;
 }

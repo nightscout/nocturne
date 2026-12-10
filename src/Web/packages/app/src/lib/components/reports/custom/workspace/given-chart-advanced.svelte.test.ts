@@ -42,3 +42,76 @@ describe("a calculated line of a given chart", () => {
     await expect.element(add.getByText("Choose the signal to calculate from first.")).toBeVisible();
   });
 });
+
+describe("a goals layer of a given chart", () => {
+  function withGoals(
+    dataset: Record<string, unknown>,
+    bindings: Record<string, unknown> | null
+  ) {
+    const spec = structuredClone(specs["template glucose"]) as unknown as {
+      panels: { tracks: { layers: unknown[] }[] }[];
+    };
+    spec.panels[0].tracks[0].layers = [
+      {
+        id: "goals",
+        title: null,
+        dataset,
+        derived: null,
+        mark: "steps",
+        bindings,
+        range: null,
+      },
+    ];
+    const report = Report.fromSpec(
+      liveCatalogue,
+      spec,
+      undefined,
+      undefined,
+      false
+    )!;
+    const block = report.blocks[0];
+    if (block.kind !== "given")
+      throw new Error("A chart of its own layers opens as a given chart.");
+    return { report, block };
+  }
+
+  it("asks for a fact while it has none", async () => {
+    const { report, block } = withGoals({ name: "goals" }, null);
+    render(GivenChartAdvanced, { report, block });
+    await page.getByTestId("block-advanced").click();
+
+    await expect
+      .element(page.getByText("Choose a fact to show its goals."))
+      .toBeVisible();
+  });
+
+  it("asks for a fact while its fields to draw are an empty list", async () => {
+    const { report, block } = withGoals({ name: "goals" }, { y: [] });
+    render(GivenChartAdvanced, { report, block });
+    await page.getByTestId("block-advanced").click();
+
+    await expect
+      .element(page.getByText("Choose a fact to show its goals."))
+      .toBeVisible();
+  });
+
+  it("asks for nothing once it has a fact or a field of its own", async () => {
+    for (const [dataset, bindings] of [
+      [
+        { name: "goals", fact: { dataset: "glucose_statistics", field: "cv" } },
+        null,
+      ],
+      [{ name: "goals" }, { y: ["cv"] }],
+    ] as const) {
+      const { report, block } = withGoals(dataset, bindings);
+      const { unmount } = render(GivenChartAdvanced, { report, block });
+      await page.getByTestId("block-advanced").click();
+
+      await expect.element(page.getByTestId("given-advanced")).toBeVisible();
+      await expect
+        .element(page.getByText("Choose a fact to show its goals."))
+        .not.toBeInTheDocument();
+      unmount();
+    }
+  });
+});

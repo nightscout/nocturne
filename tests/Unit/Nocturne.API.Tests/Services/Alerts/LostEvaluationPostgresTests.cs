@@ -11,7 +11,7 @@ using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Services.Audit;
-using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Glucose;
@@ -46,22 +46,9 @@ public class LostEvaluationPostgresTests(LostEvaluationPostgresTests.Database da
     private static readonly TimeSpan PastGrace = AlertSweepJob.LostEvaluationGrace + TimeSpan.FromSeconds(1);
     private const string LostWarning = "No evaluation of the reading";
     private const string FirstRecord = "no evaluation was recorded for the tenant before";
-    private const string Low = """{"direction":"below","value":70}""";
+    private const string Low = """{"schema_version":2,"operator":"<","value":70}""";
 
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var database = await SharedPostgres.CreateMigratedDatabaseAsync("lost_evaluation");
-            AppConnectionString = database.AppConnectionString;
-            MigratorConnectionString = database.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("lost_evaluation");
 
     /// <summary>
     /// An engine that can fail the next evaluation, or hold every evaluation until released, as a
@@ -214,7 +201,7 @@ public class LostEvaluationPostgresTests(LostEvaluationPostgresTests.Database da
             var opened = new Mock<IExcursionOpenedHandler>();
             opened
                 .Setup(h => h.HandleOpenedAsync(
-                    It.IsAny<AlertRuleSnapshot>(), It.IsAny<Guid>(), It.IsAny<SensorContext>(), It.IsAny<Guid>(),
+                    It.IsAny<AlertRuleSnapshot>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<SensorContext>(), It.IsAny<Guid>(),
                     It.IsAny<bool>(), It.IsAny<IReadOnlyList<AlertMetPoint>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .Callback(() => Interlocked.Increment(ref tenant.Openings))
                 .Returns(Task.CompletedTask);
@@ -238,10 +225,7 @@ public class LostEvaluationPostgresTests(LostEvaluationPostgresTests.Database da
             services.AddSingleton(enricher.Object);
             services.AddSingleton(opened.Object);
             services.AddSingleton(Mock.Of<IExcursionResolutionHandler>());
-            services.AddSingleton(Mock.Of<IUnevaluableRuleNotice>());
-            services.AddSingleton(Mock.Of<IClockAnomalyNotice>());
-            services.AddSingleton(Mock.Of<IAlertChannelNotice>());
-            services.AddSingleton(NoHeldRules.Notice());
+            services.AddSweepServices();
             services.AddSingleton<AlertEngineErrors>();
             services.AddSingleton<ConditionVersionLog>();
             services.AddSingleton<NotTrueRecordingFloor>();
@@ -285,14 +269,7 @@ public class LostEvaluationPostgresTests(LostEvaluationPostgresTests.Database da
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
         {
             await conn.OpenAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                VALUES (@id, @slug, 'lost-evaluation', true, now(), now())
-                """;
-            cmd.Parameters.Add(new NpgsqlParameter("@id", tenant));
-            cmd.Parameters.Add(new NpgsqlParameter("@slug", $"lost-{tenant:N}"));
-            await cmd.ExecuteNonQueryAsync();
+            await conn.SeedTenantAsync(tenant, $"lost-{tenant:N}", "lost-evaluation");
         }
 
         var rule = Guid.CreateVersion7();
@@ -604,7 +581,7 @@ public class LostEvaluationPostgresTests(LostEvaluationPostgresTests.Database da
     public async Task A_trend_rate_corrected_at_the_same_timestamp_whose_evaluation_was_lost_is_evaluated_by_the_sweep()
     {
         var tenant = await SeedAsync(
-            condition: AlertConditionType.RateOfChange, conditionParams: """{"direction":"falling","rate":2}""");
+            condition: AlertConditionType.RateOfChange, conditionParams: """{"schema_version":2,"operator":"<=","value":-2}""");
         var reading = tenant.Store(mgdl: 100, trendRate: -0.5);
         var process = tenant.Process();
         await process.WriteEvaluationAsync();
@@ -758,9 +735,9 @@ public class LostEvaluationPostgresTests(LostEvaluationPostgresTests.Database da
     {
         await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
         await conn.OpenAsync();
+        await conn.PinTenantAsync(tenant.Id);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = $"""
-            SELECT set_config('app.current_tenant_id', '{tenant.Id}', false);
             UPDATE alert_rules SET {column} = @value WHERE id = '{tenant.RuleId}';
             """;
         cmd.Parameters.Add(new NpgsqlParameter("@value", value));

@@ -26,6 +26,29 @@ public class EntryProjectionTests
     }
 
     [Fact]
+    public void FromSensorGlucose_ServesQualityAndSensorStatus()
+    {
+        var sg = CreateSensorGlucose();
+        sg.Quality = SensorGlucoseQuality.Valid;
+        sg.SensorStatus = "G7:info14";
+
+        var entry = EntryProjection.FromSensorGlucose(sg);
+
+        entry.Quality.Should().Be("Valid");
+        entry.SensorStatus.Should().Be("G7:info14");
+    }
+
+    [Fact]
+    public void FromSensorGlucose_WithoutQuality_ServesNeither()
+    {
+        var entry = EntryProjection.FromSensorGlucose(CreateSensorGlucose());
+
+        entry.Quality.Should().BeNull();
+        entry.SensorStatus.Should().BeNull();
+        entry.AdditionalProperties.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
     public void FromSensorGlucose_UsesLegacyIdWhenPresent()
     {
         var sg = CreateSensorGlucose();

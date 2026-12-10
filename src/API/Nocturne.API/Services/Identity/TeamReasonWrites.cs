@@ -15,7 +15,8 @@ namespace Nocturne.API.Services.Identity;
 /// goes. A staff member joining or being edited, a site approving the team's access, and a role a team's
 /// access gives being edited, and an owner of a site changing what the team's access gives, approving or
 /// declining a staff member, setting who decides about the team's staff, or stopping one person through
-/// every team or removing the stop, bring the reasons of the staff they reach into line with the team's rows.
+/// every team or removing the stop, and a manager changing the team's groups or which people its staff reach,
+/// bring the reasons of the staff they reach into line with the team's rows.
 /// A member whose last reason goes loses the membership with what a direct removal takes
 /// (<see cref="MembershipRemoval.StageLossAsync"/>), what they made stopped at once; a member whose end
 /// moves earlier has what they made capped at it.
@@ -153,6 +154,58 @@ internal static class TeamReasonWrites
             (unit, token) => TeamRepository.LockStaffBlockAsync(unit, tenantId, callerSubjectId, subjectId, blocked, now, token),
             grantRevocation, now, ct);
 
+    /// <inheritdoc cref="TeamRepository.LockGroupPersonRemovalAsync"/>
+    public static Task<Written<TeamGroupChange>> RemoveGroupPersonAsync(
+        INocturneDbContextFactory contexts, GrantRevocationService grantRevocation, Guid teamId, Guid callerSubjectId,
+        Guid groupId, Guid tenantId, DateTime now, CancellationToken ct) =>
+        RunWithNoticesAsync(
+            "group person removed",
+            token => DbUnitOfWork.OpenPlatformAsync(contexts, token),
+            (unit, token) => TeamRepository.LockGroupPersonRemovalAsync(unit, teamId, callerSubjectId, groupId, tenantId, now, token),
+            grantRevocation, now, ct);
+
+    /// <inheritdoc cref="TeamRepository.LockGroupStaffRemovalAsync"/>
+    public static Task<Written<TeamGroupChange>> RemoveGroupStaffAsync(
+        INocturneDbContextFactory contexts, GrantRevocationService grantRevocation, Guid teamId, Guid callerSubjectId,
+        Guid groupId, Guid staffSubjectId, DateTime now, CancellationToken ct) =>
+        RunWithNoticesAsync(
+            "group staff removed",
+            token => DbUnitOfWork.OpenPlatformAsync(contexts, token),
+            (unit, token) => TeamRepository.LockGroupStaffRemovalAsync(unit, teamId, callerSubjectId, groupId, staffSubjectId, now, token),
+            grantRevocation, now, ct);
+
+    /// <inheritdoc cref="TeamRepository.LockGroupAdditionsAsync"/>
+    public static Task<Written<TeamGroupChange>> AddToGroupAsync(
+        INocturneDbContextFactory contexts, GrantRevocationService grantRevocation, Guid teamId, Guid callerSubjectId,
+        Guid groupId, IReadOnlyCollection<Guid> tenantIds, IReadOnlyCollection<Guid> staffSubjectIds, DateTime now,
+        CancellationToken ct) =>
+        RunWithNoticesAsync(
+            "group additions",
+            token => DbUnitOfWork.OpenPlatformAsync(contexts, token),
+            (unit, token) => TeamRepository.LockGroupAdditionsAsync(
+                unit, teamId, callerSubjectId, groupId, tenantIds, staffSubjectIds, now, token),
+            grantRevocation, now, ct);
+
+    /// <inheritdoc cref="TeamRepository.LockGroupDeletionAsync"/>
+    public static Task<Written<TeamGroupChange>> DeleteGroupAsync(
+        INocturneDbContextFactory contexts, GrantRevocationService grantRevocation, Guid teamId, Guid callerSubjectId,
+        Guid groupId, DateTime now, CancellationToken ct) =>
+        RunWithNoticesAsync(
+            "group deletion",
+            token => DbUnitOfWork.OpenPlatformAsync(contexts, token),
+            (unit, token) => TeamRepository.LockGroupDeletionAsync(unit, teamId, callerSubjectId, groupId, now, token),
+            grantRevocation, now, ct);
+
+    /// <inheritdoc cref="TeamRepository.LockStaffReachAsync"/>
+    public static Task<Written<TeamGroupChange>> SetStaffReachAsync(
+        INocturneDbContextFactory contexts, GrantRevocationService grantRevocation, Guid teamId, Guid callerSubjectId,
+        string staffReach, DateTime now, CancellationToken ct) =>
+        RunWithNoticesAsync(
+            "staff reach change",
+            token => DbUnitOfWork.OpenPlatformAsync(contexts, token),
+            (unit, token) => TeamRepository.LockStaffReachAsync(unit, teamId, callerSubjectId, staffReach, now, token),
+            grantRevocation, now, ct);
+
     /// <inheritdoc cref="TenantMembershipRepository.LockRoleEditAsync"/>
     public static Task<TenantRoleUpdate> EditRoleAsync(
         INocturneDbContextFactory contexts, GrantRevocationService grantRevocation, Guid tenantId, Guid roleId,
@@ -195,7 +248,9 @@ internal static class TeamReasonWrites
                 foreach (var subjectId in changes.EndingAt(site))
                     stops.Add((subjectId, await MadeByStop.StageAsync(unit, site, subjectId, now, token)));
 
-                List<OAuthGrantRecord> lostHere = [.. await changes.StageReasonsAtAsync(site, now, token)];
+                var capped = await changes.StageReasonsAtAsync(site, now, token);
+                grantRevocation.StageRouteEviction(capped.RouteHashes);
+                List<OAuthGrantRecord> lostHere = [.. capped.Grants];
                 foreach (var (subjectId, made) in stops)
                     lostHere.AddRange(await MembershipRemoval.StageLossAsync(unit, made, grantRevocation, site, subjectId, capAt: now, token));
 

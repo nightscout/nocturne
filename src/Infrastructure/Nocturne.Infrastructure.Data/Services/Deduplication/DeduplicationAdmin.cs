@@ -110,6 +110,13 @@ public sealed class DeduplicationAdmin(
     }
 
     /// <inheritdoc />
+    public async Task<DeduplicationJobStatus?> GetCurrentRunStatusAsync(CancellationToken cancellationToken = default)
+    {
+        await using var db = await contexts.CreateAsync(cancellationToken);
+        return Read(await RunJsonAsync(db, cancellationToken))?.Status;
+    }
+
+    /// <inheritdoc />
     public async Task<bool> CancelRunAsync(Guid runId, CancellationToken cancellationToken = default)
     {
         await using var db = await contexts.CreateAsync(cancellationToken);
@@ -230,6 +237,7 @@ public sealed class DeduplicationAdmin(
                 run.Status.JobId, totals.Processed, totals.Groups, totals.Linked, totals.Duplicates);
             return null;
         }
+        // A fault once the job is stopping is not recorded, so the shutdown does not mark the run failed.
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             logger.LogError(ex, "Deduplication run {RunId} failed", run.Status.JobId);

@@ -9,6 +9,7 @@ using Nocturne.Core.Models.Projections;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities.V4;
 namespace Nocturne.API.Services.Entries;
 
 /// <summary>
@@ -22,7 +23,7 @@ internal class EntryReadService : IEntryStore
     private readonly ISensorGlucoseRepository _sgRepo;
     private readonly IMeterGlucoseRepository _mgRepo;
     private readonly ICalibrationRepository _calRepo;
-    private readonly IDemoModeService _demoMode;
+    private readonly DemoReadScope _demoData;
     private readonly ILogger<EntryReadService> _logger;
 
     /// <summary>
@@ -32,13 +33,13 @@ internal class EntryReadService : IEntryStore
         ISensorGlucoseRepository sgRepo,
         IMeterGlucoseRepository mgRepo,
         ICalibrationRepository calRepo,
-        IDemoModeService demoMode,
+        DemoReadScope demoData,
         ILogger<EntryReadService> logger)
     {
         _sgRepo = sgRepo;
         _mgRepo = mgRepo;
         _calRepo = calRepo;
-        _demoMode = demoMode;
+        _demoData = demoData;
         _logger = logger;
     }
 
@@ -77,12 +78,14 @@ internal class EntryReadService : IEntryStore
         var descending = !query.ReverseResults;
         var sort = query.SortField;
         var (source, excludeDemo) = ResolveDemoFilter();
-        var find = FindQuery.Parse(query.Find);
+        var parsed = FindQuery.Parse(query.Find);
+        var find = query.IncludesDeletedWhenNamed ? parsed : parsed.OnlyValid();
 
         if (ModifiedSearch.CursorFor(find, sort, descending) is { } after)
             return await QueryModifiedAfterAsync(query, after, descending, ct);
 
-        var (from, to) = ResolveTimeRange(query, find);
+        if (ResolveTimeRange(query, find) is not var (from, to))
+            return [];
 
         // A find[type]=x equality routes like an explicit type so the fetch stays single-repo
         var type = !string.IsNullOrEmpty(query.Type) ? query.Type : find.GetEqualityValue("type");
@@ -90,7 +93,7 @@ internal class EntryReadService : IEntryStore
         if (find.HasFieldFiltersExcept("type"))
             return await QueryFilteredAsync(find, type, from, to, source, excludeDemo, query.Count, query.Skip, descending, sort, ct);
 
-        return await QueryByTypeAsync(type, from, to, source, excludeDemo, query.Count, query.Skip, descending, sort, ct);
+        return await QueryByTypeAsync(type, from, to, source, excludeDemo, query.Count, query.Skip, descending, sort, includeDeleted: false, ct);
     }
 
     /// <summary>
@@ -125,16 +128,21 @@ internal class EntryReadService : IEntryStore
             .ToList();
     }
 
+    /// <summary>
+    /// The entries of one window, of <paramref name="type"/> or of every type. With
+    /// <paramref name="includeDeleted"/> it reads the rows stored deleted as well, each served with
+    /// <c>isValid: false</c> (<see cref="FindQuery.ReadsDeleted"/>).
+    /// </summary>
     private async Task<IReadOnlyList<Entry>> QueryByTypeAsync(
         string? type, DateTime? from, DateTime? to, string? source, bool excludeDemo,
-        int count, int skip, bool descending, ReadSortField sort, CancellationToken ct)
+        int count, int skip, bool descending, ReadSortField sort, bool includeDeleted, CancellationToken ct)
     {
         return type switch
         {
-            "sgv" => await QuerySgvAsync(from, to, source, excludeDemo, count, skip, descending, sort, ct),
-            "mbg" => await QueryMbgAsync(from, to, source, excludeDemo, count, skip, descending, ct),
-            "cal" => await QueryCalAsync(from, to, source, excludeDemo, count, skip, descending, ct),
-            null or "" => await QueryAllTypesAsync(from, to, source, excludeDemo, count, skip, descending, sort, ct),
+            "sgv" => await QuerySgvAsync(from, to, source, excludeDemo, count, skip, descending, sort, includeDeleted, ct),
+            "mbg" => await QueryMbgAsync(from, to, source, excludeDemo, count, skip, descending, includeDeleted, ct),
+            "cal" => await QueryCalAsync(from, to, source, excludeDemo, count, skip, descending, includeDeleted, ct),
+            null or "" => await QueryAllTypesAsync(from, to, source, excludeDemo, count, skip, descending, sort, includeDeleted, ct),
             _ => [],
         };
     }
@@ -149,7 +157,7 @@ internal class EntryReadService : IEntryStore
         int count, int skip, bool descending, ReadSortField sort, CancellationToken ct)
     {
         var (matching, truncated) = await FindFilteredFetch.MatchWindowAsync(
-            limit => QueryByTypeAsync(type, from, to, source, excludeDemo, limit, 0, descending, sort, ct),
+            limit => QueryByTypeAsync(type, from, to, source, excludeDemo, limit, 0, descending, sort, find.ReadsDeleted, ct),
             find.Matches, (long)count + skip, MaxFilterFetch);
 
         if (truncated)
@@ -176,10 +184,15 @@ internal class EntryReadService : IEntryStore
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: an untrusted sgv (<see cref="SensorGlucoseQualityRules.IsTrusted"/>) is not
+    /// served, as the list reads leave it out; <see cref="GetTombstonesAsync"/> names it, so v3 answers
+    /// 410 as for a deleted entry.
+    /// </remarks>
     public async Task<Entry?> GetByIdAsync(string id, CancellationToken ct = default)
         => await GetStoredByIdAsync(id, ct) switch
         {
-            SensorGlucose sg => EntryProjection.FromSensorGlucose(sg),
+            SensorGlucose sg when sg.IsTrusted() => EntryProjection.FromSensorGlucose(sg),
             MeterGlucose mg => EntryProjection.FromMeterGlucose(mg),
             Calibration cal => EntryProjection.FromCalibration(cal),
             _ => null,
@@ -205,6 +218,31 @@ internal class EntryReadService : IEntryStore
             return await GetByGuidRangeAsync(low, high, ct);
 
         return null;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A uuid-shaped id is also looked up in the ObjectId form an older v1 POST served it as, as
+    /// <see cref="GetStoredByIdAsync"/> looks it up. A live untrusted sgv is named as one the system
+    /// deleted, since the legacy reads serve it as deleted (<see cref="GetByIdAsync"/>). A delete never
+    /// reaches that name: it deletes the live reading first, and the tombstone writes act only on rows
+    /// already deleted.
+    /// </remarks>
+    public async Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default)
+    {
+        string[] ids = Guid.TryParse(id, out _) ? [id, MongoObjectId.Coerce(id)!] : [id];
+        var found = new List<StoredTombstone>();
+        foreach (var key in ids)
+        {
+            found.AddRange(await _sgRepo.GetTombstonesAsync(key, ct));
+            found.AddRange(await _mgRepo.GetTombstonesAsync(key, ct));
+            found.AddRange(await _calRepo.GetTombstonesAsync(key, ct));
+        }
+
+        if (await GetStoredByIdAsync(id, ct) is SensorGlucose withheld && !withheld.IsTrusted())
+            found.Add(new StoredTombstone(SensorGlucoseEntity.TableName, withheld.Id, withheld.CorrelationId, DeletedByUser: false));
+
+        return [.. found.DistinctBy(t => (t.Table, t.Id))];
     }
 
     /// <inheritdoc />
@@ -310,7 +348,8 @@ internal class EntryReadService : IEntryStore
     public async Task<long> CountAsync(string? find = null, string? type = null, CancellationToken ct = default)
     {
         var findQuery = FindQuery.Parse(find);
-        var (from, to) = ResolveTimeRange(new EntryQuery { Find = find }, findQuery);
+        if (ResolveTimeRange(new EntryQuery { Find = find }, findQuery) is not var (from, to))
+            return 0;
         var effectiveType = !string.IsNullOrEmpty(type) ? type : findQuery.GetEqualityValue("type");
 
         if (findQuery.HasFieldFiltersExcept("type"))
@@ -319,13 +358,14 @@ internal class EntryReadService : IEntryStore
             // (bounded) window instead of delegating to per-repo counts.
             var (source, excludeDemo) = ResolveDemoFilter();
             var page = await QueryByTypeAsync(
-                effectiveType, from, to, source, excludeDemo, MaxFilterFetch, 0, descending: true, ReadSortField.Time, ct);
+                effectiveType, from, to, source, excludeDemo, MaxFilterFetch, 0, descending: true, ReadSortField.Time,
+                findQuery.ReadsDeleted, ct);
             return page.Count(findQuery.Matches);
         }
 
         return effectiveType switch
         {
-            "sgv" => await _sgRepo.CountAsync(from, to, null, null, ct),
+            "sgv" => await _sgRepo.CountForEntriesAsync(from, to, ct),
             "mbg" => await _mgRepo.CountAsync(from, to, null, null, ct),
             "cal" => await _calRepo.CountAsync(from, to, null, null, ct),
             null or "" => await CountAllTypesAsync(from, to, ct),
@@ -335,7 +375,7 @@ internal class EntryReadService : IEntryStore
 
     private async Task<long> CountAllTypesAsync(DateTime? from, DateTime? to, CancellationToken ct)
     {
-        var sgCount = await _sgRepo.CountAsync(from, to, null, null, ct);
+        var sgCount = await _sgRepo.CountForEntriesAsync(from, to, ct);
         var mgCount = await _mgRepo.CountAsync(from, to, null, null, ct);
         var calCount = await _calRepo.CountAsync(from, to, null, null, ct);
         return sgCount + mgCount + calCount;
@@ -424,7 +464,7 @@ internal class EntryReadService : IEntryStore
     /// Projects the page rows a regular entries read would return, in page order: demo filtering as
     /// <see cref="ResolveDemoFilter"/> sets it. The sgv page holds only the canonical stream's live
     /// readings (<see cref="ISensorGlucoseRepository.GetCanonicalModifiedSinceAsync"/>), and every
-    /// deleted one, delivered with <c>isValid: false</c>: the reading it was may have been delivered
+    /// deleted or untrusted one, delivered with <c>isValid: false</c>: the reading it was may have been delivered
     /// while it won, and a client that never saw it ignores the delete. Each bucket a deleted reading
     /// leaves also sends its canonical reading again (<see cref="CanonicalSuccessorsAsync"/>).
     /// </summary>
@@ -437,20 +477,7 @@ internal class EntryReadService : IEntryStore
                 : !excludeDemo || !DataSources.IsEphemeral(r.Record.DataSource))
             .ToList();
 
-        var entries = visible
-            .Select(r =>
-            {
-                var entry = r.Record switch
-                {
-                    SensorGlucose sg => EntryProjection.FromSensorGlucose(sg),
-                    MeterGlucose mg => EntryProjection.FromMeterGlucose(mg),
-                    _ => EntryProjection.FromCalibration((Calibration)r.Record),
-                };
-                if (r.Deleted)
-                    entry.IsValid = false;
-                return entry;
-            })
-            .ToList();
+        var entries = visible.Select(ToEntry).ToList();
 
         var inPage = page.Select(r => r.Record.Id).ToHashSet();
         var deleted = visible.Where(r => r.Deleted).Select(r => r.Record).OfType<SensorGlucose>().ToList();
@@ -530,53 +557,90 @@ internal class EntryReadService : IEntryStore
 
     private async Task<IReadOnlyList<Entry>> QuerySgvAsync(
         DateTime? from, DateTime? to, string? source, bool excludeDemo,
-        int count, int skip, bool descending, ReadSortField sort, CancellationToken ct)
+        int count, int skip, bool descending, ReadSortField sort, bool includeDeleted, CancellationToken ct)
     {
-        var readings = await ReadCanonicalSgvAsync(from, to, source, excludeDemo, count, skip, descending, sort, ct);
-        return readings.Select(EntryProjection.FromSensorGlucose).ToList();
+        var readings = await ReadCanonicalSgvAsync(from, to, source, excludeDemo, count, skip, descending, sort, includeDeleted, ct);
+        return readings.Select(ToEntry).ToList();
     }
 
-    private async Task<IEnumerable<SensorGlucose>> ReadCanonicalSgvAsync(
+    private async Task<IReadOnlyList<HistoryRecord<SensorGlucose>>> ReadCanonicalSgvAsync(
         DateTime? from, DateTime? to, string? source, bool excludeDemo,
-        int count, int skip, bool descending, ReadSortField sort, CancellationToken ct) =>
-        sort == ReadSortField.Sgv
+        int count, int skip, bool descending, ReadSortField sort, bool includeDeleted, CancellationToken ct)
+    {
+        if (includeDeleted)
+            return await _sgRepo.GetForEntriesIncludingDeletedAsync(
+                from, to, source, count, skip, descending, orderByValue: sort == ReadSortField.Sgv, Canonical(excludeDemo), ct);
+
+        return Live(sort == ReadSortField.Sgv
             ? await _sgRepo.GetForEntriesByValueAsync(from, to, source, count, skip, descending, ct, Canonical(excludeDemo))
             : await _sgRepo.GetForEntriesAsync(
-                from, to, device: null, source, count, skip, descending, null, null, ct, streams: Canonical(excludeDemo));
+                from, to, device: null, source, count, skip, descending, null, null, ct, streams: Canonical(excludeDemo)));
+    }
 
     private async Task<IReadOnlyList<Entry>> QueryMbgAsync(
         DateTime? from, DateTime? to, string? source, bool excludeDemo,
-        int count, int skip, bool descending, CancellationToken ct)
+        int count, int skip, bool descending, bool includeDeleted, CancellationToken ct)
     {
-        // Single-type query: push limit/offset directly to the database
-        var results = await _mgRepo.GetAsync(from, to, device: null, source, count, skip, descending, ct);
-        return ExcludeDemoIfNeeded(results, excludeDemo).Select(EntryProjection.FromMeterGlucose).ToList();
+        var results = await ReadMbgAsync(from, to, source, count, skip, descending, includeDeleted, ct);
+        return ExcludeDemoIfNeeded(results, excludeDemo).Select(ToEntry).ToList();
     }
 
     private async Task<IReadOnlyList<Entry>> QueryCalAsync(
         DateTime? from, DateTime? to, string? source, bool excludeDemo,
-        int count, int skip, bool descending, CancellationToken ct)
+        int count, int skip, bool descending, bool includeDeleted, CancellationToken ct)
     {
-        // Single-type query: push limit/offset directly to the database
-        var results = await _calRepo.GetAsync(from, to, device: null, source, count, skip, descending, ct);
-        return ExcludeDemoIfNeeded(results, excludeDemo).Select(EntryProjection.FromCalibration).ToList();
+        var results = await ReadCalAsync(from, to, source, count, skip, descending, includeDeleted, ct);
+        return ExcludeDemoIfNeeded(results, excludeDemo).Select(ToEntry).ToList();
+    }
+
+    private async Task<IReadOnlyList<HistoryRecord<MeterGlucose>>> ReadMbgAsync(
+        DateTime? from, DateTime? to, string? source, int count, int skip, bool descending, bool includeDeleted,
+        CancellationToken ct) =>
+        includeDeleted
+            ? [.. (await _mgRepo.GetIncludingDeletedAsync(from, to, source, PageEnd(count, skip), descending, ct)).Skip(skip)]
+            : Live(await _mgRepo.GetAsync(from, to, device: null, source, count, skip, descending, ct));
+
+    private async Task<IReadOnlyList<HistoryRecord<Calibration>>> ReadCalAsync(
+        DateTime? from, DateTime? to, string? source, int count, int skip, bool descending, bool includeDeleted,
+        CancellationToken ct) =>
+        includeDeleted
+            ? [.. (await _calRepo.GetIncludingDeletedAsync(from, to, source, PageEnd(count, skip), descending, ct)).Skip(skip)]
+            : Live(await _calRepo.GetAsync(from, to, device: null, source, count, skip, descending, ct));
+
+    private static int PageEnd(int count, int skip) => (int)Math.Min((long)count + skip, int.MaxValue);
+
+    private static List<HistoryRecord<T>> Live<T>(IEnumerable<T> records) =>
+        [.. records.Select(record => new HistoryRecord<T>(record, Deleted: false))];
+
+    private static Entry ToEntry<T>(HistoryRecord<T> row)
+        where T : IV4Record
+    {
+        var entry = row.Record switch
+        {
+            SensorGlucose sg => EntryProjection.FromSensorGlucose(sg),
+            MeterGlucose mg => EntryProjection.FromMeterGlucose(mg),
+            _ => EntryProjection.FromCalibration((Calibration)(object)row.Record),
+        };
+        if (row.Deleted)
+            entry.IsValid = false;
+        return entry;
     }
 
     private async Task<IReadOnlyList<Entry>> QueryAllTypesAsync(
         DateTime? from, DateTime? to, string? source, bool excludeDemo,
-        int count, int skip, bool descending, ReadSortField sort, CancellationToken ct)
+        int count, int skip, bool descending, ReadSortField sort, bool includeDeleted, CancellationToken ct)
     {
         // Multi-type merge requires over-fetching because we interleave across repos before paginating
         var fetchCount = (int)Math.Min((long)count + skip, 100_000);
 
         // Sequential to avoid DbContext thread-safety issues with scoped lifetime
-        var sgResults = await ReadCanonicalSgvAsync(from, to, source, excludeDemo, fetchCount, 0, descending, sort, ct);
-        var mgResults = await _mgRepo.GetAsync(from, to, device: null, source, fetchCount, 0, descending, ct);
-        var calResults = await _calRepo.GetAsync(from, to, device: null, source, fetchCount, 0, descending, ct);
+        var sgResults = await ReadCanonicalSgvAsync(from, to, source, excludeDemo, fetchCount, 0, descending, sort, includeDeleted, ct);
+        var mgResults = await ReadMbgAsync(from, to, source, fetchCount, 0, descending, includeDeleted, ct);
+        var calResults = await ReadCalAsync(from, to, source, fetchCount, 0, descending, includeDeleted, ct);
 
-        var entries = sgResults.Select(EntryProjection.FromSensorGlucose)
-            .Concat(ExcludeDemoIfNeeded(mgResults, excludeDemo).Select(EntryProjection.FromMeterGlucose))
-            .Concat(ExcludeDemoIfNeeded(calResults, excludeDemo).Select(EntryProjection.FromCalibration));
+        var entries = sgResults.Select(ToEntry)
+            .Concat(ExcludeDemoIfNeeded(mgResults, excludeDemo).Select(ToEntry))
+            .Concat(ExcludeDemoIfNeeded(calResults, excludeDemo).Select(ToEntry));
 
         // Meter and calibration entries carry no sgv; they order below every reading, as a missing field does.
         var sorted = (sort, descending) switch
@@ -748,8 +812,8 @@ internal class EntryReadService : IEntryStore
     }
 
     /// <summary>
-    /// The half-open range <c>[mills, mills + 1 ms)</c>. A stored timestamp can carry sub-millisecond
-    /// precision that its <c>Mills</c> truncates away, so equality on the instant would miss it.
+    /// The half-open range <c>[mills, mills + 1 ms)</c>, whose ends a chunk of probes takes from its first
+    /// and last probe.
     /// </summary>
     private static (DateTime From, DateTime To) MillisecondOf(long mills) =>
         (mills.ToUtcDateTime(), (mills + 1).ToUtcDateTime());
@@ -759,8 +823,8 @@ internal class EntryReadService : IEntryStore
     #region Private — Filter resolution
 
     /// <summary>
-    /// Resolves the demo mode source filter. When demo mode is enabled, returns the demo source
-    /// to positively filter for demo data. When disabled, returns <c>null</c> (no source filter)
+    /// Resolves the demo source filter (<see cref="DemoReadScope"/>). Where demo data shows, returns the demo source
+    /// to positively filter for demo data. Elsewhere, returns <c>null</c> (no source filter)
     /// and sets <c>excludeDemo</c> to <c>true</c> so callers post-filter demo records out.
     /// </summary>
     /// <remarks>
@@ -769,10 +833,10 @@ internal class EntryReadService : IEntryStore
     /// </remarks>
     private (string? Source, bool ExcludeDemo) ResolveDemoFilter()
     {
-        if (_demoMode.IsEnabled)
+        if (_demoData.ShowsDemoData)
             return (DataSources.DemoService, false);
 
-        // Demo mode off: no source filter, but exclude demo rows after fetch
+        // No source filter, but exclude demo rows after fetch
         return (null, true);
     }
 
@@ -788,25 +852,19 @@ internal class EntryReadService : IEntryStore
     /// Filters out ephemeral (demo/test) records when <paramref name="exclude"/> is <c>true</c>.
     /// Returns the sequence unchanged when filtering is not needed.
     /// </summary>
-    private static IEnumerable<T> ExcludeDemoIfNeeded<T>(IEnumerable<T> results, bool exclude)
-        where T : Core.Models.V4.IV4Record
+    private static IEnumerable<HistoryRecord<T>> ExcludeDemoIfNeeded<T>(IEnumerable<HistoryRecord<T>> results, bool exclude)
+        where T : IV4Record
     {
         return exclude
-            ? results.Where(r => !DataSources.IsEphemeral(r.DataSource))
+            ? results.Where(r => !DataSources.IsEphemeral(r.Record.DataSource))
             : results;
     }
 
-    private static (DateTime? From, DateTime? To) ResolveTimeRange(EntryQuery query, FindQuery find)
+    /// <summary>The window the query reads, or null when no instant falls in the find's bounds.</summary>
+    private static (DateTime? From, DateTime? To)? ResolveTimeRange(EntryQuery query, FindQuery find)
     {
-        DateTime? from = null;
-        DateTime? to = null;
-
-        // Time range from the parsed find query
-        var (fromMills, toMills) = (find.FromMills, find.ToMills);
-        if (fromMills.HasValue)
-            from = fromMills.Value.ToUtcDateTime();
-        if (toMills.HasValue)
-            to = toMills.Value.ToUtcDateTime();
+        if (!find.TryGetTimeWindow(out var from, out var to))
+            return null;
 
         // DateString takes priority over Find-based time range. Both cannot be combined because
         // the V4 repos accept a single from/to window; DateString wins when both are present.

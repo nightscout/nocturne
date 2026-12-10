@@ -30,7 +30,9 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// It names the team by its name now, or the name the row recorded once the team is gone. An owner's
 /// approval or decline of a staff member is a <c>team_access</c> row that targets the staff member, so it
 /// appears in their page too; a change of the switch has no target. An owner's stop of one person through
-/// any team, set or removed, is a <c>team_access</c> row with no team that targets that person.
+/// any team, set or removed, is a <c>team_access</c> row with no team that targets that person. A manager's
+/// change to the team's groups or to which people its staff reach is a <c>team_access</c> row of the system
+/// (<see cref="TeamAudit"/>), so the page names the team and never the manager.
 /// </para>
 /// <para>
 /// A change an invite made is <see cref="MemberHistoryEntry.InRecordedJoin"/> when a
@@ -40,25 +42,6 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// </remarks>
 public class MemberHistoryReader(INocturneDbContextFactory contexts) : IMemberHistoryReader
 {
-    private static readonly string[] EventTypes =
-    [
-        AuthAuditEventType.RoleAssigned,
-        AuthAuditEventType.RoleRemoved,
-        AuthAuditEventType.HistoryLimitChanged,
-        AuthAuditEventType.AccessEndChanged,
-        AuthAuditEventType.RolePermissionsChanged,
-        AuthAuditEventType.MemberJoined,
-        AuthAuditEventType.MemberRemoved,
-        AuthAuditEventType.TeamAccessGiven,
-        AuthAuditEventType.TeamAccessStopped,
-        AuthAuditEventType.TeamAccessChanged,
-        AuthAuditEventType.TeamStaffApproved,
-        AuthAuditEventType.TeamStaffDeclined,
-        AuthAuditEventType.TeamStaffRuleChanged,
-        AuthAuditEventType.TeamStaffBlocked,
-        AuthAuditEventType.TeamStaffUnblocked,
-    ];
-
     private const string MemberChangeRows =
         $"SELECT * FROM auth_audit_log WHERE details IS NULL OR details ->> '{AuthAuditKind.Key}' IN ('{AuthAuditKind.Tenant}', '{AuthAuditKind.TeamAccess}')";
 
@@ -70,7 +53,7 @@ public class MemberHistoryReader(INocturneDbContextFactory contexts) : IMemberHi
         var rows = db.AuthAuditLog
             .FromSqlRaw(MemberChangeRows)
             .AsNoTracking()
-            .Where(a => a.TenantId == tenantId && EventTypes.Contains(a.EventType));
+            .Where(a => a.TenantId == tenantId && EF.Constant(AuthAuditEventType.MemberChanges).Contains(a.EventType));
         if (memberSubjectId is { } member)
             rows = rows.Where(a => a.TargetSubjectId == member);
 
@@ -180,6 +163,12 @@ public class MemberHistoryReader(INocturneDbContextFactory contexts) : IMemberHi
             AuthAuditEventType.TeamStaffRuleChanged => MemberHistoryKind.TeamStaffRuleChanged,
             AuthAuditEventType.TeamStaffBlocked => MemberHistoryKind.TeamStaffBlocked,
             AuthAuditEventType.TeamStaffUnblocked => MemberHistoryKind.TeamStaffUnblocked,
+            AuthAuditEventType.TeamGroupPersonAdded => MemberHistoryKind.TeamGroupPersonAdded,
+            AuthAuditEventType.TeamGroupPersonRemoved => MemberHistoryKind.TeamGroupPersonRemoved,
+            AuthAuditEventType.TeamGroupStaffAdded => MemberHistoryKind.TeamGroupStaffAdded,
+            AuthAuditEventType.TeamGroupStaffRemoved => MemberHistoryKind.TeamGroupStaffRemoved,
+            AuthAuditEventType.TeamGroupDeleted => MemberHistoryKind.TeamGroupDeleted,
+            AuthAuditEventType.TeamStaffReachChanged => MemberHistoryKind.TeamStaffReachChanged,
             AuthAuditEventType.AccessEndChanged => details switch
             {
                 { AccessEndRecorded: false } => MemberHistoryKind.AccessEndChanged,
@@ -214,7 +203,8 @@ public class MemberHistoryReader(INocturneDbContextFactory contexts) : IMemberHi
                 && joins.Contains((member, via, row.CreatedAt)),
             row.TeamId is { } team ? new MemberHistoryTeam(team, teamNames.GetValueOrDefault(team) ?? details.Name) : null,
             details.Roles,
-            kind == MemberHistoryKind.TeamStaffRuleChanged ? details.StaffRule : null);
+            kind == MemberHistoryKind.TeamStaffRuleChanged ? details.StaffRule : null,
+            kind == MemberHistoryKind.TeamStaffReachChanged ? details.StaffReach : null);
     }
 
     /// <summary>
@@ -234,7 +224,8 @@ public class MemberHistoryReader(INocturneDbContextFactory contexts) : IMemberHi
             AuthAuditRows.Anonymous or nameof(AuthType.None) => MemberHistoryActorKind.Anonymous,
             nameof(AuthType.ApiKey) or nameof(AuthType.DirectGrant) => MemberHistoryActorKind.ApiKey,
             nameof(AuthType.OAuthAccessToken) or StoredProviderTokenCredential
-                or nameof(AuthType.LegacyJwt) or nameof(AuthType.SessionCookie) => MemberHistoryActorKind.AccessToken,
+                or nameof(AuthType.LegacyJwt) or nameof(AuthType.SessionCookie)
+                or nameof(AuthType.RemoteSession) => MemberHistoryActorKind.AccessToken,
             nameof(AuthType.InstanceKey) => MemberHistoryActorKind.InstanceKey,
             nameof(AuthType.Guest) => MemberHistoryActorKind.GuestLink,
             nameof(AuthType.PlatformAccess) => MemberHistoryActorKind.PlatformAccess,
@@ -247,9 +238,9 @@ public class MemberHistoryReader(INocturneDbContextFactory contexts) : IMemberHi
         string? Role, string? Permission, MemberHistoryLimit? HistoryLimit, Guid? InviteId,
         IReadOnlyList<string>? Gained, IReadOnlyList<string>? Lost, bool AccessEndRecorded, DateTime? AccessEndsAt,
         MembershipJoinHow? JoinedHow, MembershipEndHow? RemovedHow, Guid? By, string? Name, IReadOnlyList<string>? Roles,
-        string? StaffRule)
+        string? StaffRule, string? StaffReach)
     {
-        private static readonly Details Unknown = new(null, null, null, null, null, null, false, null, null, null, null, null, null, null);
+        private static readonly Details Unknown = new(null, null, null, null, null, null, false, null, null, null, null, null, null, null, null);
 
         public static Details Of(string? json)
         {
@@ -283,7 +274,8 @@ public class MemberHistoryReader(INocturneDbContextFactory contexts) : IMemberHi
                 Guid.TryParse(Text(root, MemberAccessAudit.ByKey), out var by) ? by : null,
                 Text(root, TeamAudit.NameKey),
                 List(root, TeamAudit.RolesKey),
-                StaffRuleOf(root));
+                StaffRuleOf(root),
+                Text(root, TeamAudit.StaffReachKey) is { } reach && TeamStaffReach.IsKnown(reach) ? reach : null);
         }
 
         private static string? StaffRuleOf(JsonElement root) =>

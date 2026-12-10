@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
   import { Rule } from "layerchart";
   import {
     LoopAnalysisSeries,
@@ -12,6 +13,7 @@
   } from "#lib/api/index.js";
   import FigureStrip, { type Figure } from "#lib/components/reports/FigureStrip.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
+  import { daysText } from "#lib/utils/count-phrases.svelte.js";
   import { plural } from "#lib/utils/plural.js";
   import { startOfDay } from "#lib/utils/date-range.js";
   import { formatMediumDate, formatWeekdayDate, hourLabel, time } from "#lib/utils/formatting.js";
@@ -95,24 +97,29 @@
   const maybePct = (v: number | null | undefined) => v == null ? "–" : pct(v);
   const u1 = (v: number) => v.toFixed(1);
   const u2 = (v: number) => v.toFixed(2);
-  const daysCounted = (n: number | null | undefined) => n == null ? "–" : plural(n, ["# day", "# days"]);
+  const daysCounted = (n: number | null | undefined) =>
+    n == null ? "–" : daysText(n);
 
   function duration(minutes: number | null | undefined): string {
     if (minutes == null) return "–";
     const m = Math.round(minutes);
-    if (m < 60) return plural(m, ["# min", "# min"]);
-    if (m >= 48 * 60) {
-      const d = Math.floor(m / (24 * 60));
-      const h = Math.round((m - d * 24 * 60) / 60);
-      return h === 0 ? plural(d, ["# day", "# days"]) : `${plural(d, ["# day", "# days"])} ${plural(h, ["# h", "# h"])}`;
-    }
-    const h = Math.floor(m / 60);
-    return m % 60 === 0 ? plural(h, ["# h", "# h"]) : `${plural(h, ["# h", "# h"])} ${plural(m % 60, ["# min", "# min"])}`;
+    if (m < 48 * 60) return formatMinutesDuration(m);
+    const d = Math.floor(m / (24 * 60));
+    const h = Math.round((m - d * 24 * 60) / 60);
+    return h === 0
+      ? daysText(d)
+      : `${daysText(d)} ${formatMinutesDuration(h * 60)}`;
   }
 
   /** A figure's note, with the comparison's value after it when there is one. */
   function noted(note: string | null, compared: string | null): string | undefined {
-    const parts = [note, comparing ? `Compared: ${compared ?? "–"}` : null].filter((p): p is string => p != null);
+    let comparedNote: string | null = null;
+    if (comparing) {
+      const value = compared ?? "–";
+      // @wc-include
+      comparedNote = `Compared: ${value}`;
+    }
+    const parts = [note, comparedNote].filter((p): p is string => p != null);
     return parts.length > 0 ? parts.join(" · ") : undefined;
   }
 

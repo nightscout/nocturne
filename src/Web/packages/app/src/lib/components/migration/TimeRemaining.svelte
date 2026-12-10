@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
+
   let {
     remaining,
   }: {
@@ -19,9 +21,7 @@
 {#if minutes !== null}
   {#if minutes < 1}
     Less than 1 minute remaining
-  {:else if minutes < 60}
-    About {Math.round(minutes)} min remaining
   {:else}
-    About {Math.floor(minutes / 60)} h {Math.round(minutes % 60)} min remaining
+    About {formatMinutesDuration(minutes)} remaining
   {/if}
 {/if}

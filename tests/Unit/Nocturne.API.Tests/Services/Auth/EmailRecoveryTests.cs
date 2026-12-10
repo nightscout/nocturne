@@ -16,12 +16,10 @@ using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Configuration;
-using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Auth;
@@ -33,12 +31,6 @@ namespace Nocturne.API.Tests.Services.Auth;
 [Trait("Category", "Unit")]
 public class EmailRecoveryTests : IDisposable
 {
-    private sealed class SharedSqliteFactory(DbContextOptions<NocturneDbContext> options)
-        : IDbContextFactory<NocturneDbContext>
-    {
-        public NocturneDbContext CreateDbContext() => new(options);
-    }
-
     /// <summary>Records what it is asked to deliver, after an optional gate opens.</summary>
     internal sealed class RecordingDelivery : IAccountLinkDelivery
     {
@@ -81,7 +73,7 @@ public class EmailRecoveryTests : IDisposable
     public void Dispose() => _db.Dispose();
 
     private INocturneDbContextFactory Contexts(Guid tenantId) =>
-        new SharedSqliteFactory(_db.Options).AsNocturneFactory(tenantId);
+        _db.ContextFactory.AsNocturneFactory(tenantId);
 
     private AccountLinkService Links(Guid? tenantId = null) => new(
         Contexts(tenantId ?? _tenantId), _loginCodes, new SubjectRepository(Contexts(tenantId ?? _tenantId), AccountLinkRoutes.Off), _delivery,
@@ -376,14 +368,6 @@ public class EmailRecoveryTests : IDisposable
         }
     }
 
-    private sealed class SettableTenantAccessor : ITenantAccessor
-    {
-        public TenantContext? Context { get; private set; }
-        public Guid TenantId => Context?.TenantId ?? Guid.Empty;
-        public bool IsResolved => Context is not null;
-        public void SetTenant(TenantContext context) => Context = context;
-    }
-
     private CapturingRequests Requests()
     {
         var services = new ServiceCollection();
@@ -404,7 +388,7 @@ public class EmailRecoveryTests : IDisposable
             new RecoverySession(contexts, _loginCodes, new TenantMemberService(new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), TimeProvider.System), Options.Create(new OidcOptions()), NullLogger<RecoverySession>.Instance),
             new Mock<ISubjectService>().Object,
             new Mock<IAuthAuditService>().Object,
-            MockTenantAccessor.Create(tenant).Object,
+            SettableTenantAccessor.Resolved(tenant),
             new Mock<ITenantService>().Object,
             new TenantMemberService(new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), TimeProvider.System),
             new SubjectRepository(contexts, AccountLinkRoutes.Off),
@@ -666,7 +650,7 @@ public class EmailRecoveryTests : IDisposable
             new Mock<IRecoveryCodeService>().Object,
             new RecoverySession(failing.Object, _loginCodes, Mock.Of<ITenantMemberService>(), Options.Create(new OidcOptions()), NullLogger<RecoverySession>.Instance),
             new Mock<ISubjectService>().Object, new Mock<IAuthAuditService>().Object,
-            MockTenantAccessor.Create(_tenantId).Object, new Mock<ITenantService>().Object,
+            SettableTenantAccessor.Resolved(_tenantId), new Mock<ITenantService>().Object,
             new TenantMemberService(new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), TimeProvider.System), new SubjectRepository(contexts, AccountLinkRoutes.Off),
             new TenantRepository(contexts), new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), contexts,
             Options.Create(new OidcOptions()), NullLogger<PasskeyController>.Instance, TimeProvider.System)
@@ -695,7 +679,7 @@ public class EmailRecoveryTests : IDisposable
             recoveryCodes.Object,
             new RecoverySession(contexts, _loginCodes, new TenantMemberService(new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), TimeProvider.System), Options.Create(new OidcOptions()), NullLogger<RecoverySession>.Instance),
             new Mock<ISubjectService>().Object, new Mock<IAuthAuditService>().Object,
-            MockTenantAccessor.Create(_tenantId).Object, new Mock<ITenantService>().Object,
+            SettableTenantAccessor.Resolved(_tenantId), new Mock<ITenantService>().Object,
             new TenantMemberService(new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), TimeProvider.System), new SubjectRepository(contexts, AccountLinkRoutes.Off),
             new TenantRepository(contexts), new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), contexts,
             Options.Create(new OidcOptions()), NullLogger<PasskeyController>.Instance, TimeProvider.System)

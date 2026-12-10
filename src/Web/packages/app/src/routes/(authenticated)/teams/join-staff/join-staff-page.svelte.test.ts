@@ -112,7 +112,7 @@ describe("team staff join page", () => {
     await acceptButton().click();
 
     await vi.waitFor(() => expect(mocks.acceptStaffInvite).toHaveBeenCalledWith("abc"));
-    await vi.waitFor(() => expect(mocks.goto).toHaveBeenCalledWith(`/settings/teams/${teamId}`));
+    await vi.waitFor(() => expect(mocks.goto).toHaveBeenCalledWith(`/people/teams/${teamId}`));
   });
 
   it("shows no refusal after an accept succeeded, when the refreshed lookup says the link is used up", async () => {
@@ -131,7 +131,7 @@ describe("team staff join page", () => {
     expect(page.getByText("Invite unavailable").elements()).toHaveLength(0);
 
     finish();
-    await vi.waitFor(() => expect(mocks.goto).toHaveBeenCalledWith(`/settings/teams/${teamId}`));
+    await vi.waitFor(() => expect(mocks.goto).toHaveBeenCalledWith(`/people/teams/${teamId}`));
   });
 
   it.each([
@@ -160,7 +160,7 @@ describe("team staff join page", () => {
     await expect.element(page.getByText("You are already a member", { exact: true })).toBeVisible();
     await expect
       .element(page.getByRole("link", { name: "Open the team" }))
-      .toHaveAttribute("href", `/settings/teams/${teamId}`);
+      .toHaveAttribute("href", `/people/teams/${teamId}`);
     expect(acceptButton().elements()).toHaveLength(0);
   });
 

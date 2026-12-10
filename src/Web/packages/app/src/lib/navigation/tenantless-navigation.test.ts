@@ -49,10 +49,15 @@ describe("filterTenantlessNav", () => {
     expect(isTenantlessRoute("/teams/join")).toBe(true);
     expect(isTenantlessRoute("/teams/join-staff")).toBe(true);
     expect(isTenantlessRoute("/teams/access")).toBe(true);
+    expect(isTenantlessRoute("/people/rules")).toBe(true);
+    const team = "/people/teams/0d3c1f52-7a4b-4f4e-9d1a-1c2b3d4e5f60";
+    for (const href of [team, `${team}/people`, `${team}/groups`, `${team}/groups/1a2b`]) {
+      expect(isTenantlessRoute(href)).toBe(true);
+    }
   });
 
   it("does not admit paths that only resemble the teams pages", () => {
-    for (const href of ["/settings/teams/a/b", "/settings/teams/", "/teams", "/teams/join/x", "/teams/join-staff/x", "/teams/access/x", "/teams/accessx", "/teams/access/"]) {
+    for (const href of ["/settings/teams/a/b", "/settings/teams/", "/teams", "/teams/join/x", "/teams/join-staff/x", "/teams/access/x", "/teams/accessx", "/teams/access/", "/people", "/people/teams", "/people/teams/a/wall", "/people/teams/a/groups/b/c", "/people/teams/a/people/b"]) {
       expect(isTenantlessRoute(href)).toBe(false);
     }
   });

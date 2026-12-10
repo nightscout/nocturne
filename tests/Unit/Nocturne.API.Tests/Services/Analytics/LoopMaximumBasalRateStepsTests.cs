@@ -21,7 +21,7 @@ public class LoopMaximumBasalRateStepsTests
     };
 
     private static Step<double>[] Steps(long from, long to, params TherapySettings[] newestFirst) =>
-        [.. LoopAnalysisService.MaximumBasalRateSteps(
+        [.. LoopMaximumBasalRate.Steps(
             [new ProfileSpan("Default", from, to, null)],
             new Dictionary<string, TherapySettings[]> { ["Default"] = newestFirst },
             to).Steps];

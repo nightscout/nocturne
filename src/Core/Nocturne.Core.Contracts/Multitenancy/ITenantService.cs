@@ -37,6 +37,12 @@ public interface ITenantService
     /// <summary>Returns the tenant with its member list, or null if not found.</summary>
     Task<TenantDetailDto?> GetByIdAsync(Guid id, CancellationToken ct = default);
 
+    /// <summary>
+    /// Whether <paramref name="subjectId"/> owns <paramref name="tenantId"/> (<see cref="Models.Authorization.TenantOwnership"/>),
+    /// read from a membership pinned to that tenant; false when either is not found.
+    /// </summary>
+    Task<bool> IsOwnerAsync(Guid tenantId, Guid subjectId, CancellationToken ct = default);
+
     /// <summary>Updates a tenant's display name, active state, and access-request policy.</summary>
     Task<TenantDto> UpdateAsync(Guid id, string displayName, bool isActive, bool? allowAccessRequests = null, CancellationToken ct = default);
 
@@ -176,9 +182,14 @@ public record TenantDetailDto(Guid Id, string Slug, string DisplayName, bool IsA
 /// Whether the caller the member was read for has an end date and this member's access outlasts it,
 /// so the caller may not change or remove the member. Always false when read for no caller.
 /// </param>
+/// <param name="HomeServer">
+/// The address of the server the member's account is on, for a person from another server; null
+/// for an account of this one. A reader shows it beside the name: two servers can hold a person
+/// of the same name.
+/// </param>
 /// <param name="HasConfirmedRecoveryEmail">
-/// Whether the member holds a recovery email they confirmed. Null for a system or demo subject,
-/// which has no one to recover, and for every member where this site cannot send the confirming
+/// Whether the member holds a recovery email they confirmed. Null for a system, demo or remote
+/// account, which has no one to recover here, and for every member where this site cannot send the confirming
 /// email (<c>IAccountLinkRoute.IsConfigured</c>), so a reader shows nothing for null. Only the
 /// boolean is carried, never the address.
 /// </param>
@@ -213,7 +224,8 @@ public record TenantMemberDto(
     bool HasDirect,
     List<TenantMemberReasonDto> Reasons,
     bool DirectLiftsTeamLimit,
-    bool OutlastsCaller = false);
+    bool OutlastsCaller = false,
+    string? HomeServer = null);
 
 /// <summary>Why a member holds their access.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<MemberReasonKind>))]

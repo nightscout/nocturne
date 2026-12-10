@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using Nocturne.Core.Models.Alerts;
 
 namespace Nocturne.Infrastructure.Data.Entities;
 
@@ -78,6 +79,28 @@ public class AlertInstanceEntity : ITenantScoped
     /// </summary>
     [Column("renotified_at")]
     public DateTime? RenotifiedAt { get; set; }
+
+    /// <summary>
+    /// The excursion's interval repeats so far (docs/alerts/engine-semantics.md §6.5.7), written with
+    /// the repeat that advances it.
+    /// </summary>
+    [Column("renotify_count")]
+    public int RenotifyCount { get; set; }
+
+    /// <summary>
+    /// The escalation level of the re-notification at <see cref="RenotifiedAt"/>, which an owed rerun
+    /// delivers at even if the rule's steps were edited since. 0 until the first.
+    /// </summary>
+    [Column("renotify_level")]
+    public int RenotifyLevel { get; set; }
+
+    /// <summary>
+    /// Why the re-notification at <see cref="RenotifiedAt"/> was sent, one of
+    /// <see cref="AlertRenotifyCauses"/>, which an owed rerun's payload carries. Null until the first.
+    /// </summary>
+    [Column("renotify_cause")]
+    [MaxLength(16)]
+    public string? RenotifyCause { get; set; }
 
     /// <summary>
     /// Why delivery for this instance was suppressed at fire time, if applicable.

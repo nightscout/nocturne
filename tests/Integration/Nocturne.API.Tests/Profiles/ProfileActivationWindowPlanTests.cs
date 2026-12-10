@@ -31,9 +31,9 @@ public sealed class ProfileActivationWindowPlanTests(ProfileActivationWindowPlan
     [InlineData(false)]
     public async Task WindowRead_WalksTheTenantStartIndex(bool includeDeleted)
     {
-        await using var conn = new NpgsqlConnection(fixture.Database.AppConnectionString);
+        await using var conn = new NpgsqlConnection(fixture.AppConnectionString);
         await conn.OpenAsync();
-        await QueryPlans.SetTenantAsync(conn, fixture.Tenant);
+        await conn.PinTenantAsync(fixture.Tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
         await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
@@ -74,24 +74,21 @@ public sealed class ProfileActivationWindowPlanTests(ProfileActivationWindowPlan
 /// A tenant of 20,000 treatment profile activations, every 25th soft-deleted, a month older than
 /// four other tenants of as many.
 /// </summary>
-public sealed class ProfileActivationWindowPlanFixture : IAsyncLifetime
+public sealed class ProfileActivationWindowPlanFixture() : MigratedDatabase("profile_activation_plan")
 {
-    public TestDatabase Database { get; private set; } = null!;
-
     public Guid Tenant { get; } = Guid.NewGuid();
 
-    public async Task InitializeAsync()
+    public override async Task InitializeAsync()
     {
-        Database = await SharedPostgres.CreateMigratedDatabaseAsync("profile_activation_plan");
-        await using var conn = new NpgsqlConnection(Database.SuperuserConnectionString);
+        await base.InitializeAsync();
+        await using var conn = new NpgsqlConnection(SuperuserConnectionString);
         await conn.OpenAsync();
 
         foreach (var (tenant, age) in Enumerable.Range(0, 4).Select(_ => (Guid.NewGuid(), "0 days")).Append((Tenant, "30 days")))
         {
+            await conn.SeedTenantAsync(tenant, $"plan-{tenant:N}", "plan-test");
             await using var cmd = conn.CreateCommand();
             cmd.CommandText = $"""
-                INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                VALUES (@tid, 'plan-' || replace(@tid::text, '-', ''), 'plan-test', true, now(), now());
                 INSERT INTO profile_activations
                     (id, tenant_id, start_timestamp, phase, origin, base_profile_name, percentage, timeshift_ms,
                      snapshot_is_customized, legacy_id, deleted_at, sys_created_at, sys_updated_at)
@@ -106,6 +103,4 @@ public sealed class ProfileActivationWindowPlanFixture : IAsyncLifetime
         await using var analyze = new NpgsqlCommand("ANALYZE profile_activations", conn);
         await analyze.ExecuteNonQueryAsync();
     }
-
-    public Task DisposeAsync() => Task.CompletedTask;
 }

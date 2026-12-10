@@ -60,12 +60,12 @@ public class LegacyReadReportingTests : IDisposable
         new(_factory, _audit, NullLogger<MeterGlucoseRepository>.Instance, changes: _written.AsRecordChanges());
 
     private StateSpanRepository StateSpans() =>
-        new(_factory, _dedup, _audit, NullLogger<StateSpanRepository>.Instance, _written);
+        new(_factory, _dedup, _audit, NullLogger<StateSpanRepository>.Instance, _written.AsRecordChanges());
 
     private ProfileActivationRepository ProfileActivations() =>
         new(_factory, _audit, NullLogger<ProfileActivationRepository>.Instance, changes: _written.AsRecordChanges());
 
-    private TreatmentFoodRepository TreatmentFoods() => new(_factory, _written);
+    private TreatmentFoodRepository TreatmentFoods() => new(_factory, _written.AsRecordChanges());
 
     private static Bolus Bolus(string? legacyId = null, double insulin = 1) =>
         new() { Timestamp = At, Insulin = insulin, LegacyId = legacyId };

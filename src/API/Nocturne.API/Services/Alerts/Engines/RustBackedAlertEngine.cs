@@ -66,13 +66,14 @@ internal sealed class RustBackedAlertEngine(
         var (response, result) = errors.Track("evaluate", () =>
         {
             var response = RustAlertEngine.Evaluate(
-                RustEnvelopeMapper.BuildRule(ruleRow),
+                RustEnvelopeMapper.BuildRule(ruleRow, opening: trackerState?.ActiveExcursionId is null),
                 RustEnvelopeMapper.BuildContext(context),
                 now,
                 RustEnvelopeMapper.BuildTimers(timers.FirstTrue),
                 RustEnvelopeMapper.BuildTracker(trackerState),
                 options.IncludeLeafValues,
-                RustEnvelopeMapper.BuildTimers(timers.NotTrue));
+                RustEnvelopeMapper.BuildTimers(timers.NotTrue),
+                RustEnvelopeMapper.BuildSupersession(options.Supersession));
             return (response, RustAlertEngine.GetRuleResult(response, options.IncludeLeafValues));
         });
 
@@ -93,7 +94,8 @@ internal sealed class RustBackedAlertEngine(
         var decision = new TrackerDecision(
             RustEnvelopeMapper.TransitionFromWire(result.Transition!.Value),
             result.CloseReason is { } reason ? RustEnvelopeMapper.CloseReasonFromWire(reason) : null,
-            RustEnvelopeMapper.PostStateFromWire(response.Tracker!, heldFacts));
+            RustEnvelopeMapper.PostStateFromWire(response.Tracker!, heldFacts),
+            result.Silent);
         // The engine decided on the row read under the lease, which an edit can have changed
         // since the snapshot was loaded.
         var (transition, autoResolveTransition) = await ExcursionTransitionWriter.ApplyAsync(
@@ -170,11 +172,11 @@ internal sealed class RustBackedAlertEngine(
         using var lease = await gate.AcquireAsync(ruleId, ct);
 
         var response = RustAuxiliaryEvaluation.EvaluateNode(
-            errors, ruleId, SmartSnoozeConfig.ConditionTree(conditions), Conditions.AlertConditionTypeNames.SnoozePathRoot,
+            errors, ruleId, SmartSnoozeConditions.ConditionTree(conditions), Conditions.AlertConditionTypeNames.SnoozePathRoot,
             context, timeProvider.GetUtcNow().UtcDateTime, await ReadTimersAsync(ruleId, ct));
         var held = await ExcursionTransitionWriter.ApplyTimerOpsAsync(
             trackerRepository, logger, ruleId,
-            rule => SmartSnoozeConfig.SameConditions(SmartSnoozeConfig.StoredConditions(rule.ClientConfiguration), conditions),
+            rule => SmartSnoozeConditions.SameConditions(SmartSnoozeConditions.StoredConditions(rule.ClientConfiguration), conditions),
             response.TimerOps, ct);
         return held && response.Value!.Value;
     }

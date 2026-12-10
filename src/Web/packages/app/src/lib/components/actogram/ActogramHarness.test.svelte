@@ -10,8 +10,8 @@
     targetHigh,
   }: {
     metric: "steps" | "heart-rate";
-    targetLow: number;
-    targetHigh: number;
+    targetLow: number | null;
+    targetHigh: number | null;
   } = $props();
 
   const day = servedDay("2026-10-06");

@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Controllers.Authentication;
 using Nocturne.API.Extensions;
+using Nocturne.API.Middleware;
 using Nocturne.API.Middleware.Handlers;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Auth;
@@ -74,7 +75,7 @@ public class DirectGrantControllerTests : IDisposable
             _dbContext.AsFactory(),
             auditService,
             new GrantRevocationService(
-                new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()))),
+                new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
             TimeProvider.System,
             new Mock<ILogger<DirectGrantService>>().Object);
 
@@ -635,5 +636,109 @@ public class DirectGrantControllerTests : IDisposable
 
         var reloaded = await _dbContext.OAuthGrants.AsNoTracking().SingleAsync(g => g.Id == siteToken);
         reloaded.RevokedAt.Should().BeNull();
+    }
+
+    private static readonly string[] CaretakerScopes = [.. RoleSeeds.Permissions[RoleSeeds.Caretaker]];
+
+    private async Task<DirectGrantScopeOptions> ScopeOptionsAsync() =>
+        Assert.IsType<DirectGrantScopeOptions>(
+            Assert.IsType<OkObjectResult>((await _controller.GetScopeOptions()).Result).Value);
+
+    private static IEnumerable<string> CoverageOf(DirectGrantScopeOptions options, string scope) =>
+        options.Coverage.Single(c => c.Scope == scope).Covers;
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GetScopeOptions_gives_each_health_alias_the_scopes_it_expands_to()
+    {
+        var options = await ScopeOptionsAsync();
+
+        options.Coverage.Should().OnlyContain(c => c.Covers.Count > 0);
+        CoverageOf(options, Scope.HealthRead).Should().BeEquivalentTo(Scope.HealthReadExpansion);
+        CoverageOf(options, Scope.HealthReadWrite).Should().BeEquivalentTo(
+            Scope.HealthReadWriteExpansion.Concat(Scope.HealthReadExpansion).Append(Scope.HealthRead));
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GetScopeOptions_gives_full_access_every_other_requestable_scope()
+    {
+        var options = await ScopeOptionsAsync();
+
+        CoverageOf(options, Scope.FullAccess).Should().BeEquivalentTo(
+            Scope.ValidRequestScopes.Where(s => s != Scope.FullAccess));
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GetScopeOptions_lets_a_full_access_caller_delegate_every_requestable_scope()
+    {
+        GrantCallerScopes(Scope.FullAccess);
+
+        var options = await ScopeOptionsAsync();
+
+        options.DelegableScopes.Should().BeEquivalentTo(Scope.ValidRequestScopes);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GetScopeOptions_holds_back_the_scopes_a_caller_does_not_hold()
+    {
+        GrantCallerScopes(CaretakerScopes);
+
+        var options = await ScopeOptionsAsync();
+
+        options.DelegableScopes.Should().Contain(
+            [Scope.ConnectorsReadWrite, Scope.HealthRead, Scope.GlucoseRead, Scope.TreatmentsReadWrite]);
+        options.DelegableScopes.Should().NotContain(
+            [Scope.GlucoseReadWrite, Scope.HealthReadWrite, Scope.FullAccess, Scope.TenantSettings]);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GetScopeOptions_offers_exactly_the_scopes_Create_accepts()
+    {
+        GrantCallerScopes(CaretakerScopes);
+        var delegable = (await ScopeOptionsAsync()).DelegableScopes;
+
+        foreach (var scope in Scope.ValidRequestScopes)
+        {
+            var result = await _controller.Create(new CreateDirectGrantRequest { Label = scope, Scopes = [scope] });
+
+            (result.Result is OkObjectResult).Should().Be(delegable.Contains(scope), scope);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GetScopeOptions_refuses_a_caller_who_is_not_signed_in()
+    {
+        _controller.HttpContext.Items["AuthContext"] = new AuthContext { IsAuthenticated = false, SubjectId = _subjectId };
+
+        var result = await _controller.GetScopeOptions();
+
+        var problem = Assert.IsType<ProblemDetails>(Assert.IsType<ObjectResult>(result.Result).Value);
+        problem.Status.Should().Be(StatusCodes.Status401Unauthorized);
+        problem.Title.Should().Be("Unauthorized");
+        problem.Detail.Should().Be("Authentication required");
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GetScopeOptions_challenges_an_inactive_caller()
+    {
+        _controller.HttpContext.Items["AuthContext"] = new AuthContext
+        {
+            IsAuthenticated = true,
+            AuthType = AuthType.SessionCookie,
+            SubjectId = _subjectId,
+            TenantId = _testTenantId,
+        };
+        new RequestMembership(_subjectId, _testTenantId, null) { SubjectIsInactive = true }
+            .StoreOn(_controller.HttpContext);
+
+        var result = await _controller.GetScopeOptions();
+
+        result.Result.Should().BeOfType<ChallengeResult>();
     }
 }

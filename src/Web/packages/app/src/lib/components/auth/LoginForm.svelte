@@ -14,6 +14,8 @@
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
   import * as InputOTP from "#lib/components/ui/input-otp/index.js";
   import { FormError, FormField, useSubmission } from "#lib/forms/index.js";
+  import { signInFailedError } from "#lib/forms/submit-messages.svelte.js";
+  import type { PasskeyLoginCompleteResponse } from "@nocturne/api-client";
   import { WebAuthnAbortService } from "@simplewebauthn/browser";
   import {
     getOidcProviders,
@@ -26,6 +28,7 @@
   } from "#lib/api/generated/passkeys.generated.remote.js";
   import { getTrustedDevicePolicy } from "#lib/api/generated/totps.generated.remote.js";
   import { goToReturnUrl } from "#lib/navigation/return-url.js";
+  import { plural } from "#lib/utils/plural.js";
   import { invalidateAll } from "$app/navigation";
   import { page } from "$app/state";
   import FirstRecoveryCodes from "./FirstRecoveryCodes.svelte";
@@ -35,7 +38,7 @@
     runPasskeyAssertion,
     type CeremonyOptionsResponse,
   } from "./passkey-login";
-  import { completePasskeySignIn, settleSignIn, type SignInResult } from "./sign-in-result";
+  import { completePasskeySignIn, settleSignIn } from "./sign-in-result";
   import { brandColors } from "./brand-colors";
   import { isLastUsed, withLastUsedFirst } from "./last-sign-in";
   import { signInMethodLabels } from "./labels";
@@ -108,12 +111,8 @@
    */
   let passkeyError = $state<string | null>(null);
 
-  const recovery = useSubmission({
-    fallback: "Could not sign you in just now. Try again.",
-  });
-  const authenticator = useSubmission({
-    fallback: "Could not sign you in just now. Try again.",
-  });
+  const recovery = useSubmission({ fallback: signInFailedError() });
+  const authenticator = useSubmission({ fallback: signInFailedError() });
 
   // Browser support
   let passkeysSupported = $state(
@@ -138,16 +137,30 @@
   $effect(() => onBusyChange?.(busy));
   $effect(() => () => onBusyChange?.(false));
 
+  /**
+   * Set when the form unmounts. A passkey result that lands after that still has its session
+   * cookies, which the server already issued, but must not run `onSuccess` or navigate: the
+   * visitor left, or a dialog reopened with a different form.
+   */
+  let destroyed = false;
+  $effect(() => () => {
+    destroyed = true;
+  });
+
+  const finishCodeSignIn = () => (destroyed ? undefined : onSuccess?.());
+
   async function finishSignIn() {
+    if (destroyed) return;
     if (onSuccess) {
       await invalidateAll();
+      if (destroyed) return;
       onSuccess();
     } else {
       await goToReturnUrl(returnUrl, { refreshAll: true });
     }
   }
 
-  async function handleAuthResult(result: SignInResult) {
+  async function handleAuthResult(result: PasskeyLoginCompleteResponse) {
     const outcome = await settleSignIn(result);
 
     if (outcome.state === "refused") {
@@ -485,7 +498,7 @@
       <form
         class="space-y-3"
         {...signInWithRecoveryCode.enhance(async ({ submit }) => {
-          await recovery.run(submit, onSuccess);
+          await recovery.run(submit, finishCodeSignIn);
         })}
       >
         <FormError issues={recovery.error} focusOnShow />
@@ -566,7 +579,7 @@
         class="space-y-3"
         data-testid="authenticator-step"
         {...signInWithAuthenticator.enhance(async ({ submit }) => {
-          await authenticator.run(submit, onSuccess);
+          await authenticator.run(submit, finishCodeSignIn);
         })}
       >
         <input {...signInWithAuthenticator.fields.returnUrl.as("hidden", returnUrl)} />
@@ -590,11 +603,10 @@
             />
             <div class="space-y-1">
               <Label for="totp-trust-device">
-                {#if trustDays === 1}
-                  Trust this device for 1 day
-                {:else}
-                  Trust this device for {trustDays} days
-                {/if}
+                {plural(trustDays, [
+                  "Trust this device for # day",
+                  "Trust this device for # days",
+                ])}
               </Label>
               <p id="totp-trust-device-help" class="text-xs text-muted-foreground">
                 You will not need a code on this device during that time.

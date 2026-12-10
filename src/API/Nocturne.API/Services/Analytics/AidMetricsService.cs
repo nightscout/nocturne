@@ -73,8 +73,8 @@ public class AidMetricsService : IAidMetricsService
         foreach (var segment in deviceSegments)
         {
             // Clamp segment to report bounds
-            var segStart = segment.StartDate < startDate ? startDate : segment.StartDate;
-            var segEnd = segment.EndDate > endDate ? endDate : segment.EndDate;
+            var segStart = TimeBounds.Later(segment.StartDate, startDate);
+            var segEnd = TimeBounds.Earlier(segment.EndDate, endDate);
 
             if (segStart >= segEnd)
                 continue;

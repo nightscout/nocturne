@@ -34,7 +34,7 @@
     composeRuleTruth,
     type LeafTransitionLog,
   } from "./leafEval";
-  import { FactSnapshotLog, leafFactBinding } from "./factSnapshot";
+  import { FactSnapshotLog, leafFactText } from "./factSnapshot";
   import { rowLeafNode, rowLeafKind } from "./ruleTree";
   import { FACT_GROUP_COLOURS, getFact, type LucideIconName } from "./factCatalog";
   import { summarizeCondition } from "./summarizeCondition.svelte";
@@ -78,11 +78,7 @@
    * type, the fact wasn't observed in this replay, or no factLog was provided. */
   function leafCurrentValue(node: ConditionNode): string | null {
     if (!factLog) return null;
-    const binding = leafFactBinding(node);
-    if (!binding) return null;
-    const v = factLog.valueAt(binding.factKey, currentTimeMs);
-    if (v === undefined) return null;
-    return binding.format(v);
+    return leafFactText(node, factLog, currentTimeMs);
   }
 
   const STORAGE_KEY = "nocturne.alertSim.disabledRules";

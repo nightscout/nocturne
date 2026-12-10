@@ -42,6 +42,17 @@ public sealed class RustAlertEngineException : Exception
             || error.StartsWith("unknown condition_type", StringComparison.Ordinal));
 
     /// <summary>
+    /// The engine rejected the request's <c>renotify</c> as invalid (docs/alerts/engine-semantics.md
+    /// §6.5.7). The fault is in the stored repeat policy, not the engine. A lifecycle action reads
+    /// the policy while it parses its envelope, so there the refusal comes back inside the
+    /// envelope's parse error.
+    /// </summary>
+    public bool IsRenotifyRejection =>
+        Rejection is { } error
+        && (error.StartsWith("invalid renotify: ", StringComparison.Ordinal)
+            || error.StartsWith("invalid request envelope: invalid renotify: ", StringComparison.Ordinal));
+
+    /// <summary>
     /// The rule a replay stopped at because it changed more often between two ticks than the
     /// engine steps (docs/alerts/engine-semantics.md §8), else <see langword="null"/>.
     /// </summary>
@@ -86,6 +97,22 @@ public static partial class RustAlertEngine
     /// </summary>
     public static TimeSpan HoldBound() => Bound.Value;
 
+    private static readonly Lazy<TimeSpan> TrendHistory = new(AlertsInterop.GetSnoozeTrendHistory);
+
+    /// <summary>
+    /// How far before now a host fetches readings for a lapsed snooze's trend gate
+    /// (docs/alerts/engine-semantics.md §6.5).
+    /// </summary>
+    public static TimeSpan SnoozeTrendHistory() => TrendHistory.Value;
+
+    private static readonly Lazy<RenotifyLimits> Limits = new(AlertsInterop.GetRenotifyLimits);
+
+    /// <summary>
+    /// The limits a rule's repeat is held to (docs/alerts/engine-semantics.md §6.5.7); the engine
+    /// refuses a repeat outside them.
+    /// </summary>
+    public static RenotifyLimits RenotifyLimits() => Limits.Value;
+
     private static readonly Lazy<bool> NextChangeReported = new(() => ReportsNextChange(AlertsInterop.Evaluate));
 
     /// <summary>
@@ -108,7 +135,7 @@ public static partial class RustAlertEngine
             {
                 Id = Guid.Empty,
                 ConditionType = "signal_loss",
-                ConditionParams = JsonSerializer.SerializeToElement(new { timeout_minutes = 15 }),
+                ConditionParams = JsonSerializer.SerializeToElement(new { schema_version = 2, timeout_minutes = 15 }),
             },
             Context = JsonSerializer.SerializeToElement(new { last_reading_at = now.AddMinutes(-5) }),
             Now = now,
@@ -161,10 +188,12 @@ public static partial class RustAlertEngine
         IReadOnlyDictionary<string, DateTime>? timers = null,
         RustTrackerState? tracker = null,
         bool includeLeaves = false,
-        IReadOnlyDictionary<string, DateTime>? notTrue = null)
+        IReadOnlyDictionary<string, DateTime>? notTrue = null,
+        RustSupersession? supersession = null)
     {
         return Evaluate(new RustEvaluateRequest
         {
+            Supersession = supersession,
             Rule = rule,
             Context = context,
             Now = now,
@@ -203,6 +232,9 @@ public static partial class RustAlertEngine
         Require(!leavesRequested || result.Leaves is not null, "evaluate", "result.leaves");
         Require(result.Transition is not null, "evaluate", "result.transition");
         Require((result.Transition == RustTransition.Closed) == (result.CloseReason is not null), "evaluate", "result.close_reason");
+        Require(
+            result.Renotify is null || result.Renotify is { Type: RustLifecycleOutcome.Renotify, Interval: true },
+            "evaluate", "result.renotify");
         return result;
     }
 
@@ -355,6 +387,34 @@ public static partial class RustAlertEngine
 
         var response = ParseResponse<RustValidateResponse>(AlertsInterop.Validate(Serialize(request)), "validate");
         Require(response.Issues is not null, "validate", "issues");
+        return response;
+    }
+
+    /// <summary>
+    /// Rewrites one stored condition tree from condition schema 1 to schema 2
+    /// (docs/alerts/engine-semantics.md §1.5). A tree that cannot be read as schema 1 is a
+    /// <see cref="RustMigrateOutcome.Failed"/> outcome, not an exception.
+    /// </summary>
+    /// <exception cref="RustAlertEngineException">
+    /// The engine rejected the request (<c>ok: false</c>, a malformed envelope) or returned a
+    /// response <see cref="ParseMigrateResponse"/> refuses.
+    /// </exception>
+    public static RustMigrateResponse Migrate(RustMigrateRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ParseMigrateResponse(AlertsInterop.Migrate(Serialize(request)));
+    }
+
+    /// <summary>
+    /// A successful migrate envelope carries <c>outcome</c>, a <c>tree</c> when it is
+    /// <c>migrated</c> and an <c>issue</c> when it is <c>failed</c>.
+    /// </summary>
+    internal static RustMigrateResponse ParseMigrateResponse(string responseJson)
+    {
+        var response = ParseResponse<RustMigrateResponse>(responseJson, "migrate");
+        Require(response.Outcome is not null, "migrate", "outcome");
+        Require(response.Outcome != RustMigrateOutcome.Migrated || response.Tree is { ValueKind: JsonValueKind.Object }, "migrate", "tree");
+        Require(response.Outcome != RustMigrateOutcome.Failed || response.Issue is not null, "migrate", "issue");
         return response;
     }
 

@@ -2,6 +2,9 @@
 //! errors, and equivalence with the tracker `evaluate` drives, across the
 //! golden corpus.
 
+use std::fs;
+use std::path::PathBuf;
+
 use chrono::DateTime;
 use nocturne_alerts_core::excursion::HOLD_BOUND;
 use serde_json::{Map, Value, json};
@@ -10,8 +13,9 @@ use crate::tests::{
     UNEVALUABLE_RULE, assert_error, call_json, evaluate, load_scenario, scenario_paths,
 };
 use crate::{
-    nocturne_alerts_tracker_close_elapsed_hysteresis, nocturne_alerts_tracker_force_close,
-    nocturne_alerts_tracker_process,
+    nocturne_alerts_snooze_policy, nocturne_alerts_snooze_trend_history_ms,
+    nocturne_alerts_tracker_act, nocturne_alerts_tracker_close_elapsed_hysteresis,
+    nocturne_alerts_tracker_force_close, nocturne_alerts_tracker_process,
 };
 
 fn process(request: &Value) -> Value {
@@ -20,6 +24,10 @@ fn process(request: &Value) -> Value {
 
 fn force_close(request: &Value) -> Value {
     call_json(nocturne_alerts_tracker_force_close, &request.to_string())
+}
+
+fn act(request: &Value) -> Value {
+    call_json(nocturne_alerts_tracker_act, &request.to_string())
 }
 
 fn close_elapsed(request: &Value) -> Value {
@@ -475,6 +483,7 @@ fn tracker_entry_points_follow_the_evaluate_tracker_across_the_corpus() {
                         "condition_met": condition_met,
                         "auto_resolve_met": auto_resolve_met,
                         "now": tick.at,
+                        "renotify": rule.get("renotify"),
                     })),
                     None => close_elapsed(&json!({
                         "schema_version": 1,
@@ -509,6 +518,24 @@ fn tracker_entry_points_follow_the_evaluate_tracker_across_the_corpus() {
                     assert_eq!(closed["transition"]["type"], json!("closed"), "{at}");
                     after = closed["tracker"].clone();
                 }
+                if let Some(renotify) = rule.get("renotify") {
+                    let repeat = act(&json!({
+                        "schema_version": 1,
+                        "tracker": after,
+                        "action": { "type": "repeat" },
+                        "now": tick.at,
+                        "renotify": renotify,
+                    }));
+                    let expected = result.get("renotify").cloned().unwrap_or_else(|| {
+                        if after.get("active_excursion_ordinal").is_some() {
+                            json!({ "type": "none" })
+                        } else {
+                            json!({ "type": "refused", "refusal": "no_open_excursion" })
+                        }
+                    });
+                    assert_eq!(repeat["transition"], expected, "{at}");
+                    after = repeat["tracker"].clone();
+                }
                 assert_eq!(after, response["tracker"], "{at}");
 
                 timers.insert(rule_id.clone(), response["timers"].clone());
@@ -517,4 +544,390 @@ fn tracker_entry_points_follow_the_evaluate_tracker_across_the_corpus() {
             }
         }
     }
+}
+
+fn act_at(tracker: &Value, action: &Value, now: &str) -> Value {
+    let response = act(&json!({
+        "schema_version": 1,
+        "tracker": tracker,
+        "action": action,
+        "now": now,
+    }));
+    assert_eq!(response["ok"], json!(true), "{}", response["error"]);
+    response
+}
+
+#[test]
+fn act_changes_only_the_lifecycle_and_a_refusal_is_not_an_error() {
+    let opened = process_at(&Value::Null, true, "2026-01-05T12:00:00Z");
+    let acked = act_at(
+        &opened["tracker"],
+        &json!({ "type": "acknowledge" }),
+        "2026-01-05T12:03:00Z",
+    );
+    assert_eq!(acked["transition"], json!({ "type": "acknowledged" }));
+    assert_eq!(
+        acked["tracker"],
+        json!({
+            "state": "active",
+            "active_excursion_ordinal": 1,
+            "last_excursion_ordinal": 1,
+            "updated_at": "2026-01-05T12:00:00Z",
+            "acknowledged_at": "2026-01-05T12:03:00Z",
+        })
+    );
+
+    let refused = act_at(
+        &Value::Null,
+        &json!({ "type": "snooze", "minutes": 10 }),
+        "2026-01-05T12:03:00Z",
+    );
+    assert_eq!(
+        refused["transition"],
+        json!({ "type": "refused", "refusal": "no_open_excursion" })
+    );
+    assert_eq!(refused["tracker"], json!({}));
+}
+
+#[test]
+fn a_supersession_is_read_only_for_a_named_rule() {
+    let lower = "00000000-0000-0000-0000-000000000002";
+    let supersession = json!({
+        "supersedes": { "00000000-0000-0000-0000-000000000001": [lower] },
+        "open": ["00000000-0000-0000-0000-000000000001"],
+    });
+    let opened = process_at(&Value::Null, true, "2026-01-05T12:00:00Z");
+    let check = json!({ "type": "supersession", "supersession": supersession });
+    assert_error(
+        &act(&json!({
+            "schema_version": 1,
+            "tracker": opened["tracker"],
+            "action": check,
+            "now": "2026-01-05T12:01:00Z",
+        })),
+        "a supersession needs rule_id",
+    );
+    assert_error(
+        &process(&json!({
+            "schema_version": 1,
+            "condition_met": true,
+            "supersession": supersession,
+            "now": "2026-01-05T12:00:00Z",
+        })),
+        "a supersession needs rule_id",
+    );
+    assert_error(
+        &act(&json!({
+            "schema_version": 1,
+            "tracker": opened["tracker"],
+            "rule_id": lower,
+            "action": { "type": "supersession" },
+            "now": "2026-01-05T12:01:00Z",
+        })),
+        "a supersession action needs supersession",
+    );
+
+    let silenced = act(&json!({
+        "schema_version": 1,
+        "tracker": opened["tracker"],
+        "rule_id": lower,
+        "action": check,
+        "now": "2026-01-05T12:01:00Z",
+    }));
+    assert_eq!(silenced["transition"], json!({ "type": "silenced" }));
+    assert_eq!(
+        silenced["tracker"]["silenced_since"],
+        json!("2026-01-05T12:01:00Z")
+    );
+}
+
+#[test]
+fn the_lifecycle_rides_the_tracker_while_open_and_is_dropped_once_closed() {
+    let opened = process_at(&Value::Null, true, "2026-01-05T12:00:00Z");
+    let snoozed = act_at(
+        &opened["tracker"],
+        &json!({ "type": "snooze", "minutes": 30, "client_configuration": "{}" }),
+        "2026-01-05T12:01:00Z",
+    );
+    let continues = process_at(&snoozed["tracker"], true, "2026-01-05T12:02:00Z");
+    assert_eq!(
+        continues["tracker"]["snoozed_until"],
+        json!("2026-01-05T12:31:00Z")
+    );
+    assert_eq!(continues["tracker"]["snooze_count"], json!(1));
+
+    let mut stale = continues["tracker"].clone();
+    stale["state"] = json!("idle");
+    if let Some(fields) = stale.as_object_mut() {
+        fields.remove("active_excursion_ordinal");
+    }
+    let idle = process_at(&stale, false, "2026-01-05T12:03:00Z");
+    assert!(idle["tracker"].get("snoozed_until").is_none());
+    assert!(idle["tracker"].get("snooze_count").is_none());
+
+    let evaluated = evaluate(&json!({
+        "schema_version": 1,
+        "rule": {
+            "id": "00000000-0000-0000-0000-000000000001",
+            "condition_type": "threshold",
+            "condition_params": { "schema_version": 2, "operator": "<", "value": 70 },
+        },
+        "context": {
+            "latest_value": 60,
+            "latest_timestamp": "2026-01-05T12:04:00Z",
+            "last_reading_at": "2026-01-05T12:04:00Z",
+        },
+        "now": "2026-01-05T12:04:00Z",
+        "tracker": continues["tracker"],
+    }));
+    assert_eq!(evaluated["ok"], json!(true), "{}", evaluated["error"]);
+    assert_eq!(
+        evaluated["tracker"]["snoozed_until"],
+        json!("2026-01-05T12:31:00Z")
+    );
+}
+
+#[test]
+fn act_reports_a_partly_unreadable_policy() {
+    let opened = process_at(&Value::Null, true, "2026-01-05T12:00:00Z");
+    let snoozed = act_at(
+        &opened["tracker"],
+        &json!({
+            "type": "snooze",
+            "minutes": 5,
+            "client_configuration": { "snooze": { "maxCount": "three" } },
+        }),
+        "2026-01-05T12:01:00Z",
+    );
+    assert_eq!(snoozed["malformed_policy"], json!(true));
+    let clean = act_at(
+        &opened["tracker"],
+        &json!({ "type": "snooze", "minutes": 5 }),
+        "2026-01-05T12:01:00Z",
+    );
+    assert!(clean.get("malformed_policy").is_none());
+}
+
+#[test]
+fn act_rejects_unusable_requests() {
+    let now = "2026-01-05T12:00:00Z";
+    let opened = process_at(&Value::Null, true, now);
+    let request = |action: Value| json!({ "schema_version": 1, "tracker": opened["tracker"], "action": action, "now": now });
+    assert_error(
+        &act(&request(json!({ "type": "mute" }))),
+        "unknown action 'mute'",
+    );
+    assert_error(
+        &act(&request(json!({ "type": "snooze" }))),
+        "a snooze action needs minutes",
+    );
+    assert_error(
+        &act(&request(json!({ "type": "snooze", "minutes": 0 }))),
+        "a snooze action needs minutes above zero",
+    );
+    assert_error(
+        &act(&request(json!({ "type": "snooze", "minutes": -5 }))),
+        "invalid request envelope",
+    );
+    assert_error(
+        &act(&request(json!({
+            "type": "snooze_lapsed",
+            "condition_type": "threshold",
+            "conditions": "true",
+        }))),
+        "unknown conditions result 'true'",
+    );
+    assert_error(
+        &act(&request(json!({ "type": "snooze_lapsed" }))),
+        "a snooze_lapsed action needs condition_type",
+    );
+    assert_error(
+        &act(&request(json!({ "type": "snooze", "minutes": u32::MAX }))),
+        "snoozed_until is outside the supported timestamp range",
+    );
+    assert_error(
+        &act(&json!({
+            "schema_version": 1,
+            "tracker": {
+                "state": "active",
+                "active_excursion_ordinal": 1,
+                "updated_at": now,
+                "snoozed_until": "+10000-01-01T00:00:00Z",
+            },
+            "action": { "type": "acknowledge" },
+            "now": now,
+        })),
+        "tracker.snoozed_until is outside the supported timestamp range",
+    );
+}
+
+#[test]
+fn the_trend_history_covers_the_freshness_bound_and_the_long_slot() {
+    assert_eq!(nocturne_alerts_snooze_trend_history_ms(), 1_410_000);
+}
+
+fn lifecycle_corpus_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/Parity/AlertEngineCorpus/lifecycle")
+        .canonicalize()
+        .expect("lifecycle corpus directory exists")
+}
+
+/// The lifecycle corpus through the C ABI: each step is the request it names
+/// with the tracker the previous response returned, and its snapshot is the
+/// response's transition, its `malformed_policy`, and the tracker's state and
+/// lifecycle.
+#[test]
+fn the_lifecycle_corpus_round_trips_through_the_c_abi() {
+    let mut paths: Vec<PathBuf> = fs::read_dir(lifecycle_corpus_dir())
+        .expect("read lifecycle corpus dir")
+        .map(|e| e.expect("dir entry").path())
+        .filter(|p| !p.to_string_lossy().ends_with(".expected.json"))
+        .collect();
+    paths.sort();
+    assert!(
+        paths.len() >= 20,
+        "found {} lifecycle scenarios",
+        paths.len()
+    );
+    for path in &paths {
+        let scenario: Value =
+            serde_json::from_str(&fs::read_to_string(path).expect("read")).expect("parse");
+        let expected: Value = serde_json::from_str(
+            &fs::read_to_string(path.with_extension("expected.json")).expect("read expected"),
+        )
+        .expect("parse expected");
+        let mut tracker = Value::Null;
+        let steps = scenario["steps"].as_array().expect("steps");
+        for (i, step) in steps.iter().enumerate() {
+            let mut request = step.clone();
+            let fields = request.as_object_mut().expect("step object");
+            let call = fields.remove("call").expect("call");
+            fields.insert("schema_version".into(), json!(1));
+            fields.insert("tracker".into(), tracker.clone());
+            let response = match call.as_str().expect("call name") {
+                "tracker_process" => process(&request),
+                "tracker_force_close" => force_close(&request),
+                "tracker_close_elapsed_hysteresis" => close_elapsed(&request),
+                "tracker_act" => act(&request),
+                other => panic!("unknown call '{other}'"),
+            };
+            assert_eq!(response["ok"], json!(true), "{}", response["error"]);
+            let mut projected = Map::new();
+            if let Some(flag) = response.get("malformed_policy") {
+                projected.insert("malformed_policy".into(), flag.clone());
+            }
+            projected.insert("transition".into(), response["transition"].clone());
+            let mut t = Map::new();
+            for key in [
+                "state",
+                "acknowledged_at",
+                "snoozed_until",
+                "snooze_count",
+                "silenced_since",
+                "renotify_count",
+                "renotify_from",
+            ] {
+                if let Some(v) = response["tracker"].get(key) {
+                    t.insert(key.into(), v.clone());
+                }
+            }
+            projected.insert("tracker".into(), Value::Object(t));
+            assert_eq!(
+                Value::Object(projected),
+                expected["steps"][i],
+                "{} step {i}",
+                path.display()
+            );
+            tracker = response["tracker"].clone();
+        }
+    }
+}
+
+#[test]
+fn snooze_policy_reads_each_field_and_defaults_the_unreadable_ones() {
+    let read = |configuration: Value| {
+        let response = call_json(
+            nocturne_alerts_snooze_policy,
+            &json!({ "schema_version": 1, "client_configuration": configuration }).to_string(),
+        );
+        assert_eq!(response["ok"], json!(true), "{}", response["error"]);
+        response["policy"].clone()
+    };
+    assert_eq!(
+        read(Value::Null),
+        json!({
+            "smart_snooze": false,
+            "extend_minutes": 10,
+            "max_count": 3,
+            "conditions": "none",
+            "malformed": false,
+        })
+    );
+    assert_eq!(
+        read(json!(
+            r#"{"snooze":{"smartSnooze":true,"maxCount":"5","conditions":[{"type":"threshold"}]}}"#
+        )),
+        json!({
+            "smart_snooze": true,
+            "extend_minutes": 10,
+            "max_count": 3,
+            "conditions": "configured",
+            "malformed": true,
+        })
+    );
+    assert_eq!(
+        read(json!({ "snooze": { "smartSnoozeExtendMinutes": 15, "conditions": "low" } })),
+        json!({
+            "smart_snooze": false,
+            "extend_minutes": 15,
+            "max_count": 3,
+            "conditions": "unreadable",
+            "malformed": true,
+        })
+    );
+}
+
+#[test]
+fn a_repeat_reads_the_stored_clock_and_refuses_an_invalid_renotify() {
+    let renotify = json!({ "interval_minutes": 10, "steps": [{ "after": 1, "level": 4 }] });
+    let tracker = json!({
+        "state": "active",
+        "active_excursion_ordinal": 1,
+        "updated_at": "2026-01-05T12:00:00Z",
+        "renotify_count": 2,
+        "renotify_from": "2026-01-05T12:05:00Z",
+    });
+    let repeat = |now: &str, renotify: &Value| {
+        act(&json!({
+            "schema_version": 1,
+            "tracker": tracker,
+            "now": now,
+            "renotify": renotify,
+            "action": { "type": "repeat" },
+        }))
+    };
+    assert_eq!(
+        repeat("2026-01-05T12:14:59Z", &renotify)["transition"],
+        json!({ "type": "none" })
+    );
+    let due = repeat("2026-01-05T12:15:00Z", &renotify);
+    assert_eq!(
+        due["transition"],
+        json!({ "type": "renotify", "interval": true, "count": 3, "level": 4 })
+    );
+    assert_eq!(due["tracker"]["renotify_count"], json!(3));
+    assert_eq!(
+        due["tracker"]["renotify_from"],
+        json!("2026-01-05T12:15:00Z")
+    );
+    assert_eq!(
+        repeat("2026-01-05T13:00:00Z", &Value::Null)["transition"],
+        json!({ "type": "none" })
+    );
+    let invalid = repeat(
+        "2026-01-05T12:15:00Z",
+        &json!({ "interval_minutes": 5, "steps": [{ "after": 0, "level": 1 }] }),
+    );
+    assert_eq!(invalid["ok"], json!(false));
 }

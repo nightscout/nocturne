@@ -218,7 +218,7 @@ public class LegacyTreatmentIdWriteIntegrationTests : ApiIntegrationTestBase
                 Carbs = 12.0,
             }, WriteOrigin.Live));
 
-        (await WithTenantScopeAsync(sp => sp.GetRequiredService<ICarbIntakeRepository>().IsDeletedByUserAsync(syncIdentifier)))
+        (await WithTenantScopeAsync(async sp => (await sp.GetRequiredService<ICarbIntakeRepository>().GetTombstonesAsync(syncIdentifier)).Any(t => t.DeletedByUser)))
             .Should().BeFalse("a live record holds nothing against a re-send");
 
         if (systemDelete)
@@ -238,7 +238,7 @@ public class LegacyTreatmentIdWriteIntegrationTests : ApiIntegrationTestBase
             });
         }
 
-        (await WithTenantScopeAsync(sp => sp.GetRequiredService<ICarbIntakeRepository>().IsDeletedByUserAsync(syncIdentifier)))
+        (await WithTenantScopeAsync(async sp => (await sp.GetRequiredService<ICarbIntakeRepository>().GetTombstonesAsync(syncIdentifier)).Any(t => t.DeletedByUser)))
             .Should().Be(!systemDelete);
     }
 
@@ -416,7 +416,7 @@ public class LegacyTreatmentIdWriteIntegrationTests : ApiIntegrationTestBase
         carbs.Should().BeEmpty();
         if (origin == MealOrigin.GlookoPair)
         {
-            (await WithTenantScopeAsync(sp => sp.GetRequiredService<ICarbIntakeRepository>().IsDeletedByUserAsync(carbsKey!)))
+            (await WithTenantScopeAsync(async sp => (await sp.GetRequiredService<ICarbIntakeRepository>().GetTombstonesAsync(carbsKey!)).Any(t => t.DeletedByUser)))
                 .Should().BeTrue("the connector must not re-sync carbs the user removed");
         }
     }

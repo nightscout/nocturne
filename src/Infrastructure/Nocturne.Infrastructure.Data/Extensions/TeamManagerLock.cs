@@ -77,11 +77,15 @@ internal static class TeamManagerLock
 /// </remarks>
 public static class TeamManagerFilter
 {
-    /// <summary>The team's managers who are people: active and not a system subject.</summary>
+    /// <summary>
+    /// The team's managers who are people of this server: active, not a system subject and not a
+    /// remote account.
+    /// </summary>
     public static IQueryable<TeamMemberEntity> ManagersWhoCount(this IQueryable<TeamMemberEntity> members, Guid teamId) =>
         members.Where(m => m.TeamId == teamId
             && m.Kind == TeamMemberKind.Manager
             && !m.Subject!.IsSystemSubject
+            && AccountOfThisServer.Is(m.Subject.Kind)
             && m.Subject.IsActive);
 
     public const string LastManagerRefusal = "Cannot remove the only manager of the team, or the last manager who can sign in";

@@ -63,3 +63,13 @@ describe("HourlyGlance", () => {
       .toBeVisible();
   });
 });
+
+describe("HourlyGlance band summaries", () => {
+  it("names each hour's range shares in text, beside the hidden bar", async () => {
+    render(HourlyGlance, { props: { report: report({ worstHours: [hour(23, 50)] }) } });
+
+    await expect
+      .element(page.getByTestId("chart-summary").first())
+      .toHaveTextContent(/^Share of readings by range, in mg\/dL: (\S+ \d+%(, |\.$))+/);
+  });
+});

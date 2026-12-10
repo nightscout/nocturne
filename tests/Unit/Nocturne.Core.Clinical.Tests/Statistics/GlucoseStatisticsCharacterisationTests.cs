@@ -506,6 +506,27 @@ public class GlucoseStatisticsCharacterisationTests
     }
 
     [Fact]
+    public void CalculateAveragedStats_ClassifiesOnTheEdgesOfThePopulationTheAnalysisIsJudgedAgainst()
+    {
+        var entries = EntriesEveryFiveMinutes(ZoneEdges);
+        var thresholds = _service.HourlyBandThresholds(DiabetesPopulation.PregnancyType1);
+
+        var hour = _service.CalculateAveragedStats(entries, TimeZoneInfo.Utc, DiabetesPopulation.PregnancyType1).Single(stats => stats.Hour == 0);
+        var window = _service.CalculateTimeInRange(entries, thresholds).Percentages;
+
+        (thresholds.TargetBottom, thresholds.TargetTop).Should().Be((63, 140));
+        // 53 | 54 | 69, 70, 139, 140 | 141, 179, 180, 181, 250 | 251
+        hour.TimeInRange.VeryLow.Should().Be(8.3);
+        hour.TimeInRange.Low.Should().Be(8.3);
+        hour.TimeInRange.TightTarget.Should().Be(33.3);
+        hour.TimeInRange.AboveTightTarget.Should().Be(0);
+        hour.TimeInRange.High.Should().Be(41.7);
+        hour.TimeInRange.VeryHigh.Should().Be(8.3);
+        (hour.TimeInRange.TightTarget + hour.TimeInRange.AboveTightTarget).Should().Be(Math.Round(window.Target, 1));
+        hour.TimeInRange.Low.Should().Be(Math.Round(window.Low, 1));
+    }
+
+    [Fact]
     public void CalculateAveragedStats_PinsZeroedBandsForAnEmptyHour()
     {
         var hour = _service.CalculateAveragedStats([], TimeZoneInfo.Utc).Single(stats => stats.Hour == 7);

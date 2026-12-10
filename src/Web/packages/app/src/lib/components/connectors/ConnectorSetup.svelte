@@ -21,8 +21,10 @@
   import { getMyPermissions } from "#lib/api/generated/myPermissions.generated.remote.js";
   import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
   import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { describeSubmitError, errorFields } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
+  import SignInGate from "#lib/components/auth/SignInGate.svelte";
+  import { page } from "$app/state";
   import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
   import {
     Card,
@@ -49,6 +51,7 @@
   import ConnectorSelectionGrid from "#lib/components/connectors/ConnectorSelectionGrid.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
   import ConnectorDangerZone from "#lib/components/connectors/ConnectorDangerZone.svelte";
+  import HistoryReach from "#lib/components/connectors/HistoryReach.svelte";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
 
   interface Props {
@@ -156,6 +159,12 @@
   );
 
   const existingConfig = $derived(configQuery?.current ?? null);
+  /** The API answers 404 when nothing is stored for the connector. A query's error is the error body. */
+  const configNotStored = $derived(configQuery?.error?.status === 404);
+  const configSettled = $derived(
+    !!configQuery && !configQuery.loading && (!configQuery.error || configNotStored)
+  );
+  const configFailed = $derived(!!configQuery?.error && !configNotStored);
   const storedConfiguration = $derived.by((): Record<string, unknown> => {
     const data = existingConfig?.configuration?.rootElement ?? existingConfig?.configuration;
     return data && typeof data === "object" ? { ...data } : {};
@@ -223,6 +232,7 @@
     if (servicesOverviewQuery.error) return "Failed to load available connectors";
     if (activeId && !servicesOverviewQuery.loading && connectorInfo === null) return `Connector "${activeId}" not found`;
     if (schemaQuery?.error) return "Failed to load connector configuration";
+    if (configFailed && seededConnectorId !== activeId) return "Failed to load connector configuration";
     return null;
   });
 
@@ -235,6 +245,20 @@
     existingConfig?.isActive ?? connectorStatus?.isEnabled ?? false
   );
   const hasSecrets = $derived(connectorStatus?.hasSecrets ?? false);
+  const handedOffNightscout = $derived(
+    page.data.isHandedOffSession === true && activeId?.toLowerCase() === "nightscout"
+  );
+  /**
+   * The server adopts a Nightscout API secret as a credential, which a handed-off session may not
+   * do. A status still loading shows a skeleton; a failed status is unknown, so the form stays and
+   * the server's refusal is the backstop.
+   */
+  const needsSignInForSecret = $derived(
+    handedOffNightscout && statusQuery?.current !== undefined && !hasSecrets
+  );
+  const waitingForStatus = $derived(
+    handedOffNightscout && statusQuery?.current === undefined && statusQuery?.loading === true
+  );
   const hasRuntimeConfig = $derived(
     schema && schema.properties && Object.keys(schema.properties).length > 0
   );
@@ -249,7 +273,7 @@
   $effect(() => {
     const s = schema;
     const id = activeId;
-    if (!s || !id || configQuery?.loading || seededConnectorId === id) return;
+    if (!s || !id || !configSettled || seededConnectorId === id) return;
 
     if (Object.keys(storedConfiguration).length > 0) {
       configuration = { ...storedConfiguration };
@@ -277,11 +301,14 @@
     // Reactive queries auto-fetch when activeId changes
   }
 
+  let fieldErrors = $state<Record<string, string[]>>({});
+
   // --- Configuration save ---
   async function handleSave(config: Record<string, unknown>, newSecrets: Record<string, string>) {
     if (!connectorInfo?.id) return;
 
     saveMessage = null;
+    fieldErrors = {};
 
     try {
       await saveConfiguration({
@@ -315,6 +342,7 @@
       if (primaryAction === "save-and-finish") onComplete?.();
     } catch (e) {
       confirmIdentity.askAfterRefusal(e);
+      fieldErrors = errorFields(e) ?? {};
       saveMessage = {
         type: "error",
         text: describeSubmitError(e, "Failed to save configuration"),
@@ -496,19 +524,29 @@
             </span>
           </p>
         {/if}
-        <ConnectorConfigForm
-          {schema}
-          bind:configuration
-          bind:secrets
-          {effectiveConfig}
-          {hasSecrets}
-          {showEnvVarHints}
-          {saveLabel}
-          lockedKeys={existingConfig?.lockedKeys ?? []}
-          {storedConfiguration}
-          {variant}
-          onSave={handleSave}
-        />
+        {#if needsSignInForSecret}
+          <SignInGate reason="Sign in again to connect Nightscout." />
+        {:else if waitingForStatus}
+          <SettingsPageSkeleton cardCount={1} />
+        {:else if seededConnectorId === activeId}
+          <ConnectorConfigForm
+            {schema}
+            bind:configuration
+            bind:secrets
+            {effectiveConfig}
+            {hasSecrets}
+            {showEnvVarHints}
+            {saveLabel}
+            lockedKeys={existingConfig?.lockedKeys ?? []}
+            unreadableAddresses={existingConfig?.unreadableAddresses ?? []}
+            {storedConfiguration}
+            {fieldErrors}
+            {variant}
+            onSave={handleSave}
+          />
+        {:else}
+          <SettingsPageSkeleton cardCount={1} />
+        {/if}
       {:else if showConfiguration}
         <EmptyState
           art="plug"
@@ -569,15 +607,10 @@
                   : "Not supported"}
               </Badge>
             </div>
-            {#if connectorCapabilities.maxHistoricalDays}
-              <div class="flex items-center justify-between gap-4">
-                <span class="text-sm text-muted-foreground"
-                  >Max historical days</span
-                >
-                <span class="text-sm font-medium">
-                  {connectorCapabilities.maxHistoricalDays}
-                </span>
-              </div>
+            {#if connectorCapabilities.supportsHistoricalSync}
+              <p class="text-sm text-muted-foreground">
+                <HistoryReach reach={connectorCapabilities.historyReach} />
+              </p>
             {/if}
             <div class="flex items-center justify-between gap-4">
               <span class="text-sm text-muted-foreground">Manual sync</span>

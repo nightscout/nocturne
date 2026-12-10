@@ -98,6 +98,7 @@
   let submitAction = $state<"create" | "update" | "saveAsNew">("create");
 
   const foodSave = useToastSubmission("Failed to save food");
+  const favoriteToggle = useToastSubmission("Failed to update favorite");
 
   async function handleFoodFormSubmit(event: SubmitEvent) {
     event.preventDefault();
@@ -310,23 +311,21 @@
   }
 
 
-  async function toggleFavorite(food: Food) {
-    if (!food._id) return;
-    try {
-      const isFavorite = favorites.some((fav) => fav._id === food._id);
-      if (isFavorite) {
-        await removeFavoriteFood(food._id);
-        favorites = favorites.filter((fav) => fav._id !== food._id);
+  function toggleFavorite(food: Food) {
+    const foodId = food._id;
+    if (!foodId) return;
+    return favoriteToggle.run(async () => {
+      if (favorites.some((fav) => fav._id === foodId)) {
+        await removeFavoriteFood(foodId);
+        favorites = favorites.filter((fav) => fav._id !== foodId);
       } else {
-        await addFavoriteFood(food._id);
+        await addFavoriteFood(foodId);
         favorites = [...favorites, food].sort((a, b) =>
           (a.name ?? "").localeCompare(b.name ?? "")
         );
-        recents = recents.filter((recent) => recent._id !== food._id);
+        recents = recents.filter((recent) => recent._id !== foodId);
       }
-    } catch (err) {
-      console.error("Failed to update favorite:", err);
-    }
+    });
   }
 
   function buildFoodRequest(): CarbIntakeFoodRequest {
@@ -439,6 +438,7 @@
           {favorites}
           {categories}
           {isCreatingNew}
+          favoriteBusy={favoriteToggle.busy}
           onToggleFavorite={() => selectedFood && toggleFavorite(selectedFood)}
           onsubmit={handleFoodFormSubmit}
         />

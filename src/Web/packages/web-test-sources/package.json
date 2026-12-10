@@ -1,0 +1,11 @@
+{
+  "name": "@nocturne/web-test-sources",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Re-exports files outside the app package so the app reaches them without climbing",
+  "exports": {
+    "./remote-codegen-config": "./remote-codegen-config.ts",
+    "./first-day-of-week": "./first-day-of-week.ts"
+  }
+}

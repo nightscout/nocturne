@@ -3,7 +3,6 @@ using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Connectors.CareLink.Models;
 using Nocturne.Connectors.CareLink.Utilities;
 using Nocturne.Connectors.Core.Utilities;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -15,14 +14,10 @@ public class CareLinkSensorGlucoseMapper(ILogger logger)
 
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
-    public List<SensorGlucose> Map(CareLinkData data)
+    public List<SensorGlucose> Map(CareLinkData data, double pumpOffsetMs)
     {
         if (data.Sgs is not { Count: > 0 })
             return [];
-
-        var pumpOffsetMs = CareLinkTimestampParser.CalculatePumpOffsetMs(
-            data.MedicalDeviceTime ?? "",
-            data.CurrentServerTime);
 
         var deviceName = $"CareLink {data.MedicalDeviceFamily ?? "Unknown"}";
 

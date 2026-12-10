@@ -1,6 +1,7 @@
 import { ProfileAttribute, type ProfileChange, type ProfileVersion } from "#lib/api/index.js";
 import {
   bg,
+  bgEdges,
   bgLabel,
   formatInsulinToCarbRatio,
   time,
@@ -59,7 +60,9 @@ export function attributeValue(
     case ProfileAttribute.CarbRatio:
       return formatInsulinToCarbRatio(value);
     case ProfileAttribute.TargetRange:
-      return high != null && high !== value ? `${bg(value)}–${bg(high)}` : String(bg(value));
+      return high != null && high !== value
+        ? bgEdges(value, high)
+        : String(bg(value));
     default:
       return String(value);
   }

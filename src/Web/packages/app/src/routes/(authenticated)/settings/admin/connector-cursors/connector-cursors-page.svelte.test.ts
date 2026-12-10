@@ -4,6 +4,7 @@ import { beforeEach, describe, it, expect, vi } from "vitest";
 
 let tenantsImpl: () => Promise<unknown>;
 let connectorsResult: unknown = null;
+let jobErrorCode = "connector_reset_failed";
 
 vi.mock("#lib/api/generated/tenants.generated.remote.js", () => ({
   getAll: () => createQueryResource(() => tenantsImpl()),
@@ -16,7 +17,7 @@ vi.mock("#lib/api/generated/connectorAdmins.generated.remote.js", () => ({
     createQueryResource(() =>
       Promise.resolve({
         state: "Failed",
-        errorMessage: "connector_reset_failed",
+        errorMessage: jobErrorCode,
         connectors: [],
         completedConnectors: 1,
         totalConnectors: 1,
@@ -35,6 +36,41 @@ function rejection(status: number, message: string) {
 describe("settings/admin/connector-cursors", () => {
   beforeEach(() => {
     connectorsResult = null;
+    jobErrorCode = "connector_reset_failed";
+  });
+
+  async function startReset() {
+    tenantsImpl = () =>
+      Promise.resolve([
+        { id: "tenant", displayName: "Example", slug: "example" },
+      ]);
+    connectorsResult = {
+      connectors: [{ connectorName: "GoogleHealth", isHealthy: true }],
+    };
+    render(ConnectorCursorsPage, {});
+
+    await page.getByText("Select a tenant", { exact: true }).click();
+    await page.getByRole("option", { name: "Example (example)" }).click();
+    await page
+      .getByRole("button", { name: "Reset cursors", exact: true })
+      .click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Reset cursors", exact: true })
+      .click();
+  }
+
+  it.each([
+    ["connector_reset_job_failed", "The reset did not run. Try again."],
+    ["connector_reset_tenant_missing", "The tenant no longer exists."],
+  ])("renders copy for the job failure code %s", async (code, copy) => {
+    jobErrorCode = code;
+    await startReset();
+
+    await expect.element(page.getByText(copy)).toBeVisible();
+    await expect
+      .element(page.getByText(code, { exact: true }))
+      .not.toBeInTheDocument();
   });
 
   it("renders localized copy for the connector reset failure code", async () => {

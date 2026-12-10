@@ -10,9 +10,17 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// PostgreSQL entity for continuous glucose monitor (CGM) readings
 /// Maps to Nocturne.Core.Models.V4.SensorGlucose
 /// </summary>
-[Table("sensor_glucose")]
-public class SensorGlucoseEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceAttributedEntity, IDuplicateFlagged, IWriteBackTracked
+[Table(TableName)]
+public class SensorGlucoseEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceAttributedEntity, IDuplicateFlagged, IWriteBackTracked, IUpstreamFingerprinted
 {
+    /// <summary>The table's name, as a <see cref="Nocturne.Core.Models.StoredTombstone"/> names it.</summary>
+    public const string TableName = "sensor_glucose";
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("upstream_fingerprint")]
+    public string? UpstreamFingerprint { get; set; }
+
     /// <inheritdoc />
     [AuditIgnored]
     [Column("is_duplicate")]
@@ -95,6 +103,21 @@ public class SensorGlucoseEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDevi
     /// </summary>
     [Column("rssi")]
     public int? Rssi { get; set; }
+
+    /// <summary>
+    /// The sensor's verdict on the reading (enum stored as string). Null when not reported.
+    /// </summary>
+    [Column("quality")]
+    [MaxLength(16)]
+    public string? Quality { get; set; }
+
+    /// <summary>
+    /// The vendor's raw state behind <see cref="Quality"/>. Null when not reported.
+    /// </summary>
+    [Column("sensor_status")]
+    [MaxLength(ColumnLengths.SensorGlucose.SensorStatus)]
+    [FitToColumn]
+    public string? SensorStatus { get; set; }
 
     /// <summary>
     /// Whether this reading is smoothed or unsmoothed (enum stored as string). Null when unknown.

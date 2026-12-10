@@ -9,7 +9,6 @@ using Nocturne.Core.Models.V4;
 public class CobResult
 {
     public double Cob { get; set; }
-    public double? Activity { get; set; }
     public string? Source { get; set; }
     public string? Device { get; set; }
 
@@ -29,7 +28,6 @@ public class CobResult
     public double? CarbsHr { get; set; }
     public double? RawCarbImpact { get; set; }
     public CarbIntake? LastCarbs { get; set; }
-    public CobResult? TreatmentCOB { get; set; }
 }
 
 /// <summary>

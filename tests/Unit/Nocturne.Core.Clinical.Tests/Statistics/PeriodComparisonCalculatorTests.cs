@@ -181,9 +181,9 @@ public class PeriodComparisonCalculatorTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void APeriodWithNoReadings_HasNoData_AndEveryMetricOfItIsNull(bool first)
+    public void APeriodWithNoReadings_HasNoData_AndEveryGlucoseMetricOfItIsNull(bool first)
     {
-        var empty = Period(a => a.TimeInRange.Percentages.Target = 0, readings: 0);
+        var empty = Period(a => a.TimeInRange.Percentages.Target = 0, i => { i.InsulinEventCount = 0; i.CarbCount = 0; }, readings: 0);
         var measured = Period(a => a.TimeInRange.Percentages.Target = 70);
 
         var comparison = first ? Compare(empty, measured) : Compare(measured, empty);
@@ -193,10 +193,24 @@ public class PeriodComparisonCalculatorTests
         noData.TimeInRange.Should().BeNull();
         data.HasData.Should().BeTrue();
         data.TimeInRange!.Target.Should().Be(70);
-        comparison.Metrics.Should().OnlyContain(m => m.Delta == null && m.PercentChange == null);
+        comparison.Metrics.Where(m => m.Metric is not (PeriodComparisonMetric.DaysWithData or PeriodComparisonMetric.ReadingsPerDay))
+            .Should().OnlyContain(m => m.Delta == null && m.PercentChange == null);
         var tir = Metric(comparison, PeriodComparisonMetric.TirTarget);
         (first ? tir.ValueA : tir.ValueB).Should().BeNull();
         (first ? tir.ValueB : tir.ValueA).Should().Be(70);
+    }
+
+    [Fact]
+    public void APeriodWithNoReadings_HasNoDaysWithData_AndNoReadingsPerDay()
+    {
+        var comparison = Compare(
+            Period(readings: 0),
+            Period(a => { a.DataSufficiency.DaysWithData = 14; a.DataSufficiency.AverageReadingsPerDay = 288; }));
+
+        var days = Metric(comparison, PeriodComparisonMetric.DaysWithData);
+        (days.ValueA, days.ValueB, days.Delta).Should().Be(((double?)0, (double?)14, (double?)14));
+        var readings = Metric(comparison, PeriodComparisonMetric.ReadingsPerDay);
+        (readings.ValueA, readings.ValueB, readings.Delta).Should().Be(((double?)0, (double?)288, (double?)288));
     }
 
     [Fact]
@@ -411,6 +425,68 @@ public class PeriodComparisonCalculatorTests
 
         comparison.Metrics.Select(m => m.Metric).Should().BeEquivalentTo(Enum.GetValues<PeriodComparisonMetric>());
         comparison.Metrics.Should().OnlyHaveUniqueItems(m => m.Metric);
+    }
+
+    [Theory]
+    [InlineData(GlucoseUnit.MgDl)]
+    [InlineData(GlucoseUnit.Mmol)]
+    public void OnePeriodsValue_IsTheValueAComparisonServesForIt_ForEveryMetric(GlucoseUnit units)
+    {
+        var period = Period(
+            a =>
+            {
+                a.BasicStats.Mean = 153.6;
+                a.BasicStats.Median = 148.4;
+                a.GMI.Value = 7.04;
+                a.TimeInRange.Percentages.Target = 61.04;
+                a.TimeInRange.AverageDailyMinutes.Low = 9.5;
+                a.GlycemicVariability!.MeanAmplitudeGlycemicExcursions = 71.3;
+            },
+            i =>
+            {
+                i.Tdd = 42.04;
+                i.IcRatio = 9.876;
+                i.BolusesPerDay = 4.26;
+            },
+            new PersonalRangeTimeInRange { InRangePercent = 55.4 });
+        var comparison = Compare(period, Period(), units);
+
+        foreach (var metric in Enum.GetValues<PeriodComparisonMetric>())
+            PeriodComparisonCalculator.Value(period, metric, units).Should().Be(Metric(comparison, metric).ValueA, metric.ToString());
+        PeriodComparisonCalculator.Value(period, PeriodComparisonMetric.Median, units).Should().Be(units == GlucoseUnit.Mmol ? 8.2 : 148);
+        PeriodComparisonCalculator.Value(period, PeriodComparisonMetric.BolusesPerDay, units).Should().Be(4.3);
+    }
+
+    [Fact]
+    public void WithoutReadings_AGlucoseValueIsNull_AndAnInsulinValueIsServed()
+    {
+        var empty = Period(a => a.BasicStats.Mean = 150, i => { i.Tdd = 40; i.CarbsPerDay = 180; }, readings: 0);
+
+        PeriodComparisonCalculator.Value(empty, PeriodComparisonMetric.Mean, GlucoseUnit.MgDl).Should().BeNull();
+        PeriodComparisonCalculator.Value(empty, PeriodComparisonMetric.InsulinPerDay, GlucoseUnit.MgDl).Should().Be(40);
+        PeriodComparisonCalculator.Value(empty, PeriodComparisonMetric.CarbsPerDay, GlucoseUnit.MgDl).Should().Be(180);
+    }
+
+    [Fact]
+    public void APeriodWithInsulinRecordsAndNoReadings_IsComparedOnItsInsulin()
+    {
+        var comparison = Compare(Period(insulin: i => i.Tdd = 40, readings: 0), Period(insulin: i => i.Tdd = 46));
+
+        comparison.PeriodA.HasData.Should().BeFalse();
+        var insulin = Metric(comparison, PeriodComparisonMetric.InsulinPerDay);
+        insulin.ValueA.Should().Be(40);
+        insulin.Delta.Should().Be(6);
+        Metric(comparison, PeriodComparisonMetric.TirTarget).ValueA.Should().BeNull();
+    }
+
+    [Fact]
+    public void TheGlucoseMetrics_AreTheOnesServedInTheUnitsAskedFor()
+    {
+        Enum.GetValues<PeriodComparisonMetric>().Where(PeriodComparisonCalculator.IsGlucose).Should().BeEquivalentTo(new[]
+        {
+            PeriodComparisonMetric.Mean, PeriodComparisonMetric.Sd, PeriodComparisonMetric.Median, PeriodComparisonMetric.Mage,
+            PeriodComparisonMetric.Conga,
+        });
     }
 
     [Fact]

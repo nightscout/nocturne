@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.Attributes;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.Serializers;
 
@@ -168,6 +169,15 @@ public class Food
     [JsonPropertyName("isValid")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? IsValid { get; set; }
+
+    /// <summary>
+    /// The connector that published this food, one of <see cref="Core.Constants.DataSources"/>; null
+    /// on a food created in Nocturne.
+    /// </summary>
+    [JsonPropertyName("data_source")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [NocturneOnly]
+    public string? DataSource { get; set; }
 }
 
 /// <summary>

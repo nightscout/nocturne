@@ -139,15 +139,33 @@ public partial class TeamRepository
             return (Refused(narrowing), null);
 
         link.UseCount++;
+        var teamName = await db.Teams.Where(t => t.Id == id).Select(t => t.Name).FirstAsync(ct);
+        var access = await StageAccessAsync(
+            db, id, teamName, grant, roles.Select(r => (r.Id, r.Slug)).ToList(), approver.SubjectId, link.Id, ct);
+        await db.SaveChangesAsync(ct);
+        return (new TeamAccessApproval(access.Id, null), (await TeamReasonChanges.SyncAsync(
+            unit, staffSubjects.Select(subjectId => (grant.TenantId, subjectId)), now, ct)).WithStaffNotices(id, [grant.TenantId]));
+    }
+
+    /// <summary>
+    /// Stages the team's access to <see cref="TeamAccessGrant.TenantId"/> as <paramref name="grant"/> gives it, with
+    /// <paramref name="roles"/>, a <c>team_site_staff</c> row for each of the team's staff, and its row in the site's
+    /// history with the owner who approved it and the link it was approved from, or neither for access the instance
+    /// provisioned. The caller saves, and syncs the staff's team reasons at the site.
+    /// </summary>
+    private static async Task<TeamTenantAccessEntity> StageAccessAsync(
+        NocturneDbContext db, Guid teamId, string teamName, TeamAccessGrant grant, IReadOnlyList<(Guid Id, string Slug)> roles,
+        Guid? approverSubjectId, Guid? linkId, CancellationToken ct)
+    {
         var access = new TeamTenantAccessEntity
         {
             Id = Guid.CreateVersion7(),
-            TeamId = id,
+            TeamId = teamId,
             TenantId = grant.TenantId,
             LimitTo24Hours = grant.LimitTo24Hours,
             AccessEndsAt = grant.AccessEndsAt,
-            ApprovedBySubjectId = approver.SubjectId,
-            CreatedFromLinkId = link.Id,
+            ApprovedBySubjectId = approverSubjectId,
+            CreatedFromLinkId = linkId,
             StaffRule = grant.StaffRule,
             AccessRoles = roles.Select(role => new TeamTenantAccessRoleEntity
             {
@@ -158,17 +176,14 @@ public partial class TeamRepository
         db.TeamTenantAccess.Add(access);
 
         var staff = await db.TeamMembers.AsNoTracking()
-            .Where(m => m.TeamId == id && m.Kind == TeamMemberKind.Staff)
+            .Where(m => m.TeamId == teamId && m.Kind == TeamMemberKind.Staff)
             .Select(m => new { m.Id, m.SubjectId })
             .ToListAsync(ct);
         foreach (var member in staff)
             db.TeamSiteStaff.Add(await NewSiteStaffAsync(db, access.Id, member.Id, member.SubjectId, grant.StaffRule, ct));
 
-        var teamName = await db.Teams.Where(t => t.Id == id).Select(t => t.Name).FirstAsync(ct);
         TeamAudit.StageAccessGiven(db, access, teamName, roles.Select(r => r.Slug));
-        await db.SaveChangesAsync(ct);
-        return (new TeamAccessApproval(access.Id, null), (await TeamReasonChanges.SyncAsync(
-            unit, staffSubjects.Select(subjectId => (grant.TenantId, subjectId)), now, ct)).WithStaffNotices(id, [grant.TenantId]));
+        return access;
     }
 
     /// <summary>
@@ -189,9 +204,11 @@ public partial class TeamRepository
     {
         var membership = await db.TenantMembers.AsNoTracking()
             .LiveAt(now)
-            .Where(m => m.TenantId == tenantId && m.SubjectId == subjectId && m.Tenant!.IsActive)
+            .Where(m => m.TenantId == tenantId && m.SubjectId == subjectId && m.Tenant!.IsActive
+                && AccountOfThisServer.Is(m.Subject!.Kind))
             .Select(m => new
             {
+                m.Subject!.Kind,
                 m.AccessEndsAt,
                 m.LimitTo24Hours,
                 m.DirectPermissions,
@@ -203,13 +220,13 @@ public partial class TeamRepository
             return (OwnerDecision.NotOwner, null);
 
         var row = new TenantMemberAccess(
-            MemberPermissions.Effective(membership.Roles.Select(r => r.Permissions), membership.DirectPermissions).ToHashSet(),
+            MemberPermissions.Effective(membership.Roles.Select(r => r.Permissions), membership.DirectPermissions, membership.Kind).ToHashSet(),
             membership.LimitTo24Hours,
             membership.AccessEndsAt);
-        if (MembershipReasonColumns.DirectAccess(membership.Reasons, row, now) is not { } direct)
+        if (MembershipReasonColumns.DirectAccess(membership.Reasons, row, membership.Kind, now) is not { } direct)
             return (OwnerDecision.AccessFromTeam, null);
 
-        return membership.Roles.Any(r => r.Slug == RoleSeeds.Owner)
+        return TenantOwnership.Holds(membership.Kind, membership.Roles.Select(r => r.Slug))
             ? (OwnerDecision.Decided, direct)
             : (OwnerDecision.NotOwner, null);
     }
@@ -342,6 +359,7 @@ public partial class TeamRepository
                 ApprovedByName = a.ApprovedBy == null ? null : a.ApprovedBy.Name,
                 a.SysCreatedAt,
                 a.StaffRule,
+                StaffReach = a.Team!.StaffReach,
                 Staff = db.TeamSiteStaff
                     .Where(s => s.TeamTenantAccessId == a.Id && s.TeamMember!.Kind == TeamMemberKind.Staff)
                     .OrderBy(s => s.Status != TeamSiteStaffStatus.Pending)
@@ -349,6 +367,7 @@ public partial class TeamRepository
                     .ThenBy(s => s.TeamMemberId)
                     .Select(s => new
                     {
+                        s.Id,
                         s.TeamMember!.SubjectId,
                         DisplayName = s.TeamMember.Subject!.Name,
                         s.Status,
@@ -366,6 +385,12 @@ public partial class TeamRepository
                 .Distinct()
                 .ToListAsync(ct))
             .ToHashSet();
+        var inGroup = (await db.TeamSiteStaff.AsNoTracking()
+                .Where(s => s.TeamTenantAccess!.TenantId == tenantId)
+                .Where(TeamReasons.SharesGroup)
+                .Select(s => s.Id)
+                .ToListAsync(ct))
+            .ToHashSet();
         return rows.Select(r => new TenantTeamAccess(
             r.TeamId,
             r.TeamName,
@@ -377,6 +402,7 @@ public partial class TeamRepository
             r.ApprovedByName,
             DateTime.SpecifyKind(r.SysCreatedAt, DateTimeKind.Utc),
             r.StaffRule,
+            r.StaffReach,
             r.Staff.Select(s => new TenantTeamStaff(
                 s.SubjectId,
                 s.DisplayName,
@@ -384,7 +410,8 @@ public partial class TeamRepository
                 new TeamStaffNarrowing(s.RoleCeilingSlug, s.LimitTo24Hours, Utc(s.EndsAt)),
                 MembershipLiveness.HasEnded(s.EndsAt, now),
                 TeamSuggestableRoles.NameOf(s.RoleCeilingSlug),
-                blocked.Contains(s.SubjectId))).ToList())).ToList();
+                blocked.Contains(s.SubjectId),
+                r.StaffReach != TeamStaffReach.EveryPerson && !inGroup.Contains(s.Id))).ToList())).ToList();
     }
 
     /// <inheritdoc/>

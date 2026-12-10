@@ -5,6 +5,7 @@ using Nocturne.API.Controllers.Authentication;
 using Nocturne.API.Controllers.V2;
 using Nocturne.API.Controllers.V4;
 using Nocturne.API.Controllers.V4.Account;
+using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Connectors;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Controllers.V4.Profiles;
@@ -48,10 +49,9 @@ public class DemoSubjectGatedEndpointsTests
         { typeof(AuthorizationController), nameof(AuthorizationController.CreateSubject) },
 
         // Teams. The shared subject would be a manager of every team any visitor made or joined,
-        // and every later visitor could run them.
-        { typeof(TeamsController), nameof(TeamsController.GetMyTeams) },
+        // and every later visitor could run them. What is open is in DemoSubjectTeamSurfaceTests.
         { typeof(TeamsController), nameof(TeamsController.CreateTeam) },
-        { typeof(TeamsController), nameof(TeamsController.GetTeam) },
+        { typeof(TeamsController), nameof(TeamsController.GetTeamPersonStaff) },
         { typeof(TeamsController), nameof(TeamsController.RenameTeam) },
         { typeof(TeamsController), nameof(TeamsController.RemoveManager) },
         { typeof(TeamsController), nameof(TeamsController.CreateManagerInvite) },
@@ -103,6 +103,7 @@ public class DemoSubjectGatedEndpointsTests
         // visitor, and the setting would follow every later one.
         { typeof(GlucoseProcessingSettingsController), nameof(GlucoseProcessingSettingsController.SetPreference) },
         { typeof(GlucoseProcessingSettingsController), nameof(GlucoseProcessingSettingsController.SetSourceDefaults) },
+        { typeof(ExerciseAdjustmentsController), nameof(ExerciseAdjustmentsController.SaveExerciseAdjustments) },
         { typeof(PasskeyController), nameof(PasskeyController.CompleteOnboarding) },
 
         // Completing the CareLink flow writes the signed-in Medtronic username and country into
@@ -157,10 +158,7 @@ public class DemoSubjectGatedEndpointsTests
             "otherwise drop the gate silently",
             controller.Name, action);
 
-        var gated = method!.GetCustomAttribute<DenyDemoSubjectAttribute>() is not null
-            || controller.GetCustomAttribute<DenyDemoSubjectAttribute>() is not null;
-
-        gated.Should().BeTrue(
+        ControllerActionReflection.DeniesTheDemoSubject(method!, controller).Should().BeTrue(
             "{0}.{1} is reachable with a demo session, which any anonymous caller can " +
             "obtain, and it either acts as a platform user or writes state onto the shared " +
             "subject that later visitors can read",

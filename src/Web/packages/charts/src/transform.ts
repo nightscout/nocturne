@@ -26,15 +26,23 @@ export function transformChartData(data: DashboardChartDataDto) {
     }));
 
   const thresholds = resolveChartThresholds(data.thresholds);
+  const toGlucosePoint = (p: NonNullable<typeof data.glucoseData>[number]) => ({
+    time: new Date(p.time ?? 0),
+    sgv: p.sgv ?? 0,
+    direction: p.direction,
+    dataSource: p.dataSource,
+    startsRun: p.startsRun === true,
+    color: getGlucoseColor(p.sgv ?? 0, thresholds),
+  });
 
   return {
     iobSeries: (data.iobSeries ?? []).map((p) => ({
       time: new Date(p.timestamp ?? 0),
-      value: p.value ?? 0,
+      value: p.value ?? null,
     })),
     cobSeries: (data.cobSeries ?? []).map((p) => ({
       time: new Date(p.timestamp ?? 0),
-      value: p.value ?? 0,
+      value: p.value ?? null,
     })),
     basalSeries: (data.basalSeries ?? []).map((p) => ({
       timestamp: p.timestamp,
@@ -44,19 +52,16 @@ export function transformChartData(data: DashboardChartDataDto) {
       fillColor: resolveChartColor(p.fillColor ?? "insulin-basal"),
       strokeColor: resolveChartColor(p.strokeColor ?? "insulin-basal"),
     })),
-    defaultBasalRate: data.defaultBasalRate ?? 1.0,
-    maxBasalRate: data.maxBasalRate ?? 3.0,
-    maxIob: data.maxIob ?? 5.0,
-    minIob: data.minIob ?? 0,
-    maxCob: data.maxCob ?? 100.0,
+    maxBasalRate: data.maxBasalRate,
+    maxIob: data.maxIob,
+    minIob: data.minIob,
+    maxCob: data.maxCob,
+    noInsulinActionTime: data.noInsulinActionTime === true,
+    cobMissingSettings: data.cobMissingSettings ?? [],
 
-    glucoseData: (data.glucoseData ?? []).map((p) => ({
-      time: new Date(p.time ?? 0),
-      sgv: p.sgv ?? 0,
-      direction: p.direction,
-      dataSource: p.dataSource,
-      color: getGlucoseColor(p.sgv ?? 0, thresholds),
-    })),
+    glucoseData: (data.glucoseData ?? []).map(toGlucosePoint),
+    invalidGlucoseData: (data.invalidGlucoseData ?? []).map(toGlucosePoint),
+    glucoseGapLimitMinutes: data.glucoseGapLimitMinutes ?? 0,
     thresholds,
 
     bolusMarkers: (data.bolusMarkers ?? []).map((m) => ({
@@ -90,7 +95,16 @@ export function transformChartData(data: DashboardChartDataDto) {
     pumpModeSpans: mapSpans(data.pumpModeSpans),
     profileSpans: mapSpans(data.profileSpans),
     overrideSpans: mapSpans(data.overrideSpans),
+    temporaryTargetSpans: (data.temporaryTargetSpans ?? []).map((t) => ({
+      id: t.id ?? "",
+      startTime: new Date(t.startMills ?? 0),
+      endTime: t.endMills != null ? new Date(t.endMills) : null,
+      low: t.low ?? 0,
+      high: t.high ?? 0,
+      reason: t.reason ?? null,
+    })),
     activitySpans: mapSpans(data.activitySpans),
+    dataExclusionSpans: mapSpans(data.dataExclusionSpans),
     tempBasalSpans: mapSpans(data.tempBasalSpans),
     basalDeliverySpans: (data.basalDeliverySpans ?? []).map((s) => ({
       ...s,

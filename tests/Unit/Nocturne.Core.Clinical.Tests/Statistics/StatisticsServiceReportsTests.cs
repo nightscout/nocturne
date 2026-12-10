@@ -1,5 +1,4 @@
 using Nocturne.Core.Clinical.Statistics;
-using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.Tests.Statistics;
@@ -22,7 +21,7 @@ public class StatisticsServiceReportsTests
         IEnumerable<Bolus>? boluses = null,
         IEnumerable<CarbIntake>? carbs = null) =>
         _service.CalculatePunchCard(
-            glucose, boluses ?? [], [], carbs ?? [], [], [],
+            glucose, boluses ?? [], [], carbs ?? [], [], PumpSuspensions.None, [],
             from, to, zone ?? TimeZoneInfo.Utc, now ?? Now);
 
     [Fact]
@@ -82,12 +81,30 @@ public class StatisticsServiceReportsTests
     private PeriodStatistics Period(
         int readings,
         IReadOnlyCollection<Bolus>? boluses = null,
-        IReadOnlyCollection<CarbIntake>? carbs = null) =>
+        IReadOnlyCollection<CarbIntake>? carbs = null,
+        DiabetesPopulation? population = null,
+        IReadOnlyCollection<SensorGlucose>? entries = null) =>
         _service.CalculatePeriodStatistics(
             1, June1, June1.AddDays(1),
-            Enumerable.Range(0, readings).Select(i => Reading(June1.AddMinutes(5 * i), 120)).ToList(),
-            boluses ?? [], [], [], [], carbs ?? [], [],
+            entries ?? Enumerable.Range(0, readings).Select(i => Reading(June1.AddMinutes(5 * i), 120)).ToList(),
+            boluses ?? [], [], [], PumpSuspensions.None, [], carbs ?? [], [], population ?? TargetGroups.Default,
             new DateTimeOffset(June1.AddDays(1), TimeSpan.Zero).ToUnixTimeMilliseconds(), TimeZoneInfo.Utc);
+
+    [Theory]
+    [InlineData(DiabetesPopulation.PregnancyType1, 140, 50)]
+    [InlineData(DiabetesPopulation.Type1Adult, 180, 100)]
+    public void PeriodStatistics_JudgeTimeInRangeByThePopulationTheyAreGiven(
+        DiabetesPopulation population, double targetTop, double percentInTarget)
+    {
+        var entries = Enumerable.Range(0, 288)
+            .Select(i => Reading(June1.AddMinutes(5 * i), i % 2 == 0 ? 120 : 160))
+            .ToList();
+
+        var analytics = Period(288, population: population, entries: entries).Analytics!;
+
+        analytics.TimeInRange.Thresholds!.TargetTop.Should().Be(targetTop);
+        analytics.TimeInRange.Percentages.Target.Should().BeApproximately(percentInTarget, 0.5);
+    }
 
     [Fact]
     public void PeriodStatistics_BelowTheReadingMinimumCarriesOnlyItsCounts()
@@ -244,6 +261,99 @@ public class StatisticsServiceReportsTests
         response.DateRange.From.Should().Be(new DateTime(2026, 9, 29, 14, 0, 0, DateTimeKind.Utc).ToString("o"));
     }
 
+    private static IEnumerable<SensorGlucose> Every(int minutes, DateTime from, double hours) =>
+        Enumerable.Range(0, (int)(hours * 60 / minutes)).Select(i => Reading(from.AddMinutes(i * minutes), 120));
+
+    [Fact]
+    public void PunchCard_CoverageFollowsTheSensorsCadenceAndMarksADayUnderSeventyPercentLow()
+    {
+        var response = PunchCard(
+            [.. Every(15, June1, 24), .. Every(5, June1.AddDays(1), 8)],
+            new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 3));
+
+        var days = response.Months.SelectMany(m => m.Days).OrderBy(d => d.Timestamp).ToList();
+        days[0].CoveragePercent.Should().Be(100, "a reading every 15 minutes covers the day as one every 5 minutes would");
+        days[0].IsLowCoverage.Should().BeFalse();
+        days[1].CoveragePercent.Should().BeApproximately(33.3, 0.5);
+        days[1].IsLowCoverage.Should().BeTrue();
+        days[2].CoveragePercent.Should().Be(0);
+        days[2].IsLowCoverage.Should().BeFalse("a day with no readings has no figures to wash out");
+    }
+
+    [Fact]
+    public void PunchCard_CoverageOfTodayRunsToNowAndADayToComeHasNone()
+    {
+        var response = PunchCard(
+            Every(5, June1, 12), new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 2), now: June1.AddHours(12));
+
+        var days = response.Months.SelectMany(m => m.Days).OrderBy(d => d.Timestamp).ToList();
+        days[0].CoveragePercent.Should().Be(100);
+        days[0].IsLowCoverage.Should().BeFalse();
+        days[1].CoveragePercent.Should().BeNull();
+        days[1].IsLowCoverage.Should().BeFalse();
+    }
+
+    [Fact]
+    public void PunchCard_ADayCoveredExactlySeventyPercentIsNotLow()
+    {
+        var response = PunchCard(
+            Every(5, June1, 7), new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 1), now: June1.AddHours(11));
+
+        var day = response.Months.Single().Days.Single();
+        day.CoveragePercent.Should().Be(70, "seven hours of readings over the ten hours to an hour before now");
+        day.IsLowCoverage.Should().BeFalse("the minimum is the least coverage that is enough");
+    }
+
+    [Theory]
+    [InlineData(6.75, 100)]
+    [InlineData(7, 100)]
+    [InlineData(9, 75)]
+    public void PunchCard_TodayDoesNotCountUpToAnHourAfterItsLastReading(double nowHours, double coverage)
+    {
+        var response = PunchCard(
+            Every(5, June1, 6), new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 1), now: June1.AddHours(nowHours));
+
+        response.Months.Single().Days.Single().CoveragePercent.Should().Be(coverage,
+            "the readings after the last one may not be uploaded yet, for an hour at most");
+    }
+
+    [Fact]
+    public void PunchCard_APastDayCountsTheTimeAfterItsLastReading()
+    {
+        var response = PunchCard(Every(5, June1, 23.5), new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 1));
+
+        response.Months.Single().Days.Single().CoveragePercent.Should().BeApproximately(97.9, 0.05);
+    }
+
+    [Theory]
+    [InlineData(2026, 10, 4, 23)]
+    [InlineData(2026, 4, 5, 25)]
+    public void PunchCard_CoverageMeasuresADaylightSavingDayByItsOwnLength(int year, int month, int day, double hours)
+    {
+        var sydney = TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney");
+        var midnight = TimeZoneInfo.ConvertTimeToUtc(new DateTime(year, month, day), sydney);
+        var date = new DateOnly(year, month, day);
+
+        var full = PunchCard(Every(5, midnight, hours), date, date, sydney);
+        var hourShort = PunchCard(Every(5, midnight, hours - 1), date, date, sydney);
+
+        full.Months.Single().Days.Single().CoveragePercent.Should().Be(100);
+        hourShort.Months.Single().Days.Single().CoveragePercent.Should().BeApproximately(
+            (hours - 1) / hours * 100, 0.05);
+    }
+
+    [Fact]
+    public void PunchCard_ADayThatStartsNowHasNoCoverageYet()
+    {
+        var response = PunchCard(
+            Every(5, June1, 24), new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 2), now: June1.AddDays(1));
+
+        var days = response.Months.SelectMany(m => m.Days).OrderBy(d => d.Timestamp).ToList();
+        days[0].CoveragePercent.Should().Be(100);
+        days[1].CoveragePercent.Should().BeNull();
+        days[1].IsLowCoverage.Should().BeFalse();
+    }
+
     [Fact]
     public void PunchCard_StopsWhenCancelled()
     {
@@ -251,9 +361,60 @@ public class StatisticsServiceReportsTests
         cts.Cancel();
 
         var act = () => _service.CalculatePunchCard(
-            [], [], [], [], [], [], new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 2),
+            [], [], [], [], [], PumpSuspensions.None, [], new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 2),
             TimeZoneInfo.Utc, Now, cts.Token);
 
         act.Should().Throw<OperationCanceledException>();
+    }
+
+    private static TempBasal Temp(double fromHours, double toHours, double rate, double schedule, TempBasalOrigin origin, string device) => new()
+    {
+        Id = Guid.NewGuid(),
+        StartTimestamp = June1.AddHours(fromHours),
+        EndTimestamp = June1.AddHours(toHours),
+        Rate = rate,
+        ScheduledRate = schedule,
+        Origin = origin,
+        Device = device,
+    };
+
+    [Fact]
+    public void PunchCard_PairsADinnerWithTheExtendedBolusPiecesOnBothSidesOfMidnightAndCountsItsInsulin()
+    {
+        var extended = Temp(23.75, 25.75, 2.0, 1.0, TempBasalOrigin.ExtendedBolus, "pump");
+        var loop = new[]
+        {
+            Temp(24.5, 24 + 40 / 60.0, 1.0, 1.0, TempBasalOrigin.Algorithm, "loop"),
+            Temp(24 + 40 / 60.0, 24.75, 1.0, 1.0, TempBasalOrigin.Algorithm, "loop"),
+        };
+        var dinner = new CarbIntake { Id = Guid.NewGuid(), Carbs = 50, Timestamp = June1.AddHours(23 + 40 / 60.0) };
+
+        var card = _service.CalculatePunchCard(
+            [], [], [], [dinner], [extended, .. loop], PumpSuspensions.None, [],
+            new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 2), TimeZoneInfo.Utc, Now);
+
+        var days = card.Months.SelectMany(m => m.Days).OrderBy(d => d.Timestamp).ToList();
+        days[0].CarbToInsulinRatio.Should().Be(28.6, "50 g over the 0.75 U before and 1 U after the loop's records, which take 00:30 to 00:45");
+        days[1].CarbToInsulinRatio.Should().BeNull();
+        days[0].TotalBolus.Should().Be(0.25, "the 0.75 U piece runs 15 of its 45 minutes before midnight");
+        days[0].TotalInsulin.Should().Be(0.5, "0.25 U of extended bolus and 0.25 U of its scheduled part");
+        days[1].TotalBolus.Should().Be(1.5);
+    }
+
+    [Fact]
+    public void PeriodStatistics_TreatmentSummaryRatioMatchesTheDeliveryRatioForAnExtendedBolusMeal()
+    {
+        var extended = Temp(12, 14, 2.0, 1.0, TempBasalOrigin.ExtendedBolus, "pump");
+        var meal = new CarbIntake { Id = Guid.NewGuid(), Carbs = 50, Timestamp = June1.AddHours(12) };
+        var entries = Enumerable.Range(0, 20)
+            .Select(i => Reading(June1.AddMinutes(5 * i), 120))
+            .ToList();
+
+        var statistics = _service.CalculatePeriodStatistics(
+            1, June1, June1.AddDays(1), entries, [], [], [extended], PumpSuspensions.None, [], [meal], [], TargetGroups.Default,
+            new DateTimeOffset(June1.AddDays(1)).ToUnixTimeMilliseconds(), TimeZoneInfo.Utc);
+
+        statistics.InsulinDelivery!.IcRatio.Should().Be(25.0);
+        statistics.TreatmentSummary!.CarbToInsulinRatio.Should().Be(statistics.InsulinDelivery.IcRatio);
     }
 }

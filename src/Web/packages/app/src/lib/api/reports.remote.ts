@@ -4,7 +4,12 @@
  */
 import { z } from "zod";
 import { getRequestEvent, query } from "$app/server";
-import { ClusterConfidence, GlucoseUnit, SleepSource } from "#lib/api/index.js";
+import {
+  ClusterConfidence,
+  DiabetesPopulation,
+  GlucoseUnit,
+  SleepSource,
+} from "#lib/api/index.js";
 import { fetchAllGlucose } from "./glucose-pagination";
 import { DateRangeSchema, resolvePatientToday, resolveReportRange } from "./report-range";
 import { readable } from "#lib/server/patient-timezone.js";
@@ -15,6 +20,7 @@ import {
   getDailyBasalBolusRatios,
   getHourlyInsulinDelivery,
   getInsulinDeliveryStatistics,
+  getPunchCardData,
 } from "#lib/api/generated/statistics.generated.remote.js";
 
 export type { DateRangeInput } from "./report-range";
@@ -44,6 +50,21 @@ export const getReportRange = query(DateRangeSchema, async (input) => {
   return { startDate, endDate };
 });
 
+/**
+ * Each day's glucose over the days {@link getReportsAnalysis} resolves for the
+ * same input, so a per-day view covers the days the analysis counts.
+ */
+export const getReportDays = query(
+  DateRangeSchema.optional(),
+  async (input) => {
+    const { days } = await resolveReportRange(input);
+    return getPunchCardData({
+      startDate: days[0],
+      endDate: days[days.length - 1],
+    });
+  }
+);
+
 /** Basal delivery statistics, temp basal counts and hourly percentiles over the patient's days. */
 export const getBasalAnalysisReport = query(DateRangeSchema, async (input) => {
   const { startDate, endDate } = await resolveReportRange(input, 14);
@@ -67,69 +88,6 @@ export const getDailyBasalBolusReport = query(DateRangeSchema, async (input) => 
   const { startDate, endDate } = await resolveReportRange(input, 30);
   return getDailyBasalBolusRatios({ startDate, endDate });
 });
-
-/** Get sensor glucose readings for a date range */
-export const getEntries = query(DateRangeSchema.optional(), async (input) => {
-  const { locals } = getRequestEvent();
-  const { apiClient } = locals;
-  const { startDate, endDate } = await resolveReportRange(input);
-
-  const entries = await fetchAllGlucose(apiClient, startDate, endDate);
-
-  return {
-    entries,
-    dateRange: {
-      from: startDate,
-      to: endDate,
-    },
-  };
-});
-
-const PAGE_SIZE = 1000;
-const MAX_RECORDS = 50000;
-
-/** Every record a paged endpoint holds, stopping at {@link MAX_RECORDS}. */
-async function fetchAllPages<T>(
-  label: string,
-  fetchPage: (limit: number, offset: number) => Promise<{ data?: T[] }>
-): Promise<T[]> {
-  const all: T[] = [];
-  for (let offset = 0; offset < MAX_RECORDS; offset += PAGE_SIZE) {
-    const page = (await fetchPage(PAGE_SIZE, offset)).data ?? [];
-    all.push(...page);
-    if (page.length < PAGE_SIZE) return all;
-  }
-  console.warn(`${label} fetch reached safety limit of ${MAX_RECORDS} records`);
-  return all;
-}
-
-/** Get boluses and carb intakes for a date range with pagination support */
-export const getBolusesAndCarbs = query(
-  DateRangeSchema.optional(),
-  async (input) => {
-    const { locals } = getRequestEvent();
-    const { apiClient } = locals;
-    const { startDate, endDate } = await resolveReportRange(input);
-
-    const [boluses, carbIntakes] = await Promise.all([
-      fetchAllPages("Bolus", (limit, offset) =>
-        apiClient.bolus.getAll(startDate, endDate, limit, offset)
-      ),
-      fetchAllPages("CarbIntake", (limit, offset) =>
-        apiClient.carbIntake.getAll(startDate, endDate, limit, offset)
-      ),
-    ]);
-
-    return {
-      boluses,
-      carbIntakes,
-      dateRange: {
-        from: startDate,
-        to: endDate,
-      },
-    };
-  }
-);
 
 /**
  * How many sensor readings a date range holds. The pages show the count, not the readings: one
@@ -161,40 +119,60 @@ export const getReadingCount = query(
   }
 );
 
+async function readReportsAnalysis(
+  input: z.infer<typeof DateRangeSchema> | undefined,
+  population?: DiabetesPopulation
+) {
+  const { locals } = getRequestEvent();
+  const { apiClient } = locals;
+  const { startDate, endDate } = await resolveReportRange(input);
+
+  const {
+    analysis,
+    averagedStats,
+    hourlyBandThresholds,
+    personalRange,
+    personalTargetSteps,
+    contributingDevices,
+    timeZoneUnavailableReason,
+  } = await apiClient.statistics.getRangeAnalytics(
+    startDate,
+    endDate,
+    population
+  );
+
+  return {
+    analysis,
+    averagedStats,
+    hourlyBandThresholds,
+    personalRange,
+    personalTargetSteps,
+    contributingDevices,
+    timeZoneUnavailableReason,
+    dateRange: {
+      from: startDate,
+      to: endDate,
+      lastUpdated: new Date().toISOString(),
+    },
+  };
+}
+
 /**
- * Server-side extended analytics and averaged stats for a date range: the overview, executive
- * summary, AGP and glucose distribution reports render these computed metrics.
+ * Server-side extended analytics and averaged stats for a date range: the
+ * overview, executive summary and glucose distribution reports render these
+ * computed metrics, judged against the person's target group.
  */
-export const getReportsAnalysis = query(
-  DateRangeSchema.optional(),
-  async (input) => {
-    const { locals } = getRequestEvent();
-    const { apiClient } = locals;
-    const { startDate, endDate } = await resolveReportRange(input);
+export const getReportsAnalysis = query(DateRangeSchema.optional(), (input) =>
+  readReportsAnalysis(input)
+);
 
-    const {
-      analysis,
-      averagedStats,
-      hourlyBandThresholds,
-      personalRange,
-      contributingDevices,
-      timeZoneUnavailableReason,
-    } = await apiClient.statistics.getRangeAnalytics(startDate, endDate);
-
-    return {
-      analysis,
-      averagedStats,
-      hourlyBandThresholds,
-      personalRange,
-      contributingDevices,
-      timeZoneUnavailableReason,
-      dateRange: {
-        from: startDate,
-        to: endDate,
-        lastUpdated: new Date().toISOString(),
-      },
-    };
-  }
+/**
+ * {@link getReportsAnalysis} judged against the standard's fixed consensus
+ * ranges, whatever the person's target group: the AGP report states the
+ * standard's own targets.
+ */
+export const getAgpAnalysis = query(DateRangeSchema.optional(), (input) =>
+  readReportsAnalysis(input, DiabetesPopulation.Type1Adult)
 );
 
 /**
@@ -291,6 +269,19 @@ export const getDataQualityReport = query(
         lastUpdated: new Date().toISOString(),
       },
     };
+  }
+);
+
+/**
+ * Sensor-error episodes for a date range: readings the sensor flagged, sensor-error spans and
+ * Trio's sensor-state notes, grouped into episodes and days by the API.
+ */
+export const getErroneousReadingsReport = query(
+  DateRangeSchema.optional(),
+  async (input) => {
+    const { apiClient } = getRequestEvent().locals;
+    const { startDate, endDate } = await resolveReportRange(input, 14);
+    return apiClient.erroneousReadings.getErroneousReadings(startDate, endDate);
   }
 );
 

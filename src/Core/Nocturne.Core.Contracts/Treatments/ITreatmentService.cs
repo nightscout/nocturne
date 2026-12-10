@@ -57,6 +57,14 @@ public interface ITreatmentService
     /// <param name="id">Treatment ID as the client sent it</param>
     Task<bool> IsTreatmentDeletedByUserAsync(string id, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The deleted treatment records and state spans <paramref name="id"/> names, under any key a read
+    /// by id resolves.
+    /// </summary>
+    /// <param name="id">Treatment ID as the client sent it</param>
+    /// <param name="cancellationToken">Cancels the lookup.</param>
+    Task<IReadOnlyList<StoredTombstone>> GetTreatmentTombstonesAsync(string id, CancellationToken cancellationToken = default);
+
     /// <summary>Treatments matching <paramref name="query"/>, in the order it asks for.</summary>
     Task<IEnumerable<Treatment>> QueryTreatmentsAsync(TreatmentQuery query, CancellationToken cancellationToken = default);
 
@@ -76,11 +84,26 @@ public interface ITreatmentService
     );
 
     /// <summary>
-    /// The id of the stored treatment at <paramref name="treatment"/>'s time with its event type, or
-    /// <see langword="null"/> when none is stored: Nightscout's upsert key for a document with neither
-    /// <c>identifier</c> nor <c>_id</c>.
+    /// The id of the stored treatment <see cref="TreatmentFallbackKey"/> (with amounts) matches
+    /// <paramref name="treatment"/> to, or <see langword="null"/> when none is stored: Nightscout's
+    /// v1 upsert key for a document with neither <c>identifier</c> nor <c>_id</c>. A meal
+    /// <see cref="PreBolusSplit"/> changes is read and matched as it is stored
+    /// (<see cref="PreBolusSplit.AsStored"/>): a bolus without its carbs, as Nightscout drops a preBolus
+    /// meal's carbs before it matches, or a meal with no insulin at its carbs' time. It is also matched
+    /// as sent, at its own time, for a meal stored whole; carbs split off another meal are not matched
+    /// as a meal stored whole.
     /// </summary>
     Task<string?> FindSameEventIdAsync(Treatment treatment, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Replaces the stored meal <see cref="FindSameEventIdAsync"/> would match <paramref name="treatment"/>
+    /// to, a meal <see cref="PreBolusSplit"/> changes, when the caller's history clamp hides it, so a
+    /// clamped writer re-sending a meal without an id stores it once, as an unclamped one does. Answers
+    /// what the replace served, or <see langword="null"/> when the caller is not clamped or no hidden
+    /// meal matches. Only a preBolus meal is matched; a hidden treatment of another type re-sent without an
+    /// id is stored again (#5305).
+    /// </summary>
+    Task<Treatment?> ReplaceHiddenSameEventAsync(Treatment treatment, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Get treatments modified since a given timestamp, including StateSpan-derived temp basals.
@@ -248,6 +271,9 @@ public interface ITreatmentService
     /// </summary>
     /// <param name="patchData">JSON merge-patch data</param>
     /// <returns>Patched treatment if successful, null otherwise</returns>
+    /// <exception cref="System.Text.Json.JsonException">
+    /// The patch is not an object, or a field it names cannot be read as that field.
+    /// </exception>
     Task<Treatment?> PatchTreatmentAsync(
         string id,
         JsonElement patchData,
@@ -259,6 +285,27 @@ public interface ITreatmentService
     /// </summary>
     /// <returns>True if deleted successfully, false otherwise</returns>
     Task<bool> DeleteTreatmentAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The stored Pump Suspend and Pump Resume events dated from <paramref name="from"/> on, those dated
+    /// ahead of now included, that the suspension fold of their treatments' decomposition read,
+    /// deduplication's copies included, as
+    /// <see cref="IPumpSnapshotRepository.GetArrivalsAsync"/> pages them.
+    /// </summary>
+    Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
+        DateTime from, DateTime? storedAfter, int count, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Folds the stored events <paramref name="deviceEventIds"/> names, of those
+    /// <see cref="GetPumpSuspensionInputsAsync"/> lists, into the <see cref="StateSpanCategory.PumpMode"/>
+    /// suspension spans again as one upload, as their decomposition folded them, and writes what changed.
+    /// </summary>
+    /// <returns>
+    /// The keys of the spans the fold opened, each with when the record that opened it arrived
+    /// (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.CarryPumpModeSpansAsync"/>).
+    /// </returns>
+    Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
+        IReadOnlyCollection<Guid> deviceEventIds, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Delete multiple treatments with optional filtering

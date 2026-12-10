@@ -37,6 +37,7 @@ public class FlexibleDirectionConverter : JsonConverter<string?>
                 return null;
 
             default:
+                reader.TrySkip();
                 return null;
         }
     }

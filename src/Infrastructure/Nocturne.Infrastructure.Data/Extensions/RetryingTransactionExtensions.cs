@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage;
 using Nocturne.Infrastructure.Data.Entities;
+using Npgsql;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
 
@@ -137,6 +138,58 @@ public static class RetryingTransactionExtensions
             throw;
         }
     }
+
+    /// <summary>
+    /// <see cref="ExecuteInTransactionAsync{T}"/> that judges a commit reporting failure by the
+    /// transaction itself: the attempt reads its transaction id as its work ends, and the check asks
+    /// PostgreSQL whether that transaction committed.
+    /// </summary>
+    /// <param name="context">The context the work writes through.</param>
+    /// <param name="work">The attempt. It runs again from the start on a transient failure.</param>
+    /// <param name="standsWithoutCheck">
+    /// Whether the result is one a replay would return again, so its answer stands without asking
+    /// whether the commit landed: the attempt lost its compare-and-set, and a replay loses it too.
+    /// </param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <remarks>
+    /// A transaction id is the attempt's own and no later writer can change what it stands for, so a
+    /// write that lands between the commit and the check cannot make a committed attempt report as
+    /// lost, as a check of a row the attempt wrote can. The check is exact except while the attempt's
+    /// transaction is still in progress: that is not a commit, so the work runs again. A
+    /// compare-and-set write re-checks every value it read, so when the first attempt does commit after
+    /// all, the replay finds those values changed and reports the write lost instead of writing twice;
+    /// the work must be that kind of write. On a provider other than PostgreSQL there is no
+    /// transaction id, and the work runs again.
+    /// </remarks>
+    public static Task<T> ExecuteInTransactionJudgedByCommitAsync<T>(
+        this DbContext context,
+        Func<CancellationToken, Task<T>> work,
+        Func<T, bool> standsWithoutCheck,
+        CancellationToken ct = default)
+    {
+        string? transactionId = null;
+        return context.ExecuteInTransactionAsync(
+            async token =>
+            {
+                var result = await work(token);
+                transactionId = standsWithoutCheck(result) || !context.Database.IsNpgsql()
+                    ? null
+                    : await context.Database.SqlQueryRaw<string>(CurrentTransactionIdSql).SingleAsync(token);
+                return result;
+            },
+            verifySucceeded: async (result, token) =>
+                standsWithoutCheck(result)
+                || (transactionId is not null
+                    && await context.Database
+                        .SqlQueryRaw<bool>(TransactionCommittedSql, new NpgsqlParameter("xid", transactionId))
+                        .SingleAsync(token)),
+            ct: ct);
+    }
+
+    private const string CurrentTransactionIdSql = """SELECT pg_current_xact_id()::text AS "Value" """;
+
+    private const string TransactionCommittedSql =
+        """SELECT coalesce(pg_xact_status(CAST(@xid AS xid8)) = 'committed', false) AS "Value" """;
 
     /// <summary>
     /// A <c>verifySucceeded</c> for work that inserts <paramref name="inserted"/>: one transaction

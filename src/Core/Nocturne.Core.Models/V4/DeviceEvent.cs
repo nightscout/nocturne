@@ -1,6 +1,5 @@
 using System.Text.Json.Serialization;
 using NJsonSchema.Annotations;
-using Nocturne.Core.Constants;
 
 namespace Nocturne.Core.Models.V4;
 
@@ -48,13 +47,23 @@ public class DeviceEvent : V4RecordBase, IDeviceAttributed
     public string? SyncIdentifier { get; set; }
 
     /// <summary>
-    /// Whether Nocturne inferred this event from the warm-up gap in a CGM's readings, rather than
-    /// an uploader or the user recording it.
+    /// Whether Nocturne or a connector inferred this event from readings, the warm-up gap in a CGM's
+    /// readings or a rise in a pump's reservoir or battery level, rather than an uploader or the user
+    /// recording it. Set by the writer that inferred it and never changed afterwards.
     /// </summary>
     /// <remarks>
     /// Omitted when false: the generated Java SDK rejects fields it does not know, so a client built
     /// before this field existed would fail to parse the response to every event it uploads.
     /// </remarks>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool IsInferred => DataSource == DataSources.SensorSessionInference;
+    public bool IsInferred { get; set; }
+
+    /// <summary>
+    /// For a change inferred from a rise in a level, the time in Unix milliseconds of the reading that
+    /// showed the rise: the change happened between <see cref="V4RecordBase.Mills"/>, the last reading
+    /// of the old level, and this. Null for every other event.
+    /// </summary>
+    /// <remarks>Omitted when null, for the reason <see cref="IsInferred"/> gives.</remarks>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? LatestPossibleMills { get; set; }
 }

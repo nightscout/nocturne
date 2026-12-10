@@ -13,6 +13,7 @@ using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Jobs;
@@ -39,20 +40,7 @@ namespace Nocturne.API.Tests.Services.Alerts;
 public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgresTests.Database database)
     : IClassFixture<UnreadableRuleNoticePostgresTests.Database>
 {
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var created = await SharedPostgres.CreateMigratedDatabaseAsync("unreadable_rule_notice");
-            AppConnectionString = created.AppConnectionString;
-            MigratorConnectionString = created.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("unreadable_rule_notice");
 
     private static readonly DateTime Now = new(2026, 11, 22, 8, 0, 0, DateTimeKind.Utc);
 
@@ -76,27 +64,19 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
         {
             await conn.OpenAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                VALUES (@id, @slug, 'unreadable-rule-notice', true, now(), now())
-                """;
-            cmd.Parameters.Add(new NpgsqlParameter("@id", tenant));
-            cmd.Parameters.Add(new NpgsqlParameter("@slug", $"unreadable-{tenant:N}"));
-            await cmd.ExecuteNonQueryAsync();
+            await conn.SeedTenantAsync(tenant, $"unreadable-{tenant:N}", "unreadable-rule-notice");
         }
 
         var contexts = new SuppliedContextFactory(() => Context(tenant));
         var repository = new AlertRepository(contexts);
         var rules = new AlertRuleRepository(contexts, TimeProvider.System);
 
-        var accessor = new Mock<ITenantAccessor>();
-        accessor.SetupGet(t => t.TenantId).Returns(tenant);
+        var accessor = SettableTenantAccessor.Resolved(tenant);
 
         var validator = new Mock<IAlertRuleConditionValidator>();
         validator
             .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([]);
 
         var delivery = new Mock<IAlertDeliveryService>();
@@ -143,7 +123,7 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
             Notice = new UnevaluableRuleNotice(
                 repository,
                 rules,
-                accessor.Object,
+                accessor,
                 delivery.Object,
                 enricher.Object,
                 resolution.Object,
@@ -155,14 +135,14 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
     }
 
     private async Task<Guid> SeedRuleAsync(Guid tenant, string name, string conditionType, string severity,
-        string scopeClass = "undirected", string conditionParams = """{"direction":"below","value":70}""")
+        string scopeClass = "undirected", string conditionParams = """{"schema_version":2,"operator":"<","value":70}""")
     {
         var id = Guid.CreateVersion7();
         await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
         await conn.OpenAsync();
+        await conn.PinTenantAsync(tenant);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = $$"""
-            SELECT set_config('app.current_tenant_id', '{{tenant}}', false);
             INSERT INTO alert_rules (id, tenant_id, name, condition_type, condition_params, auto_resolve_enabled,
                                      severity, client_configuration, is_enabled, allow_through_dnd, scope_class,
                                      sort_order, created_at, updated_at)
@@ -188,14 +168,24 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
     {
         await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
         await conn.OpenAsync();
+        await conn.PinTenantAsync(tenant);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = $"""
-            SELECT set_config('app.current_tenant_id', '{tenant}', false);
             UPDATE alert_rules SET {assignment} WHERE id = '{ruleId}';
             """;
         if (value is not null)
             cmd.Parameters.Add(new NpgsqlParameter("@value", value));
         await cmd.ExecuteNonQueryAsync();
+    }
+
+    /// <summary>One sweep's check: the channels of the readable rules are read once and handed to the notice.</summary>
+    private async Task CheckAsync(Harness harness, EnabledAlertRules enabled)
+    {
+        var contexts = new SuppliedContextFactory(() => Context(harness.Tenant));
+        var channels = await RuleChannelStates.LoadAsync(
+            [.. enabled.Rules.Select(r => r.Id)], harness.Rules, harness.Tenant, Now,
+            new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), contexts, CancellationToken.None);
+        await harness.Notice.CheckAsync(enabled, channels, CancellationToken.None);
     }
 
     private static void VerifyNoticeSent(Harness harness, Times times, string ruleName,
@@ -223,14 +213,27 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
         first.Unreadable.Should().ContainSingle().Which.Should().Match<UnreadableAlertRule>(r =>
             r.Name == "Legacy type" && r.StoredConditionType == "threshold_low" && r.Severity == AlertRuleSeverity.Warning);
 
-        await harness.Notice.CheckAsync(first, CancellationToken.None);
-        await harness.Notice.CheckAsync(await harness.Repository.ReadEnabledRulesAsync(CancellationToken.None), CancellationToken.None);
+        await CheckAsync(harness, first);
+        await CheckAsync(harness, await harness.Repository.ReadEnabledRulesAsync(CancellationToken.None));
 
         VerifyNoticeSent(harness, Times.Once(), "Legacy type", AlertRuleSeverity.Warning);
         harness.Delivery.Verify(d => d.DispatchAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
             It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()), Times.Once, "the readable rule is not told");
         (await harness.Repository.GetStandingUnevaluableNoticesAsync(null, CancellationToken.None))
             .Should().ContainSingle().Which.AlertRuleId.Should().NotBe(readable);
+    }
+
+    [Fact]
+    public async Task A_rule_that_cannot_be_read_is_told_when_the_channels_of_the_other_rules_could_not_be_read()
+    {
+        var harness = await CreateAsync();
+        await SeedRuleAsync(harness.Tenant, "Readable", "threshold", "warning");
+        await SeedRuleAsync(harness.Tenant, "Legacy type", "threshold_low", "warning");
+
+        await harness.Notice.CheckAsync(
+            await harness.Repository.ReadEnabledRulesAsync(CancellationToken.None), null, CancellationToken.None);
+
+        VerifyNoticeSent(harness, Times.Once(), "Legacy type", AlertRuleSeverity.Warning);
     }
 
     [Fact]
@@ -242,8 +245,7 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
 
         for (var pass = 0; pass < 2; pass++)
         {
-            await harness.Notice.CheckAsync(
-                await harness.Repository.ReadEnabledRulesAsync(CancellationToken.None), CancellationToken.None);
+            await CheckAsync(harness, await harness.Repository.ReadEnabledRulesAsync(CancellationToken.None));
         }
 
         harness.Delivery.Verify(d => d.DispatchAsync(
@@ -262,13 +264,12 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
     {
         var harness = await CreateAsync();
         var rule = await SeedRuleAsync(harness.Tenant, "Legacy type", "threshold_low", "warning");
-        await harness.Notice.CheckAsync(
-            await harness.Repository.ReadEnabledRulesAsync(CancellationToken.None), CancellationToken.None);
+        await CheckAsync(harness, await harness.Repository.ReadEnabledRulesAsync(CancellationToken.None));
         var notice = (await harness.Repository.GetStandingUnevaluableNoticesAsync(rule, CancellationToken.None)).Single();
 
         await SetConditionTypeAsync(harness.Tenant, rule, "threshold");
         var repaired = await harness.Repository.ReadEnabledRulesAsync(CancellationToken.None);
-        await harness.Notice.CheckAsync(repaired, CancellationToken.None);
+        await CheckAsync(harness, repaired);
 
         repaired.Unreadable.Should().BeEmpty();
         repaired.Rules.Select(r => r.Id).Should().Equal(rule);
@@ -285,9 +286,8 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
         await SeedRuleAsync(harness.Tenant, "Legacy scope", "threshold", "warning", scopeClass: "sideways");
 
         var read = await harness.Repository.ReadEnabledRulesAsync(CancellationToken.None);
-        await harness.Notice.CheckAsync(read, CancellationToken.None);
-        await harness.Notice.CheckAsync(
-            await harness.Repository.ReadEnabledRulesAsync(CancellationToken.None), CancellationToken.None);
+        await CheckAsync(harness, read);
+        await CheckAsync(harness, await harness.Repository.ReadEnabledRulesAsync(CancellationToken.None));
 
         read.Rules.Select(r => r.Id).Should().Equal(readable);
         read.Unreadable.Should().ContainSingle().Which.Should().Match<UnreadableAlertRule>(r =>
@@ -304,7 +304,7 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
         var readBeforeTheDisable = await harness.Repository.ReadEnabledRulesAsync(CancellationToken.None);
         await SetEnabledAsync(harness.Tenant, rule, false);
 
-        await harness.Notice.CheckAsync(readBeforeTheDisable, CancellationToken.None);
+        await CheckAsync(harness, readBeforeTheDisable);
 
         harness.Delivery.VerifyNoOtherCalls();
         (await harness.Repository.GetStandingUnevaluableNoticesAsync(null, CancellationToken.None)).Should().BeEmpty();
@@ -318,7 +318,7 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
         var readBeforeTheEdit = await harness.Repository.ReadEnabledRulesAsync(CancellationToken.None);
         await SetConditionTypeAsync(harness.Tenant, rule, "threshold_high");
 
-        await harness.Notice.CheckAsync(readBeforeTheEdit, CancellationToken.None);
+        await CheckAsync(harness, readBeforeTheEdit);
 
         harness.Delivery.VerifyNoOtherCalls();
         (await harness.Repository.GetStandingUnevaluableNoticesAsync(null, CancellationToken.None)).Should().BeEmpty();
@@ -334,8 +334,7 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
         harness.ActiveDnd.Value = new HashSet<DndScope> { window };
         await SeedRuleAsync(harness.Tenant, "Legacy scope", "threshold", "warning", scopeClass: "sideways");
 
-        await harness.Notice.CheckAsync(
-            await harness.Repository.ReadEnabledRulesAsync(CancellationToken.None), CancellationToken.None);
+        await CheckAsync(harness, await harness.Repository.ReadEnabledRulesAsync(CancellationToken.None));
 
         VerifyNoticeSent(harness, Times.Once(), "Legacy scope", AlertRuleSeverity.Warning);
     }
@@ -347,8 +346,7 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
         harness.ActiveDnd.Value = new HashSet<DndScope> { DndScope.All };
         await SeedRuleAsync(harness.Tenant, "Legacy scope", "threshold", "warning", scopeClass: "sideways");
 
-        await harness.Notice.CheckAsync(
-            await harness.Repository.ReadEnabledRulesAsync(CancellationToken.None), CancellationToken.None);
+        await CheckAsync(harness, await harness.Repository.ReadEnabledRulesAsync(CancellationToken.None));
 
         harness.Delivery.VerifyNoOtherCalls();
     }
@@ -410,13 +408,11 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
         var harness = await CreateAsync();
         var target = await SeedRuleAsync(harness.Tenant, "Low", "threshold", "warning");
         var referencing = await SeedRuleAsync(harness.Tenant, "After low", "alert_state", "warning",
-            conditionParams: $$"""{"alert_id":"{{target}}","state":"firing"}""");
+            conditionParams: $$"""{"schema_version":2,"alert_id":"{{target}}","state":"firing"}""");
         await UpdateRuleAsync(harness.Tenant, referencing, $"{column} = @value", unreadable);
-        var accessor = new Mock<ITenantAccessor>();
-        accessor.SetupGet(t => t.IsResolved).Returns(true);
-        accessor.SetupGet(t => t.TenantId).Returns(harness.Tenant);
+        var accessor = SettableTenantAccessor.Resolved(harness.Tenant);
         var references = new AlertReferenceService(
-            harness.Repository, accessor.Object, NullLogger<AlertReferenceService>.Instance);
+            harness.Repository, accessor, NullLogger<AlertReferenceService>.Instance);
 
         (await references.FindReferencingRulesAsync(target, CancellationToken.None))
             .Should().Equal([referencing], "deleting the target would leave the reference dangling");
@@ -462,7 +458,7 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
     }
 
     private static AlertRuleRetirement Retirement() =>
-        new(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>());
+        new(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>());
 
     private static IRuleScopeClassifier Classifier() =>
         Mock.Of<IRuleScopeClassifier>(c => c.Classify(It.IsAny<AlertConditionType>(), It.IsAny<string>()) == RuleScopeClass.Low);
@@ -520,14 +516,17 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
     }
 
     [Theory]
-    [InlineData("severity", "normal", "tracker_age", "critical", AlertRuleReviewReasons.SeverityUnrecognized)]
-    [InlineData("condition_type", "tracker_age_legacy", "composite", "warning", AlertRuleReviewReasons.ConditionTypeUnrecognized)]
-    public async Task A_tracker_disable_of_a_rule_holding_a_value_no_member_has_stores_the_reason_for_its_stand_in(
-        string column, string unreadable, string conditionType, string severity, string reason)
+    [InlineData("severity", "normal", "tracker_age", "normal", AlertRuleReviewReasons.SeverityUnrecognized, null)]
+    [InlineData("condition_type", "tracker_age_legacy", "tracker_age_legacy", "warning", AlertRuleReviewReasons.ConditionTypeUnrecognized, null)]
+    [InlineData("severity", "normal", "tracker_age", "normal", AlertRuleReviewReasons.ConditionDurationRounded, AlertRuleReviewReasons.ConditionDurationRounded)]
+    public async Task A_tracker_disable_of_a_rule_holding_a_value_no_member_has_stores_the_reason_and_keeps_the_value(
+        string column, string unreadable, string conditionType, string severity, string reason, string? storedReason)
     {
         var harness = await CreateAsync();
         var (definition, rule) = await SyncedTrackerRuleAsync(harness);
         await UpdateRuleAsync(harness.Tenant, rule, $"{column} = @value", unreadable);
+        if (storedReason is not null)
+            await UpdateRuleAsync(harness.Tenant, rule, "review_reason = @value", storedReason);
 
         await TrackerSync(harness).DeleteRulesForDefinitionAsync(definition);
 
@@ -620,13 +619,10 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
     {
         await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
         await conn.OpenAsync();
+        await conn.PinTenantAsync(tenant);
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = $"""
-            SELECT set_config('app.current_tenant_id', '{tenant}', false);
-            SELECT condition_type, severity, scope_class, review_reason FROM alert_rules WHERE id = '{ruleId}';
-            """;
+        cmd.CommandText = $"SELECT condition_type, severity, scope_class, review_reason FROM alert_rules WHERE id = '{ruleId}';";
         await using var reader = await cmd.ExecuteReaderAsync();
-        await reader.NextResultAsync();
         await reader.ReadAsync();
         return (reader.GetString(0), reader.GetString(1), reader.GetString(2),
             reader.IsDBNull(3) ? null : reader.GetString(3));

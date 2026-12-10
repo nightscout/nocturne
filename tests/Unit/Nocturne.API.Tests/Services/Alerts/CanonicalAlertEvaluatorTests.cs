@@ -1,5 +1,5 @@
 using FluentAssertions;
-using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Tests.Shared.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -11,10 +11,10 @@ using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Alerts;
@@ -49,7 +49,7 @@ public class CanonicalAlertEvaluatorTests
         _orchestrator
             .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(AlertPassOutcome.Decided);
-        RulesAre(Rule(AlertConditionType.Threshold, """{"direction":"below","value":70}"""));
+        RulesAre(Rule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}"""));
     }
 
     private static AlertRuleSnapshot Rule(AlertConditionType type, string json) =>
@@ -59,15 +59,16 @@ public class CanonicalAlertEvaluatorTests
     private void RulesAre(params AlertRuleSnapshot[] rules) =>
         _rules.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(rules);
 
-    private static SensorGlucose Latest(DateTime timestamp, double mgdl = 120, double? trendRate = 0.5) =>
-        new() { Timestamp = timestamp, CreatedAt = timestamp, Mgdl = mgdl, TrendRate = trendRate };
+    private static SensorGlucose Latest(
+        DateTime timestamp, double mgdl = 120, double? trendRate = 0.5, SensorGlucoseQuality? quality = null) =>
+        new() { Timestamp = timestamp, CreatedAt = timestamp, Mgdl = mgdl, TrendRate = trendRate, Quality = quality };
 
     private CanonicalAlertEvaluator Evaluator(
         Guid tenantId, AlertRuleDecisions? decisions = null, ILogger<CanonicalAlertEvaluator>? logger = null) =>
         new(_canonical.Object,
             _orchestrator.Object,
             _rules.Object,
-            Mock.Of<ITenantAccessor>(a => a.TenantId == tenantId),
+            SettableTenantAccessor.Resolved(tenantId),
             _watermark,
             decisions ?? _decisions,
             _evaluated.Object,
@@ -301,6 +302,38 @@ public class CanonicalAlertEvaluatorTests
         seen.SensorState.Should().Be(new SensorStateSnapshot(SensorState.NoValue, Reading.AddMinutes(-10)));
     }
 
+    /// <summary>
+    /// A reading the sensor marked invalid has no usable value, so it is evaluated as the no-value state
+    /// however low its value reads, and signal loss reads from the last trusted reading.
+    /// </summary>
+    [Fact]
+    public async Task EvaluateAsync_EvaluatesAnInvalidReadingAsTheNoValueState()
+    {
+        static SensorGlucose Invalid(DateTime at) => Latest(at, mgdl: 40, quality: SensorGlucoseQuality.Invalid);
+        LatestIs(Invalid(Reading));
+        _canonical
+            .Setup(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                Latest(Reading.AddMinutes(-15), mgdl: 90, quality: SensorGlucoseQuality.Uncertain),
+                Invalid(Reading.AddMinutes(-10)),
+                Invalid(Reading.AddMinutes(-5)),
+                Invalid(Reading),
+            ]);
+        SensorContext? seen = null;
+        _orchestrator
+            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<AlertRuleSnapshot>, IReadOnlySet<Guid>, SensorContext, long?, CancellationToken>((_, _, c, _, _) => seen = c)
+            .ReturnsAsync(AlertPassOutcome.Decided);
+
+        await Evaluator(Tenant).EvaluateAsync(GlucoseMoved);
+
+        VerifyPasses(1);
+        seen!.LatestValue.Should().BeNull();
+        seen.TrendRate.Should().BeNull();
+        seen.LastReadingAt.Should().Be(Reading.AddMinutes(-15));
+        seen.SensorState.Should().Be(new SensorStateSnapshot(SensorState.NoValue, Reading.AddMinutes(-10)));
+    }
+
     [Fact]
     public async Task EvaluateAsync_PassesTheCanonicalReadingIntoTheContext()
     {
@@ -332,6 +365,22 @@ public class CanonicalAlertEvaluatorTests
         var act = () => Evaluator(Tenant).EvaluateAsync(GlucoseMoved);
 
         await act.Should().NotThrowAsync();
+    }
+
+    [Theory]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(TimeoutException))]
+    public async Task EvaluateAsync_LogsAFailureOfThePassAtError(Type failure)
+    {
+        LatestIs(Latest(Reading));
+        _orchestrator
+            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync((Exception)Activator.CreateInstance(failure)!);
+        var logger = new ListLogger<CanonicalAlertEvaluator>();
+
+        await Evaluator(Tenant, logger: logger).EvaluateAsync(GlucoseMoved);
+
+        logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error && e.Exception!.GetType() == failure);
     }
 
     [Fact]
@@ -383,8 +432,8 @@ public class CanonicalAlertEvaluatorTests
         var engine = EngineTestHarness.BuildRustEngine(time, new InMemoryTrackerRepository([]));
         foreach (var (type, json) in new[]
                  {
-                     (AlertConditionType.RateOfChange, """{"direction":"falling","rate":3}"""),
-                     (AlertConditionType.Trend, """{"bucket":"falling_fast"}"""),
+                     (AlertConditionType.RateOfChange, """{"schema_version":2,"operator":"<=","value":-3}"""),
+                     (AlertConditionType.Trend, """{"schema_version":2,"bucket":"falling_fast"}"""),
                  })
         {
             var rule = new AlertRuleSnapshot(Guid.NewGuid(), Tenant, "fall", type, json,
@@ -427,13 +476,13 @@ public class CanonicalAlertEvaluatorTests
         time.SetUtcNow(Reading);
         var engine = EngineTestHarness.BuildRustEngine(time, new InMemoryTrackerRepository([]));
         var low = new AlertRuleSnapshot(Guid.NewGuid(), Tenant, "low", AlertConditionType.Threshold,
-            """{"direction":"below","value":70}""", AlertRuleSeverity.Critical, "{}", 0, false, null);
+            """{"schema_version":2,"operator":"<","value":70}""", AlertRuleSeverity.Critical, "{}", 0, false, null);
         (await engine.EvaluateRuleAsync(low, seen, new AlertEngineOptions(), CancellationToken.None))
             .ConditionMet.Should().BeTrue("the low rule reads the real reading of 60");
 
         time.SetUtcNow(Reading.AddMinutes(20));
         var signalLoss = new AlertRuleSnapshot(Guid.NewGuid(), Tenant, "signal", AlertConditionType.SignalLoss,
-            """{"timeout_minutes":20}""", AlertRuleSeverity.Critical, "{}", 0, false, null);
+            """{"schema_version":2,"timeout_minutes":20}""", AlertRuleSeverity.Critical, "{}", 0, false, null);
         var lost = await engine.EvaluateRuleAsync(signalLoss, seen, new AlertEngineOptions(), CancellationToken.None);
         lost.ConditionMet.Should().BeTrue("signal loss counts from the last real reading");
         lost.ClockAnomalies.Should().BeEmpty();
@@ -495,13 +544,13 @@ public class CanonicalAlertEvaluatorTests
     }
 
     private static readonly AlertRuleSnapshot LowRule =
-        Rule(AlertConditionType.Threshold, """{"direction":"below","value":70}""");
+        Rule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""");
 
     private static readonly AlertRuleSnapshot ReservoirRule =
-        Rule(AlertConditionType.Reservoir, """{"operator":"<","value":20}""");
+        Rule(AlertConditionType.Reservoir, """{"schema_version":2,"operator":"<","value":20}""");
 
     private static readonly AlertRuleSnapshot LoopRule =
-        Rule(AlertConditionType.LoopStale, """{"operator":">","minutes":15}""");
+        Rule(AlertConditionType.LoopStale, """{"schema_version":2,"operator":">","minutes":15}""");
 
     private IReadOnlyList<AlertRuleSnapshot> EvaluatedRules()
     {
@@ -545,6 +594,42 @@ public class CanonicalAlertEvaluatorTests
         await evaluator.EvaluateAsync(Moved(ContextFactWrites.Glucose, ContextFactWrites.Aps));
 
         EvaluatedRules().Should().Equal(LoopRule);
+    }
+
+    /// <summary>
+    /// A reading stored late inside a window leaves the newest reading as it was, so the watermark
+    /// skips it as a reading, but it can fill a hole in the recent readings: the rules that read them
+    /// are evaluated again.
+    /// </summary>
+    [NativeFact]
+    public async Task EvaluateAsync_ALateReadingInsideTheWindowEvaluatesTheRulesThatReadTheRecentReadings()
+    {
+        var fallRule = Rule(AlertConditionType.GlucoseChange, """{"schema_version":2,"operator":"<=","value":-30,"window_minutes":15}""");
+        LatestIs(Latest(Reading));
+        RulesAre(ReservoirRule, fallRule);
+        var evaluator = Evaluator(Tenant);
+        await evaluator.EvaluateAsync(GlucoseMoved);
+        _orchestrator.Invocations.Clear();
+
+        await evaluator.EvaluateAsync(ContextFactWrites.MovedIn(RecordsChanged.Written([typeof(SensorGlucose)])));
+
+        EvaluatedRules().Should().Equal(fallRule);
+    }
+
+    /// <summary>
+    /// The context names the newest reading and its stream, which its recent readings are read from
+    /// leaving out the reading's own duplicate copies.
+    /// </summary>
+    [Fact]
+    public void ContextFor_NamesTheNewestReadingAndItsStream()
+    {
+        var latest = Latest(Reading);
+        latest.DataSource = "carelink-connector";
+        latest.Device = "CareLink MiniMed 780G";
+        latest.PatientDeviceId = Guid.NewGuid();
+
+        CanonicalAlertEvaluator.ContextFor(latest, default).LatestSource.Should().Be(
+            new ReadingSource("carelink-connector", "CareLink MiniMed 780G", latest.PatientDeviceId, latest.Id));
     }
 
     [NativeFact]
@@ -593,7 +678,7 @@ public class CanonicalAlertEvaluatorTests
     [NativeFact]
     public async Task EvaluateAsync_AGlucoseMoveWithoutAReadingEvaluatesTheGlucoseRulesPastTheWatermark()
     {
-        var bucket = Rule(AlertConditionType.GlucoseBucket, """{"buckets":["low"]}""");
+        var bucket = Rule(AlertConditionType.GlucoseBucket, """{"schema_version":2,"buckets":["low"]}""");
         LatestIs(Latest(Reading));
         RulesAre(LowRule, bucket, ReservoirRule);
         var evaluator = Evaluator(Tenant);
@@ -647,7 +732,7 @@ public class CanonicalAlertEvaluatorTests
     [NativeFact]
     public async Task EvaluateAsync_ASaveDoesNotSelectARuleTheEngineCannotRead()
     {
-        var unreadable = Rule(AlertConditionType.Threshold, """{"direction":"below","value":69}""") with { OnUnknown = "no such policy" };
+        var unreadable = Rule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":69}""") with { OnUnknown = "no such policy" };
         LatestIs(Latest(Reading));
         RulesAre(LowRule, unreadable);
         await Evaluator(Tenant).EvaluateAsync(Moved(ContextFactWrites.Pump));
@@ -833,6 +918,25 @@ public class CanonicalAlertEvaluatorTests
         await evaluator.Invoking(e => e.EvaluateAsync(GlucoseMoved)).Should().NotThrowAsync();
         await evaluator.EvaluateAsync(GlucoseMoved);
 
+        VerifyPasses(1);
+    }
+
+    [Theory]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(TimeoutException))]
+    public async Task EvaluateAsync_ADefectRecordingTheReadingIsContainedAndReportsNoPass(Type defect)
+    {
+        LatestIs(Latest(Reading));
+        _evaluated
+            .Setup(e => e.RecordAsync(It.IsAny<EvaluatedReading>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync((Exception)Activator.CreateInstance(defect)!);
+        var logger = new ListLogger<CanonicalAlertEvaluator>();
+
+        var ran = await Evaluator(Tenant, logger: logger).EvaluateAsync(GlucoseMoved);
+
+        ran.Should().BeFalse();
+        logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error && e.Exception!.GetType() == defect);
+        logger.Warnings.Should().BeEmpty("only a failure of the store is a quiet one");
         VerifyPasses(1);
     }
 

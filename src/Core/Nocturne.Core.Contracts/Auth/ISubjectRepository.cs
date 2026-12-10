@@ -68,8 +68,8 @@ public interface ISubjectRepository
     /// The recorded subject is then checked, because setup is first-come and the subject is about
     /// to pass to whoever runs it. It is refused unless it is active, neither a system subject nor
     /// the demo visitor, and holds none of these, which the step never writes: a passkey, a
-    /// provider link (to any provider, enabled or not, since a provider enabled again signs that
-    /// identity in again), an authenticator, an unexpired session, an unspent and unexpired
+    /// provider link (to any provider, enabled or not, as <c>SetupCredentialFilter</c> counts them),
+    /// an authenticator, an unexpired session, an unspent and unexpired
     /// recovery code from an administrator or the operator, an emailed recovery link, a recovery
     /// session or a login code handed to another browser, or a confirmed address while a recovery
     /// link can be delivered (<see cref="IAccountLinkRoute"/>). The platform-admin flag is not
@@ -137,6 +137,17 @@ public interface ISubjectRepository
     Task<bool> IsEnrollingSubjectAsync(Guid subjectId, EnrolmentMatch match, CancellationToken ct);
 
     /// <summary>
+    /// Deletes <paramref name="subjectId"/> when it is still what an anonymous enrolment's options
+    /// step left for <paramref name="match"/> and its complete step could not finish: the subject
+    /// <see cref="IsEnrollingSubjectAsync"/> accepts, except that it may hold
+    /// <paramref name="storedPasskeyId"/> and a live session, with no membership in any tenant. That
+    /// passkey and the sessions and recovery codes a failed sign-in left go with it by cascade; audit
+    /// rows naming it are kept. False, with nothing deleted, when it does not qualify.
+    /// </summary>
+    Task<bool> DeleteAbandonedEnrolmentAsync(
+        Guid subjectId, EnrolmentMatch match, Guid storedPasskeyId, CancellationToken ct);
+
+    /// <summary>
     /// Applies <paramref name="edit"/> to the subject and stamps it updated. A null member of the
     /// edit leaves its field as it is.
     /// </summary>
@@ -144,7 +155,11 @@ public interface ISubjectRepository
     /// Deactivating an active subject is refused with <see cref="SubjectChange.LastOwnerOf"/> while it
     /// is the last owner of any tenant by <c>TenantOwnerFilter.IsLastOwnerAsync</c>, since a deactivated owner no longer counts.
     /// The check holds the owner lock of each tenant the subject belongs to, in ascending tenant id,
-    /// until the change commits. Over a unit, deactivate inside the unit's commit.
+    /// until the change commits. Over a unit, deactivate or demote inside the unit's commit.
+    /// Deactivating or demoting the instance's last active platform admin
+    /// (<c>PlatformAdminFilter.ActivePlatformAdmins</c>) is refused with
+    /// <see cref="SubjectChange.LastActivePlatformAdmin"/>; the check holds the platform-admin lock
+    /// until the change commits.
     /// </remarks>
     Task<SubjectChange> UpdateAsync(Guid subjectId, SubjectEdit edit, CancellationToken ct);
 
@@ -175,20 +190,16 @@ public interface ISubjectRepository
     Task<bool?> IsDemoSubjectAsync(Guid subjectId, CancellationToken ct);
 
     /// <summary>
-    /// Whether the subject holds platform admin and is active; false when there is no such subject.
-    /// Read as the scope's reader, unlike <see cref="GetSignInStateAsync"/>.
+    /// Whether the subject is an active platform admin (<see cref="SubjectSignInState.IsActivePlatformAdmin"/>);
+    /// false when there is no such subject. Read as the scope's reader, unlike <see cref="GetSignInStateAsync"/>.
     /// </summary>
     Task<bool> IsPlatformAdminAsync(Guid subjectId, CancellationToken ct);
 
     /// <summary>Whether any subject holds platform admin.</summary>
     /// <remarks>
-    /// On a platform context: the startup bootstrap that asks has no request scope. The scope's
-    /// reader counts with <see cref="CountPlatformAdminsAsync"/>.
+    /// On a platform context: the startup bootstrap that asks has no request scope.
     /// </remarks>
     Task<bool> AnyPlatformAdminAsync(CancellationToken ct);
-
-    /// <summary>How many subjects hold platform admin, read as the scope's reader.</summary>
-    Task<int> CountPlatformAdminsAsync(CancellationToken ct);
 
     /// <summary>Grants platform admin to those of <paramref name="subjectIds"/> that exist and returns how many.</summary>
     /// <remarks>On a platform context, as <see cref="AnyPlatformAdminAsync"/> is.</remarks>
@@ -231,7 +242,7 @@ public interface ISubjectRepository
     /// <remarks>
     /// Pinned to <paramref name="subjectId"/>: the hub revalidation proves a connection's
     /// credential as that connection's own subject, so the <c>subject_pin</c> policy admits that
-    /// row and no other. <see cref="IsPlatformAdminAsync"/> is the same flag as the scope's reader.
+    /// row and no other. <see cref="IsPlatformAdminAsync"/> is the same rule as the scope's reader.
     /// </remarks>
     Task<SubjectSignInState?> GetSignInStateAsync(Guid subjectId, CancellationToken ct);
 
@@ -342,8 +353,8 @@ public interface ISubjectRepository
     Task<int> CountStrandedByProviderAsync(Guid providerId, CancellationToken ct);
 
     /// <summary>
-    /// Whether any member of <paramref name="tenantId"/> holds a passkey or a working OIDC
-    /// identity, i.e. whether the tenant is past first-run setup.
+    /// Whether any member of <paramref name="tenantId"/> holds a passkey or an identity at any
+    /// provider (<c>SetupCredentialFilter</c>), i.e. whether the tenant is past first-run setup.
     /// </summary>
     /// <remarks>
     /// System-pinned: the auth status and the setup state are answered on public-share requests,

@@ -1,8 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
-using Nocturne.API.Services.Platform;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Models;
 using OpenApi.Remote.Attributes;
@@ -34,55 +32,33 @@ public class VersionController : ControllerBase
 
     /// <summary>
     /// Get the current system version information.
-    /// On an internal error it still returns 200, with an unknown storage version.
     /// </summary>
     /// <returns>A <see cref="V3Envelope{T}"/> wrapping a <see cref="V3VersionResult"/>.</returns>
-    /// <remarks>
-    /// On error, returns the same envelope with the app version and an unknown storage version to maintain
-    /// compatibility with clients that depend on this endpoint always returning 200.
-    /// </remarks>
-    /// <response code="200">Version information (always returns 200).</response>
+    /// <response code="200">Version information.</response>
+    /// <response code="500">The version could not be read.</response>
     [HttpGet]
     [RemoteQuery]
     [NightscoutEndpoint("/api/v3/version")]
+    [ErrorEnvelope]
     [ProducesResponseType(typeof(V3Envelope<V3VersionResult>), 200)]
+    [ProducesResponseType(500)]
     public async Task<ActionResult<V3Envelope<V3VersionResult>>> GetVersion()
     {
-        try
-        {
-            var status = await _statusService.GetV3SystemStatusAsync();
+        var status = await _statusService.GetV3SystemStatusAsync();
 
-            _logger.LogDebug("Successfully returned version {Version}", status.Version);
+        _logger.LogDebug("Successfully returned version {Version}", status.Version);
 
-            return Ok(
-                new V3Envelope<V3VersionResult>
+        return Ok(
+            new V3Envelope<V3VersionResult>
+            {
+                Result = new V3VersionResult
                 {
-                    Result = new V3VersionResult
-                    {
-                        Version = status.Version,
-                        ApiVersion = status.ApiVersion,
-                        SrvDate = status.SrvDate,
-                        Storage = status.Storage,
-                    },
-                }
-            );
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error getting version information");
-
-            return Ok(
-                new V3Envelope<V3VersionResult>
-                {
-                    Result = new V3VersionResult
-                    {
-                        Version = ApplicationConstants.NightscoutApi.CompatibleVersion,
-                        ApiVersion = ApplicationConstants.NightscoutApi.V3Version,
-                        SrvDate = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                        Storage = new StorageInfo { Version = "unknown" },
-                    },
-                }
-            );
-        }
+                    Version = status.Version,
+                    ApiVersion = status.ApiVersion,
+                    SrvDate = status.SrvDate,
+                    Storage = status.Storage,
+                },
+            }
+        );
     }
 }

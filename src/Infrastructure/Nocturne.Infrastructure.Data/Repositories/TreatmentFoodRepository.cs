@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
-using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -17,20 +17,20 @@ public class TreatmentFoodRepository : ITreatmentFoodRepository
 {
     private readonly INocturneDbContextFactory? _contexts;
     private readonly DbUnitOfWork? _unit;
-    private readonly ILegacyReadCacheInvalidation? _legacyReads;
+    private readonly IRecordChangePublisher? _changes;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TreatmentFoodRepository"/> class.
     /// </summary>
-    public TreatmentFoodRepository(INocturneDbContextFactory contexts, ILegacyReadCacheInvalidation? legacyReads = null)
+    public TreatmentFoodRepository(INocturneDbContextFactory contexts, IRecordChangePublisher? changes = null)
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
-        _legacyReads = legacyReads;
+        _changes = changes;
     }
 
     /// <summary>
     /// A repository whose calls run on <paramref name="unit"/>, which the caller owns. It reports no
-    /// write to <see cref="ILegacyReadCacheInvalidation"/>, since none is committed until the owner
+    /// write to <see cref="IRecordChangePublisher"/>, since none is committed until the owner
     /// commits: the owner reports after that.
     /// </summary>
     public TreatmentFoodRepository(DbUnitOfWork unit)
@@ -40,9 +40,8 @@ public class TreatmentFoodRepository : ITreatmentFoodRepository
 
     private ValueTask<DbContextLease> OpenAsync(CancellationToken ct) => DbContextLease.OpenAsync(_unit, _contexts, ct);
 
-    /// <summary>Tells <see cref="ILegacyReadCacheInvalidation"/> food breakdowns were written, after every committed write.</summary>
-    private Task ReportWrittenAsync() =>
-        _legacyReads?.WrittenAsync([typeof(TreatmentFood)]) ?? Task.CompletedTask;
+    /// <summary>Publishes that food breakdowns were written, after every committed write, with no breakdown to announce.</summary>
+    private Task ReportWrittenAsync() => _changes.PublishWrittenAsync([typeof(TreatmentFood)]);
 
     /// <summary>
     /// Get food breakdown entries for a carb intake record.

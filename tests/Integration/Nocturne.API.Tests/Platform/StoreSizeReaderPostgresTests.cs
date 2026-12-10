@@ -59,6 +59,8 @@ public sealed class StoreSizeReaderPostgresTests(StoreSizePostgresFixture fixtur
         await using var scope = _provider.CreateAsyncScope();
         var reader = ReaderIn(scope, out _);
         var stepCounts = await fixture.RelationBytesAsync("step_counts");
+        (await fixture.ReltuplesAsync("step_counts")).Should().BeApproximately(
+            LargeRows + SmallRows, 50, "step_counts has a stale row estimate, so the edit below would change nothing or be measured against the wrong total");
         var before = await reader.EstimateAsync(_small);
 
         await NpgsqlTestCommands.ExecuteAsync(fixture.SuperuserConnectionString, "UPDATE pg_class SET reltuples = -1 WHERE relname = 'step_counts'");
@@ -66,6 +68,8 @@ public sealed class StoreSizeReaderPostgresTests(StoreSizePostgresFixture fixtur
         try
         {
             after = await reader.EstimateAsync(_small);
+            (await fixture.ReltuplesAsync("step_counts")).Should().Be(
+                -1, "the edit to step_counts' row estimate was undone before it was read, as an analyze of the table would");
         }
         finally
         {
@@ -156,39 +160,40 @@ public sealed class StoreSizeReaderPostgresTests(StoreSizePostgresFixture fixtur
     }
 }
 
-public sealed class StoreSizePostgresFixture : IAsyncLifetime
+public sealed class StoreSizePostgresFixture() : MigratedDatabase("store_size")
 {
     public const int LargeRows = 4000;
     public const int SmallRows = 1000;
-
-    private TestDatabase _database = null!;
-
-    public string SuperuserConnectionString => _database.SuperuserConnectionString;
 
     public ServiceProvider Provider { get; private set; } = null!;
     public Guid Large { get; private set; }
     public Guid Small { get; private set; }
 
-    public async Task InitializeAsync()
+    public override async Task InitializeAsync()
     {
-        _database = await SharedPostgres.CreateMigratedDatabaseAsync("store_size");
+        await base.InitializeAsync();
 
         Provider = TestContexts.BuildProvider(
-            _database.AppConnectionString, configure: services => services.AddScoped<ITenantAccessor, SettableTenantAccessor>());
+            AppConnectionString, configure: services => services.AddScoped<ITenantAccessor, SettableTenantAccessor>());
 
         Large = await SeedTenantAsync("large", LargeRows);
         Small = await SeedTenantAsync("small", SmallRows);
-        // Autovacuum's first pass would otherwise add a visibility map page between a test's reads.
-        await NpgsqlTestCommands.ExecuteAsync(_database.SuperuserConnectionString, "VACUUM ANALYZE");
+        // Autovacuum's first pass would otherwise add a visibility map page between a test's reads,
+        // and its analyze would overwrite the reltuples a test sets.
+        await NpgsqlTestCommands.ExecuteAsync(SuperuserConnectionString, "ALTER TABLE step_counts SET (autovacuum_enabled = false)");
+        await NpgsqlTestCommands.ExecuteAsync(SuperuserConnectionString, "VACUUM ANALYZE");
     }
 
-    public async Task DisposeAsync() => await Provider.DisposeAsync();
+    public override async Task DisposeAsync()
+    {
+        await Provider.DisposeAsync();
+        await base.DisposeAsync();
+    }
 
     private async Task<Guid> SeedTenantAsync(string name, int rows)
     {
         var tenant = Guid.NewGuid();
-        await NpgsqlTestCommands.ExecuteAsync(_database.SuperuserConnectionString,
-            $"INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at) VALUES ('{tenant}', 'size-{name}-{tenant:N}', '{name}', true, now(), now())");
+        await NpgsqlTestCommands.SeedTenantAsync(SuperuserConnectionString, tenant, $"size-{name}-{tenant:N}", name);
 
         var now = DateTime.UtcNow;
         await using var db = await Provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(tenant);
@@ -200,16 +205,11 @@ public sealed class StoreSizePostgresFixture : IAsyncLifetime
 
     public async Task<long> RelationBytesAsync(string table)
     {
-        await using var conn = new NpgsqlConnection(_database.SuperuserConnectionString);
+        await using var conn = new NpgsqlConnection(SuperuserConnectionString);
         await conn.OpenAsync();
         return await conn.ScalarAsync<long>($"SELECT pg_total_relation_size('{table}')");
     }
 
-    private sealed class SettableTenantAccessor : ITenantAccessor
-    {
-        public Guid TenantId => Context?.TenantId ?? Guid.Empty;
-        public bool IsResolved => Context is not null;
-        public TenantContext? Context { get; private set; }
-        public void SetTenant(TenantContext context) => Context = context;
-    }
+    public Task<double> ReltuplesAsync(string table) =>
+        NpgsqlTestCommands.ScalarAsync<double>(SuperuserConnectionString, $"SELECT reltuples::float8 FROM pg_class WHERE relname = '{table}'");
 }

@@ -1,0 +1,165 @@
+{
+  "schema_version": 1,
+  "name": "trend-gate-closest-in-slot",
+  "description": "of several readings in a slot the closest to its centre is read, and of two equally close the later",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "condition_met": true
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:00:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 5,
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 100
+          }
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:05:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 100
+          }
+        },
+        "readings": [
+          {
+            "at": "2026-01-05T11:55:00Z",
+            "mgdl": 59
+          },
+          {
+            "at": "2026-01-05T11:59:00Z",
+            "mgdl": 64
+          },
+          {
+            "at": "2026-01-05T11:59:30Z",
+            "mgdl": 60
+          },
+          {
+            "at": "2026-01-05T12:05:00Z",
+            "mgdl": 65
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:20:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 5,
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 100
+          }
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:25:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 100
+          }
+        },
+        "readings": [
+          {
+            "at": "2026-01-05T12:15:00Z",
+            "mgdl": 59
+          },
+          {
+            "at": "2026-01-05T12:19:00Z",
+            "mgdl": 64
+          },
+          {
+            "at": "2026-01-05T12:21:00Z",
+            "mgdl": 60
+          },
+          {
+            "at": "2026-01-05T12:25:00Z",
+            "mgdl": 65
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:40:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 5,
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 100
+          }
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:45:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 100
+          }
+        },
+        "readings": [
+          {
+            "at": "2026-01-05T12:34:00Z",
+            "mgdl": 40
+          },
+          {
+            "at": "2026-01-05T12:36:00Z",
+            "mgdl": 60
+          },
+          {
+            "at": "2026-01-05T12:40:00Z",
+            "mgdl": 61
+          },
+          {
+            "at": "2026-01-05T12:45:00Z",
+            "mgdl": 65
+          }
+        ]
+      }
+    }
+  ]
+}

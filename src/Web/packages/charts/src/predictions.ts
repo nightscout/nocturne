@@ -21,11 +21,12 @@ export interface PredictionCurves {
 /** Transformed prediction response for the frontend */
 export interface PredictionData {
   timestamp: Date;
-  currentBg: number;
-  delta: number;
-  eventualBg: number;
-  iob: number;
-  cob: number;
+  /** Null where the reader cannot see the value, or the source has none. */
+  currentBg: number | null;
+  delta: number | null;
+  eventualBg: number | null;
+  iob: number | null;
+  cob: number | null;
   sensitivityRatio: number | null;
   intervalMinutes: number;
   curves: PredictionCurves;

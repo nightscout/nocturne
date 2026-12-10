@@ -18,7 +18,7 @@ namespace Nocturne.API.Tests.Integration.V4;
 /// unless an AID system reports its pump, never on the v1 or v3 treatments feed, kept on the schedules
 /// they were recorded with, ended and deleted only by a writer of therapy, and only in their own tenant.
 /// </summary>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class NativeProfileSwitchIntegrationTests : ApiIntegrationTestBase
 {
@@ -64,10 +64,8 @@ public class NativeProfileSwitchIntegrationTests : ApiIntegrationTestBase
     private static async Task<JsonNode?> ActiveAsync(HttpClient client)
     {
         var response = await client.GetAsync($"{Activations}/active");
-        if (response.StatusCode == HttpStatusCode.NoContent)
-            return null;
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        return JsonNode.Parse(await response.Content.ReadAsStringAsync());
+        return JsonNode.Parse(await response.Content.ReadAsStringAsync())!["activation"];
     }
 
     private static async Task<JsonNode> StatusAsync(HttpClient client) =>

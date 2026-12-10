@@ -1,7 +1,12 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { afterEach, describe, expect, it } from "vitest";
-import { SettingsEvidenceConfidence, SettingsEvidenceWithheldReason, TimeZoneUnavailableReason } from "#lib/api/index.js";
+import {
+  MealAnnouncementStyle,
+  SettingsEvidenceConfidence,
+  SettingsEvidenceWithheldReason,
+  TimeZoneUnavailableReason,
+} from "#lib/api/index.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";
 import SettingsEvidenceBody from "./SettingsEvidenceBody.svelte";
@@ -10,6 +15,21 @@ import {
   settingsEvidenceResponse,
   WITHHELD_SETTINGS_EVIDENCE,
 } from "./settings-evidence.test-fixtures";
+
+const MINUTE = 60_000;
+
+const MEAL_RULES = {
+  mealMergeMs: 30 * MINUTE,
+  minimumMealGrams: 10,
+  bolusBeforeRiseMs: 60 * MINUTE,
+  bolusAfterRiseMs: 15 * MINUTE,
+  minimumAnalysedMs: 24 * 60 * MINUTE,
+  stableMs: 30 * MINUTE,
+  riseMgdl: 30,
+  riseWindowMs: 60 * MINUTE,
+  carbsBeforeMs: 180 * MINUTE,
+  carbsAfterMs: 30 * MINUTE,
+};
 
 const renderBody = ({ props }: { props: Record<string, unknown> }) =>
   render(WithTooltipProvider, { props: { component: SettingsEvidenceBody, componentProps: props } });
@@ -281,5 +301,154 @@ describe("SettingsEvidenceBody", () => {
     const chart = page.getByRole("slider", { name: "Basal by time of day" });
     await expect.element(chart).toHaveAccessibleDescription(/Use Home and End/);
     await expect.element(chart).not.toHaveAccessibleDescription(/Enter/);
+  });
+
+  it("states the meals logged, the rises with no carbs logged and the CGM coverage of the range", async () => {
+    const primary = {
+      ...settingsEvidenceRange(),
+      mealAnnouncement: {
+        loggedMeals: 14,
+        unannouncedRises: 23,
+        unannouncedRisesWithManualBolus: 9,
+        days: 7,
+        loggedMealsPerDay: 2,
+        unannouncedRisesPerDay: 23 / 7,
+        style: MealAnnouncementStyle.Announced,
+      },
+      cgmActivePercent: 82.4,
+    };
+    renderBody({ props: { response: settingsEvidenceResponse({ primary, mealAnnouncementRules: MEAL_RULES }) } });
+
+    const meals = page.getByTestId("loop-analysis-meal-announcement");
+    await expect
+      .element(meals)
+      .toHaveTextContent(
+        /In the analyzed time \(7 days\):\s+14 logged meals and\s+23 rises with no logged carbs\.\s+9 of these rises have a manual bolus near their start\./,
+      );
+    await expect.element(meals).toHaveTextContent(/Rises with no logged carbs each day:\s+3\.3/);
+    await expect.element(meals).toHaveTextContent(/A logged meal has 10 g of carbs or more\./);
+    await expect.element(meals).toHaveTextContent(/Carb entries\s+30 minutes or less after the first entry of a meal/);
+    await expect.element(meals).toHaveTextContent(/no carbs are on board/);
+    await expect.element(meals).not.toHaveTextContent(/extra loop insulin/);
+    await expect.element(page.getByTestId("loop-analysis-cgm-coverage")).toHaveTextContent("CGM readings cover 82% of this range.");
+  });
+
+  it("states one rise in the singular", async () => {
+    const primary = {
+      ...settingsEvidenceRange(),
+      mealAnnouncement: {
+        loggedMeals: 3,
+        unannouncedRises: 1,
+        unannouncedRisesWithManualBolus: 0,
+        days: 1.5,
+        loggedMealsPerDay: 2,
+        unannouncedRisesPerDay: 1 / 1.5,
+        style: MealAnnouncementStyle.Announced,
+      },
+    };
+    renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
+
+    const meals = page.getByTestId("loop-analysis-meal-announcement");
+    await expect.element(meals).toHaveTextContent(/In the analyzed time \(1\.5 days\):/);
+    await expect.element(meals).toHaveTextContent(/1 rise with no logged carbs\.\s+The rise has no manual bolus near its start\./);
+    await expect.element(meals).not.toHaveTextContent(/of these rises/);
+  });
+
+  it("states the counts but no rates each day when less than a day is analysed", async () => {
+    const primary = {
+      ...settingsEvidenceRange(),
+      mealAnnouncement: { loggedMeals: 2, unannouncedRises: 0, unannouncedRisesWithManualBolus: 0, days: 0.8 },
+    };
+    renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
+
+    const meals = page.getByTestId("loop-analysis-meal-announcement");
+    await expect.element(meals).toHaveTextContent(/In the analyzed time \(0\.8 days\):\s+2 logged meals and\s+0 rises with no logged carbs\./);
+    await expect.element(meals).not.toHaveTextContent(/each day/);
+  });
+
+  it("states the DIA each record's insulin on board used, its own or the settings'", async () => {
+    const primary = {
+      ...settingsEvidenceRange(),
+      insulinAction: {
+        deviceIob: false,
+        calculatedIob: true,
+        ownDias: [{ hours: 5, boluses: 3, tempBasals: 0 }],
+        settingsDiaBoluses: 1,
+        settingsDiaTempBasals: 4,
+        settingsDias: [
+          {
+            from: "2026-06-09T14:00:00Z",
+            to: "2026-06-16T14:00:00Z",
+            fromDate: "2026-06-10",
+            fromTime: "00:00",
+            toDate: "2026-06-17",
+            toTime: "00:00",
+            hours: 6,
+          },
+        ],
+      },
+    };
+    renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
+
+    await expect.element(page.getByTestId("loop-analysis-dia-own")).toHaveTextContent(/5 hours:\s+3 boluses and\s+0 temp basals/);
+    const settings = page.getByTestId("loop-analysis-dia-settings");
+    await expect.element(settings).toHaveTextContent(/This range has 1 bolus and\s+4 temp basals with no DIA of their own\./);
+    await expect.element(settings).toHaveTextContent(/DIA from your settings in this range:\s+6 hours\./);
+    await expect.element(page.getByTestId("loop-analysis-dia-device")).not.toBeInTheDocument();
+  });
+
+  it("states each settings DIA with its local start and end when the range had more than one", async () => {
+    const primary = {
+      ...settingsEvidenceRange(),
+      insulinAction: {
+        deviceIob: true,
+        calculatedIob: true,
+        ownDias: [],
+        settingsDiaBoluses: 2,
+        settingsDiaTempBasals: 0,
+        settingsDias: [
+          { from: "2026-06-09T14:00:00Z", to: "2026-06-12T08:00:00Z", fromDate: "2026-06-10", fromTime: "00:00", toDate: "2026-06-12", toTime: "18:30", hours: 5 },
+          { from: "2026-06-12T08:00:00Z", to: "2026-06-16T14:00:00Z", fromDate: "2026-06-12", fromTime: "18:30", toDate: "2026-06-17", toTime: "00:00", hours: 6.5 },
+        ],
+      },
+    };
+    renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
+
+    const settings = page.getByTestId("loop-analysis-dia-settings");
+    await expect.element(settings).toHaveTextContent(/to .+:\s*5 hours/);
+    await expect.element(settings).toHaveTextContent(/to .+:\s*6\.5 hours/);
+    await expect.element(page.getByTestId("loop-analysis-dia-own")).not.toBeInTheDocument();
+    await expect
+      .element(page.getByTestId("loop-analysis-dia-device"))
+      .toHaveTextContent("Some insulin on board in this range comes from your loop. Your loop uses its own DIA for it.");
+  });
+
+  it("states only the loop's DIA where all insulin on board came from the loop", async () => {
+    const primary = {
+      ...settingsEvidenceRange(),
+      insulinAction: { deviceIob: true, calculatedIob: false, ownDias: [], settingsDiaBoluses: 4, settingsDiaTempBasals: 0, settingsDias: [] },
+    };
+    renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
+
+    await expect
+      .element(page.getByTestId("loop-analysis-dia-device"))
+      .toHaveTextContent("All insulin on board in this range comes from your loop. Your loop uses its own DIA for it.");
+    await expect.element(page.getByTestId("loop-analysis-dia-settings")).not.toBeInTheDocument();
+  });
+
+  it("states no DIA line where the range has no insulin on board", async () => {
+    const primary = {
+      ...settingsEvidenceRange(),
+      insulinAction: { deviceIob: false, calculatedIob: false, ownDias: [], settingsDiaBoluses: 0, settingsDiaTempBasals: 0, settingsDias: [] },
+    };
+    renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
+
+    await expect.element(page.getByTestId("loop-analysis-dia")).not.toBeInTheDocument();
+  });
+
+  it("states no fact line where the range has none of the facts", async () => {
+    renderBody({ props: { response: settingsEvidenceResponse() } });
+
+    await expect.element(page.getByTestId("loop-analysis-range-facts")).not.toBeInTheDocument();
   });
 });

@@ -70,11 +70,11 @@ public class ConnectorConfigurationUriValidationTests
         configService
             .Setup(s => s.SaveConfigurationAsync(
                 It.IsAny<string>(), It.IsAny<JsonDocument>(), It.IsAny<string>(),
-                It.IsAny<CancellationToken>()))
+                It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ConnectorConfigurationResponse());
 
         var controller = new ConfigurationController(
-            configService.Object, NullLogger<ConfigurationController>.Instance)
+            configService.Object, Mock.Of<IConnectorConfigurationGuard>(), NullLogger<ConfigurationController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

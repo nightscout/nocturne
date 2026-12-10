@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "scenario": "refused-without-an-open-excursion",
+  "steps": [
+    {
+      "transition": {
+        "type": "refused",
+        "refusal": "no_open_excursion"
+      },
+      "tracker": {}
+    },
+    {
+      "transition": {
+        "type": "refused",
+        "refusal": "no_open_excursion"
+      },
+      "tracker": {}
+    },
+    {
+      "transition": {
+        "type": "refused",
+        "refusal": "no_open_excursion"
+      },
+      "tracker": {}
+    },
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "hysteresis_started",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "hysteresis"
+      }
+    },
+    {
+      "transition": {
+        "type": "closed",
+        "excursion_ordinal": 1,
+        "close_reason": "hysteresis"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "transition": {
+        "type": "refused",
+        "refusal": "no_open_excursion"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "transition": {
+        "type": "refused",
+        "refusal": "no_open_excursion"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "transition": {
+        "type": "refused",
+        "refusal": "no_open_excursion"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    }
+  ]
+}

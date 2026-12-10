@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Contracts.V4.Repositories;
@@ -32,12 +33,15 @@ public interface IUploaderSnapshotRepository : ILegacyKeyedRepository<UploaderSn
 
     /// <summary>
     /// Returns the timestamp of the most recent <see cref="UploaderSnapshot"/> for the current
-    /// tenant, optionally scoped to a single connector data source, or <c>null</c> if none exist.
+    /// tenant, optionally scoped to a single connector data source, or <c>null</c> if none is at or
+    /// before <paramref name="notAfter"/>.
     /// When <paramref name="source"/> is non-null, only snapshots with a matching
     /// <see cref="UploaderSnapshot.DataSource"/> are considered.
     /// </summary>
     /// <param name="source">Optional connector data source filter.</param>
-    Task<DateTime?> GetLatestTimestampAsync(string? source = null, CancellationToken ct = default);
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
+    /// <param name="ct">Cancels the read.</param>
+    Task<DateTime?> GetLatestTimestampAsync(string? source, DateTime notAfter, CancellationToken ct = default);
 
     /// <summary>
     /// Returns the <see cref="UploaderSnapshot"/> representing the weakest uploader for the
@@ -52,6 +56,13 @@ public interface IUploaderSnapshotRepository : ILegacyKeyedRepository<UploaderSn
     /// <param name="asOf">When non-null, restricts to snapshots with <c>Timestamp &lt;= asOf</c>;
     /// when <c>null</c>, returns the absolute latest snapshot per the lowest-battery rule.</param>
     Task<UploaderSnapshot?> GetLatestAsync(DateTime? asOf, CancellationToken ct = default);
+
+    /// <summary>
+    /// Returns the newest <see cref="UploaderSnapshot"/> at or after <paramref name="from"/> whose legacy
+    /// status carried an <c>uploader</c> object (<see cref="UploaderSnapshot.HasUploaderBlock"/>), or
+    /// <c>null</c> if none does.
+    /// </summary>
+    Task<UploaderSnapshot?> GetLatestWithUploaderBlockAsync(DateTime from, CancellationToken ct = default);
 
     /// <summary>
     /// Returns the most recent <see cref="UploaderSnapshot"/> of one <see cref="UploaderSnapshot.Type"/>,

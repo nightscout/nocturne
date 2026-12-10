@@ -7,7 +7,7 @@ additionalProperties:
   packageVersion: "0.1.0"
   targetFramework: net8.0
   library: httpclient
-  licenseId: AGPL-3.0-only
+  licenseId: AGPL-3.0-or-later
   packageAuthors: Nightscout Foundation
   packageDescription: Official SDK for the Nocturne V4 API
   sourceFolder: src

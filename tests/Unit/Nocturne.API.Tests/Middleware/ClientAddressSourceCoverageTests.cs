@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Nocturne.API.Tests.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Middleware;
@@ -51,36 +52,5 @@ public class ClientAddressSourceCoverageTests
     private static bool ReadsTheHeader(string text) =>
         text.Contains("""Headers["X-Forwarded-For"]""", StringComparison.OrdinalIgnoreCase);
 
-    private sealed record SourceFile(string Path, string Text);
-
-    private static List<SourceFile> SourceFiles()
-    {
-        var root = RepositoryRoot();
-        var api = Path.Combine(root, "src", "API", "Nocturne.API");
-
-        return Directory.EnumerateFiles(api, "*.cs", SearchOption.AllDirectories)
-            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
-                        && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
-            .Select(path => new SourceFile(
-                Path.GetRelativePath(root, path).Replace('\\', '/'),
-                File.ReadAllText(path)))
-            .ToList();
-    }
-
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-
-        while (directory is not null)
-        {
-            if (Directory.Exists(Path.Combine(directory.FullName, "tests", "Unit")))
-            {
-                return directory.FullName;
-            }
-
-            directory = directory.Parent;
-        }
-
-        throw new DirectoryNotFoundException($"No tests/Unit directory above {AppContext.BaseDirectory}.");
-    }
+    private static List<SourceFile> SourceFiles() => [.. RepoSources.Under("src/API/Nocturne.API")];
 }

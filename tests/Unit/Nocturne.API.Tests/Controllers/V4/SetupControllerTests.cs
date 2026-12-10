@@ -18,6 +18,7 @@ using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Demo;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Tests.Services.Connectors;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
@@ -67,7 +68,7 @@ public class SetupControllerTests : IDisposable
         _passkeyService = new Mock<IPasskeyService>();
         _recoveryCodeService = new Mock<IRecoveryCodeService>();
         _sessionService = new Mock<ISessionService>();
-        _subjectService = new Mock<ISubjectService>();
+        _subjectService = new Mock<ISubjectService>().FindsLocalAccounts();
         _oidcAuthService = new Mock<IOidcAuthService>();
         _totpService = new Mock<ITotpService>();
         _totpService.Setup(t => t.GetSecondFactorRequirementAsync(It.IsAny<Guid>(), It.IsAny<string?>()))
@@ -142,6 +143,7 @@ public class SetupControllerTests : IDisposable
             logger)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+            ProblemDetailsFactory = new EchoingProblemDetailsFactory(),
         };
 
     public void Dispose()
@@ -183,7 +185,7 @@ public class SetupControllerTests : IDisposable
             new SetupTenantRequest("new-slug", "New Instance"), CancellationToken.None);
 
         // Assert — 409 because a configured tenant exists
-        result.Should().BeOfType<ConflictObjectResult>();
+        result.ShouldBeProblem(StatusCodes.Status409Conflict);
     }
 
     [Fact]
@@ -197,7 +199,7 @@ public class SetupControllerTests : IDisposable
             new SetupTenantRequest("my-instance", "My Instance"), CancellationToken.None);
 
         // Assert — 409 because a configured tenant exists, not slug uniqueness
-        result.Should().BeOfType<ConflictObjectResult>();
+        result.ShouldBeProblem(StatusCodes.Status409Conflict);
     }
 
     [Fact]
@@ -218,7 +220,7 @@ public class SetupControllerTests : IDisposable
             new SetupTenantRequest("tenant-c", "Tenant C"), CancellationToken.None);
 
         // Assert
-        result.Should().BeOfType<ConflictObjectResult>();
+        result.ShouldBeProblem(StatusCodes.Status409Conflict);
     }
 
     [Fact]
@@ -237,7 +239,7 @@ public class SetupControllerTests : IDisposable
         var result = await _controller.CreateTenant(
             new SetupTenantRequest("tenant-c", "Tenant C"), CancellationToken.None);
 
-        result.Should().BeOfType<ConflictObjectResult>();
+        result.ShouldBeProblem(StatusCodes.Status409Conflict);
     }
 
     [Fact]
@@ -333,7 +335,7 @@ public class SetupControllerTests : IDisposable
         var result = await _controller.OwnerOptions(request, CancellationToken.None);
 
         // Assert
-        result.Should().BeOfType<ConflictObjectResult>();
+        result.ShouldBeProblem(StatusCodes.Status409Conflict);
     }
 
     [Fact]
@@ -356,7 +358,7 @@ public class SetupControllerTests : IDisposable
             CancellationToken.None);
 
         // Assert
-        result.Should().BeOfType<ConflictObjectResult>();
+        result.ShouldBeProblem(StatusCodes.Status409Conflict);
     }
 
     // Sole-tenant paths run here because PinTenantAsync no-ops off Postgres. What SQLite
@@ -531,8 +533,60 @@ public class SetupControllerTests : IDisposable
             CancellationToken.None);
 
         // Assert
-        var conflict = result.Should().BeOfType<ConflictObjectResult>().Subject;
-        conflict.Value.Should().BeEquivalentTo(new { error = "owner_already_exists" });
+        result.ShouldBeProblem(StatusCodes.Status409Conflict, "owner_already_exists");
+    }
+
+    [Fact]
+    public async Task OwnerSteps_WhenTheOwnersOnlyFactorIsAnIdentityAtADisabledProvider_RefuseAsOwnerAlreadyExists()
+    {
+        var tenantId = Guid.CreateVersion7();
+        var subjectId = Guid.CreateVersion7();
+        var providerId = Guid.CreateVersion7();
+        _dbContext.Set<TenantEntity>().Add(new TenantEntity { Id = tenantId, Slug = "my-instance", DisplayName = "My Instance" });
+        _dbContext.Subjects.Add(new SubjectEntity { Id = subjectId, Name = "Owner", Username = "owner", IsActive = true });
+        _dbContext.TenantMembers.Add(new TenantMemberEntity { Id = Guid.CreateVersion7(), TenantId = tenantId, SubjectId = subjectId });
+        _dbContext.Set<TenantRoleEntity>().Add(OwnerRole(tenantId));
+        _dbContext.OidcProviders.Add(new OidcProviderEntity
+        {
+            Id = providerId,
+            Name = "Keycloak",
+            IssuerUrl = "https://idp.example",
+            ClientId = "c",
+            IsEnabled = false,
+        });
+        _dbContext.SubjectOidcIdentities.Add(new SubjectOidcIdentityEntity
+        {
+            Id = Guid.CreateVersion7(),
+            SubjectId = subjectId,
+            ProviderId = providerId,
+            Issuer = "https://idp.example",
+            OidcSubjectId = "ext-owner",
+            LinkedAt = DateTime.UtcNow,
+        });
+        await _dbContext.SaveChangesAsync();
+        StubPasskeyCompletion(subjectId);
+
+        (await _controller.OwnerOptions(
+                new SetupOwnerOptionsRequest { Username = "someone", DisplayName = "Someone" }, CancellationToken.None))
+            .ShouldBeProblem(StatusCodes.Status409Conflict, "owner_already_exists");
+        (await CompleteOwnerSetupAsync()).ShouldBeProblem(StatusCodes.Status409Conflict, "owner_already_exists");
+        (await _controller.OwnerOidc(
+                new SetupOwnerOidcRequest { Username = "someone", DisplayName = "Someone", ProviderId = providerId }, CancellationToken.None))
+            .ShouldBeProblem(StatusCodes.Status409Conflict, "owner_already_exists");
+        (await CallBackAsync(_controller)).Should().BeOfType<RedirectResult>()
+            .Which.Url.Should().Be("/setup?error=setup_already_complete");
+        (await _controller.CreateTenant(new SetupTenantRequest("another", "Another"), CancellationToken.None))
+            .ShouldBeProblem(StatusCodes.Status409Conflict, "setup_already_complete");
+
+        _passkeyService.Verify(s => s.GenerateRegistrationOptionsAsync(
+            It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<PasskeyRegistrationFlow>()), Times.Never);
+        _passkeyService.Verify(s => s.CompleteRegistrationAsync(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PasskeyRegistrationFlow>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string?>()),
+            Times.Never);
+        _oidcAuthService.VerifyNoOtherCalls();
+        var context = FreshContext();
+        (await context.Subjects.CountAsync()).Should().Be(1, "a refused step creates no subject");
+        (await context.TenantMembers.CountAsync()).Should().Be(1, "a refused step grants nothing");
     }
 
     [Fact]
@@ -546,8 +600,7 @@ public class SetupControllerTests : IDisposable
             new SetupOwnerOptionsRequest { Username = "someone", DisplayName = "Someone" },
             CancellationToken.None);
 
-        var conflict = result.Should().BeOfType<ConflictObjectResult>().Subject;
-        conflict.Value.Should().BeEquivalentTo(new { error = "no_tenant_exists" });
+        result.ShouldBeProblem(StatusCodes.Status409Conflict, "no_tenant_exists");
         _passkeyService.Verify(
             s => s.GenerateRegistrationOptionsAsync(It.IsAny<Guid>(), It.IsAny<string>(), PasskeyRegistrationFlow.SetupOwner), Times.Never);
     }
@@ -1014,7 +1067,7 @@ public class SetupControllerTests : IDisposable
 
         var result = await _controller.OwnerOidc(request, CancellationToken.None);
 
-        result.Should().BeOfType<ConflictObjectResult>();
+        result.ShouldBeProblem(StatusCodes.Status409Conflict);
     }
 
     [Fact]
@@ -1034,7 +1087,7 @@ public class SetupControllerTests : IDisposable
             new SetupOwnerOidcRequest { Username = "admin", DisplayName = "Admin", ProviderId = Guid.CreateVersion7() },
             CancellationToken.None);
 
-        result.Should().BeOfType<ConflictObjectResult>();
+        result.ShouldBeProblem(StatusCodes.Status409Conflict);
     }
 
     [Fact]
@@ -1198,11 +1251,9 @@ public class SetupControllerTests : IDisposable
 
         await GiveOwnerAPasskeyAsync(subjectId);
         var afterSetupClosed = await CompleteOwnerSetupAsync();
-        result.Should().BeOfType<ConflictObjectResult>();
-        afterSetupClosed.Should().BeOfType<ConflictObjectResult>();
-        System.Text.Json.JsonSerializer.Serialize(((ConflictObjectResult)result).Value)
-            .Should().Be(System.Text.Json.JsonSerializer.Serialize(((ConflictObjectResult)afterSetupClosed).Value))
-            .And.Be("""{"error":"owner_already_exists"}""");
+        var refused = result.ShouldBeProblem(StatusCodes.Status409Conflict, "owner_already_exists");
+        var refusedAgain = afterSetupClosed.ShouldBeProblem(StatusCodes.Status409Conflict, "owner_already_exists");
+        refused.Detail.Should().Be(refusedAgain.Detail);
     }
 
     [Fact]
@@ -1440,8 +1491,7 @@ public class SetupControllerTests : IDisposable
 
         var again = await CompleteOwnerSetupAsync();
 
-        again.Should().BeOfType<ConflictObjectResult>().Which.Value.Should()
-            .BeEquivalentTo(new { error = "owner_already_exists" });
+        again.ShouldBeProblem(StatusCodes.Status409Conflict, "owner_already_exists");
         _passkeyService.Verify(
             s => s.CompleteRegistrationAsync(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PasskeyRegistrationFlow>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string?>()),
@@ -1466,8 +1516,7 @@ public class SetupControllerTests : IDisposable
 
         var result = await CompleteOwnerSetupAsync();
 
-        result.Should().BeOfType<ConflictObjectResult>().Which.Value.Should()
-            .BeEquivalentTo(new { error = "owner_already_exists" });
+        result.ShouldBeProblem(StatusCodes.Status409Conflict, "owner_already_exists");
         _sessionService.Verify(
             s => s.IssueSessionAsync(It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -1843,7 +1892,7 @@ public class SetupControllerTests : IDisposable
         (await db.Subjects.SingleAsync(s => s.Id == subjectId)).IsPlatformAdmin.Should().BeTrue();
         (await db.PasskeyCredentials.CountAsync(c => c.SubjectId == subjectId)).Should().Be(1);
         (await db.TenantMembers.CountAsync(m => m.TenantId == tenantId && m.SubjectId == subjectId)).Should().Be(1);
-        (await CompleteOwnerSetupAsync()).Should().BeOfType<ConflictObjectResult>();
+        (await CompleteOwnerSetupAsync()).ShouldBeProblem(StatusCodes.Status409Conflict);
     }
 
     private void VerifyNoLoginRow() =>

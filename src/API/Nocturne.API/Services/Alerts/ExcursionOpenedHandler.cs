@@ -7,7 +7,9 @@ namespace Nocturne.API.Services.Alerts;
 /// <summary>
 /// The work an excursion's opening owes (docs/alerts/engine-semantics.md §7): its instance, its
 /// dispatch behind Do Not Disturb, and the auto-acknowledge of an info rule; then the record that
-/// the work is done (<see cref="IAlertRepository.SettleTransitionAsync"/>).
+/// the work is done (<see cref="IAlertRepository.SettleTransitionAsync"/>). An opening the engine
+/// found silent raises its instance and sends nothing (§6.5.6). The opening of a rule that supersedes
+/// others then runs <see cref="IAlertSupersessionCheck"/>, which silences the alerts it reaches.
 /// </summary>
 /// <remarks>
 /// Safe to run again for an opening a run that died left unsettled, which is how
@@ -37,10 +39,11 @@ public interface IExcursionOpenedHandler
     /// excursion has ended by the time its instance is taken is settled without a send. The
     /// evaluation that opened the excursion sends it even when the same evaluation's auto-resolve
     /// has already closed it; <c>callerCloses</c> is that evaluation, whose close runs once this
-    /// returns and so after the sends, and the close is then not run here as well.
+    /// returns and so after the sends, and the close is then not run here as well. <c>owedAt</c> is the
+    /// stamp the caller recorded or took up the opening's work at, which this settles.
     /// </remarks>
     Task HandleOpenedAsync(
-        AlertRuleSnapshot rule, Guid excursionId, SensorContext context, Guid tenantId, bool late,
+        AlertRuleSnapshot rule, Guid excursionId, DateTime owedAt, SensorContext context, Guid tenantId, bool late,
         IReadOnlyList<AlertMetPoint> metBy, bool callerCloses, CancellationToken ct);
 }
 
@@ -50,12 +53,13 @@ internal sealed class ExcursionOpenedHandler(
     IAlertDeliveryService deliveryService,
     IAlertAcknowledgementService acknowledgementService,
     IExcursionResolutionHandler resolutionHandler,
+    IAlertSupersessionCheck supersessionCheck,
     TimeProvider timeProvider,
     ILogger<ExcursionOpenedHandler> logger)
     : IExcursionOpenedHandler
 {
     public async Task HandleOpenedAsync(
-        AlertRuleSnapshot rule, Guid excursionId, SensorContext context, Guid tenantId, bool late,
+        AlertRuleSnapshot rule, Guid excursionId, DateTime owedAt, SensorContext context, Guid tenantId, bool late,
         IReadOnlyList<AlertMetPoint> metBy, bool callerCloses, CancellationToken ct)
     {
         var now = timeProvider.GetUtcNow().UtcDateTime;
@@ -67,6 +71,12 @@ internal sealed class ExcursionOpenedHandler(
                 "Excursion {ExcursionId} ended before its late dispatch raised an instance; it is not sent",
                 excursionId);
             await resolutionHandler.CloseAgainIfEndedAsync(excursionId, tenantId, ct);
+        }
+        else if (instance.Silenced)
+        {
+            logger.LogInformation(
+                "Alert instance {InstanceId} for excursion {ExcursionId} is silent while a rule that supersedes it is open; not dispatched",
+                instance.Id, excursionId);
         }
         else if (instance.Suppressed)
         {
@@ -102,6 +112,8 @@ internal sealed class ExcursionOpenedHandler(
                 await resolutionHandler.CloseAgainIfEndedAsync(excursionId, tenantId, ct);
         }
 
-        await repository.SettleTransitionAsync(excursionId, ExcursionTransitionType.ExcursionOpened, ct);
+        await repository.SettleTransitionAsync(excursionId, ExcursionTransitionType.ExcursionOpened, owedAt, ct);
+        if (rule.Supersedes is { Count: > 0 })
+            await supersessionCheck.CheckAsync(ct);
     }
 }

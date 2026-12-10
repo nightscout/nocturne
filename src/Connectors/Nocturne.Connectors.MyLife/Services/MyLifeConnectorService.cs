@@ -3,14 +3,12 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
-using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Configurations;
 using Nocturne.Connectors.MyLife.Mappers;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
-using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.MyLife.Services;
 
@@ -124,16 +122,16 @@ public class MyLifeConnectorService(
             var needRecords = treatmentSubTypes.Any(t => activeTypes.Contains(t));
             var needStateSpans = activeTypes.Contains(SyncDataType.StateSpans);
 
-            // MyLife streams the source month by month, so every bound below has to be concrete.
-            // The initial-sync floor is the fallback, and as far back as this connector reaches for
-            // a range naming no lower bound; whether the source itself holds more is unverified.
-            var floor = InitialSyncFloor ?? DefaultInitialSyncFloor();
+            // MyLife streams the source month by month, so every bound below has to be concrete: a
+            // range starts at its From, never null since HistoryStart is set, and a family with
+            // nothing stored at its first-sync start.
+            var floor = ConcreteFirstSyncStart(config);
             var glucoseSince = ResumeFrom(
-                request, () => request.Resume.Point(ResumeFamily.Glucose) ?? floor, floor);
+                request, () => request.Resume.Point(ResumeFamily.Glucose) ?? floor) ?? floor;
             var treatmentSince = ResumeFrom(
-                request, () => request.Resume.Point(ResumeFamily.Treatments) ?? floor, floor);
+                request, () => request.Resume.Point(ResumeFamily.Treatments) ?? floor) ?? floor;
 
-            var overallSince = glucoseSince < treatmentSince ? glucoseSince : treatmentSince;
+            var overallSince = TimeBounds.Earlier(glucoseSince, treatmentSince);
             var now = Clock.GetUtcNow().UtcDateTime;
             var until = request.To ?? now;
 
@@ -233,7 +231,7 @@ public class MyLifeConnectorService(
                     activations, config, cancellationToken, "from pump settings");
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             // A token MyLife has already rejected would otherwise stay cached until its nominal
             // 24-hour expiry, failing every sync in between.

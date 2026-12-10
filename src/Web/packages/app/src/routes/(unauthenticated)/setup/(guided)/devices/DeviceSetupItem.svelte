@@ -14,6 +14,7 @@
   import { Toggle } from "#lib/components/ui/toggle/index.js";
   import * as Collapsible from "#lib/components/ui/collapsible/index.js";
   import { FormError } from "#lib/forms/index.js";
+  import { daysText, hoursText } from "#lib/utils/count-phrases.svelte.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import {
     InsulinActionTimeNote,
@@ -46,6 +47,7 @@
     type TrackerOffer,
   } from "#lib/api/index.js";
   import { patientVoice } from "#lib/onboarding/patient-voice.svelte.js";
+  import { formatList } from "#lib/utils/formatting.js";
 
   const setupQuery = getDeviceSetup();
   const hubQuery = getSetupHub();
@@ -185,20 +187,20 @@
   {@const days = offer.wearDays ?? 0}
   {@const hours = offer.wearHours ?? 0}
   {#if offer.wearTimeIsTypical}
-    {offer.deviceName}: no rated wear time. The tracker uses a typical wear time of {days} days.
-  {:else if hours === 0 && days === 1}
-    {offer.deviceName}: typically worn for 1 day
+    {offer.deviceName}: no rated wear time. The tracker uses a typical wear time
+    of {daysText(days)}.
   {:else if hours === 0}
-    {offer.deviceName}: typically worn for {days} days
+    {offer.deviceName}: typically worn for {daysText(days)}
   {:else if days === 0}
-    {offer.deviceName}: typically worn for {hours} hours
+    {offer.deviceName}: typically worn for {hoursText(hours)}
   {:else}
-    {offer.deviceName}: typically worn for {days} days and {hours} hours
+    {offer.deviceName}: typically worn for {daysText(days)} and
+    {hoursText(hours)}
   {/if}
 {/snippet}
 
 {#if !setup}
-  <p class="text-sm text-muted-foreground">Looking at what's connected...</p>
+  <p class="text-sm text-muted-foreground">Looking at what is connected...</p>
 {:else}
   <div class="flex flex-col gap-8" data-testid="device-setup">
     <section class="flex flex-col gap-4" aria-labelledby="devices-heading">
@@ -208,11 +210,11 @@
           <p class="text-sm text-muted-foreground">
             {#if anyGuess}
               {#if voice.kind === "self"}
-                We looked at what's connected and think you use these. Is that right?
+                We looked at what is connected and think you use these. Is that right?
               {:else if voice.kind === "named"}
-                We looked at what's connected and think {voice.name} uses these. Is that right?
+                We looked at what is connected and think {voice.name} uses these. Is that right?
               {:else}
-                We looked at what's connected and think these are in use. Is that right?
+                We looked at what is connected and think these are in use. Is that right?
               {/if}
             {:else if voice.kind === "self"}
               Pick the sensor and pump you use.
@@ -298,7 +300,7 @@
             {/if}
 
             <Button disabled={busy || !selectedId(slot)} onclick={() => confirm(slot)}>
-              {slot.guess && selectedId(slot) === slot.guess.id ? "That's right" : "Use this one"}
+              {slot.guess && selectedId(slot) === slot.guess.id ? "Yes, this one" : "Use this one"}
             </Button>
           </div>
 
@@ -363,7 +365,7 @@
 
       {#if (setup.otherInsulins?.length ?? 0) > 0}
         <p class="text-sm text-muted-foreground" data-testid="other-insulins">
-          Also on record: {(setup.otherInsulins ?? []).map((i) => i.name).join(", ")}
+          Also on record: {formatList((setup.otherInsulins ?? []).flatMap((i) => i.name ?? []))}
         </p>
       {/if}
 

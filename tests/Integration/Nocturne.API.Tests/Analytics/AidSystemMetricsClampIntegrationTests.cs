@@ -9,7 +9,7 @@ using Xunit.Abstractions;
 namespace Nocturne.API.Tests.Integration.Analytics;
 
 /// <summary><c>GET /api/v4/statistics/aid-system-metrics</c> for a history-clamped member, on PostgreSQL.</summary>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class AidSystemMetricsClampIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : LoopAnalysisIntegrationTestBase(fixture, output)

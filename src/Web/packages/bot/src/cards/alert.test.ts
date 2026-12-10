@@ -90,6 +90,37 @@ describe("AlertCard for a rule that cannot run", () => {
     expect(cardButtons(card)).toHaveLength(0);
   });
 
+  it("says a rule whose repeat settings cannot run sends each alert one time", () => {
+    const card = AlertCard({ payload: { ...notice, kind: "repeat_unevaluable" } });
+
+    expect(cardTexts(card)).toEqual([
+      "This rule sends alerts, but its repeat settings cannot run as set, so it sends each alert one time only. Open the rule, check its settings, and save it.",
+    ]);
+    expect(cardButtons(card)).toHaveLength(0);
+  });
+
+  it("says the first alert of a rule with no level 0 channel that sends goes to the next level", () => {
+    const card = AlertCard({ payload: { ...notice, kind: "no_level_zero_channel" } });
+
+    expect(cardTitle(card)).toBe("CRITICAL: Urgent low");
+    expect(cardTexts(card)).toEqual([
+      "No level 0 channel of this rule sends, so the first alert goes to the next level that has a channel that sends. Open the rule and check its channels.",
+    ]);
+    expect(cardFields(card)).toHaveLength(0);
+    expect(cardButtons(card)).toHaveLength(0);
+  });
+
+  it("says a rule whose auto-resolve or smart snooze cannot run still sends alerts", () => {
+    const card = AlertCard({ payload: { ...notice, kind: "partly_unevaluable" } });
+
+    expect(cardTitle(card)).toBe("CRITICAL: Urgent low");
+    expect(cardTexts(card)).toEqual([
+      "This rule sends alerts, but its auto-resolve or smart snooze conditions cannot run as set. Open the rule, check its settings, and save it.",
+    ]);
+    expect(cardFields(card)).toHaveLength(0);
+    expect(cardButtons(card)).toHaveLength(0);
+  });
+
   it("renders the notice for a rule whose condition type the engine does not know", () => {
     const card = AlertCard({ payload: { ...notice, alertType: undefined } });
 

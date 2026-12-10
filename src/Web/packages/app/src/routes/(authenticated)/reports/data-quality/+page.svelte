@@ -18,6 +18,7 @@
 	import type { CompressionLowSuggestion } from '#lib/api/index.js';
 	import FigureStrip from '#lib/components/reports/FigureStrip.svelte';
 	import { setReportPrintMeta } from '#lib/components/reports/print/report-print.svelte.js';
+  import { plural } from "#lib/utils/plural.js";
 
 	setReportPrintMeta(() => ({ period: { label: 'All recorded nights' } }));
 
@@ -107,9 +108,23 @@
 							<div
 								class="mt-1 text-sm text-muted-foreground tabular-nums"
 							>
-								{acceptedCount} events{#if pendingCount > 0}
+								{plural(acceptedCount, ["# event", "# events"])}{#if pendingCount > 0}
 									· {pendingCount} pending
 								{/if}
+							</div>
+						</div>
+						<ChevronRight class="size-4 shrink-0 text-muted-foreground transition-transform group-hover/link:translate-x-0.5" aria-hidden="true" />
+					</a>
+				</li>
+				<li>
+					<a
+						href={resolve('reports/data-quality/erroneous-readings')}
+						class="group/link -mx-2 flex items-center gap-3 rounded-md px-2 py-3 transition-colors hover:bg-accent/50"
+					>
+						<div class="min-w-0 flex-1">
+							<div class="font-medium text-foreground">Erroneous readings</div>
+							<div class="text-sm text-muted-foreground">
+								{reportDescription("/reports/data-quality/erroneous-readings")}
 							</div>
 						</div>
 						<ChevronRight class="size-4 shrink-0 text-muted-foreground transition-transform group-hover/link:translate-x-0.5" aria-hidden="true" />
@@ -155,7 +170,7 @@
 
 								<div
 									class="mt-1 text-sm text-muted-foreground tabular-nums"
-								>{rejectedCount} records</div>
+								>{plural(rejectedCount, ["# record", "# records"])}</div>
 							</div>
 
 							<ChevronRight
@@ -175,7 +190,10 @@
 						<Clock class="h-5 w-5 text-warning" />
 						<div>
 							<p class="font-medium">
-								You have {pendingCount} item{pendingCount !== 1 ? 's' : ''} waiting for review
+                {plural(pendingCount, [
+                  "You have # item waiting for review",
+                  "You have # items waiting for review",
+                ])}
 							</p>
 							<p class="text-sm text-muted-foreground">
 								Accept each one as a false low from pressure on the sensor, or dismiss it as a real

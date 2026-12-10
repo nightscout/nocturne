@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using FluentAssertions;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Core.Constants.Tests;
@@ -262,7 +263,7 @@ public class GlucoseMirrorTests
     /// </summary>
     private static Dictionary<string, string> DeclaredModDefaults()
     {
-        var path = Path.Combine(RepositoryRoot(), ModDefaultsPath);
+        var path = Path.Combine(CheckedRoot(), ModDefaultsPath);
         using var document = JsonDocument.Parse(File.ReadAllBytes(path));
         var declared = document.RootElement.EnumerateObject().ToDictionary(
             property => property.Name,
@@ -282,7 +283,7 @@ public class GlucoseMirrorTests
         return declared;
     }
 
-    private static string ModSource() => File.ReadAllText(Path.Combine(RepositoryRoot(), ModSourcePath));
+    private static string ModSource() => File.ReadAllText(Path.Combine(CheckedRoot(), ModSourcePath));
 
     /// <summary>
     /// The value text of a <c>- key: value</c> row, at whatever nesting the setting sits at. A row
@@ -357,7 +358,7 @@ public class GlucoseMirrorTests
 
     private static string[] Capture(string source, string pattern)
     {
-        var path = Path.Combine(RepositoryRoot(), Sources[source]);
+        var path = Path.Combine(CheckedRoot(), Sources[source]);
         var matches = Regex.Matches(BlankCodeComments(File.ReadAllText(path)), pattern);
 
         if (matches.Count != 1)
@@ -411,10 +412,10 @@ public class GlucoseMirrorTests
     /// checkout resolves the tree it sits in, and a tree copied without rebuilding resolves the one
     /// it came from — and either way the guard passes having read sources nobody edited.
     /// </summary>
-    private static string RepositoryRoot([CallerFilePath] string testFilePath = "")
+    private static string CheckedRoot([CallerFilePath] string testFilePath = "")
     {
-        var compiledFrom = SourceTreeAbove(Path.GetDirectoryName(testFilePath)!);
-        var runningIn = SourceTreeAbove(AppContext.BaseDirectory);
+        var compiledFrom = FinalTarget(RepoTree.RootAbove(FinalTarget(Path.GetDirectoryName(testFilePath)!)));
+        var runningIn = FinalTarget(RepoTree.RootAbove(FinalTarget(AppContext.BaseDirectory)));
 
         if (!string.Equals(compiledFrom, runningIn, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException(
@@ -422,21 +423,6 @@ public class GlucoseMirrorTests
                 + "Reading one tree while another ships is the failure this guard exists to prevent.");
 
         return compiledFrom;
-    }
-
-    private static string SourceTreeAbove(string start)
-    {
-        var directory = new DirectoryInfo(FinalTarget(start));
-
-        while (directory is not null)
-        {
-            if (Directory.Exists(Path.Combine(directory.FullName, "src", "Web")))
-                return FinalTarget(directory.FullName);
-
-            directory = directory.Parent;
-        }
-
-        throw new DirectoryNotFoundException($"No src/Web directory above {start}.");
     }
 
     /// <summary>

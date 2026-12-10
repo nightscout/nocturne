@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "scenario": "supersedes-release-renotifies-once",
+  "steps": [
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 1,
+        "silent": true
+      },
+      "tracker": {
+        "state": "active",
+        "silenced_since": "2026-01-05T12:00:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "none"
+      },
+      "tracker": {
+        "state": "active",
+        "silenced_since": "2026-01-05T12:00:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "renotify",
+        "released": true
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "none"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "continues",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "active"
+      }
+    }
+  ]
+}

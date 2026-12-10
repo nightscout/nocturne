@@ -14,7 +14,7 @@
   import type { StaticRender } from "../theme/static-theme.js";
   import { GLUCOSE_PATTERNS } from "./bar-layout.js";
   import { comparisonBar } from "./comparison.js";
-  import type { ReportPanel, ReportRow } from "./types.js";
+  import type { ComparisonFigureText, ReportPanel, ReportRow } from "./types.js";
 
   interface Props {
     panel: ReportPanel;
@@ -24,9 +24,11 @@
     static?: StaticRender;
     /** In an image, the host's words for how many figures did not fit. */
     moreRows?: (count: number) => string;
+    /** The host's words for a figure's values and change, where it writes them in its viewer's terms. */
+    figureText?: ComparisonFigureText;
   }
 
-  let { panel, format, emptyText, static: still, moreRows }: Props = $props();
+  let { panel, format, emptyText, static: still, moreRows, figureText }: Props = $props();
 
   const label = (name: string) => panel.fields.find((f) => f.name === name)?.label ?? name;
   const text = (row: ReportRow, name: string) => (typeof row[name] === "string" ? String(row[name]) : "");
@@ -68,13 +70,16 @@
     const delta = num(row, "delta");
     const change = num(row, "changePercent");
     const verdict: "better" | "worse" | null = row.verdict === "better" ? "better" : row.verdict === "worse" ? "worse" : null;
+    // A change in a percentage is in percentage points, not a percent of A (that is the bar's).
+    const deltaUnit = unit === "%" ? "pp" : unit;
     const deltaText =
-      delta === null ? "–" : delta === 0 ? `±${withUnit(0, unit)}` : `${delta > 0 ? "+" : "−"}${withUnit(Math.abs(delta), unit)}`;
+      delta === null ? "–" : delta === 0 ? `±${withUnit(0, deltaUnit)}` : `${delta > 0 ? "+" : "−"}${withUnit(Math.abs(delta), deltaUnit)}`;
+    const own = figureText?.({ metric: text(row, "metric"), unit, a, b, delta });
     return {
       label: text(row, "label"),
-      aText: a === null ? emptyText : withUnit(a, unit),
-      bText: b === null ? emptyText : withUnit(b, unit),
-      deltaText,
+      aText: a === null ? emptyText : (own?.a ?? withUnit(a, unit)),
+      bText: b === null ? emptyText : (own?.b ?? withUnit(b, unit)),
+      deltaText: delta === null ? deltaText : (own?.delta ?? deltaText),
       verdict,
       ...comparisonBar(change ?? 0, row.direction !== "up" && row.direction !== "down"),
     };

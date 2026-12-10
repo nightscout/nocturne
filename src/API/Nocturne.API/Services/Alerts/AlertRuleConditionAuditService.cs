@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Alerts;
@@ -48,7 +49,7 @@ public sealed class AlertRuleConditionAuditService : BackgroundService
                 {
                     flagged += await AuditTenantAsync(alerts, validator, tenantId, stoppingToken);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+                catch (Exception ex) when (CallerCancellation.IsNot(ex, stoppingToken))
                 {
                     _logger.LogError(ex, "Error auditing alert rule conditions for tenant {TenantId}", tenantId);
                 }
@@ -60,7 +61,7 @@ public sealed class AlertRuleConditionAuditService : BackgroundService
                     "{Count} enabled alert rule(s) have conditions that cannot be evaluated", flagged);
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, stoppingToken))
         {
             _logger.LogError(ex, "Error auditing alert rule conditions");
         }
@@ -86,7 +87,8 @@ public sealed class AlertRuleConditionAuditService : BackgroundService
                     rule.ConditionParams,
                     rule.AutoResolveEnabled,
                     rule.AutoResolveParams,
-                    rule.ClientConfiguration);
+                    rule.ClientConfiguration,
+                    rule.Renotify);
             }
             catch (RustAlertEngineException ex)
             {

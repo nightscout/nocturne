@@ -42,6 +42,9 @@ internal interface IEntryStore
     /// <returns>The stored record, or <c>null</c>.</returns>
     Task<IV4Record?> GetStoredByIdAsync(string id, CancellationToken ct = default);
 
+    /// <inheritdoc cref="IEntryService.GetEntryTombstonesAsync"/>
+    Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default);
+
     /// <inheritdoc cref="IEntryService.CheckForDuplicateEntryAsync"/>
     Task<Entry?> CheckDuplicateAsync(string? device, string type, long mills, CancellationToken ct = default);
 

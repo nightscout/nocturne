@@ -3,6 +3,7 @@ import type { BotApiClient, AlertDispatchEvent } from "../types.js";
 import { AlertCard } from "../cards/alert.js";
 import { withAlertAccent } from "../lib/severity.js";
 import { createLogger } from "../lib/logger.js";
+import { errorMessage } from "../lib/error-message.js";
 import {
   WINDOW_CLOSED_REASON,
   WhatsAppWindow,
@@ -10,51 +11,29 @@ import {
 } from "../whatsapp/window.js";
 import { alertTemplateMessage } from "../whatsapp/alert-template.js";
 import { NocturneWhatsAppAdapter } from "../adapters/nocturne-whatsapp.js";
+import { channelTarget } from "../platforms/registry.js";
 
 const logger = createLogger();
 
-const DIRECT_CHANNEL_TYPES = new Set([
-  "discord_dm",
-  "slack_dm",
-  "telegram_dm",
-  "whatsapp_dm",
-  "resend_email",
-]);
-
 /**
- * The adapter each channel type is addressed through. `chat.channel()` reads the adapter
- * name from the ID's prefix, and `chat.openDM()` guesses it from the user ID's format —
- * a guess that is ambiguous between Discord and Telegram for a numeric ID and has no
- * answer at all for an email address.
+ * Delivers alerts through an initialised bot. Given one that is not, a WhatsApp send skips the
+ * stored route and goes to the number on the thread.
  */
-const ADAPTER_BY_CHANNEL_TYPE: Record<string, string> = {
-  discord_dm: "discord",
-  discord_channel: "discord",
-  slack_dm: "slack",
-  slack_channel: "slack",
-  telegram_dm: "telegram",
-  telegram_group: "telegram",
-  whatsapp_dm: "whatsapp",
-  resend_email: "resend",
-};
-
 export class AlertDeliveryHandler {
   constructor(
     private bot: Chat,
     private api: BotApiClient,
   ) {}
 
-  private isDirect(channelType: string): boolean {
-    return DIRECT_CHANNEL_TYPES.has(channelType);
-  }
-
+  /** The thread or channel an alert goes to; see {@link channelTarget}. */
   private async target(channelType: string, destination: string) {
-    const adapterName = ADAPTER_BY_CHANNEL_TYPE[channelType];
-    if (!adapterName) {
+    const target = channelTarget(channelType);
+    if (!target) {
       throw new Error(`No chat adapter delivers '${channelType}'`);
     }
+    const adapterName = target.platform.name;
 
-    if (!this.isDirect(channelType)) {
+    if (target.kind === "channel") {
       return this.bot.channel(`${adapterName}:${destination}`);
     }
 
@@ -131,19 +110,16 @@ export class AlertDeliveryHandler {
         await this.sendTemplateOrFail(event, window, threadId);
         return;
       }
-      await this.fail(deliveryId, err instanceof Error ? err.message : String(err));
+      await this.fail(deliveryId, errorMessage(err));
     }
   }
 
   /**
-   * Whether the window is known to be closed. A dispatch may be the first to read the bot's state,
-   * so it connects the state alone: initializing the bot would start the adapters, and Telegram's
-   * polling loop would keep this dispatch's request context for the life of the process. A state
-   * that cannot be read leaves the window unknown, and the alert is sent.
+   * Whether the window is known to be closed. A state that cannot be read leaves the window
+   * unknown, and the alert is sent.
    */
   private async knownClosed(window: WhatsAppWindow, threadId: string): Promise<boolean> {
     try {
-      await this.bot.getState().connect();
       return await window.isClosed(threadId, Date.now());
     } catch (err) {
       logger.error("Could not read the WhatsApp window; sending the alert:", err);
@@ -194,7 +170,7 @@ export class AlertDeliveryHandler {
       sentId = (await adapter.sendTemplate(threadId, message)).id;
     } catch (err) {
       logger.error(`The alert template failed for ${event.deliveryId}:`, err);
-      await this.fail(event.deliveryId, err instanceof Error ? err.message : String(err), failedCardId);
+      await this.fail(event.deliveryId, errorMessage(err), failedCardId);
       return;
     }
     const early = await window

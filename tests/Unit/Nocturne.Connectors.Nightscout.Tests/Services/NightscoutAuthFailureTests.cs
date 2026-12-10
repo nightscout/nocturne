@@ -12,7 +12,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Infrastructure.Outbound;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
-using Nocturne.Tests.Shared.Mocks;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Connectors.Nightscout.Tests.Services;
 
@@ -61,11 +61,13 @@ public class NightscoutAuthFailureTests
     ///     The outbound guard already names what the person who supplied the URL has to fix. It
     ///     says more than "unreachable" can, so its wording is passed on as it stands.
     /// </summary>
-    [Fact]
-    public async Task BackgroundSync_WhenTheRequestIsRefusedBeforeItLeaves_PassesThatWordingOn()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BackgroundSync_WhenTheRequestIsRefusedBeforeItLeaves_PassesThatWordingOn(bool isFinal)
     {
         const string refusal = "The host in your Nightscout URL could not be found.";
-        var service = NewService(new FakeHttpHandler(_ => throw new OutboundRefusedException(refusal)));
+        var service = NewService(new FakeHttpHandler(_ => throw new OutboundRefusedException(refusal, isFinal)));
 
         var result = await service.SyncDataAsync(NewConfig(), CancellationToken.None);
 
@@ -246,7 +248,7 @@ public class NightscoutAuthFailureTests
             Mock.Of<IRetryDelayStrategy>(),
             registration.Object,
             new NightscoutLookups(),
-            MockTenantAccessor.Create().Object,
+            SettableTenantAccessor.Resolved(),
             Mock.Of<IConnectorPublisher>());
     }
 

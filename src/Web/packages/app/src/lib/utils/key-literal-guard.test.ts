@@ -1,8 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
-import { join } from "node:path";
 import { Key } from "@nocturne/ui/keys";
+import { packageSourceFiles } from "../test-utils/source-files";
+import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
 
 /**
  * wuchale extracts a string literal that looks like a word, so `e.key === "Enter"` in a component
@@ -33,33 +35,25 @@ const COMPARES = [
   new RegExp(String.raw`\[[^\]]*${KEY_LITERAL}[^\]]*\]\s*\.includes\(\s*[\w.]*${KEY_REF}\s*\)`, "g"),
 ];
 
-function sourceFiles(dir: string): string[] {
-  const files: string[] = [];
-
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (["node_modules", ".svelte-kit", "dist", "build"].includes(entry.name)) continue;
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) files.push(...sourceFiles(path));
-    else if (/\.svelte(\.(js|ts))?$/.test(entry.name) && !/\.test\./.test(entry.name)) files.push(path);
-  }
-
-  return files;
-}
-
 function offences(source: string): string[] {
   return COMPARES.flatMap((pattern) => [...source.matchAll(pattern)].map((match) => match[0].replace(/\s+/g, " ")));
 }
 
 describe("key names in wuchale-extracted files", () => {
-  it("compares KeyboardEvent.key through Key, never a string literal", () => {
-    const found = readdirSync(PACKAGES, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .filter((entry) => existsSync(join(PACKAGES, entry.name, "src")))
-      .flatMap((entry) => sourceFiles(join(PACKAGES, entry.name, "src")))
-      .flatMap((file) => offences(readFileSync(file, "utf8")).map((line) => `${file}: ${line}`));
+  it(
+    "compares KeyboardEvent.key through Key, never a string literal",
+    () => {
+      const found = packageSourceFiles(PACKAGES, {
+        extensions: [".svelte", ".svelte.js", ".svelte.ts"],
+        skip: ["dist", "build"],
+      })
+        .filter((file) => !/\.test\./.test(basename(file)))
+        .flatMap((file) => offences(readFileSync(file, "utf8")).map((line) => `${file}: ${line}`));
 
-    expect(found).toEqual([]);
-  });
+      expect(found).toEqual([]);
+    },
+    TREE_SCAN_TIMEOUT_MS
+  );
 
   it("recognises a literal comparison", () => {
     for (const line of [

@@ -106,3 +106,13 @@ scratch/
 
 # Session scratch: worker briefs, logs and reports
 scratchpad/
+
+# The impeccable design hook's per-session and per-developer files. Its config.json, design.json
+# and surface briefs are shared and tracked.
+**/.impeccable/hook.cache.json
+**/.impeccable/hook.pending.json
+**/.impeccable/config.local.json
+
+# Verify writes a .received. file beside a golden file only when the two differ, and deletes it
+# when they match. One left behind is a failed comparison; accept it by renaming it to .verified.
+*.received.*

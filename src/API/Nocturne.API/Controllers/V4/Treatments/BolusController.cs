@@ -94,7 +94,7 @@ public class BolusController(
         Programmed = request.Programmed,
         Delivered = request.Delivered,
         BolusType = request.BolusType,
-        Kind = request.Automatic ? BolusKind.Algorithm : request.Kind,
+        Kind = request.Kind,
         Automatic = request.Automatic,
         Duration = request.Duration,
         SyncIdentifier = request.SyncIdentifier,
@@ -120,7 +120,6 @@ public class BolusController(
         Kind = existing.Kind,
         Automatic = request.Automatic,
         Duration = request.Duration,
-        SyncIdentifier = request.SyncIdentifier,
         InsulinType = request.InsulinType,
         Unabsorbed = request.Unabsorbed,
         BolusCalculationId = request.BolusCalculationId,
@@ -144,7 +143,7 @@ public class BolusController(
             [.. models.Select((m, i) => ((IDeviceAttributed)m, requests[i].PatientDeviceId))],
             patientDevices, deviceStamper, DeviceAttributionCategories.Bolus, batchSource: null, ct);
 
-        return error is null ? null : Problem(detail: error, statusCode: 400, title: "Bad Request");
+        return error is null ? null : this.BadRequestProblem(error);
     }
 
     /// <summary>
@@ -161,8 +160,8 @@ public class BolusController(
         [FromQuery] string syncIdentifier,
         CancellationToken ct = default)
     {
-        if (string.IsNullOrEmpty(dataSource) || string.IsNullOrEmpty(syncIdentifier))
-            return BadRequest("dataSource and syncIdentifier are required");
+        if (SyncIdentifierRefusal(dataSource, syncIdentifier) is { } refusal)
+            return refusal;
 
         var deleted = await ((IBolusRepository)Repository).DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct);
         return deleted > 0 ? NoContent() : NotFound();
@@ -179,7 +178,7 @@ public class BolusController(
             model, requested, existing, patientDevices, deviceStamper,
             DeviceAttributionCategories.Bolus, ct);
 
-        return error is null ? null : Problem(detail: error, statusCode: 400, title: "Bad Request");
+        return error is null ? null : this.BadRequestProblem(error);
     }
 
     private async Task EnrichInsulinContextAsync(Bolus model, Guid? patientInsulinId, CancellationToken ct)
@@ -191,15 +190,7 @@ public class BolusController(
         if (insulin is null)
             return;
 
-        model.InsulinContext = new TreatmentInsulinContext
-        {
-            PatientInsulinId = insulin.Id,
-            InsulinName = insulin.Name,
-            Dia = insulin.Dia,
-            Peak = insulin.Peak,
-            Curve = insulin.Curve,
-            Concentration = insulin.Concentration,
-        };
+        model.InsulinContext = TreatmentInsulinContext.From(insulin);
         model.InsulinType = insulin.Name;
     }
 }

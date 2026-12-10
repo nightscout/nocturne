@@ -9,6 +9,8 @@
   import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
+  import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
+  import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
   import {
     formatGlucoseDelta,
     formatGlucoseValue,
@@ -41,6 +43,12 @@
   const isStale = $derived(now - lastUpdated > STALE_THRESHOLD_MS);
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
   const directionInfo = $derived(getDirectionInfo(glucose.direction));
+  // The mobile header speaks the reading below this width, so the dashboard stays silent there.
+  const isMobile = new IsMobile();
+  const readingText = $derived(
+    glucoseReadingText(glucose, units, !isLoading && !isStale && !isDisconnected)
+  );
+  const announcement = $derived(isMobile.current ? "" : readingText.announcement);
   const DirectionIcon = $derived(directionInfo.icon);
   // Over the flat range fill, so the tile reads the same until it arrives.
   const tileWash = stillArtwork(() => import("../GlucoseTileWash.svelte"));
@@ -160,6 +168,8 @@
         {isLoading}
         {isStale}
         {isDisconnected}
+        rangeLabel={readingText.rangeLabel}
+        {announcement}
         size="xl"
         class="w-full"
         background={tileWash.component ? rangeWash : undefined}

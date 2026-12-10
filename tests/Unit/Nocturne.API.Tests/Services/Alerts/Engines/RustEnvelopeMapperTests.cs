@@ -22,12 +22,12 @@ public class RustEnvelopeMapperTests
     {
         Id = Guid.Parse("00000000-0000-0000-0000-0000000000aa"),
         ConditionType = AlertConditionType.Threshold,
-        ConditionParams = """{"direction":"below","value":70}""",
+        ConditionParams = """{"schema_version":2,"operator":"<","value":70}""",
         AutoResolveEnabled = autoResolveEnabled,
         AutoResolveParams = autoResolveParams,
     };
 
-    private const string AutoResolveNode = """{"type":"threshold","threshold":{"direction":"above","value":90}}""";
+    private const string AutoResolveNode = """{"schema_version":2,"type":"threshold","threshold":{"operator":">","value":90}}""";
 
     [Fact]
     public void BuildRule_sends_auto_resolve_params_when_enabled()
@@ -136,6 +136,21 @@ public class RustEnvelopeMapperTests
     }
 
     [Fact]
+    public void BuildContext_sends_the_reservoir_bounds_and_floor_only_when_set()
+    {
+        var upper = RustEnvelopeMapper.BuildContext(
+            BuildContext() with { ReservoirUnits = 50, ReservoirIsUpperBound = true, ReservoirFloor = 36.5m });
+        upper.GetProperty("reservoir_is_upper_bound").GetBoolean().Should().BeTrue();
+        upper.GetProperty("reservoir_floor").GetDecimal().Should().Be(36.5m);
+        upper.TryGetProperty("reservoir_is_lower_bound", out _).Should().BeFalse();
+
+        var lower = RustEnvelopeMapper.BuildContext(BuildContext() with { ReservoirUnits = 50, ReservoirIsLowerBound = true });
+        lower.GetProperty("reservoir_is_lower_bound").GetBoolean().Should().BeTrue();
+        lower.TryGetProperty("reservoir_is_upper_bound", out _).Should().BeFalse();
+        lower.TryGetProperty("reservoir_floor", out _).Should().BeFalse();
+    }
+
+    [Fact]
     public void BuildContext_sends_a_windows_tenant_zone_as_iana()
     {
         var context = BuildContext() with { TenantTimeZoneId = "AUS Eastern Standard Time" };
@@ -167,9 +182,12 @@ public class RustEnvelopeMapperTests
     }
 
     [Theory]
+    [InlineData("""{"schema_version":2,"operator":"<","value":70}""", """{"schema_version":2,"type":"threshold","threshold":{"operator":"<","value":70}}""")]
+    [InlineData("""{"operator":"<","schema_version":2.0,"value":70}""", """{"schema_version":2.0,"type":"threshold","threshold":{"operator":"<","value":70}}""")]
     [InlineData("""{"direction":"below","value":70}""", """{"type":"threshold","threshold":{"direction":"below","value":70}}""")]
-    [InlineData("   ", """{"type":"threshold","threshold":null}""")]
-    [InlineData(null, """{"type":"threshold","threshold":null}""")]
+    [InlineData("""[70]""", """{"type":"threshold","threshold":[70]}""")]
+    [InlineData("   ", """{"schema_version":2,"type":"threshold","threshold":null}""")]
+    [InlineData(null, """{"schema_version":2,"type":"threshold","threshold":null}""")]
     public void WrapPayload_builds_the_full_node(string? payload, string expected)
     {
         RustEnvelopeMapper.WrapPayload("threshold", payload).Should().Be(expected);

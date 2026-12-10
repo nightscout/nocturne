@@ -1,16 +1,20 @@
 <script lang="ts">
   import { getPerson } from "#lib/api/generated/myTenants.generated.remote.js";
-  import type { TenantOverviewItem } from "@nocturne/api-client";
+  import { OverviewRuleSet, type TenantOverviewItem } from "@nocturne/api-client";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Sheet from "#lib/components/ui/sheet/index.js";
   import { Key } from "@nocturne/ui/keys";
   import { bgLabel } from "#lib/utils/formatting.js";
-  import { pollWhileVisible } from "#lib/utils/poll-while-visible.svelte.js";
+  import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import X from "@lucide/svelte/icons/x";
   import AttentionReasons from "./AttentionReasons.svelte";
   import PersonDayTrace from "./PersonDayTrace.svelte";
   import PersonEntries from "./PersonEntries.svelte";
+  import PersonProfile from "./PersonProfile.svelte";
+  import PersonGoals from "./PersonGoals.svelte";
+  import { RULES_PENDING_REREAD_MS } from "./people-overview.svelte.js";
+  import { goalsPending } from "./person-goals.svelte.js";
   import PersonReading from "./PersonReading.svelte";
   import PersonStatusLine from "./PersonStatusLine.svelte";
   import {
@@ -19,6 +23,7 @@
     personHref,
     personName,
   } from "./person.js";
+  import type { ReviewDays, ReviewState } from "./review-lens.js";
 
   interface Props {
     /** The person's item from the overview: it names the person while the read is pending. */
@@ -27,14 +32,19 @@
     /** A sheet carries the dialog's own title and Escape handling. */
     placement: "side" | "sheet";
     onClose: () => void;
+    /** Set in the Review lens: the review the list shows, and its period. */
+    review?: ReviewState;
+    days?: ReviewDays;
   }
 
-  const { person, baseDomain, placement, onClose }: Props = $props();
+  const { person, baseDomain, placement, onClose, review, days }: Props = $props();
 
   const name = $derived(personName(person));
   const siteHref = $derived(personHref(person, baseDomain));
   const query = $derived(
-    person.tenantId ? getPerson({ tenantId: person.tenantId }) : null
+    person.tenantId
+      ? getPerson({ tenantId: person.tenantId, rules: OverviewRuleSet.All, goals: true })
+      : null
   );
   // A response for another person than the open one is never shown.
   const detail = $derived.by(() => {
@@ -43,7 +53,14 @@
   });
   const failed = $derived(!query || !!query.error);
 
-  pollWhileVisible(() => query?.refresh(), PERSON_POLL_MS);
+  refreshOnVisible(() => query?.refresh(), PERSON_POLL_MS);
+
+  // The API reads a goal's figures in the background, so goals still being read are read again soon, as the list does.
+  $effect(() => {
+    if (!goalsPending(detail?.person)) return;
+    const reread = setTimeout(() => void query?.refresh(), RULES_PENDING_REREAD_MS);
+    return () => clearTimeout(reread);
+  });
 
   function onKeydown(event: KeyboardEvent) {
     if (placement === "side" && event.key === Key.Escape && !event.defaultPrevented) {
@@ -96,7 +113,7 @@
     {@const shown = detail.person}
     <section class="space-y-2 p-4" aria-label="Now">
       <PersonReading person={shown} />
-      <AttentionReasons person={shown} />
+      <AttentionReasons person={shown} detailed linkTeams />
     </section>
     <section class="space-y-2 p-4">
       <div class="flex items-baseline justify-between gap-2">
@@ -105,11 +122,12 @@
       </div>
       <PersonDayTrace {detail} class="h-40 w-full" />
     </section>
+    <PersonProfile person={shown} {review} {days} />
     <section class="p-4 empty:hidden">
       <PersonStatusLine person={shown} />
     </section>
+    <PersonGoals goals={shown.goals} />
     <section class="space-y-2 p-4">
-      <h3 class="text-sm font-semibold">Recent entries</h3>
       <PersonEntries entries={detail.entries} />
     </section>
   {/if}

@@ -54,10 +54,10 @@ public class StepCount : ProcessableDocumentBase
     public int Metric { get; set; }
 
     /// <summary>
-    /// Source bitmask.
-    /// Bit 0 (value 1) indicates an absolute step count total; otherwise the value is a delta.
-    /// Either way, step totals and chart bubbles add the metric up. Bit 1
-    /// (<see cref="PossibleRunningTotalFlag"/>) marks a metric they leave out.
+    /// An opaque device number on v4, stored as sent: a writer's value has no flag meaning here, so
+    /// a value such as <c>585775070</c> is one device, not a set of bits. The bits mean something only
+    /// on an xDrip <c>steps-total</c> upload, where <see cref="PossibleRunningTotalFlag"/> marks a
+    /// running counter that step totals and chart bubbles leave out.
     /// </summary>
     [JsonPropertyName("source")]
     public int Source { get; set; }
@@ -65,17 +65,21 @@ public class StepCount : ProcessableDocumentBase
     /// <summary>
     /// <see cref="Source"/> bit for a metric that may be a running counter reading rather than a
     /// count for its own interval, so adding it up would overcount. xDrip's <c>steps-total</c>
-    /// uploads carry it. xDrip stores both kinds but uploads nothing that tells them apart, not
-    /// even its own flag, which sets bit 0 on the counts xDrip adds up, the reverse of the bit 0
-    /// meaning above.
+    /// uploads carry it. xDrip stores both kinds but uploads nothing that tells them apart.
     /// </summary>
     public const int PossibleRunningTotalFlag = 2;
 
+    /// <summary>The <see cref="Type"/> of an xDrip step upload, and the prefix of its <see cref="SyncIdentifier"/>.</summary>
+    public const string XDripStepsTotalType = "steps-total";
+
     /// <summary>
-    /// Whether <see cref="Source"/> has <see cref="PossibleRunningTotalFlag"/> set, so step totals
-    /// and chart bubbles must skip this record.
+    /// Whether this is an xDrip <c>steps-total</c> record with <see cref="PossibleRunningTotalFlag"/> set, so step
+    /// totals and chart bubbles must skip it. The sync key identifies a record stored before <see cref="Type"/> existed.
     /// </summary>
-    public bool IsPossibleRunningTotal() => (Source & PossibleRunningTotalFlag) != 0;
+    public bool IsPossibleRunningTotal() =>
+        (Source & PossibleRunningTotalFlag) != 0
+        && (string.Equals(Type, XDripStepsTotalType, StringComparison.OrdinalIgnoreCase)
+            || SyncIdentifier?.StartsWith(XDripStepsTotalType + ":", StringComparison.Ordinal) == true);
 
     /// <summary>
     /// The legacy <c>type</c> the record was uploaded with (xDrip sends <c>steps-total</c>), returned on

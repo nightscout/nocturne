@@ -16,6 +16,7 @@ using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.PlatformAdmin;
@@ -34,7 +35,7 @@ public sealed class EndedSessionMintRefusalTests
     {
         var subjects = new Mock<ISubjectRepository>();
         subjects.Setup(s => s.GetSignInStateAsync(AdminId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SubjectSignInState(IsActive: true, IsPlatformAdmin: true));
+            .ReturnsAsync(new SubjectSignInState(IsActive: true, IsPlatformAdmin: true, Nocturne.Core.Models.Authorization.SubjectKind.Local));
         var http = new DefaultHttpContext
         {
             RequestServices = new ServiceCollection()
@@ -113,12 +114,10 @@ public sealed class EndedSessionMintRefusalTests
     {
         var requests = new Mock<IAccessRequestService>(MockBehavior.Strict);
         var controller = new AccessRequestController(
-            Mock.Of<ITenantMembershipRepository>(MockBehavior.Strict),
             Mock.Of<ISubjectRepository>(MockBehavior.Strict),
             Mock.Of<ISubjectDeletion>(MockBehavior.Strict),
             requests.Object,
-            Mock.Of<ITenantAccessor>(),
-            Mock.Of<IInAppNotificationService>(MockBehavior.Strict),
+            new SettableTenantAccessor(),
             NullLogger<AccessRequestController>.Instance)
         {
             ControllerContext = EndedSession(tenantResolved: true),

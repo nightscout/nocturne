@@ -131,12 +131,12 @@ public class DiscrepancyController : ControllerBase
         // Validate parameters
         if (count <= 0)
         {
-            return Problem(detail: "Count must be positive", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Count must be positive");
         }
 
         if (skip < 0)
         {
-            return Problem(detail: "Skip must be non-negative", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Skip must be non-negative");
         }
 
         count = V4ReadLimits.ClampLimit(count);
@@ -218,7 +218,7 @@ public class DiscrepancyController : ControllerBase
         var analysis = await _discrepancyRepository.GetAnalysisByIdAsync(id, cancellationToken);
         if (analysis == null)
         {
-            return NotFound($"Discrepancy analysis with ID {id} not found");
+            return Problem(detail: $"Discrepancy analysis with ID {id} not found", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
         }
 
         var result = new DiscrepancyAnalysisDto
@@ -350,7 +350,7 @@ public class DiscrepancyController : ControllerBase
 
         if (request == null || request.Analysis == null)
         {
-            return Problem(detail: "Invalid request body", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Invalid request body");
         }
 
         var sourceId = request.SourceId;
@@ -389,7 +389,7 @@ public class DiscrepancyController : ControllerBase
             request.Analysis.NightscoutResponseTimeMs,
             request.Analysis.NocturneResponseTimeMs,
             request.Analysis.TotalProcessingTimeMs,
-            $"[{sourceId}] {request.Analysis.Summary}",
+            ForwardedSummary(sourceId, request.Analysis.Summary),
             request.Analysis.SelectedResponseTarget,
             request.Analysis.SelectionReason,
             discrepancies,
@@ -413,6 +413,9 @@ public class DiscrepancyController : ControllerBase
             sourceId,
         });
     }
+
+    /// <summary>The summary of a forwarded analysis as it is stored: marked with the instance that sent it.</summary>
+    public static string ForwardedSummary(string sourceId, string summary) => $"[{sourceId}] {summary}";
 
     /// <summary>
     /// Returns whether the request carries a bearer token matching the configured forwarding

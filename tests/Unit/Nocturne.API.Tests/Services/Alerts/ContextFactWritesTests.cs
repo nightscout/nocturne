@@ -27,7 +27,7 @@ public class ContextFactWritesTests
             .Select(type => (Type: type, Params: "{}"))
             .Concat(Enum.GetValues<AlertLimitFact>().Select(fact => (
                 Type: AlertConditionType.Predicted,
-                Params: $$$"""{"operator":"<","within_minutes":30,"value_from":{"fact":"{{{JsonSerializer.Serialize(fact).Trim('"')}}}"}}""")))
+                Params: $$$"""{"schema_version":2,"operator":"<","within_minutes":30,"value_from":{"fact":"{{{JsonSerializer.Serialize(fact).Trim('"')}}}"}}""")))
             .SelectMany(probe => RuleTrees.Reads(new AlertRuleSnapshot(
                 Guid.NewGuid(), Guid.NewGuid(), "probe", probe.Type, probe.Params, AlertRuleSeverity.Info, "{}", 0,
                 AutoResolveEnabled: false, AutoResolveParams: null)))
@@ -68,11 +68,22 @@ public class ContextFactWritesTests
     }
 
     [Fact]
-    public void TheSweepMayWaitOnlyForGlucoseApsUploaderTransmitterTheSensorStateTheDeterminationAndDeviceAges() =>
+    public void TheSweepMayWaitOnlyForTheFactsEveryWriteOfWhichAnnouncesAndThatDoNotMoveWithTheClock() =>
         ContextFactWrites.Facts.Keys.Where(ContextFactWrites.SweepMayWaitFor)
             .Should().BeEquivalentTo(
                 [ContextFactWrites.Glucose, ContextFactWrites.Aps, ContextFactWrites.Uploader, ContextFactWrites.Transmitter,
-                 ContextFactWrites.SensorState, ContextFactWrites.ApsDetermination, ContextFactWrites.DeviceAges]);
+                 ContextFactWrites.SensorState, ContextFactWrites.ApsDetermination, ContextFactWrites.DeviceAges,
+                 ContextFactWrites.GlucoseSeries]);
+
+    [Fact]
+    public void EveryWriteAnnouncesForEveryFactButInsulinAndTheActiveAlerts() =>
+        ContextFactWrites.Facts.Where(f => !f.Value.EveryWriteAnnounces).Select(f => f.Key)
+            .Should().BeEquivalentTo([ContextFactWrites.Insulin, ContextFactWrites.ActiveAlerts]);
+
+    [Fact]
+    public void OnlyAReadingWriteMovesTheSeries() =>
+        ContextFactWrites.MovedBy.Where(kv => kv.Value.Contains(ContextFactWrites.GlucoseSeries)).Select(kv => kv.Key)
+            .Should().BeEquivalentTo([typeof(SensorGlucose)]);
 
     [Fact]
     public void OnlyAnApsSnapshotWriteMovesTheDetermination() =>
@@ -111,23 +122,42 @@ public class ContextFactWritesTests
     [InlineData(ContextFactWrites.Pump)]
     [InlineData(ContextFactWrites.Predictions)]
     [InlineData(ContextFactWrites.TimeZone)]
+    [InlineData(ContextFactWrites.StateSpans)]
+    [InlineData(ContextFactWrites.Trackers)]
+    [InlineData(ContextFactWrites.Sleep)]
+    [InlineData(ContextFactWrites.DoNotDisturb)]
     public void AFactThatMovesWithTheClockIsNeverWaitedFor(string fact)
     {
         ContextFactWrites.Facts[fact].MovesWithClock.Should().BeTrue();
         ContextFactWrites.SweepMayWaitFor(fact).Should().BeFalse();
     }
 
-    [Theory]
-    [InlineData(ContextFactWrites.StateSpans)]
-    [InlineData(ContextFactWrites.Trackers)]
-    [InlineData(ContextFactWrites.Sleep)]
-    [InlineData(ContextFactWrites.ActiveAlerts)]
-    [InlineData(ContextFactWrites.DoNotDisturb)]
-    public void AFactWithAWritePathThatDoesNotAnnounceIsNeverWaitedFor(string fact)
+    [Fact]
+    public void NoFactThatMovesWithTheClockIsWaitedFor() =>
+        ContextFactWrites.Facts.Where(f => f.Value.MovesWithClock).Select(f => f.Key)
+            .Should().NotContain(f => ContextFactWrites.SweepMayWaitFor(f));
+
+    /// <summary>
+    /// The excursions an evaluation opens or closes evaluate nothing (<see cref="AlertFactsChangedSubscriber"/>),
+    /// so a rule that reads another rule's alert state is evaluated by the sweep or the next reading.
+    /// </summary>
+    [Fact]
+    public void TheActiveAlertsAreNeverWaitedForSinceTheEnginesOwnWritesEvaluateNothing()
     {
-        ContextFactWrites.Facts[fact].EveryWriteAnnounces.Should().BeFalse();
-        ContextFactWrites.SweepMayWaitFor(fact).Should().BeFalse();
+        ContextFactWrites.Facts[ContextFactWrites.ActiveAlerts].EveryWriteAnnounces.Should().BeFalse();
+        ContextFactWrites.SweepMayWaitFor(ContextFactWrites.ActiveAlerts).Should().BeFalse();
     }
+
+    [Theory]
+    [InlineData(typeof(StateSpan), ContextFactWrites.StateSpans)]
+    [InlineData(typeof(TrackerDefinition), ContextFactWrites.Trackers)]
+    [InlineData(typeof(TrackerInstance), ContextFactWrites.Trackers)]
+    [InlineData(typeof(SleepSession), ContextFactWrites.Sleep)]
+    [InlineData(typeof(AlertExcursion), ContextFactWrites.ActiveAlerts)]
+    [InlineData(typeof(DndWindowRecord), ContextFactWrites.DoNotDisturb)]
+    [InlineData(typeof(TenantAlertSettingsSnapshot), ContextFactWrites.DoNotDisturb)]
+    public void AWriteOfAStoreWithNoV4RecordMovesOnlyItsFact(Type recordType, string fact) =>
+        ContextFactWrites.MovedIn(RecordsChanged.Written([recordType])).Facts.Should().BeEquivalentTo([fact]);
 
     [Fact]
     public void AnUnknownFactIsNeverWaitedFor() =>
@@ -144,7 +174,9 @@ public class ContextFactWritesTests
         ]);
 
         ContextFactWrites.MovedIn(batch).Facts.Should().BeEquivalentTo(
-            [ContextFactWrites.Glucose, ContextFactWrites.SensorState, ContextFactWrites.Insulin, ContextFactWrites.Pump, ContextFactWrites.Predictions]);
+            [ContextFactWrites.Glucose, ContextFactWrites.SensorState, ContextFactWrites.GlucoseSeries,
+             ContextFactWrites.Insulin, ContextFactWrites.Pump, ContextFactWrites.Predictions,
+             ContextFactWrites.StateSpans]);
     }
 
     [Fact]

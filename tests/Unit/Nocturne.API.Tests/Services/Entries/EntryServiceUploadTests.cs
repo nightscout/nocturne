@@ -28,7 +28,7 @@ public class EntryServiceUploadTests
         _decomposer
             .Setup(x => x.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Entry>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Callback<IReadOnlyList<Entry>, WriteOrigin, CancellationToken>((entries, _, _) => _written = [.. entries])
-            .ReturnsAsync(new EntryDecomposition());
+            .ReturnsAsync(new InvalidatingDecomposition<Entry>());
         StubStoredAt();
 
         _sut = new EntryService(_store.Object, _decomposer.Object, Mock.Of<IEntryCache>(), _logger.Object);
@@ -63,7 +63,7 @@ public class EntryServiceUploadTests
             [
                 new Entry { Id = "a", Sgv = 120, Mills = 1000, Device = "Dexcom G7", Type = "sgv" },
                 new Entry { Id = "b", Mbg = 100, Mills = 2000, Type = "mbg" },
-                new Entry { Id = "c", Sgv = 130, Mills = 3000, Type = null! },
+                new Entry { Id = "c", Sgv = 130, Mills = 3000 },
             ],
             uploader: null);
 

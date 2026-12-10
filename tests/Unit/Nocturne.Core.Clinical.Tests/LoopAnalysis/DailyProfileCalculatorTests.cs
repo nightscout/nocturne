@@ -351,6 +351,22 @@ public class DailyProfileCalculatorTests
     }
 
     [Fact]
+    public void AnUnknownIob_IsAbsentNotZero()
+    {
+        var from = Local(Darwin, 2024, 6, 3, 0);
+        var to = Local(Darwin, 2024, 6, 4, 0);
+        var ticks = new List<IobCobTick>();
+        for (var t = from; t < to; t += 5 * Minute)
+            ticks.Add(new IobCobTick(t, t < from + 12 * Hour ? null : 1.5, IobCobSource.Calculated, 0, IobCobSource.Calculated));
+
+        var result = Calculate(Darwin, from, to, iobCob: ticks, calculatedIobCobTime: IntervalSet.Of(from, to));
+
+        result.Slots[SlotAt(6, 0)].Iob.Should().BeNull();
+        result.Slots[SlotAt(6, 0)].Cob.Should().BeNull("a tick's IOB and COB stand together");
+        result.Slots[SlotAt(18, 0)].Iob!.P50.Should().Be(1.5);
+    }
+
+    [Fact]
     public void ATickWithDeviceCobButCalculatedIob_StandsOnlyWhereACalculatedValueWould()
     {
         var from = Local(Darwin, 2024, 6, 3, 0);
@@ -420,7 +436,7 @@ public class DailyProfileCalculatorTests
         var (_, evidence) = NetInsulinAboveSchedule.ClipTempBasals(
         [
             new TempBasal { StartTimestamp = at, EndTimestamp = at.AddDays(1), Rate = 2, Origin = TempBasalOrigin.Algorithm, Device = "p" },
-        ], to);
+        ], PumpSuspensions.None, to);
         var delivered = NetInsulinAboveSchedule.DeliveredFromSeries(
         [
             new BasalPoint { Timestamp = from, Rate = 2, Origin = BasalDeliveryOrigin.Algorithm },
@@ -453,7 +469,7 @@ public class DailyProfileCalculatorTests
                 var at = DateTimeOffset.FromUnixTimeMilliseconds(t).UtcDateTime;
                 temps.Add(new TempBasal { StartTimestamp = at, EndTimestamp = at.AddMinutes(5), Rate = 1.5, Origin = TempBasalOrigin.Algorithm, Device = "p" });
             }
-        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(temps, to);
+        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(temps, PumpSuspensions.None, to);
         var series = clipped.Select(t => new BasalPoint { Timestamp = t.StartMills, Rate = 1.5, Origin = BasalDeliveryOrigin.Algorithm })
             .Append(new BasalPoint { Timestamp = stretchStart, Rate = 1, Origin = BasalDeliveryOrigin.Inferred });
         var snapshots = new List<IobCobTick>();
@@ -487,7 +503,7 @@ public class DailyProfileCalculatorTests
             var at = DateTimeOffset.FromUnixTimeMilliseconds(t).UtcDateTime;
             temps.Add(new TempBasal { StartTimestamp = at, EndTimestamp = at.AddMinutes(30), Rate = 1.5, Origin = TempBasalOrigin.Algorithm, Device = "p" });
         }
-        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(temps, to);
+        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(temps, PumpSuspensions.None, to);
         var series = new List<BasalPoint> { new() { Timestamp = from, Rate = 1, Origin = BasalDeliveryOrigin.Inferred } };
         series.AddRange(clipped.Select(t => new BasalPoint { Timestamp = t.StartMills, Rate = 1.5, Origin = BasalDeliveryOrigin.Algorithm }));
 

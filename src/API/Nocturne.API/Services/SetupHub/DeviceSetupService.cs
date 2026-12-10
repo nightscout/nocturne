@@ -1,6 +1,5 @@
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
-using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.Core.Constants;
@@ -15,7 +14,6 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Infrastructure.Data.Abstractions;
 using Nocturne.Infrastructure.Data.Entities;
-using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.SetupHub;
@@ -37,6 +35,7 @@ public partial class DeviceSetupService(
     IConnectorConfigurationRepository connectorConfigurations,
     IPatientDeviceRepository devices,
     IPatientInsulinRepository insulins,
+    IPatientRecordRepository patientRecords,
     IDeviceReattributionService reattribution,
     ITrackerRepository trackers,
     ITrackerConsumableLock consumableLock,
@@ -192,11 +191,11 @@ public partial class DeviceSetupService(
             return;
 
         var role = group == InsulinGroup.LongActing ? InsulinRole.Basal
-            : (await devices.GetCurrentAsync(ct)).Any(d => d.DeviceCategory == DeviceCategory.InsulinPump)
+            : TherapyTypes.PumpOf(await devices.GetCurrentAsync(ct)) is not null
                 ? InsulinRole.Both
                 : InsulinRole.Bolus;
 
-        var created = await insulins.CreateAsync(new PatientInsulin
+        var insulin = new PatientInsulin
         {
             InsulinCategory = formulation.Category,
             Name = formulation.Name,
@@ -207,8 +206,9 @@ public partial class DeviceSetupService(
             Concentration = formulation.Concentration,
             Role = role,
             IsCurrent = true,
-            IsPrimary = !current.Any(i => i.IsPrimary && RolesOverlap(i.Role, role)),
-        }, WriteOrigin.Live, ct);
+        };
+        insulin.IsPrimary = insulin.TakesPrimaryAmong(current);
+        var created = await insulins.CreateAsync(insulin, WriteOrigin.Live, ct);
         if (created.IsPrimary)
             await insulins.SetPrimaryAsync(created.Id, ct);
 
@@ -373,28 +373,13 @@ public partial class DeviceSetupService(
         await db.SaveChangesAsync(ct);
     }
 
-    private async Task SetTakesNoInsulinFlagAsync(bool value, CancellationToken ct)
-    {
-        await using var db = await contexts.CreateAsync(ct);
-        var record = await db.PatientRecords.FirstOrDefaultAsync(ct);
-        if (record is null)
-        {
-            if (!value)
-                return;
-            record = new PatientRecordEntity { Id = Guid.CreateVersion7() };
-            db.PatientRecords.Add(record);
-        }
-        record.TakesNoInsulin = value;
-        await db.SaveChangesAsync(ct);
-    }
-
-    private static bool RolesOverlap(InsulinRole a, InsulinRole b) =>
-        a == b || a == InsulinRole.Both || b == InsulinRole.Both;
+    private Task SetTakesNoInsulinFlagAsync(bool value, CancellationToken ct) =>
+        patientRecords.SetTakesNoInsulinAsync(value, ct);
 
     private static IReadOnlyList<(InsulinGroup Group, IReadOnlyList<InsulinFormulation> Formulations)> ShortList()
     {
-        // Diluted and custom formulations stay in the full insulin editor; this is the short list.
-        var all = InsulinCatalog.GetAll().Where(f => f.Id != "custom" && f.Concentration >= 100).ToList();
+        // Diluted formulations stay in the full insulin editor; this is the short list.
+        var all = InsulinCatalog.GetNamed().Where(f => f.Concentration >= 100).ToList();
         return
         [
             (InsulinGroup.RapidActing, all.Where(f => f.Category == InsulinCategory.RapidActing).ToList()),
@@ -422,7 +407,7 @@ public partial class DeviceSetupService(
                 : (TrackerOfferKind.Sensor, name, true, typical));
         }
 
-        if (current.FirstOrDefault(d => d.DeviceCategory == DeviceCategory.InsulinPump) is { } pump)
+        if (TherapyTypes.PumpOf(current) is { } pump)
         {
             var entry = pump.CatalogId is null ? null : DeviceCatalog.GetById(pump.CatalogId);
             var name = entry?.Name ?? pump.Model;

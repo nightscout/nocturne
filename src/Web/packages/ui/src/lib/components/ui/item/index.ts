@@ -30,6 +30,8 @@ export const itemVariants = tv({
       default: "p-3",
       sm: "p-2 gap-2",
       lg: "p-4 gap-4",
+      // A row of a flush card, aligned with that card's other rows (Card size="flush").
+      flush: "px-4 py-3 @md:px-6",
     },
     // Set by Item from href or onclick; callers do not pass it.
     interactive: {

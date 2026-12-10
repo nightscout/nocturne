@@ -18,24 +18,34 @@ namespace Nocturne.API.Services.Monitoring;
 /// Registered as the <see cref="IDeviceEventReactor"/> adapter, so it runs from the device-event write
 /// chokepoint and therefore fires for connector ingest and direct V4 writes alike. It passes over the
 /// events <see cref="TrackerDeviceEventWriter"/> records.
+/// <para>
+/// One physical change advances a tracker once: only the survivor of a duplicate group
+/// (<see cref="DeviceEventPrecedence"/>) moves it, and a copy the survivor outranks does nothing.
+/// A survivor that arrives after one of its copies advanced a tracker first undoes what the copy did
+/// to each tracker the survivor advances, as deleting the copy would (<see cref="OnDeletedAsync"/>),
+/// then advances it itself. A tracker the survivor does not advance keeps the copy's run.
+/// </para>
 /// </remarks>
 /// <seealso cref="IDeviceEventReactor"/>
 /// <seealso cref="TrackerDefinition.TriggerEventTypes"/>
 public class TrackerTriggerService : IDeviceEventReactor
 {
     private readonly ITrackerRepository _trackerRepository;
+    private readonly IDuplicateGroupReader _duplicates;
     private readonly ISignalRBroadcastService _broadcast;
     private readonly TimeProvider _time;
     private readonly ILogger<TrackerTriggerService> _logger;
 
     public TrackerTriggerService(
         ITrackerRepository trackerRepository,
+        IDuplicateGroupReader duplicates,
         ISignalRBroadcastService broadcast,
         TimeProvider timeProvider,
         ILogger<TrackerTriggerService> logger
     )
     {
         _trackerRepository = trackerRepository;
+        _duplicates = duplicates;
         _broadcast = broadcast;
         _time = timeProvider;
         _logger = logger;
@@ -70,12 +80,17 @@ public class TrackerTriggerService : IDeviceEventReactor
         if (triggers.Count == 0)
             return;
 
+        var candidates = created.Where(e => e.DataSource != DataSources.Tracker).ToList();
+        var survivors = await _duplicates.GetSurvivorsAsync(RecordType.DeviceEvent, [.. candidates.Select(e => e.Id)], ct);
+
         // Oldest first: one batch can carry several changes for the same tracker, and each is what
         // completes the instance the previous one started.
-        foreach (var deviceEvent in created
-            .Where(e => e.DataSource != DataSources.Tracker)
-            .OrderBy(e => e.Timestamp))
+        foreach (var deviceEvent in candidates.OrderBy(e => e.Timestamp))
         {
+            if (!survivors.TryGetValue(deviceEvent.Id, out var copies))
+                continue;
+
+            var copyIds = copies.Select(id => id.ToString()).ToHashSet();
             foreach (var (definition, starts, ends) in triggers)
             {
                 var starting = starts.Contains(deviceEvent.EventType);
@@ -85,6 +100,7 @@ public class TrackerTriggerService : IDeviceEventReactor
                 if (!MatchesNotesFilter(definition, deviceEvent))
                     continue;
 
+                await UndoAsync(copyIds, definition.Id, ct);
                 if (starting)
                     await AdvanceAsync(definition, deviceEvent, replay, ct);
                 else
@@ -152,15 +168,23 @@ public class TrackerTriggerService : IDeviceEventReactor
     /// deleted too. The run is found by the event's id alone, so it is undone even when its
     /// definition no longer follows that kind of event.
     /// </remarks>
-    public async Task OnDeletedAsync(IReadOnlyList<DeviceEvent> deleted, CancellationToken ct = default)
+    public Task OnDeletedAsync(IReadOnlyList<DeviceEvent> deleted, CancellationToken ct = default) =>
+        UndoAsync(deleted.Select(e => e.Id.ToString()).ToHashSet(), definitionId: null, ct);
+
+    /// <summary>
+    /// Undoes what the events <paramref name="deletedIds"/> did to the trackers, as <see cref="OnDeletedAsync"/>
+    /// describes: to every tracker, or to the tracker <paramref name="definitionId"/> alone.
+    /// </summary>
+    private async Task UndoAsync(IReadOnlySet<string> deletedIds, Guid? definitionId, CancellationToken ct)
     {
-        if (deleted.Count == 0)
+        if (deletedIds.Count == 0)
             return;
 
-        var deletedIds = deleted.Select(e => e.Id.ToString()).ToHashSet();
         // Newest first, so of a chain of deleted changes each undo exposes the run the next one started.
         var pending = new Stack<TrackerInstance>(
-            (await _trackerRepository.GetRunningStartedByAsync(deletedIds, ct)).OrderBy(i => i.StartedAt));
+            (await _trackerRepository.GetRunningStartedByAsync(deletedIds, ct))
+                .Where(i => definitionId is not { } only || i.DefinitionId == only)
+                .OrderBy(i => i.StartedAt));
 
         while (pending.TryPop(out var run))
         {
@@ -174,7 +198,7 @@ public class TrackerTriggerService : IDeviceEventReactor
                 continue;
 
             _logger.LogInformation(
-                "Undid tracker instance {InstanceId} for {DefinitionName}: the change that started it was deleted",
+                "Undid tracker instance {InstanceId} for {DefinitionName}: the change that started it was deleted or outranked",
                 revert.Removed.Id,
                 run.Definition.Name);
 
@@ -189,7 +213,7 @@ public class TrackerTriggerService : IDeviceEventReactor
             }
         }
 
-        await ReopenEndedAsync(deletedIds, ct);
+        await ReopenEndedAsync(deletedIds, definitionId, ct);
     }
 
     /// <summary>
@@ -197,10 +221,13 @@ public class TrackerTriggerService : IDeviceEventReactor
     /// started since (<see cref="ITrackerRepository.ReopenCompletedByAsync"/>). Runs after the start
     /// reverts, which have already reopened what a deleted start had replaced.
     /// </summary>
-    private async Task ReopenEndedAsync(IReadOnlyCollection<string> deletedIds, CancellationToken ct)
+    private async Task ReopenEndedAsync(IReadOnlyCollection<string> deletedIds, Guid? onlyDefinitionId, CancellationToken ct)
     {
         foreach (var definitionId in await _trackerRepository.GetDefinitionsCompletedByAsync(deletedIds, ct))
         {
+            if (onlyDefinitionId is { } only && definitionId != only)
+                continue;
+
             var reopened = await _trackerRepository.ExecuteUnderDefinitionLockAsync(
                 definitionId,
                 (tx, token) => tx.ReopenCompletedByAsync(definitionId, deletedIds, token),
@@ -216,7 +243,7 @@ public class TrackerTriggerService : IDeviceEventReactor
             foreach (var instance in reopened)
             {
                 _logger.LogInformation(
-                    "Reopened tracker instance {InstanceId} for {DefinitionName}: the event that ended it was deleted",
+                    "Reopened tracker instance {InstanceId} for {DefinitionName}: the event that ended it was deleted or outranked",
                     instance.Id,
                     instance.Definition.Name);
                 await _broadcast.BroadcastTrackerUpdateAsync(

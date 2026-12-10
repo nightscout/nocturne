@@ -27,13 +27,15 @@ public interface IJobLedger
     /// <paramref name="leaseUntil"/>, earliest due first, skipping rows another claim has locked. Each
     /// job maps to its group's room, and <paramref name="groups"/> maps each job to its group: no more
     /// rows of one group's jobs together than that room, which every job of the group maps to alike. A
-    /// job missing from <paramref name="groups"/> is a group of its own. Each lease's token is
-    /// <paramref name="holder"/> and a suffix unique to the claim.
+    /// job missing from <paramref name="groups"/> is a group of its own. A row of a job in
+    /// <paramref name="activeTenantsOnly"/> whose tenant is inactive is not claimed. Each lease's token
+    /// is <paramref name="holder"/> and a suffix unique to the claim.
     /// </summary>
     Task<IReadOnlyList<JobLease>> ClaimDueAsync(
         string holder,
         IReadOnlyDictionary<string, int> jobs,
         IReadOnlyDictionary<string, string> groups,
+        IReadOnlySet<string> activeTenantsOnly,
         int limit,
         DateTimeOffset now,
         DateTimeOffset leaseUntil,
@@ -53,14 +55,24 @@ public interface IJobLedger
 
     /// <summary>
     /// Records a failed run: one more attempt, <paramref name="error"/>, due again at
-    /// <paramref name="retryAt"/>, cursor kept, lease released. A request made while the run held the
-    /// row is kept as <see cref="RequestAsync(string, Guid?, TimeSpan, CancellationToken)"/> rules: a
-    /// deferral always, an immediate request when it is earlier than <paramref name="retryAt"/>.
+    /// <paramref name="retryAt"/>, cursor kept, lease released. A null <paramref name="retryAt"/> gives the row
+    /// up: it is not due again until requested. A request made while the run held the row is kept as
+    /// <see cref="RequestAsync(string, Guid?, TimeSpan, CancellationToken)"/> rules: a deferral always, an
+    /// immediate request when it is earlier than <paramref name="retryAt"/> or the row is given up.
     /// </summary>
-    Task FailAsync(JobLease lease, string error, DateTimeOffset retryAt, CancellationToken ct);
+    Task FailAsync(JobLease lease, string error, DateTimeOffset? retryAt, CancellationToken ct);
 
     /// <summary>Releases the lease and changes nothing else, so the row is claimable at once.</summary>
     Task ReleaseAsync(JobLease lease, CancellationToken ct);
+
+    /// <summary>
+    /// Leases the row of <paramref name="job"/> for <paramref name="tenantId"/> until
+    /// <paramref name="leaseUntil"/>, due or not, so no claim runs it meanwhile; null when a lease is
+    /// live on it or it has no row. Its due time and run history are left as they are, so
+    /// <see cref="ReleaseAsync"/> gives it back unchanged. The lease's <see cref="JobLease.DueAt"/> is
+    /// the row's due time, or now when it has none.
+    /// </summary>
+    Task<JobLease?> TryHoldAsync(string holder, string job, Guid tenantId, DateTimeOffset leaseUntil, CancellationToken ct);
 
     /// <summary>
     /// Adds a row for every tenant that has none for <paramref name="job"/>, due at
@@ -98,8 +110,20 @@ public interface IJobLedger
     /// </summary>
     Task<JobLedgerListing> ListAsync(int limit, CancellationToken ct);
 
-    /// <summary>How many rows' last run failed.</summary>
+    /// <summary>
+    /// How many rows' last run failed, leaving out inactive tenants' rows: a job that skips inactive
+    /// tenants does not run such a row again until the tenant is active, so its failure is not current.
+    /// </summary>
     Task<int> CountFailingAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Whether <paramref name="job"/> has a row for <paramref name="tenantId"/> (null for the platform row)
+    /// that is still to run: due, leased or waiting, rather than finished. A job with no row is not pending.
+    /// </summary>
+    Task<bool> IsPendingAsync(string job, Guid? tenantId, CancellationToken ct);
+
+    /// <summary>The row of <paramref name="job"/> for <paramref name="tenantId"/> (null for the platform row), or null when it has none.</summary>
+    Task<JobLedgerEntry?> FindAsync(string job, Guid? tenantId, CancellationToken ct);
 }
 
 /// <summary>A row <see cref="IJobLedger.ClaimDueAsync"/> leased.</summary>

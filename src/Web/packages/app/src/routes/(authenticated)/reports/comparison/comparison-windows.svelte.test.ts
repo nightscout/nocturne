@@ -13,21 +13,16 @@ vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
 
 vi.mock("#lib/api/reports.remote.js", () => ({
   getReportsToday: () => remoteQuery(() => "2000-01-02"),
-  getReportsComparison: (input: { a: Window; b: Window }) => {
-    requested.push(input.a, input.b);
-    return remoteQuery(() => ({
-      periodA: { hasData: true },
-      periodB: { hasData: true },
-      metrics: [],
-    }));
+}));
+
+vi.mock("#lib/api/report-template-run.remote.js", () => ({
+  getTemplateRun: (input: { periods: { a: Window; b: Window } }) => {
+    requested.push({ from: input.periods.a.from, to: input.periods.a.to }, { from: input.periods.b.from, to: input.periods.b.to });
+    return remoteQuery(() => ({ spec: { version: 1 }, errors: [], result: null }));
   },
 }));
 
 vi.mock("runed/kit", () => ({ useSearchParams: () => urlParams }));
-
-vi.mock("#lib/components/reports/TIRStackedChart.svelte", () =>
-  import("#lib/test-stubs/Empty.test-stub.svelte")
-);
 
 import ComparisonPage from "./+page.svelte";
 

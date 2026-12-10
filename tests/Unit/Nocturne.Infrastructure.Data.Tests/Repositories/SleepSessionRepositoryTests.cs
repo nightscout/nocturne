@@ -5,6 +5,7 @@ using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
@@ -18,13 +19,15 @@ public class SleepSessionRepositoryTests : IDisposable
 
     private readonly NocturneDbContext _context;
     private readonly SleepSessionRepository _repository;
+    private readonly ReadAtPublishRecordChanges<int> _changes;
 
     public SleepSessionRepositoryTests()
     {
         var dbName = $"sleep_session_tests_{Guid.NewGuid()}";
         _context = TestDbContextFactory.CreateInMemoryContext(dbName);
         _context.TenantId = TenantA;
-        _repository = new SleepSessionRepository(new TestNocturneDbContextFactory(_context));
+        _changes = new ReadAtPublishRecordChanges<int>(() => _repository.CountSessionsAsync());
+        _repository = new SleepSessionRepository(new TestNocturneDbContextFactory(_context), changes: _changes);
     }
 
     public void Dispose()
@@ -371,6 +374,7 @@ public class SleepSessionRepositoryTests : IDisposable
 
         var count = await _repository.CountSessionsAsync();
         count.Should().Be(1);
+        AnnouncedSessionCounts.Should().Equal([1], "the session is saved before it is announced");
     }
 
     [Fact]
@@ -616,6 +620,7 @@ public class SleepSessionRepositoryTests : IDisposable
 
         var result = await _repository.UpdateSessionAsync(entity.Id, updated);
 
+        AnnouncedSessionCounts.Should().Equal(1);
         result.Should().NotBeNull();
         result!.Id.Should().Be(entity.Id.ToString());
         result.SleepScore.Should().Be(90);
@@ -642,6 +647,7 @@ public class SleepSessionRepositoryTests : IDisposable
         var result = await _repository.UpdateSessionAsync(Guid.CreateVersion7(), session);
 
         result.Should().BeNull();
+        AnnouncedSessionCounts.Should().BeEmpty();
     }
 
     // --- DeleteSessionAsync ---
@@ -652,6 +658,7 @@ public class SleepSessionRepositoryTests : IDisposable
         var result = await _repository.DeleteSessionAsync(Guid.CreateVersion7());
 
         result.Should().BeFalse();
+        AnnouncedSessionCounts.Should().BeEmpty();
     }
 
     [Fact]
@@ -680,6 +687,7 @@ public class SleepSessionRepositoryTests : IDisposable
         var result = await _repository.DeleteSessionAsync(entity.Id);
 
         result.Should().BeTrue();
+        AnnouncedSessionCounts.Should().Equal([0], "the delete is saved before it is announced");
 
         var count = await _repository.CountSessionsAsync();
         count.Should().Be(0);
@@ -730,6 +738,70 @@ public class SleepSessionRepositoryTests : IDisposable
         _context.SleepSessions.IgnoreQueryFilters().Where(s => s.OriginalId == "fitbit-swept")
             .Should().ContainSingle("the unique (tenant, source, original_id) index counts the swept row too")
             .Which.DeletedAt.Should().BeNull();
+    }
+
+    private IReadOnlyList<int> AnnouncedSessionCounts => _changes.ReadsAtEachPublishOf(typeof(SleepSession));
+
+    private string SleepSessionsTable => _context.Model.FindEntityType(typeof(SleepSessionEntity))!.GetTableName()!;
+
+    private async Task BlockAsync(string table, string kind, string key, SleepSource source = SleepSource.Fitbit)
+    {
+        _context.RecreationBlocks.Add(new RecreationBlockEntity
+        {
+            TenantId = TenantA,
+            RecordTable = table,
+            KeyKind = kind,
+            Key = key,
+            DataSource = source.ToString(),
+            DeletedAt = DateTime.UtcNow,
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+    }
+
+    [Fact]
+    public async Task UpsertSessionAsync_refuses_a_session_whose_erased_original_id_is_blocked()
+    {
+        await BlockAsync(SleepSessionsTable, RecreationBlockKind.OriginalId, "fitbit-erased");
+
+        var upsert = () => _repository.UpsertSessionAsync(Session("fitbit-erased"));
+
+        await upsert.Should().ThrowAsync<RecreationBlockedException>();
+        (await _repository.CountSessionsAsync()).Should().Be(0);
+        AnnouncedSessionCounts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task UpsertSessionAsync_refuses_a_session_whose_erased_id_is_blocked()
+    {
+        var id = Guid.CreateVersion7();
+        await BlockAsync(SleepSessionsTable, RecreationBlockKind.Id, id.ToString());
+        var session = Session("fitbit-new");
+        session.Id = id.ToString();
+
+        var upsert = () => _repository.UpsertSessionAsync(session);
+
+        await upsert.Should().ThrowAsync<RecreationBlockedException>();
+    }
+
+    [Fact]
+    public async Task UpsertSessionAsync_ignores_a_block_of_another_source()
+    {
+        await BlockAsync(SleepSessionsTable, RecreationBlockKind.OriginalId, "shared-id", SleepSource.Oura);
+
+        await _repository.UpsertSessionAsync(Session("shared-id"));
+
+        (await _repository.CountSessionsAsync()).Should().Be(1, "a session is its source's record, as its unique index reads it");
+    }
+
+    [Fact]
+    public async Task UpsertSessionAsync_ignores_a_block_of_another_table()
+    {
+        await BlockAsync("notes", RecreationBlockKind.OriginalId, "fitbit-free");
+
+        await _repository.UpsertSessionAsync(Session("fitbit-free"));
+
+        (await _repository.CountSessionsAsync()).Should().Be(1);
     }
 
     private static SleepSession Session(string originalId) => new()

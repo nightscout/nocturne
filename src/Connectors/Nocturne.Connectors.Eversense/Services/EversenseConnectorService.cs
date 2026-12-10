@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Eversense.Configurations;
 using Nocturne.Connectors.Eversense.Mappers;
 using Nocturne.Connectors.Eversense.Models;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.Eversense.Services;
@@ -148,18 +149,13 @@ public class EversenseConnectorService
             await PublishRecordTypeAsync(result, activeTypes,
                 records, config, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             RecordSyncError(result, ex);
         }
 
         return result;
     }
-
-    /// <summary>
-    ///     How far back a sync without a resume point looks, matching the Eversense NOW graph.
-    /// </summary>
-    internal static readonly TimeSpan DefaultHistoryWindow = TimeSpan.FromHours(4);
 
     /// <summary>
     ///     The span of one history request. Kept to a day so a long catch-up is many small reads
@@ -169,28 +165,27 @@ public class EversenseConnectorService
 
     /// <summary>
     ///     A first background sync reaches back one day; a longer import is a manual historical sync,
-    ///     bounded by <see cref="EversenseConnectorConfiguration.MaxHistoryDays"/>.
+    ///     bounded by the connector's declared history reach.
     /// </summary>
     protected override DateTime? InitialSyncFloor => Clock.GetUtcNow().UtcDateTime.AddDays(-1);
 
     /// <summary>
     ///     The request windows for a sync from <paramref name="from"/> to <paramref name="to"/>, oldest
-    ///     first. The end runs five minutes past now, as the NOW app asks, so a reading stamped by a
-    ///     transmitter clock slightly ahead is not cut off.
+    ///     first, starting no earlier than <paramref name="historyStart"/>. The end runs five minutes
+    ///     past now, as the NOW app asks, so a reading stamped by a transmitter clock slightly ahead is
+    ///     not cut off.
     /// </summary>
     internal static IReadOnlyList<(DateTime Start, DateTime End)> HistoryWindows(
-        DateTime? from, DateTime? to, DateTime now)
+        DateTime from, DateTime? to, DateTime now, DateTime? historyStart)
     {
         var end = to ?? now.AddMinutes(5);
-        var floor = now.AddDays(-EversenseConnectorConfiguration.MaxHistoryDays);
-        var start = from ?? now - DefaultHistoryWindow;
-        if (start < floor) start = floor;
+        var start = TimeBounds.Later(from, historyStart);
 
         var windows = new List<(DateTime, DateTime)>();
         for (var windowStart = start; windowStart < end; windowStart += HistoryChunk)
         {
             var windowEnd = windowStart + HistoryChunk;
-            windows.Add((windowStart, windowEnd < end ? windowEnd : end));
+            windows.Add((windowStart, TimeBounds.Earlier(windowEnd, end)));
         }
 
         return windows;
@@ -233,8 +228,8 @@ public class EversenseConnectorService
 
         var dataBaseUrl = EversenseConstants.DataBaseUrl(config.Server);
         var records = new List<SensorGlucose>();
-        var from = WindowStart(request, ResumeFamily.Glucose);
-        foreach (var (start, end) in HistoryWindows(from, request.To, now))
+        var from = ConcreteWindowStart(request, ResumeFamily.Glucose);
+        foreach (var (start, end) in HistoryWindows(from, request.To, now, HistoryStart(config)))
         {
             var url = $"{dataBaseUrl}{EversenseConstants.Endpoints.GetFollowingUserSensorGlucose}" +
                       $"?UserID={patient.UserId}" +

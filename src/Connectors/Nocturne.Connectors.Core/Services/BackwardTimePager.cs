@@ -180,19 +180,18 @@ public static class BackwardTimePager
     public static string CreatedAtUpperBound(DateTime bound)
     {
         var upper = bound.ToUniversalTime();
-        var format = IsWholeSecond(upper) ? "yyyy-MM-dd'T'HH:mm:ss'Z'" : "yyyy-MM-dd'T'HH:mm:ss.fff'Z'";
-        return upper.ToString(format, CultureInfo.InvariantCulture);
+        return IsWholeSecond(upper)
+            ? upper.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)
+            : IsoTimestamp.Format(upper);
     }
 
     /// <summary>The latest created_at the bound <see cref="CreatedAtUpperBound"/> writes admits.</summary>
     public static DateTime CreatedAtAdmittedThrough(DateTime bound) =>
         IsWholeSecond(bound)
             ? SecondOf(bound).AddSeconds(1).AddTicks(-1)
-            : MillisecondOf(bound).AddMilliseconds(1).AddTicks(-1);
+            : RecordTime.AtMillisecond(bound).AddMilliseconds(1).AddTicks(-1);
 
     private static bool IsWholeSecond(DateTime at) => at.Millisecond == 0;
 
     private static DateTime SecondOf(DateTime at) => at.AddTicks(-(at.Ticks % TimeSpan.TicksPerSecond));
-
-    private static DateTime MillisecondOf(DateTime at) => at.AddTicks(-(at.Ticks % TimeSpan.TicksPerMillisecond));
 }

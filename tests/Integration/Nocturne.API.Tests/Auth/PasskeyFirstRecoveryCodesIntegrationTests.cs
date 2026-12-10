@@ -20,7 +20,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// first set, once, when the caller shows them (<see cref="IRecoveryCodeService.GenerateFirstCodesAsync"/>).
 /// A member whose codes were used up or reset, or who holds no passkey, gets none.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class PasskeyFirstRecoveryCodesIntegrationTests : ApiIntegrationTestBase
 {

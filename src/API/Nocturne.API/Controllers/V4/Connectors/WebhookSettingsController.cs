@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.Core.Models.Authorization;
@@ -65,14 +66,14 @@ public class WebhookSettingsController(
     );
 
     /// <summary>
-    /// Tests webhook settings by sending test payloads to configured URLs. The server makes the
-    /// outbound POST; a destination on a private network is not called and is listed in
-    /// <c>failedUrls</c>. The demo's shared visitor cannot call it.
+    /// Tests webhook settings by posting a test payload to each supplied URL. Private destinations
+    /// require <c>WebhookDelivery:AllowPrivateDestinations</c> to be enabled. Refused destinations
+    /// appear in <c>failedUrls</c>.
     /// </summary>
     /// <remarks>
-    /// Gated for the demo's shared visitor because the destination is caller-chosen: the server
-    /// makes an outbound POST from its own address. <c>OutboundDestination</c> keeps it off private
-    /// networks, so what remains is a relay to public hosts.
+    /// The demo's shared visitor cannot use this endpoint because the server posts to caller-chosen
+    /// URLs from inside the deployment network. When the operator enables
+    /// <c>WebhookDelivery:AllowPrivateDestinations</c>, those URLs can include private destinations.
     /// </remarks>
     [HttpPost("test")]
     [DenyDemoSubject]
@@ -90,13 +91,13 @@ public class WebhookSettingsController(
 
         if (urls == null || urls.Count == 0)
         {
-            return Problem(detail: "Webhook URLs are required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Webhook URLs are required");
         }
 
         var secret = request.Secret;
         if (string.IsNullOrWhiteSpace(secret))
         {
-            return Problem(detail: "Webhook secret is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Webhook secret is required");
         }
 
         // The test payload attributes the dispatch to the caller. A subject-less caller (the
