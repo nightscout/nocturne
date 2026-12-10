@@ -79,9 +79,9 @@ public static class LegacyWireIdLookups
 
     /// <summary>
     /// The rows of <paramref name="rows"/>, live or deleted, that <paramref name="match"/> keeps, read as
-    /// a live half and a deleted half. A record table's <c>(tenant_id, legacy_id)</c> indexes each hold
-    /// only live or only deleted rows, so a read with no <c>deleted_at</c> predicate can probe none of
-    /// them and walks the tenant.
+    /// a live half and a deleted half. Most record tables' <c>(tenant_id, legacy_id)</c> indexes each
+    /// hold only live or only deleted rows (notes and state spans also carry a non-partial <c>_any</c>),
+    /// so a read with no <c>deleted_at</c> predicate can probe none of them and walks the tenant.
     /// </summary>
     private static IQueryable<TEntity> LiveAndDeletedWhere<TEntity>(IQueryable<TEntity> rows, Expression<Func<TEntity, bool>> match)
         where TEntity : class, ISoftDeletable =>

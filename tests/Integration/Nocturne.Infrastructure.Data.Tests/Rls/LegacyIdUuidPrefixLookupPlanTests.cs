@@ -10,7 +10,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 
 /// <summary>
 /// The uuid-prefix wire-id lookup reads live and deleted rows, and every <c>(tenant_id, legacy_id)</c>
-/// index but the state spans' <c>_any</c> is partial on <c>deleted_at</c>, so a read with no deletion
+/// index but the notes' and state spans' <c>_any</c> is partial on <c>deleted_at</c>, so a read with no deletion
 /// predicate implies none of them and walks every row the tenant owns. The query the repository sends
 /// is captured and explained as <c>nocturne_app</c>, for the values it was sent with and as the generic
 /// plan auto-prepare settles on.
