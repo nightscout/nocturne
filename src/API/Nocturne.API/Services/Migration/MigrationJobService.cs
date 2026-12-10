@@ -62,7 +62,7 @@ public interface IMigrationJobService
     );
     /// <summary>
     /// The instance's configured migration source, with its URL in its
-    /// <see cref="NightscoutAddress.Shown"/> form, to a caller with
+    /// <see cref="ConnectorAddress.Shown"/> form, to a caller with
     /// <paramref name="instanceStanding"/>; no pending source to any other.
     /// </summary>
     /// <param name="instanceStanding">Whether the caller holds <see cref="Auth.InstanceStanding.HeldByAsync"/>.</param>
@@ -177,7 +177,7 @@ public class MigrationJobService : IMigrationJobService
         var tenantId = tenantContext.TenantId;
         var sourceDesc =
             request.Mode == MigrationMode.Api
-                ? request.NightscoutUrl is { } url ? NightscoutAddress.Shown(url) : null
+                ? request.NightscoutUrl is { } url ? ConnectorAddress.Shown(url) : null
                 : $"MongoDB: {request.MongoDatabaseName}";
 
         var jobInfo = new MigrationJobInfo
@@ -399,7 +399,7 @@ public class MigrationJobService : IMigrationJobService
             return new TestMigrationConnectionResult
             {
                 IsSuccess = true,
-                SiteName = NightscoutAddress.Shown(request.NightscoutUrl),
+                SiteName = ConnectorAddress.Shown(request.NightscoutUrl),
                 AvailableCollections = ["subjects", "entries", "treatments", "profile", "devicestatus", "food", "activity"],
             };
         }
@@ -510,7 +510,7 @@ public class MigrationJobService : IMigrationJobService
             {
                 HasPendingConfig = true,
                 Mode = source.Mode,
-                NightscoutUrl = source.NightscoutUrl is { } url ? NightscoutAddress.Shown(url) : null,
+                NightscoutUrl = source.NightscoutUrl is { } url ? ConnectorAddress.Shown(url) : null,
                 HasApiSecret = source.HasApiSecret,
                 HasMongoConnectionString = source.MongoConnectionString is not null,
                 MongoDatabaseName = source.MongoDatabaseName,
@@ -1176,7 +1176,7 @@ internal class MigrationJob
     /// Finds or creates the migration source row for this job's target. Sources dedupe per
     /// tenant on <see cref="MigrationSourceEntity.SourceIdentifier"/>, a SHA-256 digest of the
     /// Nightscout base for API mode and of the connection string for MongoDB mode. Only non-usable
-    /// digests and the <see cref="NightscoutAddress.Shown"/> URL are stored, never the API secret,
+    /// digests and the <see cref="ConnectorAddress.Shown"/> URL are stored, never the API secret,
     /// a URL's token or path secret, or the connection string themselves.
     /// </summary>
     private async Task<Guid> UpsertSourceAsync(NocturneDbContext db, CancellationToken ct)
@@ -1199,7 +1199,7 @@ internal class MigrationJob
             TenantId = _tenantId,
             Mode = _request.Mode.ToString(),
             SourceIdentifier = identifier,
-            NightscoutUrl = isApi ? NightscoutAddress.Shown(_request.NightscoutUrl!) : null,
+            NightscoutUrl = isApi ? ConnectorAddress.Shown(_request.NightscoutUrl!) : null,
             NightscoutApiSecretHash = isApi && !string.IsNullOrEmpty(_request.NightscoutApiSecret)
                 ? HashUtils.Sha256Hex(_request.NightscoutApiSecret)
                 : null,
@@ -1212,11 +1212,11 @@ internal class MigrationJob
 
     /// <summary>
     /// Canonical source identifier for an API-mode migration: a non-usable digest of the
-    /// <see cref="NightscoutAddress.Display"/> base, never the URL itself. Shared with the startup
+    /// <see cref="ConnectorAddress.Display"/> base, never the URL itself. Shared with the startup
     /// pending-migration check so the two always agree.
     /// </summary>
     internal static string ApiSourceIdentifier(string nightscoutUrl) =>
-        HashUtils.Sha256Hex(NightscoutAddress.Display(nightscoutUrl));
+        HashUtils.Sha256Hex(ConnectorAddress.Display(nightscoutUrl));
 
     /// <summary>Canonical source identifier for a MongoDB-mode migration: a non-usable digest, never the connection string itself.</summary>
     internal static string MongoSourceIdentifier(string connectionString) =>

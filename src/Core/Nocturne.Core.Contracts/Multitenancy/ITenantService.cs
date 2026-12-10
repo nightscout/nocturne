@@ -138,6 +138,9 @@ public interface ITenantService
     /// </summary>
     Task<List<TenantDto>> GetReachableTenantsForSubjectAsync(Guid subjectId, CancellationToken ct = default);
 
+    /// <summary>The form of a tenant slug that is validated, stored and looked up.</summary>
+    static string NormalizeSlug(string slug) => slug.Trim().ToLowerInvariant();
+
     /// <summary>Checks whether a slug is valid and available for use.</summary>
     Task<SlugValidationResult> ValidateSlugAsync(string slug, CancellationToken ct = default);
 

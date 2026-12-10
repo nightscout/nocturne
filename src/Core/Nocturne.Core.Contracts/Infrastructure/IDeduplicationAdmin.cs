@@ -29,6 +29,7 @@ public interface IDeduplicationAdmin
     Task<DeduplicationJobStatus?> GetCurrentRunStatusAsync(CancellationToken cancellationToken = default);
 
     /// <returns>False when <paramref name="runId"/> is not the tenant's latest run or has already ended.</returns>
+    /// <exception cref="UnauthorizedAccessException">The caller's reads are limited to the last 24 hours.</exception>
     Task<bool> CancelRunAsync(Guid runId, CancellationToken cancellationToken = default);
 
     /// <summary>

@@ -21,6 +21,8 @@ export const ALERT_SETTING_OPTIONS: AlertRuleSettingOptionsResponse = {
  */
 export const TIGHT_ALERT_SETTING_OPTIONS: AlertRuleSettingOptionsResponse = {
   ...ALERT_SETTING_OPTIONS,
+  minGlucoseFreshnessMinutes: 2,
+  maxGlucoseFreshnessMinutes: 720,
   minRenotifyIntervalMinutes: 3,
   maxRenotifyIntervalMinutes: 30,
   maxRenotifySteps: 2,

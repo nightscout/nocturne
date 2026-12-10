@@ -1302,6 +1302,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IReservoirEstimationService, ReservoirEstimationService>();
         // Bundles the enricher's data-source dependencies; resolved positionally from DI.
         services.AddScoped<SensorContextEnricherDependencies>();
+        services.AddScoped<IDoNotDisturbNow, DoNotDisturbNow>();
         services.AddScoped<ISensorContextEnricher, SensorContextEnricher>();
         services.AddScoped<IAlertOrchestrator, AlertOrchestrator>();
         services.AddScoped<IUnevaluableRuleNotice, UnevaluableRuleNotice>();

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 
 import type {
   BGCheck,
@@ -18,8 +18,13 @@ import type { EntryRecord } from "#lib/constants/entry-categories.js";
 // none of the amount formatters read a preference.
 vi.mock("$app/env", () => ({ browser: false }));
 vi.mock("mode-watcher", () => ({}));
+const preferences = vi.hoisted(() => ({ units: "mg/dl" }));
 vi.mock("#lib/stores/appearance-store.svelte.js", () => ({
-  glucoseUnits: { current: "mg/dl" },
+  glucoseUnits: {
+    get current() {
+      return preferences.units;
+    },
+  },
   timeFormat: { current: "12" },
   regionFormat: { current: "" },
   preferredLanguage: { current: "en" },
@@ -102,8 +107,7 @@ describe("entryLabel", () => {
     expect(entryLabel(basalInjection({}))).toBe("Long-acting injection");
   });
 
-  it("passes glucose, note and device text through untouched", () => {
-    expect(entryLabel(bgCheck({ mgdl: 112 }))).toBe("112 mg/dL");
+  it("passes note and device text through untouched", () => {
     expect(entryLabel(note({ text: "felt low" }))).toBe("felt low");
     expect(entryLabel(deviceEvent({ eventType: enums.siteChange }))).toBe(
       "SiteChange"
@@ -165,5 +169,29 @@ describe("entrySummary", () => {
     expect(entrySummary(carbs({}))).toBe("Carbs");
     expect(entrySummary(deviceEvent({}))).toBe("Device events");
     expect(entrySummary(basalInjection({}))).toBe("Long-acting injection");
+  });
+});
+
+describe("a BG check in the person's unit", () => {
+  afterEach(() => {
+    preferences.units = "mg/dl";
+  });
+
+  it("reads in mg/dL for a person who uses mg/dL", () => {
+    preferences.units = "mg/dl";
+    expect(entryLabel(bgCheck({ mgdl: 112 }))).toBe("112 mg/dL");
+    expect(entrySummary(bgCheck({ mgdl: 112 }))).toBe("112 mg/dL");
+  });
+
+  it("reads in mmol/L for a person who uses mmol/L", () => {
+    preferences.units = "mmol";
+    expect(entryLabel(bgCheck({ mgdl: 180 }))).toBe("10 mmol/L");
+    expect(entrySummary(bgCheck({ mgdl: 180 }))).toBe("10 mmol/L");
+  });
+
+  it("names the category when the check holds no reading", () => {
+    preferences.units = "mmol";
+    expect(entryLabel(bgCheck({}))).toBe("BG check");
+    expect(entrySummary(bgCheck({}))).toBe("BG checks");
   });
 });
