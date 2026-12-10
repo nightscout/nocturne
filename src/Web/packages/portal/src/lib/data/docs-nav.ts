@@ -41,6 +41,7 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
             { href: "/docs/installation/oracle-cloud", label: "Oracle Cloud" },
             { href: "/docs/installation/byo-postgres", label: "Bring your own PostgreSQL" },
             { href: "/docs/installation/reverse-proxy", label: "Bring your own reverse proxy" },
+            { href: "/docs/installation/updates", label: "Database updates as a separate step" },
         ],
     },
     {

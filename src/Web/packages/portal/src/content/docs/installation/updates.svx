@@ -1,0 +1,90 @@
+---
+title: Database updates as a separate step
+---
+
+<script>
+  import Callout from '@nocturne/cms/components/Callout.svelte';
+</script>
+
+# Database updates as a separate step
+
+Most releases change the database. These changes are called migrations. By
+default, the API applies them when it starts. For one instance that you stop
+before you start the new version, this is all you need. You do not have to do
+anything on this page.
+
+This page is for operators who run more than one API instance, or who want to
+start the new version before they stop the old version. For these operators,
+the database update is a step of its own, before the new version starts.
+
+## What the step does
+
+The `migrate` command of the API image does the database work that a start
+does, and then it stops:
+
+1. It applies the pending migrations.
+2. It applies the settings that the release derives from its code, for example
+   the access rules for public share links.
+3. It converts the rows that the release reads in a new format.
+4. It does the same checks of the database that a start does.
+
+Each part changes only what is not yet done. If you run the step a second time,
+it changes nothing.
+
+The command exits with code `0` when the database is ready for the new version.
+It exits with a different code when a part fails. Read its log for the cause.
+A failed step does not stop the instances that already run.
+
+## Run the step
+
+Run the step with the image of the new version, before you start the new
+version. With the Docker Compose bundle, set `NOCTURNE_API_IMAGE` to the new
+image, then run:
+
+```bash
+docker compose run --rm --no-deps nocturne-api migrate
+```
+
+The step uses the same connection strings as the API. It needs the migrator
+connection string, `ConnectionStrings__nocturne-postgres-migrator`.
+
+## Start the API without migrations
+
+Set this variable on each API instance that must not apply migrations when it
+starts:
+
+| Variable | Values | What it does |
+|----------|--------|--------------|
+| `PostgreSql__StartupMigrations` | `Apply` (default), `Verify` | With `Verify`, the API does not change the database when it starts. If a migration is pending, the API does not start. Its log names the pending migrations and tells you to run `migrate`. |
+
+With `Verify`, the API cannot start on a database that is older than its code.
+If you forget the step, the new version does not start, and the old version
+continues to serve.
+
+<Callout type="info" title="The Docker Compose bundle passes a fixed list of variables">
+
+  Add `PostgreSql__StartupMigrations` to the `environment:` of the
+  `nocturne-api` service in a Compose override file. See
+  [Configuration](/docs/configuration).
+
+</Callout>
+
+<Callout type="warning" title="CAUTION: The old version uses the new database schema">
+
+  While both versions run, the old version reads and writes the database that
+  the new version migrated. Some migrations remove or change data that the old
+  version uses. If you do not know that the migrations of a release are safe
+  for the old version, stop the old instances before you run the step.
+
+</Callout>
+
+## Order of an update
+
+1. Pull the new images.
+2. Run `migrate` with the new API image.
+3. Start the new API and web instances with `PostgreSql__StartupMigrations=Verify`.
+4. Send traffic to the new instances.
+5. Stop the old instances.
+
+If the step fails, stop at step 2. The old version continues to serve, and the
+database keeps the migrations that completed.
