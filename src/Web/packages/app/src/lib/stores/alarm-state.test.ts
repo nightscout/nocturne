@@ -342,6 +342,170 @@ describe("alarm-state", () => {
       expect(mocks.read).not.toHaveBeenCalled();
       expect(alarmState.getActiveAlarm()).toBeNull();
     });
+
+    describe("that held an alarm", () => {
+      const snoozeUrgent = async () => {
+        mocks.read.mockResolvedValueOnce(answer());
+        await alarmState.trigger(urgentEvent);
+        alarmState.snooze(10);
+        mocks.play.mockClear();
+      };
+
+      it("shows the held warning, with its effective read, when the snooze ends", async () => {
+        await snoozeUrgent();
+        await alarmState.trigger(warnEvent);
+        mocks.read.mockResolvedValueOnce(
+          answer({ profile: profile({ id: "warning" }) })
+        );
+
+        await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+
+        expect(mocks.read).toHaveBeenLastCalledWith({
+          urgency: AlarmUrgency.Warning,
+        });
+        expect(alarmState.getActiveAlarm()?.event).toEqual(warnEvent);
+        expect(alarmState.getActiveAlarm()?.profile?.id).toBe("warning");
+        expect(mocks.play).toHaveBeenCalledTimes(1);
+        expect(alarmState.getIsSnoozed()).toBe(false);
+      });
+
+      it("shows nothing when the alarm was cleared before the snooze ended", async () => {
+        await snoozeUrgent();
+        await alarmState.trigger(warnEvent);
+        alarmState.clear();
+        mocks.read.mockClear();
+
+        await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+
+        expect(mocks.read).not.toHaveBeenCalled();
+        expect(alarmState.getActiveAlarm()).toBeNull();
+      });
+
+      it("shows a held urgent alarm when an urgent snooze ends", async () => {
+        await snoozeUrgent();
+        await alarmState.trigger(urgentEvent);
+        expect(alarmState.getActiveAlarm()).toBeNull();
+        mocks.read.mockResolvedValueOnce(answer());
+
+        await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+
+        expect(alarmState.getActiveAlarm()?.event).toEqual(urgentEvent);
+      });
+
+      it("keeps the held urgent alarm over a warning held after it", async () => {
+        mocks.read.mockResolvedValueOnce(answer());
+        await alarmState.trigger(urgentEvent);
+        alarmState.snooze(10);
+        await alarmState.trigger(urgentEvent);
+        await alarmState.trigger(warnEvent);
+        mocks.read.mockResolvedValueOnce(answer());
+
+        await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+
+        expect(alarmState.getActiveAlarm()?.event).toEqual(urgentEvent);
+      });
+
+      it("does not replace an urgent alarm that broke through with the older held warning", async () => {
+        mocks.read.mockResolvedValueOnce(answer());
+        await alarmState.trigger(warnEvent);
+        alarmState.snooze(10);
+        await alarmState.trigger(warnEvent);
+        mocks.read.mockResolvedValueOnce(
+          answer({ profile: profile({ id: "urgent" }) })
+        );
+        await alarmState.trigger(urgentEvent);
+        mocks.read.mockClear();
+
+        await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+
+        expect(mocks.read).not.toHaveBeenCalled();
+        expect(alarmState.getActiveAlarm()?.event).toEqual(urgentEvent);
+        expect(alarmState.getActiveAlarm()?.profile?.id).toBe("urgent");
+      });
+
+      it("shows the latest of several held alarms of one urgency", async () => {
+        await snoozeUrgent();
+        await alarmState.trigger({ level: "warn", title: "First" });
+        await alarmState.trigger({ level: "warn", title: "Second" });
+        mocks.read.mockResolvedValueOnce(answer());
+
+        await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+
+        expect(alarmState.getActiveAlarm()?.event.title).toBe("Second");
+      });
+
+      it("waits for the new snooze to end when it is snoozed again", async () => {
+        mocks.read.mockResolvedValueOnce(answer());
+        await alarmState.trigger(urgentEvent);
+        alarmState.snooze(5);
+        await alarmState.trigger(warnEvent);
+        alarmState.snooze(10);
+        mocks.read.mockResolvedValue(answer());
+
+        await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+        expect(alarmState.getActiveAlarm()).toBeNull();
+        await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+
+        expect(alarmState.getActiveAlarm()?.event).toEqual(warnEvent);
+      });
+
+      it("shows a held urgent alarm, not a later warning, when the snooze time has passed but its timer has not fired", async () => {
+        await snoozeUrgent();
+        await alarmState.trigger(urgentEvent);
+        vi.setSystemTime(Date.now() + 10 * 60 * 1000 + 1);
+        mocks.read.mockResolvedValue(answer());
+
+        await alarmState.trigger(warnEvent);
+
+        expect(alarmState.getActiveAlarm()?.event).toEqual(urgentEvent);
+        mocks.read.mockClear();
+        await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+        expect(mocks.read).not.toHaveBeenCalled();
+        expect(alarmState.getActiveAlarm()?.event).toEqual(urgentEvent);
+      });
+
+      it("forgets a held warning when a warning shows after the snooze time has passed", async () => {
+        mocks.read.mockResolvedValue(answer());
+        await alarmState.trigger(warnEvent);
+        alarmState.snooze(10);
+        await alarmState.trigger({ level: "warn", title: "Held" });
+        vi.setSystemTime(Date.now() + 10 * 60 * 1000 + 1);
+        await alarmState.trigger({ level: "warn", title: "Shown" });
+        expect(alarmState.getActiveAlarm()?.event.title).toBe("Shown");
+        alarmState.snooze(5);
+
+        await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+
+        expect(alarmState.getActiveAlarm()).toBeNull();
+      });
+
+      it("shows nothing when an urgent alarm that broke through is snoozed and the old held warning is forgotten", async () => {
+        mocks.read.mockResolvedValue(answer());
+        await alarmState.trigger(warnEvent);
+        alarmState.snooze(10);
+        await alarmState.trigger(warnEvent);
+        await alarmState.trigger(urgentEvent);
+        alarmState.snooze(5);
+        mocks.read.mockClear();
+
+        await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+
+        expect(mocks.read).not.toHaveBeenCalled();
+        expect(alarmState.getActiveAlarm()).toBeNull();
+      });
+
+      it("keeps the held alarm when it is snoozed again", async () => {
+        await snoozeUrgent();
+        await alarmState.trigger(warnEvent);
+        await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+        alarmState.snooze(10);
+        mocks.read.mockResolvedValueOnce(answer());
+
+        await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+
+        expect(alarmState.getActiveAlarm()?.event).toEqual(warnEvent);
+      });
+    });
   });
 
   describe("follows the server's answer", () => {
@@ -793,6 +957,18 @@ describe("alarm-state", () => {
       await alarmState.trigger(urgentEvent);
 
       vi.advanceTimersByTime(999);
+      expect(alarmState.getIsFlashing()).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(alarmState.getIsFlashing()).toBe(true);
+    });
+
+    it("never toggles faster than every 200 ms, whatever the profile asks", async () => {
+      mocks.read.mockResolvedValue(
+        profile({ visual: { screenFlash: true, flashIntervalMs: 50 } })
+      );
+      await alarmState.trigger(urgentEvent);
+
+      vi.advanceTimersByTime(199);
       expect(alarmState.getIsFlashing()).toBe(false);
       vi.advanceTimersByTime(1);
       expect(alarmState.getIsFlashing()).toBe(true);

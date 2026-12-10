@@ -157,7 +157,7 @@ describe("CustomSoundUpload", () => {
         })
         .toBeVisible();
 
-      vi.spyOn(indexedDB, "open").mockImplementation(() => {
+      vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(() => {
         throw new Error("storage is blocked");
       });
       await page
@@ -198,7 +198,7 @@ describe("CustomSoundUpload", () => {
       render(CustomSoundUpload);
       await loadCustomSounds();
       vi.spyOn(console, "error").mockImplementation(() => {});
-      vi.spyOn(indexedDB, "open").mockImplementation(() => {
+      vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(() => {
         throw new Error("storage is blocked");
       });
       const fileName = `alarm-${crypto.randomUUID()}.wav`;

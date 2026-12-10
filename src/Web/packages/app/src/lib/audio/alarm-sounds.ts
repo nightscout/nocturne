@@ -1,5 +1,5 @@
 import { randomUUID } from "#lib/utils/index.js";
-import { canKeepScreenAwake, requestScreenWakeLock } from "#lib/utils/screen-wake-lock.svelte.js";
+import { requestScreenWakeLock } from "#lib/utils/screen-wake-lock.svelte.js";
 
 /**
  * Alarm Sound Generator and Player
@@ -235,7 +235,7 @@ function isRunning(ctx: AudioContext): boolean {
 /**
  * Check if the Notifications API is available and permission is granted
  */
-export function canShowNotifications(): boolean {
+function canShowNotifications(): boolean {
   return 'Notification' in window && Notification.permission === 'granted';
 }
 
@@ -262,7 +262,7 @@ export function getNotificationPermission(): NotificationPermission | 'unsupport
 /**
  * Check if the Vibration API is available
  */
-export function canVibrate(): boolean {
+function canVibrate(): boolean {
   return 'vibrate' in navigator;
 }
 
@@ -270,7 +270,7 @@ export function canVibrate(): boolean {
  * Trigger device vibration with a pattern
  * @param pattern Array of [vibrate, pause, vibrate, ...] durations in ms
  */
-export function triggerVibration(pattern: number[] = [200, 100, 200]): boolean {
+function triggerVibration(pattern: number[] = [200, 100, 200]): boolean {
   if (!canVibrate()) {
     return false;
   }
@@ -280,17 +280,10 @@ export function triggerVibration(pattern: number[] = [200, 100, 200]): boolean {
 /**
  * Stop any ongoing vibration
  */
-export function stopVibration(): void {
+function stopVibration(): void {
   if (canVibrate()) {
     navigator.vibrate(0);
   }
-}
-
-/**
- * Check if Screen Wake Lock API is available
- */
-export function canPreventSleep(): boolean {
-  return canKeepScreenAwake();
 }
 
 /**
@@ -620,31 +613,6 @@ export function stopPreview(): void {
 }
 
 // ============================================================================
-// Browser Capabilities
-// ============================================================================
-
-export interface BrowserAlarmCapabilities {
-  audio: boolean;
-  notifications: boolean;
-  notificationPermission: NotificationPermission | 'unsupported';
-  vibration: boolean;
-  wakeLock: boolean;
-}
-
-/**
- * Get the current browser's alarm-related capabilities
- */
-export function getBrowserCapabilities(): BrowserAlarmCapabilities {
-  return {
-    audio: typeof AudioContext !== 'undefined' || 'webkitAudioContext' in window,
-    notifications: 'Notification' in window,
-    notificationPermission: getNotificationPermission(),
-    vibration: canVibrate(),
-    wakeLock: canPreventSleep(),
-  };
-}
-
-// ============================================================================
 // Custom Sound Storage
 // ============================================================================
 
@@ -782,12 +750,30 @@ const DB_NAME = 'nocturne-audio';
 const DB_VERSION = 1;
 const STORE_NAME = 'custom-sounds';
 
+let database: Promise<IDBDatabase> | null = null;
+
+/**
+ * One connection serves every read and write. A connection another tab's
+ * upgrade or the browser closes is dropped so the next call opens afresh, as
+ * does a failed open.
+ */
 function openDatabase(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (database) return database;
+  const opening = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
 
     request.onerror = () => reject(request.error);
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => {
+        db.close();
+        database = null;
+      };
+      db.onclose = () => {
+        database = null;
+      };
+      resolve(db);
+    };
 
     request.onupgradeneeded = () => {
       const db = request.result;
@@ -796,12 +782,17 @@ function openDatabase(): Promise<IDBDatabase> {
       }
     };
   });
+  database = opening;
+  opening.catch(() => {
+    database = null;
+  });
+  return opening;
 }
 
 async function loadFromIndexedDB(): Promise<CustomAlarmSound[] | null> {
   try {
     const db = await openDatabase();
-    return new Promise((resolve, reject) => {
+    return await new Promise((resolve, reject) => {
       const transaction = db.transaction(STORE_NAME, 'readonly');
       const store = transaction.objectStore(STORE_NAME);
       const request = store.getAll();
