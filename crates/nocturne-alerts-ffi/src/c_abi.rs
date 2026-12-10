@@ -77,6 +77,14 @@ pub extern "C" fn nocturne_alerts_snooze_trend_history_ms() -> i64 {
     nocturne_alerts_core::lifecycle::TREND_HISTORY.num_milliseconds()
 }
 
+/// The limits a rule's `renotify` is held to, as a JSON object: the interval
+/// bounds in minutes, the most steps and the level bounds. Free with
+/// [`nocturne_alerts_free_string`].
+#[unsafe(no_mangle)]
+pub extern "C" fn nocturne_alerts_renotify_limits() -> *mut c_char {
+    into_c_string(nocturne_alerts_core::renotify::limits_json().to_string())
+}
+
 /// Evaluates one rule for one tick. Free the result with
 /// [`nocturne_alerts_free_string`].
 ///

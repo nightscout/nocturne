@@ -110,7 +110,7 @@ public class SettingsUnavailableResponseTests
     {
         var controller = NewMyFitnessPalController(Mock.Of<DbException>());
 
-        var problem = (await controller.GetSettings()).Result.Should().BeOfType<ObjectResult>().Subject;
+        var problem = (await controller.GetMyFitnessPalSettings()).Result.Should().BeOfType<ObjectResult>().Subject;
 
         problem.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
         problem.Value.Should().BeOfType<ProblemDetails>().Which.Title.Should().Be("Settings Unavailable");
@@ -124,7 +124,7 @@ public class SettingsUnavailableResponseTests
         var controller = NewMyFitnessPalController(new InvalidOperationException("defect"));
 
         await controller
-            .Invoking(c => c.GetSettings())
+            .Invoking(c => c.GetMyFitnessPalSettings())
             .Should()
             .ThrowAsync<InvalidOperationException>();
     }
@@ -135,7 +135,7 @@ public class SettingsUnavailableResponseTests
         var controller = NewMyFitnessPalController(new OperationCanceledException());
 
         await controller
-            .Invoking(c => c.GetSettings())
+            .Invoking(c => c.GetMyFitnessPalSettings())
             .Should()
             .ThrowAsync<OperationCanceledException>();
     }

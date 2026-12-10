@@ -1,5 +1,8 @@
 <script lang="ts">
-  import type { AlertRuleResponse } from "@nocturne/api-client";
+  import type {
+    AlertRuleResponse,
+    AlertRuleSettingOptionsResponse,
+  } from "@nocturne/api-client";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Switch } from "#lib/components/ui/switch/index.js";
@@ -41,6 +44,11 @@
     onTestFire: () => void;
     /** Lookup map for `alert_state` references in the rule chip. */
     resolveAlertName?: (id: string) => string | undefined;
+    /**
+     * The limits the engine holds a repeat to; they name the limit in a stored
+     * repeat issue.
+     */
+    options?: AlertRuleSettingOptionsResponse;
   }
 
   let {
@@ -54,6 +62,7 @@
     onDelete,
     onTestFire,
     resolveAlertName,
+    options,
   }: Props = $props();
 
   // Reconstruct the editor-side ConditionNode from the API's flat
@@ -90,7 +99,7 @@
   let attention = $derived(
     [
       reviewReasonMessage(rule.reviewReason),
-      storedConditionIssuesMessage(rule.conditionIssues),
+      storedConditionIssuesMessage(rule.conditionIssues, options),
     ]
       .filter((m): m is string => m !== null)
       .join(" ")

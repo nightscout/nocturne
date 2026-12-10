@@ -418,13 +418,15 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
     }
 
     [Fact]
-    public async Task GetEntriesByType_WithNegativeCount_ReturnsEmptyArray()
+    public async Task GetEntriesByType_WithNegativeCount_AnswersBadCount()
     {
         await SeedSensorGlucose(Enumerable.Range(0, 3).Select(i => CreateSgvEntry(i)).ToArray());
 
-        var entries = await GetEntryArrayAsync("/api/v1/entries/sgv.json?count=-1");
+        var response = await Client.GetAsync("/api/v1/entries/sgv.json?count=-1");
 
-        entries.Should().BeEmpty();
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Be(
+            """{"status":400,"message":"Bad count","description":"count must be a whole number of documents, 0 or greater"}""");
     }
 
     [Fact]
@@ -754,6 +756,49 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
         var read = JsonNode.Parse(await Client.GetStringAsync("/api/v1/entries"))!.AsArray();
         read.Should().HaveCount(2);
         read.Single(e => e!["sgv"]!.GetValue<double>() == 110)!["direction"]?.GetValue<string>().Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("5")]
+    [InlineData("true")]
+    [InlineData("false")]
+    [InlineData("""{"code":2}""")]
+    [InlineData("""["sgv"]""")]
+    [InlineData("null")]
+    public async Task PostEntries_TypeSentAsNonString_StoresEveryEntryOfTheBatchAsSgv(string json)
+    {
+        var batch = $$"""
+            [
+              {"date":1768563315863,"sgv":100,"type":"sgv"},
+              {"date":1768563615863,"sgv":110,"type":{{json}}}
+            ]
+            """;
+
+        var posted = await Client.PostAsync("/api/v1/entries", new StringContent(batch, System.Text.Encoding.UTF8, "application/json"));
+
+        posted.EnsureSuccessStatusCode();
+        var read = JsonNode.Parse(await Client.GetStringAsync("/api/v1/entries"))!.AsArray();
+        read.Should().HaveCount(2);
+        read.Single(e => e!["sgv"]!.GetValue<double>() == 110)!["type"]!.GetValue<string>().Should().Be("sgv");
+    }
+
+    [Theory]
+    [InlineData("true")]
+    [InlineData("5")]
+    [InlineData("\"not a date\"")]
+    public async Task PostEntries_AnEntryWhoseOnlyDataIsAnUnparsableDateString_IsNotStored(string json)
+    {
+        var batch = $$"""
+            [
+              {"date":1768563315863,"sgv":100,"type":"sgv"},
+              {"dateString":{{json}}}
+            ]
+            """;
+
+        var posted = await Client.PostAsync("/api/v1/entries", new StringContent(batch, System.Text.Encoding.UTF8, "application/json"));
+
+        posted.EnsureSuccessStatusCode();
+        JsonNode.Parse(await Client.GetStringAsync("/api/v1/entries"))!.AsArray().Should().ContainSingle();
     }
 
     [Fact]

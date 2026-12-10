@@ -400,21 +400,12 @@ public class CobCalculator(
     }
 
     /// <summary>
-    /// The device COB that holds at <paramref name="time"/> by <see cref="DeviceReadings.At"/>, read
-    /// from the newest APS snapshot in its window; a pump reports no COB. Null where the calculation holds.
+    /// The device COB that holds at <paramref name="time"/> by <see cref="DeviceReadings.At"/>; a pump
+    /// reports no COB. Null where the calculation holds.
     /// </summary>
     internal async Task<CobResult?> GetDeviceCobAsync(long time, bool live, CancellationToken ct = default)
     {
-        var (from, to) = DeviceReportedValues.Window(time, live);
-        var aps = (await apsSnapshotRepo.GetAsync(
-            from: from.ToUtcDateTime(),
-            to: to.ToUtcDateTime(),
-            device: null, source: null, limit: 1, offset: 0, descending: true, ct: ct))
-            .Select(s => new DeviceReading(
-                s.Timestamp.ToMills(), DeviceSource.Aps, s.Iob, s.Cob,
-                Name: s.AidAlgorithm == AidAlgorithm.Loop ? "Loop" : "OpenAPS", Device: s.Device));
-
-        if (new DeviceReadings(aps, []).At(time, live).Cob is not { } reading)
+        if ((await DeviceReadings.ReadAtAsync(apsSnapshotRepo, null, time, live, ct)).Cob is not { } reading)
             return null;
 
         return new CobResult
@@ -422,7 +413,7 @@ public class CobCalculator(
             Cob = reading.Cob!.Value,
             Source = reading.Name,
             Device = reading.Device,
-            Mills = reading.Mills,
+            Mills = reading.CobMills ?? reading.Mills,
             ReportedByDevice = true,
         };
     }

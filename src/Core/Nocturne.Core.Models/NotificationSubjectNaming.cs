@@ -44,6 +44,17 @@ public static class NotificationSubjectNaming
     /// <summary>The types whose metadata names the person.</summary>
     public static IReadOnlyList<string> PointingAtMetadata { get; } = TypesPointing(NoticeSubjectPointer.MetadataSubject);
 
+    /// <summary>
+    /// Refuses a type that names a person, for a path that files notices without holding that person's row
+    /// against their deletion.
+    /// </summary>
+    /// <exception cref="ArgumentException">The type is in <see cref="Pointers"/>.</exception>
+    public static void RequireTypeNamesNoOne(string type)
+    {
+        if (Pointers.ContainsKey(type))
+            throw new ArgumentException($"A notice of type '{type}' names a person, so this path cannot file it.", nameof(type));
+    }
+
     private static string[] TypesPointing(NoticeSubjectPointer pointer) =>
         [.. Pointers.Where(p => p.Value == pointer).Select(p => p.Key)];
 }

@@ -7,6 +7,7 @@ import {
   ChannelType,
   type AlertRuleChannelResponse,
   type AlertRuleResponse,
+  type AlertRuleSettingOptionsResponse,
 } from "@nocturne/api-client";
 import AlertRuleRow from "./AlertRuleRow.svelte";
 
@@ -30,9 +31,16 @@ function rule(channels: AlertRuleChannelResponse[]): AlertRuleResponse {
   } as AlertRuleResponse;
 }
 
-function show(channels: AlertRuleChannelResponse[]) {
+function show(
+  channels: AlertRuleChannelResponse[],
+  extra: {
+    conditionIssues?: AlertRuleResponse["conditionIssues"];
+    options?: AlertRuleSettingOptionsResponse;
+  } = {}
+) {
   return render(AlertRuleRow, {
-    rule: rule(channels),
+    rule: { ...rule(channels), conditionIssues: extra.conditionIssues },
+    options: extra.options,
     canManage: true,
     isToggling: false,
     isDeleting: false,
@@ -135,5 +143,41 @@ describe("AlertRuleRow hold", () => {
     await expect.element(page.getByRole("button", { name: "Low", exact: true })).toBeVisible();
     expect(page.getByTestId("rule-hold").elements()).toHaveLength(0);
     expect(page.getByText("Waiting", { exact: true }).elements()).toHaveLength(0);
+  });
+});
+
+describe("AlertRuleRow stored repeat issue", () => {
+  const issues = [
+    {
+      scope: "renotify",
+      path: "renotify",
+      reason: "out_of_range",
+      field: "interval_minutes",
+    },
+  ];
+  const channels = [channel("a", ChannelType.InApp, AlertChannelState.Active)];
+
+  it("names the limits the engine serves", async () => {
+    await page.viewport(1280, 900);
+    show(channels, {
+      conditionIssues: issues,
+      options: {
+        minRenotifyIntervalMinutes: 3,
+        maxRenotifyIntervalMinutes: 30,
+      },
+    });
+
+    await expect
+      .element(page.getByText(/must be a whole number from 3 to 30\./))
+      .toBeVisible();
+  });
+
+  it("names no limit before the engine serves them, and does not call the value malformed", async () => {
+    await page.viewport(1280, 900);
+    show(channels, { conditionIssues: issues });
+
+    await expect
+      .element(page.getByText(/The minutes between alerts are out of range\./))
+      .toBeVisible();
   });
 });

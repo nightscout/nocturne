@@ -463,7 +463,7 @@ public class CareLinkConnectorServiceTests
     }
 
     [Fact]
-    public async Task SyncDataAsync_SecondSyncOfTheSamePayload_StoresNoNewRow()
+    public async Task SyncDataAsync_SecondSyncOfTheSamePayload_StoresNoNewRowOfAnyType()
     {
         var store = new StoringConnectorPublisher();
         var handler = new CareLinkFakeHandler
@@ -507,7 +507,7 @@ public class CareLinkConnectorServiceTests
             .Success.Should().BeTrue();
 
         stored.Select(k => k.Type).Distinct().Should().Contain(
-            [nameof(SensorGlucose), nameof(Bolus), nameof(CarbIntake), nameof(TempBasal), nameof(SystemEvent)]);
+            [nameof(SensorGlucose), nameof(Bolus), nameof(CarbIntake), nameof(TempBasal), nameof(SystemEvent), nameof(DeviceStatus)]);
         // The service holds no record of what it published: the second sync offers the alarm again
         // and the store's key decides, so one event is held per alarm and per notification.
         store.Offered.Should().BeEquivalentTo(offered.ToDictionary(o => o.Key, o => o.Value * 2));

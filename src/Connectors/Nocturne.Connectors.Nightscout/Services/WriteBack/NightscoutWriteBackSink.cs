@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
@@ -148,13 +149,13 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
                 _circuitBreaker.RecordSuccess();
             return body;
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (IsFailedSend(ex, ct))
         {
             RecordFailure(ex, method);
         }
-        catch (TaskCanceledException ex) when (CallerCancellation.IsTimeout(ex, ct))
+        catch (HttpRequestException ex) when (ConnectorFaults.IsFinalRefusal(ex))
         {
-            RecordFailure(ex, method);
+            LogNotSent(ex, method);
         }
 
         return null;
@@ -303,6 +304,14 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     /// <param name="Refusal">The body a non-success response carried, or null when it was accepted.</param>
     private readonly record struct SendOutcome(string? Refusal);
 
+    /// <summary>
+    /// A send the upstream did not answer. An unusable configured address is a fault of the
+    /// configuration, not of the upstream, so it does not count against the circuit breaker.
+    /// </summary>
+    private static bool IsFailedSend(Exception ex, CancellationToken ct) =>
+        (ex is HttpRequestException or IOException && !ConnectorFaults.IsFinalRefusal(ex))
+        || CallerCancellation.IsTimeout(ex, ct);
+
     /// <returns>The outcome of a write the upstream answered, or null when the request failed.</returns>
     private async Task<SendOutcome?> TrySendAsync<TPayload>(
         NightscoutConnectorConfiguration config,
@@ -323,7 +332,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
             _circuitBreaker.RecordSuccess();
             return new SendOutcome(null);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (IsFailedSend(ex, ct))
         {
             RecordFailure(ex, method);
             return null;

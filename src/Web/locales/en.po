@@ -222,13 +222,11 @@ msgstr "Check now"
 #~ msgid "Error Loading Data"
 #~ msgstr "Error Loading Data"
 
-#: src/lib/stores/alarm-state.svelte.ts
-msgid "UrgentLow"
-msgstr "UrgentLow"
+#~ msgid "UrgentLow"
+#~ msgstr "UrgentLow"
 
-#: src/lib/stores/alarm-state.svelte.ts
-msgid "UrgentHigh"
-msgstr "UrgentHigh"
+#~ msgid "UrgentHigh"
+#~ msgstr "UrgentHigh"
 
 #: src/lib/components/alerts/alert-labels.svelte.ts
 #: src/lib/components/alerts/wizard/templates.svelte.ts
@@ -242,9 +240,6 @@ msgstr "UrgentHigh"
 #: src/lib/components/reports/sensor-integrity/format.svelte.ts
 #: src/lib/components/reports/sleep/single-night/OvernightLowsCard.svelte
 #: src/lib/components/schedule/ScheduleView.svelte
-#: src/lib/stores/alarm-state.svelte.ts
-#: src/lib/stores/alarm-state.svelte.ts
-#: src/lib/stores/alarm-state.svelte.ts
 #: src/lib/utils/glucose-reading-text.svelte.ts
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
@@ -266,8 +261,6 @@ msgstr "Low"
 #: src/lib/components/reports/TIRStackedChart.svelte
 #: src/lib/components/reports/sensor-integrity/format.svelte.ts
 #: src/lib/components/schedule/ScheduleView.svelte
-#: src/lib/stores/alarm-state.svelte.ts
-#: src/lib/stores/alarm-state.svelte.ts
 #: src/lib/utils/glucose-reading-text.svelte.ts
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/data-quality/compression-lows/+page.svelte
@@ -381,8 +374,9 @@ msgstr "Failed to create socket connection"
 msgid "Connection error"
 msgstr "Connection error"
 
-#~ msgid "Alarm"
-#~ msgstr "Alarm"
+#: src/lib/components/settings/alarm-preview/AlarmActiveView.svelte
+msgid "Alarm"
+msgstr "Alarm"
 
 #: src/routes/(legal)/+layout.svelte
 msgid "N"
@@ -551,11 +545,13 @@ msgstr "Verification code"
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/profile/ProfileSwitchDialog.svelte
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 #: src/lib/components/reports/loop-analysis/ExerciseAdjustmentChoice.svelte
 #: src/lib/components/schedule/GlucoseScheduleEditor.svelte
 #: src/lib/components/settings/ApiTokenCreateDialog.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
+#: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/lib/components/settings/GlucoseSourceDefaultsDialog.svelte
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
@@ -904,6 +900,7 @@ msgstr "Create"
 #: src/lib/components/meals/MealBolusDialog.svelte
 #: src/lib/components/patient/CarbAbsorptionRateCard.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 #: src/lib/components/reports/loop-analysis/ExerciseAdjustmentChoice.svelte
 #: src/lib/components/schedule/GlucoseScheduleEditor.svelte
 #: src/lib/components/settings/GlucoseSourceDefaultsDialog.svelte
@@ -1352,6 +1349,7 @@ msgstr "Severity"
 #: src/routes/(authenticated)/alerts/dnd/+page.svelte
 #: src/routes/(authenticated)/settings/account/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
+#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 #: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "<0/> Save"
@@ -1650,6 +1648,7 @@ msgid "<0/> Verify"
 msgstr "<0/> Verify"
 
 #: src/lib/components/auth/PasskeyRegistrationForm.svelte
+#: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
@@ -2405,7 +2404,6 @@ msgid "Connector health and data metrics"
 msgstr "Connector health and data metrics"
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "<0/> Syncing..."
 msgstr "<0/> Syncing..."
 
@@ -2520,16 +2518,12 @@ msgstr "From"
 msgid "To"
 msgstr "To"
 
-#. 0: Object.values(items).reduce((a, b) => (a || 0) + (b || 0), 0)
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "({0} items)"
-msgstr "({0} items)"
+#~ msgid "({0} items)"
+#~ msgstr "({0} items)"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "<0/> Sync initiated successfully <1/>"
-msgstr "<0/> Sync initiated successfully <1/>"
+#~ msgid "<0/> Sync initiated successfully <1/>"
+#~ msgstr "<0/> Sync initiated successfully <1/>"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 #: src/lib/components/connectors/ManualSyncDialog.svelte
 #: src/lib/utils/sync-messages.svelte.ts
 msgid "Sync failed"
@@ -2541,20 +2535,15 @@ msgstr "Sync failed"
 #~ msgid "Food Definitions"
 #~ msgstr "Food Definitions"
 
-#. 0: foodOnlySyncResult.itemsSynced.Food
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "({0} foods imported)"
-msgstr "({0} foods imported)"
+#~ msgid "({0} foods imported)"
+#~ msgstr "({0} foods imported)"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "<0/> Food sync completed <1/>"
-msgstr "<0/> Food sync completed <1/>"
+#~ msgid "<0/> Food sync completed <1/>"
+#~ msgstr "<0/> Food sync completed <1/>"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "Food sync failed"
-msgstr "Food sync failed"
+#~ msgid "Food sync failed"
+#~ msgstr "Food sync failed"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 #: src/routes/(authenticated)/settings/connectors/[connector]/RepullHistoryCard.svelte
 msgid "<0/> Downloading..."
 msgstr "<0/> Downloading..."
@@ -4398,7 +4387,6 @@ msgstr "<0/> Reset"
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/layout/SidebarNotifications.svelte
 #: src/lib/components/layout/SidebarNotifications.svelte
-#: src/lib/components/settings/BrowserCapabilities.svelte
 #: src/lib/components/ui/dropdown-menu/nested-in-popover.test.svelte
 #: src/lib/navigation/app-navigation.svelte.ts
 #: src/routes/(authenticated)/notifications/+page.svelte
@@ -5868,6 +5856,7 @@ msgstr "<0/> Try again"
 #: src/routes/(authenticated)/calendar/+page.svelte
 #: src/routes/(authenticated)/reports/+page.svelte
 #: src/routes/(authenticated)/settings/connectors/+page.svelte
+#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 #: src/routes/(authenticated)/settings/members/history/+page.svelte
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 #: src/routes/(authenticated)/wrapped/+page.svelte
@@ -6132,8 +6121,9 @@ msgstr "High ({0})"
 msgid "No schedule entries configured."
 msgstr "No schedule entries configured."
 
-#~ msgid "Stop"
-#~ msgstr "Stop"
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Stop"
+msgstr "Stop"
 
 #~ msgid "Play Preview"
 #~ msgstr "Play Preview"
@@ -6244,78 +6234,63 @@ msgstr "Revoke"
 #~ msgstr "Audio Playback"
 
 #: src/lib/components/alerts/ChannelsSection.svelte
-#: src/lib/components/settings/BrowserCapabilities.svelte
-#: src/lib/components/settings/BrowserCapabilities.svelte
-#: src/lib/components/settings/BrowserCapabilities.svelte
-#: src/lib/components/settings/BrowserCapabilities.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
 msgid "Unavailable"
 msgstr "Unavailable"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Playing test sound..."
-msgstr "Playing test sound..."
+#~ msgid "Playing test sound..."
+#~ msgstr "Playing test sound..."
 
 #~ msgid "Click to test audio"
 #~ msgstr "Click to test audio"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Web Audio API not supported"
-msgstr "Web Audio API not supported"
+#~ msgid "Web Audio API not supported"
+#~ msgstr "Web Audio API not supported"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Blocked"
-msgstr "Blocked"
+#~ msgid "Blocked"
+#~ msgstr "Blocked"
 
 #~ msgid "Needs Permission"
 #~ msgstr "Needs Permission"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Requesting permission..."
-msgstr "Requesting permission..."
+#~ msgid "Requesting permission..."
+#~ msgstr "Requesting permission..."
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Notification API not supported"
-msgstr "Notification API not supported"
+#~ msgid "Notification API not supported"
+#~ msgstr "Notification API not supported"
 
 #~ msgid "Click to send test"
 #~ msgstr "Click to send test"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Permission blocked in browser settings"
-msgstr "Permission blocked in browser settings"
+#~ msgid "Permission blocked in browser settings"
+#~ msgstr "Permission blocked in browser settings"
 
 #~ msgid "Click to enable notifications"
 #~ msgstr "Click to enable notifications"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Vibration"
-msgstr "Vibration"
+#~ msgid "Vibration"
+#~ msgstr "Vibration"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Vibrating..."
-msgstr "Vibrating..."
+#~ msgid "Vibrating..."
+#~ msgstr "Vibrating..."
 
 #~ msgid "Click to test vibration"
 #~ msgstr "Click to test vibration"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Only available on mobile devices"
-msgstr "Only available on mobile devices"
+#~ msgid "Only available on mobile devices"
+#~ msgstr "Only available on mobile devices"
 
 #~ msgid "Screen Wake Lock"
 #~ msgstr "Screen Wake Lock"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Active (releases in 5s)"
-msgstr "Active (releases in 5s)"
+#~ msgid "Active (releases in 5s)"
+#~ msgstr "Active (releases in 5s)"
 
 #~ msgid "Click to test (5 seconds)"
 #~ msgstr "Click to test (5 seconds)"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Wake Lock API not supported"
-msgstr "Wake Lock API not supported"
+#~ msgid "Wake Lock API not supported"
+#~ msgstr "Wake Lock API not supported"
 
 #~ msgid "App access revoked successfully."
 #~ msgstr "App access revoked successfully."
@@ -6420,8 +6395,10 @@ msgstr "You have unsaved changes"
 #~ msgid "Failed to load custom sounds"
 #~ msgstr "Failed to load custom sounds"
 
-#~ msgid "Delete \"{0}\"? This cannot be undone."
-#~ msgstr "Delete \"{0}\"? This cannot be undone."
+#. 0: sound.name
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Delete \"{0}\"? This cannot be undone."
+msgstr "Delete \"{0}\"? This cannot be undone."
 
 #~ msgid "Failed to delete sound"
 #~ msgstr "Failed to delete sound"
@@ -6448,14 +6425,17 @@ msgstr "You have unsaved changes"
 #~ msgstr "Optional: Give your sound a friendly name"
 
 #: src/lib/components/connectors/OuraImportCard.svelte
+#: src/lib/components/settings/CustomSoundUpload.svelte
 msgid "<0/> Uploading..."
 msgstr "<0/> Uploading..."
 
-#~ msgid "<0/> Upload"
-#~ msgstr "<0/> Upload"
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "<0/> Upload"
+msgstr "<0/> Upload"
 
-#~ msgid "<0/> Loading custom sounds..."
-#~ msgstr "<0/> Loading custom sounds..."
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "<0/> Loading custom sounds..."
+msgstr "<0/> Loading custom sounds..."
 
 #~ msgid "No custom sounds uploaded yet"
 #~ msgstr "No custom sounds uploaded yet"
@@ -9558,10 +9538,8 @@ msgstr "<0/> Loading {0} data..."
 msgid "No data for {0}"
 msgstr "No data for {0}"
 
-#. 0: profile.name
-#: src/lib/components/settings/alarm-preview/AlarmActiveView.svelte
-msgid "Alarm: {0}"
-msgstr "Alarm: {0}"
+#~ msgid "Alarm: {0}"
+#~ msgstr "Alarm: {0}"
 
 #~ msgid "StaleData"
 #~ msgstr "StaleData"
@@ -11499,11 +11477,13 @@ msgid "Report generated from {0} records between {1} and {2}"
 msgstr "Report generated from {0} records between {1} and {2}"
 
 #. 0: view.name
+#. 0: sound.name
 #. 0: def.name
 #. 0: preset.name
 #. 0: report.name
 #. 0: getRowLabel(rowToDelete)
 #: src/lib/components/people/PeopleViewsManager.svelte
+#: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/lib/components/trackers/TrackerDefinitionsTab.svelte
 #: src/lib/components/trackers/TrackerPresetsTab.svelte
 #: src/routes/(authenticated)/reports/custom/+page.svelte
@@ -13714,7 +13694,7 @@ msgstr "Recovery (min)"
 #~ msgid "Exclusion Range"
 #~ msgstr "Exclusion Range"
 
-#: src/routes/(authenticated)/reports/data-quality/compression-lows/+page.svelte
+#: src/lib/components/reports/SelectedRange.svelte
 msgid "Drag the handles on the chart to adjust"
 msgstr "Drag the handles on the chart to adjust"
 
@@ -14185,6 +14165,7 @@ msgstr "Failed to save DND settings"
 #: src/routes/(authenticated)/alerts/dnd/+page.svelte
 #: src/routes/(authenticated)/alerts/history/+page.svelte
 #: src/routes/(authenticated)/alerts/simulator/+page.svelte
+#: src/routes/(authenticated)/alerts/sounds/+page.svelte
 msgid "Back to alerts"
 msgstr "Back to alerts"
 
@@ -25676,11 +25657,15 @@ msgstr "Runs until another switch replaces it or it is ended."
 msgid "<0/> Record switch"
 msgstr "<0/> Record switch"
 
-#~ msgid "Choose one of these formats: {0}"
-#~ msgstr "Choose one of these formats: {0}"
+#. 0: FORMATS
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Choose one of these formats: {0}"
+msgstr "Choose one of these formats: {0}"
 
-#~ msgid "The file is larger than {0} MB"
-#~ msgstr "The file is larger than {0} MB"
+#. 0: MAX_CUSTOM_SOUND_SIZE_MB
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "The file is larger than {0} MB"
+msgstr "The file is larger than {0} MB"
 
 #~ msgid "This file could not be played. Check that it is a valid audio file."
 #~ msgstr "This file could not be played. Check that it is a valid audio file."
@@ -29251,13 +29236,11 @@ msgstr "Paste the whole thing below. You do not need to trim it."
 msgid "{0}Your refresh token is stored. Syncing uses it automatically."
 msgstr "{0}Your refresh token is stored. Syncing uses it automatically."
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "We could not start the sync. Try again."
-msgstr "We could not start the sync. Try again."
+#~ msgid "We could not start the sync. Try again."
+#~ msgstr "We could not start the sync. Try again."
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "We could not download the food data. Try again."
-msgstr "We could not download the food data. Try again."
+#~ msgid "We could not download the food data. Try again."
+#~ msgstr "We could not download the food data. Try again."
 
 #: src/lib/components/connectors/DeduplicationDialog.svelte
 msgid "Deduplication canceled"
@@ -29477,9 +29460,8 @@ msgstr "Legacy: rotate to per-device key"
 #~ msgid "Choose a label and select the scopes that this token can access."
 #~ msgstr "Choose a label and select the scopes that this token can access."
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "This is a test notification from Nocturne. Alarms will appear like this."
-msgstr "This is a test notification from Nocturne. Alarms will appear like this."
+#~ msgid "This is a test notification from Nocturne. Alarms will appear like this."
+#~ msgstr "This is a test notification from Nocturne. Alarms will appear like this."
 
 #: src/lib/components/settings/GlucoseSourceDefaultsDialog.svelte
 msgid "Configure glucose processing defaults per uploading client. Rules are evaluated from top to bottom. The first match wins."
@@ -33478,9 +33460,8 @@ msgstr "Quick selection"
 msgid "<0/> Custom date range"
 msgstr "<0/> Custom date range"
 
-#: src/lib/components/layout/SidebarNotifications.svelte
-msgid "Configure trackers"
-msgstr "Configure trackers"
+#~ msgid "Configure trackers"
+#~ msgstr "Configure trackers"
 
 #: src/lib/components/meals/MealBolusDialog.svelte
 msgid "Add bolus"
@@ -33900,49 +33881,38 @@ msgstr "Failed to sign out other sessions. Try again."
 #~ msgid "Save alarm"
 #~ msgstr "Save alarm"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Nocturne test"
-msgstr "Nocturne test"
+#~ msgid "Nocturne test"
+#~ msgstr "Nocturne test"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Audio playback"
-msgstr "Audio playback"
+#~ msgid "Audio playback"
+#~ msgstr "Audio playback"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Select to test audio"
-msgstr "Select to test audio"
+#~ msgid "Select to test audio"
+#~ msgstr "Select to test audio"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Needs permission"
-msgstr "Needs permission"
+#~ msgid "Needs permission"
+#~ msgstr "Needs permission"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Select to send test"
-msgstr "Select to send test"
+#~ msgid "Select to send test"
+#~ msgstr "Select to send test"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Select to enable notifications"
-msgstr "Select to enable notifications"
+#~ msgid "Select to enable notifications"
+#~ msgstr "Select to enable notifications"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Select to test vibration"
-msgstr "Select to test vibration"
+#~ msgid "Select to test vibration"
+#~ msgstr "Select to test vibration"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Screen wake lock"
-msgstr "Screen wake lock"
+#~ msgid "Screen wake lock"
+#~ msgstr "Screen wake lock"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Select to test (5 seconds)"
-msgstr "Select to test (5 seconds)"
+#~ msgid "Select to test (5 seconds)"
+#~ msgstr "Select to test (5 seconds)"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "<0/> Browser capabilities"
-msgstr "<0/> Browser capabilities"
+#~ msgid "<0/> Browser capabilities"
+#~ msgstr "<0/> Browser capabilities"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Select each capability to test it. These determine what alarm features are available in your browser."
-msgstr "Select each capability to test it. These determine what alarm features are available in your browser."
+#~ msgid "Select each capability to test it. These determine what alarm features are available in your browser."
+#~ msgstr "Select each capability to test it. These determine what alarm features are available in your browser."
 
 #: src/lib/components/settings/ClientDevices.svelte
 msgid "Failed to rename device. Try again."
@@ -33969,20 +33939,25 @@ msgstr "Failed to revoke access. Try again."
 msgid "From env"
 msgstr "From env"
 
-#~ msgid "Custom sounds"
-#~ msgstr "Custom sounds"
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Custom sounds"
+msgstr "Custom sounds"
 
-#~ msgid "<0/> Upload sound"
-#~ msgstr "<0/> Upload sound"
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "<0/> Upload sound"
+msgstr "<0/> Upload sound"
 
-#~ msgid "Upload custom sound"
-#~ msgstr "Upload custom sound"
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Upload custom sound"
+msgstr "Upload custom sound"
 
-#~ msgid "Audio file"
-#~ msgstr "Audio file"
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Audio file"
+msgstr "Audio file"
 
-#~ msgid "My custom alarm"
-#~ msgstr "My custom alarm"
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "My custom alarm"
+msgstr "My custom alarm"
 
 #~ msgid "Select \"Upload sound\" to add your own"
 #~ msgstr "Select \"Upload sound\" to add your own"
@@ -35785,13 +35760,11 @@ msgstr "Average glucose: Year overview"
 msgid "All data sources"
 msgstr "All data sources"
 
-#: src/lib/components/settings/alarm-preview/AlarmActiveView.svelte
-msgid "No data received"
-msgstr "No data received"
+#~ msgid "No data received"
+#~ msgstr "No data received"
 
-#: src/lib/components/settings/alarm-preview/AlarmActiveView.svelte
-msgid "Glucose alert"
-msgstr "Glucose alert"
+#~ msgid "Glucose alert"
+#~ msgstr "Glucose alert"
 
 #: src/lib/components/settings/alarm-preview/AlarmActiveView.svelte
 msgid "<0/> Emergency contacts"
@@ -42029,6 +42002,7 @@ msgid "No custom reports. <0/>"
 msgstr "No custom reports. <0/>"
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 #: src/routes/(authenticated)/reports/custom/+page.svelte
 msgid "Actions"
 msgstr "Actions"
@@ -43693,6 +43667,7 @@ msgid "Pick both periods."
 msgstr "Pick both periods."
 
 #: src/lib/components/reports/custom/workspace/undo.svelte.ts
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "Undo"
 msgstr "Undo"
 
@@ -44205,6 +44180,7 @@ msgid "Settings against the data"
 msgstr "Settings against the data"
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "Marked periods"
 msgstr "Marked periods"
 
@@ -52932,28 +52908,24 @@ msgstr "<0/> Not opened yet"
 msgid "<0/> Show compatible requests (perfect & minor differences)"
 msgstr "<0/> Show compatible requests (perfect & minor differences)"
 
-#: src/lib/components/alerts/RepeatSection.svelte
-msgid "An alert can have 9 steps at most."
-msgstr "An alert can have 9 steps at most."
+#~ msgid "An alert can have 9 steps at most."
+#~ msgstr "An alert can have 9 steps at most."
 
-#: src/lib/components/alerts/RepeatSection.svelte
-msgid "The last step uses level 9, the highest level."
-msgstr "The last step uses level 9, the highest level."
+#~ msgid "The last step uses level 9, the highest level."
+#~ msgstr "The last step uses level 9, the highest level."
 
-#: src/lib/components/alerts/RepeatSection.svelte
-msgid "Use a whole number from 1 to 1440."
-msgstr "Use a whole number from 1 to 1440."
+#~ msgid "Use a whole number from 1 to 1440."
+#~ msgstr "Use a whole number from 1 to 1440."
 
-#: src/lib/components/alerts/RepeatSection.svelte
-msgid "Use a whole number, 1 or more."
-msgstr "Use a whole number, 1 or more."
+#~ msgid "Use a whole number, 1 or more."
+#~ msgstr "Use a whole number, 1 or more."
 
-#. 0: floor - 1
+#. 0: (floor ?? 1) - 1
 #: src/lib/components/alerts/RepeatSection.svelte
 msgid "Use a whole number more than {0}."
 msgstr "Use a whole number more than {0}."
 
-#. 0: levelFloor(i) - 1
+#. 0: floor - 1
 #: src/lib/components/alerts/RepeatSection.svelte
 msgid "Use a level higher than level {0}."
 msgstr "Use a level higher than level {0}."
@@ -52971,9 +52943,8 @@ msgstr "Level {0}"
 msgid "Send the alert again until someone acknowledges it"
 msgstr "Send the alert again until someone acknowledges it"
 
-#: src/lib/components/alerts/RepeatSection.svelte
-msgid "A whole number from 1 to 1440. A snooze stops the alert from repeating until the snooze ends."
-msgstr "A whole number from 1 to 1440. A snooze stops the alert from repeating until the snooze ends."
+#~ msgid "A whole number from 1 to 1440. A snooze stops the alert from repeating until the snooze ends."
+#~ msgstr "A whole number from 1 to 1440. A snooze stops the alert from repeating until the snooze ends."
 
 #: src/lib/components/alerts/RepeatSection.svelte
 msgid "Minutes between alerts"
@@ -53009,6 +52980,7 @@ msgid "<0/> Add a step"
 msgstr "<0/> Add a step"
 
 #: src/lib/components/alerts/RepeatSection.svelte
+#: src/lib/components/alerts/renotifyText.svelte.ts
 msgid "The first alert goes to no channel. Set one channel to level 0."
 msgstr "The first alert goes to no channel. Set one channel to level 0."
 
@@ -53028,29 +53000,27 @@ msgstr "A channel gets the alert at its level or a higher level. The first alert
 msgid "The repeat settings of this rule are malformed, so they cannot be saved."
 msgstr "The repeat settings of this rule are malformed, so they cannot be saved."
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "The minutes between alerts must be a whole number from 1 to 1440."
-msgstr "The minutes between alerts must be a whole number from 1 to 1440."
+#~ msgid "The minutes between alerts must be a whole number from 1 to 1440."
+#~ msgstr "The minutes between alerts must be a whole number from 1 to 1440."
+
+#~ msgid "Each repeat step needs a whole number of repeats, 1 or more."
+#~ msgstr "Each repeat step needs a whole number of repeats, 1 or more."
+
+#~ msgid "Each repeat step needs a level from 1 to 9."
+#~ msgstr "Each repeat step needs a level from 1 to 9."
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "Each repeat step needs a whole number of repeats, 1 or more."
-msgstr "Each repeat step needs a whole number of repeats, 1 or more."
-
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "Each repeat step needs a level from 1 to 9."
-msgstr "Each repeat step needs a level from 1 to 9."
-
-#: src/lib/components/alerts/conditionIssues.svelte.ts
+#: src/lib/components/alerts/renotifyText.svelte.ts
 msgid "Each repeat step must start after more repeats than the step before it."
 msgstr "Each repeat step must start after more repeats than the step before it."
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
+#: src/lib/components/alerts/renotifyText.svelte.ts
 msgid "Each repeat step must use a higher level than the step before it."
 msgstr "Each repeat step must use a higher level than the step before it."
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "An alert can have 9 repeat steps at most."
-msgstr "An alert can have 9 repeat steps at most."
+#~ msgid "An alert can have 9 repeat steps at most."
+#~ msgstr "An alert can have 9 repeat steps at most."
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "The repeat settings of this rule have a setting that Nocturne does not know, so they cannot be saved."
@@ -54478,6 +54448,7 @@ msgstr "The goal in force ({0}) moves to Past goals. Its record stays."
 msgid "{0}h {1}m"
 msgstr "{0}h {1}m"
 
+#: src/lib/components/reports/ExcludedTimeNotice.svelte
 #: src/lib/utils/duration.svelte.ts
 msgid "< 1m"
 msgstr "< 1m"
@@ -58786,9 +58757,8 @@ msgstr "Sensor error, {0}"
 msgid "Error loading erroneous readings"
 msgstr "Error loading erroneous readings"
 
-#: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
-msgid "Readings that the sensor marked as not reliable. Nocturne keeps these readings. It does not use them for time in range, averages, GMI, or alerts."
-msgstr "Readings that the sensor marked as not reliable. Nocturne keeps these readings. It does not use them for time in range, averages, GMI, or alerts."
+#~ msgid "Readings that the sensor marked as not reliable. Nocturne keeps these readings. It does not use them for time in range, averages, GMI, or alerts."
+#~ msgstr "Readings that the sensor marked as not reliable. Nocturne keeps these readings. It does not use them for time in range, averages, GMI, or alerts."
 
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "Uncertain readings"
@@ -59107,10 +59077,8 @@ msgstr "Actogram with one row for each of {0} days. Each row covers 48 hours, so
 msgid "{0}: {1} marks and {2} glucose readings."
 msgstr "{0}: {1} marks and {2} glucose readings."
 
-#. 0: dateLabel; 1: figures.veryHighPercent.toFixed(1); 2: figures.highPercent.toFixed(1); 3: figures.inRangePercent.toFixed(1); 4: figures.lowPercent.toFixed(1); 5: figures.veryLowPercent.toFixed(1); 6: formatGlucoseValue(figures.averageGlucose, units); 7: unitLabel
-#: src/lib/components/calendar/CalendarDayCell.svelte
-msgid "{0}: very high {1}%, high {2}%, in range {3}%, low {4}%, very low {5}% of readings. Average glucose {6} {7}."
-msgstr "{0}: very high {1}%, high {2}%, in range {3}%, low {4}%, very low {5}% of readings. Average glucose {6} {7}."
+#~ msgid "{0}: very high {1}%, high {2}%, in range {3}%, low {4}%, very low {5}% of readings. Average glucose {6} {7}."
+#~ msgstr "{0}: very high {1}%, high {2}%, in range {3}%, low {4}%, very low {5}% of readings. Average glucose {6} {7}."
 
 #. 0: date
 #. 0: date
@@ -59205,10 +59173,8 @@ msgid_plural "# shaded sensor error episodes"
 msgstr[0] "# shaded sensor error episode"
 msgstr[1] "# shaded sensor error episodes"
 
-#. 0: plural(spans.length, ["# shaded sensor error episode", "# shaded sensor error episodes"])
-#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
-msgid "Glucose chart for the day with {0}."
-msgstr "Glucose chart for the day with {0}."
+#~ msgid "Glucose chart for the day with {0}."
+#~ msgstr "Glucose chart for the day with {0}."
 
 #. 0: bgLabel(); 1: shares
 #: src/lib/components/reports/hourly-patterns/HourBandStrip.svelte
@@ -59258,7 +59224,7 @@ msgid_plural "# overrides with an exercise word in the name are cleared and do n
 msgstr[0] "# override with an exercise word in the name is cleared and does not count."
 msgstr[1] "# overrides with an exercise word in the name are cleared and do not count."
 
-#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+#: src/lib/components/connectors/SyncRunningNote.svelte
 msgid "Another sync is running. Wait for it to end."
 msgstr "Another sync is running. Wait for it to end."
 
@@ -59281,3 +59247,360 @@ msgstr "Sync progress"
 #: src/lib/components/connectors/ManualSyncDialog.svelte
 msgid "Waiting..."
 msgstr "Waiting..."
+
+#: src/lib/test-stubs/ReportChartBrush.test-stub.svelte
+msgid "Stub: brush 2 to 3"
+msgstr "Stub: brush 2 to 3"
+
+#: src/lib/test-stubs/ReportChartBrush.test-stub.svelte
+msgid "Stub: brush 2 to end"
+msgstr "Stub: brush 2 to end"
+
+#. 0: Math.floor(percent)
+#: src/lib/components/calendar/CalendarDayCell.svelte
+msgid "Not much data: the readings cover {0}% of the day, so the figures for this day are less certain."
+msgstr "Not much data: the readings cover {0}% of the day, so the figures for this day are less certain."
+
+#. 0: dateLabel; 1: figures.veryHighPercent.toFixed(1); 2: figures.highPercent.toFixed(1); 3: figures.inRangePercent.toFixed(1); 4: figures.lowPercent.toFixed(1); 5: figures.veryLowPercent.toFixed(1); 6: formatGlucoseValue(figures.averageGlucose, units); 7: unitLabel; 8: figures.lowCoverage ? ` ${lowCoverageText(figures.coveragePercent)}` \\: ""
+#: src/lib/components/calendar/CalendarDayCell.svelte
+msgid "{0}: very high {1}%, high {2}%, in range {3}%, low {4}%, very low {5}% of readings. Average glucose {6} {7}.{8}"
+msgstr "{0}: very high {1}%, high {2}%, in range {3}%, low {4}%, very low {5}% of readings. Average glucose {6} {7}.{8}"
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "Enter a start date and an end date."
+msgstr "Enter a start date and an end date."
+
+#: src/lib/components/connectors/ConnectorSetup.svelte
+msgid "Sign in again to connect Nightscout."
+msgstr "Sign in again to connect Nightscout."
+
+#: src/lib/components/connectors/ManualSyncDialog.svelte
+msgid "# item synced"
+msgid_plural "# items synced"
+msgstr[0] "# item synced"
+msgstr[1] "# items synced"
+
+#: src/lib/components/reports/ExcludedTimeNotice.svelte
+msgid "One part of the period has readings that a person or the sensor marked as not accurate."
+msgid_plural "# parts of the period have readings that a person or the sensor marked as not accurate."
+msgstr[0] "One part of the period has readings that a person or the sensor marked as not accurate."
+msgstr[1] "# parts of the period have readings that a person or the sensor marked as not accurate."
+
+#. 0: plural(excluded.periods ?? 0, [ "One part of the period has readings that a person or the sensor marked as not accurate.", "# parts of the period have readings that a person or the sensor marked as not accurate.", ])
+#: src/lib/components/reports/ExcludedTimeNotice.svelte
+msgid "{0} The figures in this report do not use these readings. Nocturne keeps them. <0>See data quality</0>"
+msgstr "{0} The figures in this report do not use these readings. Nocturne keeps them. <0>See data quality</0>"
+
+#. 0: duration
+#: src/lib/components/reports/ExcludedTimeNotice.svelte
+msgid "Statistics do not use {0} of this report period"
+msgstr "Statistics do not use {0} of this report period"
+
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+msgid "Not used in statistics"
+msgstr "Not used in statistics"
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "To mark a period, you must have the glucose.readwrite permission."
+msgstr "To mark a period, you must have the glucose.readwrite permission."
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "The mark is removed."
+msgstr "The mark is removed."
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "Mark a period"
+msgstr "Mark a period"
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "# marked period is shaded."
+msgid_plural "# marked periods are shaded."
+msgstr[0] "# marked period is shaded."
+msgstr[1] "# marked periods are shaded."
+
+#. 0: plural(sensorBands, ["# shaded sensor error episode", "# shaded sensor error episodes"]); 1: markBands > 0 ? ` ${plural(markBands, ["# marked period is shaded.", "# marked periods are shaded."])}` \\: ""
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "Glucose chart for the day with {0}.{1}"
+msgstr "Glucose chart for the day with {0}.{1}"
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "<0/> Marked as not accurate"
+msgstr "<0/> Marked as not accurate"
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "Marked period"
+msgstr "Marked period"
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "Period to mark"
+msgstr "Period to mark"
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "Mark as not accurate"
+msgstr "Mark as not accurate"
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "The period must not end after the current time. Move the end handle to the left."
+msgstr "The period must not end after the current time. Move the end handle to the left."
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "Statistics, including the time in range on the dashboard, do not use the readings in a marked period. Nocturne keeps the readings. Alerts and the glucose chart still use them."
+msgstr "Statistics, including the time in range on the dashboard, do not use the readings in a marked period. Nocturne keeps the readings. Alerts and the glucose chart still use them."
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "Marked as not accurate"
+msgstr "Marked as not accurate"
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "Change the marked period"
+msgstr "Change the marked period"
+
+#: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
+msgid "Remove the mark"
+msgstr "Remove the mark"
+
+#: src/lib/components/reports/erroneous-readings/days.svelte.ts
+msgid "# marked period"
+msgid_plural "# marked periods"
+msgstr[0] "# marked period"
+msgstr[1] "# marked periods"
+
+#: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
+msgid "Readings that the sensor marked as not reliable. Nocturne keeps these readings. It does not use them for time in range, averages, GMI, or alerts. This page also shows the periods that a person marked as not accurate. Statistics do not use the readings in a marked period, but alerts still use them."
+msgstr "Readings that the sensor marked as not reliable. Nocturne keeps these readings. It does not use them for time in range, averages, GMI, or alerts. This page also shows the periods that a person marked as not accurate. Statistics do not use the readings in a marked period, but alerts still use them."
+
+#: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
+msgid "Day to mark"
+msgstr "Day to mark"
+
+#: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
+msgid "If the sensor readings were not accurate in a period, mark the period. Statistics then do not use its readings. Select a day that is not in the list, or use Mark a period on a day below."
+msgstr "If the sensor readings were not accurate in a period, mark the period. Statistics then do not use its readings. Select a day that is not in the list, or use Mark a period on a day below."
+
+#: src/routes/(authenticated)/alerts/+page.svelte
+#: src/routes/(authenticated)/alerts/sounds/+page.svelte
+msgid "<0/> Sounds"
+msgstr "<0/> Sounds"
+
+#: src/lib/components/layout/SidebarNotifications.svelte
+msgid "View notifications"
+msgstr "View notifications"
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Nocturne could not load the sounds."
+msgstr "Nocturne could not load the sounds."
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Nocturne cannot play this file. Make sure it is a valid audio file."
+msgstr "Nocturne cannot play this file. Make sure it is a valid audio file."
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "The file took too long to load."
+msgstr "The file took too long to load."
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Nocturne could not save the sound. Delete a sound and try again."
+msgstr "Nocturne could not save the sound. Delete a sound and try again."
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Nocturne could not add the sound. Try again."
+msgstr "Nocturne could not add the sound. Try again."
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Nocturne could not delete the sound. Try again."
+msgstr "Nocturne could not delete the sound. Try again."
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Nocturne could not play the sound."
+msgstr "Nocturne could not play the sound."
+
+#. 0: FORMATS; 1: MAX_CUSTOM_SOUND_SIZE_MB
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Formats: {0}. Size limit: {1} MB."
+msgstr "Formats: {0}. Size limit: {1} MB."
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Sounds stay in this browser. Your other devices do not get them."
+msgstr "Sounds stay in this browser. Your other devices do not get them."
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Choose an audio file to add to your sounds."
+msgstr "Choose an audio file to add to your sounds."
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Optional. Name the sound so you can find it."
+msgstr "Optional. Name the sound so you can find it."
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "No custom sounds yet"
+msgstr "No custom sounds yet"
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Use the Upload sound button to add one."
+msgstr "Use the Upload sound button to add one."
+
+#. 0: sound.name
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Play {0}"
+msgstr "Play {0}"
+
+#: src/routes/(authenticated)/alerts/sounds/+page.svelte
+msgid "Sounds · Alerts · Nocturne"
+msgstr "Sounds · Alerts · Nocturne"
+
+#: src/routes/(authenticated)/alerts/sounds/+page.svelte
+msgid "Add, play, and delete sounds here. Alert rules cannot use them at this time."
+msgstr "Add, play, and delete sounds here. Alert rules cannot use them at this time."
+
+#: src/lib/stores/alarm-state.svelte.ts
+msgid "The alarm profile read timed out"
+msgstr "The alarm profile read timed out"
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "The start date must be before the end date."
+msgstr "The start date must be before the end date."
+
+#: src/routes/(authenticated)/settings/admin/connector-cursors/+page.svelte
+msgid "The reset did not run. Try again."
+msgstr "The reset did not run. Try again."
+
+#: src/routes/(authenticated)/settings/admin/connector-cursors/+page.svelte
+msgid "The tenant no longer exists."
+msgstr "The tenant no longer exists."
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "# step"
+msgid_plural "# steps"
+msgstr[0] "# step"
+msgstr[1] "# steps"
+
+#. 0: plural(maxSteps, ["# step", "# steps"])
+#. 0: plural(max, ["# repeat step", "# repeat steps"])
+#: src/lib/components/alerts/RepeatSection.svelte
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "An alert can have {0} at most."
+msgstr "An alert can have {0} at most."
+
+#. 0: maxLevel
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "The last step uses level {0}, the highest level."
+msgstr "The last step uses level {0}, the highest level."
+
+#. 0: minInterval; 1: maxInterval
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Use a whole number from {0} to {1}."
+msgstr "Use a whole number from {0} to {1}."
+
+#: src/lib/components/alerts/RepeatSection.svelte
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Use a whole number."
+msgstr "Use a whole number."
+
+#. 0: floor
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Use a whole number, {0} or more."
+msgstr "Use a whole number, {0} or more."
+
+#. 0: minInterval; 1: maxInterval
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "A whole number from {0} to {1}."
+msgstr "A whole number from {0} to {1}."
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "A whole number of minutes."
+msgstr "A whole number of minutes."
+
+#. 0: intervalBounded ? `A whole number from ${minInterval} to ${maxInterval}.` \\: "A whole number of minutes."
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "{0} A snooze stops the alert from repeating until the snooze ends."
+msgstr "{0} A snooze stops the alert from repeating until the snooze ends."
+
+#. 0: min; 1: max
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "The minutes between alerts must be a whole number from {0} to {1}."
+msgstr "The minutes between alerts must be a whole number from {0} to {1}."
+
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "The minutes between alerts are out of range."
+msgstr "The minutes between alerts are out of range."
+
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "The minutes between alerts must be a whole number."
+msgstr "The minutes between alerts must be a whole number."
+
+#. 0: min
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "Each repeat step needs a whole number of repeats, {0} or more."
+msgstr "Each repeat step needs a whole number of repeats, {0} or more."
+
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "A repeat step has a number of repeats that is out of range."
+msgstr "A repeat step has a number of repeats that is out of range."
+
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "Each repeat step needs a whole number of repeats."
+msgstr "Each repeat step needs a whole number of repeats."
+
+#. 0: min; 1: max
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "Each repeat step needs a level from {0} to {1}."
+msgstr "Each repeat step needs a level from {0} to {1}."
+
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "A repeat step has a level that is out of range."
+msgstr "A repeat step has a level that is out of range."
+
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "Each repeat step needs a whole number for its level."
+msgstr "Each repeat step needs a whole number for its level."
+
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "An alert has too many repeat steps."
+msgstr "An alert has too many repeat steps."
+
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "# repeat step"
+msgid_plural "# repeat steps"
+msgstr[0] "# repeat step"
+msgstr[1] "# repeat steps"
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/+page.svelte
+msgid "Only members who can manage this site's settings can change meal matching."
+msgstr "Only members who can manage this site's settings can change meal matching."
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
+msgid "We could not read the match settings. Try again."
+msgstr "We could not read the match settings. Try again."
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
+msgid "We could not save the match settings. Try again."
+msgstr "We could not save the match settings. Try again."
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
+msgid "Match settings saved"
+msgstr "Match settings saved"
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
+msgid "<0/> Meal matching"
+msgstr "<0/> Meal matching"
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
+msgid "Choose if Nocturne tells you when a MyFitnessPal meal possibly matches a treatment"
+msgstr "Choose if Nocturne tells you when a MyFitnessPal meal possibly matches a treatment"
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
+msgid "Tell me about a possible match"
+msgstr "Tell me about a possible match"
+
+#. 0: minMinutes; 1: maxMinutes
+#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
+msgid "Enter a whole number from {0} to {1}."
+msgstr "Enter a whole number from {0} to {1}."
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
+msgid "Match window in minutes"
+msgstr "Match window in minutes"
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
+msgid "A meal and a treatment can match when they are this many minutes apart or less. <0/>"
+msgstr "A meal and a treatment can match when they are this many minutes apart or less. <0/>"

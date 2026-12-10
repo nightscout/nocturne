@@ -199,6 +199,7 @@ public class CompressionLowNightWindowResolverTests
         var detail = new CompressionLowService(
             repository.Object,
             Mock.Of<IStateSpanService>(),
+            Mock.Of<IDataExclusionService>(),
             _entries.Object,
             treatments.Object,
             Mock.Of<IInAppNotificationService>(),

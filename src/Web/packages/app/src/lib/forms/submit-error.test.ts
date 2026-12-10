@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { transformWithEsbuild } from "vite";
 import { error } from "@sveltejs/kit";
-import config from "../../../../../remote-codegen.config";
+import config from "@nocturne/web-test-sources/remote-codegen-config";
 import { parseCode, parseErrorBody } from "#lib/api/error-body.js";
 import {
   describeRemoteError,

@@ -16,6 +16,21 @@ public class PunchCardDay
 
     /// <summary>Count of the day's CGM readings.</summary>
     public int TotalReadings { get; set; }
+
+    /// <summary>
+    /// The percent of the day, up to now for today, that the readings statistics keep cover: the time each reading
+    /// stands for at its sensor's cadence, so a one-minute and a fifteen-minute sensor both reach 100. A gap, an invalid
+    /// reading and a reading in a <see cref="StateSpanCategory.DataExclusion"/> span cover nothing. Today does not count
+    /// up to an hour after its last reading, which an uploader may not have sent yet. Null when no time is left to
+    /// measure, as for a day that has not started.
+    /// </summary>
+    public double? CoveragePercent { get; set; }
+
+    /// <summary>
+    /// The day has readings, but they cover less than <see cref="DataSufficiencyAssessment.MinimumCompleteness"/> percent
+    /// of it (<see cref="CoveragePercent"/>), so its figures rest on too little data.
+    /// </summary>
+    public bool IsLowCoverage { get; set; }
     public int InRangeCount { get; set; }
     public int VeryLowCount { get; set; }
     public int LowCount { get; set; }

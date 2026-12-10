@@ -180,3 +180,53 @@ describe("CalendarDayCell day buttons", () => {
     expect(page.getByRole("button", { name: /^Open the report for / }).elements()).toHaveLength(2);
   });
 });
+
+describe("CalendarDayCell coverage", () => {
+  it.each(["tir", "profile"] as const)(
+    "washes out a %s day the server marks low coverage, and says why",
+    (viewMode) => {
+      const { container } = renderCell(
+        { ...dayWithData(72), isLowCoverage: true, coveragePercent: 33.3 },
+        false,
+        viewMode
+      );
+
+      expect(container.querySelector("[data-low-coverage]")).not.toBeNull();
+      expect(
+        container.querySelector("[data-testid='chart-summary']")?.textContent
+      ).toContain("the readings cover 33% of the day");
+    }
+  );
+
+  it("does not wash out a day with enough data", () => {
+    const { container } = renderCell(
+      { ...dayWithData(72), isLowCoverage: false, coveragePercent: 95 },
+      false
+    );
+
+    expect(container.querySelector("[data-low-coverage]")).toBeNull();
+    expect(
+      container.querySelector("[data-testid='chart-summary']")?.textContent
+    ).not.toContain("readings cover");
+  });
+});
+
+describe("CalendarDayCell coverage figures", () => {
+  it("does not round a low day up to the 70% it falls short of", () => {
+    const { container } = renderCell({ ...dayWithData(72), isLowCoverage: true, coveragePercent: 69.6 }, false);
+
+    expect(container.querySelector("[data-testid='chart-summary']")?.textContent).toContain(
+      "the readings cover 69% of the day"
+    );
+  });
+
+  it("keeps the in-range figure out of the wash-out", () => {
+    const { container } = renderCell({ ...dayWithData(72), isLowCoverage: true, coveragePercent: 33.3 }, true);
+
+    const washed = container.querySelector("[data-low-coverage]");
+    const label = container.querySelector("[data-testid='tir-percent']");
+    expect(washed).not.toBeNull();
+    expect(label).not.toBeNull();
+    expect(washed!.contains(label)).toBe(false);
+  });
+});

@@ -14,7 +14,7 @@ public class StatisticsServiceClockTests
         new() { Mgdl = mgdl, Timestamp = at.UtcDateTime };
 
     private static GlucoseAnalytics Analyse(StatisticsService service, params SensorGlucose[] entries) =>
-        service.AnalyzeGlucoseData(entries, [], [], windowDays: 14);
+        service.AnalyzeGlucoseData(entries, [], [], windowDays: 14, TargetGroups.Default);
 
     [Fact]
     public void TimeOfAnalysis_is_the_injected_clock_when_there_are_readings()

@@ -63,7 +63,7 @@ public class EntryServiceUploadTests
             [
                 new Entry { Id = "a", Sgv = 120, Mills = 1000, Device = "Dexcom G7", Type = "sgv" },
                 new Entry { Id = "b", Mbg = 100, Mills = 2000, Type = "mbg" },
-                new Entry { Id = "c", Sgv = 130, Mills = 3000, Type = null! },
+                new Entry { Id = "c", Sgv = 130, Mills = 3000 },
             ],
             uploader: null);
 

@@ -1,5 +1,7 @@
 packages:
   - "packages/*"
+  # The catalogues and loaders wuchale writes; the app reaches them as @nocturne/translations.
+  - "locales"
   # The watercolour library, ryceg/water-ui vendored as a git subtree.
   - "vendor/water-ui/packages/water-ui"
 

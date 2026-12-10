@@ -35,6 +35,8 @@ export interface ChartLabels {
 	fingerstickBg: string;
 	/** A reading the sensor marked invalid, which no statistic counts. */
 	sensorError: string;
+	/** A period statistics leave out, which the chart shades. */
+	excludedFromStatistics: string;
 	inRange: string;
 	veryHigh: string;
 	high: string;

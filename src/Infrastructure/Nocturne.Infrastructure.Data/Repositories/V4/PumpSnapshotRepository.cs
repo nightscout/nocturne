@@ -54,7 +54,7 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
         return await ctx.PumpSnapshots.AsNoTracking()
             .Where(e => e.Timestamp >= from && e.Timestamp <= to)
             .OrderBy(e => e.Timestamp)
-            .Select(e => new PumpIobPoint(e.Timestamp, e.Iob, e.BolusIob))
+            .Select(e => new PumpIobPoint(e.Timestamp, e.Iob, e.BolusIob, e.Device, e.CorrelationId))
             .ToListAsync(ct);
     }
 

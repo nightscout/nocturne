@@ -1,10 +1,13 @@
+using System.Data.Common;
 using System.Text.Json;
 using Fido2NetLib;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Primitives;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
@@ -1223,7 +1226,9 @@ public class PasskeyController : ControllerBase
     /// stored leaves an account with no tenant, so the response still signs it in and names the
     /// refusal: the page then redeems the link again for the signed-in account through
     /// <c>TenantCreationInviteController.Redeem</c>. Passkey sign-in needs a tenant, so this
-    /// session is that account's way in.
+    /// session is that account's way in. After a refused tenant only, a sign-in that fails removes
+    /// the account (<see cref="AbandonCreationLinkEnrolmentAsync"/>); a created tenant's failure
+    /// keeps it, since its membership lets it sign in.
     /// <para>
     /// The challenge must have been minted by <see cref="TenantInviteOptions"/>
     /// (<see cref="PasskeyRegistrationFlow.CreationLink"/>), which checked the username, and the
@@ -1306,22 +1311,44 @@ public class PasskeyController : ControllerBase
         SignInAdmission admission = created.Value is { } tenant
             ? new SignInAdmission.Member(tenant.TenantId)
             : new SignInAdmission.Account();
-        var outcome = await _signIn.CompleteAsync(new SignInAttempt(
-            credResult.SubjectId,
-            SignInMethod.Passkey,
-            admission,
-            new SecondFactorProof.Primary(Request.Cookies[SessionCookieExtensions.TrustedDeviceCookieName]),
-            new SessionContext(
-                DeviceDescription: "Invite Passkey",
-                IpAddress: HttpContext.GetClientAddress(),
-                UserAgent: Request.Headers.UserAgent.ToString()),
-            Enrolment: SignInEnrolment.TenantInvite));
+        var cookiesBefore = Response.Headers.SetCookie;
+        SignInOutcome outcome;
+        List<string> recoveryCodes;
+        try
+        {
+            outcome = await _signIn.CompleteAsync(new SignInAttempt(
+                credResult.SubjectId,
+                SignInMethod.Passkey,
+                admission,
+                new SecondFactorProof.Primary(Request.Cookies[SessionCookieExtensions.TrustedDeviceCookieName]),
+                new SessionContext(
+                    DeviceDescription: "Invite Passkey",
+                    IpAddress: HttpContext.GetClientAddress(),
+                    UserAgent: Request.Headers.UserAgent.ToString()),
+                Enrolment: SignInEnrolment.TenantInvite));
 
-        List<string> recoveryCodes = outcome is SignInOutcome.Refused
-            ? []
-            : await _recoveryCodeService.GenerateCodesAsync(credResult.SubjectId);
+            recoveryCodes = outcome is SignInOutcome.Refused
+                ? []
+                : await _recoveryCodeService.GenerateCodesAsync(credResult.SubjectId);
 
-        await HttpContext.ApplySignInAsync(outcome, _oidcOptions);
+            await HttpContext.ApplySignInAsync(outcome, _oidcOptions);
+        }
+        catch (DbUpdateException ex) when (created.Value is null)
+        {
+            return await AbandonCreationLinkEnrolmentAsync(ex, credResult, username, cookiesBefore);
+        }
+        catch (DbException ex) when (created.Value is null)
+        {
+            return await AbandonCreationLinkEnrolmentAsync(ex, credResult, username, cookiesBefore);
+        }
+        catch (RetryLimitExceededException ex) when (created.Value is null)
+        {
+            return await AbandonCreationLinkEnrolmentAsync(ex, credResult, username, cookiesBefore);
+        }
+        catch (InvalidOperationException ex) when (created.Value is null)
+        {
+            return await AbandonCreationLinkEnrolmentAsync(ex, credResult, username, cookiesBefore);
+        }
 
         // The account exists and is signed in either way, so a refused tenant is reported beside
         // the session rather than in place of it: the page shows the recovery codes, then lets the
@@ -1349,6 +1376,36 @@ public class PasskeyController : ControllerBase
                 Problem(detail: "Passkey registration failed", statusCode: 400, title: "Registration Failed"),
             _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null),
         };
+    }
+
+    /// <summary>
+    /// Removes the account a creation link enrolled when its tenant was refused and its sign-in then
+    /// failed. Such an account is a member nowhere and was never handed its session, so it could
+    /// never sign in. The link's use was already given back, so the person can start again with the
+    /// same link and username.
+    /// </summary>
+    private async Task<IActionResult> AbandonCreationLinkEnrolmentAsync(
+        Exception failure, PasskeyCredentialResult credResult, string username, StringValues cookiesBefore)
+    {
+        _logger.LogError(
+            failure, "Tenant invite: the sign-in failed after the tenant was refused, so the new account is removed");
+        Response.Headers.SetCookie = cookiesBefore;
+        if (await _subjects.DeleteAbandonedEnrolmentAsync(
+                credResult.SubjectId, new EnrolmentMatch.Invite(username), credResult.CredentialId, CancellationToken.None))
+        {
+            await _auditService.LogAsync(AuthAuditEventType.SubjectDeleted, credResult.SubjectId, success: true,
+                detailsJson: JsonSerializer.Serialize(new { reason = "creation_link_rollback" }));
+        }
+        else
+        {
+            _logger.LogWarning(
+                "Tenant invite: subject {SubjectId} was no longer an enrolment, so it was kept", credResult.SubjectId);
+        }
+
+        return Problem(
+            detail: "We could not finish setting up your account. Open the link again to start over.",
+            statusCode: StatusCodes.Status500InternalServerError,
+            title: "Registration Failed");
     }
 }
 

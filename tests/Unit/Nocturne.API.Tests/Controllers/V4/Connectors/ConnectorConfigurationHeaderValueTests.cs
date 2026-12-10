@@ -181,9 +181,6 @@ public class ConnectorConfigurationHeaderValueTests
             .Setup(s => s.GetBoundKeysAsync(connector, It.IsAny<CancellationToken>()))
             .ReturnsAsync(ConnectorConfigurationBinder.BoundKeyTypes(typeof(NocturneRemoteConnectorConfiguration)));
         _configService
-            .Setup(s => s.GetUnreadableAddressesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
-        _configService
             .Setup(s => s.GetSchemaAsync(connector, It.IsAny<CancellationToken>()))
             .ReturnsAsync(JsonDocument.Parse("{}"));
         _configService
@@ -212,7 +209,7 @@ public class ConnectorConfigurationHeaderValueTests
         };
         httpContext.Items["GrantedScopes"] = (IReadOnlySet<string>)new HashSet<string> { Scope.FullAccess };
 
-        return new ConfigurationController(_configService.Object, _logger)
+        return new ConfigurationController(_configService.Object, Mock.Of<IConnectorConfigurationGuard>(), _logger)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };

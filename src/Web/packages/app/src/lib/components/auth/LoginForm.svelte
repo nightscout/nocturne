@@ -137,9 +137,23 @@
   $effect(() => onBusyChange?.(busy));
   $effect(() => () => onBusyChange?.(false));
 
+  /**
+   * Set when the form unmounts. A passkey result that lands after that still has its session
+   * cookies, which the server already issued, but must not run `onSuccess` or navigate: the
+   * visitor left, or a dialog reopened with a different form.
+   */
+  let destroyed = false;
+  $effect(() => () => {
+    destroyed = true;
+  });
+
+  const finishCodeSignIn = () => (destroyed ? undefined : onSuccess?.());
+
   async function finishSignIn() {
+    if (destroyed) return;
     if (onSuccess) {
       await invalidateAll();
+      if (destroyed) return;
       onSuccess();
     } else {
       await goToReturnUrl(returnUrl, { refreshAll: true });
@@ -484,7 +498,7 @@
       <form
         class="space-y-3"
         {...signInWithRecoveryCode.enhance(async ({ submit }) => {
-          await recovery.run(submit, onSuccess);
+          await recovery.run(submit, finishCodeSignIn);
         })}
       >
         <FormError issues={recovery.error} focusOnShow />
@@ -565,7 +579,7 @@
         class="space-y-3"
         data-testid="authenticator-step"
         {...signInWithAuthenticator.enhance(async ({ submit }) => {
-          await authenticator.run(submit, onSuccess);
+          await authenticator.run(submit, finishCodeSignIn);
         })}
       >
         <input {...signInWithAuthenticator.fields.returnUrl.as("hidden", returnUrl)} />
