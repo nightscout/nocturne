@@ -1,7 +1,9 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Database;
 using Nocturne.Infrastructure.Data;
+using Npgsql;
 
 namespace Nocturne.API.Tests.Services.Database;
 
@@ -31,7 +33,7 @@ public class MigrationPlanCommandTests
             new PendingMigration("2_B", MigrationOverlap.Safe, null),
             new PendingMigration("3_C", MigrationOverlap.Unsafe, "Drops a column."),
             new PendingMigration("4_D", MigrationOverlap.Undeclared, null),
-        ]);
+        ], []);
         var output = new StringWriter();
 
         await MigrationPlanCommand.Write(plan, output);
@@ -51,11 +53,46 @@ public class MigrationPlanCommandTests
     {
         var output = new StringWriter();
 
-        await MigrationPlanCommand.Write(new MigrationPlan("1_A", []), output);
+        await MigrationPlanCommand.Write(new MigrationPlan("1_A", [], []), output);
 
         using var json = JsonDocument.Parse(output.ToString());
         json.RootElement.GetProperty("overlapSafe").GetBoolean().Should().BeTrue();
         json.RootElement.GetProperty("pending").GetArrayLength().Should().Be(0);
+        json.RootElement.GetProperty("unknownApplied").GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Prints_the_migrations_a_newer_build_applied_and_exits_not_overlap_safe()
+    {
+        var plan = new MigrationPlan("9_Z", [], ["9_Z"]);
+        var output = new StringWriter();
+
+        await MigrationPlanCommand.Write(plan, output);
+
+        using var json = JsonDocument.Parse(output.ToString());
+        json.RootElement.GetProperty("overlapSafe").GetBoolean().Should().BeFalse();
+        json.RootElement.GetProperty("unknownApplied").EnumerateArray().Select(e => e.GetString()).Should().Equal("9_Z");
+        MigrationPlanCommand.ExitCodeFor(plan).Should().Be(MigrationPlanCommand.NotOverlapSafe);
+    }
+
+    public static TheoryData<Exception> ReadFailures => new()
+    {
+        new InvalidOperationException("predates the baseline"),
+        new NpgsqlException("unreachable"),
+        new PostgresException("permission denied for table __EFMigrationsHistory", "ERROR", "ERROR", "42501"),
+        new TimeoutException("timed out"),
+    };
+
+    [Theory]
+    [MemberData(nameof(ReadFailures))]
+    public async Task Exits_1_and_prints_nothing_when_the_plan_cannot_be_read(Exception failure)
+    {
+        var output = new StringWriter();
+
+        var code = await MigrationPlanCommand.ExecuteAsync(() => throw failure, NullLogger.Instance, output);
+
+        code.Should().Be(MigrationPlanCommand.Failed);
+        output.ToString().Should().BeEmpty();
     }
 
     [Fact]

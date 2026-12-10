@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using Nocturne.Core.Constants;
 using Nocturne.Infrastructure.Data;
@@ -20,13 +21,19 @@ internal static class MigrationPlanCommand
 {
     public const string Verb = "migration-plan";
 
-    /// <summary>Nothing is pending, or every pending migration is declared safe.</summary>
+    /// <summary>
+    /// Nothing is pending, or every pending migration is declared safe. The only code that lets the
+    /// previous version keep serving.
+    /// </summary>
     public const int OverlapSafe = 0;
 
     /// <summary>The plan could not be read; standard error says why. Nothing is printed.</summary>
     public const int Failed = 1;
 
-    /// <summary>A pending migration is declared unsafe or not declared: stop the previous version first.</summary>
+    /// <summary>
+    /// A pending migration is declared unsafe or not declared, or a newer build migrated the database:
+    /// stop the previous version first.
+    /// </summary>
     public const int NotOverlapSafe = 2;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
@@ -67,26 +74,56 @@ internal static class MigrationPlanCommand
             return Failed;
         }
 
+        var interceptor = services.GetRequiredService<TenantConnectionInterceptor>();
+        return await ExecuteAsync(
+            () => DatabaseInitializationExtensions.ReadMigrationPlanAsync(migratorConnectionString, logger, interceptor, ct),
+            logger,
+            output);
+    }
+
+    /// <returns>The process's exit code: <see cref="Failed"/> for any failure to read the plan, so a
+    /// script never reads a crash's code as an answer.</returns>
+    internal static async Task<int> ExecuteAsync(Func<Task<MigrationPlan>> read, ILogger logger, TextWriter output)
+    {
         MigrationPlan plan;
         try
         {
-            plan = await DatabaseInitializationExtensions.ReadMigrationPlanAsync(
-                migratorConnectionString, logger, services.GetRequiredService<TenantConnectionInterceptor>(), ct);
+            plan = await read();
         }
         catch (InvalidOperationException ex)
         {
             logger.LogError("{Message}", ex.Message);
             return Failed;
         }
+        catch (DbException ex)
+        {
+            logger.LogError(ex, "The database refused the read: {Message}", ex.Message);
+            return Failed;
+        }
+        catch (TimeoutException ex)
+        {
+            logger.LogError(ex, "The read timed out: {Message}", ex.Message);
+            return Failed;
+        }
 
         await Write(plan, output);
-        return plan.OverlapSafe ? OverlapSafe : NotOverlapSafe;
+        if (plan.UnknownApplied.Count > 0)
+        {
+            logger.LogError(
+                "The database holds {Count} migration(s) this build does not know: a newer build migrated it. "
+                + "Use that build's image for the update.",
+                plan.UnknownApplied.Count);
+        }
+
+        return ExitCodeFor(plan);
     }
+
+    internal static int ExitCodeFor(MigrationPlan plan) => plan.OverlapSafe ? OverlapSafe : NotOverlapSafe;
 
     internal static async Task Write(MigrationPlan plan, TextWriter output)
     {
         await output.WriteLineAsync(JsonSerializer.Serialize(
-            new { plan.OverlapSafe, plan.LastApplied, plan.Pending }, Json));
+            new { plan.OverlapSafe, plan.LastApplied, plan.Pending, plan.UnknownApplied }, Json));
         await output.FlushAsync();
     }
 }

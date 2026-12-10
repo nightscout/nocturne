@@ -46,12 +46,16 @@ That makes the rule "expand, then contract":
 Safe (`[OverlapSafe]`):
 
 - A new table.
-- A new nullable column, or a new column with a default (`defaultValue` or `defaultValueSql`). An
-  older version does not name it, and its inserts get the default.
-- An index built with `ConcurrentIndexBuilder.Build`, or a new or changed RLS policy.
-- A dropped index that is not unique. An older version's `ON CONFLICT` can need a unique one, and
-  the guard cannot tell the two apart on a `DropIndex`, so the reviewer checks it.
-- A wider type (`varchar(16)` to `varchar(64)`).
+- A new nullable column, or a new column with a constant or stable default (`defaultValue`, or
+  `defaultValueSql` such as `false` or `now()`). An older version does not name it, and its inserts
+  get the default. A volatile default (`gen_random_uuid()`, `clock_timestamp()`) is evaluated for
+  every existing row, which rewrites the table under a lock that stops an older version's reads and
+  writes until it is done.
+- An index built with `ConcurrentIndexBuilder.Build` (with a reason: it is a helper call).
+- A dropped index that is not unique (with a reason). An older version's `ON CONFLICT` can need a
+  unique one, and the guard cannot tell the two apart on a `DropIndex`, so it asks.
+- A wider `varchar` (`varchar(16)` to `varchar(64)`, or to `text`), with a reason. PostgreSQL makes
+  that change in the catalog alone.
 
 Not safe (`[NotOverlapSafe("…")]`):
 
@@ -59,8 +63,16 @@ Not safe (`[NotOverlapSafe("…")]`):
   An older version can still map it, and its every read of that entity fails. The guard refuses
   `[OverlapSafe]` on a drop or a rename whatever the reason. The update that applies it stops the
   old version first, for a few seconds.
-- A new `NOT NULL` column without a default, a new check, foreign key or unique constraint, or a
-  tighter type. An older version's inserts can fail.
+- A new `NOT NULL` column without a default, a new check, foreign key or unique constraint, or any
+  other change of a column's type. An older version's inserts can fail, and most type changes
+  rewrite the table under a lock. The guard refuses `[OverlapSafe]` on a type change it cannot read
+  as a wider `varchar`, whatever the reason.
+- A new or changed RLS policy, or row level security turned on. A stricter `USING` hides rows from
+  an older version, and a stricter `WITH CHECK` refuses its writes.
+- A dropped unique index, unique constraint or primary key. An older version's `ON CONFLICT` then
+  fails, so its inserts fail.
+- A trigger, or a replaced function, that rejects or changes an older version's writes.
+- Moving rows to another table (`INSERT … SELECT`). An older version keeps writing the old one.
 - Making a required column nullable when the new code writes nulls. An older version that reads
   the row as a non-nullable value fails.
 - Rewriting rows in place (a backfill, a reformat, a reclassification). An older version keeps
@@ -87,10 +99,18 @@ that update stops the old version first.
 the old version, in one sentence.
 
 The guard asks for a reason on `[OverlapSafe]` when the migration's `Up` alters a column, adds a
-constraint or a unique index, adds a required column with no default, or updates or deletes rows
-(raw `UPDATE … SET`, `DELETE FROM`, `TRUNCATE`, `PagedTenantSql`). The reason says why an older
-version is unaffected. The match is syntactic and reports more than it must, on purpose: the reason
-is for the reviewer.
+constraint or a unique index, adds a required column with no default or a column with a volatile
+default, drops an index or a key, adds a trigger or replaces a function, changes a policy, updates,
+deletes or copies rows (raw `UPDATE … SET`, including `$"UPDATE {table} SET …"`, `DELETE FROM`,
+`TRUNCATE`, `INSERT … SELECT`, `PagedTenantSql`), and whenever it runs raw SQL
+(`migrationBuilder.Sql`) or calls a helper (`ConcurrentIndexBuilder.Build`, a method of the
+migration's own). It does not read raw SQL closely enough to clear it, so it fails closed. The reason
+says why an older version is unaffected. The match is syntactic and reports more than it must, on
+purpose: the reason is for the reviewer.
+
+No reason makes a removal, a rename or a type change safe: `[OverlapSafe("…")]` on a migration that
+drops or renames a table or a column (`DropColumn`, `ALTER TABLE t DROP x`, …) or changes a column's
+type (`AlterColumn` with a new `type`, `ALTER x TYPE …`) fails the guard.
 
 ## Work outside migrations
 
@@ -98,15 +118,23 @@ is for the reviewer.
 parameters and the team membership reasons from the code, and runs the passes that convert rows
 into the format the build reads (`CredentialAtRestStartupTask`, `ConditionSchemaMigration`).
 `migrate` runs them with the migrations. They have no declaration of their own, and
-`migration-plan` does not see them. A change to them that an older version cannot work with ships
-with an empty migration (`dotnet ef migrations add`, nothing in the model changed) declared
-`[NotOverlapSafe("…")]`, so the plan stops the old version for it.
+`migration-plan` sees only migrations.
+
+So a change to them ships with a migration (`dotnet ef migrations add`, empty when nothing in the
+model changed), declared `[NotOverlapSafe("…")]`, or `[OverlapSafe("…")]` with why an older version
+is unaffected. `DataPassPinTests` enforces this: it pins the condition schema version, the code of
+the two passes (comments and whitespace aside), the share-policy SQL and the storage parameters,
+each with the migration that shipped it, and fails until a change names a newer migration. The
+migration also makes an older version that starts during the update leave the new policies and rows
+alone: it finds a migration it does not know. The membership reasons reconciler is not pinned; it
+aligns rows by rules every version shares.
 
 ## What the guard proves, and what it does not
 
 `MigrationOverlapDeclarationGuardTests` proves that every migration since the rule is declared,
-that no migration declared safe drops or renames a table or a column, and that one declared safe
-gives a reason when its `Up` does something the rule usually forbids. It reads source text. It does
-not run SQL, and it does not see SQL that `Up` builds outside its own body, a rename spelled in a
-way it does not match, or a change of meaning. A reviewer reads the declaration like any other line
-of the migration.
+that no migration declared safe drops, renames or retypes a table or a column, and that one declared
+safe gives a reason when its `Up` does something the rule usually forbids, runs SQL or calls a
+helper. It reads source text. It does not run SQL, and it does not check that a reason is true. It
+does not see SQL that `Up` builds outside its own body, a removal spelled in a way it does not match,
+or a change of meaning. A declaration is the developer's promise, and a reviewer reads it like any
+other line of the migration.

@@ -64,12 +64,15 @@ public static class DatabaseInitializationExtensions
     /// <param name="ceiling">The last migration the context sees (<see cref="MigrationCeiling"/>), or
     /// null for all of them.</param>
     /// <param name="lockRetry">The lock timeout each of its transactions sets, or null for none.</param>
+    /// <param name="requireOverlapSafe">Refuse a batch that holds a migration not declared overlap-safe
+    /// (<see cref="OverlapSafeMigrator"/>).</param>
     internal static NocturneDbContext CreateMigratorContext(
         NpgsqlDataSource dataSource,
         TenantConnectionInterceptor interceptor,
         ILogger logger,
         string? ceiling = null,
-        LockRetry? lockRetry = null)
+        LockRetry? lockRetry = null,
+        bool requireOverlapSafe = false)
     {
         var optionsBuilder = new DbContextOptionsBuilder<NocturneDbContext>();
 
@@ -91,6 +94,11 @@ public static class DatabaseInitializationExtensions
         }
 
         optionsBuilder.ReplaceService<IMigrationsAssembly, CeilingMigrationsAssembly>();
+        if (requireOverlapSafe)
+        {
+            optionsBuilder.ReplaceService<IMigrator, OverlapSafeMigrator>();
+        }
+
         ((IDbContextOptionsBuilderInfrastructure)optionsBuilder).AddOrUpdateExtension(new MigrationCeiling(ceiling));
 
         var context = new NocturneDbContext(optionsBuilder.Options);
@@ -122,7 +130,8 @@ public static class DatabaseInitializationExtensions
         ILogger logger,
         TenantConnectionInterceptor interceptor,
         CancellationToken cancellationToken = default) =>
-        RunMigrationsAsync(migratorConnectionString, logger, interceptor, refuseAhead: false, lockRetry: null, cancellationToken);
+        RunMigrationsAsync(
+            migratorConnectionString, logger, interceptor, refuseAhead: false, lockRetry: null, cancellationToken: cancellationToken);
 
     /// <inheritdoc cref="RunMigrationsAsync(string, ILogger, TenantConnectionInterceptor, CancellationToken)"/>
     /// <param name="refuseAhead">Refuse, applying nothing, a database that holds migrations newer than
@@ -130,14 +139,20 @@ public static class DatabaseInitializationExtensions
     /// <param name="lockRetry">The lock timeout of each migration transaction and how often a batch that
     /// hit it is tried again, or null to wait for locks without a limit. A retried batch starts from the
     /// history, so the batches before it stay applied.</param>
+    /// <param name="requireOverlapSafe">Refuse, applying nothing, when a pending migration is not
+    /// declared overlap-safe. Checked before the first batch, and again by each batch inside EF's
+    /// migration lock (<see cref="OverlapSafeMigrator"/>), so a migration that became pending since the
+    /// operator read the plan is refused too.</param>
     /// <exception cref="InvalidOperationException">The database is ahead of the build and
-    /// <paramref name="refuseAhead"/> is set, or a batch ran out of lock attempts.</exception>
+    /// <paramref name="refuseAhead"/> is set, a batch ran out of lock attempts, or a pending migration is
+    /// not declared overlap-safe and <paramref name="requireOverlapSafe"/> is set.</exception>
     public static Task<IReadOnlyList<string>> RunMigrationsAsync(
         string migratorConnectionString,
         ILogger logger,
         TenantConnectionInterceptor interceptor,
         bool refuseAhead,
         LockRetry? lockRetry,
+        bool requireOverlapSafe = false,
         CancellationToken cancellationToken = default) =>
         WithMigratorAsync(migratorConnectionString, logger, async dataSource =>
         {
@@ -162,11 +177,24 @@ public static class DatabaseInitializationExtensions
                 using (var context = CreateMigratorContext(dataSource, interceptor, logger))
                 {
                     pending = await PendingMigrationsAsync(context, ct);
+                    if (requireOverlapSafe)
+                    {
+                        var migrations = context.GetService<IMigrationsAssembly>().Migrations;
+                        var refused = pending.Where(id => !MigrationPlan.IsDeclaredSafe(migrations[id])).ToList();
+                        if (refused.Count > 0)
+                        {
+                            throw new InvalidOperationException(
+                                $"--require-overlap-safe: {refused.Count} pending migration(s) are not declared overlap-safe " +
+                                $"({string.Join(", ", refused)}). Stop the previous version, then run `migrate` without the option. " +
+                                "Nothing was changed.");
+                        }
+                    }
                 }
 
                 foreach (var ceiling in MigrationCeilings(pending))
                 {
-                    using var context = CreateMigratorContext(dataSource, interceptor, logger, ceiling, lockRetry);
+                    using var context = CreateMigratorContext(
+                        dataSource, interceptor, logger, ceiling, lockRetry, requireOverlapSafe);
                     await context.Database.MigrateAsync(ct);
                 }
 
@@ -281,7 +309,8 @@ public static class DatabaseInitializationExtensions
             var pending = await PendingMigrationsAsync(context, cancellationToken);
             var lastApplied = (await context.Database.GetAppliedMigrationsAsync(cancellationToken))
                 .Max(StringComparer.Ordinal);
-            return MigrationPlan.Of(lastApplied, pending, context.GetService<IMigrationsAssembly>().Migrations);
+            var unknownApplied = await UnknownAppliedMigrationsAsync(context, cancellationToken);
+            return MigrationPlan.Of(lastApplied, pending, unknownApplied, context.GetService<IMigrationsAssembly>().Migrations);
         }, cancellationToken);
 
     /// <summary>

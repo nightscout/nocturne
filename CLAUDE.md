@@ -263,12 +263,13 @@ Every new migration carries `[OverlapSafe]` or `[NotOverlapSafe("reason")]` (on 
 `dotnet ef migrations add` generated): whether every older version this build upgrades from keeps
 working while it runs on the migrated schema. Operators who start a new version beside the old one
 read the pending migrations' declarations with `migration-plan` and stop the old version first when
-any is not safe. Additive changes are safe; a drop or a rename never is, even of something the
-previous version stopped using; a rewrite of existing rows is not. A change to the passes in
-`DatabaseStartup.ApplyAsync` that an older version cannot work with ships with an empty migration
-declared `[NotOverlapSafe]`. `MigrationOverlapDeclarationGuardTests` enforces the declaration and
-asks for a reason when a safe migration alters, constrains or writes. The rule and what the guard
-cannot see are in `docs/postgres/overlap-safe-migrations.md`.
+any is not safe. Additive changes are safe; a drop, a rename or a type change never is, even of
+something the previous version stopped using; a rewrite of existing rows or a changed policy is not.
+A change to the passes or the reconcilers in `DatabaseStartup.ApplyAsync` ships with a migration
+declared like any other, which `DataPassPinTests` enforces. `MigrationOverlapDeclarationGuardTests`
+enforces the declaration, refuses `[OverlapSafe]` on a removal or a type change whatever the reason,
+and asks for a reason when a safe migration alters, constrains, writes, runs raw SQL or calls a
+helper. The rule and what the guard cannot see are in `docs/postgres/overlap-safe-migrations.md`.
 
 ### Array filters under auto-prepare
 
