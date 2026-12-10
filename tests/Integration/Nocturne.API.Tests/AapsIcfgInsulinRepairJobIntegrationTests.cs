@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -337,7 +337,7 @@ public class AapsIcfgInsulinRepairJobIntegrationTests : ApiIntegrationTestBase
         await RunJobAsync(Main, services: new OverridingServices.Builder().With<IRecordChangePublisher>(changes).With(cache.Object));
 
         changes.Batches.Should().ContainSingle().Which.Changes.Select(c => c.RecordType)
-            .Should().BeEquivalentTo([typeof(V4Models.Bolus), typeof(V4Models.ProfileActivation)]);
+            .Should().BeEquivalentTo([typeof(V4Models.Bolus), typeof(V4Models.ProfileActivation), typeof(V4Models.TempBasal)]);
         cache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Statistics, It.IsAny<CancellationToken>()), Times.Once);
 
         changes.Clear();
