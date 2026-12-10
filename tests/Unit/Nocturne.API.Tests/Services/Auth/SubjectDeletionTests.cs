@@ -322,7 +322,7 @@ public class SubjectDeletionTests : IDisposable
             dbContext.AsFactory(),
             new SubjectRepository(dbContext.AsFactory(), AccountLinkRoutes.Off),
             AccountLinkRoutes.Off,
-            new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()))),
+            new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
             grants.Object,
             Mock.Of<IAuthAuditService>(),
             TimeProvider.System,
