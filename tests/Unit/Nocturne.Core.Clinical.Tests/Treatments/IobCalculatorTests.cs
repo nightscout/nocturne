@@ -373,6 +373,18 @@ public class IobCalculatorTests
         Assert.Equal((0.7, "Pump"), (result.Iob, result.Source));
     }
 
+    [Fact]
+    public async Task CalculateTotalAsync_DeviceIob_WithNoTimeOfItsOwn_IsDatedByItsStatus()
+    {
+        _apsSnapshotRepo
+            .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { new ApsSnapshot { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now - 20 * Minute).UtcDateTime, AidAlgorithm = AidAlgorithm.OpenAps, Iob = 1.2 } });
+
+        var result = await _calculator.CalculateTotalAsync([], null, PumpSuspensions.None, Now);
+
+        Assert.Equal((1.2, Now - 20 * Minute), (result.Iob, result.Mills));
+    }
+
     private static ApsSnapshot OpenApsIobSnapshot(int statusMinutesAgo, int iobMinutesAgo, double iob, Guid? correlationId = null) => new()
     {
         Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now - statusMinutesAgo * Minute).UtcDateTime,

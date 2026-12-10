@@ -534,6 +534,36 @@ public class CobCalculatorTests
         LoopJson = $$$"""{"cob":{"cob":{{{cob}}},"timestamp":"{{{Iso(cobMills)}}}"}}""",
     };
 
+    private static ApsSnapshot UndatedOpenApsCobAt(long statusMills, double cob) => new()
+    {
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(statusMills).UtcDateTime,
+        AidAlgorithm = AidAlgorithm.OpenAps,
+        Cob = cob,
+        SuggestedJson = $$"""{"COB":{{cob}}}""",
+    };
+
+    [Fact]
+    public async Task CalculateTotalAsync_AnUndatedDeviceCobOfAnOlderStatus_DoesNotBeatADatedOne()
+    {
+        var undated = UndatedOpenApsCobAt(Now - 8 * Minute, cob: 30);
+        var dated = LoopCobAt(Now - 5 * Minute, cobMills: Now - 5 * Minute, cob: 10);
+
+        var result = await DeviceCobFromAsync(undated, dated);
+
+        Assert.Equal((10, Now - 5 * Minute), (result!.Cob, result.Mills));
+    }
+
+    [Theory]
+    [InlineData(9, true)]
+    [InlineData(11, false)]
+    [InlineData(30, false)]
+    public async Task CalculateTotalAsync_AnUndatedDeviceCob_IsDroppedOnceItsStatusIsOverTenMinutesOld(int statusMinutesAgo, bool reported)
+    {
+        var result = await DeviceCobFromAsync(UndatedOpenApsCobAt(Now - statusMinutesAgo * Minute, cob: 30));
+
+        Assert.Equal(reported, result?.ReportedByDevice == true);
+    }
+
     [Fact]
     public async Task CalculateTotalAsync_TwoDeviceCobs_TakesTheOneComputedLast_NotTheOneUploadedLast()
     {
