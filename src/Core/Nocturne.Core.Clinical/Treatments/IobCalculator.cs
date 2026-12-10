@@ -449,26 +449,12 @@ public class IobCalculator(
     }
 
     /// <summary>
-    /// The device IOB that holds at <paramref name="time"/> by <see cref="DeviceReadings.At"/>, read
-    /// from the newest APS and pump snapshot in its window; null where the calculation holds.
+    /// The device IOB that holds at <paramref name="time"/> by <see cref="DeviceReadings.At"/>; null where
+    /// the calculation holds.
     /// </summary>
     internal async Task<IobResult?> GetDeviceIobAsync(long time, bool live, CancellationToken ct = default)
     {
-        var (from, to) = DeviceReportedValues.Window(time, live);
-        var fromTime = from.ToUtcDateTime();
-        var toTime = to.ToUtcDateTime();
-
-        var aps = (await apsSnapshotRepo.GetAsync(
-            from: fromTime, to: toTime, device: null, source: null, limit: 1, offset: 0, descending: true, ct: ct))
-            .Select(s => new DeviceReading(
-                s.Timestamp.ToMills(), DeviceSource.Aps, s.Iob, null, s.BolusIob, s.BasalIob,
-                s.AidAlgorithm == AidAlgorithm.Loop ? DeviceReading.LoopName : DeviceReading.OpenApsName, s.Device, ApsStoredColumns.IobMills(s),
-                ApsStoredColumns.IobActivity(s)));
-        var pump = (await pumpSnapshotRepo.GetAsync(
-            from: fromTime, to: toTime, device: null, source: null, limit: 1, offset: 0, descending: true, ct: ct))
-            .Select(s => DeviceReading.FromPump(new PumpIobPoint(s.Timestamp, s.Iob, s.BolusIob)) with { Device = s.Device });
-
-        if (new DeviceReadings(aps, pump).At(time, live).Iob is not { } reading)
+        if ((await DeviceReadings.ReadAtAsync(apsSnapshotRepo, pumpSnapshotRepo, time, live, ct)).Iob is not { } reading)
             return null;
 
         return new IobResult
@@ -480,7 +466,7 @@ public class IobCalculator(
             DeviceBasaliob = reading.Name == DeviceReading.OpenApsName ? reading.BasalIob : null,
             Source = reading.Name,
             Device = reading.Device,
-            Mills = reading.ReadingMills ?? reading.Mills,
+            Mills = reading.IobMills ?? reading.Mills,
             ReportedByDevice = true,
         };
     }
