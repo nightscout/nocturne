@@ -154,7 +154,8 @@ public static class DatabaseInitializationExtensions
             {
                 throw new InvalidOperationException(
                     $"PostgreSql:StartupMigrations is {StartupMigrations.Verify}, and the database lacks " +
-                    $"{pending.Count} migration(s) this build needs ({pending[0]} to {pending[^1]}). " +
+                    $"{pending.Count} migration(s) this build needs " +
+                    $"({(pending.Count == 1 ? pending[0] : $"{pending[0]} to {pending[^1]}")}). " +
                     "Run this build's `migrate` command against the database first, then start it. " +
                     "Nothing was changed.");
             }
