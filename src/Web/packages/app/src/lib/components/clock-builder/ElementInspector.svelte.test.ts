@@ -83,6 +83,7 @@ describe("ElementInspector: chart settings", () => {
 
     const labels = async (current: string) => {
       await page.getByText(current, { exact: true }).click();
+      await expect.element(page.getByRole("option").first()).toBeVisible();
       const names = page
         .getByRole("option")
         .elements()
