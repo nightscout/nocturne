@@ -71,6 +71,11 @@ public enum DataExclusionState
     /// A sensor error a reader posted for time it dropped the sensor's flagged readings from
     /// </summary>
     SensorError,
+
+    /// <summary>
+    /// A period a person marked as inaccurate on the Erroneous readings page
+    /// </summary>
+    UserMarked,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<PumpModeState>))]

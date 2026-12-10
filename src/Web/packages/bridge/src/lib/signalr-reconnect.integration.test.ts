@@ -1,12 +1,12 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { WebSocketServer, type WebSocket } from "ws";
-import { io } from "socket.io-client";
 import { expect, it, vi } from "vitest";
 import SignalRClient from "./signalr-client.js";
 import MessageTranslator from "./message-translator.js";
 import SocketIOServer from "./socketio-server.js";
 import { signHandshakeTicket } from "./handshake-ticket.js";
+import { connectClient } from "../test-stubs/socket-events.js";
 
 const TENANT_ID = "0198a3c4-7e21-7b10-9d2f-5c6e7f809a1b";
 
@@ -80,7 +80,7 @@ it("recovers all real hubs after partial handshake failure and a prolonged outag
   await new Promise<void>((resolve) =>
     downstream.listen(0, "127.0.0.1", resolve),
   );
-  const consumer = io(
+  const consumer = connectClient(
     `http://127.0.0.1:${(downstream.address() as AddressInfo).port}`,
     {
       autoConnect: false,

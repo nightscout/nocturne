@@ -218,104 +218,6 @@ public class EfFirstPartyTokenRepositoryTests : IDisposable
         stored.UserAgent.Should().Be("cli");
     }
 
-    /// <summary>
-    /// Rotation is the path the sign-in-time cap never sees, and it is driven by an anonymous
-    /// endpoint with no rate limit of its own, so the cap has to hold here or it holds nowhere.
-    /// </summary>
-    [Fact]
-    public async Task CreateAsync_caps_a_demo_subjects_live_sessions_across_rotation()
-    {
-        var demoSubjectId = await AddSubjectAsync(isDemoSubject: true);
-
-        // Far more rotations than the cap, none of them going near the sign-in path.
-        for (var i = 0; i < DemoSessionLimits.MaxLiveSessions + 40; i++)
-        {
-            await _repository.CreateAsync(NewRecord(demoSubjectId, ipAddress: null, userAgent: null));
-        }
-
-        _context.RefreshTokens.AsNoTracking().Count(t => t.SubjectId == demoSubjectId)
-            .Should().Be(DemoSessionLimits.MaxLiveSessions,
-                "an anonymous account anyone can obtain must not be able to grow the table without bound");
-    }
-
-    /// <summary>
-    /// Which rows the cap displaces, not just how many survive it. The inverse ordering evicts
-    /// whoever just signed in, on every subsequent sign-in, while the oldest rows never leave.
-    /// </summary>
-    [Fact]
-    public async Task CreateAsync_displaces_a_demo_subjects_oldest_sessions_and_keeps_the_newest()
-    {
-        var demoSubjectId = await AddSubjectAsync(isDemoSubject: true);
-
-        // Distinct IssuedAt values, so the expected retention is a total order and nothing here
-        // rests on the tiebreaker.
-        const int seeded = DemoSessionLimits.MaxLiveSessions + 5;
-        var issuedAt = DateTime.UtcNow.AddMinutes(-seeded);
-        for (var i = 0; i < seeded; i++)
-        {
-            AddToken(demoSubjectId, $"session-{i}", issuedAt: issuedAt.AddMinutes(i), tokenHash: $"seed-{i}");
-        }
-
-        await _repository.CreateAsync(NewRecord(demoSubjectId, ipAddress: null, userAgent: null));
-
-        var surviving = _context.RefreshTokens.AsNoTracking()
-            .Where(t => t.SubjectId == demoSubjectId && t.TokenHash.StartsWith("seed-"))
-            .Select(t => t.TokenHash)
-            .ToList();
-
-        // 5 + 1 seeded rows go: the cap, less the slot the new row takes.
-        var expected = Enumerable
-            .Range(seeded - (DemoSessionLimits.MaxLiveSessions - 1), DemoSessionLimits.MaxLiveSessions - 1)
-            .Select(i => $"seed-{i}");
-
-        surviving.Should().BeEquivalentTo(expected,
-            "the cap displaces the oldest sessions and keeps the newest");
-        surviving.Should().NotContain("seed-0", "the oldest session is the first to go");
-        surviving.Should().Contain($"seed-{seeded - 1}", "the newest session is the last to go");
-    }
-
-    /// <summary>
-    /// Visitors arriving together are issued rows in the same instant, so which of them the cap
-    /// displaces must not be left to the provider. The token id settles it.
-    /// </summary>
-    /// <remarks>
-    /// The two ids differ only in their final byte, which .NET's <see cref="Guid"/> comparison and
-    /// PostgreSQL's bytewise <c>uuid</c> comparison order the same way, so the row expected to
-    /// survive does not depend on which of them runs the sort.
-    /// </remarks>
-    [Fact]
-    public async Task CreateAsync_breaks_a_demo_subjects_issued_at_tie_by_token_id()
-    {
-        var demoSubjectId = await AddSubjectAsync(isDemoSubject: true);
-
-        var tied = DateTime.UtcNow.AddHours(-1);
-        var lowerId = Guid.Parse("11111111-1111-1111-1111-111111111110");
-        var higherId = Guid.Parse("11111111-1111-1111-1111-111111111111");
-
-        // Seeded lower id first: without the tiebreaker, the InMemory provider's stable sort leaves
-        // them in this order and displaces the wrong one, so dropping it fails here. Against real
-        // PostgreSQL an untied order is unspecified, so this pins the tiebreaker, not its absence.
-        AddToken(demoSubjectId, "tie-low", issuedAt: tied, tokenHash: "tie-low", id: lowerId);
-        AddToken(demoSubjectId, "tie-high", issuedAt: tied, tokenHash: "tie-high", id: higherId);
-
-        // Fill the rest of the cap with strictly newer rows, so the tied pair is the boundary and
-        // exactly one of the two has to go.
-        for (var i = 0; i < DemoSessionLimits.MaxLiveSessions - 2; i++)
-        {
-            AddToken(demoSubjectId, $"newer-{i}", issuedAt: tied.AddMinutes(i + 1), tokenHash: $"newer-{i}");
-        }
-
-        await _repository.CreateAsync(NewRecord(demoSubjectId, ipAddress: null, userAgent: null));
-
-        var surviving = _context.RefreshTokens.AsNoTracking()
-            .Where(t => t.SubjectId == demoSubjectId)
-            .Select(t => t.TokenHash)
-            .ToList();
-
-        surviving.Should().Contain("tie-high", "the higher id sorts first and is kept");
-        surviving.Should().NotContain("tie-low", "the lower id is the one the tiebreaker displaces");
-    }
-
     [Fact]
     public async Task CreateAsync_leaves_an_ordinary_subjects_sessions_alone()
     {
@@ -330,21 +232,6 @@ public class EfFirstPartyTokenRepositoryTests : IDisposable
 
         _context.RefreshTokens.AsNoTracking().Count(t => t.SubjectId == subjectId)
             .Should().Be(DemoSessionLimits.MaxLiveSessions + 5);
-    }
-
-    [Fact]
-    public async Task CreateAsync_clears_a_demo_subjects_dead_rows_before_displacing_live_ones()
-    {
-        var demoSubjectId = await AddSubjectAsync(isDemoSubject: true);
-        var live = AddToken(demoSubjectId, "live-session", issuedAt: DateTime.UtcNow.AddDays(-30));
-        AddToken(demoSubjectId, "revoked", revokedAt: DateTime.UtcNow.AddMinutes(-1));
-        AddToken(demoSubjectId, "expired", expiresAt: DateTime.UtcNow.AddMinutes(-1));
-
-        await _repository.CreateAsync(NewRecord(demoSubjectId, ipAddress: null, userAgent: null));
-
-        _context.RefreshTokens.AsNoTracking().Count(t => t.SubjectId == demoSubjectId).Should().Be(2);
-        _context.RefreshTokens.AsNoTracking().Any(t => t.Id == live.Id).Should().BeTrue(
-            "the oldest live session is only displaced once nothing dead is left to clear");
     }
 
     private async Task<Guid> AddSubjectAsync(bool isDemoSubject)

@@ -652,10 +652,6 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         };
     }
 
-    /// <summary>The analysis config a caller who passed none gets: the band edges of <paramref name="population"/>.</summary>
-    private static ExtendedAnalysisConfig ConfigForPopulation(DiabetesPopulation population) =>
-        new() { Thresholds = ThresholdsOf(population) };
-
     /// <summary>
     /// Calculate extended glucose analytics including GMI, GRI, and clinical assessment
     /// </summary>
@@ -667,9 +663,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         DateTime? startDate,
         DateTime? endDate,
         DiabetesPopulation population = TargetGroups.Default,
-        ExtendedAnalysisConfig? config = null,
         TimeZoneInfo? timeZone = null
-    ) => AnalyzeExtended(entries, boluses, carbIntakes, windowDays, startDate, endDate, population, config, timeZone, figuresOnly: false);
+    ) => AnalyzeExtended(entries, boluses, carbIntakes, windowDays, startDate, endDate, population, timeZone, figuresOnly: false);
 
     public ExtendedGlucoseAnalytics AnalyzeGlucoseFigures(
         IEnumerable<SensorGlucose> entries,
@@ -678,7 +673,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         DateTime? endDate,
         DiabetesPopulation population,
         TimeZoneInfo? timeZone
-    ) => AnalyzeExtended(entries, [], [], windowDays, startDate, endDate, population, config: null, timeZone, figuresOnly: true);
+    ) => AnalyzeExtended(entries, [], [], windowDays, startDate, endDate, population, timeZone, figuresOnly: true);
 
     private ExtendedGlucoseAnalytics AnalyzeExtended(
         IEnumerable<SensorGlucose> entries,
@@ -688,7 +683,6 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         DateTime? startDate,
         DateTime? endDate,
         DiabetesPopulation population,
-        ExtendedAnalysisConfig? config,
         TimeZoneInfo? timeZone,
         bool figuresOnly
     )
@@ -703,7 +697,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             bolusesList,
             carbIntakesList,
             windowDays,
-            config ?? ConfigForPopulation(population),
+            population,
             startDate,
             endDate,
             deviceEvents: null,
@@ -3422,19 +3416,19 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         IEnumerable<Bolus> boluses,
         IEnumerable<CarbIntake> carbIntakes,
         int windowDays,
-        ExtendedAnalysisConfig? config = null,
+        DiabetesPopulation population,
         DateTime? startDate = null,
         DateTime? endDate = null,
         IEnumerable<DeviceEvent>? deviceEvents = null,
         TimeZoneInfo? timeZone = null
-    ) => AnalyzeGlucose(entries, boluses, carbIntakes, windowDays, config, startDate, endDate, deviceEvents, timeZone, figuresOnly: false);
+    ) => AnalyzeGlucose(entries, boluses, carbIntakes, windowDays, population, startDate, endDate, deviceEvents, timeZone, figuresOnly: false);
 
     private GlucoseAnalytics AnalyzeGlucose(
         IEnumerable<SensorGlucose> entries,
         IEnumerable<Bolus> boluses,
         IEnumerable<CarbIntake> carbIntakes,
         int windowDays,
-        ExtendedAnalysisConfig? config,
+        DiabetesPopulation population,
         DateTime? startDate,
         DateTime? endDate,
         IEnumerable<DeviceEvent>? deviceEvents,
@@ -3442,7 +3436,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         bool figuresOnly
     )
     {
-        config ??= new ExtendedAnalysisConfig();
+        var thresholds = ThresholdsOf(population);
         var glucoseValues = ExtractGlucoseValues(entries).ToList();
 
         if (!glucoseValues.Any())
@@ -3456,7 +3450,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                     TimeOfAnalysis = timeProvider.GetUtcNow().ToUnixTimeMilliseconds(),
                 },
                 BasicStats = new BasicGlucoseStats(),
-                TimeInRange = new TimeInRangeMetrics { Thresholds = CopyOf(config.Thresholds) },
+                TimeInRange = new TimeInRangeMetrics { Thresholds = CopyOf(thresholds) },
                 DataQuality = new DataQuality(),
             };
         }
@@ -3464,7 +3458,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var sortedEntries = InTimeOrder(entries.Where(entry => entry.Mgdl > 0));
 
         var basicStats = CalculateBasicStats(glucoseValues);
-        var timeInRange = CalculateTimeInRange(sortedEntries, config.Thresholds);
+        var timeInRange = CalculateTimeInRange(sortedEntries, thresholds);
         var glycemicVariability = figuresOnly
             ? CalculateSpread(glucoseValues)
             : CalculateGlycemicVariability(glucoseValues, sortedEntries, timeZone);

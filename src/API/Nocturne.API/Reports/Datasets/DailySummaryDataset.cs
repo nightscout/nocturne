@@ -187,7 +187,7 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
             var found = await request.Services.GetRequiredService<IStateSpanRepository>().GetByCategories(
                 [StateSpanCategory.Illness], DateTimeOffset.FromUnixTimeMilliseconds(starts[0]).UtcDateTime,
                 DateTimeOffset.FromUnixTimeMilliseconds(end).UtcDateTime, cancellationToken);
-            spans = [.. ExerciseTimeReader.SpansOf(found, StateSpanCategory.Illness, end).Select(s => s.Interval)];
+            spans = [.. StateSpanIntervals.Of(found, StateSpanCategory.Illness, end).Select(s => s.Interval)];
             spansRead = spans.Count;
         }
         IReadOnlyList<MillsInterval> exercise = [];

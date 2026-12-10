@@ -25,7 +25,7 @@
 
   // Shell & tracks
   import GlucoseChartShell from "./GlucoseChartShell.svelte";
-  import { BasalTrack, SwimLaneTrack, ThresholdRules, TemporaryTargetTrack, GlucoseTrack, PredictionTrack, IobCobTrack, DeviceEventMarkers, SystemEventMarkers, TrackerMarkers, BgCheckMarkers, ChartHighlight, ChartTooltip } from "@nocturne/charts";
+  import { BasalTrack, SwimLaneTrack, ThresholdRules, TemporaryTargetTrack, DataExclusionTrack, GlucoseTrack, PredictionTrack, IobCobTrack, DeviceEventMarkers, SystemEventMarkers, TrackerMarkers, BgCheckMarkers, ChartHighlight, ChartTooltip } from "@nocturne/charts";
   import { openDayInReview } from "./day-in-review";
 
   import ChartEntryActions from "./ChartEntryActions.svelte";
@@ -149,6 +149,7 @@
   {#snippet tracks(ctx)}
     <BasalTrack />
     <SwimLaneTrack />
+    <DataExclusionTrack />
     <ThresholdRules />
     <TemporaryTargetTrack />
     <GlucoseTrack

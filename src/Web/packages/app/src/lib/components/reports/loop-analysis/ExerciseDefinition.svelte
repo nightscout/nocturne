@@ -1,6 +1,6 @@
 <!--
   What a Loop Analysis request counted as exercise, from its response; nothing until it answers. A
-  share reads no marks, so its line names only the exercise records.
+  share reads no marks, so its line has no marked or cleared count.
 -->
 <script lang="ts">
   import type { AppliedExerciseAdjustments } from "#lib/api/index.js";

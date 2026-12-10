@@ -14,7 +14,8 @@ namespace Nocturne.API.Services.Auth;
 /// The delete runs on one unit (<see cref="SubjectRepository.DeleteAsync(Guid, bool, Func{Guid, CancellationToken, Task}, CancellationToken)"/>),
 /// which stages each tenant's stop (<see cref="MadeByStop"/>) once nothing refuses it, so the stop
 /// commits with the delete or not at all, and no reader sees what it stopped while the subject still
-/// exists. Sessions are evicted once the unit commits. The teams and sites where the subject is staff
+/// exists. Sessions are evicted once the unit commits, those of the grants the subject owns included,
+/// which the delete removes by cascade. The teams and sites where the subject is staff
 /// are read before anything goes, since their rows go with the account, and their owners' waiting
 /// notices are recounted once it is deleted. The notices the delete removed from other people are
 /// broadcast as archived once it commits, each from a scope opened for its site, so an open app drops them.
@@ -56,7 +57,10 @@ public sealed class SubjectDeletion(
                     subjectId,
                     evenLastOwner,
                     async (tenantId, inTenant) =>
-                        stopped.AddRange(await MadeByStop.StopAsync(unit, grantRevocation, tenantId, subjectId, now, inTenant)),
+                    {
+                        stopped.AddRange(await new OAuthGrantRepository(unit).GetActiveForSubjectAsync(subjectId, inTenant));
+                        stopped.AddRange(await MadeByStop.StopAsync(unit, grantRevocation, tenantId, subjectId, now, inTenant));
+                    },
                     token);
             },
             ct: ct);

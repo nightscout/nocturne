@@ -193,6 +193,7 @@ export interface SeriesFinders {
   findNearbyCarbs: (time: Date) => CarbMarkerData | undefined;
   findNearbyBgCheck: (time: Date) => BgCheckMarkerData | undefined;
   findNearbyInvalidGlucose: (time: Date) => GlucosePoint | undefined;
+  findNearbyGlucose: (time: Date) => GlucosePoint | undefined;
   /** Whether `point` is one of the readings the sensor marked invalid (`invalidGlucoseData`). */
   isInvalidReading: (point: GlucosePoint) => boolean;
   findNearbyDeviceEvent: (time: Date) => DeviceEventMarkerData | undefined;
@@ -283,6 +284,8 @@ export interface ChartDataView {
   readonly displayTemporaryTargetSpans: DisplayTemporaryTargetSpan[];
   readonly displayProfileSpans: DisplayProfileSpan[];
   readonly displayActivitySpans: DisplaySpan[];
+  /** The time statistics leave out, which the chart shades over its readings. */
+  readonly displayDataExclusionSpans: DisplaySpan[];
   readonly displayTempBasalSpans: DisplayTempBasalSpan[];
   readonly displayBasalDeliverySpans: DisplayBasalDeliverySpan[];
   readonly displaySystemEvents: SystemEventMarkerData[];
@@ -444,6 +447,7 @@ export function createChartDataView(
   );
   const profileSpans = $derived(serverChartData?.profileSpans ?? []);
   const activitySpans = $derived(serverChartData?.activitySpans ?? []);
+  const dataExclusionSpans = $derived(serverChartData?.dataExclusionSpans ?? []);
   const tempBasalSpans = $derived(serverChartData?.tempBasalSpans ?? []);
   const basalDeliverySpans = $derived(
     serverChartData?.basalDeliverySpans ?? []
@@ -474,6 +478,8 @@ export function createChartDataView(
 
     const activity = processSpans(activitySpans, rangeStart, rangeEnd);
 
+    const dataExclusion = processSpans(dataExclusionSpans, rangeStart, rangeEnd);
+
     const tempBasal = processSpans(tempBasalSpans, rangeStart, rangeEnd).map(
       (span) => ({
         ...span,
@@ -502,6 +508,7 @@ export function createChartDataView(
       temporaryTarget,
       profile,
       activity,
+      dataExclusion,
       tempBasal,
       basalDelivery,
       events,
@@ -515,6 +522,7 @@ export function createChartDataView(
   );
   const displayProfileSpans = $derived(processedStateSpans.profile);
   const displayActivitySpans = $derived(processedStateSpans.activity);
+  const displayDataExclusionSpans = $derived(processedStateSpans.dataExclusion);
   const displayTempBasalSpans = $derived(processedStateSpans.tempBasal);
   const displayBasalDeliverySpans = $derived(processedStateSpans.basalDelivery);
   const displaySystemEvents = $derived(processedStateSpans.events);
@@ -625,6 +633,7 @@ export function createChartDataView(
   const findNearbyCarbs = (time: Date) => nearestTo(carbMarkers, time);
   const findNearbyBgCheck = (time: Date) => nearestTo(bgCheckMarkers, time);
   const findNearbyInvalidGlucose = (time: Date) => nearestTo(invalidGlucoseData, time);
+  const findNearbyGlucose = (time: Date) => nearestTo(hoverGlucoseData, time);
   const isInvalidReading = (point: GlucosePoint) => invalidGlucoseData.some((reading) => reading === point);
   const findNearbyDeviceEvent = (time: Date) =>
     nearestTo(deviceEventMarkers, time);
@@ -692,6 +701,7 @@ export function createChartDataView(
     findNearbyCarbs,
     findNearbyBgCheck,
     findNearbyInvalidGlucose,
+    findNearbyGlucose,
     isInvalidReading,
     findNearbyDeviceEvent,
     findActivePumpMode,
@@ -823,6 +833,9 @@ export function createChartDataView(
     },
     get displayActivitySpans() {
       return displayActivitySpans;
+    },
+    get displayDataExclusionSpans() {
+      return displayDataExclusionSpans;
     },
     get displayTempBasalSpans() {
       return displayTempBasalSpans;

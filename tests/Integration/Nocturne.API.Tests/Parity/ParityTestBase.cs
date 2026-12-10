@@ -87,7 +87,7 @@ public abstract class ParityTestBase : IAsyncLifetime
             // This matches real-world behavior where clients only send fields they have
             var nsEntry = new Dictionary<string, object?>
             {
-                ["type"] = entry.Type ?? "sgv",
+                ["type"] = entry.Type,
                 ["device"] = entry.Device,
                 ["date"] = entry.Mills,
                 ["dateString"] = entry.DateString,
@@ -552,10 +552,16 @@ public abstract class ParityTestBase : IAsyncLifetime
         var divergence = ParityDivergences.Find(
             $"{GetType().Namespace![(GetType().Namespace!.LastIndexOf('.') + 1)..]}.{GetType().Name}.{test}",
             context.Split('?')[0]);
-        if (divergence is not null)
+        if (divergence is { IgnoredPaths: null })
         {
             await AssertDivergenceAsync(nocResponse, context, divergence, cancellationToken);
             return;
+        }
+
+        if (divergence is not null)
+        {
+            Output.WriteLine($"{context}: compared with Nightscout except {string.Join(", ", divergence.IgnoredPaths!)}. {divergence.Reason}");
+            options = (options ?? GetComparisonOptions()).WithIgnoredPaths(divergence.IgnoredPaths!);
         }
 
         var comparer = options != null ? new ResponseComparer(options) : Comparer;

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Glucose;
@@ -41,10 +42,11 @@ public class ErroneousReadingsServiceTests
             .ReturnsAsync([]);
     }
 
-    private ErroneousReadingsService Service() =>
+    private ErroneousReadingsService Service(TimeProvider? time = null) =>
         new(_glucose.Object, _spans.Object, _notes.Object, _meters.Object, _checks.Object,
             new TenantClockResolver(_therapy.Object, new CategoryReadContext(), new ShareClockDouble(_therapy.Object),
-                NullLogger<TenantClockResolver>.Instance));
+                NullLogger<TenantClockResolver>.Instance),
+            time ?? TimeProvider.System);
 
     [Fact]
     public async Task AnEpisode_CarriesEachFingerStickOnce_AndNotASensorCheck()
@@ -86,6 +88,39 @@ public class ErroneousReadingsServiceTests
 
         // 14:00 UTC on 2 March is 03:00 on 3 March in Auckland (UTC+13).
         report.Days.Should().ContainSingle().Which.Date.Should().Be("2026-03-03");
+    }
+
+    [Fact]
+    public async Task ADayWithNoDate_IsTodayInThePatientsZone()
+    {
+        _therapy.Setup(t => t.GetTimezoneAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync("Pacific/Auckland");
+        // 12:00 UTC on 2 March is 01:00 on 3 March in Auckland (UTC+13).
+        var now = new FakeTimeProvider(new DateTimeOffset(From.AddHours(12)));
+
+        var day = await Service(now).GetDayAsync(null, Everything);
+
+        day.Date.Should().Be("2026-03-03");
+        day.Episodes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ANamedDay_IsThatDay_WithItsEpisodes()
+    {
+        SetupCanonical(Invalid(0, 50), Invalid(5, 48));
+        _meters.Setup(m => m.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _checks.Setup(c => c.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var later = new FakeTimeProvider(new DateTimeOffset(From.AddDays(30)));
+
+        var day = await Service(later).GetDayAsync(DateOnly.FromDateTime(From), Everything);
+
+        day.Date.Should().Be("2026-03-02");
+        day.Episodes.Should().ContainSingle();
     }
 
     [Fact]

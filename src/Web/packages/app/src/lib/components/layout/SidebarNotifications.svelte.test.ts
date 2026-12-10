@@ -64,6 +64,32 @@ describe("SidebarNotifications", () => {
     server.read = [];
   });
 
+  it("opens the notifications page from Manage when the bell lists notifications", async () => {
+    render(Harness, { notifications: [changeSite] });
+
+    await page.getByRole("button", { name: "Notifications" }).click();
+
+    await expect.element(page.getByText("Change site")).toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "Manage", exact: true }))
+      .toHaveAttribute("href", "/notifications");
+  });
+
+  it("opens the notifications page from the empty-state action", async () => {
+    render(Harness, { notifications: [] });
+
+    await page.getByRole("button", { name: "Notifications" }).click();
+
+    await expect
+      .element(page.getByText("No active notifications"))
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByRole("link", { name: "View notifications", exact: true })
+      )
+      .toHaveAttribute("href", "/notifications");
+  });
+
   it("marks an alert channel notice read when its link is followed, and runs no server action", async () => {
     render(Harness, {
       notifications: [
@@ -292,4 +318,37 @@ describe("SidebarNotifications", () => {
 
     await expect.element(bell.getByText("1")).toBeVisible();
   });
+
+  it.each([
+    [[NotificationUrgency.Info, NotificationUrgency.Warn], "bg-severity-warn"],
+    [
+      [NotificationUrgency.Warn, NotificationUrgency.Hazard],
+      "bg-severity-hazard",
+    ],
+    [
+      [
+        NotificationUrgency.Hazard,
+        NotificationUrgency.Urgent,
+        NotificationUrgency.Info,
+      ],
+      "bg-severity-urgent",
+    ],
+  ])(
+    "colours the badge by the highest unread urgency %j",
+    async (levels, colour) => {
+      render(Harness, {
+        notifications: levels.map((urgency, n) => ({
+          ...changeSite,
+          id: `u${n}`,
+          urgency,
+        })),
+      });
+
+      const badge = page
+        .getByRole("button", { name: "Notifications" })
+        .getByText(String(levels.length));
+      await expect.element(badge).toBeVisible();
+      expect(badge.element().className).toContain(colour);
+    }
+  );
 });

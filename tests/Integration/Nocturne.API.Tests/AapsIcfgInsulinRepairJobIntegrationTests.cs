@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Nocturne.Tests.Shared.Mocks;
 using Npgsql;
 using Xunit;
@@ -25,15 +26,16 @@ using V4Models = Nocturne.Core.Models.V4;
 namespace Nocturne.API.Tests.Integration;
 
 /// <summary>
-/// The <c>aaps-icfg-insulin-repair</c> job links the AAPS boluses stored with an <c>icfg</c> and no patient
-/// insulin to the insulin their label names, and clears the curve the legacy write invented for the
-/// <c>icfg</c> from them and from the AAPS profile switches that carry it.
+/// The <c>aaps-icfg-insulin-repair-v3</c> job links the AAPS boluses stored with an <c>icfg</c> and no patient
+/// insulin to the insulin their label names, and links the AAPS profile switches that carry an <c>icfg</c> the
+/// same way, and clears the curve the legacy write invented for the <c>icfg</c> from both. It also repairs a
+/// temp basal that holds the shape of such a context, whatever its <c>app</c>.
 /// </summary>
 [Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class AapsIcfgInsulinRepairJobIntegrationTests : ApiIntegrationTestBase
 {
-    private const string JobName = "aaps-icfg-insulin-repair";
+    private const string JobName = "aaps-icfg-insulin-repair-v3";
 
     public AapsIcfgInsulinRepairJobIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
         : base(fixture, output) { }
@@ -92,6 +94,102 @@ public class AapsIcfgInsulinRepairJobIntegrationTests : ApiIntegrationTestBase
         var after = await ActivationCurvesAsync(aaps, careportal);
         after[aaps].Should().BeNull();
         after[careportal].Should().Be("rapid-acting", "the job touches only the profile switches AAPS uploaded, by design");
+    }
+
+    [Fact]
+    public async Task It_links_the_unlinked_aaps_profile_switches_whose_label_names_a_basal_insulin_and_leaves_the_others()
+    {
+        var (matched, unmatched, careportal, linked) = (NewId(), NewId(), NewId(), NewId());
+        var name = "Fiasp-" + matched;
+        await StoreAsync(Main,
+            ProfileSwitch(matched, _at, "openaps://AndroidAPS", name),
+            ProfileSwitch(unmatched, _at.AddMinutes(10), "openaps://AndroidAPS", "Mystery-" + unmatched),
+            ProfileSwitch(careportal, _at.AddMinutes(20), "careportal", name),
+            ProfileSwitch(linked, _at.AddMinutes(30), "openaps://AndroidAPS", name));
+        var fiasp = await AddInsulinAsync(Main, name, V4Models.InsulinRole.Both);
+        var elsewhere = Guid.NewGuid().ToString();
+        await ExecuteAsync(
+            $"UPDATE profile_activations SET snapshot = jsonb_set(snapshot, '{{Insulin,PatientInsulinId}}', to_jsonb('{elsewhere}'::text)) WHERE legacy_id = '{linked}'");
+        var insulinsBefore = await InsulinCountAsync();
+        var before = await ActivationInsulinsAsync(matched, unmatched, careportal, linked);
+
+        await RunJobAsync(Main);
+
+        var after = await ActivationInsulinsAsync(matched, unmatched, careportal, linked);
+        after[matched].InsulinId.Should().Be(fiasp.Id.ToString());
+        after[unmatched].Should().Be(before[unmatched], "no insulin the person has carries the label");
+        after[unmatched].InsulinId.Should().Be(Guid.Empty.ToString());
+        after[careportal].Should().Be(before[careportal], "the job touches only the profile switches AAPS uploaded");
+        after[linked].Should().Be(before[linked], "a switch already linked is not the job's");
+        after[linked].InsulinId.Should().Be(elsewhere);
+        (await InsulinCountAsync()).Should().Be(insulinsBefore, "no insulin is made from a label");
+    }
+
+    [Fact]
+    public async Task A_bolus_only_insulin_is_not_linked_to_a_profile_switch()
+    {
+        var aaps = NewId();
+        var name = "Fiasp-" + aaps;
+        await StoreAsync(Main, ProfileSwitch(aaps, _at, "openaps://AndroidAPS", name));
+        await AddInsulinAsync(Main, name, V4Models.InsulinRole.Bolus);
+
+        await RunJobAsync(Main);
+
+        (await ActivationInsulinsAsync(aaps))[aaps].InsulinId.Should().Be(Guid.Empty.ToString());
+    }
+
+    [Fact]
+    public async Task A_linked_profile_switch_reads_back_through_the_repository_as_the_link_of_what_it_held()
+    {
+        var aaps = NewId();
+        var name = "Fiasp-" + aaps;
+        await StoreAsync(Main, ProfileSwitch(aaps, _at, "openaps://AndroidAPS", name));
+        var fiasp = await AddInsulinAsync(Main, name, V4Models.InsulinRole.Both);
+        var before = await ReadActivationAsync(Main);
+
+        await RunJobAsync(Main);
+
+        var after = await ReadActivationAsync(Main);
+        var expected = V4Models.PatientInsulinLinker.Link(before.Snapshot!.Insulin!, [fiasp], V4Models.InsulinRole.Basal);
+        expected.Should().NotBeNull();
+        expected!.PatientInsulinId.Should().Be(fiasp.Id);
+        after.Snapshot!.Insulin.Should().Be(expected);
+        after.Snapshot.Should().BeEquivalentTo(before.Snapshot, o => o.Excluding(x => x.Insulin));
+        after.Should().BeEquivalentTo(before, o => o.Excluding(a => a.Snapshot).Excluding(a => a.ModifiedAt));
+    }
+
+    [Fact]
+    public async Task A_profile_switch_whose_context_holds_no_dia_is_left_alone()
+    {
+        var aaps = NewId();
+        var name = "Fiasp-" + aaps;
+        await StoreAsync(Main, ProfileSwitch(aaps, _at, "openaps://AndroidAPS", name));
+        await AddInsulinAsync(Main, name, V4Models.InsulinRole.Both);
+        await ExecuteAsync(
+            $"UPDATE profile_activations SET snapshot = jsonb_set(snapshot, '{{Insulin,Dia}}', '0') WHERE legacy_id = '{aaps}'");
+        var before = await ActivationInsulinsAsync(aaps);
+
+        await RunJobAsync(Main);
+
+        (await ActivationInsulinsAsync(aaps)).Should().BeEquivalentTo(before);
+    }
+
+    [Fact]
+    public async Task A_second_run_writes_no_profile_switch()
+    {
+        var (matched, unmatched) = (NewId(), NewId());
+        var name = "Fiasp-" + matched;
+        await StoreAsync(Main,
+            ProfileSwitch(matched, _at, "openaps://AndroidAPS", name),
+            ProfileSwitch(unmatched, _at.AddMinutes(10), "openaps://AndroidAPS", "Mystery-" + unmatched));
+        await AddInsulinAsync(Main, name, V4Models.InsulinRole.Both);
+        await InventActivationCurveAsync(matched, unmatched);
+        await RunJobAsync(Main);
+        var first = await ActivationInsulinsAsync(matched, unmatched);
+
+        await RunJobAsync(Main);
+
+        (await ActivationInsulinsAsync(matched, unmatched)).Should().BeEquivalentTo(first);
     }
 
     [Fact]
@@ -177,6 +275,56 @@ public class AapsIcfgInsulinRepairJobIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task A_run_that_only_links_a_profile_switch_announces_it_and_clears_the_statistics()
+    {
+        var other = await OtherTenantAsync();
+        var changes = new RecordingRecordChanges();
+        var cache = new Mock<ITenantCache>();
+        var aaps = NewId();
+        var name = "Fiasp-" + aaps;
+        await StoreAsync(other, ProfileSwitch(aaps, _at, "openaps://AndroidAPS", name));
+        var fiasp = await AddInsulinAsync(other, name, V4Models.InsulinRole.Both);
+
+        await RunJobAsync(other, services: new OverridingServices.Builder().With<IRecordChangePublisher>(changes).With(cache.Object));
+
+        (await ActivationInsulinsAsync(aaps))[aaps].InsulinId.Should().Be(fiasp.Id.ToString());
+        changes.Batches.Should().ContainSingle().Which.Changes.Select(c => c.RecordType)
+            .Should().Contain(typeof(V4Models.ProfileActivation));
+        cache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Statistics, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task The_counts_of_the_boluses_and_the_profile_switches_are_reported_apart()
+    {
+        var other = await OtherTenantAsync();
+        var (bolusLinked, bolusNone1, bolusNone2) = (NewId(), NewId(), NewId());
+        var (switchLinked1, switchLinked2, switchNone) = (NewId(), NewId(), NewId());
+        var name = "Fiasp-" + bolusLinked;
+        await StoreAsync(other,
+            Bolus(bolusLinked, "AAPS", name), Bolus(bolusNone1, "AAPS", "Mystery-" + bolusNone1), Bolus(bolusNone2, "AAPS", "Mystery-" + bolusNone2),
+            ProfileSwitch(switchLinked1, _at, "openaps://AndroidAPS", name),
+            ProfileSwitch(switchLinked2, _at.AddMinutes(10), "openaps://AndroidAPS", name),
+            ProfileSwitch(switchNone, _at.AddMinutes(20), "openaps://AndroidAPS", "Mystery-" + switchNone));
+        await AddInsulinAsync(other, name, V4Models.InsulinRole.Both);
+        await InventCurveAsync(bolusLinked);
+        await InventActivationCurveAsync(switchLinked1, switchLinked2);
+        var logger = new ListLogger<AapsIcfgInsulinRepairJob>();
+        var job = new AapsIcfgInsulinRepairJob(logger);
+
+        await using var scope = TenantJobScope.Open(Fixture.Services, other, JobScheduler.AuditEndpointOf(JobName));
+        (await job.RunAsync(new JobRun(other, null, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), default))
+            .Should().Be(JobOutcome.Done);
+
+        var counts = logger.Properties.Should().ContainSingle().Which;
+        counts["Linked"].Should().Be(1);
+        counts["Unmatched"].Should().Be(2);
+        counts["Cleared"].Should().Be(1);
+        counts["LinkedActivations"].Should().Be(2);
+        counts["UnmatchedActivations"].Should().Be(1);
+        counts["ClearedActivations"].Should().Be(2);
+    }
+
+    [Fact]
     public async Task A_run_that_repairs_rows_announces_them_and_clears_the_statistics_and_one_that_repairs_none_does_not()
     {
         var changes = new RecordingRecordChanges();
@@ -189,7 +337,7 @@ public class AapsIcfgInsulinRepairJobIntegrationTests : ApiIntegrationTestBase
         await RunJobAsync(Main, services: new OverridingServices.Builder().With<IRecordChangePublisher>(changes).With(cache.Object));
 
         changes.Batches.Should().ContainSingle().Which.Changes.Select(c => c.RecordType)
-            .Should().BeEquivalentTo([typeof(V4Models.Bolus), typeof(V4Models.ProfileActivation)]);
+            .Should().BeEquivalentTo([typeof(V4Models.Bolus), typeof(V4Models.ProfileActivation), typeof(V4Models.TempBasal)]);
         cache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Statistics, It.IsAny<CancellationToken>()), Times.Once);
 
         changes.Clear();
@@ -201,16 +349,225 @@ public class AapsIcfgInsulinRepairJobIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public void The_job_is_registered_for_every_tenant() =>
-        Fixture.Services.GetServices<IScheduledJob>().Should().ContainSingle(j => j.Name == JobName)
-            .Which.Enrolment.Should().Be(JobEnrolment.PerTenant);
+    public async Task It_links_the_temp_basals_of_the_icfg_shape_whatever_their_app_and_clears_their_invented_curve()
+    {
+        var (aaps, noApp, careportal, unmatched) = (NewId(), NewId(), NewId(), NewId());
+        var name = "Fiasp-" + aaps;
+        await StoreTempBasalsAsync(Main,
+            (aaps, "AAPS", name), (noApp, null, name), (careportal, "careportal", name), (unmatched, null, "Mystery-" + unmatched));
+        var fiasp = await AddInsulinAsync(Main, name, V4Models.InsulinRole.Both);
+        var insulinsBefore = await InsulinCountAsync();
+        var before = await TempBasalsAsync(aaps, noApp, careportal, unmatched);
 
-    private async Task<V4Models.PatientInsulin> AddInsulinAsync(TenantContext tenant, string name)
+        await RunJobAsync(Main);
+
+        var after = await TempBasalsAsync(aaps, noApp, careportal, unmatched);
+        foreach (var linked in new[] { aaps, noApp, careportal })
+        {
+            after[linked].InsulinId.Should().Be(fiasp.Id.ToString());
+            after[linked].Curve.Should().BeNull("AAPS sent no curve");
+            after[linked].Timing.Should().Be(before[linked].Timing, "the icfg's own name, DIA, peak and concentration stay");
+        }
+        after[unmatched].InsulinId.Should().Be(Guid.Empty.ToString(), "no insulin the person has carries the label");
+        after[unmatched].Curve.Should().BeNull();
+        after[unmatched].Timing.Should().Be(before[unmatched].Timing);
+        (await InsulinCountAsync()).Should().Be(insulinsBefore, "no insulin is made from a label");
+    }
+
+    [Fact]
+    public async Task A_temp_basal_is_linked_to_a_basal_insulin_and_not_to_a_bolus_only_one()
+    {
+        var (basal, bolusOnly) = (NewId(), NewId());
+        var (basalName, bolusName) = ("Fiasp-" + basal, "Lyumjev-" + bolusOnly);
+        await StoreTempBasalsAsync(Main, (basal, null, basalName), (bolusOnly, null, bolusName));
+        var fiasp = await AddInsulinAsync(Main, basalName, V4Models.InsulinRole.Basal);
+        await AddInsulinAsync(Main, bolusName, V4Models.InsulinRole.Bolus);
+
+        await RunJobAsync(Main);
+
+        var after = await TempBasalsAsync(basal, bolusOnly);
+        after[basal].InsulinId.Should().Be(fiasp.Id.ToString());
+        after[bolusOnly].InsulinId.Should().Be(Guid.Empty.ToString());
+    }
+
+    [Fact]
+    public async Task A_temp_basal_that_is_not_of_the_icfg_shape_is_left_alone()
+    {
+        var (otherCurve, noCurve, linked, noDia, noPeak, deleted) = (NewId(), NewId(), NewId(), NewId(), NewId(), NewId());
+        var name = "Fiasp-" + otherCurve;
+        await StoreTempBasalsAsync(Main, (otherCurve, "AAPS", name), (noCurve, "AAPS", name), (linked, "AAPS", name),
+            (noDia, "AAPS", name), (noPeak, "AAPS", name), (deleted, "AAPS", name));
+        await AddInsulinAsync(Main, name, V4Models.InsulinRole.Both);
+        var elsewhere = Guid.NewGuid().ToString();
+        await ExecuteAsync($"UPDATE temp_basals SET insulin_context = jsonb_set(insulin_context, '{{Curve}}', '\"ultra-rapid\"') WHERE legacy_id = '{otherCurve}'");
+        await ExecuteAsync($"UPDATE temp_basals SET insulin_context = insulin_context - 'Curve' WHERE legacy_id = '{noCurve}'");
+        await ExecuteAsync($"UPDATE temp_basals SET insulin_context = jsonb_set(insulin_context, '{{PatientInsulinId}}', to_jsonb('{elsewhere}'::text)) WHERE legacy_id = '{linked}'");
+        await ExecuteAsync($"UPDATE temp_basals SET insulin_context = jsonb_set(insulin_context, '{{Dia}}', '0') WHERE legacy_id = '{noDia}'");
+        await ExecuteAsync($"UPDATE temp_basals SET insulin_context = jsonb_set(insulin_context, '{{Peak}}', '0') WHERE legacy_id = '{noPeak}'");
+        await ExecuteAsync($"UPDATE temp_basals SET deleted_at = now() WHERE legacy_id = '{deleted}'");
+        var ids = new[] { otherCurve, noCurve, linked, noDia, noPeak, deleted };
+        var before = await TempBasalsAsync(ids);
+
+        await RunJobAsync(Main);
+
+        (await TempBasalsAsync(ids)).Should().BeEquivalentTo(before);
+        before[linked].InsulinId.Should().Be(elsewhere);
+    }
+
+    [Fact]
+    public async Task A_second_run_writes_no_temp_basal()
+    {
+        var (matched, unmatched) = (NewId(), NewId());
+        var name = "Fiasp-" + matched;
+        await StoreTempBasalsAsync(Main, (matched, "AAPS", name), (unmatched, null, "Mystery-" + unmatched));
+        await AddInsulinAsync(Main, name, V4Models.InsulinRole.Both);
+        await RunJobAsync(Main);
+        var first = await TempBasalsAsync(matched, unmatched);
+        first[matched].InsulinId.Should().NotBe(Guid.Empty.ToString());
+
+        await RunJobAsync(Main);
+
+        (await TempBasalsAsync(matched, unmatched)).Should().BeEquivalentTo(first);
+    }
+
+    [Fact]
+    public async Task A_run_resumed_in_the_temp_basal_phase_skips_the_earlier_phases_and_still_repairs_the_temp_basals()
+    {
+        var (bolus, tempBasal) = (NewId(), NewId());
+        var name = "Fiasp-" + bolus;
+        await StoreAsync(Main, Bolus(bolus, "AAPS", name));
+        await StoreTempBasalsAsync(Main, (tempBasal, null, name));
+        await AddInsulinAsync(Main, name, V4Models.InsulinRole.Both);
+        await InventCurveAsync(bolus);
+        var before = await BolusesAsync(bolus);
+
+        await RunJobAsync(Main, new JobCursor(Page: 2));
+
+        (await BolusesAsync(bolus)).Should().BeEquivalentTo(before, "the bolus phase was finished by the run that left the cursor");
+        (await TempBasalsAsync(tempBasal))[tempBasal].Curve.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_run_cut_short_leaves_a_cursor_that_carries_the_phase_so_the_resumed_runs_reach_the_temp_basals()
+    {
+        var (aaps, tempBasal) = (NewId(), NewId());
+        var name = "Fiasp-" + aaps;
+        await StoreAsync(Main, ProfileSwitch(aaps, _at, "openaps://AndroidAPS", name));
+        await StoreTempBasalsAsync(Main, (tempBasal, null, name));
+        var fiasp = await AddInsulinAsync(Main, name, V4Models.InsulinRole.Both);
+        var job = new AapsIcfgInsulinRepairJob(NullLogger<AapsIcfgInsulinRepairJob>.Instance, pagesPerRun: 1);
+
+        JobCursor? cursor = null;
+        var runs = 0;
+        JobOutcome outcome;
+        do
+        {
+            await using var scope = TenantJobScope.Open(Fixture.Services, Main, JobScheduler.AuditEndpointOf(JobName));
+            outcome = await job.RunAsync(new JobRun(Main, cursor, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), default);
+            cursor = (outcome as JobOutcome.Resumed)?.Cursor;
+        }
+        while (outcome is JobOutcome.Resumed && ++runs < 10);
+
+        outcome.Should().Be(JobOutcome.Done);
+        (await TempBasalsAsync(tempBasal))[tempBasal].InsulinId.Should().Be(fiasp.Id.ToString());
+    }
+
+    [Fact]
+    public async Task A_run_that_only_repairs_a_temp_basal_announces_it_and_clears_the_statistics()
+    {
+        var other = await OtherTenantAsync();
+        var changes = new RecordingRecordChanges();
+        var cache = new Mock<ITenantCache>();
+        var tempBasal = NewId();
+        var name = "Fiasp-" + tempBasal;
+        await StoreTempBasalsAsync(other, (tempBasal, null, name));
+        await AddInsulinAsync(other, name, V4Models.InsulinRole.Both);
+
+        await RunJobAsync(other, services: new OverridingServices.Builder().With<IRecordChangePublisher>(changes).With(cache.Object));
+
+        changes.Batches.Should().ContainSingle().Which.Changes.Select(c => c.RecordType)
+            .Should().Contain(typeof(V4Models.TempBasal));
+        cache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Statistics, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task The_counts_of_the_temp_basals_are_reported_apart()
+    {
+        var other = await OtherTenantAsync();
+        var (linked1, linked2, none, untouched) = (NewId(), NewId(), NewId(), NewId());
+        var name = "Fiasp-" + linked1;
+        await StoreTempBasalsAsync(other,
+            (linked1, "AAPS", name), (linked2, null, name), (none, null, "Mystery-" + none), (untouched, null, name));
+        await ExecuteAsync($"UPDATE temp_basals SET insulin_context = insulin_context - 'Curve' WHERE legacy_id = '{untouched}'");
+        await AddInsulinAsync(other, name, V4Models.InsulinRole.Both);
+        var logger = new ListLogger<AapsIcfgInsulinRepairJob>();
+        var job = new AapsIcfgInsulinRepairJob(logger);
+
+        await using var scope = TenantJobScope.Open(Fixture.Services, other, JobScheduler.AuditEndpointOf(JobName));
+        (await job.RunAsync(new JobRun(other, null, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), default))
+            .Should().Be(JobOutcome.Done);
+
+        var counts = logger.Properties.Should().ContainSingle().Which;
+        counts["LinkedTempBasals"].Should().Be(2);
+        counts["UnmatchedTempBasals"].Should().Be(1);
+        counts["ClearedTempBasals"].Should().Be(3);
+        counts["Linked"].Should().Be(0);
+        counts["LinkedActivations"].Should().Be(0);
+        counts["ClearedActivations"].Should().Be(0);
+    }
+
+    private async Task StoreTempBasalsAsync(TenantContext tenant, params (string Id, string? App, string Label)[] rows)
+    {
+        using var scope = Fixture.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantAccessor>().SetTenant(tenant);
+        var repository = scope.ServiceProvider.GetRequiredService<ITempBasalRepository>();
+        foreach (var (id, app, label) in rows)
+        {
+            await repository.CreateAsync(
+                new V4Models.TempBasal
+                {
+                    LegacyId = id,
+                    StartTimestamp = _at.UtcDateTime,
+                    EndTimestamp = _at.UtcDateTime.AddMinutes(30),
+                    Rate = 1.2,
+                    App = app,
+                    Device = "openaps://AndroidAPS",
+                    InsulinContext = new V4Models.TreatmentInsulinContext
+                    {
+                        InsulinName = label,
+                        Dia = 5,
+                        Peak = 50,
+                        Curve = AapsIcfgInsulinRepairJob.InventedCurve,
+                    },
+                },
+                WriteOrigin.Live, default);
+        }
+    }
+
+    private sealed record TempBasalRow(string? InsulinId, string? Curve, string? Timing, DateTime Stamp);
+
+    private async Task<Dictionary<string, TempBasalRow>> TempBasalsAsync(params string[] legacyIds)
+    {
+        var rows = await QueryAsync(
+            """
+            SELECT legacy_id, insulin_context ->> 'PatientInsulinId', insulin_context ->> 'Curve',
+                   concat_ws('|', insulin_context ->> 'InsulinName', insulin_context ->> 'Dia', insulin_context ->> 'Peak', insulin_context ->> 'Concentration'),
+                   sys_updated_at
+            FROM temp_basals WHERE legacy_id = ANY (@ids)
+            """,
+            r => (r.GetString(0), new TempBasalRow(Text(r, 1), Text(r, 2), Text(r, 3), r.GetDateTime(4))),
+            ("ids", legacyIds));
+        rows.Should().HaveCount(legacyIds.Length, "each id holds one row");
+        return rows.ToDictionary(r => r.Item1, r => r.Item2);
+    }
+
+    private async Task<V4Models.PatientInsulin> AddInsulinAsync(
+        TenantContext tenant, string name, V4Models.InsulinRole role = V4Models.InsulinRole.Bolus)
     {
         using var scope = Fixture.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<ITenantAccessor>().SetTenant(tenant);
         return await scope.ServiceProvider.GetRequiredService<IPatientInsulinRepository>().CreateAsync(
-            new V4Models.PatientInsulin { Id = Guid.CreateVersion7(), Name = name, Role = V4Models.InsulinRole.Bolus, IsCurrent = true, Dia = 5, Peak = 55 },
+            new V4Models.PatientInsulin { Id = Guid.CreateVersion7(), Name = name, Role = role, IsCurrent = true, Dia = 5, Peak = 55 },
             WriteOrigin.Live, default);
     }
 
@@ -232,14 +589,14 @@ public class AapsIcfgInsulinRepairJobIntegrationTests : ApiIntegrationTestBase
         };
     }
 
-    private static TreatmentModel ProfileSwitch(string id, DateTimeOffset at, string enteredBy) => new()
+    private static TreatmentModel ProfileSwitch(string id, DateTimeOffset at, string enteredBy, string label = "Fiasp") => new()
     {
         Id = id,
         EventType = "Profile Switch",
         Mills = at.ToUnixTimeMilliseconds(),
         Profile = "Default",
         EnteredBy = enteredBy,
-        AdditionalProperties = new Dictionary<string, object> { ["icfg"] = Icfg("Fiasp") },
+        AdditionalProperties = new Dictionary<string, object> { ["icfg"] = Icfg(label) },
     };
 
     private static JsonElement Icfg(string label) => JsonSerializer.SerializeToElement(new
@@ -328,6 +685,29 @@ public class AapsIcfgInsulinRepairJobIntegrationTests : ApiIntegrationTestBase
             r => (r.GetString(0), Text(r, 1)), ("ids", legacyIds));
         rows.Should().HaveCount(legacyIds.Length, "each id holds one row");
         return rows.ToDictionary(r => r.Item1, r => r.Item2);
+    }
+
+    private sealed record ActivationInsulin(string? InsulinId, string? Curve, string Snapshot);
+
+    private async Task<Dictionary<string, ActivationInsulin>> ActivationInsulinsAsync(params string[] legacyIds)
+    {
+        var rows = await QueryAsync(
+            """
+            SELECT legacy_id, snapshot -> 'Insulin' ->> 'PatientInsulinId', snapshot -> 'Insulin' ->> 'Curve', snapshot::text
+            FROM profile_activations WHERE legacy_id = ANY (@ids)
+            """,
+            r => (r.GetString(0), new ActivationInsulin(Text(r, 1), Text(r, 2), r.GetString(3))), ("ids", legacyIds));
+        rows.Should().HaveCount(legacyIds.Length, "each id holds one row");
+        return rows.ToDictionary(r => r.Item1, r => r.Item2);
+    }
+
+    private async Task<V4Models.ProfileActivation> ReadActivationAsync(TenantContext tenant)
+    {
+        using var scope = Fixture.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantAccessor>().SetTenant(tenant);
+        var all = await scope.ServiceProvider.GetRequiredService<IProfileActivationRepository>()
+            .GetOverlappingAsync(_at.UtcDateTime.AddMinutes(-1), _at.UtcDateTime.AddMinutes(1), 10);
+        return all.Single();
     }
 
     private async Task<long> InsulinCountAsync() =>

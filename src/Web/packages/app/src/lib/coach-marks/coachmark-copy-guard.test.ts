@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { sourceFiles } from "../test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
 
 /**
@@ -13,18 +14,6 @@ import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
  * or a literal built by concatenation behind a call, is not seen.
  */
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
-
-function sourceFiles(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = `${dir}/${entry.name}`;
-    if (entry.isDirectory())
-      return entry.name === "generated" ? [] : sourceFiles(path);
-    return /\.(svelte|ts)$/.test(entry.name) &&
-      !/\.test\.(svelte|ts)$/.test(entry.name)
-      ? [path]
-      : [];
-  });
-}
 
 function callBodies(text: string): string[] {
   const bodies: string[] = [];
@@ -53,9 +42,12 @@ describe("coachmark copy", () => {
   it(
     "is not written inline at a call site",
     () => {
-      const offenders = sourceFiles(SRC).filter(
-        (file) => inlineCopyIn(readFileSync(file, "utf8")).length > 0
-      );
+      const offenders = sourceFiles(SRC, {
+        extensions: [".svelte", ".ts"],
+        skip: ["generated"],
+      })
+        .filter((file) => !/\.test\.(svelte|ts)$/.test(file))
+        .filter((file) => inlineCopyIn(readFileSync(file, "utf8")).length > 0);
       expect(offenders.map((file) => file.slice(SRC.length))).toEqual([]);
     },
     TREE_SCAN_TIMEOUT_MS

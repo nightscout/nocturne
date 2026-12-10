@@ -13,7 +13,6 @@ using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
@@ -36,30 +35,21 @@ public class CompressionLowDetectionServiceTests
     private readonly Mock<IEntryService> _entryService = new();
 
     [Fact]
-    public async Task DetectForNightAsync_doesNotDetectOnDefaultSettingsWhenTheSettingsReadFails()
+    public async Task DetectForNightAsync_failsWithoutDetectingOnDefaultSettingsWhenTheSettingsReadFails()
     {
         var sut = Detector();
         await using var scope = (await BrokenSettingsProviderAsync()).CreateAsyncScope();
 
-        var created = await sut.DetectForNightAsync(NightOf, scope.ServiceProvider, CancellationToken.None);
+        var detect = () => sut.DetectForNightAsync(NightOf, scope.ServiceProvider, CancellationToken.None);
 
-        created.Should().Be(0);
+        await detect.Should().ThrowAsync<ObjectDisposedException>();
         _repository.Verify(
-            r =>
-                r.ActiveSuggestionsExistForNightAsync(
-                    It.IsAny<DateOnly>(),
-                    It.IsAny<CancellationToken>()
-                ),
+            r => r.ActiveSuggestionsExistForNightAsync(It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()),
             Times.Never
         );
         _entryService.Verify(
-            e =>
-                e.GetEntriesAsync(
-                    It.IsAny<string?>(),
-                    It.IsAny<int?>(),
-                    It.IsAny<int?>(),
-                    It.IsAny<CancellationToken>()
-                ),
+            e => e.GetEntriesAsync(
+                It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()),
             Times.Never
         );
     }
@@ -789,7 +779,9 @@ public class CompressionLowDetectionServiceTests
                 var settings = new Mock<IUISettingsService>();
                 settings
                     .Setup(s => s.GetSettingsAsync(It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(() => SettingsUnreadable ? null! : settingsByTenant[tenantId]);
+                    .ReturnsAsync(() => SettingsUnreadable
+                        ? throw new InvalidOperationException("settings read failed")
+                        : settingsByTenant[tenantId]);
                 return settings.Object;
             });
             services.AddScoped(sp =>

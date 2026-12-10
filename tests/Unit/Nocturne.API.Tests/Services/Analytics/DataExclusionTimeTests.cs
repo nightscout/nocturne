@@ -37,5 +37,39 @@ public class DataExclusionTimeTests
         (await DataExclusionTime.ReadAsync(spans.Object, [], CancellationToken.None)).Should().Be(Nocturne.Core.Clinical.LoopAnalysis.IntervalSet.Empty);
     }
 
+    [Fact]
+    public async Task The_summary_clips_the_spans_to_the_period_and_counts_overlaps_once()
+    {
+        var spans = new Mock<IStateSpanRepository>();
+        spans.Setup(s => s.GetDataExclusionsAsync(First, First.AddHours(4), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                Span(First.AddMinutes(-30), First.AddMinutes(30)),
+                Span(First.AddMinutes(20), First.AddMinutes(60)),
+                Span(First.AddMinutes(60), First.AddMinutes(90)),
+                Span(First.AddHours(3)),
+            ]);
+
+        var summary = await DataExclusionTime.SummariseAsync(
+            spans.Object, First.ToMills(), First.AddHours(4).ToMills(), CancellationToken.None);
+
+        summary.Minutes.Should().Be(150, "the first 90 minutes, joined, and the last hour of the open span");
+        summary.Periods.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_period_that_has_not_started_reads_no_spans()
+    {
+        var spans = new Mock<IStateSpanRepository>(MockBehavior.Strict);
+
+        var summary = await DataExclusionTime.SummariseAsync(spans.Object, First.ToMills(), First.ToMills(), CancellationToken.None);
+
+        summary.Minutes.Should().Be(0);
+        summary.Periods.Should().Be(0);
+    }
+
+    private static StateSpan Span(DateTime start, DateTime? end = null) =>
+        new() { Category = StateSpanCategory.DataExclusion, StartTimestamp = start, EndTimestamp = end };
+
     private static SensorGlucose Reading(DateTime at) => new() { Id = Guid.NewGuid(), Timestamp = at, Mgdl = 120 };
 }

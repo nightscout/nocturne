@@ -13,10 +13,14 @@ namespace Nocturne.Tests.Shared.Connectors;
 ///     id and external entry id a record type carries (device events match on the sync identifier,
 ///     state spans on the original id and connector food entries on the external entry id, for
 ///     example). A record of such a type with no key has nothing to
-///     skip on and is listed in <see cref="Unkeyed"/>. A record type with none of the three (entries
+///     skip on and is listed in <see cref="Unkeyed"/>. A record type with none of the four (entries
 ///     and profiles, for example) is only counted in <see cref="NotDeduplicated"/>, because its real
-///     key is not modelled. A patient device is keyed on its <see cref="PatientDevice.Id"/>, the way
-///     the store upserts it, and one without an id is unkeyed. A heart rate with no sync identifier is
+///     key is not modelled. A device status is keyed on its <see cref="DeviceStatus.Id"/>. A repeat of
+///     that id through <see cref="PublishDeviceStatusAsync"/> replaces the stored one, the way the store
+///     updates it, and through <see cref="PublishRecentDeviceStatusAsync"/> is skipped, as the store
+///     publishes only the statuses it does not hold; one without an id is only
+///     counted in <see cref="NotDeduplicated"/>, because the store gives it a new id. A patient device
+///     is keyed on its <see cref="PatientDevice.Id"/>, the way the store upserts it, and one without an id is unkeyed. A heart rate with no sync identifier is
 ///     keyed on its <see cref="HeartRate.Id"/>, the way the store matches it. <see cref="Offered"/> counts every
 ///     record handed over, kept or skipped, so a sync that fetched nothing is not mistaken for one
 ///     that skipped everything. The connector's state between runs is <see cref="State"/>, an
@@ -122,6 +126,34 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
 
     private Task<int?> KeepCounting<T>(IEnumerable<T> records) => Task.FromResult<int?>(Add(records));
 
+    /// <returns>The number of statuses newly stored.</returns>
+    private int AddStatuses(IEnumerable<DeviceStatus> statuses, bool replaceHeld)
+    {
+        var added = 0;
+
+        lock (_gate)
+        {
+            foreach (var status in statuses)
+            {
+                _offered[nameof(DeviceStatus)] = _offered.GetValueOrDefault(nameof(DeviceStatus)) + 1;
+
+                if (string.IsNullOrEmpty(status.Id))
+                {
+                    _notDeduplicated[nameof(DeviceStatus)] = _notDeduplicated.GetValueOrDefault(nameof(DeviceStatus)) + 1;
+                    continue;
+                }
+
+                var held = _stored.ContainsKey((nameof(DeviceStatus), status.Id));
+                if (!held)
+                    added++;
+                if (!held || replaceHeld)
+                    _stored[(nameof(DeviceStatus), status.Id)] = status;
+            }
+        }
+
+        return added;
+    }
+
     public Task<bool> PublishEntriesAsync(IEnumerable<Entry> entries, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(entries);
     public Task<int?> PublishRecentEntriesAsync(IEnumerable<Entry> entries, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => KeepCounting(entries);
     public Task<IReadOnlyDictionary<string, DateTime>> GetStoredEntryIdsAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
@@ -155,8 +187,8 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<int?> PublishRecentTreatmentsAsync(IEnumerable<Treatment> treatments, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => KeepCounting(treatments);
     public Task<int> DeleteTreatmentsAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Task.FromResult(0);
 
-    public Task<bool> PublishDeviceStatusAsync(IEnumerable<DeviceStatus> deviceStatuses, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(deviceStatuses);
-    public Task<int?> PublishRecentDeviceStatusAsync(IEnumerable<DeviceStatus> deviceStatuses, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => KeepCounting(deviceStatuses);
+    public Task<bool> PublishDeviceStatusAsync(IEnumerable<DeviceStatus> deviceStatuses, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Task.FromResult(AddStatuses(deviceStatuses, replaceHeld: true) >= 0);
+    public Task<int?> PublishRecentDeviceStatusAsync(IEnumerable<DeviceStatus> deviceStatuses, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Task.FromResult<int?>(AddStatuses(deviceStatuses, replaceHeld: false));
     public Task<bool> PublishDeviceEventsAsync(IEnumerable<DeviceEvent> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishPatientDevicesAsync(IEnumerable<PatientDevice> devices, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(devices);
     public Task<DateTime?> GetLatestDeviceStatusTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);

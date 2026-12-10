@@ -106,9 +106,6 @@ public class CgmConfiguration
 {
     [JsonPropertyName("dataSourcePriority")]
     public string DataSourcePriority { get; set; } = "cgm"; // "cgm", "meter", "average"
-
-    [JsonPropertyName("sensorWarmupHours")]
-    public int SensorWarmupHours { get; set; } = 2;
 }
 
 /// <summary>
@@ -681,8 +678,9 @@ public class DataQualitySettings
     [JsonPropertyName("compressionLowDetection")]
     public CompressionLowDetectionSettings CompressionLowDetection { get; set; } = new();
 
+    /// <summary>The detection settings; null reads as the defaults.</summary>
     [JsonPropertyName("sensorChangeDetection")]
-    public SensorChangeDetectionSettings SensorChangeDetection { get; set; } = new();
+    public SensorChangeDetectionSettings SensorChangeDetection { get; set => field = value ?? new(); } = new();
 }
 
 /// <summary>

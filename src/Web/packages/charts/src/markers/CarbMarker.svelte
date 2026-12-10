@@ -5,9 +5,12 @@
     MARKER_HALF_WIDTH,
   } from "../icons/marker-shapes.js";
   import type { TreatmentBubble } from "../view/nightscout-sizing.js";
+  import { getChartContext } from "layerchart";
   import { getGlucoseChartContext } from "../context.svelte.js";
+  import { markerHover } from "../marker-hover.js";
 
   interface Props {
+    time: Date;
     xPos: number;
     yPos: number;
     carbs: number;
@@ -34,6 +37,7 @@
   }
 
   let {
+    time,
     xPos,
     yPos,
     carbs,
@@ -48,6 +52,8 @@
   }: Props = $props();
 
   const ctx = getGlucoseChartContext();
+  const chartCtx = getChartContext();
+  const hover = $derived(markerHover(chartCtx, ctx, time));
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -55,6 +61,8 @@
 <g
   transform="translate({xPos}, {yPos})"
   onclick={() => onMarkerClick(treatmentId)}
+  onpointerenter={hover.onpointerenter}
+  onpointermove={hover.onpointermove}
   class="cursor-pointer"
 >
   {#if shape === "bubble" && bubble}

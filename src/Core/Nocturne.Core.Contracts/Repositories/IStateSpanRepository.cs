@@ -199,6 +199,14 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The <see cref="OverlappingPumpSuspension"/> that starts first, by start then id, or null. Two suspensions
+    /// overlap when each starts before the other ends; one ended at its own start overlaps nothing. A
+    /// duplicate-flagged copy is not read: the folds read past it, and it overlaps the copy it duplicates.
+    /// </summary>
+    Task<OverlappingPumpSuspension?> GetFirstOverlappingPumpSuspensionAsync(
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The earliest start of the <see cref="StateSpanCategory.PumpMode"/> / <see cref="PumpModeState.Suspended"/>
     /// spans the suspension folds opened (<see cref="PumpSuspensionSpanKeys"/>) that start before
     /// <paramref name="from"/> and are open or end from it on, followed back through each such span, else

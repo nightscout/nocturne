@@ -79,6 +79,7 @@ public class InAppNotificationService : IInAppNotificationService
         CancellationToken cancellationToken = default
     )
     {
+        NotificationSubjectNaming.RequireTypeNamesNoOne(type);
         var template = _templateRegistry.GetTemplate(type);
 
         var resolvedCategory = category

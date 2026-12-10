@@ -960,6 +960,8 @@ public static class ServiceRegistrationExtensions
                 sp.GetService<ILogger<CompositeDataEventSink<Entry>>>());
         });
         services.AddScoped<IStateSpanService, StateSpanService>();
+        services.AddScoped<IDataExclusionService, DataExclusionService>();
+        services.AddScoped<DataExclusionCacheInvalidation>();
         services.AddScoped<ISleepService, SleepService>();
         services.AddScoped<ISleepReportService, SleepReportService>();
         services.AddScoped<IDeviceStatusService, DeviceStatusService>();
@@ -1163,6 +1165,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<ApsSnapshotCurvesJob>();
         services.AddScheduledJob<TempBasalOriginCorroborationJob>();
         services.AddScheduledJob<RefoldCutShortPumpModeSpansJob>();
+        services.AddScheduledJob<RefoldOverlappingPumpSuspensionsJob>();
         services.AddScheduledJob<RefoldCareLinkPumpClockSpansJob>();
         services.AddScheduledJob<RestoreCutTreatmentOverridesJob>();
         services.AddScoped<IActivityDecomposer, ActivityDecomposer>();
@@ -1299,6 +1302,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IReservoirEstimationService, ReservoirEstimationService>();
         // Bundles the enricher's data-source dependencies; resolved positionally from DI.
         services.AddScoped<SensorContextEnricherDependencies>();
+        services.AddScoped<IDoNotDisturbNow, DoNotDisturbNow>();
         services.AddScoped<ISensorContextEnricher, SensorContextEnricher>();
         services.AddScoped<IAlertOrchestrator, AlertOrchestrator>();
         services.AddScoped<IUnevaluableRuleNotice, UnevaluableRuleNotice>();
@@ -1394,6 +1398,8 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IConnectionService, ConnectionService>();
         services.AddSingleton<ISecretEncryptionService, SecretEncryptionService>();
         services.AddScoped<IConnectorConfigurationService, ConnectorConfigurationService>();
+        services.AddScoped<IConnectorConfigurationGuard>(sp =>
+            (ConnectorConfigurationService)sp.GetRequiredService<IConnectorConfigurationService>());
         services.AddConnectorConfigurationView();
         services.AddScheduledJob<ConnectorAddressBackfillJob>();
         services.AddScoped<IConnectorStateStore, ConnectorStateStore>();

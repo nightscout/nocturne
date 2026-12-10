@@ -33,6 +33,19 @@ public class PopulationTargetRangeTests
     private ExtendedGlucoseAnalytics Analyze(DiabetesPopulation population) =>
         _sut.AnalyzeGlucoseDataExtended(HalfAbovePregnancyRange(), [], [], windowDays: 1, startDate: null, endDate: null, population);
 
+    [Fact]
+    public void AnalyzeGlucoseData_JudgesTimeInRangeByThePopulationItIsGiven()
+    {
+        var pregnancy = _sut.AnalyzeGlucoseData(
+            HalfAbovePregnancyRange(), [], [], windowDays: 1, DiabetesPopulation.PregnancyType1);
+        var general = _sut.AnalyzeGlucoseData(
+            HalfAbovePregnancyRange(), [], [], windowDays: 1, TargetGroups.Default);
+
+        pregnancy.TimeInRange.Percentages.Target.Should().BeApproximately(50, 0.5);
+        pregnancy.TimeInRange.Thresholds!.TargetTop.Should().Be(140);
+        general.TimeInRange.Percentages.Target.Should().BeApproximately(100, 0.5);
+    }
+
     [Theory]
     [InlineData(DiabetesPopulation.PregnancyType1)]
     public void AnalyzeGlucoseDataExtended_Pregnancy_GradesTimeInRangeMeasuredOverThePregnancyRange(
@@ -118,7 +131,7 @@ public class PopulationTargetRangeTests
         var served = analysis.TimeInRange.Thresholds;
 
         served.Should().NotBeNull();
-        served!.TargetBottom.Should().Be(low);
+        served.TargetBottom.Should().Be(low);
         served.Low.Should().Be(low);
         served.TargetTop.Should().Be(high);
         served.High.Should().Be(high);
@@ -153,7 +166,7 @@ public class PopulationTargetRangeTests
             .Thresholds;
 
         served.Should().NotBeNull();
-        served!.TargetBottom.Should().Be(low);
+        served.TargetBottom.Should().Be(low);
         served.TargetTop.Should().Be(high);
     }
 }

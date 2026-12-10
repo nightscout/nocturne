@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
 
 namespace Nocturne.API.Tests.Services.Treatments;
@@ -42,7 +44,8 @@ public class TreatmentPatchNamedFieldsTests
     private static Treatment Patch(Treatment stored, string patch)
     {
         using var body = JsonDocument.Parse(patch);
-        TreatmentService.ApplyJsonPatch(stored, body.RootElement);
+        TreatmentService.ApplyJsonPatch(stored, body.RootElement,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance));
         return stored;
     }
 

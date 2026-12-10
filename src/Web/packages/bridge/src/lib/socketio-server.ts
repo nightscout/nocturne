@@ -375,6 +375,8 @@ interface SocketIOConfig {
   transports?: ('websocket' | 'polling')[];
   pingTimeout?: number;
   pingInterval?: number;
+  /** How long a tenant's storage events of one collection are gathered into one classic delta. */
+  legacyDeltaWindowMs?: number;
 }
 
 /** Pick the host the connection arrived on: the proxy-forwarded host if present
@@ -465,9 +467,7 @@ class SocketIOServer {
   private overviewNsp: BridgeNamespace | null = null;
   /** The relay each tenant's storage events are reaching the bridge through. */
   private readonly relays = new Map<string, object>();
-  private readonly legacyDeltas = new LegacyDeltaBuffer((tenantSlug, family, delta) => {
-    this.io?.to(legacyFamilyRoom(tenantSlug, family)).emit('dataUpdate', delta);
-  });
+  private readonly legacyDeltas: LegacyDeltaBuffer;
 
   constructor(
     httpServer: HttpServer,
@@ -482,6 +482,12 @@ class SocketIOServer {
     this.apexTenantSlug = apexTenantSlug;
     this.signingSecret = signingSecret;
     this.apiBaseUrl = apiBaseUrl;
+    this.legacyDeltas = new LegacyDeltaBuffer(
+      (tenantSlug, family, delta) => {
+        this.io?.to(legacyFamilyRoom(tenantSlug, family)).emit('dataUpdate', delta);
+      },
+      config.legacyDeltaWindowMs,
+    );
     this.config = {
       cors: config.cors ?? { origin: '*', methods: ['GET', 'POST'], credentials: true },
       transports: config.transports || ['websocket', 'polling'],

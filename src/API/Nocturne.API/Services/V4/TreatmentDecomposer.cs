@@ -6,6 +6,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Helpers;
+using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Audit;
@@ -1393,8 +1394,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (treatment.OriginalDuration is { } originalDuration)
             metadata[ProfileSpanMetadata.OriginalDurationKey] = originalDuration;
 
-        if (StateSpanMetadataExtensions.UploadedDurationOf(treatment) is { } duration)
-            metadata[StateSpanMetadataExtensions.UploadedDurationKey] = duration;
+        metadata.KeepUploadedDuration(treatment);
 
         if (treatment.DurationInMilliseconds is { } durationMs)
             metadata[ProfileSpanMetadata.DurationInMillisecondsKey] = durationMs;
@@ -1450,8 +1450,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (!string.IsNullOrEmpty(treatment.DurationType))
             metadata["durationType"] = treatment.DurationType;
 
-        if (StateSpanMetadataExtensions.UploadedDurationOf(treatment) is { } duration)
-            metadata[StateSpanMetadataExtensions.UploadedDurationKey] = duration;
+        metadata.KeepUploadedDuration(treatment);
 
         if (IsTrioExercise(treatment))
         {
@@ -1478,8 +1477,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
         };
 
-        if (StateSpanMetadataExtensions.UploadedDurationOf(treatment) is { } duration)
-            metadata[StateSpanMetadataExtensions.UploadedDurationKey] = duration;
+        metadata.KeepUploadedDuration(treatment);
 
         AddServedTreatmentFields(metadata, treatment);
 
@@ -1495,8 +1493,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             && !string.Equals(eventType, TreatmentTypes.TemporaryTarget, StringComparison.Ordinal))
             metadata[LegacyTreatmentTables.UploadedEventTypeKey] = eventType;
 
-        if (StateSpanMetadataExtensions.UploadedDurationOf(treatment) is { } duration)
-            metadata[StateSpanMetadataExtensions.UploadedDurationKey] = duration;
+        metadata.KeepUploadedDuration(treatment);
 
         if (treatment.TargetTop.HasValue)
             metadata["targetTop"] = treatment.TargetTop.Value;
@@ -1633,10 +1630,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             foreach (var meal in models.UnkeyedMealCarbs)
                 await _carbIntakeRepository.UpdateAsync(meal.Id, meal, origin, ct);
             await WriteHiddenMealCarbsAsync(models.HiddenMealCarbs, result, origin, ct);
+            await LinkInsulinsAsync(models.Boluses, models.Activations, ct);
             await WriteActivationsAsync(models.Activations, stored, result, TreatmentOf, origin, ct);
             await SettleTempBasalsAsync(models.TempBasals, ct);
 
-            await LinkBolusInsulinsAsync(models.Boluses, ct);
             if (models.Boluses.Count > 0)
                 await _patientDeviceStamper.StampAsync(models.Boluses, V4Models.DeviceAttributionCategories.Bolus, batchSource: null, ct);
             if (models.TempBasals.Count > 0)
@@ -2556,19 +2553,36 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// Links each bolus whose context names an insulin the person has to it. A bolus whose context names
-    /// none the person has stays unlinked: the insulin is the person's to add, never made from a label.
+    /// Links each bolus, and each profile activation's snapshot insulin, whose context names an insulin the
+    /// person has to it, in one read of their insulins. One whose context names none the person has stays
+    /// unlinked: the insulin is the person's to add, never made from a label. An activation runs before the
+    /// temp basals that read its insulin, so it links before it is written.
     /// </summary>
-    private async Task LinkBolusInsulinsAsync(List<V4Models.Bolus> boluses, CancellationToken ct)
+    private async Task LinkInsulinsAsync(
+        List<V4Models.Bolus> boluses, List<(BatchTreatment Treatment, V4Models.ProfileActivation Model)> activations,
+        CancellationToken ct)
     {
-        var unlinked = boluses.Where(b => b.InsulinContext is { PatientInsulinId: var id } && id == Guid.Empty).ToList();
-        if (unlinked.Count == 0)
+        static bool Unlinked(V4Models.TreatmentInsulinContext? context) =>
+            context is { PatientInsulinId: var id } && id == Guid.Empty;
+
+        var unlinkedBoluses = boluses.Where(b => Unlinked(b.InsulinContext)).ToList();
+        var unlinkedSnapshots = activations
+            .Select(a => a.Model.Snapshot)
+            .OfType<V4Models.ProfileActivationSnapshot>()
+            .Where(s => Unlinked(s.Insulin))
+            .ToList();
+        if (unlinkedBoluses.Count == 0 && unlinkedSnapshots.Count == 0)
             return;
 
         var insulins = (await _insulinRepo.GetAllAsync(ct)).ToList();
-        foreach (var bolus in unlinked)
-            bolus.InsulinContext = V4Models.PatientInsulinLinker.Link(bolus.InsulinContext!, insulins, V4Models.InsulinRole.Bolus)
-                ?? bolus.InsulinContext;
+        static V4Models.TreatmentInsulinContext Linked(
+            V4Models.TreatmentInsulinContext context, List<V4Models.PatientInsulin> insulins, V4Models.InsulinRole role) =>
+            V4Models.PatientInsulinLinker.Link(context, insulins, role) ?? context;
+
+        foreach (var bolus in unlinkedBoluses)
+            bolus.InsulinContext = Linked(bolus.InsulinContext!, insulins, V4Models.InsulinRole.Bolus);
+        foreach (var snapshot in unlinkedSnapshots)
+            snapshot.Insulin = Linked(snapshot.Insulin!, insulins, V4Models.InsulinRole.Basal);
     }
 
     /// <summary>Links each bolus to the calculation written beside it under its legacy id.</summary>
@@ -3032,12 +3046,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <remarks>
     /// A connector's rows carry the <see cref="UpstreamFingerprint"/> of the document they were last
     /// written from (<see cref="UpstreamFingerprintScope"/>). A stored treatment is decomposed again
-    /// unless every row this source holds under its id carries the current fingerprint. An edit made
-    /// in Nocturne therefore survives until the source itself changes the record, and then the
-    /// source wins. When none of the rows carries a fingerprint, the record is taken as it stands:
-    /// stamped here, not overwritten. That covers rows stored before fingerprints and rows another
-    /// uploader restated. A record this source holds no rows of is neither stamped nor decomposed
-    /// again. A treatment the user deleted stays deleted.
+    /// by <see cref="RepublishByFingerprint"/>'s rule. A record this source holds no rows of is neither
+    /// stamped nor decomposed again. A treatment the user deleted stays deleted.
     /// <para>
     /// A stored treatment <see cref="CanRepublish"/> refuses is not decomposed again: an override, a
     /// temporary target, a pump suspend or resume. Of those, an override or temporary
@@ -3066,7 +3076,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         var republish = new List<Treatment>();
         var spans = new List<Treatment>();
-        var baselines = new Dictionary<string, string>();
+        var byFingerprint = new RepublishByFingerprint();
         foreach (var treatment in identified)
         {
             var id = treatment.Id!;
@@ -3085,14 +3095,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 republish.Add(treatment);
             else if (!stamped.ContainsKey(id))
                 continue;
-            else if (prior.All(f => f is null))
-                baselines[id] = fingerprint;
-            else if (!prior.All(f => f == fingerprint))
+            else if (byFingerprint.ShouldWrite(id, prior, fingerprint))
                 (storedAsSpan ? spans : republish).Add(treatment);
         }
 
-        if (baselines.Count > 0)
-            await _keys.StampUnfingerprintedAsync(source, baselines, ct);
+        await byFingerprint.StampAsync(baselines => _keys.StampUnfingerprintedAsync(source, baselines, ct));
 
         return new TreatmentRepublish(republish, spans);
     }

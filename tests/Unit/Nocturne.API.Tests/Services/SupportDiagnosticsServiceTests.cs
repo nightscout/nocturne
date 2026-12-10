@@ -1,16 +1,13 @@
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using Nocturne.API.Services;
 using Nocturne.API.Services.Connectors;
-using Nocturne.API.Services.Profiles;
 using Nocturne.API.Tests.Services.Profiles;
+using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services;
@@ -24,21 +21,24 @@ public class SupportDiagnosticsServiceTests
 {
     private static readonly Guid TenantId = Guid.Parse("55555555-5555-5555-5555-555555555555");
 
-    [Fact]
-    public async Task GetAsync_leavesTheTenantConfigurationBlankWhenTheSettingsReadFails()
+    [Theory]
+    [InlineData(typeof(StoreOutage))]
+    [InlineData(typeof(System.Text.Json.JsonException))]
+    public async Task GetAsync_leavesTheTenantConfigurationBlankWhenTheSettingsReadFails(Type failure)
     {
         var connectorHealth = new Mock<IConnectorHealthService>();
         connectorHealth
             .Setup(c => c.GetConnectorStatusesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
-        var broken = NewContext();
-        var uiSettings = UISettingsServices.New(broken.AsFactory());
-        await broken.DisposeAsync();
+        var uiSettings = new Mock<IUISettingsService>();
+        uiSettings
+            .Setup(s => s.GetSettingsAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync((Exception)Activator.CreateInstance(failure)!);
 
         var sut = new SupportDiagnosticsService(
             connectorHealth.Object,
-            uiSettings,
+            uiSettings.Object,
             Mock.Of<ITherapySettingsResolver>(),
             new AlertRepository(new TestNocturneDbContextFactory(NewContext())),
             NullLogger<SupportDiagnosticsService>.Instance
@@ -49,6 +49,25 @@ public class SupportDiagnosticsServiceTests
         snapshot.GlucoseUnits.Should().BeNull();
         snapshot.TimeFormat.Should().BeNull();
         snapshot.DataSourcePriority.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetAsync_doesNotHideADefectInTheSettingsRead()
+    {
+        var connectorHealth = new Mock<IConnectorHealthService>();
+        var uiSettings = new Mock<IUISettingsService>();
+        uiSettings
+            .Setup(s => s.GetSettingsAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("defect"));
+        var sut = new SupportDiagnosticsService(
+            connectorHealth.Object,
+            uiSettings.Object,
+            Mock.Of<ITherapySettingsResolver>(),
+            new AlertRepository(new TestNocturneDbContextFactory(NewContext())),
+            NullLogger<SupportDiagnosticsService>.Instance
+        );
+
+        await sut.Invoking(s => s.GetAsync()).Should().ThrowAsync<InvalidOperationException>();
     }
 
     private static NocturneDbContext NewContext()

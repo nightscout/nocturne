@@ -51,7 +51,11 @@ export interface DeviceStatus extends PillsDeviceStatus {
   _id?: string;
   uploader?: Record<string, unknown>;
 }
-import { NotificationUrgency, TrackerRealtimeAction } from "#lib/api/index.js";
+import {
+  AlarmUrgency,
+  NotificationUrgency,
+  TrackerRealtimeAction,
+} from "#lib/api/index.js";
 import { reachedStep } from "#lib/components/trackers/schedule.js";
 import {
   mergeEntryRecords,
@@ -888,11 +892,11 @@ export class RealtimeStore {
 
   /** Handle alarms */
   private handleAlarm(event: AlarmEvent): void {
-    const isUrgent = event.level === "urgent";
+    const isUrgent = alarmState.urgencyOf(event) === AlarmUrgency.Urgent;
     const toastMethod = isUrgent ? "error" : "warning";
 
     // Trigger full-screen alarm overlay and sound
-    alarmState.trigger(event);
+    void alarmState.trigger(event);
 
     // Keep toast as secondary notification
     toast[toastMethod](event.message || "Glucose alarm", {

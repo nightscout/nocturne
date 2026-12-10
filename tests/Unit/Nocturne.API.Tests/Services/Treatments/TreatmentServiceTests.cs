@@ -2,7 +2,9 @@ using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
@@ -35,7 +37,8 @@ public class TreatmentServiceTests
         _mockLogger = new Mock<ILogger<TreatmentService>>();
         _treatmentService = new TreatmentService(
             _mockStore.Object, _mockDecomposer.Object, _mockCache.Object, _mockEvents.Object,
-            _mockLogger.Object);
+            _mockLogger.Object,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance));
         _mockStore.Setup(x => x.ReadBackAsync(It.IsAny<IReadOnlyList<StoredTreatment>>(), It.IsAny<CancellationToken>()))
             .Returns<IReadOnlyList<StoredTreatment>, CancellationToken>((stored, _) =>
                 Task.FromResult<IReadOnlyList<Treatment?>>([.. stored.Select(_ => (Treatment?)null)]));
@@ -147,6 +150,35 @@ public class TreatmentServiceTests
 
         _mockEvents.Verify(x => x.OnCreatedAsync(
             It.Is<IReadOnlyList<Treatment>>(announced => announced.Single() == created), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateTreatmentsAsync_WhenTheDatabaseFailsTheReadBack_AnnouncesItAsWritten()
+    {
+        var created = new Treatment { Id = "1" };
+        StoresAll(created);
+        _mockStore.Setup(x => x.ReadBackAsync(It.IsAny<IReadOnlyList<StoredTreatment>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Microsoft.EntityFrameworkCore.DbUpdateException("read"));
+
+        await _treatmentService.CreateTreatmentsAsync([new Treatment()]);
+
+        _mockEvents.Verify(x => x.OnCreatedAsync(
+            It.Is<IReadOnlyList<Treatment>>(announced => announced.Single() == created), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(typeof(NullReferenceException))]
+    [InlineData(typeof(OperationCanceledException))]
+    public async Task CreateTreatmentsAsync_ADefectOrACancellationInTheReadBack_IsNotSwallowed(Type failure)
+    {
+        StoresAll(new Treatment { Id = "1" });
+        _mockStore.Setup(x => x.ReadBackAsync(It.IsAny<IReadOnlyList<StoredTreatment>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync((Exception)Activator.CreateInstance(failure)!);
+
+        var act = () => _treatmentService.CreateTreatmentsAsync([new Treatment()]);
+
+        await act.Should().ThrowAsync<Exception>().Where(ex => ex.GetType() == failure);
+        _mockEvents.Verify(x => x.OnCreatedAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

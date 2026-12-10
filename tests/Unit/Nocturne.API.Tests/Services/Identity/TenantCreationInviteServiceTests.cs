@@ -1,5 +1,7 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -12,6 +14,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -47,15 +50,26 @@ public class TenantCreationInviteServiceTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
-    private TenantCreationInviteService Service(string baseDomain = BaseDomain) =>
+    private TenantCreationInviteService Service(
+        string baseDomain = BaseDomain,
+        TenantCreationInviteRepository? invites = null,
+        ILogger<TenantCreationInviteService>? logger = null) =>
         new(
-            new TenantCreationInviteRepository(_context.AsFactory()),
+            invites ?? new TenantCreationInviteRepository(_context.AsFactory()),
             new TenantRepository(_context.AsFactory()),
             _tenantService.Object,
             _jwt.Object,
             Options.Create(new BaseDomainOptions { BaseDomain = baseDomain }),
             _time,
-            NullLogger<TenantCreationInviteService>.Instance);
+            logger ?? NullLogger<TenantCreationInviteService>.Instance);
+
+    /// <summary>The store, except that recording a use throws <paramref name="failure"/>.</summary>
+    private sealed class UseRecordFails(INocturneDbContextFactory contexts, Exception failure)
+        : TenantCreationInviteRepository(contexts)
+    {
+        public override Task RecordUseAsync(Guid inviteId, Guid tenantId, DateTime redeemedAt, CancellationToken ct) =>
+            throw failure;
+    }
 
     private TenantCreatedDto AddTenant(string slug, string name)
     {
@@ -230,6 +244,41 @@ public class TenantCreationInviteServiceTests : IDisposable
 
         await act.Should().ThrowAsync<InvalidOperationException>();
         (await Service().ClaimAsync(token, default)).Refusal.Should().BeNull();
+    }
+
+    public static TheoryData<Exception> UseRecordFailures() => new()
+    {
+        new DbUpdateException("the insert failed"),
+        new RetryLimitExceededException("the database stayed unreachable", new TimeoutException()),
+        new Npgsql.PostgresException("the connection was refused", "FATAL", "FATAL", "28P01"),
+    };
+
+    [Theory]
+    [MemberData(nameof(UseRecordFailures))]
+    public async Task A_use_that_cannot_be_recorded_still_answers_with_the_tenant_and_keeps_the_use_taken(Exception failure)
+    {
+        var token = await CreateLinkAsync(maxUses: 1);
+        var logger = new Mock<ILogger<TenantCreationInviteService>>();
+        var service = Service(invites: new UseRecordFails(_context.AsFactory(), failure), logger: logger.Object);
+        var claim = await service.ClaimAsync(token, default);
+
+        var created = await service.CreateTenantAsync(claim.Value, "sam", "Sam", Guid.CreateVersion7(), "sam", default);
+
+        created.Refusal.Should().BeNull();
+        created.Value!.Slug.Should().Be("sam");
+        (await _context.Tenants.AsNoTracking().AnyAsync(t => t.Id == created.Value.TenantId)).Should().BeTrue();
+        (await Service().ClaimAsync(token, default)).Refusal!.Code.Should().Be(
+            TenantInviteRefusalCode.UsedUp, "the tenant was made, so its use is not given back");
+        (await _context.TenantCreationInviteUses.AsNoTracking().AnyAsync()).Should().BeFalse();
+        logger.Verify(
+            l => l.Log(
+                LogLevel.Error, It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((state, _) =>
+                    state.ToString()!.Contains("invite_use_unrecorded")
+                    && state.ToString()!.Contains($"invite_id={claim.Value}")
+                    && state.ToString()!.Contains($"tenant_id={created.Value.TenantId}")),
+                failure, It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once);
     }
 
     [Fact]

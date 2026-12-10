@@ -242,6 +242,33 @@ public class DtoMappingStageTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_DataExclusions_DrawOnlyTheSpansStatisticsLeaveOut()
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
+        StateSpan Span(string id, DateTime? end) => new()
+        {
+            Id = id, Category = StateSpanCategory.DataExclusion, State = "UserMarked",
+            StartTimestamp = start.AddHours(2), EndTimestamp = end,
+        };
+        var stateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>
+        {
+            [StateSpanCategory.DataExclusion] =
+            [
+                Span("closed", start.AddHours(3)),
+                Span("open", null),
+                Span("empty", start.AddHours(2)),
+                Span("inverted", start.AddHours(1)),
+            ],
+        };
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext { StartTime = StartTime, EndTime = EndTime, StateSpans = stateSpans },
+            CancellationToken.None);
+
+        result.DataExclusionSpans.Select(s => s.Id).Should().Equal("closed", "open");
+    }
+
+    [Fact]
     public async Task ExecuteAsync_TemporaryTargets_InMgdlWithoutCancelledOnes()
     {
         var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;

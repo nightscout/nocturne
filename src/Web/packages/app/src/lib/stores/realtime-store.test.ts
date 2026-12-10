@@ -1061,6 +1061,35 @@ describe("RealtimeStore optimistic notification removal", () => {
     store.websocketClient.eventHandlers[event]?.(n);
   }
 
+  it("drops a notification from the list when the archive arrives as the server serializes it", () => {
+    const store = makeStore();
+    store.inAppNotifications = [notification("a"), notification("b")];
+    const socket = new Map<string, (data: unknown) => void>();
+    const client = store.websocketClient as unknown as {
+      socket: {
+        on(event: string, handler: (data: unknown) => void): void;
+        disconnect(): void;
+      };
+      setupEventListeners(handshake: {
+        attempt: number;
+        ticketPresented: boolean;
+      }): void;
+    };
+    client.socket = {
+      on: (event, handler) => void socket.set(event, handler),
+      disconnect: () => {},
+    };
+    client.setupEventListeners({ attempt: 0, ticketPresented: true });
+
+    socket.get("notificationArchived")?.({
+      notification: notification("a"),
+      archiveReason: "Expired",
+    });
+
+    expect(store.inAppNotifications.map((n) => n.id)).toEqual(["b"]);
+    store.destroy();
+  });
+
   it("puts a removed notification back when restored", () => {
     const store = makeStore();
     store.inAppNotifications = [notification("a"), notification("b")];

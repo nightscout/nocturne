@@ -711,9 +711,9 @@ internal static class DuplicateGroupPrimaries
     /// that commits after the walk has passed its stamp is missed by this walk and read by the next.
     /// </summary>
     /// <remarks>
-    /// The eight tables with a <c>sys_updated_at</c> are walked on their non-partial
-    /// <c>(tenant_id, sys_updated_at, id)</c> history index, and state spans, which have no such stamp,
-    /// on their <c>(tenant_id, id)</c> primary key. The flag's partial read indexes cannot serve the
+    /// The eight tables with a tenant-led history index are walked on their non-partial
+    /// <c>(tenant_id, sys_updated_at, id)</c> index, and state spans, whose history index is led by
+    /// the category, by id. The flag's partial read indexes cannot serve the
     /// walk: a wrongly flagged row is exactly one they leave out.
     /// </remarks>
     public static IAsyncEnumerable<DisagreeingRow[]> DisagreeingPagesAsync(

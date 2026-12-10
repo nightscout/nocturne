@@ -137,6 +137,17 @@ public interface ISubjectRepository
     Task<bool> IsEnrollingSubjectAsync(Guid subjectId, EnrolmentMatch match, CancellationToken ct);
 
     /// <summary>
+    /// Deletes <paramref name="subjectId"/> when it is still what an anonymous enrolment's options
+    /// step left for <paramref name="match"/> and its complete step could not finish: the subject
+    /// <see cref="IsEnrollingSubjectAsync"/> accepts, except that it may hold
+    /// <paramref name="storedPasskeyId"/> and a live session, with no membership in any tenant. That
+    /// passkey and the sessions and recovery codes a failed sign-in left go with it by cascade; audit
+    /// rows naming it are kept. False, with nothing deleted, when it does not qualify.
+    /// </summary>
+    Task<bool> DeleteAbandonedEnrolmentAsync(
+        Guid subjectId, EnrolmentMatch match, Guid storedPasskeyId, CancellationToken ct);
+
+    /// <summary>
     /// Applies <paramref name="edit"/> to the subject and stamps it updated. A null member of the
     /// edit leaves its field as it is.
     /// </summary>

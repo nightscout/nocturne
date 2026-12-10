@@ -26,7 +26,7 @@ import { browser } from "$app/env";
 import { getContext, setContext } from "svelte";
 import { PersistedState } from "runed";
 import { setMode, mode, userPrefersMode } from "mode-watcher";
-import supportedLocales from "../../../../../supportedLocales.json";
+import supportedLocales from "@nocturne/locales";
 import {
   LegacyConsumableKind,
   WidgetId,

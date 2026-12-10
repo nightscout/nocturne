@@ -864,6 +864,7 @@
   groups={groupsQuery.current}
   onDeleting={(viewId) => (deletingView = viewId)}
   onDeleted={deleted}
+  thresholds={reviewData?.thresholds}
 />
 
 <Dialog.Root bind:open={naming}>

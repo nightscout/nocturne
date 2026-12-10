@@ -1682,7 +1682,7 @@ public class StatisticsServiceTests
     {
         var result = _statisticsService.AnalyzeGlucoseData(
             AtCadence(LocalDayStartUtc, 5, 288), Array.Empty<Bolus>(), Array.Empty<CarbIntake>(),
-            windowDays: 1, timeZone: UtcPlusTen);
+            windowDays: 1, population: TargetGroups.Default, timeZone: UtcPlusTen);
 
         result.Reliability!.DaysOfData.Should().Be(1);
         result.Reliability.RecommendedMinimumDays.Should().Be(1);
@@ -1694,7 +1694,7 @@ public class StatisticsServiceTests
     {
         var result = _statisticsService.AnalyzeGlucoseData(
             AtCadence(LocalDayStartUtc, 5, 288), Array.Empty<Bolus>(), Array.Empty<CarbIntake>(),
-            windowDays: 1);
+            windowDays: 1, population: TargetGroups.Default);
 
         result.Reliability!.DaysOfData.Should().Be(2);
     }
@@ -1704,7 +1704,7 @@ public class StatisticsServiceTests
     {
         var result = _statisticsService.AnalyzeGlucoseData(
             AtCadence(LocalDayStartUtc, 5, 288), Array.Empty<Bolus>(), Array.Empty<CarbIntake>(),
-            windowDays: 30, timeZone: UtcPlusTen);
+            windowDays: 30, population: TargetGroups.Default, timeZone: UtcPlusTen);
 
         result.Reliability!.DaysOfData.Should().Be(1);
         result.Reliability.RecommendedMinimumDays.Should().Be(14);
@@ -1716,7 +1716,7 @@ public class StatisticsServiceTests
     {
         var result = _statisticsService.AnalyzeGlucoseData(
             AtCadence(LocalDayStartUtc, 5, 288), Array.Empty<Bolus>(), Array.Empty<CarbIntake>(),
-            StatisticsService.ClinicalMinimumDays, timeZone: UtcPlusTen);
+            StatisticsService.ClinicalMinimumDays, TargetGroups.Default, timeZone: UtcPlusTen);
 
         result.Reliability!.RecommendedMinimumDays.Should().Be(14);
         result.Reliability.MeetsReliabilityCriteria.Should().BeFalse();
@@ -1738,7 +1738,7 @@ public class StatisticsServiceTests
 
         var result = _statisticsService.AnalyzeGlucoseData(
             AtCadence(start, 5, hours * 12), Array.Empty<Bolus>(), Array.Empty<CarbIntake>(),
-            windowDays, timeZone: sydney);
+            windowDays, TargetGroups.Default, timeZone: sydney);
 
         result.Reliability!.DaysOfData.Should().Be(1);
         result.Reliability.MeetsReliabilityCriteria.Should().BeTrue();
@@ -1857,7 +1857,7 @@ public class StatisticsServiceTests
             new() { EventType = type, Timestamp = at, DataSource = source };
 
         var result = _statisticsService.AnalyzeGlucoseData(
-            AtCadence(start, 5, 864), Array.Empty<Bolus>(), Array.Empty<CarbIntake>(), windowDays: 14,
+            AtCadence(start, 5, 864), Array.Empty<Bolus>(), Array.Empty<CarbIntake>(), windowDays: 14, population: TargetGroups.Default,
             deviceEvents:
             [
                 Event(DeviceEventType.SensorChange, start.AddHours(2), "xdrip"),
@@ -1874,7 +1874,7 @@ public class StatisticsServiceTests
     public void AnalyzeGlucoseData_WithoutDeviceEvents_LeavesSensorWarmupsUncounted()
     {
         var result = _statisticsService.AnalyzeGlucoseData(
-            AtCadence(DateTime.UtcNow.AddDays(-1), 5, 288), Array.Empty<Bolus>(), Array.Empty<CarbIntake>(), windowDays: 14);
+            AtCadence(DateTime.UtcNow.AddDays(-1), 5, 288), Array.Empty<Bolus>(), Array.Empty<CarbIntake>(), windowDays: 14, TargetGroups.Default);
 
         result.DataQuality.SensorWarmups.Should().BeNull();
     }
@@ -1883,7 +1883,7 @@ public class StatisticsServiceTests
     public void AnalyzeGlucoseData_WithEmptyDeviceEvents_CountsARealZero()
     {
         var result = _statisticsService.AnalyzeGlucoseData(
-            AtCadence(DateTime.UtcNow.AddDays(-1), 5, 288), Array.Empty<Bolus>(), Array.Empty<CarbIntake>(), windowDays: 14,
+            AtCadence(DateTime.UtcNow.AddDays(-1), 5, 288), Array.Empty<Bolus>(), Array.Empty<CarbIntake>(), windowDays: 14, population: TargetGroups.Default,
             deviceEvents: []);
 
         result.DataQuality.SensorWarmups.Should().Be(0);
@@ -1896,7 +1896,7 @@ public class StatisticsServiceTests
         var start = DateTime.UtcNow.AddDays(-1);
 
         var result = _statisticsService.AnalyzeGlucoseData(
-            AtCadence(start, 5, 144), Array.Empty<Bolus>(), Array.Empty<CarbIntake>(), windowDays: 14,
+            AtCadence(start, 5, 144), Array.Empty<Bolus>(), Array.Empty<CarbIntake>(), windowDays: 14, population: TargetGroups.Default,
             startDate: start, endDate: start.AddDays(1));
 
         result.DataQuality.CgmActivePercent.Should().BeApproximately(50.0, 1.0);
@@ -1908,7 +1908,7 @@ public class StatisticsServiceTests
         var start = DateTime.UtcNow.AddDays(-1);
 
         var result = _statisticsService.AnalyzeGlucoseData(
-            AtCadence(start, 5, 288), Array.Empty<Bolus>(), Array.Empty<CarbIntake>(), windowDays: 14,
+            AtCadence(start, 5, 288), Array.Empty<Bolus>(), Array.Empty<CarbIntake>(), windowDays: 14, population: TargetGroups.Default,
             startDate: start, endDate: start.AddDays(1));
 
         result.DataQuality.CgmActivePercent.Should().Be(100.0);
@@ -1932,7 +1932,7 @@ public class StatisticsServiceTests
         var result = _statisticsService.AnalyzeGlucoseData(
             AtCadence(start, cadenceMinutes, readingCount),
             Array.Empty<Bolus>(),
-            Array.Empty<CarbIntake>(), windowDays: 14,
+            Array.Empty<CarbIntake>(), windowDays: 14, population: TargetGroups.Default,
             startDate: start,
             endDate: start.AddHours(1));
 
@@ -1946,7 +1946,7 @@ public class StatisticsServiceTests
         var entries = AtCadence(start, 5, 7).Concat(AtCadence(start.AddMinutes(60), 5, 7));
 
         var result = _statisticsService.AnalyzeGlucoseData(
-            entries, Array.Empty<Bolus>(), Array.Empty<CarbIntake>(), windowDays: 14);
+            entries, Array.Empty<Bolus>(), Array.Empty<CarbIntake>(), windowDays: 14, TargetGroups.Default);
 
         result.DataQuality.GapAnalysis.Gaps.Should().HaveCount(1);
         result.DataQuality.GapAnalysis.LongestGap.Should().Be(30);
@@ -1970,7 +1970,7 @@ public class StatisticsServiceTests
             .Concat(AtCadence(start.AddMinutes(75 + holeMinutes), 15, 6));
 
         var result = _statisticsService.AnalyzeGlucoseData(
-            entries, Array.Empty<Bolus>(), Array.Empty<CarbIntake>(), windowDays: 14);
+            entries, Array.Empty<Bolus>(), Array.Empty<CarbIntake>(), windowDays: 14, TargetGroups.Default);
 
         result.DataQuality.GapAnalysis.Gaps.Should().HaveCount(expectedGaps);
         result.DataQuality.MissingReadings.Should().Be(expectedMissing);
@@ -1989,7 +1989,7 @@ public class StatisticsServiceTests
             .ToArray();
 
         var result = _statisticsService.AnalyzeGlucoseData(
-            entries, Array.Empty<Bolus>(), Array.Empty<CarbIntake>(), windowDays: 14);
+            entries, Array.Empty<Bolus>(), Array.Empty<CarbIntake>(), windowDays: 14, TargetGroups.Default);
 
         result.DataQuality.GapAnalysis.Gaps.Should().BeEmpty();
         result.DataQuality.MissingReadings.Should().Be(0);
@@ -2004,7 +2004,7 @@ public class StatisticsServiceTests
             .Concat(AtCadence(start.AddHours(12), 5, 144, Guid.NewGuid()));
 
         var result = _statisticsService.AnalyzeGlucoseData(
-            entries, Array.Empty<Bolus>(), Array.Empty<CarbIntake>(), windowDays: 14,
+            entries, Array.Empty<Bolus>(), Array.Empty<CarbIntake>(), windowDays: 14, population: TargetGroups.Default,
             startDate: start, endDate: start.AddDays(1));
 
         result.DataQuality.CgmActivePercent.Should().BeApproximately(100.0, 1.0);
@@ -2018,7 +2018,7 @@ public class StatisticsServiceTests
         var start = DateTime.UtcNow.AddHours(-12);
 
         var result = _statisticsService.AnalyzeGlucoseData(
-            AtCadence(start, 5, 144), Array.Empty<Bolus>(), Array.Empty<CarbIntake>(), windowDays: 14);
+            AtCadence(start, 5, 144), Array.Empty<Bolus>(), Array.Empty<CarbIntake>(), windowDays: 14, TargetGroups.Default);
 
         result.DataQuality.CgmActivePercent.Should().BeApproximately(100.0, 2.0);
     }
@@ -2408,7 +2408,7 @@ public class StatisticsServiceTests
         };
 
         // Act
-        var result = _statisticsService.AnalyzeGlucoseData(entries, boluses, carbIntakes, windowDays: 14);
+        var result = _statisticsService.AnalyzeGlucoseData(entries, boluses, carbIntakes, windowDays: 14, TargetGroups.Default);
 
         // Assert
         result.Should().NotBeNull();
@@ -2430,7 +2430,7 @@ public class StatisticsServiceTests
         var carbIntakes = Array.Empty<CarbIntake>();
 
         // Act
-        var result = _statisticsService.AnalyzeGlucoseData(entries, boluses, carbIntakes, windowDays: 14);
+        var result = _statisticsService.AnalyzeGlucoseData(entries, boluses, carbIntakes, windowDays: 14, TargetGroups.Default);
 
         // Assert
         result.Should().NotBeNull();

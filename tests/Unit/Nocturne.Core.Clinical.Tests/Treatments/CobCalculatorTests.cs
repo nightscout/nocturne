@@ -95,6 +95,18 @@ public class CobCalculatorTests
         carbRatioEntries: new[] { new ScheduleEntry { TimeAsSeconds = 0, Value = CarbRatio } });
 
     [Fact]
+    public async Task CalculateFromTreatmentsAsync_WithNoCarbIntakes_IsAZeroCobThatIsNotDecaying()
+    {
+        var result = await _calculator.CalculateFromTreatmentsAsync([], null, null, PumpSuspensions.None, 1_000_000);
+
+        Assert.NotNull(result);
+        Assert.Equal(0, result.Cob);
+        Assert.Equal(0, result.DecayedBy);
+        Assert.Equal(0, result.IsDecaying);
+        Assert.Equal(0, result.RawCarbImpact);
+    }
+
+    [Fact]
     public async Task FromCarbIntakes_SnapshotOverload_MatchesAsyncPath_WhenNoDeviceSnapshots()
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -468,6 +480,282 @@ public class CobCalculatorTests
         var result = await _calculator.CalculateTotalAsync(new List<CarbIntake>(), null, null, PumpSuspensions.None, historical);
 
         Assert.Equal(25.0, result.Cob);
+    }
+
+    private static string Iso(long mills) => DateTimeOffset.FromUnixTimeMilliseconds(mills).ToString("O");
+
+    private static ApsSnapshot SnapshotAt(long statusMills, AidAlgorithm algorithm) => new()
+    {
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(statusMills).UtcDateTime,
+        AidAlgorithm = algorithm,
+        Cob = 25.0,
+        Device = "device-1",
+    };
+
+    [Fact]
+    public async Task CalculateTotalAsync_LoopDeviceCob_ReportsTheCobTimestampNotTheStatusTime()
+    {
+        var snapshot = SnapshotAt(Now - 2 * Minute, AidAlgorithm.Loop);
+        snapshot.LoopJson = $$$"""{"cob":{"cob":25,"timestamp":"{{{Iso(Now - 4 * Minute)}}}"}}""";
+
+        var result = await DeviceCobFromAsync(snapshot);
+
+        Assert.True(result!.ReportedByDevice);
+        Assert.Equal("device-1", result.Device);
+        Assert.Equal(Now - 4 * Minute, result.Mills);
+    }
+
+    [Fact]
+    public async Task CalculateTotalAsync_OpenApsDeviceCob_ReportsTheLaterOfEnactedAndSuggested()
+    {
+        var snapshot = SnapshotAt(Now - 2 * Minute, AidAlgorithm.OpenAps);
+        snapshot.SuggestedJson = $$"""{"COB":25,"timestamp":"{{Iso(Now - 7 * Minute)}}"}""";
+        snapshot.EnactedJson = $$"""{"COB":25,"timestamp":"{{Iso(Now - 5 * Minute)}}"}""";
+
+        var result = await DeviceCobFromAsync(snapshot);
+
+        Assert.Equal(Now - 5 * Minute, result!.Mills);
+    }
+
+    private async Task<CobResult?> DeviceCobFromAsync(params ApsSnapshot[] snapshots)
+    {
+        _apsSnapshotRepo
+            .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(snapshots);
+
+        return await _calculator.CalculateTotalAsync(new List<CarbIntake>(), null, null, PumpSuspensions.None, Now);
+    }
+
+    private static ApsSnapshot LoopCobAt(long statusMills, long cobMills, double cob) => new()
+    {
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(statusMills).UtcDateTime,
+        AidAlgorithm = AidAlgorithm.Loop,
+        Cob = cob,
+        LoopJson = $$$"""{"cob":{"cob":{{{cob}}},"timestamp":"{{{Iso(cobMills)}}}"}}""",
+    };
+
+    private static ApsSnapshot UndatedOpenApsCobAt(long statusMills, double cob) => new()
+    {
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(statusMills).UtcDateTime,
+        AidAlgorithm = AidAlgorithm.OpenAps,
+        Cob = cob,
+        SuggestedJson = $$"""{"COB":{{cob}}}""",
+    };
+
+    [Fact]
+    public async Task CalculateTotalAsync_AnUndatedDeviceCobOfAnOlderStatus_DoesNotBeatADatedOne()
+    {
+        var undated = UndatedOpenApsCobAt(Now - 8 * Minute, cob: 30);
+        var dated = LoopCobAt(Now - 5 * Minute, cobMills: Now - 5 * Minute, cob: 10);
+
+        var result = await DeviceCobFromAsync(undated, dated);
+
+        Assert.Equal((10, Now - 5 * Minute), (result!.Cob, result.Mills));
+    }
+
+    [Theory]
+    [InlineData(9, true)]
+    [InlineData(11, false)]
+    [InlineData(30, false)]
+    public async Task CalculateTotalAsync_AnUndatedDeviceCob_IsDroppedOnceItsStatusIsOverTenMinutesOld(int statusMinutesAgo, bool reported)
+    {
+        var result = await DeviceCobFromAsync(UndatedOpenApsCobAt(Now - statusMinutesAgo * Minute, cob: 30));
+
+        Assert.Equal(reported, result?.ReportedByDevice == true);
+    }
+
+    [Fact]
+    public async Task CalculateTotalAsync_TwoDeviceCobs_TakesTheOneComputedLast_NotTheOneUploadedLast()
+    {
+        var uploadedLast = LoopCobAt(Now - 1 * Minute, cobMills: Now - 8 * Minute, cob: 11);
+        var computedLast = LoopCobAt(Now - 5 * Minute, cobMills: Now - 5 * Minute, cob: 22);
+
+        var result = await DeviceCobFromAsync(uploadedLast, computedLast);
+
+        Assert.Equal(22, result!.Cob);
+        Assert.Equal(Now - 5 * Minute, result.Mills);
+    }
+
+    [Fact]
+    public async Task CalculateTotalAsync_DeviceCobComputedMoreThanTenMinutesAgo_FallsBackToTheCalculation()
+    {
+        var uploadedJustNow = LoopCobAt(Now - 1 * Minute, cobMills: Now - 11 * Minute, cob: 11);
+
+        var result = await DeviceCobFromAsync(uploadedJustNow);
+
+        Assert.False(result!.ReportedByDevice);
+    }
+
+    [Fact]
+    public async Task CalculateTotalAsync_DeviceCobComputedTenMinutesAgo_StillCounts()
+    {
+        var result = await DeviceCobFromAsync(LoopCobAt(Now - 1 * Minute, cobMills: Now - 10 * Minute, cob: 11));
+
+        Assert.Equal(11, result!.Cob);
+    }
+
+    [Fact]
+    public async Task CalculateTotalAsync_ANewerSnapshotWithNoCob_DoesNotHideAnOlderDeviceCob()
+    {
+        var withCob = LoopCobAt(Now - 4 * Minute, cobMills: Now - 4 * Minute, cob: 11);
+        var withoutCob = new ApsSnapshot
+        {
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now - 1 * Minute).UtcDateTime,
+            AidAlgorithm = AidAlgorithm.Loop,
+        };
+
+        var result = await DeviceCobFromAsync(withoutCob, withCob);
+
+        Assert.Equal(11, result!.Cob);
+    }
+
+    [Fact]
+    public async Task CalculateTotalAsync_NativeOpenApsSnapshotWhoseCommandsHoldNoCob_KeepsItsCobColumn()
+    {
+        var snapshot = SnapshotAt(Now - 2 * Minute, AidAlgorithm.OpenAps);
+        snapshot.Cob = 99;
+        snapshot.SuggestedJson = $$"""{"timestamp":"{{Iso(Now - 3 * Minute)}}"}""";
+
+        var result = await DeviceCobFromAsync(snapshot);
+
+        Assert.True(result!.ReportedByDevice);
+        Assert.Equal(99, result.Cob);
+        Assert.Equal(Now - 2 * Minute, result.Mills);
+    }
+
+    [Fact]
+    public async Task CalculateTotalAsync_DecomposedOpenApsStatusWhoseCommandsHoldNoCob_ReportsNoDeviceCob()
+    {
+        var snapshot = SnapshotAt(Now - 2 * Minute, AidAlgorithm.OpenAps);
+        snapshot.LegacyId = "6850a1b2c3d4e5f6a7b8c9d0";
+        snapshot.Cob = 99;
+        snapshot.SuggestedJson = $$"""{"timestamp":"{{Iso(Now - 3 * Minute)}}"}""";
+
+        var result = await DeviceCobFromAsync(snapshot);
+
+        Assert.False(result!.ReportedByDevice);
+    }
+
+    [Fact]
+    public async Task CalculateTotalAsync_DecomposedOpenApsStatusWithNoCommand_ReportsNoDeviceCob()
+    {
+        var snapshot = SnapshotAt(Now - 2 * Minute, AidAlgorithm.OpenAps);
+        snapshot.LegacyId = "6850a1b2c3d4e5f6a7b8c9d0";
+
+        var result = await DeviceCobFromAsync(snapshot);
+
+        Assert.False(result!.ReportedByDevice);
+    }
+
+    [Fact]
+    public async Task CalculateTotalAsync_ACommandCob_WinsOverTheCobColumn()
+    {
+        var snapshot = SnapshotAt(Now - 2 * Minute, AidAlgorithm.OpenAps);
+        snapshot.Cob = 99;
+        snapshot.SuggestedJson = $$"""{"COB":30,"timestamp":"{{Iso(Now - 3 * Minute)}}"}""";
+
+        var result = await DeviceCobFromAsync(snapshot);
+
+        Assert.Equal(30, result!.Cob);
+    }
+
+    [Fact]
+    public async Task CalculateTotalAsync_OpenApsCob_TakesTheNewerCommandThatCarriesOne()
+    {
+        var snapshot = SnapshotAt(Now - 1 * Minute, AidAlgorithm.OpenAps);
+        snapshot.EnactedJson = $$"""{"COB":30,"timestamp":"{{Iso(Now - 3 * Minute)}}"}""";
+        snapshot.SuggestedJson = $$"""{"timestamp":"{{Iso(Now - 1 * Minute)}}"}""";
+
+        var result = await DeviceCobFromAsync(snapshot);
+
+        Assert.Equal(30, result!.Cob);
+        Assert.Equal(Now - 3 * Minute, result.Mills);
+    }
+
+    [Fact]
+    public async Task CalculateTotalAsync_OpenApsCommandsWithEqualTimes_PreferTheSuggestedCob()
+    {
+        var snapshot = SnapshotAt(Now - 1 * Minute, AidAlgorithm.OpenAps);
+        snapshot.EnactedJson = $$"""{"COB":30,"timestamp":"{{Iso(Now - 3 * Minute)}}"}""";
+        snapshot.SuggestedJson = $$"""{"COB":40,"timestamp":"{{Iso(Now - 3 * Minute)}}"}""";
+
+        var result = await DeviceCobFromAsync(snapshot);
+
+        Assert.Equal(40, result!.Cob);
+    }
+
+    [Fact]
+    public async Task CalculateTotalAsync_NativeOpenApsSnapshotWithNoStoredCommand_ReportsItsCob()
+    {
+        var snapshot = SnapshotAt(Now - 2 * Minute, AidAlgorithm.OpenAps);
+
+        var result = await DeviceCobFromAsync(snapshot);
+
+        Assert.Equal(25, result!.Cob);
+    }
+
+    [Fact]
+    public async Task CalculateTotalAsync_OpenApsCommandWithNoTimestamp_IsDatedByTheStatus()
+    {
+        var snapshot = SnapshotAt(Now - 2 * Minute, AidAlgorithm.OpenAps);
+        snapshot.EnactedJson = """{"COB":30}""";
+
+        var result = await DeviceCobFromAsync(snapshot);
+
+        Assert.Equal(Now - 2 * Minute, result!.Mills);
+    }
+
+    [Fact]
+    public async Task TheDeviceCob_ThePointReadAndTheSeriesReadChoose_IsTheSameWhereTheCobTimeLagsTheUpload()
+    {
+        var uploadedLast = LoopCobAt(Now - 1 * Minute, cobMills: Now - 8 * Minute, cob: 11);
+        var computedLast = LoopCobAt(Now - 5 * Minute, cobMills: Now - 5 * Minute, cob: 22);
+        ApsSnapshot[] snapshots = [uploadedLast, computedLast];
+
+        var point = await DeviceCobFromAsync(snapshots);
+        var series = DeviceReadings.Of(snapshots.Select(ApsStoredColumns.IobCobPoint), null).At(Now, live: true).Cob;
+
+        Assert.Equal(22, point!.Cob);
+        Assert.Equal(point.Cob, series!.Value.Cob);
+        Assert.Equal(point.Mills, series.Value.CobMills);
+    }
+
+    [Fact]
+    public async Task TheDeviceCob_ThePointReadAndTheSeriesReadDrop_IsTheSameOnceTheCobTimeIsOverTenMinutesOld()
+    {
+        ApsSnapshot[] snapshots = [LoopCobAt(Now - 1 * Minute, cobMills: Now - 12 * Minute, cob: 11)];
+
+        var point = await DeviceCobFromAsync(snapshots);
+        var series = DeviceReadings.Of(snapshots.Select(ApsStoredColumns.IobCobPoint), null).At(Now, live: true).Cob;
+
+        Assert.False(point!.ReportedByDevice);
+        Assert.Null(series);
+    }
+
+    [Fact]
+    public async Task GetDeviceCobAsync_ReadsTheNewestSnapshotsFirst()
+    {
+        _apsSnapshotRepo
+            .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([LoopCobAt(Now - 1 * Minute, cobMills: Now - 1 * Minute, cob: 11)]);
+
+        var result = await _calculator.CalculateTotalAsync(new List<CarbIntake>(), null, null, PumpSuspensions.None, Now);
+
+        Assert.Equal(11, result!.Cob);
+    }
+
+    [Theory]
+    [InlineData(AidAlgorithm.Loop, """{"cob":{"cob":25}}""")]
+    [InlineData(AidAlgorithm.Loop, "not json")]
+    [InlineData(AidAlgorithm.OpenAps, null)]
+    public async Task CalculateTotalAsync_DeviceCobWithNoCobTimestamp_ReportsTheStatusTime(AidAlgorithm algorithm, string? loopJson)
+    {
+        var snapshot = SnapshotAt(Now - 2 * Minute, algorithm);
+        snapshot.LoopJson = loopJson;
+
+        var result = await DeviceCobFromAsync(snapshot);
+
+        Assert.Equal(Now - 2 * Minute, result!.Mills);
     }
 
     #endregion

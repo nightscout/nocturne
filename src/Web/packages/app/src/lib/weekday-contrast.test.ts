@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const UI_SRC = new URL("../../../ui/src/", import.meta.url);
+const UI_SRC = new URL("../../node_modules/@nocturne/ui/src/", import.meta.url);
 const read = (path: string) => readFileSync(fileURLToPath(new URL(path, UI_SRC)), "utf8");
 
 const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;

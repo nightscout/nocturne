@@ -271,7 +271,6 @@ public class NightscoutClientSpanTests
         });
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["ASPNETCORE_URLS"] = "http://127.0.0.1:0",
             ["OTEL_EXPORTER_OTLP_ENDPOINT"] = "",
             ["Connectors:Nightscout:Enabled"] = "true",
         });

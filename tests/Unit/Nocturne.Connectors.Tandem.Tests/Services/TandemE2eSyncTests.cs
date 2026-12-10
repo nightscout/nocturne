@@ -42,9 +42,10 @@ public class TandemE2eSyncTests
     private const double TimezoneOffsetHours = -4;
 
     // One real pump for device selection (deviceAssignmentId redacted).
-    private const string PumperJson = """
-        {"pumps": [{"assignmentId": "e2e-device-assignment-id", "serialNumber": "1111111", "modelNumber": "0", "modelName": "Tandem Mobi™ System", "softwareVersion": "1.0", "maxDateOfEvents": "2026-05-18T10:19:55", "availableDataRange": {"start": "2026-05-14T00:01:00", "end": "2026-05-18T10:19:55"}}]}
-        """;
+    private static readonly string PumperJson = TandemPumpLogJson.Pumper(
+        "e2e-device-assignment-id", "2026-05-18T10:19:55", "2026-05-14T00:01:00", "2026-05-18T10:19:55", modelName: "Tandem Mobi™ System");
+
+    private static readonly TandemPumpLogJson Logs = new("e2e-device-assignment-id");
 
     // Representative slice of real captured pump-log events (verbatim from the tconnectsync e2e
     // test): 2 basal (279), a full standard bolus (64/65/66/20 + 55/280), 2 CGM (399),
@@ -1494,26 +1495,20 @@ public class TandemE2eSyncTests
             (Utc(2026, 5, 14, 5, 10, 0), -240));
     }
 
-    private static string PumpEvent(int code, int seq, string wall, string properties) =>
-        $$"""{"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": {{code}}, "sequenceGroup": 0, "sequenceNumber": {{seq}}, "pumpDateTime": "{{wall}}", "eventProperties": {{properties}}}""";
-
-    private static string Basal(int seq, string wall) =>
-        PumpEvent(279, seq, wall, """{"commandedRateSource": 3, "commandedRate": 800, "profileBasalRate": 800, "algorithmRate": 800, "tempRate": 65535}""");
-
     private static readonly string[] BolusBeforeASetBack =
     [
-        PumpEvent(64, 441301, "2026-05-14T01:20:00", """{"bolusId": 50, "bolusType": 3, "correctionBolusIncluded": 0, "carbAmount": 20, "bg": 120, "iob": 0, "carbRatio": 0}"""),
-        PumpEvent(20, 441302, "2026-05-14T01:20:30", """{"completionStatus": 3, "bolusId": 50, "iob": 2, "insulinDelivered": 2, "insulinRequested": 2}"""),
+        Logs.Event(64, 441301, "2026-05-14T01:20:00", """{"bolusId": 50, "bolusType": 3, "correctionBolusIncluded": 0, "carbAmount": 20, "bg": 120, "iob": 0, "carbRatio": 0}"""),
+        Logs.Event(20, 441302, "2026-05-14T01:20:30", """{"completionStatus": 3, "bolusId": 50, "iob": 2, "insulinDelivered": 2, "insulinRequested": 2}"""),
     ];
 
     private static readonly string SetBackAtTwo =
-        PumpEvent(13, 441313, "2026-05-14T02:00:00", """{"timePrior": 7200000, "timeAfter": 3600000}""");
+        Logs.Event(13, 441313, "2026-05-14T02:00:00", """{"timePrior": 7200000, "timeAfter": 3600000}""");
 
     /// <summary>The pump ran an hour ahead until it was set back at 02:00 on its clock, with a bolus and basal spans on either side.</summary>
     private static Fixture SetBackWithABolus() => new(pumpLogsJson: $$"""
         {"events": [{{string.Join(",",
-            Basal(441300, "2026-05-14T01:00:00"), BolusBeforeASetBack[0], BolusBeforeASetBack[1],
-            Basal(441303, "2026-05-14T01:30:00"), Basal(441314, "2026-05-14T01:10:00"))}}],
+            Logs.Basal(441300, "2026-05-14T01:00:00"), BolusBeforeASetBack[0], BolusBeforeASetBack[1],
+            Logs.Basal(441303, "2026-05-14T01:30:00"), Logs.Basal(441314, "2026-05-14T01:10:00"))}}],
          "clockChanges": [{{SetBackAtTwo}}]}
         """);
 
@@ -1607,10 +1602,10 @@ public class TandemE2eSyncTests
     {
         var fixture = InNewYork("2026-10-01T00:00:00", "2026-11-02T13:00:00", new DateTimeOffset(2026, 11, 3, 12, 0, 0, TimeSpan.Zero),
             [
-                Basal(100, "2026-10-10T12:00:00"), Basal(101, "2026-10-31T21:50:00"), Basal(103, "2026-10-31T21:05:00"),
-                Basal(104, "2026-11-01T00:59:00"), Basal(105, "2026-11-01T01:30:00"), Basal(106, "2026-11-02T12:00:00"),
+                Logs.Basal(100, "2026-10-10T12:00:00"), Logs.Basal(101, "2026-10-31T21:50:00"), Logs.Basal(103, "2026-10-31T21:05:00"),
+                Logs.Basal(104, "2026-11-01T00:59:00"), Logs.Basal(105, "2026-11-01T01:30:00"), Logs.Basal(106, "2026-11-02T12:00:00"),
             ],
-            PumpEvent(13, 102, "2026-10-31T22:00:00", """{"timePrior": 79200000, "timeAfter": 75600000}"""));
+            Logs.Event(13, 102, "2026-10-31T22:00:00", """{"timePrior": 79200000, "timeAfter": 75600000}"""));
 
         var result = await fixture.RunAsync(new SyncRequest { From = Utc(2026, 10, 1, 0, 0, 0) });
 
@@ -1628,11 +1623,11 @@ public class TandemE2eSyncTests
     public async Task A_sync_that_starts_after_a_set_back_the_evening_before_daylight_saving_ends_reads_it_as_the_zones_change()
     {
         var fixture = InNewYork("2025-03-01T00:00:00", "2026-11-01T12:00:00", new DateTimeOffset(2026, 11, 1, 18, 0, 0, TimeSpan.Zero),
-            [Basal(403, "2026-11-01T00:30:00"), Basal(404, "2026-11-01T01:30:00"), Basal(405, "2026-11-01T12:00:00")],
+            [Logs.Basal(403, "2026-11-01T00:30:00"), Logs.Basal(404, "2026-11-01T01:30:00"), Logs.Basal(405, "2026-11-01T12:00:00")],
             string.Join(",",
-                PumpEvent(14, 10, "2008-01-01T00:05:00", """{"datePrior": 0, "dateAfter": 6269}"""),
-                PumpEvent(13, 11, "2025-03-01T00:05:30", """{"timePrior": 330000, "timeAfter": 32400000}"""),
-                PumpEvent(13, 402, "2026-10-31T22:00:00", """{"timePrior": 79200000, "timeAfter": 75600000}""")));
+                Logs.Event(14, 10, "2008-01-01T00:05:00", """{"datePrior": 0, "dateAfter": 6269}"""),
+                Logs.Event(13, 11, "2025-03-01T00:05:30", """{"timePrior": 330000, "timeAfter": 32400000}"""),
+                Logs.Event(13, 402, "2026-10-31T22:00:00", """{"timePrior": 79200000, "timeAfter": 75600000}""")));
 
         var result = await fixture.RunAsync(new SyncRequest { From = Utc(2026, 11, 1, 4, 0, 0) });
 
@@ -1648,10 +1643,10 @@ public class TandemE2eSyncTests
     {
         var fixture = InNewYork("2027-02-01T00:00:00", "2027-03-15T13:00:00", new DateTimeOffset(2027, 3, 16, 12, 0, 0, TimeSpan.Zero),
             [
-                Basal(200, "2027-02-20T12:00:00"), Basal(202, "2027-03-13T23:30:00"), Basal(203, "2027-03-14T02:30:00"),
-                Basal(204, "2027-03-14T03:30:00"), Basal(205, "2027-03-15T12:00:00"),
+                Logs.Basal(200, "2027-02-20T12:00:00"), Logs.Basal(202, "2027-03-13T23:30:00"), Logs.Basal(203, "2027-03-14T02:30:00"),
+                Logs.Basal(204, "2027-03-14T03:30:00"), Logs.Basal(205, "2027-03-15T12:00:00"),
             ],
-            PumpEvent(13, 201, "2027-03-13T22:00:00", """{"timePrior": 79200000, "timeAfter": 82800000}"""));
+            Logs.Event(13, 201, "2027-03-13T22:00:00", """{"timePrior": 79200000, "timeAfter": 82800000}"""));
 
         var result = await fixture.RunAsync(new SyncRequest { From = Utc(2027, 2, 1, 0, 0, 0) });
 
@@ -1666,14 +1661,14 @@ public class TandemE2eSyncTests
 
     private static Fixture SixtyFourDaysAhead()
     {
-        var events = string.Join(",", Basal(236029, "2026-10-25T08:00:00"), Basal(251197, "2026-10-28T21:51:00"),
-            Basal(251230, "2026-12-31T21:56:00"), Basal(265374, "2027-01-04T19:48:00"),
-            Basal(265409, "2026-11-01T19:05:00"), Basal(391622, "2026-12-04T06:00:00"));
+        var events = string.Join(",", Logs.Basal(236029, "2026-10-25T08:00:00"), Logs.Basal(251197, "2026-10-28T21:51:00"),
+            Logs.Basal(251230, "2026-12-31T21:56:00"), Logs.Basal(265374, "2027-01-04T19:48:00"),
+            Logs.Basal(265409, "2026-11-01T19:05:00"), Logs.Basal(391622, "2026-12-04T06:00:00"));
         var sets = string.Join(",",
-            PumpEvent(14, 251212, "2026-10-28T21:53:10", """{"datePrior": 6875, "dateAfter": 6939}"""),
-            PumpEvent(13, 251213, "2026-12-31T21:53:28", """{"timePrior": 78808075, "timeAfter": 78660000}"""),
-            PumpEvent(14, 265385, "2027-01-04T19:52:00", """{"datePrior": 6943, "dateAfter": 6879}"""),
-            PumpEvent(13, 265386, "2026-11-01T19:52:00", """{"timePrior": 71520000, "timeAfter": 68105073}"""));
+            Logs.Event(14, 251212, "2026-10-28T21:53:10", """{"datePrior": 6875, "dateAfter": 6939}"""),
+            Logs.Event(13, 251213, "2026-12-31T21:53:28", """{"timePrior": 78808075, "timeAfter": 78660000}"""),
+            Logs.Event(14, 265385, "2027-01-04T19:52:00", """{"datePrior": 6943, "dateAfter": 6879}"""),
+            Logs.Event(13, 265386, "2026-11-01T19:52:00", """{"timePrior": 71520000, "timeAfter": 68105073}"""));
         return new Fixture(pumpLogsJson: $$"""{"events": [{{events}}], "clockChanges": [{{sets}}]}""", timeZoneId: "America/New_York");
     }
 
@@ -2068,7 +2063,7 @@ public class TandemE2eSyncTests
         public int ZoneWrites { get; private set; }
 
         public Fixture(
-            string pumperJson = PumperJson,
+            string? pumperJson = null,
             string pumpLogsJson = PumpLogsJson,
             DateTime? latestEntry = null,
             DateTime? latestTreatment = null,
@@ -2125,7 +2120,7 @@ public class TandemE2eSyncTests
             };
             _responses = new Dictionary<string, string>
             {
-                ["/api/reports/bff/pumper/"] = pumperJson,
+                ["/api/reports/bff/pumper/"] = pumperJson ?? PumperJson,
                 ["/api/reports/bff/pump-logs/"] = pumpLogsJson,
             };
             var handler = new CapturingHandler(_responses, Requests, servesEveryWindow, timesOutOn, cancellation, honoursEventCodes);

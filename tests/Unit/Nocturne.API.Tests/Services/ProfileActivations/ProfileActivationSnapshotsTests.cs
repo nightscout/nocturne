@@ -75,4 +75,19 @@ public class ProfileActivationSnapshotsTests
     {
         Read(Json("mg/dl", 1135, 1622, 1784)).Should().BeEquivalentTo((1622.0, 1784.0, new[] { 1135.0 }));
     }
+
+    [Theory]
+    [InlineData("""{"units":"mg/dl","basal":[{"time":"00:00","value":0.8}]}""")]
+    [InlineData("""{"units":"mg/dl","dia":null,"basal":[{"time":"00:00","value":0.8}]}""")]
+    public void AProfileWithoutADia_BuildsASnapshotWithoutOne(string json)
+    {
+        ProfileActivationSnapshots.From(json, null)!.Dia.Should().BeNull();
+    }
+
+    [Fact]
+    public void ADiaTheProfileSets_IsKept()
+    {
+        ProfileActivationSnapshots.From("""{"units":"mg/dl","dia":3,"basal":[{"time":"00:00","value":0.8}]}""", null)!
+            .Dia.Should().Be(3);
+    }
 }

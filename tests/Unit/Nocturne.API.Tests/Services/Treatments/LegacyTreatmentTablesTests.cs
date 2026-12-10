@@ -6,6 +6,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Treatments;
@@ -26,6 +27,24 @@ public class LegacyTreatmentTablesTests
     {
         LegacyTreatmentTables.All.Where(table => table is not ILegacyKeyedTreatmentTable).ToHashSet()
             .SetEquals(LegacyTreatmentTables.StateSpanTables).Should().BeTrue();
+    }
+
+    [Fact]
+    public void TheSpanBackedTreatmentCategoriesAreTheOverrideExerciseAndTemporaryTargetSpans()
+    {
+        StateSpanCategories.TreatmentSpans.Should().Equal(
+            StateSpanCategory.Override, StateSpanCategory.Exercise, StateSpanCategory.TemporaryTarget);
+    }
+
+    [Fact]
+    public void EverySpanBackedTreatmentCategoryHasOneLegacyTableAndOneKeyName()
+    {
+        LegacyTreatmentTables.StateSpanTableDefinitions.Select(table => table.Category)
+            .Should().BeEquivalentTo(StateSpanCategories.TreatmentSpans, "a definition outside the list is never served");
+        LegacyTreatmentTables.StateSpanTables.Select(table => table.Category)
+            .Should().Equal(StateSpanCategories.TreatmentSpans);
+        DecomposedTreatmentKeys.TreatmentSpanCategories
+            .Should().Equal(StateSpanCategories.TreatmentSpans.Select(c => c.ToString()));
     }
 
     [Theory]

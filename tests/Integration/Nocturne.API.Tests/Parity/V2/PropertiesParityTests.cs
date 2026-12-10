@@ -60,15 +60,18 @@ public class PropertiesParityTests : ParityTestBase
 
     private static JsonObject LoopStatus(
         DateTimeOffset at, double? reservoir, int pumpBattery, bool failed,
-        string manufacturer = "Medtronic", string model = "723", JsonObject? loopOverride = null)
+        string manufacturer = "Medtronic", string model = "723", JsonObject? loopOverride = null,
+        TimeSpan readingAge = default, double cob = 12.4, bool cobDated = true)
     {
         var loop = new JsonObject
         {
             ["name"] = "Loop",
             ["version"] = "3.4.1",
             ["timestamp"] = Iso(at),
-            ["iob"] = new JsonObject { ["iob"] = 1.35, ["timestamp"] = Iso(at) },
-            ["cob"] = new JsonObject { ["cob"] = 12.4, ["timestamp"] = Iso(at) },
+            ["iob"] = new JsonObject { ["iob"] = 1.35, ["timestamp"] = Iso(at - readingAge) },
+            ["cob"] = cobDated
+                ? new JsonObject { ["cob"] = cob, ["timestamp"] = Iso(at - readingAge) }
+                : new JsonObject { ["cob"] = cob },
             ["predicted"] = new JsonObject
             {
                 ["startDate"] = Iso(at),
@@ -115,7 +118,9 @@ public class PropertiesParityTests : ParityTestBase
     }
 
     private static JsonObject OpenApsStatus(
-        DateTimeOffset at, double reservoir, bool? received, string device = "openaps://samsung SM-G973F")
+        DateTimeOffset at, double reservoir, bool? received, string device = "openaps://samsung SM-G973F",
+        TimeSpan commandAge = default, TimeSpan iobAge = default, bool commandHasCob = true, double? topLevelCob = null,
+        double iob = 1.21, bool iobDated = true)
     {
         JsonObject Command(bool enacted)
         {
@@ -129,12 +134,11 @@ public class PropertiesParityTests : ParityTestBase
                 ["insulinReq"] = 0.42,
                 ["sensitivityRatio"] = 1.0,
                 ["reason"] = "COB: 18, Dev: 21, BGI: -2.1, ISF: 50, CR: 10, Target: 100",
-                ["COB"] = 18,
                 ["IOB"] = 1.21,
                 ["rate"] = 1.6,
                 ["duration"] = 30,
                 ["deliverAt"] = Iso(at),
-                ["timestamp"] = Iso(at),
+                ["timestamp"] = Iso(at - commandAge),
                 ["predBGs"] = new JsonObject
                 {
                     ["IOB"] = new JsonArray(156, 159, 161, 162),
@@ -142,30 +146,37 @@ public class PropertiesParityTests : ParityTestBase
                     ["COB"] = new JsonArray(156, 162, 168, 171),
                 },
             };
+            if (commandHasCob)
+                command["COB"] = 18;
             if (enacted)
                 command["received"] = received;
             return command;
         }
 
+        var iobObject = new JsonObject
+        {
+            ["iob"] = iob,
+            ["basaliob"] = 0.31,
+            ["bolusiob"] = 0.9,
+            ["activity"] = 0.0123,
+        };
+        if (iobDated)
+            iobObject["time"] = Iso(at - iobAge);
         var openAps = new JsonObject
         {
             ["suggested"] = Command(enacted: false),
-            ["iob"] = new JsonObject
-            {
-                ["iob"] = 1.21,
-                ["basaliob"] = 0.31,
-                ["bolusiob"] = 0.9,
-                ["activity"] = 0.0123,
-                ["time"] = Iso(at),
-            },
+            ["iob"] = iobObject,
         };
         if (received is not null)
             openAps["enacted"] = Command(enacted: true);
+        if (topLevelCob is { } cob)
+            openAps["cob"] = cob;
 
         return new JsonObject
         {
             ["device"] = device,
             ["created_at"] = Iso(at),
+            ["mills"] = at.ToUnixTimeMilliseconds(),
             ["uploaderBattery"] = 71,
             ["pump"] = new JsonObject
             {
@@ -193,6 +204,22 @@ public class PropertiesParityTests : ParityTestBase
     public async Task GetAllProperties_WithData_ReturnsSameShape()
     {
         // Seed some data so properties have values to compute
+        await SeedEntrySequenceAsync(count: 5, startTime: Recently());
+        await SeedTreatmentsAsync(FreshBolus("Meal Bolus", 1.0));
+
+        await WaitForNightscoutReloadAsync("/api/v2/summary", sgvs: 5, treatments: 1);
+        await AssertGetParityAsync("/api/v2/properties");
+    }
+
+    /// <summary>
+    /// With a profile that sets the insulin action time, the iob and the bolus wizard calculate as
+    /// Nightscout does, so nothing is exempted: the divergence of
+    /// <see cref="GetAllProperties_WithData_ReturnsSameShape"/> is only the missing profile.
+    /// </summary>
+    [Fact]
+    public async Task GetAllProperties_WithDataAndAProfile_ReturnsSameShape()
+    {
+        await SeedProfileForTestAsync(flat: true);
         await SeedEntrySequenceAsync(count: 5, startTime: Recently());
         await SeedTreatmentsAsync(FreshBolus("Meal Bolus", 1.0));
 
@@ -266,6 +293,235 @@ public class PropertiesParityTests : ParityTestBase
         await WaitForNightscoutBodyAsync(
             "/api/v2/properties/cob",
             body => body?["cob"]?["cob"]?.GetValue<double>() == 30);
+        await AssertGetParityAsync("/api/v2/properties/cob");
+    }
+
+    /// <summary>
+    /// With a current device COB, <c>cobTotal</c> in 15.0.9 adds the COB calculated from the treatments as
+    /// the number <c>treatmentCOB</c>, once the profile has a sensitivity and a carb ratio and there are
+    /// treatments, and copies <c>device</c> and <c>mills</c> from the device status the COB came from.
+    /// </summary>
+    [Fact]
+    public async Task GetSpecificProperty_Cob_WithADeviceCob_SendsTheTreatmentCobAsANumber()
+    {
+        await SeedProfileForTestAsync(flat: true);
+        var carbs = TestDataFactory.CreateTreatment(
+            eventType: "Carb Correction",
+            timestamp: Recently().AddMinutes(-1));
+        carbs.Insulin = null;
+        carbs.Carbs = 30;
+        await SeedTreatmentsAsync(carbs);
+        await SeedRawDeviceStatusAsync(LoopStatus(DateTimeOffset.UtcNow.AddMinutes(-1), reservoir: 50, pumpBattery: 75, failed: false));
+
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/cob",
+            body => body?["cob"]?["treatmentCOB"]?.GetValue<double>() == 30);
+        await AssertGetParityAsync("/api/v2/properties/cob", GetComparisonOptions().WithExactFields("mills"));
+    }
+
+    /// <summary>
+    /// A device COB's <c>mills</c> is the time of the COB itself, which Loop uploads after the cycle
+    /// that computed it, not the time of the status.
+    /// </summary>
+    [Fact]
+    public async Task GetSpecificProperty_Cob_WithALoopCobComputedBeforeTheUpload_SendsTheCobTime()
+    {
+        await SeedRawDeviceStatusAsync(LoopStatus(
+            DateTimeOffset.UtcNow.AddMinutes(-1), reservoir: 50, pumpBattery: 75, failed: false,
+            readingAge: TimeSpan.FromMinutes(2)));
+
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/cob",
+            body => body?["cob"]?["mills"] is not null);
+        await AssertGetParityAsync("/api/v2/properties/cob", GetComparisonOptions().WithExactFields("mills"));
+    }
+
+    [Fact]
+    public async Task GetSpecificProperty_Cob_WithAnOpenApsCommandStampedBeforeTheUpload_SendsTheCommandTime()
+    {
+        await SeedRawDeviceStatusAsync(OpenApsStatus(
+            DateTimeOffset.UtcNow.AddMinutes(-1), reservoir: 120, received: true, commandAge: TimeSpan.FromMinutes(2)));
+
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/cob",
+            body => body?["cob"]?["mills"] is not null);
+        await AssertGetParityAsync("/api/v2/properties/cob", GetComparisonOptions().WithExactFields("mills"));
+    }
+
+    /// <summary>
+    /// Of two device COBs in the window, Nightscout takes the one computed last, which is not always the one
+    /// uploaded last.
+    /// </summary>
+    [Fact]
+    public async Task GetSpecificProperty_Cob_WithTwoDeviceCobs_TakesTheOneComputedLast()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await SeedRawDeviceStatusAsync(
+            LoopStatus(now.AddMinutes(-5), reservoir: 50, pumpBattery: 75, failed: false, cob: 22),
+            LoopStatus(now.AddMinutes(-1), reservoir: 50, pumpBattery: 75, failed: false,
+                readingAge: TimeSpan.FromMinutes(7), cob: 11));
+
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/cob",
+            body => body?["cob"]?["cob"]?.GetValue<double>() == 22);
+        await AssertGetParityAsync("/api/v2/properties/cob", GetComparisonOptions().WithExactFields("mills"));
+    }
+
+    /// <summary>
+    /// Nightscout drops a device COB computed more than ten minutes ago, though its status was uploaded a
+    /// minute ago, and reads the treatments instead.
+    /// </summary>
+    [Fact]
+    public async Task GetSpecificProperty_Cob_WithADeviceCobComputedOverTenMinutesAgo_ReadsTheTreatments()
+    {
+        await SeedProfileForTestAsync(flat: true);
+        var carbs = TestDataFactory.CreateTreatment(
+            eventType: "Carb Correction",
+            timestamp: Recently().AddMinutes(-1));
+        carbs.Insulin = null;
+        carbs.Carbs = 30;
+        await SeedTreatmentsAsync(carbs);
+        await SeedRawDeviceStatusAsync(LoopStatus(
+            DateTimeOffset.UtcNow.AddMinutes(-1), reservoir: 50, pumpBattery: 75, failed: false,
+            readingAge: TimeSpan.FromMinutes(11)));
+
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/cob",
+            body => body?["cob"]?["cob"]?.GetValue<double>() == 30);
+        await AssertGetParityAsync("/api/v2/properties/cob");
+    }
+
+    /// <summary>
+    /// Nightscout reads an OpenAPS COB only from the <c>enacted</c> and <c>suggested</c> commands, so a COB
+    /// that sits beside commands holding none is not a device COB.
+    /// </summary>
+    [Fact]
+    public async Task GetSpecificProperty_Cob_WithAnOpenApsCobOutsideTheCommands_ReadsTheTreatments()
+    {
+        await SeedProfileForTestAsync(flat: true);
+        var carbs = TestDataFactory.CreateTreatment(
+            eventType: "Carb Correction",
+            timestamp: Recently().AddMinutes(-1));
+        carbs.Insulin = null;
+        carbs.Carbs = 30;
+        await SeedTreatmentsAsync(carbs);
+        await SeedRawDeviceStatusAsync(OpenApsStatus(
+            DateTimeOffset.UtcNow.AddMinutes(-1), reservoir: 120, received: true,
+            commandAge: TimeSpan.FromMinutes(2), commandHasCob: false, topLevelCob: 40));
+
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/cob",
+            body => body?["cob"]?["cob"]?.GetValue<double>() == 30);
+        await AssertGetParityAsync("/api/v2/properties/cob");
+    }
+
+    [Fact]
+    public async Task GetSpecificProperty_Iob_WithAnOpenApsIobComputedBeforeTheUpload_SendsTheIobTime()
+    {
+        await SeedRawDeviceStatusAsync(OpenApsStatus(
+            DateTimeOffset.UtcNow.AddMinutes(-1), reservoir: 120, received: true, iobAge: TimeSpan.FromMinutes(2)));
+
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/iob",
+            body => body?["iob"]?["mills"] is not null);
+        await AssertGetParityAsync("/api/v2/properties/iob", GetComparisonOptions().WithExactFields("mills").WithValueFields("activity"));
+    }
+
+    /// <summary>
+    /// Of two device IOBs in the window, Nightscout takes the one computed last, which is not always the one
+    /// uploaded last.
+    /// </summary>
+    [Fact]
+    public async Task GetSpecificProperty_Iob_WithTwoDeviceIobs_TakesTheOneComputedLast()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await SeedRawDeviceStatusAsync(
+            OpenApsStatus(now.AddMinutes(-5), reservoir: 120, received: true, iob: 2.2),
+            OpenApsStatus(now.AddMinutes(-1), reservoir: 120, received: true, iobAge: TimeSpan.FromMinutes(7), iob: 1.1));
+
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/iob",
+            body => body?["iob"]?["iob"]?.GetValue<double>() == 2.2);
+        await AssertGetParityAsync("/api/v2/properties/iob", GetComparisonOptions().WithExactFields("mills").WithValueFields("activity"));
+    }
+
+    /// <summary>The case <see cref="Nocturne.Core.Clinical.Treatments.DeviceReportedValues"/> records as NIGHTSCOUT-COMPAT; Nocturne answers the dated IOB.</summary>
+    [Fact]
+    public async Task GetSpecificProperty_Iob_WithAnUndatedDeviceIobOfAnOlderStatus_TakesTheDatedOne()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await SeedRawDeviceStatusAsync(
+            OpenApsStatus(now.AddMinutes(-20), reservoir: 120, received: true, iob: 1.1, iobDated: false),
+            OpenApsStatus(now.AddMinutes(-5), reservoir: 120, received: true, iob: 2.2));
+
+        await AssertGetParityAsync("/api/v2/properties/iob");
+
+        var nocturne = await NocturneClient.GetFromJsonAsync<JsonNode>("/api/v2/properties/iob");
+        Assert.Equal(2.2, nocturne?["iob"]?["iob"]?.GetValue<double>());
+    }
+
+    /// <summary>
+    /// An undated Loop COB is dated by its status, in Nightscout 15.0.9 as in Nocturne, so the dated COB of the newer status holds.
+    /// </summary>
+    [Fact]
+    public async Task GetSpecificProperty_Cob_WithAnUndatedDeviceCobOfAnOlderStatus_TakesTheDatedOne()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await SeedRawDeviceStatusAsync(
+            LoopStatus(now.AddMinutes(-9), reservoir: 50, pumpBattery: 75, failed: false, cob: 22, cobDated: false),
+            LoopStatus(now.AddMinutes(-3), reservoir: 50, pumpBattery: 75, failed: false, cob: 11));
+
+        await AssertGetParityAsync("/api/v2/properties/cob");
+
+        var nocturne = await NocturneClient.GetFromJsonAsync<JsonNode>("/api/v2/properties/cob");
+        Assert.Equal(11, nocturne?["cob"]?["cob"]?.GetValue<double>());
+    }
+
+    [Fact]
+    public async Task GetSpecificProperty_Iob_WithALoopIobComputedBeforeTheUpload_SendsTheDeviceAndIobTime()
+    {
+        await SeedRawDeviceStatusAsync(LoopStatus(
+            DateTimeOffset.UtcNow.AddMinutes(-1), reservoir: 50, pumpBattery: 75, failed: false,
+            readingAge: TimeSpan.FromMinutes(2)));
+
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/iob",
+            body => body?["iob"]?["mills"] is not null);
+        await AssertGetParityAsync("/api/v2/properties/iob", GetComparisonOptions().WithExactFields("mills"));
+    }
+
+    /// <summary>
+    /// With no device COB, the Care Portal result of 15.0.9 is the calculation alone: it has no
+    /// <c>treatmentCOB</c> key.
+    /// </summary>
+    [Fact]
+    public async Task GetSpecificProperty_Cob_WithNoDeviceCob_HasNoTreatmentCobKey()
+    {
+        await SeedProfileForTestAsync(flat: true);
+        var carbs = TestDataFactory.CreateTreatment(
+            eventType: "Carb Correction",
+            timestamp: Recently().AddMinutes(-1));
+        carbs.Insulin = null;
+        carbs.Carbs = 30;
+        await SeedTreatmentsAsync(carbs);
+
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/cob",
+            body => body?["cob"]?["cob"]?.GetValue<double>() == 30);
+        await AssertGetParityAsync("/api/v2/properties/cob");
+
+        var nocturne = await NocturneClient.GetFromJsonAsync<JsonNode>("/api/v2/properties/cob");
+        Assert.NotNull(nocturne?["cob"]);
+        Assert.Null(nocturne!["cob"]!["treatmentCOB"]);
+    }
+
+    /// <summary>With no treatments at all, 15.0.9 answers <c>{}</c>, not a COB of 0.</summary>
+    [Fact]
+    public async Task GetSpecificProperty_Cob_WithNoTreatments_IsAnEmptyObject()
+    {
+        await SeedProfileForTestAsync(flat: true);
+        await WaitForNightscoutBodyAsync("/api/v2/summary", body => body?["profile"] is JsonObject { Count: > 0 });
+
         await AssertGetParityAsync("/api/v2/properties/cob");
     }
 

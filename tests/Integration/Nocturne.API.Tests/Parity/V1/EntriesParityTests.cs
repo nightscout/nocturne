@@ -197,12 +197,62 @@ public class EntriesParityTests : ParityTestBase
         await AssertGetParityAsync("/api/v1/entries?count=-1");
     }
 
+    private static readonly ComparisonOptions WithDeprecationHeaders =
+        ComparisonOptions.Default.WithComparedHeaders("Deprecation", "Warning");
+
+    private async Task SeedAroundAWindowAsync()
+    {
+        var testTime = TestTimeProvider.GetTestTime();
+        await SeedEntriesAsync(
+            TestDataFactory.CreateEntrySequence(count: 12, startTime: testTime)
+                .Concat(TestDataFactory.CreateEntrySequence(count: 3, startTime: testTime.AddHours(-5)))
+                .Concat(TestDataFactory.CreateEntrySequence(count: 3, startTime: testTime.AddHours(3)))
+                .ToArray());
+    }
+
+    [Fact]
+    public async Task GetEntries_WholeCount_SendsNoDeprecationHeaders()
+    {
+        await SeedEntrySequenceAsync(count: 12);
+
+        await AssertGetParityAsync("/api/v1/entries?count=3", WithDeprecationHeaders);
+    }
+
     [Fact]
     public async Task GetEntries_ZeroCount_ReturnsSameShape()
     {
         await SeedEntrySequenceAsync(count: 12);
 
-        await AssertGetParityAsync("/api/v1/entries?count=0");
+        await AssertGetParityAsync("/api/v1/entries?count=0", WithDeprecationHeaders);
+    }
+
+    [Fact]
+    public async Task GetEntries_ZeroCountOverADateWindow_ReturnsSameShape()
+    {
+        await SeedAroundAWindowAsync();
+        var testTime = TestTimeProvider.GetTestTime();
+        var from = testTime.AddHours(-2).ToUnixTimeMilliseconds();
+        var to = testTime.AddHours(1).ToUnixTimeMilliseconds();
+
+        await AssertGetParityAsync(
+            $"/api/v1/entries?count=0&find[date][$gte]={from}&find[date][$lte]={to}", WithDeprecationHeaders);
+    }
+
+    [Fact]
+    public async Task GetEntries_ZeroCountOverAOneSidedWindow_ReturnsSameShape()
+    {
+        await SeedAroundAWindowAsync();
+        var to = TestTimeProvider.GetTestTime().AddHours(1).ToUnixTimeMilliseconds();
+
+        await AssertGetParityAsync($"/api/v1/entries?count=0&find[date][$lte]={to}", WithDeprecationHeaders);
+    }
+
+    [Fact]
+    public async Task GetEntries_LeadingNumberCount_ReturnsSameShape()
+    {
+        await SeedEntrySequenceAsync(count: 12);
+
+        await AssertGetParityAsync("/api/v1/entries?count=3%3Ftoken%3Dx", WithDeprecationHeaders);
     }
 
     [Fact]

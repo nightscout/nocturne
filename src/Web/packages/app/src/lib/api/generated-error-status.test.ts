@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, it, expect } from "vitest";
 import { transformWithEsbuild } from "vite";
 import { error, isHttpError, isRedirect, redirect } from "@sveltejs/kit";
-import config from "../../../../../remote-codegen.config";
+import config from "@nocturne/web-test-sources/remote-codegen-config";
 import {
   describeSubmitError,
   errorCode,

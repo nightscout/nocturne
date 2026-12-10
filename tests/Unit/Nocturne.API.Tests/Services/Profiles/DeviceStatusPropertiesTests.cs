@@ -260,12 +260,26 @@ public class DeviceStatusPropertiesTests
         var older = LoopStatus(Now.AddMinutes(-8));
         older.Override = new OverrideStatus { Name = "Exercise", Timestamp = Iso(Now.AddMinutes(-8)), Multiplier = 0.5 };
 
-        Build(false, LoopStatus(Now.AddMinutes(-3)), older).Loop.ContainsKey("lastOverride").Should().BeFalse();
+        Build(false, LoopStatus(Now.AddMinutes(-3)), older).Loop["lastOverride"].Should().BeNull();
     }
 
     [Fact]
-    public void Loop_WithNoOverride_OffersNoLastOverride() =>
-        Build(false, LoopStatus(Now.AddMinutes(-3))).Loop.ContainsKey("lastOverride").Should().BeFalse();
+    public void Loop_WithNoOverride_SendsAnExplicitNullLastOverride()
+    {
+        var loop = Build(false, LoopStatus(Now.AddMinutes(-3))).Loop;
+
+        loop.ContainsKey("lastOverride").Should().BeTrue();
+        loop["lastOverride"].Should().BeNull();
+    }
+
+    [Fact]
+    public void Loop_WithNoStatusAtAll_SendsAnExplicitNullLastOverride()
+    {
+        var loop = Build(false).Loop;
+
+        loop.ContainsKey("lastOverride").Should().BeTrue();
+        loop["lastOverride"].Should().BeNull();
+    }
 
     [Fact]
     public void Loop_IgnoresAStatusOlderThanSixHours()

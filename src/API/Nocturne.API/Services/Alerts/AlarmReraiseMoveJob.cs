@@ -41,8 +41,7 @@ internal sealed class AlarmReraiseMoveJob(ILogger<AlarmReraiseMoveJob> logger) :
     private static readonly Repeat ModelDefault = new(5, false);
 
     /// <summary>
-    /// The repeats the old settings dialog wrote for a new profile (<c>getDefaultsForType</c> and
-    /// <c>createDefaultAlarmProfile</c> of the web app's alarm profile types: urgent types 5 minutes with
+    /// The repeats the old settings dialog wrote for a new profile (urgent types 5 minutes with
     /// escalation on, High 15 minutes, Low 10 minutes). They count whatever the profile's type now is: the
     /// dialog's "New alarm" made every profile as High, and changing the type never reset the repeat, so a
     /// profile of any type can hold any of them without a person having chosen it.

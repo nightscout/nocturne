@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Nocturne.Core.Constants;
 
 namespace Nocturne.Core.Models.Configuration;
 
@@ -105,6 +106,51 @@ public class AlarmProfileConfiguration
     /// </summary>
     [JsonPropertyName("updatedAt")]
     public DateTimeOffset? UpdatedAt { get; set; }
+
+    /// <summary>
+    /// The generic profile of a type: what an in-app alarm plays when the tenant has no profile for it.
+    /// </summary>
+    /// <remarks>
+    /// The four glucose thresholds are the consensus edges of <see cref="TargetGroups.Default"/>, the
+    /// ones the statistics judge by: the target range for Low and High, and the level-2 limits
+    /// (<see cref="GlucoseConstants.VeryLowMgdl"/>, <see cref="GlucoseConstants.VeryHighMgdl"/>) for the urgent alarms.
+    /// </remarks>
+    public static AlarmProfileConfiguration DefaultFor(AlarmTriggerType type)
+    {
+        var urgent = type is AlarmTriggerType.UrgentHigh or AlarmTriggerType.UrgentLow;
+        var consensus = ClinicalTargets.ForPopulation(TargetGroups.Default);
+        var (name, description, threshold, soundId, flashColor, snooze, priority, forecastLead) = type switch
+        {
+            AlarmTriggerType.UrgentHigh => ("Urgent High", "Critical high glucose alert", (int)GlucoseConstants.VeryHighMgdl, "alarm-urgent", "var(--glucose-very-high)", 15, AlarmPriority.Critical, (int?)null),
+            AlarmTriggerType.Low => ("Low", "Below target range", (int)consensus.TargetLow, "alarm-low", "var(--glucose-low)", 15, AlarmPriority.High, null),
+            AlarmTriggerType.UrgentLow => ("Urgent Low", "Critical low glucose alert", (int)GlucoseConstants.VeryLowMgdl, "alarm-urgent", "var(--glucose-very-high)", 5, AlarmPriority.Critical, null),
+            AlarmTriggerType.RisingFast => ("Rising Fast", "Glucose rising rapidly", 3, "alert", "var(--glucose-high)", 30, AlarmPriority.Normal, null),
+            AlarmTriggerType.FallingFast => ("Falling Fast", "Glucose falling rapidly", 3, "alert", "var(--primary)", 15, AlarmPriority.High, null),
+            AlarmTriggerType.StaleData => ("Stale Data", "No new readings received", 15, "alert", "var(--muted-foreground)", 30, AlarmPriority.Normal, null),
+            AlarmTriggerType.ForecastLow => ("Forecast Low", "Predicted to go low soon", 80, "alarm-low", "var(--glucose-low)", 15, AlarmPriority.High, 30),
+            AlarmTriggerType.Custom => ("Custom Alarm", "Custom glucose range alert", 100, "alarm-default", "var(--primary)", 30, AlarmPriority.Normal, null),
+            _ => ("High", "Above target range", (int)consensus.TargetHigh, "alarm-high", "var(--glucose-high)", 30, AlarmPriority.Normal, null),
+        };
+        return new AlarmProfileConfiguration
+        {
+            Id = $"default-{type.ToString().ToLowerInvariant()}",
+            Name = name,
+            Description = description,
+            AlarmType = type,
+            Threshold = threshold,
+            ForecastLeadTimeMinutes = forecastLead,
+            Priority = priority,
+            OverrideQuietHours = urgent,
+            Audio = new AlarmAudioSettings { SoundId = soundId },
+            Visual = new AlarmVisualSettings
+            {
+                ScreenFlash = urgent,
+                FlashColor = flashColor,
+                ShowEmergencyContacts = urgent,
+            },
+            Snooze = new AlarmSnoozeSettings { DefaultMinutes = snooze },
+        };
+    }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

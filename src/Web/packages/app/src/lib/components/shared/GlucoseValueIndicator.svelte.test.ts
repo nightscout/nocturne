@@ -93,6 +93,14 @@ function animationsOf(element: Element, name: string) {
     .filter((a) => a instanceof CSSAnimation && a.animationName.endsWith(name));
 }
 
+function endAnimation(element: Element, animation: CSSAnimation) {
+  element.dispatchEvent(
+    new AnimationEvent("animationend", {
+      animationName: animation.animationName,
+    })
+  );
+}
+
 describe("GlucoseValueIndicator pulse", () => {
   afterEach(() => vi.useRealTimers());
 
@@ -109,7 +117,7 @@ describe("GlucoseValueIndicator pulse", () => {
     expect(pulses).toHaveLength(1);
 
     // The held animation cannot end the pulse, so only a timer could clear it; the fake clock runs one at once.
-    // Paused before it starts, the animation fires no animationend on finish().
+    // Paused before it starts, the animation fires no animationend of its own.
     await pulses[0].ready;
     pulses[0].pause();
     vi.advanceTimersByTime(60_000);
@@ -118,7 +126,7 @@ describe("GlucoseValueIndicator pulse", () => {
     expect(tile.element()).toHaveClass("pulse-once");
 
     vi.useRealTimers();
-    pulses[0].finish();
+    endAnimation(tile.element(), pulses[0] as CSSAnimation);
     await expect.element(tile).not.toHaveClass("pulse-once");
   });
 
@@ -168,7 +176,7 @@ describe("GlucoseValueIndicator reduced motion", () => {
     expect(pulses).toHaveLength(1);
     expect(movesTheTile(pulses[0])).toBe(false);
 
-    pulses[0].finish();
+    endAnimation(tile.element(), pulses[0] as CSSAnimation);
     await expect.element(tile).not.toHaveClass("pulse-once");
   });
 

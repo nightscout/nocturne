@@ -99,6 +99,8 @@
     hasBgChecks?: boolean;
     /** A reading in view was marked invalid by the sensor, so the glucose track outlines it. */
     hasInvalidReadings?: boolean;
+    /** A period in view is left out of statistics, so the glucose lane shades it. */
+    hasExcludedTime?: boolean;
     /** Hatched basal: inferred from the schedule, or past the pump's last sync. */
     hasUnreportedBasal?: boolean;
     hasScheduledBasal?: boolean;
@@ -147,6 +149,7 @@
     onToggleExpandedPumpModes,
     hasBgChecks = false,
     hasInvalidReadings = false,
+    hasExcludedTime = false,
     hasUnreportedBasal = false,
     hasScheduledBasal = false,
     targetLow = null,
@@ -250,6 +253,7 @@
 {#snippet scheduledBasalSwatch()}<TextureSwatch texture="insulin-scheduled-basal" color="currentColor" shape="line" />{/snippet}
 {#snippet bgCheckSwatch()}<BgCheckSwatch />{/snippet}
 {#snippet sensorErrorSwatch()}<SensorErrorSwatch />{/snippet}
+{#snippet excludedTimeSwatch()}<div class="h-3 w-3 rounded-sm bg-muted-foreground/15"></div>{/snippet}
 {#snippet hatchSwatch()}<TextureSwatch texture="basal-unreported" color="transparent" />{/snippet}
 {#snippet overrideIcon()}<div
     class="w-3 h-2 rounded border border-pump-mode-boost bg-pump-mode-boost opacity-30"
@@ -294,6 +298,9 @@
   {/if}
   {#if hasInvalidReadings}
     {@render legendIndicator(sensorErrorSwatch, labels.sensorError)}
+  {/if}
+  {#if hasExcludedTime}
+    {@render legendIndicator(excludedTimeSwatch, labels.excludedFromStatistics)}
   {/if}
 
   <!-- Data toggles -->

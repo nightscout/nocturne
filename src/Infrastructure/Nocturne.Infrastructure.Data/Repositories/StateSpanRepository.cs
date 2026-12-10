@@ -457,7 +457,7 @@ public class StateSpanRepository : IStateSpanRepository
                     CROSS JOIN LATERAL (
                         SELECT s.id, s.start_timestamp FROM state_spans s
                         WHERE s.tenant_id = {tenant} AND s.deleted_at IS NULL AND NOT s.is_duplicate
-                          AND s.start_timestamp > a.at AND s.category = {categoryName} AND lower(s.state) = 'suspended'
+                          AND s.start_timestamp > a.at AND s.category = {categoryName} AND lower(s.state) = {PumpModeLines.Suspended}
                         ORDER BY s.start_timestamp, s.id
                         LIMIT 1) f),
                 chain AS (
@@ -899,6 +899,39 @@ public class StateSpanRepository : IStateSpanRepository
             .OrderBy(p => p.Span.StartTimestamp)
             .ThenBy(p => p.Span.Id)
             .Select(p => new CutShortPumpModeSpan(p.Span.Id, p.Span.StartTimestamp, p.By.Id))
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// In the suspensions' order by start then id, a span overlaps one before it when it starts before the
+    /// latest end before it, and one after it when the next starts before it ends, so one ordered pass finds
+    /// every span in an overlap.
+    /// </remarks>
+    public async Task<OverlappingPumpSuspension?> GetFirstOverlappingPumpSuspensionAsync(
+        CancellationToken cancellationToken = default)
+    {
+        const string category = nameof(StateSpanCategory.PumpMode);
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var tenant = db.TenantId;
+        var overlapping = db.StateSpans.FromSql($"""
+            SELECT * FROM state_spans WHERE id IN (
+                SELECT id FROM (
+                    SELECT s.id, s.start_timestamp, s.end_timestamp,
+                        max(coalesce(s.end_timestamp, 'infinity')) OVER (
+                            ORDER BY s.start_timestamp, s.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS reached,
+                        lead(s.start_timestamp) OVER (ORDER BY s.start_timestamp, s.id) AS next_start
+                    FROM state_spans s
+                    WHERE s.tenant_id = {tenant} AND s.category = {category} AND s.deleted_at IS NULL
+                      AND NOT s.is_duplicate AND lower(s.state) = {PumpModeLines.Suspended}
+                      AND (s.end_timestamp IS NULL OR s.end_timestamp > s.start_timestamp)) line
+                WHERE line.start_timestamp < line.reached
+                   OR line.next_start < coalesce(line.end_timestamp, 'infinity'))
+            """);
+        return await PumpSuspensions(overlapping.AsNoTracking())
+            .OrderBy(s => s.StartTimestamp)
+            .ThenBy(s => s.Id)
+            .Select(s => new OverlappingPumpSuspension(s.Id, s.StartTimestamp))
             .FirstOrDefaultAsync(cancellationToken);
     }
 

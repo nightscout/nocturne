@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -156,9 +157,9 @@ public class StatisticsController : ControllerBase
     }
 
     /// <summary>
-    /// Calculate time in range metrics
+    /// Calculate time in range metrics, judged by the person's target group
     /// </summary>
-    /// <param name="request">Request containing entries and optional thresholds</param>
+    /// <param name="request">Request containing entries</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Time in range metrics including percentages, durations, and episodes</returns>
     [HttpPost("time-in-range")]
@@ -172,7 +173,7 @@ public class StatisticsController : ControllerBase
     {
         var result = _statisticsService.CalculateTimeInRange(
             await CountedAsync(request.Entries, cancellationToken),
-            request.Thresholds
+            _statisticsService.HourlyBandThresholds(await _patientRecords.GetTargetPopulationAsync(cancellationToken))
         );
         return Ok(result);
     }
@@ -260,7 +261,7 @@ public class StatisticsController : ControllerBase
     /// <summary>
     /// Master glucose analytics function that calculates comprehensive metrics
     /// </summary>
-    /// <param name="request">Request containing sensor glucose readings, boluses, carb intakes, and configuration</param>
+    /// <param name="request">Request containing sensor glucose readings, boluses, and carb intakes. The result is judged by the person's target group.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Comprehensive glucose analytics</returns>
     [HttpPost("comprehensive-analytics")]
@@ -277,7 +278,7 @@ public class StatisticsController : ControllerBase
             request.Boluses ?? Enumerable.Empty<Bolus>(),
             request.CarbIntakes ?? Enumerable.Empty<CarbIntake>(),
             StatisticsService.ClinicalMinimumDays,
-            request.Config,
+            await _patientRecords.GetTargetPopulationAsync(cancellationToken),
             timeZone: clock.Zone
         );
         return Ok(clock.Annotate(result));
@@ -286,7 +287,7 @@ public class StatisticsController : ControllerBase
     /// <summary>
     /// Extended glucose analytics including GMI, GRI, and clinical target assessment
     /// </summary>
-    /// <param name="request">Request containing sensor glucose readings, boluses, carb intakes, population type, and configuration</param>
+    /// <param name="request">Request containing sensor glucose readings, boluses, carb intakes, and an optional population type</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Extended glucose analytics with modern clinical metrics</returns>
     [HttpPost("extended-analytics")]
@@ -308,7 +309,6 @@ public class StatisticsController : ControllerBase
             request.StartDate?.AsUtc(),
             request.EndDate?.AsUtc(),
             request.Population ?? await _patientRecords.GetTargetPopulationAsync(cancellationToken),
-            request.Config,
             clock.Zone
         );
         return Ok(clock.Annotate(
@@ -547,7 +547,7 @@ public class StatisticsController : ControllerBase
     /// <summary>
     /// Get clinical targets for a specific diabetes population
     /// </summary>
-    /// <param name="population">Population type (Type1Adult, Type2Adult, Elderly, Pregnancy, etc.)</param>
+    /// <param name="population">Population type: Type1Adult (0), Elderly (3), Pregnancy (4) or PregnancyType1 (5), by name or number</param>
     /// <returns>Clinical targets for the specified population</returns>
     [HttpGet("clinical-targets/{population}")]
     [RequireScope(Scope.ReportsRead)]
@@ -632,8 +632,9 @@ public class StatisticsController : ControllerBase
     /// computes <see cref="GlucoseAnalytics"/>, <see cref="TreatmentSummary"/>, and
     /// <see cref="InsulinDeliveryStatistics"/>, and caches the result for 5 minutes. Profile basal
     /// stands in for the time a period's temp basals leave uncovered. GMI reliability is
-    /// assessed per period against a recommended-days minimum suited to the period's length. Each
-    /// response is narrowed to the caller's read scopes.
+    /// assessed per period against a recommended-days minimum suited to the period's length. Time in range
+    /// is judged by the person's target group, which a public share never reads (it gets the default
+    /// 70-180 group). Each response is narrowed to the caller's read scopes.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A <see cref="MultiPeriodStatistics"/> containing a <see cref="PeriodStatistics"/>
@@ -685,6 +686,7 @@ public class StatisticsController : ControllerBase
         var allCarbs = (await carbTask).ToList();
         var allDeviceEvents = await sessionTask;
         var clock = await _tenantClock.ResolveAsync(cancellationToken);
+        var population = await _patientRecords.GetTargetPopulationAsync(cancellationToken);
         var overrides = await ScheduledBasal.OverridesAsync(
             _stateSpanRepository, widestStart.ToMills(), now.ToMills(), cancellationToken);
 
@@ -718,6 +720,7 @@ public class StatisticsController : ControllerBase
                 basalInjections,
                 filteredCarbs,
                 allDeviceEvents.Where(e => e.Timestamp >= startDate).ToList(),
+                population,
                 UntilMills(endDate),
                 clock.Zone);
             if (statistics.InsulinDelivery is { } delivery)
@@ -822,6 +825,29 @@ public class StatisticsController : ControllerBase
         );
         result.IsBasalEstimated = fill.Uncounted;
         return Ok(result);
+    }
+
+    /// <summary>
+    /// The time in [<paramref name="startDate"/>, <paramref name="endDate"/>), up to now, that statistics leave out,
+    /// so a report can say how much of its period its figures do not use.
+    /// </summary>
+    /// <param name="startDate">Start of the period (inclusive, UTC).</param>
+    /// <param name="endDate">End of the period (exclusive, UTC).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    [HttpGet("excluded-time")]
+    [RequireScope(Scope.GlucoseRead)]
+    [RemoteQuery]
+    public async Task<ActionResult<ExcludedTimeSummary>> GetExcludedTime(
+        [FromQuery] DateTime startDate,
+        [FromQuery] DateTime endDate,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (this.RejectDateSpan(startDate, endDate) is { } overlong)
+            return overlong;
+
+        return Ok(await DataExclusionTime.SummariseAsync(
+            _stateSpanRepository, startDate.ToMills(), UntilMills(endDate), cancellationToken));
     }
 
     /// <summary>
@@ -1080,11 +1106,6 @@ public class TimeInRangeRequest
     /// Collection of sensor glucose readings
     /// </summary>
     public IEnumerable<SensorGlucose> Entries { get; set; } = Enumerable.Empty<SensorGlucose>();
-
-    /// <summary>
-    /// Optional glycemic thresholds
-    /// </summary>
-    public GlycemicThresholds? Thresholds { get; set; }
 }
 
 /// <summary>
@@ -1122,11 +1143,6 @@ public class GlucoseAnalyticsRequest
     /// Optional collection of carb intakes
     /// </summary>
     public IEnumerable<CarbIntake>? CarbIntakes { get; set; }
-
-    /// <summary>
-    /// Optional extended analysis configuration
-    /// </summary>
-    public ExtendedAnalysisConfig? Config { get; set; }
 }
 
 /// <summary>
@@ -1152,12 +1168,8 @@ public class ExtendedGlucoseAnalyticsRequest
     /// <summary>
     /// Diabetes population type for clinical target assessment; the person's target group when null
     /// </summary>
+    [EnumDataType(typeof(DiabetesPopulation))]
     public DiabetesPopulation? Population { get; set; }
-
-    /// <summary>
-    /// Optional extended analysis configuration
-    /// </summary>
-    public ExtendedAnalysisConfig? Config { get; set; }
 
     /// <summary>
     /// Start of the window the readings were requested for. With <see cref="EndDate"/> it sets the reliability minimum,
@@ -1205,6 +1217,7 @@ public class ClinicalAssessmentRequest
     /// <summary>
     /// Diabetes population type for clinical target assessment; the person's target group when null
     /// </summary>
+    [EnumDataType(typeof(DiabetesPopulation))]
     public DiabetesPopulation? Population { get; set; }
 }
 

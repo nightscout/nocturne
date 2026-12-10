@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Services.Health;
@@ -26,6 +27,16 @@ public sealed class EntrySocketCollection(IEntryService entries, IDocumentProces
         SanitizeNamed(record, named, processing);
     }
 
+    protected override JsonElement PatchOf(JsonObject set)
+    {
+        var patch = base.PatchOf(set);
+        if (!EntryTypePatch.KeepsStoredType(patch))
+            return patch;
+        var withoutType = (JsonObject)set.DeepClone();
+        withoutType.Remove("type");
+        return JsonSerializer.SerializeToElement(withoutType);
+    }
+
     protected override void Retime(Entry record)
     {
         record.DateMills = record.DateMills;
@@ -33,8 +44,8 @@ public sealed class EntrySocketCollection(IEntryService entries, IDocumentProces
         record.Mills = 0;
     }
 
-    protected override Task<Entry?> GetAsync(string id, CancellationToken cancellationToken) =>
-        entries.GetEntryByIdAsync(id, cancellationToken);
+    protected override async Task<IReadOnlyList<Entry>> GetAsync(string id, CancellationToken cancellationToken) =>
+        NoneOrOne(await entries.GetEntryByIdAsync(id, cancellationToken));
 
     protected override async Task<IReadOnlyList<Entry>> CreateAsync(Entry record, CancellationToken cancellationToken) =>
         Stored(await entries.CreateEntriesAsync([record], cancellationToken: cancellationToken));
@@ -65,8 +76,8 @@ public sealed class FoodSocketCollection(IFoodService foods) : LegacySocketColle
             record.ApplyUnitAndGiDefaults();
     }
 
-    protected override Task<Food?> GetAsync(string id, CancellationToken cancellationToken) =>
-        foods.GetFoodByIdAsync(id, cancellationToken);
+    protected override async Task<IReadOnlyList<Food>> GetAsync(string id, CancellationToken cancellationToken) =>
+        NoneOrOne(await foods.GetFoodByIdAsync(id, cancellationToken));
 
     protected override async Task<IReadOnlyList<Food>> CreateAsync(Food record, CancellationToken cancellationToken) =>
         Stored(await foods.CreateFoodAsync([record], FoodWriteMode.Legacy, cancellationToken));
@@ -99,20 +110,14 @@ public sealed class ActivitySocketCollection(IActivityService activities, IActiv
     /// <see cref="ActivityWriteScopeGuard"/> over the document and every activity its id names, as the
     /// v1 save checks them; full access for a delete, as the v1 DELETE asks.
     /// </summary>
-    public override async Task<bool> PermitsAsync(
-        string? id, JsonObject? document, IReadOnlySet<string> writeScopes, CancellationToken cancellationToken)
-    {
-        if (document is null)
-            return Scope.Satisfies(writeScopes, Scope.FullAccess);
+    protected override bool Permits(
+        IReadOnlyList<Activity> stored, JsonObject? document, IReadOnlySet<string> writeScopes) =>
+        document is null
+            ? Scope.Satisfies(writeScopes, Scope.FullAccess)
+            : ActivityWriteScopeGuard.FindMissingScope([Read(document), .. stored], decomposer, writeScopes) is null;
 
-        var records = new List<Activity> { Read(document) };
-        if (id is not null)
-            records.AddRange(await activities.GetStoredActivitiesAsync(id, cancellationToken));
-        return ActivityWriteScopeGuard.FindMissingScope(records, decomposer, writeScopes) is null;
-    }
-
-    protected override async Task<Activity?> GetAsync(string id, CancellationToken cancellationToken) =>
-        (await activities.GetStoredActivitiesAsync(id, cancellationToken)).FirstOrDefault();
+    protected override Task<IReadOnlyList<Activity>> GetAsync(string id, CancellationToken cancellationToken) =>
+        activities.GetStoredActivitiesAsync(id, cancellationToken);
 
     protected override async Task<IReadOnlyList<Activity>> CreateAsync(
         Activity record, CancellationToken cancellationToken) =>

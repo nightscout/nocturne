@@ -1108,4 +1108,35 @@ public class FindQueryTests
     }
 
     #endregion
+
+    private static readonly IReadOnlySet<string> DateFields = new HashSet<string> { "date", "created_at" };
+
+    [Theory]
+    [InlineData("find[date][$gte]=1&find[date][$lte]=2")]
+    [InlineData("find[date][$gt]=1&find[date][$lt]=2")]
+    [InlineData("find[date][$gte]=1&find[date][$lt]=2")]
+    [InlineData("find[date][$gt]=1&find[date][$lte]=2")]
+    [InlineData("find[created_at][$gte]=a&find[created_at][$lte]=b&find[type]=sgv")]
+    public void BoundsFromBothSides_IsTrueForALowerAndAnUpperBoundOnOneField(string find)
+    {
+        FindQuery.Parse(find).BoundsFromBothSides(DateFields).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("find[date][$gte]=1")]
+    [InlineData("find[date][$gt]=1")]
+    [InlineData("find[date][$lte]=2")]
+    [InlineData("find[date][$lt]=2")]
+    [InlineData("find[date][$gte]=1&find[date][$gt]=2")]
+    [InlineData("find[date][$lte]=1&find[date][$lt]=2")]
+    [InlineData("find[date][$gte]=1&find[created_at][$lte]=2")]
+    [InlineData("find[glucose][$gte]=1&find[glucose][$lte]=2")]
+    [InlineData("find[date][$eq]=1&find[date][$ne]=2")]
+    [InlineData("find[$or][0][date][$gte]=1&find[$or][0][date][$lte]=2")]
+    [InlineData("find[type]=sgv")]
+    [InlineData("")]
+    public void BoundsFromBothSides_IsFalseOtherwise(string find)
+    {
+        FindQuery.Parse(find).BoundsFromBothSides(DateFields).Should().BeFalse();
+    }
 }

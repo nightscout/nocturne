@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { bgLabel } from "#lib/utils/formatting.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -165,7 +166,7 @@
           onValueChange={(v) => updateSetting("glucoseUnits", v)}
         >
           <Select.Trigger class="w-32">
-            {settings.glucoseUnits === "mmol" ? "mmol/L" : "mg/dL"}
+            {bgLabel(settings.glucoseUnits === "mmol" ? "mmol" : "mg/dl")}
           </Select.Trigger>
           <Select.Content>
             <Select.Item value="mg/dl">mg/dL</Select.Item>

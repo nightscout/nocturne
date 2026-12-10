@@ -21,13 +21,103 @@ vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
   return { getDemoDataPresence: () => presence.query };
 });
 
+type CurrentRun = { current: { run: { state: string } | null } | undefined };
+const deduplication = vi.hoisted(() => ({
+  query: undefined as unknown as CurrentRun,
+  requested: vi.fn(),
+}));
+vi.mock("#lib/api/generated/deduplications.generated.remote.js", async () => {
+  const { reactiveFields } =
+    await import("#lib/test-stubs/reactive-fields.svelte.js");
+  deduplication.query = reactiveFields<CurrentRun>({ current: undefined });
+  return {
+    getCurrentJobStatus: () => {
+      deduplication.requested();
+      return deduplication.query;
+    },
+  };
+});
+
 import DataMaintenanceCard from "./DataMaintenanceCard.svelte";
 
 describe("DataMaintenanceCard", () => {
   beforeEach(() => {
     page.data = { effectivePermissions: [], isPlatformAdmin: false };
     presence.query.current = { hasDemoData: true };
+    deduplication.query.current = { run: null };
+    deduplication.requested.mockClear();
   });
+
+  it("says why deduplication is unavailable to a history-limited owner, and sends no status query", async () => {
+    page.data = {
+      effectivePermissions: ["*"],
+      isPlatformAdmin: false,
+      limitTo24Hours: true,
+    };
+    render(DataMaintenanceCard);
+
+    await expect
+      .element(browser.getByTestId("deduplicate-records"))
+      .toBeVisible();
+    await expect
+      .element(browser.getByTestId("deduplication-unavailable"))
+      .toHaveTextContent(
+        "Deduplication is not available. It reads all of your history, and this access is limited to the last 24 hours."
+      );
+    expect(document.body.textContent).not.toContain("Run deduplication");
+    expect(document.body.textContent).not.toContain("Deduplication running...");
+    expect(deduplication.requested).not.toHaveBeenCalled();
+  });
+
+  it("sends the status query and offers the run to an owner with full history", async () => {
+    page.data = {
+      effectivePermissions: ["*"],
+      isPlatformAdmin: false,
+      limitTo24Hours: false,
+    };
+    render(DataMaintenanceCard);
+
+    await expect.element(browser.getByText("Run deduplication")).toBeVisible();
+    expect(deduplication.requested).toHaveBeenCalled();
+    expect(
+      document.querySelector('[data-testid="deduplication-unavailable"]')
+    ).toBeNull();
+  });
+
+  it.each(["Pending", "Running"])(
+    "says deduplication is running while the tenant's current run is %s, before the dialog is opened",
+    async (state) => {
+      page.data = { effectivePermissions: ["*"], isPlatformAdmin: false };
+      deduplication.query.current = { run: { state } };
+      render(DataMaintenanceCard);
+
+      await expect
+        .element(browser.getByText("Deduplication running..."))
+        .toBeVisible();
+      expect(document.body.textContent).not.toContain("Run deduplication");
+    }
+  );
+
+  it.each([
+    null,
+    { state: "Completed" },
+    { state: "Failed" },
+    { state: "Cancelled" },
+  ])(
+    "offers to run deduplication when the tenant's current run is %j",
+    async (run) => {
+      page.data = { effectivePermissions: ["*"], isPlatformAdmin: false };
+      deduplication.query.current = { run };
+      render(DataMaintenanceCard);
+
+      await expect
+        .element(browser.getByText("Run deduplication"))
+        .toBeVisible();
+      expect(document.body.textContent).not.toContain(
+        "Deduplication running..."
+      );
+    }
+  );
 
   it("offers nothing to someone the API would refuse", async () => {
     // Both tools are RequireSuperuser server-side. An ordinary member opens Data Quality to set a
