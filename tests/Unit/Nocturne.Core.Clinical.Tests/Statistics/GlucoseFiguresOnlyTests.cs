@@ -25,7 +25,7 @@ public class GlucoseFiguresOnlyTests
             .ToList();
 
     private ExtendedGlucoseAnalytics Full(List<SensorGlucose> readings, DiabetesPopulation population) =>
-        _sut.AnalyzeGlucoseDataExtended(readings, [], [], 14, Start, End, population, null, TimeZoneInfo.Utc);
+        _sut.AnalyzeGlucoseDataExtended(readings, [], [], 14, Start, End, population, TimeZoneInfo.Utc);
 
     private ExtendedGlucoseAnalytics Figures(List<SensorGlucose> readings, DiabetesPopulation population) =>
         _sut.AnalyzeGlucoseFigures(readings, 14, Start, End, population, TimeZoneInfo.Utc);
@@ -74,7 +74,7 @@ public class GlucoseFiguresOnlyTests
         var bolus = new Bolus { Timestamp = Start, Insulin = 2 };
 
         _sut.AnalyzeGlucoseDataExtended(
-            Readings(14), [bolus], [], 14, Start, End, TargetGroups.Default, null, TimeZoneInfo.Utc)
+            Readings(14), [bolus], [], 14, Start, End, TargetGroups.Default, TimeZoneInfo.Utc)
             .TreatmentSummary.Should().NotBeNull();
         Figures(Readings(14), TargetGroups.Default).TreatmentSummary.Should().BeNull();
     }
@@ -82,7 +82,7 @@ public class GlucoseFiguresOnlyTests
     [Fact]
     public void The_base_analysis_computes_every_variability_metric()
     {
-        var analytics = _sut.AnalyzeGlucoseData(Readings(14), [], [], 14, null, Start, End, null, TimeZoneInfo.Utc);
+        var analytics = _sut.AnalyzeGlucoseData(Readings(14), [], [], 14, TargetGroups.Default, Start, End, null, TimeZoneInfo.Utc);
 
         analytics.GlycemicVariability!.MeanAmplitudeGlycemicExcursions.Should().BeGreaterThan(0);
     }

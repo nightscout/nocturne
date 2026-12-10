@@ -209,7 +209,7 @@ public class DayFilterTests
     [Theory]
     [InlineData("""{ "kind": "carbs", "minCarbs": 1500 }""", "treatments")]
     [InlineData("""{ "kind": "low" }""", "glucose")]
-    [InlineData("""{ "kind": "low" }""", "state_spans")]
+    [InlineData("""{ "kind": "low" }""", "data_exclusions")]
     public async Task A_daily_summary_audits_what_decided_its_days_even_when_it_keeps_none(string days, string category)
     {
         var harness = new RecordDatasetTests.Harness();
@@ -260,7 +260,7 @@ public class DayFilterTests
     [InlineData("""{ "kind": "exercise" }""", "exercise_marks")]
     [InlineData("""{ "kind": "carbs", "minCarbs": 400 }""", "treatments")]
     [InlineData("""{ "kind": "low" }""", "glucose")]
-    [InlineData("""{ "kind": "low" }""", "state_spans")]
+    [InlineData("""{ "kind": "low" }""", "data_exclusions")]
     public async Task A_typical_day_audits_what_decided_its_days_even_when_it_keeps_none(string days, string category)
     {
         var harness = new RecordDatasetTests.Harness();

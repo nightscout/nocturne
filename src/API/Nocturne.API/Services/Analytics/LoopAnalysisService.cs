@@ -56,7 +56,7 @@ internal sealed partial class LoopAnalysisService(
         return AppliedExerciseAdjustments.Of(marks, marks.NotExercise.Count(ExerciseAdjustments.NamedLikeExercise));
     }
 
-    private static readonly StateSpanCategory[] MaskCategories =
+    internal static readonly StateSpanCategory[] MaskCategories =
     [
         StateSpanCategory.Override,
         StateSpanCategory.TemporaryTarget,
