@@ -105,17 +105,19 @@ internal static class DeviceStatusProperties
                 lastOkMoment = moment;
         }
 
+        // A status stored before its override object was kept serves only an active override, so an override
+        // seen only on an older status may have ended since; serve it only while the newest Loop status still carries it.
+        var servedOverride = lastOverride is not null && ReferenceEquals(lastOverride, newestLoopOverride)
+            ? lastOverride
+            : null;
         var result = new JsonObject
         {
             ["lastLoop"] = lastLoop?.DeepClone(),
             ["lastEnacted"] = lastEnacted?.DeepClone(),
             ["lastPredicted"] = lastPredicted?.DeepClone(),
+            ["lastOverride"] = servedOverride?.DeepClone(),
             ["lastOkMoment"] = lastOkMoment is { } ok ? IsoTimestamp.FromUnixMilliseconds(ok) : null,
         };
-        // A status stored before its override object was kept serves only an active override, so an override
-        // seen only on an older status may have ended since; serve it only while the newest Loop status still carries it.
-        if (lastOverride is not null && ReferenceEquals(lastOverride, newestLoopOverride))
-            result["lastOverride"] = lastOverride.DeepClone();
         result["display"] = LoopDisplay(lastLoop, lastLoopMoment, recent);
         return result;
     }

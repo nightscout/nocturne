@@ -95,8 +95,7 @@ public class ActivityController : ControllerBase
             skip = 0; // Normalize to 0 for Nightscout compatibility
         }
 
-        // An empty array covers both a negative count (Nightscout behavior) and a page
-        // starting past the merged paging window.
+        // An empty array covers a page starting past the merged paging window.
         var pageCount = LegacyReadLimits.ClampMergedPage(
             LegacyReadLimits.ZeroAsAbsent(count) ?? LegacyReadLimits.MaxMergedCount, skip);
         if (pageCount <= 0)

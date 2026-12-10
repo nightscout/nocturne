@@ -266,10 +266,6 @@ public class EntriesController : ControllerBase
     )
     {
         count = LegacyReadLimits.ZeroAsAbsent(count);
-        if (count is < 0)
-        {
-            return [];
-        }
 
         // The raw query string keeps every find[...] parameter, which model binding would collapse.
         var queryString = (HttpContext?.Request?.QueryString.ToString() ?? string.Empty).TrimStart('?');

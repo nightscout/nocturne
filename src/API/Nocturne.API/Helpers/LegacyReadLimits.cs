@@ -24,10 +24,11 @@ namespace Nocturne.API.Helpers;
 /// <c>history/</c> routes.
 /// </para>
 /// <para>
-/// Nightscout 16 reads the count as <c>Number(count) || default</c>, so a count of zero is a count
+/// Nightscout 15.0.9 refuses a count that is not a whole number of documents with 400 before a
+/// route reads it (<see cref="Middleware.LegacyCountMiddleware"/>). A count of zero reads as a count
 /// that was not sent: <see cref="ZeroAsAbsent"/> maps it, and the route serves its default page.
-/// A negative count keeps each route's own answer: entries, treatments, devicestatus and activity
-/// answer an empty array, profiles answer one record, and <c>times/</c> and <c>slice/</c> answer 400.
+/// Nightscout does so only when the <c>find</c> does not bound a date field from both sides; a
+/// <c>count=0</c> read that does gets every document in the range, which Nocturne does not do yet.
 /// </para>
 /// <para>
 /// <c>MaxCount</c> shares a value with <c>EntryReadService.MaxFilterFetch</c> and

@@ -326,6 +326,78 @@ public class IobCalculatorTests
     }
 
     [Theory]
+    [InlineData(AidAlgorithm.OpenAps, 0.0123)]
+    [InlineData(AidAlgorithm.AndroidAps, 0.0123)]
+    [InlineData(AidAlgorithm.Trio, 0.0123)]
+    [InlineData(AidAlgorithm.Loop, null)]
+    public async Task CalculateTotalAsync_DeviceIob_CarriesTheActivityAnOpenApsDeviceReported(AidAlgorithm algorithm, double? expected)
+    {
+        var result = await CalculateWithDeviceActivityAsync(algorithm, 0.0123);
+
+        Assert.True(result.ReportedByDevice);
+        Assert.Equal(expected, result.DeviceActivity);
+        Assert.Null(result.Activity);
+        Assert.Equal(0.31, result.BasalIob);
+        Assert.Equal(algorithm == AidAlgorithm.Loop ? null : 0.31, result.DeviceBasaliob);
+    }
+
+    [Fact]
+    public async Task CalculateTotalAsync_DeviceIobWithAnActivityThatIsNotANumber_HasNone()
+    {
+        var result = await CalculateWithDeviceActivityAsync(AidAlgorithm.OpenAps, "x");
+
+        Assert.True(result.ReportedByDevice);
+        Assert.Null(result.DeviceActivity);
+    }
+
+    private async Task<IobResult> CalculateWithDeviceActivityAsync(AidAlgorithm algorithm, object activity)
+    {
+        _apsSnapshotRepo
+            .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[]
+            {
+                new ApsSnapshot
+                {
+                    Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now - 2 * Minute).UtcDateTime,
+                    AidAlgorithm = algorithm,
+                    Iob = 1.5,
+                    BasalIob = 0.31,
+                    AdditionalProperties = new Dictionary<string, object?>
+                    {
+                        [ApsStoredColumns.OpenApsExtrasKey] = new Dictionary<string, object?>
+                        {
+                            ["iob"] = new Dictionary<string, object?> { ["activity"] = activity },
+                        },
+                    },
+                },
+            });
+
+        return await _calculator.CalculateTotalAsync([], null, PumpSuspensions.None, Now);
+    }
+
+    [Fact]
+    public async Task CalculateTotalAsync_OpenApsDeviceIobWithNoActivity_HasNone()
+    {
+        _apsSnapshotRepo
+            .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[]
+            {
+                new ApsSnapshot
+                {
+                    Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now - 2 * Minute).UtcDateTime,
+                    AidAlgorithm = AidAlgorithm.OpenAps,
+                    Iob = 1.5,
+                },
+            });
+
+        var result = await _calculator.CalculateTotalAsync([], null, PumpSuspensions.None, Now);
+
+        Assert.True(result.ReportedByDevice);
+        Assert.Null(result.Activity);
+        Assert.Null(result.DeviceActivity);
+    }
+
+    [Theory]
     [InlineData(AidAlgorithm.Loop, """{"iob":{"iob":1.5}}""")]
     [InlineData(AidAlgorithm.Loop, "not json")]
     [InlineData(AidAlgorithm.OpenAps, null)]

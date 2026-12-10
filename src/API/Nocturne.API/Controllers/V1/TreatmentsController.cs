@@ -90,11 +90,6 @@ public class TreatmentsController : ControllerBase
         );
 
         count = LegacyReadLimits.ZeroAsAbsent(count);
-        if (count < 0)
-        {
-            _logger.LogDebug("Returning empty array for count={Count}", count);
-            return Ok(Array.Empty<Treatment>());
-        }
 
         // Validate skip parameter (negative is not valid)
         if (skip < 0)

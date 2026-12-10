@@ -546,6 +546,16 @@ public class ComparisonOptions
     }
 
     /// <summary>
+    /// Create options that compare <paramref name="fields"/> by value, though they are compared by presence by default
+    /// </summary>
+    public ComparisonOptions WithValueFields(params string[] fields)
+    {
+        var options = new ComparisonOptions(this);
+        options.IdFields.ExceptWith(fields);
+        return options;
+    }
+
+    /// <summary>
     /// Create options that compare the paths of <see cref="ReloadLagToleranceTable"/> to within their tolerance
     /// </summary>
     public ComparisonOptions WithReloadLagTolerance() => new(this) { ReloadLagTolerances = ReloadLagToleranceTable };

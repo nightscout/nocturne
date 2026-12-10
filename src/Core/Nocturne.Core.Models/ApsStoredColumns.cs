@@ -16,6 +16,7 @@ public static class ApsStoredColumns
     public const string IobName = "iob";
     public const string TimeName = "time";
     public const string TimestampName = "timestamp";
+    public const string ActivityName = "activity";
 
     /// <summary>
     /// Uploaders re-send the last enacted command with every status while the loop holds a temp
@@ -67,7 +68,24 @@ public static class ApsStoredColumns
             ? Read<LoopStatus>(aps.LoopJson)?.Iob?.Timestamp
             : OpenApsIobTime(aps));
 
-    private static string? OpenApsIobTime(ApsSnapshot aps)
+    /// <summary>
+    /// The <c>activity</c> an OpenAPS status reported in its <c>iob</c>, as the device sent it; null for
+    /// Loop, which reports none, and when the status sent none or one that is not a number.
+    /// </summary>
+    public static double? IobActivity(ApsSnapshot aps) =>
+        aps.AidAlgorithm != AidAlgorithm.Loop
+        && OpenApsIob(aps) is { } iob
+        && iob.TryGetProperty(ActivityName, out var activity)
+        && activity.ValueKind == JsonValueKind.Number
+            ? activity.GetDouble()
+            : null;
+
+    private static string? OpenApsIobTime(ApsSnapshot aps) =>
+        OpenApsIob(aps) is { } iob
+            ? StringOf(iob, TimeName) is { Length: > 0 } time ? time : StringOf(iob, TimestampName)
+            : null;
+
+    private static JsonElement? OpenApsIob(ApsSnapshot aps)
     {
         if (aps.AdditionalProperties is null
             || !aps.AdditionalProperties.TryGetValue(OpenApsExtrasKey, out var stored)
@@ -77,7 +95,7 @@ public static class ApsStoredColumns
             || iob.ValueKind != JsonValueKind.Object)
             return null;
 
-        return StringOf(iob, TimeName) is { Length: > 0 } time ? time : StringOf(iob, TimestampName);
+        return iob;
     }
 
     private static string? StringOf(JsonElement element, string name) =>
