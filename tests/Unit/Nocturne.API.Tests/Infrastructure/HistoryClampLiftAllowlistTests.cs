@@ -36,9 +36,6 @@ public class HistoryClampLiftAllowlistTests
         // The copies of a reopened span's group the clamp hides only decide whether the reopen is held; they are
         // read untracked and never written or answered.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/StateSpanSupersessionExtensions.cs: StateSpanSupersessionExtensions.HiddenMembersAsync",
-        // A copy a release reopened, which the clamp may hide, is given back the end it had before the release, by
-        // statement; the release answers it only to the upload that tracks it.
-        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/StateSpanSupersessionExtensions.cs: StateSpanSupersessionExtensions.HoldReleasedCopiesAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/StateSpanSupersessionExtensions.cs: StateSpanSupersessionExtensions.ReopenSupersededAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/StateSpanSupersessionExtensions.cs: StateSpanSupersessionExtensions.SupersedeByArrivedAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/DndWindowRepository.cs: DndWindowRepository.ClearedBeforeTheClampAsync",

@@ -2,6 +2,7 @@ using Nocturne.API.Tests.TestDoubles;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
@@ -32,7 +33,8 @@ public class TreatmentServiceBulkDeleteTests
     {
         _service = new TreatmentService(
             _store.Object, _decomposer.Object, _cache.Object, _events.Object,
-            NullLogger<TreatmentService>.Instance);
+            NullLogger<TreatmentService>.Instance,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance));
     }
 
     [Fact]
