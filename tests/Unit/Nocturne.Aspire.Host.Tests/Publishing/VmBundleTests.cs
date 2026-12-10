@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Nocturne.Core.Constants;
+using Nocturne.Tests.Shared.Infrastructure;
 using YamlDotNet.RepresentationModel;
 using Xunit;
 using static Nocturne.Aspire.Host.Tests.Publishing.ShippedBundleTests;
