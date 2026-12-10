@@ -8,6 +8,7 @@ using SocketIOClient.Protocol.WebSocket;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.Connectors.Glooko.Xt;
 
@@ -54,6 +55,11 @@ public class GlookoXtSocketDataClient(
             socket.Dispose();
             throw new GlookoXtAuthenticationException(
                 "Glooko XT did not accept the connection within the time allowed.");
+        }
+        catch (OutboundRefusedException ex) when (ex.IsFinal)
+        {
+            socket.Dispose();
+            throw;
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {

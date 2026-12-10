@@ -650,7 +650,7 @@ public class GlookoConnectorService
             result.Attention = ConnectorAttention.ReconnectRequired();
             return;
         }
-        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken) && !ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogError(ex, "[{ConnectorSource}] Fetching Glooko XT records failed", ConnectorSource);
             TrackFailedRequest(ex.Message);

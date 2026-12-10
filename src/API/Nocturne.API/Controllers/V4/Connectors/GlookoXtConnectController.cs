@@ -127,7 +127,7 @@ public class GlookoXtConnectController(
         {
             var existing = await configService.GetConfigurationAsync(ConnectorName, ct);
             using var merged = MergeEmail(existing?.Configuration, email);
-            await configService.SaveConfigurationAsync(ConnectorName, merged, User.Identity?.Name ?? "glookoxt-connect", ct);
+            await configService.SaveConfigurationAsync(ConnectorName, merged, User.Identity?.Name ?? "glookoxt-connect", ct: ct);
         }
         catch (OperationCanceledException)
         {

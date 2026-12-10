@@ -116,7 +116,7 @@ public class GlookoXtSyncPath(IGlookoXtDataClient dataClient, ILogger logger, Ti
                     names[id] = product.Name;
             }
         }
-        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
         {
             logger.LogWarning(ex, "Could not read the Glooko XT device catalogue; records keep their sync source as device");
             return cached.Names ?? new Dictionary<long, string>();
@@ -132,7 +132,7 @@ public class GlookoXtSyncPath(IGlookoXtDataClient dataClient, ILogger logger, Ti
         {
             return await session.GetAccountAsync(ct);
         }
-        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
         {
             logger.LogWarning(ex, "Could not read the Glooko XT account settings");
             return null;

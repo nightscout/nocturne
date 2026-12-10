@@ -63,7 +63,7 @@ public class GlookoCredentialVerifier(
         {
             return ConnectorCredentialVerificationResult.Failed(ex.Message);
         }
-        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
         {
             return ConnectorCredentialVerificationResult.Failed($"Glooko XT could not be reached: {ex.Message}");
         }
