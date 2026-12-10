@@ -155,7 +155,7 @@ public class UISettingsControllerAlarmProfileTests
     }
 
     [Fact]
-    public async Task GetEffectiveAlarmProfile_answersTheStoredProfileOfTheUrgency()
+    public async Task GetEffectiveAlarm_answersTheStoredProfileOfTheUrgency()
     {
         var database = NewDatabase();
         var controller = NewController(database);
@@ -167,8 +167,8 @@ public class UISettingsControllerAlarmProfileTests
             Snooze = new AlarmSnoozeSettings { DefaultMinutes = 7 },
         });
 
-        var profile = OkValue<AlarmProfileConfiguration>(
-            (await controller.GetEffectiveAlarmProfile(AlarmUrgency.Urgent)).Result);
+        var profile = OkValue<EffectiveAlarm>(
+            (await controller.GetEffectiveAlarm(AlarmUrgency.Urgent)).Result).Profile;
 
         profile.Id.Should().Be("night-low");
         profile.Audio.SoundId.Should().Be("my-sound");
@@ -176,18 +176,18 @@ public class UISettingsControllerAlarmProfileTests
     }
 
     [Fact]
-    public async Task GetEffectiveAlarmProfile_answersTheGenericProfile_whenTheTenantHasNoneOfTheUrgency()
+    public async Task GetEffectiveAlarm_answersTheGenericProfile_whenTheTenantHasNoneOfTheUrgency()
     {
         var controller = NewController();
 
-        var profile = OkValue<AlarmProfileConfiguration>(
-            (await controller.GetEffectiveAlarmProfile(AlarmUrgency.Warning)).Result);
+        var profile = OkValue<EffectiveAlarm>(
+            (await controller.GetEffectiveAlarm(AlarmUrgency.Warning)).Result).Profile;
 
         profile.AlarmType.Should().Be(AlarmTriggerType.Low);
     }
 
     [Fact]
-    public async Task GetEffectiveAlarmProfile_readsTheScheduleInTheTenantZone()
+    public async Task GetEffectiveAlarm_readsTheScheduleInTheTenantZone()
     {
         var service = new Mock<IUISettingsService>();
         service
@@ -213,40 +213,158 @@ public class UISettingsControllerAlarmProfileTests
         var inZone = NewControllerAt(service.Object, now, "Australia/Brisbane");
         var outOfZone = NewControllerAt(service.Object, now, "UTC");
 
-        OkValue<AlarmProfileConfiguration>((await inZone.GetEffectiveAlarmProfile(AlarmUrgency.Warning)).Result)
-            .Id.Should().Be("noon");
-        OkValue<AlarmProfileConfiguration>((await outOfZone.GetEffectiveAlarmProfile(AlarmUrgency.Warning)).Result)
-            .Id.Should().NotBe("noon");
+        OkValue<EffectiveAlarm>((await inZone.GetEffectiveAlarm(AlarmUrgency.Warning)).Result)
+            .Profile.Id.Should().Be("noon");
+        OkValue<EffectiveAlarm>((await outOfZone.GetEffectiveAlarm(AlarmUrgency.Warning)).Result)
+            .Profile.Id.Should().NotBe("noon");
     }
 
     [Fact]
-    public async Task GetEffectiveAlarmProfile_inDemoMode_picksFromTheSampleProfiles()
+    public async Task GetEffectiveAlarm_inDemoMode_picksFromTheSampleProfiles()
     {
         var controller = NewController(demoMode: true);
 
-        var profile = OkValue<AlarmProfileConfiguration>(
-            (await controller.GetEffectiveAlarmProfile(AlarmUrgency.Urgent)).Result);
+        var alarm = OkValue<EffectiveAlarm>(
+            (await controller.GetEffectiveAlarm(AlarmUrgency.Urgent)).Result);
 
-        profile.Id.Should().Be("default-urgent-low");
+        alarm.Profile.Should().BeEquivalentTo(
+            DemoAlarmConfiguration.Create().Profiles.Single(p => p.AlarmType == AlarmTriggerType.UrgentLow));
+        alarm.Fire.Should().BeTrue();
+        alarm.PlaySound.Should().BeTrue();
+        alarm.EmergencyContacts.Select(c => c.Name).Should().Equal("Jane Doe");
+    }
+
+    [Fact]
+    public async Task GetEffectiveAlarm_inDemoMode_playsAWarningThatDoesNotOverrideQuietHours()
+    {
+        var alarm = OkValue<EffectiveAlarm>(
+            (await NewController(demoMode: true).GetEffectiveAlarm(AlarmUrgency.Warning)).Result);
+
+        alarm.Profile.Id.Should().Be("demo-low");
+        alarm.Profile.OverrideQuietHours.Should().BeFalse();
+        alarm.PlaySound.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GetEffectiveAlarm_firesAndPlaysTheSound_whenAlarmsAndSoundAreOn()
+    {
+        var alarm = await EffectiveUrgentAlarm(new UserAlarmConfiguration());
+
+        alarm.Fire.Should().BeTrue();
+        alarm.PlaySound.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GetEffectiveAlarm_doesNotFire_whenAlarmsAreSwitchedOff()
+    {
+        var alarm = await EffectiveUrgentAlarm(new UserAlarmConfiguration { Enabled = false });
+
+        alarm.Fire.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetEffectiveAlarm_firesWithoutSound_whenSoundIsSwitchedOff()
+    {
+        var alarm = await EffectiveUrgentAlarm(new UserAlarmConfiguration { SoundEnabled = false });
+
+        alarm.Fire.Should().BeTrue();
+        alarm.PlaySound.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetEffectiveAlarm_firesWithoutSound_whenTheProfileAudioIsOff()
+    {
+        var alarm = await EffectiveUrgentAlarm(new UserAlarmConfiguration
+        {
+            Profiles = [Urgent(p => p.Audio.Enabled = false)],
+        });
+
+        alarm.Fire.Should().BeTrue();
+        alarm.PlaySound.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetEffectiveAlarm_offersTheEnabledEmergencyContacts_whenTheProfileShowsThem()
+    {
+        var alarm = await EffectiveUrgentAlarm(new UserAlarmConfiguration
+        {
+            Profiles = [Urgent(p => p.Visual.ShowEmergencyContacts = true)],
+            EmergencyContacts =
+            [
+                new EmergencyContactConfig { Name = "Sam", Phone = "0400 000 000" },
+                new EmergencyContactConfig { Name = "Off", Enabled = false },
+            ],
+        });
+
+        alarm.EmergencyContacts.Select(c => c.Name).Should().Equal("Sam");
+    }
+
+    [Fact]
+    public async Task GetEffectiveAlarm_offersNoEmergencyContacts_whenTheProfileDoesNotShowThem()
+    {
+        var alarm = await EffectiveUrgentAlarm(new UserAlarmConfiguration
+        {
+            Profiles = [Urgent(p => p.Visual.ShowEmergencyContacts = false)],
+            EmergencyContacts = [new EmergencyContactConfig { Name = "Sam", Phone = "0400 000 000" }],
+        });
+
+        alarm.EmergencyContacts.Should().BeEmpty();
+    }
+
+    /// <remarks>
+    /// The tenant is in Brisbane, UTC+10 with no daylight saving: 13:00 UTC is 23:00 there, 18:00
+    /// UTC is 04:00 the next morning, and 02:00 UTC is noon.
+    /// </remarks>
+    [Theory]
+    [InlineData(true, 13, false, false, false)]
+    [InlineData(true, 18, false, false, false)]
+    [InlineData(true, 2, false, false, true)]
+    [InlineData(false, 13, false, false, true)]
+    [InlineData(false, 2, true, false, false)]
+    [InlineData(true, 13, false, true, true)]
+    [InlineData(true, 18, false, true, true)]
+    [InlineData(false, 2, true, true, true)]
+    public async Task GetEffectiveAlarm_mutesTheSoundInDoNotDisturb_unlessTheProfileOverridesQuietHours(
+        bool scheduleOn, int utcHour, bool manualMute, bool overridesQuietHours, bool plays)
+    {
+        var service = new Mock<IUISettingsService>();
+        service
+            .Setup(s => s.GetAlarmConfigurationAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UserAlarmConfiguration
+            {
+                Profiles = [Urgent(p => p.OverrideQuietHours = overridesQuietHours)],
+            });
+        var schedule = new TenantAlertSettingsSnapshot(scheduleOn, new TimeOnly(22, 0), new TimeOnly(7, 0));
+        var controller = NewControllerWithDoNotDisturb(
+            service.Object,
+            new DateTimeOffset(2026, 12, 9, utcHour, 0, 0, TimeSpan.Zero),
+            "Australia/Brisbane",
+            schedule,
+            manualMute);
+
+        var alarm = OkValue<EffectiveAlarm>((await controller.GetEffectiveAlarm(AlarmUrgency.Urgent)).Result);
+
+        alarm.Fire.Should().BeTrue();
+        alarm.PlaySound.Should().Be(plays);
     }
 
     [Theory]
     [InlineData(typeof(StoreOutage))]
     [InlineData(typeof(JsonException))]
-    public async Task GetEffectiveAlarmProfile_reports500_whenTheStoredConfigurationCannotBeRead(Type failure)
+    public async Task GetEffectiveAlarm_reports500_whenTheStoredConfigurationCannotBeRead(Type failure)
     {
         var controller = NewController(UnreadableAlarmConfiguration((Exception)Activator.CreateInstance(failure)!).Object);
 
-        var result = await controller.GetEffectiveAlarmProfile(AlarmUrgency.Urgent);
+        var result = await controller.GetEffectiveAlarm(AlarmUrgency.Urgent);
 
         result.Result.Should().BeOfType<ObjectResult>()
             .Which.StatusCode.Should().Be(StatusCodes.Status500InternalServerError);
     }
 
     [Fact]
-    public void GetEffectiveAlarmProfile_isGatedOnTheAlertReadScope_andNotOpenToAViewerWithoutAnAccount()
+    public void GetEffectiveAlarm_isGatedOnTheAlertReadScope_andNotOpenToAViewerWithoutAnAccount()
     {
-        var action = typeof(UISettingsController).GetMethod(nameof(UISettingsController.GetEffectiveAlarmProfile))!;
+        var action = typeof(UISettingsController).GetMethod(nameof(UISettingsController.GetEffectiveAlarm))!;
 
         action.GetCustomAttribute<RequireScopeAttribute>()!.RequiredScopes.Should().Equal(Scope.AlertsRead);
         action.GetCustomAttribute<DenyNoAccountViewerAttribute>().Should().NotBeNull();
@@ -281,6 +399,23 @@ public class UISettingsControllerAlarmProfileTests
     }
 
     // ----- helpers -----
+
+    private static AlarmProfileConfiguration Urgent(Action<AlarmProfileConfiguration> configure)
+    {
+        var profile = new AlarmProfileConfiguration { Id = "mine", AlarmType = AlarmTriggerType.UrgentLow };
+        configure(profile);
+        return profile;
+    }
+
+    private static async Task<EffectiveAlarm> EffectiveUrgentAlarm(UserAlarmConfiguration config)
+    {
+        var service = new Mock<IUISettingsService>();
+        service
+            .Setup(s => s.GetAlarmConfigurationAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(config);
+
+        return OkValue<EffectiveAlarm>((await NewController(service.Object).GetEffectiveAlarm(AlarmUrgency.Urgent)).Result);
+    }
 
     private static async Task<List<AlarmProfileConfiguration>> StoredProfiles(
         UISettingsController controller

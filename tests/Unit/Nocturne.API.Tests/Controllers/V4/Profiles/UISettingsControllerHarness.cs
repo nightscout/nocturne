@@ -13,8 +13,10 @@ using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Tests.Services.Profiles;
+using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
@@ -88,7 +90,7 @@ internal static class UISettingsControllerHarness
         IDemoModeService demoMode,
         IHttpClientFactory httpClientFactory,
         params string[] grantedScopes
-    ) => NewController(settingsService, demoMode, httpClientFactory, TimeProvider.System, null, grantedScopes);
+    ) => NewController(settingsService, demoMode, httpClientFactory, TimeProvider.System, null, NoDoNotDisturb, grantedScopes);
 
     /// <summary>
     /// A controller whose clock reads <paramref name="now"/> and whose tenant is in the zone
@@ -99,7 +101,24 @@ internal static class UISettingsControllerHarness
         DateTimeOffset now,
         string? zoneId = null,
         params string[] grantedScopes
-    ) => NewController(settingsService, DemoMode(false), Mock.Of<IHttpClientFactory>(), new FixedTime(now), zoneId, grantedScopes);
+    ) => NewController(settingsService, DemoMode(false), Mock.Of<IHttpClientFactory>(), new FixedTime(now), zoneId, NoDoNotDisturb, grantedScopes);
+
+    /// <summary>
+    /// A controller as <see cref="NewControllerAt"/> builds it, whose tenant has the Do not disturb
+    /// <paramref name="schedule"/> and, when <paramref name="manualMute"/>, a manual mute of every
+    /// alert in effect.
+    /// </summary>
+    internal static UISettingsController NewControllerWithDoNotDisturb(
+        IUISettingsService settingsService,
+        DateTimeOffset now,
+        string? zoneId,
+        TenantAlertSettingsSnapshot schedule,
+        bool manualMute
+    ) => NewController(settingsService, DemoMode(false), Mock.Of<IHttpClientFactory>(), new FixedTime(now), zoneId, new DoNotDisturb(schedule, manualMute), []);
+
+    private sealed record DoNotDisturb(TenantAlertSettingsSnapshot Schedule, bool ManualMute);
+
+    private static readonly DoNotDisturb NoDoNotDisturb = new(TenantAlertSettingsSnapshot.Empty, false);
 
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider
     {
@@ -112,9 +131,17 @@ internal static class UISettingsControllerHarness
         IHttpClientFactory httpClientFactory,
         TimeProvider time,
         string? zoneId,
+        DoNotDisturb doNotDisturb,
         string[] grantedScopes
     )
     {
+        var alertSettings = new Mock<ITenantAlertSettingsRepository>();
+        alertSettings.Setup(a => a.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(doNotDisturb.Schedule);
+        var dndWindows = new Mock<IDndWindowRepository>();
+        IReadOnlyList<DndWindowRecord> manual = doNotDisturb.ManualMute
+            ? [new DndWindowRecord(Guid.NewGuid(), DndScope.All, time.GetUtcNow().UtcDateTime.AddHours(-1), null, null, null, "manual", time.GetUtcNow().UtcDateTime.AddHours(-1))]
+            : [];
+        dndWindows.Setup(w => w.GetActiveAsync(DndScope.All, It.IsAny<CancellationToken>())).ReturnsAsync(manual);
         var therapy = new Mock<ITherapySettingsResolver>();
         therapy.Setup(t => t.GetTimezoneAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync(zoneId);
         var services = new ServiceCollection();
@@ -140,6 +167,8 @@ internal static class UISettingsControllerHarness
                 Mock.Of<IShareClockReader>(),
                 NullLogger<TenantClockResolver>.Instance
             ),
+            alertSettings.Object,
+            dndWindows.Object,
             time
         )
         {

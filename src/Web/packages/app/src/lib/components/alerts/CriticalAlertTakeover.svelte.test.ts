@@ -169,6 +169,43 @@ describe("CriticalAlertTakeover", () => {
 		await expect.element(page.getByText("2 more critical alerts")).toBeVisible();
 	});
 
+	it("starts focus on the heading, so a keystroke in flight presses nothing, and keeps Tab in the dialog", async () => {
+		const behind = document.createElement("button");
+		behind.textContent = "Page behind";
+		document.body.append(behind);
+		activeAlerts = [excursion("a")];
+
+		render(CriticalAlertTakeover);
+
+		await expect.element(page.getByRole("heading", { name: "Rule a" })).toHaveFocus();
+		await userEvent.keyboard("{Enter}");
+		await userEvent.keyboard(" ");
+		expect(calls.acks).toEqual([]);
+		expect(calls.snoozes).toEqual([]);
+		await expect.element(page.getByRole("alertdialog")).toBeVisible();
+
+		await userEvent.tab();
+		await expect.element(page.getByRole("button", { name: "Acknowledge" })).toHaveFocus();
+		for (let i = 0; i < 8; i++) {
+			await userEvent.tab();
+			expect(document.activeElement).not.toBe(behind);
+		}
+		behind.remove();
+	});
+
+	it("moves focus back to the heading when a new alert replaces the one shown", async () => {
+		activeAlerts = [excursion("a")];
+
+		render(CriticalAlertTakeover);
+		await userEvent.tab();
+		await expect.element(page.getByRole("button", { name: "Acknowledge" })).toHaveFocus();
+
+		activeAlerts = [excursion("b")];
+		flushSync();
+
+		await expect.element(page.getByRole("heading", { name: "Rule b" })).toHaveFocus();
+	});
+
 	it("stays up when Escape is pressed", async () => {
 		activeAlerts = [excursion("a")];
 

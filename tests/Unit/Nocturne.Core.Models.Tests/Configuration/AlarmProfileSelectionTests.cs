@@ -310,4 +310,96 @@ public class AlarmProfileSelectionTests
         profile.Snooze.DefaultMinutes.Should().Be(snooze);
         profile.Priority.Should().Be(priority);
     }
+
+    private static EffectiveAlarm Resolve(UserAlarmConfiguration config, bool quietHours = false) =>
+        AlarmProfileSelection.Resolve(config, AlarmUrgency.Urgent, UtcAt(12), null, quietHours);
+
+    private static UserAlarmConfiguration WithUrgentProfile(Action<AlarmProfileConfiguration> configure)
+    {
+        var profile = Profile("mine", AlarmTriggerType.UrgentLow);
+        configure(profile);
+        return new UserAlarmConfiguration { Profiles = [profile] };
+    }
+
+    [Fact]
+    public void ResolvePlaysTheEffectiveProfile()
+    {
+        Resolve(WithUrgentProfile(_ => { })).Profile.Id.Should().Be("mine");
+    }
+
+    [Theory]
+    [InlineData(true, true, true, true)]
+    [InlineData(false, true, true, true)]
+    [InlineData(true, false, true, false)]
+    [InlineData(true, true, false, false)]
+    public void ResolveFiresWhenAlarmsAreOnAndPlaysSoundWhenSoundAndTheProfileAudioAreOn(
+        bool alarmsOn, bool soundOn, bool audioOn, bool plays)
+    {
+        var config = WithUrgentProfile(p => p.Audio.Enabled = audioOn);
+        config.Enabled = alarmsOn;
+        config.SoundEnabled = soundOn;
+
+        var alarm = Resolve(config);
+
+        alarm.Fire.Should().Be(alarmsOn);
+        alarm.PlaySound.Should().Be(plays);
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public void QuietHoursMuteAProfileThatDoesNotOverrideThem(bool quietHours, bool overrides, bool plays)
+    {
+        var alarm = Resolve(WithUrgentProfile(p => p.OverrideQuietHours = overrides), quietHours);
+
+        alarm.Fire.Should().BeTrue();
+        alarm.PlaySound.Should().Be(plays);
+    }
+
+    [Fact]
+    public void QuietHoursDoNotBringBackASoundThatIsSwitchedOff()
+    {
+        var config = WithUrgentProfile(p => p.OverrideQuietHours = true);
+        config.SoundEnabled = false;
+
+        Resolve(config, quietHours: true).PlaySound.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ResolvePlaysSoundForAStoredProfileWithoutAudioSettings()
+    {
+        Resolve(WithUrgentProfile(p => p.Audio = null!)).PlaySound.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ResolveOffersTheEnabledContactsWhenTheProfileShowsThem()
+    {
+        var config = WithUrgentProfile(p => p.Visual.ShowEmergencyContacts = true);
+        config.EmergencyContacts =
+        [
+            new EmergencyContactConfig { Name = "Sam" },
+            new EmergencyContactConfig { Name = "Off", Enabled = false },
+        ];
+
+        Resolve(config).EmergencyContacts.Select(c => c.Name).Should().Equal("Sam");
+    }
+
+    [Fact]
+    public void ResolveOffersNoContactsWhenTheProfileDoesNotShowThem()
+    {
+        var config = WithUrgentProfile(p => p.Visual.ShowEmergencyContacts = false);
+        config.EmergencyContacts = [new EmergencyContactConfig { Name = "Sam" }];
+
+        Resolve(config).EmergencyContacts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ResolveOffersNoContactsForAStoredConfigurationWithoutAList()
+    {
+        var config = WithUrgentProfile(p => p.Visual.ShowEmergencyContacts = true);
+        config.EmergencyContacts = null!;
+
+        Resolve(config).EmergencyContacts.Should().BeEmpty();
+    }
 }

@@ -82,18 +82,20 @@ public class UISettingsPatchEndpointTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task TheEffectiveAlarmProfile_IsTheStoredProfileOfTheUrgency_AndAnAbsentUrgencyIsRefused()
+    public async Task TheEffectiveAlarm_PlaysTheStoredProfileOfTheUrgency_AndAnAbsentUrgencyIsRefused()
     {
         await AuthenticatedClient.PostAsJsonAsync(
             "/api/v4/ui-settings/notifications/alarms/profiles",
             new AlarmProfileConfiguration { Id = "night-low", AlarmType = AlarmTriggerType.UrgentLow, Snooze = new AlarmSnoozeSettings { DefaultMinutes = 7 } });
 
-        var answered = await AuthenticatedClient.GetFromJsonAsync<AlarmProfileConfiguration>(
+        var answered = await AuthenticatedClient.GetFromJsonAsync<EffectiveAlarm>(
             "/api/v4/ui-settings/notifications/alarms/effective?urgency=Urgent");
         var missing = await AuthenticatedClient.GetAsync("/api/v4/ui-settings/notifications/alarms/effective");
 
-        answered!.Id.Should().Be("night-low");
-        answered.Snooze.DefaultMinutes.Should().Be(7);
+        answered!.Profile.Id.Should().Be("night-low");
+        answered.Profile.Snooze.DefaultMinutes.Should().Be(7);
+        answered.Fire.Should().BeTrue();
+        answered.PlaySound.Should().BeTrue();
         missing.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
