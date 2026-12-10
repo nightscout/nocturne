@@ -20,6 +20,13 @@ public class EffectiveAlarm
     public bool PlaySound { get; set; }
 
     /// <summary>
+    /// Whether the tenant stores any profile of this urgency, however its schedule or its switch is set.
+    /// False means <see cref="Profile"/> is the generic profile of the urgency.
+    /// </summary>
+    [JsonPropertyName("hasStoredProfile")]
+    public bool HasStoredProfile { get; set; }
+
+    /// <summary>
     /// Whether the device vibrates: the alarm's vibration switch and the profile's own are both on.
     /// </summary>
     [JsonPropertyName("vibrate")]

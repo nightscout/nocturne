@@ -12,7 +12,7 @@
 
   interface Props {
     profiles: AlarmProfileConfiguration[];
-    /** Profiles the server plays for an urgency that has none stored. */
+    /** The profile the server plays for each urgency that has no stored profile. */
     defaults: AlarmProfileConfiguration[];
     canWrite: boolean;
     saving: boolean;

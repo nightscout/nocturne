@@ -46,10 +46,10 @@
   const config = $derived(configQuery.current);
   const stored = $derived(config?.profiles ?? []);
   const defaults = $derived(
-    [urgentQuery.current?.profile, warningQuery.current?.profile].filter(
-      (profile): profile is AlarmProfileConfiguration =>
-        !!profile && !stored.some((s) => s.id === profile.id)
-    )
+    [urgentQuery.current, warningQuery.current]
+      .filter((alarm) => alarm && !alarm.hasStoredProfile)
+      .map((alarm) => alarm?.profile)
+      .filter((profile): profile is AlarmProfileConfiguration => !!profile)
   );
   const defaultsError = $derived(urgentQuery.error ?? warningQuery.error);
 
@@ -82,18 +82,11 @@
     current: UserAlarmConfiguration,
     change: Partial<UserAlarmConfiguration>
   ) {
-    return run(() =>
-      saveAlarmConfiguration({ ...current, ...change }).updates(
-        urgentQuery,
-        warningQuery
-      )
-    );
+    return run(() => saveAlarmConfiguration({ ...current, ...change }));
   }
 
   function saveProfile(profile: AlarmProfileConfiguration) {
-    return run(() =>
-      addOrUpdateAlarmProfile(profile).updates(urgentQuery, warningQuery)
-    );
+    return run(() => addOrUpdateAlarmProfile(profile));
   }
 
   function saveContacts(

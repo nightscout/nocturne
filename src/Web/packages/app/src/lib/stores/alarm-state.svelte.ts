@@ -205,7 +205,8 @@ export async function trigger(event: AlarmEvent) {
     emergencyContacts: answer.emergencyContacts ?? [],
     triggeredAt,
   };
-  if (answer.playSound !== false) playProfileSound(answer.profile, urgency, answer);
+  if (answer.playSound !== false)
+    playProfileSound(answer.profile, urgency, answer);
   else stopAlarmSoundUpTo(urgency);
   startFlashing(answer.profile);
 }

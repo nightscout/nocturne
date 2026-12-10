@@ -47,6 +47,7 @@ public static class AlarmProfileSelection
         return new EffectiveAlarm
         {
             Profile = profile,
+            HasStoredProfile = (config.Profiles ?? []).Any(p => UrgencyOf(p.AlarmType) == urgency),
             Fire = config.Enabled,
             PlaySound = PlaysSound(config, profile, quietHours),
             Vibrate = config.VibrationEnabled && profile.Vibration is not { Enabled: false },

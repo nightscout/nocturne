@@ -373,6 +373,48 @@ public class AlarmProfileSelectionTests
         Resolve(WithUrgentProfile(p => p.Audio = null!)).PlaySound.Should().BeTrue();
     }
 
+    [Fact]
+    public void ResolveSaysThereIsNoStoredProfileWhenTheUrgencyHasNone()
+    {
+        var config = new UserAlarmConfiguration { Profiles = [Profile("warn", AlarmTriggerType.High)] };
+
+        var alarm = Resolve(config);
+
+        alarm.HasStoredProfile.Should().BeFalse();
+        alarm.Profile.Id.Should().Be("default-urgentlow");
+    }
+
+    [Fact]
+    public void ResolveSaysThereIsAStoredProfileWhenItsScheduleIsNotActive()
+    {
+        var config = new UserAlarmConfiguration
+        {
+            Profiles = [Profile("night", AlarmTriggerType.UrgentLow, schedule: Schedule("22:00", "06:00"))],
+        };
+
+        var alarm = Resolve(config);
+
+        alarm.HasStoredProfile.Should().BeTrue();
+        alarm.Profile.Id.Should().Be("default-urgentlow");
+    }
+
+    [Fact]
+    public void ResolveSaysThereIsAStoredProfileWhenItIsDisabled()
+    {
+        var config = new UserAlarmConfiguration
+        {
+            Profiles = [Profile("off", AlarmTriggerType.UrgentHigh, enabled: false)],
+        };
+
+        Resolve(config).HasStoredProfile.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ResolveSaysThereIsNoStoredProfileForAConfigurationWithoutAList()
+    {
+        Resolve(new UserAlarmConfiguration { Profiles = null! }).HasStoredProfile.Should().BeFalse();
+    }
+
     [Theory]
     [InlineData(true, true, true)]
     [InlineData(false, true, false)]

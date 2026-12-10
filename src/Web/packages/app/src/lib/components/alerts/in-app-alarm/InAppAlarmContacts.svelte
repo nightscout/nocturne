@@ -22,19 +22,19 @@
 
   let { contacts, canWrite, saving, onChange }: Props = $props();
 
-  let editing = $state<{ index: number | null } | null>(null);
+  let editing = $state<{ id: string | null } | null>(null);
   let name = $state("");
   let phone = $state("");
   let email = $state("");
   let nameMissing = $state(false);
 
-  function open(index: number | null) {
-    const contact = index === null ? undefined : contacts[index];
+  function open(id: string | null) {
+    const contact = contacts.find((c) => c.id === id);
     name = contact?.name ?? "";
     phone = contact?.phone ?? "";
     email = contact?.email ?? "";
     nameMissing = false;
-    editing = { index };
+    editing = { id };
   }
 
   async function submit() {
@@ -48,11 +48,16 @@
       phone: phone.trim() === "" ? undefined : phone.trim(),
       email: email.trim() === "" ? undefined : email.trim(),
     };
+    const id = editing.id;
+    if (id !== null && !contacts.some((c) => c.id === id)) {
+      editing = null;
+      return;
+    }
     const next =
-      editing.index === null
+      id === null
         ? [...contacts, { ...entered, enabled: true }]
-        : contacts.map((contact, i) =>
-            i === editing!.index ? { ...contact, ...entered } : contact
+        : contacts.map((contact) =>
+            contact.id === id ? { ...contact, ...entered } : contact
           );
     if (await onChange(next)) editing = null;
   }
@@ -62,8 +67,8 @@
   <CardHeader>
     <CardTitle>Emergency contacts</CardTitle>
     <CardDescription>
-      The people the Emergency button lists. A profile shows them only when its
-      Show emergency contacts switch is on.
+      The people the Emergency contacts button lists. A profile shows them only
+      when its Show emergency contacts switch is on.
     </CardDescription>
   </CardHeader>
   <CardContent class="space-y-4">
@@ -93,7 +98,7 @@
               variant="outline"
               size="sm"
               disabled={saving}
-              onclick={() => open(index)}
+              onclick={() => open(contact.id ?? null)}
               aria-label="Edit {contact.name}"
             >
               Edit
