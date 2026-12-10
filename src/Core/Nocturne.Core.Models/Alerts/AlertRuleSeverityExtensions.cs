@@ -6,9 +6,8 @@ namespace Nocturne.Core.Models.Alerts;
 public static class AlertRuleSeverityExtensions
 {
     /// <summary>
-    /// Critical is <see cref="NotificationUrgency.Urgent"/>, warning is <see cref="NotificationUrgency.Warn"/> and
-    /// info is <see cref="NotificationUrgency.Info"/>. A value no arm names reads as <see cref="NotificationUrgency.Warn"/>,
-    /// so a severity added without a mapping is never shown as less than a warning.
+    /// A value no arm names reads as <see cref="NotificationUrgency.Warn"/>, so a severity added without a
+    /// mapping is never shown as less than a warning.
     /// </summary>
     public static NotificationUrgency ToUrgency(this AlertRuleSeverity severity) =>
         severity switch
@@ -18,4 +17,10 @@ public static class AlertRuleSeverityExtensions
             AlertRuleSeverity.Info => NotificationUrgency.Info,
             _ => NotificationUrgency.Warn,
         };
+
+    /// <summary>
+    /// An alert whose severity is unknown reads as <see cref="NotificationUrgency.Warn"/>, as an unnamed severity does.
+    /// </summary>
+    public static NotificationUrgency ToUrgency(this AlertRuleSeverity? severity) =>
+        severity is { } known ? known.ToUrgency() : NotificationUrgency.Warn;
 }

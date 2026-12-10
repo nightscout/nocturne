@@ -1919,6 +1919,27 @@ public class DataOverviewServiceTests : IDisposable
         patientRecords.Verify(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>
+    /// The GRI is defined on the consensus edges, so a month of 150 mg/dL scores the same under a
+    /// target group whose range tops out at 140, though the daily summary judges it out of range there.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GetGriTimelineAsync_ScoresTheSameWhateverTheTargetGroup()
+    {
+        var baseTime = new DateTime(2024, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+        for (var i = 0; i < 100; i++)
+            _dbContext.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.NewGuid(), Timestamp = baseTime.AddMinutes(i * 5), Mgdl = 150.0, DataSource = "dexcom" });
+        await _dbContext.SaveChangesAsync();
+
+        var standard = await ServiceForGroup(TargetGroups.Default, out _).GetGriTimelineAsync(2024);
+        var pregnancy = await ServiceForGroup(DiabetesPopulation.PregnancyType1, out _).GetGriTimelineAsync(2024);
+
+        standard.Periods.Should().ContainSingle();
+        pregnancy.Periods.Should().ContainSingle();
+        pregnancy.Periods[0].Gri.Should().BeEquivalentTo(standard.Periods[0].Gri);
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
     public async Task GetDailySummaryAsync_WeighsADayMixingSensorCadencesByTime()

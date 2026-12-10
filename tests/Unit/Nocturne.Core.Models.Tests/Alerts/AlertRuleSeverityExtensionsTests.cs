@@ -14,23 +14,25 @@ public class AlertRuleSeverityExtensionsTests
     };
 
     [Fact]
-    public void EverySeverityIsNamedHere()
+    public void EverySeverityReadsAsItsUrgency()
     {
-        Expected.Keys.Should().BeEquivalentTo(Enum.GetValues<AlertRuleSeverity>());
-    }
-
-    [Theory]
-    [InlineData(AlertRuleSeverity.Critical, NotificationUrgency.Urgent)]
-    [InlineData(AlertRuleSeverity.Warning, NotificationUrgency.Warn)]
-    [InlineData(AlertRuleSeverity.Info, NotificationUrgency.Info)]
-    public void EachSeverityReadsAsItsUrgency(AlertRuleSeverity severity, NotificationUrgency urgency)
-    {
-        severity.ToUrgency().Should().Be(urgency);
+        foreach (var severity in Enum.GetValues<AlertRuleSeverity>())
+        {
+            Expected.Should().ContainKey(severity);
+            severity.ToUrgency().Should().Be(Expected[severity]);
+            ((AlertRuleSeverity?)severity).ToUrgency().Should().Be(Expected[severity]);
+        }
     }
 
     [Fact]
     public void AnUnnamedSeverityReadsAsAWarning()
     {
         ((AlertRuleSeverity)int.MaxValue).ToUrgency().Should().Be(NotificationUrgency.Warn);
+    }
+
+    [Fact]
+    public void AnUnknownSeverityReadsAsAWarning()
+    {
+        ((AlertRuleSeverity?)null).ToUrgency().Should().Be(NotificationUrgency.Warn);
     }
 }

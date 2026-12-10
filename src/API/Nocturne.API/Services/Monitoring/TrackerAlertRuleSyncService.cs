@@ -479,7 +479,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
 
     /// <summary>
     /// The severity a managed rule takes from a threshold's urgency: the inverse of
-    /// <see cref="AlertRuleSeverityExtensions.ToUrgency"/> on the three severities. Hazard has no severity of its own and
+    /// <see cref="AlertRuleSeverityExtensions.ToUrgency(AlertRuleSeverity)"/> on the three severities. Hazard has no severity of its own and
     /// folds into warning.
     /// </summary>
     internal static AlertRuleSeverity MapSeverity(NotificationUrgency urgency) => urgency switch
