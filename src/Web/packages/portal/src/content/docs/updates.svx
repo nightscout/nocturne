@@ -25,15 +25,21 @@ does, and then it stops:
 1. It applies the pending migrations.
 2. It applies the settings that the release derives from its code, for example
    the access rules for public share links.
-3. It converts the rows that the release reads in a new format.
-4. It does the same checks of the database that a start does.
+3. It does the same checks of the database that a start does.
+4. It converts the rows that the release reads in a new format.
 
-Each part changes only what is not yet done. If you run the step a second time,
-it changes nothing.
+Each part changes only what is not yet done. If a run completed, the next run
+finds nothing to do and changes nothing.
 
-The command exits with code `0` when the database is ready for the new version.
-It exits with a different code when a part fails. Read its log for the cause.
-A failed step does not stop the instances that already run.
+The command exits with code `0` when all parts completed for all tenants. It
+exits with a different code when a part failed or did not complete. Read its
+log for the cause, then run the step again. A failed step does not stop the
+instances that already run.
+
+While the old version serves, the step waits at most 5 seconds for each table
+that it must change. If another session holds the table, for example a backup
+or a long report, the step tries again up to 5 times. Then it stops and its log
+names the table. Code `0` does not tell you that the step waited for no table.
 
 ## Run the step
 
@@ -55,11 +61,24 @@ starts:
 
 | Variable | Values | What it does |
 |----------|--------|--------------|
-| `PostgreSql__StartupMigrations` | `Apply` (default), `Verify` | With `Verify`, the API does not change the database when it starts. If a migration is pending, the API does not start. Its log names the pending migrations and tells you to run `migrate`. |
+| `PostgreSql__StartupMigrations` | `Apply` (default), `Verify` | With `Verify`, the API does not apply migrations when it starts. If a migration is pending, the API does not start. Its log names the pending migrations and tells you to run `migrate`. |
 
 With `Verify`, the API cannot start on a database that is older than its code.
 If you forget the step, the new version does not start, and the old version
 continues to serve.
+
+With `Verify`, a start does all the other parts of the step again. Usually it
+finds nothing to do. If the step stopped before it converted all rows, the
+start converts them. If a row conversion fails, the API does not start. Run
+`migrate` again.
+
+With `Verify`, a start does not mark the background jobs of other instances as
+interrupted, because the old version can still run them.
+
+If a newer version migrated the database, the API starts but writes a warning
+to its log. In both modes, it then does not change the settings or the rows that
+the newer version made. The `migrate` step of an older version does not run on
+such a database.
 
 <Callout type="info" title="The Docker Compose bundle passes a fixed list of variables">
 
@@ -75,6 +94,20 @@ continues to serve.
   the new version migrated. Some migrations remove or change data that the old
   version uses. If you do not know that the migrations of a release are safe
   for the old version, stop the old instances before you run the step.
+
+</Callout>
+
+<Callout type="warning" title="CAUTION: Old instances that start during an update">
+
+  An old instance that starts while the new version serves can apply the
+  settings of the old version again, for example the access rules for public
+  share links. A version that contains this page does not do this when the
+  database has migrations that the version does not know. Earlier versions
+  always do it. Before you keep old instances in service during an update, make
+  sure that they run a version that contains this page. Also set
+  `PostgreSql__StartupMigrations=Verify` on them, so that no instance applies
+  migrations while you update. Each new instance applies the settings of the new
+  version again when it starts.
 
 </Callout>
 

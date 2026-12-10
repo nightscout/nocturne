@@ -1,11 +1,14 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Database;
+using Npgsql;
 
 namespace Nocturne.API.Tests.Services.Database;
 
 /// <summary>
-/// The <c>migrate</c> verb's own checks, which run before it touches a database. The step it runs is
-/// covered by the migration integration tests and, as a command on the image, by the e2e upgrade.
+/// The <c>migrate</c> verb's own checks, which run before it touches a database, and the exit code it
+/// gives for what the step did. The step itself is covered by the migration integration tests and, as a
+/// command on the image, by the e2e upgrade.
 /// </summary>
 [Trait("Category", "Unit")]
 public class MigrateCommandTests
@@ -47,6 +50,48 @@ public class MigrateCommandTests
     public async Task Fails_when_the_migrator_and_the_app_are_one_role()
     {
         var code = await MigrateCommand.RunAsync(Services, App, App, ["migrate"], CancellationToken.None);
+
+        code.Should().Be(MigrateCommand.Failed);
+    }
+
+    private static DatabaseSteps Steps(Func<IReadOnlyList<string>> passes) => new(
+        Migrate: (_, _) => Task.FromResult<IReadOnlyList<string>>([]),
+        Verify: _ => Task.FromResult<IReadOnlyList<string>>([]),
+        Reconcile: _ => Task.FromResult<IReadOnlyList<string>>([]),
+        MarkInterruptedJobs: _ => Task.CompletedTask,
+        ValidateConfiguration: _ => Task.CompletedTask,
+        SyncConfigProviders: _ => Task.CompletedTask,
+        RunDataPasses: _ => Task.FromResult(passes()));
+
+    [Fact]
+    public async Task Succeeds_when_every_step_finished()
+    {
+        var code = await MigrateCommand.ExecuteAsync(Steps(() => []), NullLogger.Instance, CancellationToken.None);
+
+        code.Should().Be(MigrateCommand.Succeeded);
+    }
+
+    [Fact]
+    public async Task Fails_when_a_pass_did_not_finish_for_a_tenant()
+    {
+        var code = await MigrateCommand.ExecuteAsync(
+            Steps(() => ["the alert condition rewrite, which failed for 1 tenant(s)"]), NullLogger.Instance, CancellationToken.None);
+
+        code.Should().Be(MigrateCommand.Failed);
+    }
+
+    public static TheoryData<Exception> StepFailures => new()
+    {
+        new InvalidOperationException("refused"),
+        new NpgsqlException("unreachable"),
+        new TimeoutException("timed out"),
+    };
+
+    [Theory]
+    [MemberData(nameof(StepFailures))]
+    public async Task Fails_with_exit_code_1_when_a_step_throws(Exception failure)
+    {
+        var code = await MigrateCommand.ExecuteAsync(Steps(() => throw failure), NullLogger.Instance, CancellationToken.None);
 
         code.Should().Be(MigrateCommand.Failed);
     }
