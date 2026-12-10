@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Configuration;
 using Xunit;
 
@@ -214,10 +215,10 @@ public class AlarmProfileSelectionTests
     }
 
     [Theory]
-    [InlineData(AlarmTriggerType.UrgentLow, 55, "alarm-urgent", 5, AlarmPriority.Critical, true)]
-    [InlineData(AlarmTriggerType.UrgentHigh, 250, "alarm-urgent", 15, AlarmPriority.Critical, true)]
-    [InlineData(AlarmTriggerType.Low, 70, "alarm-low", 15, AlarmPriority.High, false)]
-    [InlineData(AlarmTriggerType.High, 180, "alarm-high", 30, AlarmPriority.Normal, false)]
+    [InlineData(AlarmTriggerType.UrgentLow, (int)GlucoseConstants.VeryLowMgdl, "alarm-urgent", 5, AlarmPriority.Critical, true)]
+    [InlineData(AlarmTriggerType.UrgentHigh, (int)GlucoseConstants.VeryHighMgdl, "alarm-urgent", 15, AlarmPriority.Critical, true)]
+    [InlineData(AlarmTriggerType.Low, (int)GlucoseConstants.TargetBottomMgdl, "alarm-low", 15, AlarmPriority.High, false)]
+    [InlineData(AlarmTriggerType.High, (int)GlucoseConstants.TargetTopMgdl, "alarm-high", 30, AlarmPriority.Normal, false)]
     public void TheGenericProfileCarriesTheTypeDefaults(
         AlarmTriggerType type, int threshold, string sound, int snooze, AlarmPriority priority, bool urgent)
     {
@@ -286,10 +287,10 @@ public class AlarmProfileSelectionTests
     }
 
     [Theory]
-    [InlineData(AlarmTriggerType.High, "default-high", "High", "Above target range", 180, "alarm-high", "var(--glucose-high)", 30, AlarmPriority.Normal)]
-    [InlineData(AlarmTriggerType.Low, "default-low", "Low", "Below target range", 70, "alarm-low", "var(--glucose-low)", 15, AlarmPriority.High)]
-    [InlineData(AlarmTriggerType.UrgentHigh, "default-urgenthigh", "Urgent High", "Critical high glucose alert", 250, "alarm-urgent", "var(--glucose-very-high)", 15, AlarmPriority.Critical)]
-    [InlineData(AlarmTriggerType.UrgentLow, "default-urgentlow", "Urgent Low", "Critical low glucose alert", 55, "alarm-urgent", "var(--glucose-very-high)", 5, AlarmPriority.Critical)]
+    [InlineData(AlarmTriggerType.High, "default-high", "High", "Above target range", (int)GlucoseConstants.TargetTopMgdl, "alarm-high", "var(--glucose-high)", 30, AlarmPriority.Normal)]
+    [InlineData(AlarmTriggerType.Low, "default-low", "Low", "Below target range", (int)GlucoseConstants.TargetBottomMgdl, "alarm-low", "var(--glucose-low)", 15, AlarmPriority.High)]
+    [InlineData(AlarmTriggerType.UrgentHigh, "default-urgenthigh", "Urgent High", "Critical high glucose alert", (int)GlucoseConstants.VeryHighMgdl, "alarm-urgent", "var(--glucose-very-high)", 15, AlarmPriority.Critical)]
+    [InlineData(AlarmTriggerType.UrgentLow, "default-urgentlow", "Urgent Low", "Critical low glucose alert", (int)GlucoseConstants.VeryLowMgdl, "alarm-urgent", "var(--glucose-very-high)", 5, AlarmPriority.Critical)]
     [InlineData(AlarmTriggerType.RisingFast, "default-risingfast", "Rising Fast", "Glucose rising rapidly", 3, "alert", "var(--glucose-high)", 30, AlarmPriority.Normal)]
     [InlineData(AlarmTriggerType.FallingFast, "default-fallingfast", "Falling Fast", "Glucose falling rapidly", 3, "alert", "var(--primary)", 15, AlarmPriority.High)]
     [InlineData(AlarmTriggerType.StaleData, "default-staledata", "Stale Data", "No new readings received", 15, "alert", "var(--muted-foreground)", 30, AlarmPriority.Normal)]
