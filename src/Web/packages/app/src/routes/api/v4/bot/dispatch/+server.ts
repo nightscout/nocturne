@@ -2,7 +2,7 @@ import type { RequestHandler } from "./$types";
 import { handleBotDispatch } from "#lib/server/bot/index.js";
 import { buildScopedBotApiClient } from "#lib/server/bot/api-client.js";
 import { isTrustedInstanceRequest } from "#lib/server/instance-key.js";
-import { parseAlertDispatchEvent } from "@nocturne/bot/parse-dispatch";
+import { parseChatAlertDispatch } from "@nocturne/bot/parse-dispatch";
 
 export const POST: RequestHandler = async ({ request }) => {
 	// This is a public HTTP endpoint: the gateway routes /api/** here and
@@ -15,7 +15,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	}
 
 	try {
-		const event = parseAlertDispatchEvent(await request.json());
+		const event = parseChatAlertDispatch(await request.json());
 		if (!event) {
 			return new Response(JSON.stringify({ error: "Invalid alert dispatch" }), {
 				status: 400,

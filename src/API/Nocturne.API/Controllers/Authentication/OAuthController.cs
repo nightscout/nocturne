@@ -814,11 +814,9 @@ public class OAuthController : ControllerBase
         return Ok(new OAuthGrantListResponse { Grants = dtos });
     }
 
-    /// <summary>
-    /// Revoke (delete) a specific grant owned by the authenticated user.
-    /// </summary>
+    /// <inheritdoc cref="IOAuthGrantService.RevokeOwnAppGrantAsync"/>
     /// <param name="grantId">The ID of the grant to revoke.</param>
-    /// <returns><c>204 No Content</c> on success, or <c>404 Not Found</c> if the grant does not exist or belongs to another user.</returns>
+    /// <returns><c>204 No Content</c> on success, or <c>404 Not Found</c> for any grant the rule does not let the caller revoke.</returns>
     [HttpDelete("grants/{grantId}")]
     [RequireInteractiveSession]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -830,7 +828,7 @@ public class OAuthController : ControllerBase
             return subjectError;
         }
 
-        if (await _grantService.GetGrantForSubjectAsync(grantId, subjectId) is null)
+        if (await _grantService.RevokeOwnAppGrantAsync(grantId, subjectId) is null)
         {
             return NotFound(new OAuthError
             {
@@ -839,7 +837,6 @@ public class OAuthController : ControllerBase
             });
         }
 
-        await _grantService.RevokeGrantAsync(grantId);
         return NoContent();
     }
 

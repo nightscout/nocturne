@@ -309,6 +309,81 @@ public class ChatBotProviderTests
         logger.Entries.Should().NotContain(e => e.Level >= LogLevel.Warning, "the delivery service logs the failure once");
     }
 
+    [Fact]
+    public async Task SendAsync_PostsTheDispatchTheGeneratedClientDescribes()
+    {
+        var handler = new MockHttpMessageHandler(HttpStatusCode.Accepted);
+        var provider = CreateProvider(handler);
+        var deliveryId = Guid.NewGuid();
+        var payload = CreateTestPayload();
+
+        await provider.SendAsync(deliveryId, ChannelType.TelegramGroup, "chat-9", payload, CancellationToken.None);
+
+        var sent = JsonSerializer.Deserialize<ChatAlertDispatch>(
+            handler.CapturedContent!, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        sent.Should().BeEquivalentTo(new ChatAlertDispatch
+        {
+            DeliveryId = deliveryId,
+            ChannelType = ChannelType.TelegramGroup,
+            Destination = "chat-9",
+            TenantSlug = TestTenantSlug,
+            Payload = payload,
+        });
+    }
+
+    [Theory]
+    [InlineData("""{ "error": "Invalid alert dispatch" }""", "400: Invalid alert dispatch")]
+    [InlineData("""{ "error": "tenantSlug is required" }""", "400: tenantSlug is required")]
+    [InlineData("""{ "error": "" }""", "400 (Bad Request)")]
+    [InlineData("""{ "error": 7 }""", "400 (Bad Request)")]
+    [InlineData("""["Invalid alert dispatch"]""", "400 (Bad Request)")]
+    [InlineData("Bad Request", "400 (Bad Request)")]
+    [InlineData("", "400 (Bad Request)")]
+    public async Task SendAsync_ARefusalCarriesTheReasonTheRouteGave(string body, string expected)
+    {
+        var provider = CreateProvider(new Answers(HttpStatusCode.BadRequest, body));
+
+        var act = () => provider.SendAsync(
+            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), CancellationToken.None);
+
+        var refusal = (await act.Should().ThrowAsync<HttpRequestException>()).Which;
+        refusal.Message.Should().Be(expected);
+        refusal.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task SendAsync_ARefusalKeepsAtMost200CharactersOfTheReason()
+    {
+        var reason = new string('r', 199) + "st" + new string('x', 300);
+        var provider = CreateProvider(new Answers(
+            HttpStatusCode.BadRequest, JsonSerializer.Serialize(new { error = reason })));
+
+        var act = () => provider.SendAsync(
+            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<HttpRequestException>()).Which.Message
+            .Should().Be("400: " + new string('r', 199) + "s");
+    }
+
+    [Fact]
+    public async Task SendAsync_AReasonOfExactly200CharactersIsKeptWhole()
+    {
+        var reason = new string('r', 200);
+        var provider = CreateProvider(new Answers(
+            HttpStatusCode.BadRequest, JsonSerializer.Serialize(new { error = reason })));
+
+        var act = () => provider.SendAsync(
+            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<HttpRequestException>()).Which.Message.Should().Be("400: " + reason);
+    }
+
+    private sealed class Answers(HttpStatusCode status, string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
+    }
+
     private sealed class TimesOut : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

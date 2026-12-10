@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { error } from "@sveltejs/kit";
 import {
   ConnectionDirection,
@@ -13,6 +13,9 @@ import {
 let deleteArgs: unknown[];
 let deleteImpl: () => Promise<unknown>;
 const keepDeviceCredential = vi.hoisted(() => vi.fn(() => Promise.resolve({ success: true })));
+const revokeAppGrant = vi.hoisted(() =>
+  vi.fn((_grantId: string): Promise<unknown> => Promise.resolve())
+);
 
 vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
   deleteConnectionRecords: (args: unknown) => {
@@ -21,7 +24,7 @@ vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
   },
 }));
 vi.mock("#lib/api/generated/connectedApps.generated.remote.js", () => ({
-  revoke: vi.fn(),
+  revoke: revokeAppGrant,
 }));
 vi.mock("#lib/api/generated/directGrants.generated.remote.js", () => ({
   revoke: vi.fn(),
@@ -32,6 +35,7 @@ const toastSuccess = vi.hoisted(() => vi.fn());
 vi.mock("svelte-sonner", () => ({ toast: { success: toastSuccess } }));
 
 import ConnectionDetailDialog from "./ConnectionDetailDialog.svelte";
+import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
 
 const ownGrant = "11111111-1111-1111-1111-111111111111";
 const otherGrant = "22222222-2222-2222-2222-222222222222";
@@ -53,7 +57,11 @@ const SETTINGS = { canManage: true, canSetUp: true };
 const CARETAKER = { canManage: false, canSetUp: true };
 const VIEWER = { canManage: false, canSetUp: false };
 
-function renderDialog(connection: Connection, access: { canManage: boolean; canSetUp: boolean }) {
+function renderDialog(
+  connection: Connection,
+  access: { canManage: boolean; canSetUp: boolean },
+  signInRequired = false
+) {
   return render(ConnectionDetailDialog, {
     props: {
       open: true,
@@ -61,6 +69,7 @@ function renderDialog(connection: Connection, access: { canManage: boolean; canS
       windowDays: 30,
       activeWithinMinutes: 15,
       ...access,
+      signInRequired,
       onQuickSync: () => {},
       onDeleteStream: () => {},
     },
@@ -338,6 +347,73 @@ describe("ConnectionDetailDialog", () => {
       await expect
         .element(page.getByRole("button", { name: "Keep this connection" }))
         .not.toBeInTheDocument();
+    });
+  });
+
+  describe("revoking an app's access", () => {
+    const appGrant = "44444444-4444-4444-4444-444444444444";
+    const app: Connection = {
+      id: `app:${appGrant}`,
+      kind: ConnectionKind.App,
+      direction: ConnectionDirection.Sends,
+      status: ConnectionStatus.Active,
+      name: "Prelude",
+      recordCounts: { Glucose: 2 },
+      credentials: [{ grantId: appGrant, label: "Phone", isOwn: true }],
+      streams: [],
+    };
+
+    beforeEach(() => {
+      revokeAppGrant.mockReset();
+      revokeAppGrant.mockResolvedValue(undefined);
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      confirmIdentity.settle(false);
+    });
+
+    it("asks a session opened from a sign-in link to sign in, and does not offer the revoke", async () => {
+      renderDialog(app, SETTINGS, true);
+
+      await expect
+        .element(page.getByText("Sign in again to revoke access."))
+        .toBeVisible();
+      await expect
+        .element(page.getByRole("button", { name: "Revoke" }))
+        .toBeDisabled();
+    });
+
+    it("offers the revoke to the person's own sign-in", async () => {
+      renderDialog(app, SETTINGS);
+
+      await expect
+        .element(page.getByRole("button", { name: "Revoke" }))
+        .toBeEnabled();
+      expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
+    });
+
+    it("opens the sign-in prompt when the server refuses the revoke for that reason", async () => {
+      const prompt = vi
+        .spyOn(confirmIdentity, "request")
+        .mockResolvedValue(false);
+      revokeAppGrant.mockRejectedValue(
+        Object.assign(new Error("http"), {
+          status: 403,
+          body: { message: "Sign in to do this.", code: "sign_in_required" },
+        })
+      );
+      renderDialog(app, SETTINGS);
+
+      await page.getByRole("button", { name: "Revoke" }).click();
+      await page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Revoke" })
+        .click();
+
+      await expect.poll(() => revokeAppGrant.mock.calls).toEqual([[appGrant]]);
+      await expect.poll(() => prompt.mock.calls.length).toBe(1);
+      expect(toastSuccess).not.toHaveBeenCalled();
     });
   });
 });

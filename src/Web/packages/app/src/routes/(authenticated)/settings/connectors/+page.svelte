@@ -770,6 +770,7 @@
   quickSyncing={!!selectedConnectorId && quickSyncingById[selectedConnectorId] === true}
   manualSyncRunning={isManualSyncing}
   supportsManualSync={selectedConnectorCapabilities?.supportsManualSync ?? true}
+  signInRequired={handedOff}
   onQuickSync={triggerQuickSync}
   onConnectorDetails={selectedConnectorStatus
     ? () => {

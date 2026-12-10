@@ -8,7 +8,7 @@ import {
 	errorMessage,
 	type BotOptions,
 } from "@nocturne/bot";
-import type { BotApiClient, AlertDispatchEvent } from "@nocturne/bot";
+import type { BotApiClient, ChatAlertDispatch } from "@nocturne/bot";
 import { createServerApiClient, getApiBaseUrl } from "#lib/server/api-client-factory.js";
 import { getHashedInstanceKey } from "#lib/server/instance-key.js";
 import { fetchDecryptedPlatformCredentials } from "./platform-credentials";
@@ -152,7 +152,7 @@ function startHeartbeat(): void {
  * which is what `drainDeliveries` waits for when the web app stops.
  */
 export function handleBotDispatch(
-  event: AlertDispatchEvent,
+  event: ChatAlertDispatch,
   api: BotApiClient
 ): Promise<void> {
   return trackDelivery(event.deliveryId, api, async () => {

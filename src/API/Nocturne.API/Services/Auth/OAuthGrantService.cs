@@ -98,16 +98,6 @@ public class OAuthGrantService : IOAuthGrantService
         return grants.Select(OAuthGrantMapper.ToInfo).ToList();
     }
 
-    /// <inheritdoc />
-    public async Task<OAuthGrantInfo?> GetGrantForSubjectAsync(
-        Guid grantId,
-        Guid ownerSubjectId,
-        CancellationToken ct = default)
-    {
-        var grant = await FindUnrevokedOfSubjectAsync(grantId, ownerSubjectId, ct);
-        return grant is null ? null : OAuthGrantMapper.ToInfo(grant);
-    }
-
     private async Task<OAuthGrantRecord?> FindUnrevokedOfSubjectAsync(
         Guid grantId, Guid ownerSubjectId, CancellationToken ct)
     {
@@ -134,6 +124,20 @@ public class OAuthGrantService : IOAuthGrantService
         _logger.LogInformation(
             "OAuthAudit: {Event} grant_id={GrantId} subject_id={SubjectId} revoked_tokens={TokenCount} revoked_devices={DeviceCount}",
             "grant_revoked", grantId, grant.SubjectId, outcome.RevokedRefreshTokenCount, outcome.RemovedDeviceCount);
+    }
+
+    /// <inheritdoc />
+    public async Task<OAuthGrantInfo?> RevokeOwnAppGrantAsync(
+        Guid grantId,
+        Guid ownerSubjectId,
+        CancellationToken ct = default)
+    {
+        var grant = await FindUnrevokedOfSubjectAsync(grantId, ownerSubjectId, ct);
+        if (grant is not { GrantType: OAuthGrantTypes.App })
+            return null;
+
+        await RevokeGrantAsync(grantId, ct);
+        return OAuthGrantMapper.ToInfo(grant);
     }
 
     /// <inheritdoc />

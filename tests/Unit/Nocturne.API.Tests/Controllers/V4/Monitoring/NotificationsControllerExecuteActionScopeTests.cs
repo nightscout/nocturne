@@ -16,14 +16,10 @@ using Xunit;
 namespace Nocturne.API.Tests.Controllers.V4.Monitoring;
 
 /// <summary>
-/// Pins the type narrowing on <see cref="NotificationsController.ExecuteAction"/>. Its
-/// <c>[RequireScope]</c> gate accepts <c>device.notify</c> alongside <c>alerts.readwrite</c> so a
-/// read-only member or the desktop Companion can acknowledge a firing alert, but the action it
-/// guards is a dispatcher: <c>InAppNotificationService.ExecuteActionAsync</c> routes on the
-/// notification's type to whichever <c>INotificationActionHandler</c> is registered, and those
-/// handlers mutate their own domains — <c>MealMatchActionHandler</c>'s <c>dismiss</c>
-/// rewrites the connector food entry's status. So a caller admitted only by <c>device.notify</c>
-/// reaches the dispatcher for an <c>alert.firing</c> notification and nothing else.
+/// Pins the narrowing on <see cref="NotificationsController.ExecuteAction"/> for a caller admitted
+/// only by <c>device.notify</c>: it reaches the dispatcher for an <c>alert.firing</c> notification,
+/// and on any other type of its own it may only <c>dismiss</c>, which is the plain archive and runs
+/// no handler.
 /// </summary>
 [Trait("Category", "Unit")]
 public class NotificationsControllerExecuteActionScopeTests
@@ -74,6 +70,25 @@ public class NotificationsControllerExecuteActionScopeTests
             .Setup(s => s.ExecuteActionAsync(id, actionId, Subject.ToString(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(NotificationActionResult.Completed);
 
+    private void ArchiveSucceeds(Guid id) =>
+        _notifications
+            .Setup(s => s.ArchiveNotificationAsync(
+                id, NotificationArchiveReason.Dismissed, Subject.ToString(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+    private void NothingRan()
+    {
+        _notifications.Verify(
+            s => s.ExecuteActionAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        _notifications.Verify(
+            s => s.ArchiveNotificationAsync(
+                It.IsAny<Guid>(), It.IsAny<NotificationArchiveReason>(), It.IsAny<string>(),
+                It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
     private void ActionReturns(Guid id, string actionId, NotificationActionResult result) =>
         _notifications
             .Setup(s => s.ExecuteActionAsync(id, actionId, Subject.ToString(), It.IsAny<CancellationToken>()))
@@ -101,23 +116,88 @@ public class NotificationsControllerExecuteActionScopeTests
         result.Should().BeOfType<NotFoundResult>();
     }
 
-    [Fact]
-    public async Task DeviceNotifyOnly_OnANonAlertNotification_IsForbiddenWithoutDispatching()
+    [Theory]
+    [InlineData("accept")]
+    [InlineData("review")]
+    [InlineData("navigate")]
+    public async Task DeviceNotifyOnly_AnyActionButDismissOnANonAlertNotification_IsForbiddenWithoutDispatching(
+        string actionId)
     {
         var id = Guid.CreateVersion7();
         NotificationIsOfType(id, MealMatchType);
-        // Arranged to succeed, so a lost narrowing shows up as the dispatch it would allow rather
-        // than as the 404 an unstubbed dispatcher returns.
-        ActionSucceeds(id, "dismiss");
+        // Arranged to succeed, so a lost narrowing shows up as the dispatch or archive it would
+        // allow rather than as the 404 an unstubbed service returns.
+        ActionSucceeds(id, actionId);
+        ArchiveSucceeds(id);
 
-        var result = await CreateController(DeviceNotifyOnly).ExecuteAction(id, "dismiss");
+        var result = await CreateController(DeviceNotifyOnly).ExecuteAction(id, actionId);
 
-        result.Should().BeOfType<ScopeForbiddenResult>(
-            "device.notify buys the excursion acknowledgement, not the meal-match handler's dismiss");
+        result.ShouldBeScopeRefusal(Scope.AlertsReadWrite);
+        NothingRan();
+    }
+
+    [Theory]
+    [InlineData("external.app")]
+    [InlineData("system.release_installed")]
+    [InlineData("system.update_available")]
+    [InlineData("alert.firing")]
+    public async Task DeviceNotifyOnly_DismissingItsOwnNotification_IsThePlainArchive(string type)
+    {
+        var id = Guid.CreateVersion7();
+        NotificationIsOfType(id, type);
+        ActionSucceeds(id, InAppProvider.DismissActionId);
+        ArchiveSucceeds(id);
+
+        var result = await CreateController(DeviceNotifyOnly).ExecuteAction(id, InAppProvider.DismissActionId);
+
+        result.Should().BeOfType<NoContentResult>();
+        _notifications.Verify(
+            s => s.ArchiveNotificationAsync(
+                id, NotificationArchiveReason.Dismissed, Subject.ToString(), It.IsAny<CancellationToken>()),
+            Times.Once);
         _notifications.Verify(
             s => s.ExecuteActionAsync(
                 It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+            Times.Never,
+            "a handler's dismiss may write its own domain, which device.notify does not reach");
+    }
+
+    [Fact]
+    public async Task DeviceNotifyOnly_DismissingAMealMatch_ArchivesWithoutRunningTheHandlersFoodWrite()
+    {
+        var id = Guid.CreateVersion7();
+        NotificationIsOfType(id, MealMatchType);
+        ActionSucceeds(id, "DISMISS");
+        ArchiveSucceeds(id);
+
+        var result = await CreateController(DeviceNotifyOnly).ExecuteAction(id, "DISMISS");
+
+        result.Should().BeOfType<NoContentResult>();
+        _notifications.Verify(
+            s => s.ArchiveNotificationAsync(
+                id, NotificationArchiveReason.Dismissed, Subject.ToString(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _notifications.Verify(
+            s => s.ExecuteActionAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never,
+            "MealMatchActionHandler's dismiss moves the food entry out of Pending");
+    }
+
+    [Fact]
+    public async Task DeviceNotifyOnly_DismissingANotificationTheCallerDoesNotOwn_IsNotFound()
+    {
+        var id = Guid.CreateVersion7();
+        _notifications
+            .Setup(s => s.ArchiveNotificationAsync(
+                id, NotificationArchiveReason.Dismissed, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid _, NotificationArchiveReason _, string userId, CancellationToken _) =>
+                userId != Subject.ToString());
+
+        var result = await CreateController(DeviceNotifyOnly).ExecuteAction(id, InAppProvider.DismissActionId);
+
+        result.Should().BeOfType<NotFoundResult>(
+            "the archive is confined to the caller's own subject, which owns no such notification");
     }
 
     [Fact]

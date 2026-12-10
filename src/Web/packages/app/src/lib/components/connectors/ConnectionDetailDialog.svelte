@@ -38,6 +38,8 @@
   import { toast } from "svelte-sonner";
   import { getOAuthScopeDescription } from "#lib/constants/oauth-scopes.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import SignInGate from "#lib/components/auth/SignInGate.svelte";
+  import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
   import { formatMediumDate, formatNumber } from "#lib/utils/formatting.js";
   import { accessEndDate } from "#lib/components/members/access-end.js";
@@ -59,6 +61,7 @@
     quickSyncing = false,
     manualSyncRunning = false,
     supportsManualSync = true,
+    signInRequired = false,
     onQuickSync,
     onConnectorDetails,
     onDeleteStream,
@@ -77,6 +80,11 @@
     /** Whether a manual sync of any connector is running. One runs at a time. */
     manualSyncRunning?: boolean;
     supportsManualSync?: boolean;
+    /**
+     * The session started from a sign-in link, and revoking access is the
+     * person's own sign-in's to do.
+     */
+    signInRequired?: boolean;
     onQuickSync: (connectorId: string) => void;
     /** Opens the connector's health and date-range sync. Absent while its status is not loaded. */
     onConnectorDetails?: () => void;
@@ -161,6 +169,7 @@
       }
       toast.success("Access revoked.");
     } catch (err) {
+      confirmIdentity.askAfterRefusal(err);
       revokeError = describeSubmitError(
         err,
         "Failed to revoke access. Try again."
@@ -334,6 +343,13 @@
           <section class="space-y-2">
             <h3 class="text-sm font-semibold">Access</h3>
 
+            {#if signInRequired && credentials.some(canRevoke)}
+              <SignInGate
+                reason="Sign in again to revoke access."
+                onrequest={() => (open = false)}
+              />
+            {/if}
+
             {#if revokeError}
               <div
                 role="alert"
@@ -468,7 +484,7 @@
                           variant="outline-destructive"
                           size="sm"
                           class="shrink-0"
-                          disabled={revokingId === grantId}
+                          disabled={signInRequired || revokingId === grantId}
                         >
                           {#if revokingId === grantId}
                             <Loader2

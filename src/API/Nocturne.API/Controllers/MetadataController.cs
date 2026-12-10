@@ -172,6 +172,15 @@ public class MetadataController : ControllerBase
     }
 
     /// <summary>
+    /// Get the body the API posts to the web app's chat dispatch route. Exists so the generated client
+    /// carries <see cref="ChatAlertDispatch"/>, which the chat bot parses.
+    /// </summary>
+    [HttpGet("chat-alert-dispatch")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(ChatAlertDispatchMetadata), 200)]
+    public ActionResult<ChatAlertDispatchMetadata> GetChatAlertDispatch() => Ok(new ChatAlertDispatchMetadata());
+
+    /// <summary>
     /// Get TOTP setup failure codes metadata
     /// This endpoint ensures NSwag generates TypeScript types for TotpSetupFailure, which the
     /// verify-setup endpoint returns as the <c>detail</c> of its 400 and the web app turns into copy
@@ -356,6 +365,12 @@ public class HomeAssistantHubMessagesMetadata
     /// Description of the messages
     /// </summary>
     public string Description { get; set; } = string.Empty;
+}
+
+/// <summary>The body of a chat alert dispatch. The property is null in the response; it exists for its type.</summary>
+public class ChatAlertDispatchMetadata
+{
+    public ChatAlertDispatch? Dispatch { get; set; }
 }
 
 /// <summary>
