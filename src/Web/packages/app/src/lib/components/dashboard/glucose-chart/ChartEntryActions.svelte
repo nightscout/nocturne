@@ -26,9 +26,7 @@
   const pickingPoint = $derived(inspection?.activeDialog === "picker");
   let actionsOpen = $derived(pickingPoint || markerPick != null);
   const pointTime = $derived(markerPick?.time ?? inspection?.timestamp ?? null);
-  const inspectOptions = $derived(
-    markerPick ? [] : (inspection?.pickerOptions ?? [])
-  );
+  const inspectOptions = $derived(markerPick ? [] : (inspection?.pickerOptions ?? []));
   const bgCheck = $derived(
     markerPick ? null : (inspection?.bgCheckSummary ?? null)
   );

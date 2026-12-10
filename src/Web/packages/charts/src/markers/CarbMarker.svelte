@@ -53,7 +53,7 @@
 
   const ctx = getGlucoseChartContext();
   const chartCtx = getChartContext();
-  const hover = $derived(markerHover(chartCtx, time));
+  const hover = $derived(markerHover(chartCtx, ctx, time));
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->

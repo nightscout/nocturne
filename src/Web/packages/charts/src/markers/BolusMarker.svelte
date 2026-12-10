@@ -65,7 +65,7 @@
   // branches and the override silhouette won.
   const ctx = getGlucoseChartContext();
   const chartCtx = getChartContext();
-  const hover = $derived(markerHover(chartCtx, time));
+  const hover = $derived(markerHover(chartCtx, ctx, time));
 
   const isAutomatic = $derived(
     bolusType === BolusType2.AutomaticBolus || bolusType === BolusType2.Smb,

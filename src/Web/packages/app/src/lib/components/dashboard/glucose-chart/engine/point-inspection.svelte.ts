@@ -55,7 +55,6 @@ export interface InspectionContext {
   };
   nearbyBgCheck?: {
     glucose: number;
-    glucoseType?: string | null;
   };
   previousGlucoseValue?: number;
   dataSource?: string;
@@ -216,9 +215,7 @@ export function createPointInspection(
             dataSource: nearbyCarb.dataSource,
           }
         : undefined,
-      nearbyBgCheck: nearbyCheck
-        ? { glucose: nearbyCheck.glucose, glucoseType: nearbyCheck.glucoseType }
-        : undefined,
+      nearbyBgCheck: nearbyCheck ? { glucose: nearbyCheck.glucose } : undefined,
       // A delta from an invalid reading measures the sensor's error, not a change in glucose.
       previousGlucoseValue: point.invalid ? undefined : prevPoint?.sgv,
       dataSource,

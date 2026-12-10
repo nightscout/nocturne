@@ -193,6 +193,7 @@ export interface SeriesFinders {
   findNearbyCarbs: (time: Date) => CarbMarkerData | undefined;
   findNearbyBgCheck: (time: Date) => BgCheckMarkerData | undefined;
   findNearbyInvalidGlucose: (time: Date) => GlucosePoint | undefined;
+  findNearbyGlucose: (time: Date) => GlucosePoint | undefined;
   /** Whether `point` is one of the readings the sensor marked invalid (`invalidGlucoseData`). */
   isInvalidReading: (point: GlucosePoint) => boolean;
   findNearbyDeviceEvent: (time: Date) => DeviceEventMarkerData | undefined;
@@ -632,6 +633,7 @@ export function createChartDataView(
   const findNearbyCarbs = (time: Date) => nearestTo(carbMarkers, time);
   const findNearbyBgCheck = (time: Date) => nearestTo(bgCheckMarkers, time);
   const findNearbyInvalidGlucose = (time: Date) => nearestTo(invalidGlucoseData, time);
+  const findNearbyGlucose = (time: Date) => nearestTo(hoverGlucoseData, time);
   const isInvalidReading = (point: GlucosePoint) => invalidGlucoseData.some((reading) => reading === point);
   const findNearbyDeviceEvent = (time: Date) =>
     nearestTo(deviceEventMarkers, time);
@@ -699,6 +701,7 @@ export function createChartDataView(
     findNearbyCarbs,
     findNearbyBgCheck,
     findNearbyInvalidGlucose,
+    findNearbyGlucose,
     isInvalidReading,
     findNearbyDeviceEvent,
     findActivePumpMode,

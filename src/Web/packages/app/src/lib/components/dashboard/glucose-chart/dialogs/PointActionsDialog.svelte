@@ -86,19 +86,34 @@
   iconClass: string,
   label: string,
   detail: string,
-  onclick: () => void,
+  onclick?: () => void,
+  testId?: string
 )}
-  <li>
-    <Item variant="row" {onclick}>
-      <Icon class="size-4 shrink-0 {iconClass}" aria-hidden="true" />
-      <span class="min-w-0 flex-1">
-        <span class="block text-sm font-medium">{label}</span>
-        {#if detail}
-          <span class="block truncate text-xs text-muted-foreground tabular-nums">{detail}</span>
-        {/if}
-      </span>
-      <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-    </Item>
+  {#snippet content()}
+    <Icon class="size-4 shrink-0 {iconClass}" aria-hidden="true" />
+    <span class="min-w-0 flex-1">
+      <span class="block text-sm font-medium">{label}</span>
+      {#if detail}
+        <span class="block truncate text-xs text-muted-foreground tabular-nums">
+          {detail}
+        </span>
+      {/if}
+    </span>
+  {/snippet}
+  <li data-testid={testId}>
+    {#if onclick}
+      <Item variant="row" {onclick}>
+        {@render content()}
+        <ChevronRight
+          class="size-4 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
+      </Item>
+    {:else}
+      <div class="flex items-center gap-3 px-4 py-3">
+        {@render content()}
+      </div>
+    {/if}
   </li>
 {/snippet}
 
@@ -125,23 +140,14 @@
             )}
           {/each}
           {#if bgCheck}
-            <li
-              class="flex items-center gap-3 px-4 py-3"
-              data-testid="point-bg-check"
-            >
-              <Droplet
-                class="size-4 shrink-0 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <span class="min-w-0 flex-1">
-                <span class="block text-sm font-medium">Fingerstick BG</span>
-                <span
-                  class="block truncate text-xs text-muted-foreground tabular-nums"
-                >
-                  {bgCheck}
-                </span>
-              </span>
-            </li>
+            {@render row(
+              Droplet,
+              "text-muted-foreground",
+              "Fingerstick BG",
+              bgCheck,
+              undefined,
+              "point-bg-check"
+            )}
           {/if}
         </ul>
       </section>

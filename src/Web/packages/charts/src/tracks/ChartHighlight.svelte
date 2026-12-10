@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ChartClipPath, Highlight, getChartContext } from "layerchart";
   import { getGlucoseChartContext } from "../context.svelte.js";
+  import { hasReading } from "../marker-hover.js";
   import type { GlucosePoint } from "../view/chart-data-view.svelte.js";
 
   const ctx = getGlucoseChartContext();
@@ -13,7 +14,10 @@
   });
 
   // A marker's hover has no reading, so there is no point on the line to draw.
-  const hoveredWithoutReading = $derived(chartCtx.tooltipState.data?.sgv === 0);
+  const hoveredWithoutReading = $derived.by(() => {
+    const hovered = chartCtx.tooltipState.data;
+    return hovered != null && !hasReading(hovered);
+  });
 </script>
 
 <ChartClipPath>

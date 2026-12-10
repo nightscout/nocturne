@@ -248,6 +248,44 @@ describe("GlucoseChartCard fingerstick reading", () => {
       .not.toBeInTheDocument();
   });
 
+  describe("hovered where a reading is near", () => {
+    it("keeps the reading's row and crosshair point on a BG check over it", async () => {
+      render(Harness, {
+        props: {
+          initiallyDeferred: false,
+          bgCheckMarkers: [{ time: Date.now() - 10 * MINUTE, glucose: 110 }],
+          onready: () => {},
+        },
+      });
+      const plot = await plotReady();
+      const diamond = await vi.waitFor(() => {
+        const found = plot
+          .element()
+          .querySelector<SVGElement>('polygon[points="0,-7 7,0 0,7 -7,0"]');
+        expect(found).not.toBeNull();
+        return found!;
+      });
+      // The reading's crosshair point sits over the diamond once it shows, so the pointer goes to the plot.
+      const at = diamond.getBoundingClientRect();
+      const box = plot.element().getBoundingClientRect();
+      await userEvent.hover(plot, {
+        position: {
+          x: at.left + at.width / 2 - box.left,
+          y: at.top + at.height / 2 - box.top,
+        },
+      });
+
+      await vi.waitFor(() => {
+        const tooltip = document.querySelector(".lc-tooltip-root");
+        expect(tooltip?.textContent).toContain("Glucose");
+        expect(tooltip?.textContent).toContain("Fingerstick BG");
+      });
+      await vi.waitFor(() =>
+        expect(document.querySelector(".lc-highlight-point")).not.toBeNull()
+      );
+    });
+  });
+
   describe("hovered where no reading is near", () => {
     const NO_READINGS = { glucoseData: [] };
 
